@@ -108,7 +108,8 @@ One line names the repos the process builds, and `tmb doctor` shows each graph's
 | **At most four questions in each group.** A fifth is refused. | Four is the most one call of Claude Code's question tool takes ([its docs](https://code.claude.com/docs/en/agent-sdk/user-input)). |
 | **The most harmful first.** Within a group, questions are ranked by the harm a wrong value does when nobody is asked. | When the user stops halfway, the answers that matter most are in. |
 | **The planner asks only for a reason**: neither tmb nor what it read of the project gives a value, or what it read makes tmb's value doubtful and a wrong one would do harm. It never fills a group for its own sake. | The ranking says what matters most, not what must be asked. |
-| **One choice is one question.** tmb words it once; only a host's limit on the options in one question splits what is shown. | Two questions on one choice can get two answers that contradict each other. |
+| **One choice is one question, never split.** A question has at most four options; what does not fit is named in it and typed. | Two questions on one choice can get two answers that contradict each other. Four is the most options one question of Claude Code's tool takes. |
+| **An answer is not asked again: only the one that cannot be used is repeated.** The others are stored ([how](#answers-are-stored-one-by-one)). | The user answered the rest already. |
 | **A notice is enough where nothing happens without a later yes**, as with the [feedback program](1_INSTALL.md#bug-reports). | Such a question protects nothing, and it takes the place of one that does. |
 
 The ranking:
@@ -123,9 +124,9 @@ The ranking:
 | Workspace | 1 | Which commands must pass before work is accepted? | The commands the project's files name | Broken work passes as done |
 | Workspace | 2 | Which folders should each copy of the code share? | None: the planner names them from the install step | Each piece of work installs its dependencies again |
 
-The models and how a host is billed are never listed ([Models at setup](#models-at-setup)).
+The models and how a host is billed are never listed. [The models are asked about when the user wants others](#models-on-request).
 
-**`settings_questions` takes two calls.** Called plain, it lays out no card: it gives `recommended`, the values to apply with `settings_set`, and `may_ask`, each question with no stored answer, by group and in rank order, with its id, what tmb sets and what it found. Called with `ask`, the ids the planner picked, it lays those questions out for the host. An id not in `may_ask` is refused. On a host that asks in a form, a call asks one group and says to call again for the other.
+**`settings_questions` takes two calls.** Called plain, it lays out no card: it gives `recommended`, the values to apply with `settings_set`, and `may_ask`, each question with no stored answer, by group and in rank order, with its id, what tmb sets and what it found. Called with `ask`, the ids the planner picked, it lays those questions out for the host. An id that is neither in `may_ask` nor [a model's](#models-on-request) is refused. On a host that asks in a form, a call asks one group and says to call again for the other.
 
 - **Example 1.** A new project has one `gh` login, five local models and three hosts. The plain call lays out no card. The planner sets the branch, the login, all activity, the lists and the checks, and says so.
 - **Example 2.** Origin's default is `main`, and the last pull requests merged into `dev`. The planner asks for the base branch alone.
@@ -180,7 +181,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **No request of its own.** The login is the one a poll's batched ask or a backfill read, as `settings_get` gives it in `detected.account`. At a first session no poll has run yet, and it is the one the read of [the repo's lists](#the-issue-lists-follow-the-project) names, which the same `settings_questions` makes. While neither names one, `gh` is signed out, or it is a first session whose repos all have their lists, so none is read.
 - **Unset is not stored**, so a later `settings_questions` lists it again. A stored account is never asked about or replaced.
 - **In a workspace** the value is the workspace's account. A repo's own [stands](../architecture/CONFIG.md#which-value-wins), and only the logins of the repos without one count.
-- **Refused.** An answer with a word that is no GitHub login is refused, saying what a login is and not repeating what was given. Nothing is stored.
+- **Refused.** An answer with a word that is no GitHub login is refused, saying what a login is and not repeating what was given. No account is stored, and participating picked beside it is refused too.
 - **Edge case 1.** The one login is an agent's own. The planner has named it, so the user says which is theirs, and the planner sets it.
 - **Edge case 2.** An unattended run recommends no account, and an answer there is refused, so the account stays unset.
 
@@ -197,7 +198,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Closed issues.** They stay out until the user asks the planner for them, or sets `sync.issues.state = "all"`: a big repo with thousands of closed issues takes longer to bring in and makes a bigger record.
 - **How it is stored.** `settings_set` writes the preset: the keys it covers go, and the separate ones stay ([CONFIG.md](../architecture/CONFIG.md#choosing-a-preset-then-changing-one-setting)).
 - **To bring in nothing.** No preset does. The user asks for it, and the planner sets [`sync.enabled = false`](../architecture/CONFIG.md#sync).
-- **Participating needs the account.** With no [`account`](../architecture/CONFIG.md#account) set it is refused, naming what to set, and nothing is stored. The planner settles [the login](#the-account-is-ghs-login) first.
+- **Participating needs the account.** With no [`account`](../architecture/CONFIG.md#account) set it is refused, naming what to set, and is not stored. The planner settles [the login](#the-account-is-ghs-login) first.
 - **What counts as set.** A preset, `sync.enabled` either way, the `issues` table, or a key a preset covers, such as `sync.pull_requests.enabled = false`. Setup leaves each as it is.
 - **Example 1.** The user says they want only what involves them. The planner sets participating, and the next `settings_questions` recommends [whose mentions count](#whose-mentions-count).
 - **Example 2.** The user writes `sync.preset = "ignore"` in `.tmb/config.toml`. No session start names issue sync after that.
@@ -239,7 +240,24 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 ## Models at setup
 
-**Setup lists no question about models and searches this machine for no model server. The default init stored for each role stands, and the user changes one by asking the planner**, which sets [`role_models`](../architecture/CONFIG.md#role_models), a local model with its server ([ADAPTERS.md](../architecture/ADAPTERS.md#a-role-on-a-local-model)), or by editing `.tmb/config.toml`.
+**Setup lists no question about models and searches this machine for no model server. The default init stored for each role stands, and the user changes one by [asking the planner](#models-on-request)**, or by editing `.tmb/config.toml`.
+
+### Models on request
+
+**When the user says "change the models", the planner calls `settings_questions` with `ask` set to `role_model:worker` and `role_model:reviewer`.** They are in no group of setup's. A call that asks about models holds at most four questions in all.
+
+| Question | Its options, at most four |
+|---|---|
+| A role's model, `role_model:<role>` | The stored pair, the recommended one, the others the host offers, "Same as this session" while there is room, and last "A local model" when this machine has one a role can use |
+| Which local model, `local_model:<role>`, only after "A local model" was picked | The stored one, then those found, in the order of the search. The question names the others as text to type, and the models left out with why |
+
+- **"A local model" stores nothing.** The `next` of `settings_answer` names the second question to ask, one a role. Its answer is stored with [its server](../architecture/ADAPTERS.md#a-role-on-a-local-model).
+- **The search.** Only a call that asks one of these questions searches this machine for model servers, and only on a host that takes a local server.
+- **Example.** The user wants a local model for the worker, and five are found. The first call asks about both roles, the user picks "A local model" for the worker, and the second call shows four models and names the fifth.
+- **Edge case 1.** No usable local model is found. There is no "A local model" option, and the role's question says which models were left out and why.
+- **Edge case 2.** The server stopped between the question and the answer. The answer is stored, as it names the model and its server.
+
+### How a model's answer is stored
 
 **A session from an older tmb may still show its cards. `settings_answer` takes an answer under each of their ids**: `account`, `issue_sync`, `mentions_from`, `lists`, `role_model:<role>` and `host_billing:<host>`, beside `base_branch`, `checks` and `shared_folders`, each with `:<repo>` in a workspace. A model's answer stores this for the role, under the session's host:
 
@@ -247,7 +265,8 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 |---|---|
 | A hosted pair | Its model and effort |
 | "Same as this session" | The word `session` |
-| A local model | Its model and its server |
+| "A local model" | Nothing yet: `next` names the question on which one |
+| One local model, `<model> at <server>` | Its model and its server |
 | "Use <host>'s default" | No pair: a stored one is removed, and with none stored nothing changes |
 | A typed `<model>`, `<model>:<effort>`, `<model> at <server>` or `<model>, <effort> effort at <server>` | What was typed |
 
@@ -296,10 +315,20 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 
 - **One-line question.** The card asks in one line, such as "Which GitHub login is yours?", with no lead-in and no list of repos.
 - **One short clause per option.** Each option's description is one short clause; the recommended option is marked in its label, with no "Recommended because…".
-- **One card per decision.** No choice is split over two questions tmb words.
+- **One card per decision.** No choice is split over two cards: a question has at most four options.
 - **Plain words.** Setting names and file formats stay off the card.
 
 `settings_answer` takes each answer under its question's text or its stable id, such as `account`, so an answer still matches when a card's text changes.
+
+### Answers are stored one by one
+
+**`settings_answer` stores each answer its question takes. It names each one it refuses in `refused`, with why and the answers the question takes, and `next` says how to ask those questions alone again.** This holds on every host, for cards, a form and numbered text.
+
+- **Example.** The user answers issue sync and types a login with a space. Issue sync is stored, and only the login is asked again.
+- **An answer that needs a refused one is refused with it**, such as participating with no account.
+- **A key pasted into an answer** is refused and never repeated.
+- **Edge case 1.** No answer can be stored. The call is an error, and nothing changed.
+- **Edge case 2.** Nobody can answer in the run. An account or a host's billing is then refused with the whole call.
 
 **Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)). On Codex tmb's tool server shows them in a form, and `settings_questions` answers with what the user picked. On a host with neither, the same questions come as one text the engine words, with each option numbered.** So does a form that is declined, cancelled or cannot be shown, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 

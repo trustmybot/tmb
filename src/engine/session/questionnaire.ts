@@ -35,7 +35,7 @@ export type Question = {
   /** One decision, in plain English. */
   question: string;
   kind: QuestionKind;
-  /** The stored value first on a second run, then the recommended one, then the rest; on a role's model, the recommended one before the stored one. */
+  /** The stored value first on a second run, then the recommended one, then the rest. */
   options: QuestionOption[];
   /** The actual values the answer is about, such as the commands or the branch names tmb found, one line each. */
   found: string[];
@@ -122,14 +122,17 @@ export function namesOption(question: Question, text: string): boolean {
   return optionOf(question, text) !== undefined;
 }
 
+/** The answers a question takes, as one sentence. */
+export function answersTaken({ options, other }: Question): string {
+  return `Its answers are: ${[options.map(({ label }) => label).join(", "), other ?? ""].filter((part) => part !== "").join(", or ")}.`;
+}
+
 /**
  * The refusal of an answer: `problem` with the question, then the answers it takes. It repeats nothing
  * given, on any card, as a key can be pasted into each (trustmybot/tmb#838).
  */
 export function refusedAnswer(question: Question, problem = "what was given is not an answer to"): AnswerError {
-  const choices = question.options.map((option) => option.label).join(", ");
-  const typed = question.other === null ? "" : `${choices === "" ? "" : ", or "}${question.other}`;
-  return new AnswerError(`${question.topic}: ${problem} "${question.question}" Its answers are: ${choices}${typed}. ${NOT_REPEATED.charAt(0).toUpperCase()}${NOT_REPEATED.slice(1)}.`);
+  return new AnswerError(`${question.topic}: ${problem} "${question.question}" ${answersTaken(question)} ${NOT_REPEATED.charAt(0).toUpperCase()}${NOT_REPEATED.slice(1)}.`);
 }
 
 function oneValue(question: Question, given: unknown): { value: string; clears: boolean } {

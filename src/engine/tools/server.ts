@@ -204,7 +204,7 @@ export class ToolSession {
     private readonly hostFamily?: string,
     /** The start id and model of a local role start, when the server runs in one. */
     private readonly localRoleStart?: LocalRoleStart,
-    /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
+    /** Finds local model servers on this machine when settings_questions is asked for a role's model, never on a plain call; without it none is searched. */
     private readonly localModels?: LocalModelsFinder,
     /** The sessions whose tool servers run: the command line hands it the leases' reader. */
     private readonly connections?: ProjectConnections,

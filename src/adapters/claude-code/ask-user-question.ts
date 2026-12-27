@@ -148,7 +148,8 @@ export const askUserQuestion: QuestionUi = {
       }
       const id = typed.find((candidate) => candidate.question === key)?.id ?? (questions.has(key) ? key : undefined);
       if (id === undefined) throw unknownKey(questionnaire);
-      lists.set(id, [...(lists.get(id) ?? []), ...typedTexts(answer)]);
+      // The question may have had options, and so marks and "none of these", when its card was laid out.
+      lists.set(id, [...(lists.get(id) ?? []), ...typedTexts(answer).filter((text) => !isNotHere(text)).map(unmarked)]);
     }
     // Every part answered with "none of these" is the question's own "none".
     return answersOf(questionnaire, lists);

@@ -2,7 +2,7 @@
 // session's cards hold, which setup no longer asks and settings_answer still reads.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { keepBackfillAccount, type OnboardInputs, onboardQuestionnaire, type Questionnaire, readSettings, sessionQuestions, writeSetting } from "../../src/engine/index.ts";
+import { keepBackfillAccount, LOCAL_MODEL_CHOICE, type OnboardInputs, onboardQuestionnaire, type Question, type Questionnaire, type QuestionOption, readSettings, sessionQuestions, writeSetting } from "../../src/engine/index.ts";
 import type { Store } from "../../src/engine/record/index.ts";
 import { emptyRepo } from "./project.ts";
 
@@ -24,10 +24,20 @@ export function severalLogins(store: Store, project: string): void {
   writeSetting(store, { kind: "human" }, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
 }
 
+/** A role's model question as an older session laid it out: the recommended pair first, and each local model found an option of its own. */
+function olderModelQuestion(question: Question, { localModels = [] }: OnboardInputs): Question {
+  const now = question.options.filter(({ value }) => value !== LOCAL_MODEL_CHOICE);
+  const local = localModels
+    .flatMap(({ name, url, models }) => models.map(({ model }): QuestionOption => ({ value: `${model} at ${url}`, label: `${model} at ${url}`, detail: `On this machine, through ${name}`, whole: true })))
+    .filter(({ value }) => !now.some((option) => option.value === value));
+  return { ...question, options: [...now.filter(({ recommended }) => recommended), ...now.filter(({ recommended }) => !recommended), ...local] };
+}
+
 /** The questions on an older session's cards, which held none on a repo's own setup, as the settings now word them. */
 export function olderSessionQuestions(store: Store, project: string, inputs: OnboardInputs = {}): Questionnaire {
   const { name, questions } = sessionQuestions(onboardQuestionnaire(project, readSettings(store), { ...inputs, answering: true }));
-  return { name, questions: questions.filter(({ id }) => !/^(base_branch|checks|shared_folders)\b/.test(id)) };
+  const older = questions.filter(({ id }) => !/^(base_branch|checks|shared_folders|local_model)\b/.test(id));
+  return { name, questions: older.map((question) => (question.id.startsWith("role_model:") ? olderModelQuestion(question, inputs) : question)) };
 }
 
 /** What settings_questions gives for one group it lays out. */

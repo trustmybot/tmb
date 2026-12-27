@@ -1,11 +1,11 @@
 // Local models on each role's model question: offering them on hosts that take a local server, keeping them
 // out on hosts that do not, and reading the answers of an older session's card back after the server stops.
 import { createServer as createHttpServer, type Server } from "node:http";
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { olderSessionQuestions } from "../../../lib/setup-questions.ts";
-import { hostStartPlan, onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { olderSessionQuestions, type Shown } from "../../../lib/setup-questions.ts";
+import { hostStartPlan, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { hostStartOf } from "../../../../src/engine/tools/handlers/start-on.ts";
-import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
+import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE, MAX_EXCLUDED_NAMED, type OnboardInputs, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questionUi, setUpEachTest, store } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -52,57 +52,64 @@ describe("local models in onboardQuestionnaire", () => {
   const SERVER_A = "http://127.0.0.1:11434";
   const SERVER_B = "http://127.0.0.1:1234";
 
-  test("adds local options after hosted ones, never recommended, labelled with their server, notes unknown tool support, and lists excluded models in found", () => {
+  const modelsOf = (inputs: OnboardInputs) => {
+    const { questions } = onboardQuestionnaire(project, readSettings(store), { host: "host-local", ...inputs });
+    return { worker: questions.find((q) => q.id === "role_model:worker")!, local: questions.find((q) => q.id === "local_model:worker") };
+  };
+
+  test("adds one option for a local model after the hosted ones, and a question that gives each with its server, notes unknown tool support and lists excluded models in found", () => {
     registerHostModels("host-local", { takesServer: true });
     try {
       const localModels: FoundLocalServer[] = [
-        {
-          name: "Ollama",
-          url: SERVER_A,
-          models: [{ model: "qwen3:8b", toolsKnown: true }],
-          excluded: [{ model: "gemma:2b", reason: "cannot call tools" }],
-        },
-        {
-          name: "LM Studio",
-          url: SERVER_B,
-          models: [
-            { model: "qwen3:8b", toolsKnown: false },
-            { model: "mistral-7b", toolsKnown: false },
-          ],
-          excluded: [],
-        },
+        { name: "Ollama", url: SERVER_A, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [{ model: "gemma:2b", reason: "cannot call tools" }] },
+        { name: "LM Studio", url: SERVER_B, models: [{ model: "qwen3:8b", toolsKnown: false }, { model: "mistral-7b", toolsKnown: false }], excluded: [] },
       ];
-      const whole = onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host: "host-local", localModels });
-      const worker = whole.questions.find((q) => q.id === "role_model:worker")!;
-      expect(worker.options.map((o) => ({ value: o.value, label: o.label, detail: o.detail, recommended: o.recommended ?? false }))).toEqual([
-        { value: "model-a:mid", label: "Model A, mid effort", detail: "A fair pair for most work.", recommended: true },
-        { value: "model-b", label: "Model B", detail: "A cheaper model for light work.", recommended: false },
-        { value: "session", label: "Same as this session", detail: "The starting session's model, maybe the dearest", recommended: false },
-        { value: `qwen3:8b at ${SERVER_A}`, label: `qwen3:8b at ${SERVER_A}`, detail: "On this machine, through Ollama; free, slower", recommended: false },
-        { value: `qwen3:8b at ${SERVER_B}`, label: `qwen3:8b at ${SERVER_B}`, detail: "On this machine, through LM Studio; tools not reported", recommended: false },
-        { value: `mistral-7b at ${SERVER_B}`, label: `mistral-7b at ${SERVER_B}`, detail: "On this machine, through LM Studio; tools not reported", recommended: false },
+      const { worker, local } = modelsOf({ models: ADVICE, localModels });
+      expect(worker.options.map((o) => [o.value, o.label, o.recommended ?? false])).toEqual([
+        ["model-a:mid", "Model A, mid effort", true],
+        ["model-b", "Model B", false],
+        ["session", "Same as this session", false],
+        [LOCAL_MODEL_CHOICE, "A local model", false],
       ]);
-      expect(worker.found).toEqual(["gemma:2b (cannot call tools)"]);
+      expect(worker.found).toEqual([]);
+      expect(local!.question).toBe("Which local model for the worker?");
+      expect(local!.options.map((o) => ({ value: o.value, label: o.label, detail: o.detail }))).toEqual([
+        { value: `qwen3:8b at ${SERVER_A}`, label: `qwen3:8b at ${SERVER_A}`, detail: "On this machine, through Ollama; free, slower" },
+        { value: `qwen3:8b at ${SERVER_B}`, label: `qwen3:8b at ${SERVER_B}`, detail: "On this machine, through LM Studio; tools not reported" },
+        { value: `mistral-7b at ${SERVER_B}`, label: `mistral-7b at ${SERVER_B}`, detail: "On this machine, through LM Studio; tools not reported" },
+      ]);
+      expect(local!.found).toEqual(["gemma:2b (cannot call tools)"]);
     } finally {
       registerHostModels("host-local", {});
     }
   });
 
-  test("caps offered local options at MAX_LOCAL_MODEL_OPTIONS in server order and names overflow models in found", () => {
+  test("gives at most four local models, the stored one first and the rest in the order found, and names the others in found", () => {
     registerHostModels("host-local", { takesServer: true });
     try {
-      const models = Array.from({ length: MAX_LOCAL_MODEL_OPTIONS + 3 }, (_, i) => ({ model: `m-${i}`, toolsKnown: true }));
-      const whole = onboardQuestionnaire(project, readSettings(store), {
-        host: "host-local",
-        localModels: [{ name: "Ollama", url: SERVER_A, models, excluded: [] }],
-      });
-      const worker = whole.questions.find((q) => q.id === "role_model:worker")!;
-      // The host's default + MAX_LOCAL_MODEL_OPTIONS local options
-      expect(worker.options).toHaveLength(1 + MAX_LOCAL_MODEL_OPTIONS);
-      expect(worker.options.slice(1).map((o) => o.label)).toEqual(Array.from({ length: MAX_LOCAL_MODEL_OPTIONS }, (_, i) => `m-${i} at ${SERVER_A}`));
-      expect(worker.found).toHaveLength(1);
-      expect(worker.found[0]).toContain(`m-${MAX_LOCAL_MODEL_OPTIONS} at ${SERVER_A}`);
-      expect(worker.found[0]).toContain(`m-${MAX_LOCAL_MODEL_OPTIONS + 2} at ${SERVER_A}`);
+      const models = Array.from({ length: 6 }, (_, i) => ({ model: `m-${i}`, toolsKnown: true }));
+      const localModels = [{ name: "Ollama", url: SERVER_A, models, excluded: [] }];
+      const labels = () => modelsOf({ localModels }).local!.options.map((o) => o.label.split(" at ")[0]);
+      expect(labels()).toEqual(["m-0", "m-1", "m-2", "m-3"]);
+      expect(modelsOf({ localModels }).local!.found).toEqual([`more local models available as typed answers: m-4 at ${SERVER_A}, m-5 at ${SERVER_A}`]);
+      for (const [model, others] of [["m-5", ["m-0", "m-1", "m-2"]], ["gone", ["m-0", "m-1", "m-2"]]] as const) {
+        writeSetting(store, HUMAN, "role_models", { "host-local": { worker: { model, server: SERVER_A } } });
+        expect(labels()).toEqual([model, ...others]);
+        expect(modelsOf({ localModels }).local!.options[0]!.stored).toBe(true);
+        expect(modelsOf({ localModels }).worker.options.map((o) => o.value)).toEqual([`${model} at ${SERVER_A}`, HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE]);
+      }
+    } finally {
+      registerHostModels("host-local", {});
+    }
+  });
+
+  test("with no usable local model, offers none and says on the role's question what was left out", () => {
+    registerHostModels("host-local", { takesServer: true });
+    try {
+      const { worker, local } = modelsOf({ models: ADVICE, localModels: [{ name: "Ollama", url: SERVER_A, models: [], excluded: [{ model: "gemma:2b", reason: "cannot call tools" }] }] });
+      expect(worker.options.map((o) => o.value)).toEqual(["model-a:mid", "model-b", "session"]);
+      expect(worker.found).toEqual(["gemma:2b (cannot call tools)"]);
+      expect(local).toBeUndefined();
     } finally {
       registerHostModels("host-local", {});
     }
@@ -117,7 +124,7 @@ describe("local models in onboardQuestionnaire", () => {
           { name: "Ollama", url: SERVER_A, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: excluded.slice(0, 2) },
           { name: "LM Studio", url: SERVER_B, models: [], excluded: excluded.slice(2) },
         ];
-        return onboardQuestionnaire(project, readSettings(store), { host: "host-local", localModels }).questions.find((q) => q.id === "role_model:worker")!.found;
+        return onboardQuestionnaire(project, readSettings(store), { host: "host-local", localModels }).questions.find((q) => q.id === "local_model:worker")!.found;
       };
       const named = Array.from({ length: MAX_EXCLUDED_NAMED }, (_, i) => `x-${i} (cannot call tools)`);
       expect(foundWith(MAX_EXCLUDED_NAMED)).toEqual(named);
@@ -139,7 +146,7 @@ describe("local models in onboardQuestionnaire", () => {
       const asked = onboardQuestionnaire(project, readSettings(store), { host: "host-no-advice", localModels }).questions.filter((q) => q.id.startsWith("role_model:"));
       expect(asked.map((q) => q.id)).toEqual(["role_model:worker", "role_model:reviewer"]);
       expect(asked[0]!.options[0]).toMatchObject({ value: HOST_DEFAULT_MODEL, label: "Use HostNoAdvice's default", recommended: true, stored: true });
-      expect(asked[0]!.options[1]).toMatchObject({ value: `qwen3:8b at ${SERVER_A}`, label: `qwen3:8b at ${SERVER_A}` });
+      expect(asked[0]!.options[1]).toMatchObject({ value: LOCAL_MODEL_CHOICE });
 
       const skipped = onboardQuestionnaire(project, readSettings(store), { host: "host-no-server", localModels }).questions.filter((q) => q.id.startsWith("role_model:"));
       expect(skipped).toEqual([]);
@@ -188,8 +195,7 @@ describe("settings_answer with local servers", () => {
       const workerQ = asked.find((q) => q.id === "role_model:worker")!;
       const reviewerQ = asked.find((q) => q.id === "role_model:reviewer")!;
       expect(workerQ.options.map((o) => o.label)).toEqual(["Use host-a's default", `qwen3:8b at ${stub.url}`]);
-      expect(workerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
-      expect(reviewerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
+      expect(reviewerQ.options).toEqual(workerQ.options);
       expect(JSON.stringify(workerQ)).not.toContain("nomic-embed-text");
 
       // Stop the stub server BEFORE answering.
@@ -299,36 +305,85 @@ describe("settings_answer with local servers", () => {
     }
   });
 
-  test("marks a stored pair as stored when the server was found under its other loopback name", () => {
+  test("marks a stored local model as stored once, also when its server is found under its other loopback name", () => {
     registerHostModels("host-a", { takesServer: true });
     try {
-      const stored = { model: "qwen3:8b", server: "http://localhost:11434" };
-      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: stored } });
-      const localModels = [{ name: "Ollama", url: "http://127.0.0.1:11434", models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
-      const worker = onboardQuestionnaire(project, readSettings(store), { host: "host-a", localModels }).questions.find((q) => q.id === "role_model:worker")!;
-      expect(worker.options.map((o) => [o.value, o.stored ?? false])).toEqual([[HOST_DEFAULT_MODEL, false], ["qwen3:8b at http://localhost:11434", true]]);
+      for (const server of ["http://127.0.0.1:11434", "http://localhost:11434"]) {
+        writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "qwen3:8b", server } } });
+        const localModels = [{ name: "Ollama", url: "http://127.0.0.1:11434", models: [{ model: "a:1b", toolsKnown: true }, { model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
+        const { questions } = onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host: "host-a", localModels });
+        const local = questions.find((q) => q.id === "local_model:worker")!;
+        expect(local.options.map((o) => [o.value, o.stored ?? false])).toEqual([[`qwen3:8b at ${server}`, true], ["a:1b at http://127.0.0.1:11434", false]]);
+        expect(questions.find((q) => q.id === "role_model:worker")!.options.map((o) => [o.value, o.stored ?? false])).toEqual([[`qwen3:8b at ${server}`, true], ["model-a:mid", false], ["model-b", false], ["session", false], [LOCAL_MODEL_CHOICE, false]]);
+      }
     } finally {
       registerHostModels("host-a", {});
     }
   });
+});
 
-  test("marks a stored local model as stored without duplicating it when the server lists it again", () => {
+describe("the models asked for by id", () => {
+  const SERVER = "http://127.0.0.1:11434";
+  const IDS = ["role_model:worker", "role_model:reviewer"];
+  const LOCAL_IDS = ["local_model:worker", "local_model:reviewer"];
+  const found = (...models: string[]): FoundLocalServer[] => [{ name: "Ollama", url: SERVER, models: models.map((model) => ({ model, toolsKnown: true })), excluded: [] }];
+  let searches = 0;
+  const on = (servers: FoundLocalServer[] = found("m-0", "m-1", "m-2", "m-3", "m-4")) => ({ ...context({ ui: "as-given" }), modelAdvice: ADVICE, localModels: async () => (searches++, servers) });
+  const asked = async (ask: string[], using = on()) => ((await onboardQuestions(store, PLANNER, { ask }, using)).ask as Shown<Question[]>).flatMap(({ group, show }) => show.map((question) => ({ group, ...question })));
+  const answered = (answers: Record<string, string>) => onboardAnswer(store, PLANNER, { answers }, on());
+
+  beforeEach(() => {
+    searches = 0;
     registerHostModels("host-a", { takesServer: true });
-    try {
-      const server = "http://127.0.0.1:11434";
-      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "qwen3:8b", server } } });
-      const whole = onboardQuestionnaire(project, readSettings(store), {
-        models: ADVICE,
-        host: "host-a",
-        localModels: [{ name: "Ollama", url: server, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }],
-      });
-      const worker = whole.questions.find((q) => q.id === "role_model:worker")!;
-      const matching = worker.options.filter((o) => o.value === `qwen3:8b at ${server}`);
-      expect(matching).toHaveLength(1);
-      expect(matching[0]).toMatchObject({ label: `qwen3:8b at ${server}`, stored: true });
-      expect(worker.options[1]).toBe(matching[0]);
-    } finally {
-      registerHostModels("host-a", {});
-    }
+  });
+  afterEach(() => registerHostModels("host-a", {}));
+
+  test("are a question a role of at most four options, the stored pair first and a local model last, what does not fit typed; a plain call lists none", async () => {
+    expect(JSON.stringify((await onboardQuestions(store, PLANNER, {}, on())).may_ask)).not.toContain("model");
+    expect(searches).toBe(0);
+    writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "own" } } });
+    const [worker, reviewer] = await asked(IDS);
+    expect(searches).toBe(1);
+    expect(worker!.group).toBe("models");
+    expect(worker!.options.map(({ value }) => value)).toEqual(["own", "model-a:mid", "model-b", LOCAL_MODEL_CHOICE]);
+    expect(worker!.found).toEqual(["more answers to type: Same as this session"]);
+    expect(reviewer!.options.map(({ value }) => value)).toEqual(["model-a:mid", "model-b", "session", LOCAL_MODEL_CHOICE]);
+    expect(answered({ "role_model:worker": "Same as this session" }).stored).toEqual(["Worker model"]);
+    expect(readSettings(store).role_models!["host-a"]!.worker).toEqual({ model: "session" });
+  });
+
+  test("a local model picked stores nothing and leads to one question a role, whose pick, or typed text, is stored with its server", async () => {
+    const picked = answered({ "role_model:worker": "A local model", "role_model:reviewer": "A local model" });
+    expect(picked).toEqual({ stored: [], unchanged: [], next: expect.stringContaining(`call settings_questions with ask ${JSON.stringify(LOCAL_IDS)}`) });
+    expect(readSettings(store).role_models).toBeNull();
+    const local = await asked(LOCAL_IDS);
+    expect(local.map(({ id, options }) => [id, options.length])).toEqual(LOCAL_IDS.map((id) => [id, 4]));
+    expect(answered({ "local_model:worker": local[0]!.options[1]!.label, "local_model:reviewer": `m-4 at ${SERVER}` })).toEqual({ stored: ["Worker model", "Review model"], unchanged: [] });
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "m-1", server: SERVER }, reviewer: { model: "m-4", server: SERVER } } });
+  });
+
+  test("a local model named with no server is refused, and that question alone asked again", () => {
+    const { stored, refused, next } = answered({ "local_model:worker": "m-1", "role_model:reviewer": "Model B" });
+    expect(stored).toEqual(["Review model"]);
+    expect(refused).toMatchObject([{ id: "local_model:worker", why: expect.stringContaining("<model>") }]);
+    expect(next).toContain('ask ["local_model:worker"]');
+    expect(answered({ "role_model:worker": "A local model", "local_model:worker": "m-1", "role_model:reviewer": "Model B" }).next!.match(/settings_questions/g)).toHaveLength(1);
+  });
+
+  test("with no local model found, or on a host that takes no server, offer none, and the local question is refused with what to do", async () => {
+    expect((await asked(["role_model:worker"], on([])))[0]!.options.map(({ value }) => value)).toEqual(["model-a:mid", "model-b", "session"]);
+    await expect(onboardQuestions(store, PLANNER, { ask: ["local_model:worker"] }, on([]))).rejects.toThrow("no local model it can use was found on this machine");
+    registerHostModels("host-a", {});
+    searches = 0;
+    expect((await asked(["role_model:worker"]))[0]!.options.map(({ value }) => value)).not.toContain(LOCAL_MODEL_CHOICE);
+    expect(searches).toBe(0);
+  });
+
+  test("hold at most four questions in a call, setup's included, and none in an unattended run", async () => {
+    await expect(onboardQuestions(store, PLANNER, { ask: [...IDS, ...LOCAL_IDS, "checks"] }, on())).rejects.toThrow("a call that asks about models takes at most 4 questions, and 5 are picked");
+    expect(await asked([...IDS, "checks", "shared_folders"])).toHaveLength(4);
+    searches = 0;
+    expect((await onboardQuestions(store, PLANNER, { ask: IDS }, { ...on(), unattended: true })).ask).toBeUndefined();
+    expect(searches).toBe(0);
   });
 });

@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { adapter } from "../../../src/adapters/codex/index.ts";
 import { plannedDoctor } from "../../../src/cli/commands/doctor/index.ts";
-import { type Answers, type CommandPlan, type CommandPlans, DEFAULT_LABEL_LIST, type FeedbackEnv, type PlannedRun, type Question, type QuestionForm, type QuestionOption, readSettings, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
+import { type Answers, type CommandPlan, type CommandPlans, DEFAULT_LABEL_LIST, type FeedbackEnv, type LocalModelsFinder, type PlannedRun, type Question, type QuestionForm, type QuestionOption, readSettings, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { LOGINS, severalLogins, type Shown } from "../../lib/setup-questions.ts";
@@ -30,9 +30,9 @@ afterEach(async () => {
   for (const close of open.splice(0).reverse()) await close();
 });
 
-function toolSession(project: string, more: { unattended?: boolean; feedback?: FeedbackEnv; commandPlans?: CommandPlans; host?: string } = {}): ToolSession {
+function toolSession(project: string, more: { unattended?: boolean; feedback?: FeedbackEnv; commandPlans?: CommandPlans; host?: string; localModels?: LocalModelsFinder } = {}): ToolSession {
   const none = undefined;
-  const session = new ToolSession(project, more.host ?? "codex", more.unattended ?? false, more.feedback, none, none, none, none, none, adapter.recommendModels, none, null, none, none, none, none, none, none, none, none, none, none, none, none, none, none, none, more.commandPlans, none, adapter.askInForms);
+  const session = new ToolSession(project, more.host ?? "codex", more.unattended ?? false, more.feedback, none, none, none, none, none, adapter.recommendModels, none, null, none, none, none, none, none, none, none, none, none, none, none, none, more.localModels, none, none, more.commandPlans, none, adapter.askInForms);
   open.push(() => session.close());
   return session;
 }
@@ -119,6 +119,39 @@ describe.each(PROTOCOLS)("onboarding's questions, protocol %s", (protocol) => {
     expect(client.forms).toHaveLength(2);
     expect(Object.keys(second.answers!)).toEqual(["checks:web"]);
     expect(second.then).not.toContain("again with ask");
+  });
+
+  test("with a refused answer, leave the others stored, and a form then asks the refused question alone", async () => {
+    let typed = "not a login!";
+    const typing = (form: QuestionForm) => Object.values(form.requestedSchema.properties)[0]!.oneOf === undefined;
+    const client = await connected(protocol, toolSession(project), (form) => filling([[/login is yours/, typing(form) ? typed : "Something else"], [/GitHub repo/, "Ignore"]])(form));
+    const { answers } = await told(client, "settings_questions", { ask: ["account", "issue_sync"] });
+    const result = await told(client, "settings_answer", { answers });
+    expect(result).toMatchObject({ stored: ["Issue sync"], refused: [{ id: "account", why: expect.stringContaining("Its answers are: ") }] });
+    expect(result.next).toContain('call settings_questions with ask ["account"].');
+    expect(readSettings(store)).toMatchObject({ account: null, sync: { preset: "ignore" } });
+    typed = "ann";
+    const again = await told(client, "settings_questions", ASK);
+    expect(again.answers).toEqual({ account: "ann" });
+    expect(Object.keys(client.forms.at(-2)!.requestedSchema.properties)).toHaveLength(1);
+  });
+
+  test("on the models, asked by id, are one field a role, and a local model picked leads to a field a role whose pick is stored with its server", async () => {
+    const server = "http://127.0.0.1:11434";
+    const found = [{ name: "Ollama", url: server, models: ["m-0", "m-1", "m-2", "m-3", "m-4"].map((model) => ({ model, toolsKnown: true })), excluded: [] }];
+    const client = await connected(protocol, toolSession(project, { localModels: async () => found }), filling([[/Model and effort/, "A local model"], [/Which local model/, "m-2 at"]]));
+    const picked = await told(client, "settings_questions", { ask: ["role_model:worker", "role_model:reviewer"] });
+    const { next } = await told(client, "settings_answer", { answers: picked.answers });
+    expect(next).toContain('ask ["local_model:worker","local_model:reviewer"]');
+    const local = await told(client, "settings_questions", { ask: ["local_model:worker", "local_model:reviewer"] });
+    for (const form of client.forms) {
+      const fields = Object.values(form.requestedSchema.properties);
+      expect(fields).toHaveLength(2);
+      // The last pick of a field is to type the answer.
+      for (const { oneOf } of fields) expect(oneOf!.length).toBeLessThanOrEqual(5);
+    }
+    await told(client, "settings_answer", { answers: local.answers });
+    expect(readSettings(store).role_models?.codex).toEqual({ worker: { model: "m-2", server }, reviewer: { model: "m-2", server } });
   });
 
   test("come whole as numbered text when the form is declined, cancelled, fails or cannot be read, and store nothing", async () => {

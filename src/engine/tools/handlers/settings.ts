@@ -120,7 +120,7 @@ export const settingsSetSchema: InputSchema = {
     sync: {
       type: "object",
       description:
-        "Only the user's answer: what comes in from the remote. enabled: false turns all of sync off and keeps the rest. preset: all-activity (default: everything), participating (what involves account, which it needs), ignore (the least: pull requests account or tmb opened, issues a tool names), custom; choosing one drops each kind's enabled and filter, and giving one of those makes it custom, the other values kept. mentions_from: anyone (default) or members, whose mentions bring an item in. Then a table per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the user's change to a remote issue's labels, type, assignees or priority to the remote; issues, notes and decisions post each one written in tmb from then on, agents' words included, and an issue not queued, such as an older one, only when the user edits it, with its whole text, under the account gh is signed in as; taking a kind out drops what waits of it; a public repo shows all of it to anyone at once, and an @name in it notifies that person); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, commented, mentioned, team-mentioned; pull_requests also review-requested), which needs account, but for authored alone on pull_requests. A kind given replaces its own table; the others stay.",
+        "tmb's recommended value while unset, else only on the user's word: what comes in from the remote. enabled: false turns all of sync off and keeps the rest. preset: all-activity (default: everything), participating (what involves account, which it needs), ignore (the least: pull requests account or tmb opened, issues a tool names), custom; choosing one drops each kind's enabled and filter, and giving one of those makes it custom, the other values kept. mentions_from: anyone (default) or members, whose mentions bring an item in. Then a table per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the user's change to a remote issue's labels, type, assignees or priority to the remote; issues, notes and decisions post each one written in tmb from then on, agents' words included, and an issue not queued, such as an older one, only when the user edits it, with its whole text, under the account gh is signed in as; taking a kind out drops what waits of it; a public repo shows all of it to anyone at once, and an @name in it notifies that person); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, commented, mentioned, team-mentioned; pull_requests also review-requested), which needs account, but for authored alone on pull_requests. A kind given replaces its own table; the others stay.",
       additionalProperties: { type: ["object", "string", "boolean"], additionalProperties: {} },
     },
     role_hosts: {
@@ -155,12 +155,12 @@ export const settingsSetSchema: InputSchema = {
     labels: {
       type: ["object", "string"],
       description:
-        "Only on the user's word; replaces the label list: \"remote\" to follow the issue remote's, or groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
+        "tmb's recommended value while unset, else only on the user's word; replaces the label list: \"remote\" to follow the issue remote's, or groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
       additionalProperties: { type: "object" },
     },
     account: {
       type: ["string", "array"],
-      description: "Only on the user's word: their GitHub login on the remote, or a list of their logins. Left unset, every issue is the user's.",
+      description: "tmb's recommended value while unset, else only on the user's word: the user's GitHub login on the remote, or a list of their logins. Left unset, every issue is the user's.",
       pattern: ACCOUNT_PATTERN,
       items: { type: "string", pattern: ACCOUNT_PATTERN },
       minItems: 1,
@@ -192,12 +192,12 @@ export const settingsSetSchema: InputSchema = {
     },
     types: {
       type: ["object", "string"],
-      description: "Only on the user's word: {<GitHub issue type>: what it means}, or \"remote\".",
+      description: "tmb's recommended value while unset, else only on the user's word: {<GitHub issue type>: what it means}, or \"remote\".",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     fields: {
       type: ["object", "string"],
-      description: "Only on the user's word: {<GitHub issue field>: [allowed values]}; [] allows any. Or \"remote\".",
+      description: "tmb's recommended value while unset, else only on the user's word: {<GitHub issue field>: [allowed values]}; [] allows any. Or \"remote\".",
       additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
     },
     required: {

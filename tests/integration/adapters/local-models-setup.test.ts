@@ -1,8 +1,9 @@
 // Local models at setup on Claude Code and Codex, through the tool server's session: setup searches for none
-// and asks nothing about models, and what the user picks on an older session's cards is what is stored.
+// and asks nothing about models, a user who wants another model is asked by id, and what the user picks, on an
+// older session's cards too, is what is stored.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,7 +11,7 @@ import type { AskUserQuestionLayout, CardQuestion } from "../../../src/adapters/
 import { adapterById } from "../../../src/adapters/index.ts";
 import { findLocalModels, type LocalModelsFinder, type ModelAdvice, readSettings, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { olderSessionQuestions, signedIn } from "../../lib/setup-questions.ts";
+import { olderSessionQuestions, type Shown, signedIn } from "../../lib/setup-questions.ts";
 import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -103,7 +104,86 @@ test.each(["claude-code", "codex", "antigravity"])("on %s, a new project with on
   expect(listsAsked).toBe(0);
 });
 
-describe("a local model picked on Claude Code's cards", () => {
+describe("the models asked for by id on Claude Code, with five local models found", () => {
+  const ROLES = ["worker", "reviewer"];
+  const idsOf = (kind: string) => ROLES.map((role) => `${kind}:${role}`);
+  const server = () => `http://127.0.0.1:${port}`;
+  const cardsOf = async (session: ToolSession, ask: string[]) => (await called<{ ask: Shown<AskUserQuestionLayout> }>(session, "settings_questions", { ask })).ask.flatMap(({ show }) => show.cards.flatMap((card) => card.questions));
+
+  beforeEach(() => {
+    models = Array.from({ length: 5 }, (_, at) => `m-${at}`);
+  });
+
+  test("are one question a role, none split, with one option for a local model, whose pick leads to one question a role and is stored with its server", async () => {
+    writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: { model: "claude-opus-5-5", effort: "high" } } });
+    const session = toolSession("claude-code", searching);
+    const cards = await cardsOf(session, idsOf("role_model"));
+    expect(cards.map(({ question }) => question)).toEqual(ROLES.map((role) => expect.stringContaining(`Model and effort for the ${role}?`)));
+    for (const { question, options } of cards) {
+      expect(options).toHaveLength(4);
+      expect(options.at(-1)!.label).toBe("A local model");
+      expect(question).not.toContain("Part ");
+    }
+    expect(cards[0]!.options[0]!.label).toEndWith("(stored now)");
+
+    const picked = await called<{ stored: string[]; next: string }>(session, "settings_answer", { answers: Object.fromEntries(cards.map(({ question }) => [question, "A local model"])) });
+    expect(picked).toMatchObject({ stored: [], next: expect.stringContaining(JSON.stringify(idsOf("local_model"))) });
+    const local = await cardsOf(session, idsOf("local_model"));
+    expect(local.map(({ options }) => options.map(({ label }) => label))).toEqual(ROLES.map(() => [0, 1, 2, 3].map((at) => `m-${at} at ${server()}`)));
+    expect(local[0]!.question).toContain(`m-4 at ${server()}`);
+    const answers = { [local[0]!.question]: local[0]!.options[2]!.label, [local[1]!.question]: `m-4 at ${server()}` };
+    expect(await answered("claude-code", answers)).toEqual({ stored: ["Worker model", "Review model"], unchanged: [] });
+    expect(readSettings(store).role_models?.["claude-code"]).toEqual({ worker: { model: "m-2", server: server() }, reviewer: { model: "m-4", server: server() } });
+    const [again] = await cardsOf(session, ["local_model:worker"]);
+    expect(again!.options.map(({ label }) => label)).toEqual([`m-2 at ${server()} (stored now)`, ...[0, 1, 3].map((at) => `m-${at} at ${server()}`)]);
+    expect(await answered("claude-code", { [again!.question]: again!.options[0]!.label })).toEqual({ stored: [], unchanged: ["Worker model"] });
+  });
+
+  test("with one local model, None of these beside it leaves the role as it is", async () => {
+    models = ["m-0"];
+    const [card] = await cardsOf(toolSession("claude-code", searching), ["local_model:worker"]);
+    expect(card!.options.map(({ label }) => label)).toEqual([`m-0 at ${server()}`, "None of these"]);
+    expect(await answered("claude-code", { [card!.question]: "None of these" })).toEqual({ stored: [], unchanged: [] });
+    expect(readSettings(store).role_models).toBeNull();
+  });
+
+  test("in numbered text take the numbers it shows, and a refused answer leaves the others stored", async () => {
+    const session = toolSession("claude-code", searching);
+    await called(session, "settings_questions", { ask: [...idsOf("local_model"), "role_model:worker"], as_text: true });
+    const { stored, refused, next } = await called<{ stored: string[]; refused: { id: string }[]; next: string }>(session, "settings_answer", { answers: { "local_model:worker": "2", "local_model:reviewer": "9" } });
+    expect(stored).toEqual(["Worker model"]);
+    expect(refused.map(({ id }) => id)).toEqual(["local_model:reviewer"]);
+    expect(next).toContain('ask ["local_model:reviewer"] and as_text true.');
+    expect(readSettings(store).role_models?.["claude-code"]).toEqual({ worker: { model: "m-1", server: server() } });
+  });
+
+  test("a refused answer on the cards leaves the others stored, and only its question is laid out again", async () => {
+    const session = toolSession("claude-code", searching);
+    const ids = ["issue_sync", "role_model:worker", "role_model:reviewer"];
+    signedIn(store, project, "octo/shop", "octo");
+    const cards = await cardsOf(session, ids);
+    const [sync, worker, reviewer] = cards.map(({ question }) => question);
+    const result = await called<{ stored: string[]; refused: { id: string; why: string }[]; next: string }>(session, "settings_answer", { answers: { [sync!]: "Ignore", [worker!]: ["Opus, high effort", "A local model"], [reviewer!]: "Opus, high effort" } });
+    expect(result.stored).toEqual(["Issue sync", "Review model"]);
+    expect(result.refused).toMatchObject([{ id: "role_model:worker", why: expect.stringContaining("Its answers are: ") }]);
+    const again = JSON.parse(/ask (\[.*?\])/.exec(result.next)![1]!) as string[];
+    expect((await cardsOf(session, again)).map(({ question }) => question)).toEqual([worker!]);
+  });
+
+  test("a setup question with more options than four is not split either: the rest are named, and taken typed", async () => {
+    writeFileSync(path.join(project, "package.json"), JSON.stringify({ scripts: { lint: "l", typecheck: "t", test: "u" } }));
+    for (const file of ["Cargo.toml", "go.mod"]) writeFileSync(path.join(project, file), "");
+    const cards = await cardsOf(toolSession("claude-code", neverSearching), ["checks"]);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.options.map(({ label }) => label).at(-1)).toBe("No checks");
+    expect(cards[0]!.options).toHaveLength(4);
+    expect(cards[0]!.question).toMatch(/more answers to type: .*cargo test/);
+    await answered("claude-code", { [cards[0]!.question]: [cards[0]!.options[0]!.label, "cargo test"] });
+    expect(readSettings(store).checks).toEqual([expect.stringContaining("run "), "cargo test"]);
+  });
+});
+
+describe("a local model picked on an older session's cards on Claude Code", () => {
   for (const model of MODELS) {
     test(`${model}: its label, under the card's text or the question's id, and its value store it with its server in a session that never searched`, async () => {
       const server = `http://127.0.0.1:${port}`;
@@ -163,9 +243,9 @@ describe("a local model picked on Claude Code's cards", () => {
 test("a server role_models names as localhost and found at 127.0.0.1 is asked once and offered once, its stored pair marked", async () => {
   const server = `http://localhost:${port}`;
   await answered("claude-code", { "role_model:worker": `qwen3:8b at ${server}` });
-  const labels = (await workerCards()).flatMap((card) => card.options.map((option) => option.label));
+  const { ask } = await called<{ ask: Shown<AskUserQuestionLayout> }>(toolSession("claude-code", searching), "settings_questions", { ask: ["local_model:worker"] });
   expect(listsAsked).toBe(1);
-  expect(labels.filter((label) => label.includes(" at http"))).toEqual([`qwen3:8b at ${server} (stored now)`, `llama3.1:latest at ${server}`, `${LONG_MODEL} at ${server}`]);
+  expect(ask[0]!.show.cards[0]!.questions[0]!.options.map(({ label }) => label)).toEqual([`qwen3:8b at ${server} (stored now)`, `llama3.1:latest at ${server}`, `${LONG_MODEL} at ${server}`]);
 });
 
 /** A host whose adapter recommends no pair. */

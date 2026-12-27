@@ -26,9 +26,9 @@ export type OnboardInputs = {
   accountBelongs?: boolean | null;
   /** The logins `gh` is signed in as, for the account to be proposed from; without them it is not asked. */
   logins?: readonly string[];
-  /** Local model servers found on this machine, offered for each subagent role on hosts that take a local server. */
+  /** Local model servers found on this machine, for each subagent role's question on hosts that take a local server. */
   localModels?: readonly FoundLocalServer[];
-  /** Set to read answers: the questions only an older session's card asks are there too, how each host is billed and, on a host that takes a local server though nothing was searched, each role's model. */
+  /** Set to read answers: the questions only an older session's card asks are there too, how each host is billed and, on a host that takes a local server though nothing was searched, each role's model and which local one. */
   answering?: boolean;
 };
 

@@ -1,13 +1,13 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and tmb's defaults for the user's GitHub login, issue sync, whose mentions count and the issue lists, then tells the user what was set, and asks only what has no good or sure value, such as which of several logins is theirs. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync or the issue lists are not set yet, and when the user asks to change the base branch, the checks, the shared folders, their login, issue sync, the issue lists or how tmb updates itself ("use main instead", "run lint on close", "ask me before you update"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
+description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and tmb's defaults for the user's GitHub login, issue sync, whose mentions count and the issue lists, then tells the user what was set, and asks only what has no good or sure value, such as which of several logins is theirs. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync or the issue lists are not set yet, and when the user asks to change the models, the base branch, the checks, the shared folders, their login, issue sync, the issue lists or how tmb updates itself ("change the models", "use main instead", "run lint on close", "ask me before you update"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Onboarding the project
 
-Whatever has a good default is set without a question, and you tell the user afterwards what was set. The base branch, the checks and the shared folders are yours to work out. The account, issue sync, whose mentions count and the issue lists are tmb's defaults, which you apply as given. The models stay the ones `tmb init` stored. tmb ranks what may be asked, in two groups, the remote's and the workspace's; you judge which questions this project needs, and mostly it needs none. tmb writes the cards, you show them.
+Whatever has a good default is set without a question, and you tell the user afterwards what was set. The base branch, the checks and the shared folders are yours to work out. The account, issue sync, whose mentions count and the issue lists are tmb's defaults, which you apply as given. The models stay the ones `tmb init` stored until the user wants others (Step 5). tmb ranks what may be asked, in two groups, the remote's and the workspace's; you judge which questions this project needs, and mostly it needs none. tmb writes the cards, you show them.
 
 ## Instructions
 
@@ -50,7 +50,7 @@ Else ask nothing: never fill a group for its own sake. Ask nothing about a value
 | The run | What you do |
 |---|---|
 | Attended, nothing picked | Ask nothing. |
-| Attended, with questions picked | Call MCP tool: `settings_questions`, Parameters: ask (the ids you picked, at most four of each group). Where it gives `answers`, the user has answered in a form: pass them on as they are, and show only what `ask` still holds. Else show each group of `ask` in order, the remote's first, through your host's question tool, exactly as its `show` lays it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the user's answers, in one call). Never answer for them. When that question tool is missing, refused or cancelled, call again with the same ids and `as_text` true, and show its text as it is; word no question yourself. Do what `then` says, and what `next` says when the answer holds it. |
+| Attended, with questions picked | Call MCP tool: `settings_questions`, Parameters: ask (the ids you picked, at most four of each group). Where it gives `answers`, the user has answered in a form: pass them on as they are, and show only what `ask` still holds. Else show each group of `ask` in order, the remote's first, through your host's question tool, exactly as its `show` lays it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the user's answers, in one call). Never answer for them. When that question tool is missing, refused or cancelled, call again with the same ids and `as_text` true, and show its text as it is; word no question yourself. Do what `then` says, and what `next` says when the answer holds it. Each good answer is stored: ask again only what `refused` names, never the whole set. |
 | Unattended | Ask nothing and store no answer. Say in your answer that an unset account counts every issue as theirs, and that issue sync and the issue lists read as their defaults until a session the user attends sets them. |
 
 ### Step 5: Report
@@ -62,6 +62,7 @@ When the user asks for a change, Call MCP tool: `settings_set` with it:
 
 | The user wants | What you do |
 |---|---|
+| Other models, a local one included | Call MCP tool: `settings_questions`, Parameters: ask (`role_model:worker` and `role_model:reviewer`, or the one they named; `may_ask` never lists them). Show the questions and pass the answers as in Step 4. When they pick a local model, `next` names the question on which one. |
 | Another login, or several | Set `account` to it, or to the list. |
 | Less from GitHub | Set sync `{"preset": "participating"}` for what involves them, or `{"preset": "ignore"}` for the least: their own and tmb's pull requests, and the issues tmb is asked to work on. Participating needs `account`: with none set, Call MCP tool: `settings_get`, offer the login under `detected.account`, or ask for theirs when it is null, and set both. Then call `settings_questions` again: its `recommended` holds whose mentions count. |
 | Nothing from GitHub | Set sync `{"enabled": false}`; ignore still brings in the least. A preset set later needs `"enabled": true` beside it. |
@@ -95,27 +96,32 @@ User says: "run lint on close too"
 Actions: `settings_set` with checks, the list in force and `npm run lint`.
 Result: the next close runs both.
 
+Example 5: other models
+User says: "change the models, I want a local one for the worker"
+Actions: `settings_questions` with ask `["role_model:worker", "role_model:reviewer"]` → the user picks "A local model" for the worker and keeps the reviewer's → `settings_answer`, whose `next` names `local_model:worker` → `settings_questions` with it → the user picks one of the models found → `settings_answer`.
+Result: the worker's local model is stored with its server.
+
 ## Troubleshooting
 
 Error: `settings_questions` says an id is `no question that may be asked now`, or a group `takes at most 4 questions`
-Cause: the id is not in `may_ask`, or you picked too many.
-Solution: pick again from `may_ask`, leaving out those lowest in the group.
+Cause: the id is not in `may_ask`, or you picked too many. For a model's id, the refusal says why there is no question.
+Solution: pick again from `may_ask`, leaving out those lowest in the group. Ask about the models in a call of their own.
 
 Error: `settings_set` refuses a value
 Cause: the refusal names it.
 Solution: fix that value and call again.
 
-Error: `settings_answer` says an answer `is not an answer` or `is not one of the questions settings_questions gave`
-Cause: the answer is not one its card takes, or the cards differ from the ones shown; nothing was stored.
-Solution: ask the user again with the card's options.
+Error: `settings_answer` says an answer `is not an answer` or `is not one of the questions settings_questions gave`, in `refused` or as an error
+Cause: the answer is not one its card takes, or the cards differ from the ones shown. In `refused`, the other answers are stored; as an error, nothing is.
+Solution: ask the user again only what was refused, as `next` says or with the answers the refusal names.
 
 Error: `sync.preset = "participating" needs the account setting`
-Cause: participating with no login set; nothing was stored.
+Cause: participating with no login set; it was not stored.
 Solution: settle the login as Step 5's table says, then set both in one call.
 
 Error: `workflow is no question: there is nothing to choose. …`
 Cause: an answer to an old card; under `review_mode` the refusal says `review_mode`.
-Solution: leave that answer out and pass the others.
+Solution: drop that answer; the others passed with it are stored.
 
 Error: a worker reports a dependency that does not resolve
 Cause: Step 3's install was skipped or is stale.

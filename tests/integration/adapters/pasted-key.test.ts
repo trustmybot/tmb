@@ -83,13 +83,31 @@ describe.each(Object.entries(PASTES))("a key pasted as %s", (_, paste) => {
 
   test.each([["with cards", true], ["with no card", false]] as const)("is not repeated or stored by settings_answer, %s", async (_, cards) => {
     for (const under of ["host_billing:codex", ...(cards ? [CARD] : [])]) {
-      const text = await refusedCall("settings_answer", { answers: { issue_sync: "ignore", [under]: paste } }, cards);
+      const text = await refusedCall("settings_answer", { answers: { [under]: paste } }, cards);
       expect(text).toContain(`"${CARD}"`);
       expect(text).toContain(CHOICES);
     }
-    const sync = await refusedCall("settings_answer", { answers: { "host_billing:codex": "api", issue_sync: paste } }, cards);
+    const sync = await refusedCall("settings_answer", { answers: { issue_sync: paste } }, cards);
     expect(sync).toContain('"How much of the GitHub repo should tmb bring in?" Its answers are: All activity, Participating, Ignore.');
   });
+});
+
+test.each([["with cards", true], ["with no card", false]] as const)("a key pasted beside good answers, %s, is refused with its question's answers, not repeated, and leaves them stored", async (_, cards) => {
+  for (const under of ["host_billing:codex", KEY]) {
+    const session = new ToolSession(project, "claude-code", false, undefined, undefined, undefined, undefined, undefined, cards ? askUserQuestion : undefined);
+    try {
+      const answer = await session.call("settings_answer", { answers: { issue_sync: "ignore", [under]: KEY }, role: "planner" });
+      const text = (answer.content[0] as { text: string }).text;
+      expect(answer.isError).toBeUndefined();
+      expect(text).not.toContain(PIECE);
+      expect(JSON.parse(text)).toMatchObject({ refused: [{ why: expect.stringContaining("as it may be a key pasted by mistake") }] });
+      expect(readFileSync(configFilePath(store.folder), "utf8")).not.toContain(PIECE);
+      expect(JSON.stringify(store.listSettingChanges())).not.toContain(PIECE);
+      expect(readSettings(store)).toMatchObject({ host_billing: null, sync: { preset: "ignore" } });
+    } finally {
+      session.close();
+    }
+  }
 });
 
 describe("a key pasted where repos or a repo's policy should be an object (trustmybot/tmb#1048)", () => {
@@ -109,7 +127,7 @@ describe("a key pasted where repos or a repo's policy should be an object (trust
 describe.each([["with cards", true], ["with no card", false]] as const)("settings_answer, %s", (_, cards) => {
   test("does not repeat an unknown question id, and gives the ids it takes", async () => {
     for (const id of [KEY, `host_billing:${KEY}`, `role_model:${KEY}`, `How is ${KEY} billed?`, `a\n${KEY}`]) {
-      const text = await refusedCall("settings_answer", { answers: { issue_sync: "ignore", [id]: "api" } }, cards);
+      const text = await refusedCall("settings_answer", { answers: { [id]: "api" } }, cards);
       expect(text).toContain("host_billing:claude-code, host_billing:codex");
     }
     for (const id of [`workflow:${KEY}`, `review_mode:${KEY}`]) await refusedCall("settings_answer", { answers: { [id]: "api" } }, cards);

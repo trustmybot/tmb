@@ -144,7 +144,7 @@ describe("what setup may ask", () => {
     setupGroups(whole, project, settings).map(({ group, questions }) => [group, questions.map(({ id }) => id)]);
 
   test("is two groups of at most four questions, ranked, with no model, billing or terminal question", () => {
-    expect(SETUP_LIMITS).toEqual({ groups: 2, questions: 4 });
+    expect(SETUP_LIMITS).toEqual({ groups: 2, questions: 4, options: 4 });
     execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/me/app.git"]);
     writeFileSync(path.join(project, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     expect(ranked()).toEqual([["remote", ["base_branch", "account", "issue_sync"]], ["workspace", ["checks", "shared_folders"]]]);

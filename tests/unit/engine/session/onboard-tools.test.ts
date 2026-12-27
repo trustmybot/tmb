@@ -218,16 +218,20 @@ describe("settings_answer", () => {
     expect(readSettings(store).sync).toEqual({ preset: "all-activity" });
   });
 
-  test("refuses an answer under workflow, workflow:<repo> or review_mode, storing nothing", () => {
+  test("refuses an answer under workflow, workflow:<repo> or review_mode, and stores the one beside it", () => {
     for (const id of ["workflow", "workflow:api", "review_mode", "review_mode:api"]) {
-      const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "ignore" } }, context({ ui: false })));
+      const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task" } }, context({ ui: false })));
       expect(refused.code).toBe("invalid_input");
       expect(refused.message).toBe(
         `${id.split(":", 1)[0]} is no question: there is nothing to choose. Nothing was stored.`,
       );
     }
-    expect(readSettings(store)).toMatchObject({ sync: null });
     expect(store.listSettingChanges()).toEqual([]);
+    expect(onboardAnswer(store, PLANNER, { answers: { workflow: "one-per-task", issue_sync: "ignore" } }, context({ ui: false }))).toEqual({
+      stored: ["Issue sync"],
+      unchanged: [],
+      refused: [{ why: "workflow is no question: there is nothing to choose." }],
+    });
   });
 
   test("takes no recommend", () => {
@@ -235,7 +239,7 @@ describe("settings_answer", () => {
     expect(readSettings(store).sync).toBeNull();
   });
 
-  test("with one bad answer, stores none of them", () => {
+  test("with no answer it can store, is an error that says why", () => {
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "sometimes" } }, context({ ui: false })));
     expect(refused.code).toBe("invalid_input");
     expect(refused.message).not.toContain("sometimes");
@@ -245,10 +249,40 @@ describe("settings_answer", () => {
     expect(readSettings(store).sync).toBeNull();
     expect(store.listSettingChanges()).toEqual([]);
     // A question that is not on the cards, and a call with no answer, are refused the same way.
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue", issue_sync: "ignore" } }, context())).code).toBe("invalid_input");
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "base_branch:api": "main", issue_sync: "ignore" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue" } }, context())).code).toBe("invalid_input");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "base_branch:api": "main" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: {} }, context())).message).toContain("needs at least one answer");
     expect(readSettings(store).sync).toBeNull();
+  });
+
+  test("with refused answers among several, stores the others, names each refused one with why and its answers, and has those alone asked again", async () => {
+    severalLogins(store, project);
+    const ids = ["account", "issue_sync", "checks:api", "checks:web"];
+    const on = { ...context({ ui: false }), shownQuestions: new Map() };
+    await onboardQuestions(store, PLANNER, { ask: ids }, on);
+    const result = onboardAnswer(store, PLANNER, { answers: { account: "not a_login!", issue_sync: "ignore", "checks:api": "make lint", "checks:web": ["No checks", "make"] } }, on);
+    expect(result).toMatchObject({ stored: ["Issue sync", "api checks"], unchanged: [], refused: [{ id: "account" }, { id: "checks:web" }] });
+    expect(result.refused![0]!.why).toContain(`Its answers are: ${LOGINS.join(", ")}, Leave it unset, or another login, or several with commas.`);
+    expect(result.refused![1]!.why).toBe('web checks: "No checks" is picked alone, not with another answer. Its answers are: No checks, or another shell command.');
+    expect(JSON.stringify(result)).not.toContain("a_login");
+    expect(result.next).toBe('Ask the user again only what was refused: call settings_questions with ask ["account","checks:web"]. Ask no other question again.');
+    expect(readSettings(store)).toMatchObject({ account: null, sync: { preset: "ignore" }, repos: { api: { checks: ["make lint"] } } });
+    const again = await onboardQuestions(store, PLANNER, { ask: ["account"] }, context({ ui: "as-given" }));
+    expect((again.ask as Shown<Question[]>).flatMap(({ show }) => show.map(({ id }) => id))).toEqual(["account"]);
+  });
+
+  test("a refused question last shown as text is asked again as text", async () => {
+    severalLogins(store, project);
+    const on = { ...context(), shownQuestions: new Map() };
+    await onboardQuestions(store, PLANNER, { ask: ["account", "issue_sync"], as_text: true }, on);
+    expect(onboardAnswer(store, PLANNER, { answers: { account: "not a_login!", issue_sync: "3" } }, on)).toMatchObject({ stored: ["Issue sync"], next: expect.stringContaining('ask ["account"] and as_text true.') });
+  });
+
+  test("a question settings_questions does not ask is asked again in a message", () => {
+    writeSetting(store, HUMAN, "host_roles", { "host-a": "planner" });
+    const { next } = onboardAnswer(store, PLANNER, { answers: { "host_billing:host-a": "monthly", issue_sync: "ignore" } }, context({ ui: false }));
+    expect(next).toContain("pass each answer under its id: host_billing:host-a.");
+    expect(next).not.toContain("settings_questions");
   });
 
   test("in an unattended run, stores the answers it is given", () => {
@@ -326,15 +360,19 @@ describe("how much of the remote comes in", () => {
     expect(syncOf(readSettings(store))).toEqual(before);
   });
 
-  test("participating with no account stores nothing, the other answers included, and says what to set", () => {
+  test("participating with no account is refused, says what to set, and leaves the other answers stored", () => {
     const ui = { ...plain(), modelAdvice: ADVICE };
-    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-b", issue_sync: "participating" } }, ui));
+    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "participating" } }, ui));
     expect(refused.code).toBe("invalid_input");
     expect(refused.message).toBe(
       'sync.preset = "participating" needs the account setting, which says who takes part: set account to the user\'s login or logins, or choose another preset. Nothing was stored.',
     );
-    expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
     expect(store.listSettingChanges()).toEqual([]);
+    expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-b", issue_sync: "participating" } }, ui)).toMatchObject({
+      stored: ["Worker model"],
+      refused: [{ id: "issue_sync", why: expect.stringMatching(/needs the account setting.* Its answers are: All activity, Participating, Ignore\.$/) }],
+    });
+    expect(readSettings(store)).toMatchObject({ sync: null, role_models: { "host-a": { worker: { model: "model-b" } } } });
   });
 
   test("participating stored says that settings_questions then recommends whose mentions count", async () => {
@@ -529,16 +567,20 @@ describe("the account", () => {
     // Built from parts, so no text of a key's shape is in the repo.
     const pasted = ["ghp", "x".repeat(36)].join("_");
     for (const bad of ["not a_login!", ",", `octo, ${pasted}`]) {
-      const { message } = refusal(() => onboardAnswer(store, PLANNER, { answers: { account: bad, issue_sync: "ignore" } }, context({ ui: false })));
+      const { message } = refusal(() => onboardAnswer(store, PLANNER, { answers: { account: bad, issue_sync: "participating" } }, context({ ui: false })));
       expect(message).toContain("Account: what was given is not a GitHub login (letters, digits and hyphens, up to 39, not starting with a hyphen)");
       for (const word of ["a_login", pasted]) expect(message).not.toContain(word);
     }
     expect(readSettings(store)).toMatchObject({ account: null, sync: null });
   });
 
-  test("left unset with participating picked is refused, and stores neither", () => {
+  test("left unset with participating picked has participating refused, and stores neither", () => {
     signedIn("octo");
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { account: "none", issue_sync: "participating" } }, context({ ui: false }))).message).toContain('sync.preset = "participating" needs the account setting');
+    expect(onboardAnswer(store, PLANNER, { answers: { account: "none", issue_sync: "participating" } }, context({ ui: false }))).toMatchObject({
+      stored: [],
+      unchanged: ["Account"],
+      refused: [{ id: "issue_sync", why: expect.stringContaining('sync.preset = "participating" needs the account setting') }],
+    });
     expect(readSettings(store)).toMatchObject({ account: null, sync: null });
   });
 

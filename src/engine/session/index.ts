@@ -1,5 +1,5 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
-export { type Answer, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
+export { type Answer, answersTaken, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
 export { askAsText, joinedLabels, numbersAsValues, questionnaireText, refusedNumber, type TextLayout, withoutNumbers } from "./questionnaire-text.ts";
 export { APPLY_TOOL, applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanApply, type PlanEffect, type PlanInput, PLANNED_COMMANDS, type PlannedCommand, type PlannedRun, type PlanOutcome } from "./command-plan.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./feedback-question.ts";
@@ -27,7 +27,7 @@ export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, re
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor, wakeForComments, type WokenFor } from "./wake.ts";
 export { plannerTurnOn, reviewsHere, wokenTurnOn } from "./turn-context.ts";
-export { type MayAsk, mayAsk, pickedGroups, SETUP_LIMITS, type SetupGroup, type SetupGroupName, setupGroups } from "./onboard-setup.ts";
+export { type AskedGroup, isModelQuestion, type MayAsk, mayAsk, pickedGroups, SETUP_LIMITS, type SetupGroup, type SetupGroupName, setupGroups } from "./onboard-setup.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";
 export { askedReads, type ListsGiven, listsGiven, type ListsRead, listsReads, recommendedLists } from "./onboard-lists.ts";
@@ -35,6 +35,6 @@ export { syncUnset } from "./onboard-mode-questions.ts";
 export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, backfillsSection, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills, signedInLogins } from "./backfills.ts";
 export { newRemoteNames } from "./new-remote-names.ts";
 export { unreadTeamsFound, unreadTeamsNote } from "./unread-teams.ts";
-export { HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS } from "./onboard-model-questions.ts";
+export { HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE, MAX_EXCLUDED_NAMED } from "./onboard-model-questions.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, remoteDefaults, sessionQuestions } from "./onboard-questions.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates, skippedGatesEnded, type SkippedGateWindow } from "./skipped-gates.ts";

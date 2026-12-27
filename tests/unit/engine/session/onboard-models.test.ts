@@ -13,7 +13,7 @@ describe("the questions on each role's model", () => {
   const withAdvice = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: ADVICE, host: "host-a" }).questions;
   const modelQuestion = (role: string, settings?: Settings) => withAdvice(settings).find((question) => question.id === `role_model:${role}`)!;
 
-  test("follow issue sync, one per role the host offers models for, the recommended pair first, then the others, then the session's", () => {
+  test("follow issue sync, one per role the host offers models for, with none stored the recommended pair first, then the others, then the session's", () => {
     expect(withAdvice().map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync", "role_model:worker", "role_model:reviewer"]);
     expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host: "host-a" })).questions.map((question) => question.id)).toEqual([
       "base_branch",
@@ -42,35 +42,35 @@ describe("the questions on each role's model", () => {
     expect(onboardQuestionnaire(project, readSettings(store), { models: workerOnly }).questions.filter((question) => question.id.startsWith("role_model")).map((question) => question.id)).toEqual(["role_model:worker"]);
   });
 
-  test("on a second run keep the recommended pair first and mark the stored one after it, one not offered too, and the session's when it is stored; a role with none marks nothing", () => {
+  test("on a second run put the stored pair first, marked, and the recommended one after it, one not offered too, and the session's when it is stored; a role with none marks nothing", () => {
     writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "model-b" } }, "host-b": { worker: { model: "model-z" } } });
     expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([
-      ["model-a:mid", false],
       ["model-b", true],
+      ["model-a:mid", false],
       ["session", false],
     ]);
     // The reviewer has nothing stored, so it runs on its header's pair and no option is the stored one.
     expect(modelQuestion("reviewer").options.some((option) => option.stored)).toBe(false);
     expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "model-a:mid", recommended: true });
     writeSetting(store, HUMAN, "role_models", { "host-a": { reviewer: { model: "session" } } });
-    expect(modelQuestion("reviewer").options.slice(0, 2)).toMatchObject([{ value: "model-a:mid", recommended: true }, { value: "session", label: "Same as this session", stored: true }]);
+    expect(modelQuestion("reviewer").options.slice(0, 2)).toMatchObject([{ value: "session", label: "Same as this session", stored: true }, { value: "model-a:mid", recommended: true }]);
     expect(modelQuestion("reviewer").options.filter((option) => option.stored)).toHaveLength(1);
     writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "own-model", effort: "deep" } } });
-    expect(modelQuestion("worker").options[1]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", detail: "The model set now", stored: true });
+    expect(modelQuestion("worker").options[0]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", detail: "The model set now", stored: true });
   });
 
   test("a stored pair the host runs as an offered one is that option, which keeps the stored pair when picked; without the host's word it is one of its own", () => {
     const stored = { "host-a": { worker: { model: "model-b", effort: "deep" } } };
     writeSetting(store, HUMAN, "role_models", stored);
-    expect(modelQuestion("worker").options.map((option) => option.value)).toEqual(["model-a:mid", "model-b:deep", "model-b", "session"]);
+    expect(modelQuestion("worker").options.map((option) => option.value)).toEqual(["model-b:deep", "model-a:mid", "model-b", "session"]);
 
     const models: ModelAdvice = { ...ADVICE, plainPair: (pair) => (pair.model === "model-b" ? { model: pair.model } : pair) };
     const { options } = onboardQuestionnaire(project, readSettings(store), { models, host: "host-a" }).questions.find((question) => question.id === "role_model:worker")!;
-    expect(options.map((option) => [option.value, option.stored ?? false])).toEqual([["model-a:mid", false], ["model-b:deep", true], ["session", false]]);
-    expect(options[1]).toMatchObject({ label: "Model B", detail: "A cheaper model for light work." });
+    expect(options.map((option) => [option.value, option.stored ?? false])).toEqual([["model-b:deep", true], ["model-a:mid", false], ["session", false]]);
+    expect(options[0]).toMatchObject({ label: "Model B", detail: "A cheaper model for light work." });
 
     const ui = { ...context({ ui: false }), modelAdvice: models };
-    for (const answer of [options[1]!.label, options[1]!.value]) {
+    for (const answer of [options[0]!.label, options[0]!.value]) {
       expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": answer } }, ui)).toEqual({ stored: [], unchanged: ["Worker model"] });
       expect(readSettings(store).role_models).toEqual(stored);
     }
@@ -92,7 +92,7 @@ describe("the questions on each role's model", () => {
     registerHostModels("host-a", { takesApiKey: true });
     try {
       writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "model-b", billing: "api", max_usd: 3 } } });
-      expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([["model-a:mid", false], ["model-b", true], ["session", false]]);
+      expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([["model-b", true], ["model-a:mid", false], ["session", false]]);
       const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
       expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-b" } }, ui).unchanged).toEqual(["Worker model"]);
       onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid" } }, ui);
@@ -128,12 +128,12 @@ describe("the questions on each role's model", () => {
     expect(readSettings(store).role_models).toBeNull();
   });
 
-  test("settings_answer with one bad answer stores none of them", () => {
+  test("settings_answer with one bad model stores the others and says how to ask for it again", () => {
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
-    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore", "role_model:worker": "model-a:" } }, ui));
-    expect(refused.code).toBe("invalid_input");
-    expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
-    expect(store.listSettingChanges()).toEqual([]);
+    const result = onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore", "role_model:worker": "model-a:", "role_model:reviewer": "model-b" } }, ui);
+    expect(result).toMatchObject({ stored: ["Issue sync", "Review model"], refused: [{ id: "role_model:worker", why: expect.stringContaining("Its answers are: Model A, mid effort") }] });
+    expect(result.next).toBe('Ask the user again only what was refused: call settings_questions with ask ["role_model:worker"]. Ask no other question again.');
+    expect(readSettings(store)).toMatchObject({ sync: { preset: "ignore" }, role_models: { "host-a": { reviewer: { model: "model-b" } } } });
   });
 
   test("choosing the stored option for a pair with a local server keeps its model, effort and server", () => {
@@ -146,8 +146,8 @@ describe("the questions on each role's model", () => {
       };
       writeSetting(store, HUMAN, "role_models", { "host-a": stored });
 
-      const workerOption = modelQuestion("worker").options[1]!;
-      const reviewerOption = modelQuestion("reviewer").options[1]!;
+      const workerOption = modelQuestion("worker").options[0]!;
+      const reviewerOption = modelQuestion("reviewer").options[0]!;
       expect(workerOption).toMatchObject({ value: `gpt-oss:20b at ${server}`, stored: true });
       expect(reviewerOption).toMatchObject({ value: `gpt-oss:20b, medium effort at ${server}`, stored: true });
 

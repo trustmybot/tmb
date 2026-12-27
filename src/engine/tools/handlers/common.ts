@@ -79,7 +79,7 @@ export type OperationContext = {
   remoteLists?: RemoteListsReader;
   /** The most one settings_questions waits for those reads; LISTS_READ_TIMEOUT_MS unless a test shortens it. */
   remoteListsTimeoutMs?: number;
-  /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
+  /** Finds local model servers on this machine when settings_questions is asked for a role's model, never on a plain call; without it none is searched. */
   localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
   askInForms?: AskInForms;

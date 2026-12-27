@@ -7,7 +7,7 @@ import path from "node:path";
 import type { AskQuestionLayout } from "../../../src/adapters/antigravity/ask-question.ts";
 import { adapter } from "../../../src/adapters/antigravity/index.ts";
 import { plannedDoctor } from "../../../src/cli/commands/doctor/index.ts";
-import { readSettings, type RoleModel, type TextLayout, writeSetting } from "../../../src/engine/index.ts";
+import { readSettings, type RoleModel, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { type CommandApplyResult, feedbackDraft, feedbackSend, type OperationContext, OPERATIONS, type ShownPlan } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
@@ -98,14 +98,17 @@ describe("onboarding's questions", () => {
     expect(options).toContain("(stored now) pro: The model set now");
   });
 
-  test("a skipped question stores nothing, and an answer that fits none stores none of them", async () => {
+  test("a skipped question stores nothing, and an answer that fits none is refused and leaves the others stored", async () => {
     const layout = olderCards();
     const sync = about(layout, "GitHub repo");
     const worker = about(layout, "for the worker?");
     const before = readSettings(store);
-    for (const answers of [{ [sync.question]: "sometimes", [worker.question]: worker.options[1] }, { "Which colour?": "blue", [worker.question]: worker.options[1] }]) {
+    for (const answers of [{ [sync.question]: "sometimes" }, { "Which colour?": "blue" }]) {
       await expect(called("settings_answer", { answers })).rejects.toThrow("Nothing was stored.");
       expect(readSettings(store)).toEqual(before);
+      const kept = await called<{ stored: string[]; refused: unknown[] }>("settings_answer", { answers: { ...answers, [worker.question]: worker.options[1] } });
+      expect(kept).toMatchObject({ stored: ["Worker model"], refused: [{ why: expect.any(String) }] });
+      unsetSetting(store, { kind: "human" }, "role_models");
     }
     await called("settings_answer", { answers: { [worker.question]: worker.options[1] } });
     expect(readSettings(store).sync).toEqual(before.sync);

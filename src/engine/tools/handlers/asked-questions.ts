@@ -1,6 +1,6 @@
 // How a tool hands the planner a questionnaire and reads the answers back: laid out for the host's
 // question UI, answered in a form the tool server showed, or as numbered text where neither can be used.
-import { type Answers, askAsText, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
+import { AnswerError, type Answers, askAsText, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
 import type { Asking, FormAsking, OperationContext } from "./common.ts";
 import type { FieldSchema } from "../input.ts";
 
@@ -82,4 +82,31 @@ export function answersById(questionnaire: Questionnaire, given: Record<string, 
       return [id, values === undefined ? withoutNumbers(question, answer) : numbersAsValues(question, answer, values)];
     }),
   );
+}
+
+/** The answers given for one question, as they were given, or under a key that names none. */
+export type GivenFor = { id: string | null; given: Record<string, unknown> };
+
+/** A text no question has as an option, given under a key to learn which question the key names. */
+const PROBE = "x";
+
+/** The answers sorted by the question their key names, so that one that cannot be read leaves the others: a question split over several cards has several keys. */
+export function byQuestion(questionnaire: Questionnaire, given: Record<string, unknown>, { questionUi }: OperationContext): GivenFor[] {
+  const idUnder = (key: string): string | null => {
+    if (questionnaire.questions.some(({ id }) => id === key)) return key;
+    try {
+      return Object.keys(questionUi?.readAnswers(questionnaire, { [key]: PROBE }) ?? {})[0] ?? null;
+    } catch (error) {
+      if (error instanceof AnswerError) return null;
+      throw error;
+    }
+  };
+  const sorted: GivenFor[] = [];
+  for (const [key, answer] of Object.entries(given)) {
+    const id = idUnder(key);
+    const same = id === null ? undefined : sorted.find((one) => one.id === id);
+    if (same === undefined) sorted.push({ id, given: { [key]: answer } });
+    else same.given[key] = answer;
+  }
+  return sorted;
 }
