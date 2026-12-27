@@ -134,16 +134,6 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Diff-level judgment: whether a behaviour change the probes show is a bug | 6 only |
 | Special-casing judged against the spec's rule, including existing test lines changed alongside code, which the reviewer lists with git | 6 only |
 
-### Curator
-
-| Interaction | Layer |
-|---|---|
-| Writes and removes areas and concepts; every other write is refused | 1 |
-| Starts no role | 1 (`tmb role start` in its session is refused) |
-| Cannot edit code | 3 |
-| Keeps to the entries its instructions name | 6 only |
-| Writes an entry only once it is checked, in batches of at most 10 | 6 only |
-
 ### Consultants
 
 A consultant is one kind of created agent, recorded and harnessed like the worker and the reviewer ([`4_EXTENDING.md`](../flows/4_EXTENDING.md)). It reads and advises through notes on an issue: tmb refuses it a decision and every permission beyond reading and notes.
