@@ -244,7 +244,7 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 ### Models on request
 
-**When the user says "change the models", the planner calls `settings_questions` with `ask` set to `role_model:worker` and `role_model:reviewer`.** They are in no group of setup's. A call that asks about models holds at most four questions in all.
+**When the user says "change the models", the planner calls `settings_questions` with `ask` set to `role_model:worker` and `role_model:reviewer`.** They are in no group of setup's. Such a call keeps to the limit of one group, whatever else it asks.
 
 | Question | Its options, at most four |
 |---|---|
