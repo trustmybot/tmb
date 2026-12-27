@@ -104,14 +104,12 @@ export type TmbFilesListener = (projectDir: string) => string[];
  */
 export type RecordReadListener = (projectDir: string) => Promise<void> | void;
 
-/** The tools that read the record's issues, which a poll of the remote may refresh first. */
+/** The tools that read the record's issues, which a poll of the remote may refresh first; each says so when that poll still runs after the wait. */
 const RECORD_READ_TOOLS: readonly string[] = ["issue_list", "issue_get", "issue_search"];
 /** The longest a read of the record waits for a poll of the remote. */
 export const RECORD_READ_WAIT_MS = 1_500;
 
-/** The reads whose answer says so when a poll of the remote is still running after the wait. */
-const LIST_READ_TOOLS: readonly string[] = ["issue_list", "issue_search"];
-/** Said after a list or search answered while a poll of the remote, above all a first import, still runs. */
+/** Said after a read of the issues answered while a poll of the remote, above all a first import, still runs. */
 export const SYNC_RUNNING_NOTE = "A sync with the remote is still running, so issues from it may be missing here; ask again shortly.";
 
 /**
@@ -370,7 +368,7 @@ export class ToolSession {
         }
       }
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.
-      const syncNote = !settled && LIST_READ_TOOLS.includes(name);
+      const syncNote = !settled;
       const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
       const answer = textResult(capAnswer(JSON.stringify(notes.length === 0 ? result : { ...(result as object), notes }), inputFieldsOf(name), cap, input, (tool) => this.hasTool(agent.role, tool)));
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });

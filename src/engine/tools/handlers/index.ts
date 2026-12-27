@@ -5,6 +5,7 @@ export { CODE_GRAPH_TITLES, type CodeGraphListing, codeGraphListingOf, codeGraph
 export { adoptWorktree } from "./adopt.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type LocalRoleStart, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./common.ts";
 export { type AskInForms, type FormAsking, type ShownQuestions, type SpawnNameKind, type SpawnNamer } from "./common.ts";
+export { GITHUB_BEING_READ } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export { withFormAnswers, withText } from "./asked-questions.ts";
 export * from "./command-plans.ts";
@@ -12,7 +13,7 @@ export * from "./skill-eval.ts";
 export { type CheckoutBlocker, keptCheckouts, removeTaskCheckout, retryKeptCheckouts, sweepMarkerOnlyFolders, taskCheckoutBlocker, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
 export { moveIssues } from "./issue-status.ts";
 export { trySendPendingMarks } from "./marks.ts";
-export { closedUnmergedTasks, featureStateAfterPullRequest, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
+export { closedUnmergedTasks, featureStateAfterPullRequest, fetchDeliveryBases, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";

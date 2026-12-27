@@ -18,7 +18,7 @@ export { PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
 export { BACKFILL_KINDS, type BackfillOptions, type BackfillOutcome, type LinkCount, CHANGE_ACCOUNTS_ROW, declineBackfill, GITHUB_FIELDS_ROW, listBackfills, runBackfill } from "./backfill.ts";
 export { Folder, type FoldCount, syncerActor } from "./fold.ts";
 export { UNTITLED } from "./remote-values.ts";
-export { FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, GONE_CHECKS_MAX, SETTINGS_ROW, keptOf, listsSynced, LOOKUP_WAIT_MS, type PullRequestFold, remoteIssueReader, type SyncOptions, type SyncOutcome, syncProject, syncTrigger, unreadReason } from "./sync.ts";
+export { FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, GONE_CHECKS_MAX, SETTINGS_ROW, keptOf, listsSynced, LOOKUP_WAIT_MS, pollRunsOrIsDue, type PullRequestFold, remoteIssueReader, type SyncOptions, type SyncOutcome, syncProject, syncTrigger, unreadReason } from "./sync.ts";
 export {
   type GhListen,
   type GhListenHandlers,

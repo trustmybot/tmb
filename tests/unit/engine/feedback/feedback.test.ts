@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { FEEDBACK_HEADING, firstRunAtInit, firstRunSection, markFirstRunTold } from "../../../../src/engine/feedback/first-run.ts";
 import { feedbackStatus, keepLastError, readFeedbackState, recentLastError } from "../../../../src/engine/feedback/index.ts";
 import { setFeedback } from "../../../../src/engine/feedback/setting.ts";
-import { handleEvent, SKILLS } from "../../../../src/engine/index.ts";
+import { GITHUB_BEING_READ, handleEvent, SKILLS } from "../../../../src/engine/index.ts";
 import { fakeEnv, project, setUpEachTest, STABLE, stateDir } from "./feedback-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -149,6 +149,13 @@ describe("the first run", () => {
     expect(start(null)).toContain(FEEDBACK_HEADING);
     expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
     expect(start(null)).not.toContain(FEEDBACK_HEADING);
+  });
+
+  test("a start that says only how old its brief is refreshed no host file, so the notice is marked told", () => {
+    const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv(), refreshed: `${GITHUB_BEING_READ}, so this brief is the record as of the last sync.` }).context;
+    expect(start()).toContain(FEEDBACK_HEADING);
+    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
+    expect(start()).not.toContain(FEEDBACK_HEADING);
   });
 
   test("what the planner does with the first-run section is the feedback skill's", () => {

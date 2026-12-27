@@ -17,7 +17,7 @@ import path from "node:path";
 import { ancestry, fetchedRefs, mergesChangeNothing, RepoRefs, runGit } from "../../platform/index.ts";
 import { endTaskRuns, FINISHED } from "../../team/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED } from "./common.ts";
-import { baseRemotes, featureDir, fetchedBase } from "./feature-branches.ts";
+import { baseRemotes, featureDir, fetchedBase, knownBase } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
@@ -249,10 +249,11 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
  * pull requests it linked. Either way mergedElsewhere settles reviewed work merged without one.
  * Never throws, and a fetch that fails changes nothing; returns one line per feature or task it moved.
  * `refs` is the caller's own reading of the branches, when it goes on to read them: a fetch here drops the repo from it.
+ * With `fetch` false it asks no remote and judges from the refs already fetched, as a session start does.
  */
-export function refreshPullRequestStates(store: Store, actor: Actor, projectDir: string, refs: RepoRefs = new RepoRefs()): string[] {
+export function refreshPullRequestStates(store: Store, actor: Actor, projectDir: string, { refs = new RepoRefs(), fetch = true }: { refs?: RepoRefs; fetch?: boolean } = {}): string[] {
   const moved: string[] = [];
-  const reads = new RefreshReads(store, refs);
+  const reads = new RefreshReads(store, refs, fetch);
   try {
     moved.push(...fetchedMerges(store, actor, projectDir, reads));
   } catch {
@@ -272,6 +273,25 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
   }
   return moved;
 }
+
+/**
+ * Fetches each base branch refreshPullRequestStates judges by, for a caller that asked it not to fetch. It
+ * records nothing: the next refresh tells of a merge it brought. Never throws, and a fetch that fails changes nothing.
+ */
+export function fetchDeliveryBases(store: Store, projectDir: string): void {
+  const reads = new RefreshReads(store, new RepoRefs());
+  const work = [openWithoutSync, waitingWithoutSync, deliveringFeatures, coveredTasks].flatMap((select): OntoBase[] => {
+    try {
+      return select(store, projectDir, reads.refs);
+    } catch {
+      return [];
+    }
+  });
+  for (const { dir, repo, baseBranch } of work) reads.deliveryBases(dir, repo, baseBranch);
+}
+
+/** Work in the repo at `dir`, by the name `repo` of its row, that goes onto `baseBranch`. */
+type OntoBase = { dir: string; repo: string | null; baseBranch: string };
 
 /** Whether the syncer reads the pull requests of a repo, named as a feature or a task names it: the `sync` its remote is read by says. */
 function pullRequestsSynced(store: Store, projectDir: string): (repo: string | null) => boolean {
@@ -303,6 +323,16 @@ export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string)
   }
 }
 
+/** In each repo with pull requests off, each feature in pr_open, at its tip. */
+function openWithoutSync(store: Store, projectDir: string, refs: RepoRefs): (OntoBase & { feature: Feature; tip: string })[] {
+  const synced = pullRequestsSynced(store, projectDir);
+  return store.listFeatures(PR_OPEN).filter((feature) => !synced(feature.repo)).flatMap((feature) => {
+    const dir = featureDir(store, projectDir, feature);
+    const tip = refs.commitOf(dir, branchRef(feature.name));
+    return tip === null ? [] : [{ feature, dir, tip, repo: feature.repo, baseBranch: feature.baseBranch }];
+  });
+}
+
 /**
  * In each repo with pull requests off, moves each feature in pr_open to merged once the fetched copy of its pull
  * request's base branch (deliveryBases) holds the work of its tip. A pull request closed without a merge is not seen, so its
@@ -310,12 +340,7 @@ export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string)
  */
 function fetchedMerges(store: Store, actor: Actor, projectDir: string, reads: RefreshReads): string[] {
   const moved: string[] = [];
-  const synced = pullRequestsSynced(store, projectDir);
-  const open = store.listFeatures(PR_OPEN).filter((feature) => !synced(feature.repo)).flatMap((feature) => {
-    const dir = featureDir(store, projectDir, feature);
-    const tip = reads.refs.commitOf(dir, branchRef(feature.name));
-    return tip === null ? [] : [{ feature, dir, tip, bases: reads.deliveryBases(dir, feature.repo, feature.baseBranch) }];
-  });
+  const open = openWithoutSync(store, projectDir, reads.refs).map((each) => ({ ...each, bases: reads.deliveryBases(each.dir, each.repo, each.baseBranch) }));
   const held = firstHolding(open.map(({ feature, dir, tip, bases }) => ({ dir, bases, commit: tip, from: feature.baseCommit })));
   for (const [at, { feature, dir, tip }] of open.entries()) {
     const base = held[at];
@@ -332,25 +357,25 @@ function fetchedMerges(store: Store, actor: Actor, projectDir: string, reads: Re
 
 /**
  * What one refresh reads of git, each thing once: the branches of each repo, and the commits each base
- * branch is at on the remotes. It lives as long as the refresh.
+ * branch is at on the remotes, fetched first unless `fetch` is false. It lives as long as the refresh.
  */
 class RefreshReads {
   private readonly bases = new Map<string, readonly string[]>();
 
-  constructor(private readonly store: Store, readonly refs: RepoRefs) {}
+  constructor(private readonly store: Store, readonly refs: RepoRefs, private readonly fetch = true) {}
 
-  /** deliveryBases of a base branch, fetched once for all the work that goes onto it; none when the base cannot be read. */
+  /** deliveryBases of a base branch, read once for all the work that goes onto it; none when the base cannot be read. */
   deliveryBases(dir: string, repo: string | null, baseBranch: string): readonly string[] {
     const key = JSON.stringify([dir, repo, baseBranch]);
     let bases = this.bases.get(key);
     if (bases === undefined) {
       try {
-        bases = deliveryBases(this.store, dir, repo, baseBranch, `work on ${baseBranch}`);
+        bases = deliveryBases(this.store, dir, repo, baseBranch, `work on ${baseBranch}`, this.fetch);
       } catch {
         bases = [];
       }
-      // It fetched, which moves the remote-tracking branches.
-      this.refs.forget(dir);
+      // A fetch moves the remote-tracking branches.
+      if (this.fetch) this.refs.forget(dir);
       this.bases.set(key, bases);
     }
     return bases;
@@ -360,13 +385,47 @@ class RefreshReads {
 /**
  * The commits that show what the base branch `baseBranch` of the repository a pull request opens on
  * holds (baseRemotes); work is delivered once one of them holds it. For origin's own repository,
- * fetchedBase. For a fork's upstream, the refs already fetched from its remotes, with no fetch here:
+ * fetchedBase, or knownBase with `fetch` false. For a fork's upstream, the refs already fetched from its remotes, with no fetch here:
  * none when the clone has none, since unknown is not merged. Throws when the base cannot be read.
  */
-function deliveryBases(store: Store, dir: string, repo: string | null, baseBranch: string, cutting: string): string[] {
+function deliveryBases(store: Store, dir: string, repo: string | null, baseBranch: string, cutting: string, fetch: boolean): string[] {
   const issueRemote = issueRemoteOf(readSettings(store), repo);
   const { fork, remotes } = baseRemotes(dir, issueRemote, baseBranch, cutting);
-  return fork ? fetchedRefs(dir, remotes, baseBranch) : [fetchedBase(dir, issueRemote, baseBranch, cutting)];
+  return fork ? fetchedRefs(dir, remotes, baseBranch) : [(fetch ? fetchedBase : knownBase)(dir, issueRemote, baseBranch, cutting)];
+}
+
+/** Each open feature branch whose tasks are all over and whose tip, which holds work of this round, a pass or a waiver covers. */
+function deliveringFeatures(store: Store, projectDir: string, refs: RepoRefs): (OntoBase & { feature: Feature; own: Task[]; tip: string })[] {
+  const tasks = store.listTasks();
+  const reviewed = store.listFeatures(FEATURE_OPEN).flatMap((feature) => {
+    const own = tasks.filter((task) => task.featureId === feature.id);
+    if (own.some((task) => task.state !== DONE && task.state !== ABANDONED)) return [];
+    try {
+      const dir = featureDir(store, projectDir, feature);
+      const tip = refs.commitOf(dir, branchRef(feature.name));
+      return tip === null || !featureCoveredCommits(store, feature).includes(tip) ? [] : [{ feature, own, dir, tip, repo: feature.repo, baseBranch: feature.baseBranch }];
+    } catch {
+      return [];
+    }
+  });
+  // A task of this round is on the branch: not one of a round before a reopen, which the base already held.
+  const done = reviewed.flatMap(({ feature, own, dir, tip }) => own.flatMap((task) => (task.state === DONE && task.commitSha !== null ? [{ feature, dir, tip, commit: task.commitSha }] : [])));
+  const reached = ancestry([...done.map(({ dir, tip, commit }) => ({ dir, ancestor: commit, descendant: tip })), ...done.map(({ feature, dir, commit }) => ({ dir, ancestor: commit, descendant: feature.baseCommit }))]);
+  const worked = new Set(done.filter((_, at) => reached[at] === true && reached[done.length + at] !== true).map(({ feature }) => feature.id));
+  return reviewed.filter(({ feature }) => worked.has(feature.id));
+}
+
+/** Each old task in review with no pull request whose commit a pass or a waiver covers. */
+function coveredTasks(store: Store, projectDir: string): (OntoBase & { task: Task })[] {
+  return store.listTasks(IN_REVIEW).flatMap((task) => {
+    if (!ownsBranch(task) || task.prUrl !== null) return [];
+    try {
+      const { dir, baseBranch } = repoOfRow(store, projectDir, task);
+      return baseBranch === null || !commitCovered(store, task, null, null) ? [] : [{ task, dir, repo: task.repo, baseBranch }];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**
@@ -378,23 +437,7 @@ function deliveryBases(store: Store, dir: string, repo: string | null, baseBranc
  */
 function mergedElsewhere(store: Store, actor: Actor, projectDir: string, reads: RefreshReads): string[] {
   const moved: string[] = [];
-  const tasks = store.listTasks();
-  const reviewed = store.listFeatures(FEATURE_OPEN).flatMap((feature) => {
-    const own = tasks.filter((task) => task.featureId === feature.id);
-    if (own.some((task) => task.state !== DONE && task.state !== ABANDONED)) return [];
-    try {
-      const dir = featureDir(store, projectDir, feature);
-      const tip = reads.refs.commitOf(dir, branchRef(feature.name));
-      return tip === null || !featureCoveredCommits(store, feature).includes(tip) ? [] : [{ feature, own, dir, tip }];
-    } catch {
-      return [];
-    }
-  });
-  // A task of this round is on the branch: not one of a round before a reopen, which the base already held.
-  const done = reviewed.flatMap(({ feature, own, dir, tip }) => own.flatMap((task) => (task.state === DONE && task.commitSha !== null ? [{ feature, dir, tip, commit: task.commitSha }] : [])));
-  const reached = ancestry([...done.map(({ dir, tip, commit }) => ({ dir, ancestor: commit, descendant: tip })), ...done.map(({ feature, dir, commit }) => ({ dir, ancestor: commit, descendant: feature.baseCommit }))]);
-  const worked = new Set(done.filter((_, at) => reached[at] === true && reached[done.length + at] !== true).map(({ feature }) => feature.id));
-  const delivering = reviewed.filter(({ feature }) => worked.has(feature.id)).map((each) => ({ ...each, bases: reads.deliveryBases(each.dir, each.feature.repo, each.feature.baseBranch) }));
+  const delivering = deliveringFeatures(store, projectDir, reads.refs).map((each) => ({ ...each, bases: reads.deliveryBases(each.dir, each.repo, each.baseBranch) }));
   const featureBases = firstHolding(delivering.map(({ feature, dir, tip, bases }) => ({ dir, bases, commit: tip, from: feature.baseCommit })));
   for (const [at, { feature, own, tip }] of delivering.entries()) {
     const base = featureBases[at];
@@ -408,15 +451,7 @@ function mergedElsewhere(store: Store, actor: Actor, projectDir: string, reads: 
       continue;
     }
   }
-  const covered = tasks.flatMap((task) => {
-    if (!ownsBranch(task) || task.state !== IN_REVIEW || task.prUrl !== null) return [];
-    try {
-      const repo = repoOfRow(store, projectDir, task);
-      return repo.baseBranch === null || !commitCovered(store, task, null, null) ? [] : [{ task, dir: repo.dir, baseBranch: repo.baseBranch, bases: reads.deliveryBases(repo.dir, task.repo, repo.baseBranch) }];
-    } catch {
-      return [];
-    }
-  });
+  const covered = coveredTasks(store, projectDir).map((each) => ({ ...each, bases: reads.deliveryBases(each.dir, each.repo, each.baseBranch) }));
   const taskBases = firstHolding(covered.map(({ task, dir, bases }) => ({ dir, bases, commit: task.commitSha, from: task.baseCommit })));
   for (const [at, { task, baseBranch }] of covered.entries()) {
     const base = taskBases[at];
@@ -472,6 +507,15 @@ function firstHolding(asks: readonly HoldingAsk[]): (string | undefined)[] {
   return asks.map((_, ask) => first.get(ask));
 }
 
+/** In each repo with pull requests off, each old task in review that waits on its pull request. */
+function waitingWithoutSync(store: Store, projectDir: string): (OntoBase & { task: Task })[] {
+  const synced = pullRequestsSynced(store, projectDir);
+  return store.listTasks(IN_REVIEW).filter((task) => !synced(task.repo) && waitsOnPullRequest(task, null)).flatMap((task) => {
+    const { dir, baseBranch } = repoOfRow(store, projectDir, task);
+    return baseBranch === null ? [] : [{ task, dir, repo: task.repo, baseBranch }];
+  });
+}
+
 /**
  * In a repo with no remote (trustmybot/tmb#183) the Human merges a ready feature branch, or a ready
  * old task, locally. Once the local base branch holds its work, a feature moves to merged and a
@@ -519,11 +563,7 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       moved.push(`task ${task.id}: the base branch ${repo.baseBranch} holds the work of its commit ${task.commitSha}, so the task is ${DONE}`);
     }
     // In a repo with pull requests off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
-    const synced = pullRequestsSynced(store, projectDir);
-    const waiting = store.listTasks(IN_REVIEW).filter((task) => !synced(task.repo) && waitsOnPullRequest(task, null)).flatMap((task) => {
-      const { dir, baseBranch } = repoOfRow(store, projectDir, task);
-      return baseBranch === null ? [] : [{ task, dir, baseBranch, bases: reads.deliveryBases(dir, task.repo, baseBranch) }];
-    });
+    const waiting = waitingWithoutSync(store, projectDir).map((each) => ({ ...each, bases: reads.deliveryBases(each.dir, each.repo, each.baseBranch) }));
     const fetchedBases = firstHolding(waiting.map(({ task, dir, bases }) => ({ dir, bases, commit: task.commitSha, from: task.baseCommit })));
     for (const [at, { task, baseBranch }] of waiting.entries()) {
       const base = fetchedBases[at];

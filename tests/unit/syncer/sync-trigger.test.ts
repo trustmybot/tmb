@@ -67,6 +67,47 @@ describe("when the syncer runs", () => {
   });
 });
 
+describe("a read while another process polls", () => {
+  const claimFor = (ms: number, force = false) => withStore((store) => store.mirror.claim(REMOTE, LISTS, "other@host", new Date(Date.now() + ms).toISOString(), new Date().toISOString(), force));
+  /** Whether the trigger's wait ends within a time well past its own look at the claim. */
+  const endsSoon = (wait: Promise<void>): Promise<boolean> => Promise.race([wait.then(() => true), Bun.sleep(1_000).then(() => false)]);
+  /** Ends the other process's poll, whose floor of two minutes stays. */
+  const endPoll = () =>
+    withStore((store) => {
+      for (const row of listRows(store)) store.mirror.putSyncRow({ ...row, claimedBy: null, claimUntil: new Date(Date.now() + 120_000).toISOString() });
+    });
+
+  test("waits while the claim is held, and no longer once that poll ends", async () => {
+    expect(claimFor(60_000)).toBeNull();
+    const asked = recordedAsk(everyList());
+    const trigger = syncTrigger({ askFor: () => asked.ask });
+    expect(await endsSoon(trigger(dir))).toBe(false);
+    const waiting = trigger(dir);
+    endPoll();
+    expect(await endsSoon(waiting)).toBe(true);
+    expect(asked.asked).toEqual([]);
+  });
+
+  test("waits for a claim taken after this process's own poll too, and one that died ends with its claim", async () => {
+    const trigger = syncTrigger({ askFor: () => recordedAsk(everyList()).ask });
+    await trigger(dir);
+    // As the user's own tmb sync, which skips the floor.
+    expect(claimFor(60_000, true)).toBeNull();
+    expect(await endsSoon(trigger(dir))).toBe(false);
+    for (const row of withStore(listRows)) withStore((store) => store.mirror.putSyncRow({ ...row, claimUntil: new Date(Date.now() - 1).toISOString() }));
+    expect(await endsSoon(trigger(dir))).toBe(true);
+  });
+
+  test("does not wait in a finished poll's floor", async () => {
+    claimFor(60_000);
+    endPoll();
+    const trigger = syncTrigger({ askFor: () => recordedAsk(everyList()).ask });
+    // The first is held by the floor; the second does not even try.
+    expect(await endsSoon(trigger(dir))).toBe(true);
+    expect(await endsSoon(trigger(dir))).toBe(true);
+  });
+});
+
 describe("why the last poll could not read the remote", () => {
   const reason = () => withStore((store) => unreadReason(store.mirror.syncRows(REMOTE), listsSynced(settings(), LISTS)));
   const offline: Ask = async () => ({ sent: false, why: "no_network", said: "offline" });

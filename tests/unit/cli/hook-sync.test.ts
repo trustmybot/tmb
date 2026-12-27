@@ -2,10 +2,14 @@
 // own that polls the remote and runs doctor's quick checks, whose count the next start says. Every process
 // and poll is a stand-in.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { AfterStartCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { HookCommand, type ListenerSeams } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { git } from "../../lib/git.ts";
+import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { existingRecord, openRecord, type TestRecord } from "../../lib/record.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { wireRoleHook } from "../../lib/wired-project.ts";
@@ -136,18 +140,135 @@ test("the session that started, and one opened meanwhile, are not counted as lef
   expect(record.store.startChecks.state().found!.things).toBe(before);
 });
 
+const scratch: string[] = [];
+afterEach(() => {
+  for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+function scratchFolder(): string {
+  const folder = mkdtempSync(path.join(tmpdir(), "tmb-hook-sync-"));
+  scratch.push(folder);
+  return folder;
+}
+
+/** The arguments of each `git fetch` that `run` starts, from a git first on PATH that notes them; with `answers` false no fetch reaches its remote. */
+async function fetchesOf(run: () => Promise<unknown>, answers = true): Promise<string[]> {
+  const bin = scratchFolder();
+  const log = path.join(bin, "fetches");
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\nif [ "$1" = fetch ]; then echo "$*" >> '${log}'; ${answers ? "" : "exit 128; "}fi\nexec '${Bun.which("git")}' "$@"\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before}`;
+  try {
+    await run();
+  } finally {
+    process.env.PATH = before;
+  }
+  return existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : [];
+}
+
+/** A reviewed feature branch with no pull request, whose work is on origin's main while the clone's copy of main is still at the base. */
+function mergedOnOrigin(): string {
+  const origin = scratchFolder();
+  git(origin, "init", "-q", "--bare", "-b", "main");
+  const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+  git(project, "remote", "add", "origin", origin);
+  git(project, "push", "-q", "origin", "main");
+  git(project, "checkout", "-q", "-b", "feat/reviewed");
+  const tip = commitFiles(project, { "b.txt": "b\n" }, "the feature's change");
+  git(project, "checkout", "-q", "main");
+  git(project, "push", "-q", "origin", `${tip}:refs/heads/main`);
+  git(project, "update-ref", "refs/remotes/origin/main", base);
+  const id = record.store.createFeature(PLANNER, { name: "feat/reviewed", baseBranch: "main", baseCommit: base });
+  record.store.appendTask(PLANNER, { issueId: createIssue("The work"), title: "work", state: "done", kind: "code", featureId: id, commitSha: tip, baseCommit: base });
+  record.store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
+  return id;
+}
+
+const ENDED = "## Pull requests and local merges that ended since the last session";
+const FETCH_MAIN = expect.stringMatching(/^fetch .*origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/);
+
+test.skipIf(process.platform === "win32")("a start with a reviewed branch and an origin that does not answer fetches nothing; the process that follows it fetches the base branch", async () => {
+  mergedOnOrigin();
+  expect(await fetchesOf(hook, false)).toEqual([]);
+  const order: string[] = [];
+  expect(await fetchesOf(() => afterStart(async () => void order.push("polled")), false)).toEqual([FETCH_MAIN]);
+  expect(order).toEqual(["polled"]);
+  // The fetch that failed kept nothing from the checks.
+  expect(record.store.startChecks.state().found).not.toBeNull();
+});
+
+test.skipIf(process.platform === "win32")("a start with pull requests off fetches nothing for a branch whose pull request is open either", async () => {
+  const id = mergedOnOrigin();
+  record.set("sync", SYNC_OFF);
+  record.store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: "https://github.com/o/r/pull/1" });
+  expect(await fetchesOf(hook)).toEqual([]);
+  expect(await fetchesOf(afterStart)).toEqual([FETCH_MAIN]);
+  await hook("session-start", { input: { session_id: "s2" } });
+  expect(record.store.getFeature(id)!.state).toBe("merged");
+});
+
+test("a merge the process fetched is recorded and told once, by the next start", async () => {
+  const id = mergedOnOrigin();
+  expect((await hook()).context).not.toContain(ENDED);
+  await afterStart();
+  // It only fetches.
+  expect(record.store.getFeature(id)!.state).toBe("open");
+  await Bun.sleep(5);
+  const next = (await hook("session-start", { input: { session_id: "s2" } })).context;
+  expect(next).toContain(ENDED);
+  expect(next).toContain("- feat/reviewed: the base branch main at ");
+  expect(record.store.getFeature(id)!.state).toBe("merged");
+  await Bun.sleep(5);
+  expect((await hook("session-start", { input: { session_id: "s3" } })).context).not.toContain(ENDED);
+});
+
 const REMOTE = "github.com/trustmybot/tmb";
+const READING = "GitHub is being read now";
 const UNREAD = "The remote could not be read";
 const LISTS = ["issues", "comments", "review_comments", "pull_requests", "milestones", "releases", "tags"];
 
-/** Gives the project a GitHub origin whose last poll kept `lastError` on every list. */
-function lastPoll(lastError: string | null, syncedAt: string | null = null): void {
+/** A time a minute after the start, inside the floor of the poll that kept it. */
+const IN_FLOOR = "2026-12-26T09:01:00.000Z";
+
+function onGithub(): void {
   git(project, "init", "-q");
   git(project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
-  for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError, syncedAt, claimUntil: "2026-12-26T08:02:00.000Z" });
 }
 
-const unreadLines = async () => (await hook()).context.split("\n").filter((line) => line.includes(UNREAD));
+/** Gives the project a GitHub origin whose last poll kept `lastError` on every list, and a floor until `claimUntil`. */
+function lastPoll(lastError: string | null, syncedAt: string | null = null, claimUntil = IN_FLOOR): void {
+  onGithub();
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError, syncedAt, claimUntil });
+}
+
+const linesOf = (context: string) => context.split("\n").filter((line) => line.includes(UNREAD) || line.includes(READING));
+const unreadLines = async () => linesOf((await hook()).context);
+
+const PAST_FLOOR = "2026-12-26T08:02:00.000Z";
+const AGAIN = "Read an issue again before you act on it.";
+
+test("a start whose poll is left to the process says in one line when the record was last synced", async () => {
+  lastPoll(null, "2026-12-26T08:00:00.000Z", PAST_FLOOR);
+  expect(await unreadLines()).toEqual([`${READING}, so this brief is the record as of the last sync: ${REMOTE} (last synced 2026-12-26T08:00:00.000Z). ${AGAIN}`]);
+});
+
+test("a start before the first poll says the remote was never synced", async () => {
+  onGithub();
+  expect(await unreadLines()).toEqual([`${READING}, so this brief is the record as of the last sync: ${REMOTE} (never synced). ${AGAIN}`]);
+});
+
+test("a last poll that could not read and a poll left to the process are one line", async () => {
+  lastPoll("no_network: offline", "2026-11-29T08:00:00.000Z", PAST_FLOOR);
+  expect(await unreadLines()).toEqual([`${READING}, so this brief is the record as of the last sync: ${REMOTE} (not read at the last try, no_network: offline; last synced 2026-11-29T08:00:00.000Z). ${AGAIN}`]);
+});
+
+test("a start while another process reads the remote says so too, and one the remote asked to wait does not", async () => {
+  lastPoll(null, "2026-12-26T08:00:00.000Z");
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { syncedAt: "2026-12-26T08:00:00.000Z", claimedBy: "other@host", claimUntil: IN_FLOOR });
+  expect(await unreadLines()).toHaveLength(1);
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { claimUntil: PAST_FLOOR, waitUntil: "2026-12-26T10:00:00.000Z" });
+  expect(await unreadLines()).toEqual([]);
+});
 
 test("a last poll that could not reach the remote adds one line naming the reason and the last sync, not the listener's start", async () => {
   lastPoll("no_network: could not reach api.github.com", "2026-11-29T08:00:00.000Z");
@@ -164,10 +285,12 @@ test("a last poll that read, sync turned off or no GitHub origin adds no line", 
   expect(await unreadLines()).toEqual([]);
   lastPoll(null, "2026-12-26T08:00:00.000Z");
   expect(await unreadLines()).toEqual([]);
-  for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError: "no_network: offline" });
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError: "no_network: offline", claimUntil: IN_FLOOR });
   expect(await unreadLines()).toHaveLength(1);
   const opened = existingRecord(project);
   opened.set("sync", SYNC_OFF);
   opened.close();
+  expect(await unreadLines()).toEqual([]);
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { claimUntil: PAST_FLOOR });
   expect(await unreadLines()).toEqual([]);
 });

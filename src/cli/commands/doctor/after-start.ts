@@ -1,8 +1,8 @@
 // What a planner's session start leaves to a process of its own, so no session waits for it: the poll
-// of the remote, then doctor's quick checks, whose count the next session starts say.
+// of the remote, the fetch of the base branches work waits on, then doctor's quick checks, whose count the next session starts say.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { openProjectStore, PROJECT_DIR_NAME, projectRootOf } from "../../../engine/index.ts";
+import { fetchDeliveryBases, openProjectStore, PROJECT_DIR_NAME, projectRootOf } from "../../../engine/index.ts";
 import { FLOOR_MS, type SpawnListener, spawnDetached, syncProject } from "../../../syncer/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../../program/index.ts";
 import { keepStartChecks } from "./start-line.ts";
@@ -75,8 +75,8 @@ export class AfterStartCommand extends ParsedCommand<null> {
   }
 
   usage(): string {
-    return `  tmb after-session-start   Read what changed on the remote, then run tmb doctor's quick checks
-                            and keep how many things need a look for the next session start.
+    return `  tmb after-session-start   Read what changed on the remote, fetch the base branches that
+                            reviewed work waits on, then run tmb doctor's quick checks and keep how many things need a look for the next session start.
                             Started by tmb itself when a session opens, never typed by the user`;
   }
 
@@ -93,8 +93,20 @@ export class AfterStartCommand extends ParsedCommand<null> {
       // The checks need no remote.
       this.runtime.err(`the poll failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+    fetchBases(projectDir);
     keepStartChecks(this.runtime.doctorEnvironment(projectDir), justStarted(projectDir));
     return 0;
+  }
+}
+
+/** Fetches the base branches the start judged by as they were; the next refresh of the record records a merge this brings. */
+function fetchBases(projectDir: string): void {
+  const opened = openProjectStore(projectDir, { create: false });
+  if (!opened.ok) return;
+  try {
+    fetchDeliveryBases(opened.store, projectDir);
+  } finally {
+    opened.store.close();
   }
 }
 

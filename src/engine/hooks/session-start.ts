@@ -5,7 +5,7 @@ import { namingProgram, RepoRefs, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
+import { closedUnmergedTasks, detectedSettings, emptySettings, GITHUB_BEING_READ, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
@@ -298,7 +298,8 @@ function endedPullRequests(store: Store, projectDir: string, host: string | unde
     const previous = store.previousSession(PLANNER_ROLE, session);
     // Ends written by this start come back from refreshPullRequestStates as lines, so the record is read up to the newest event before it.
     const through = store.newestEventId();
-    const moved = refreshPullRequestStates(store, actor, projectDir, refs);
+    // No start waits for a remote: the process that follows it fetches, and the next refresh records what that brought.
+    const moved = refreshPullRequestStates(store, actor, projectDir, { refs, fetch: false });
     const window = { since: previous?.startedAt ?? null, through, exceptSession: previous?.id ?? null };
     const ended = [...recordedPullRequestEnds(store, window), ...moved, ...skippedGatesEnded(store, projectDir, readSettings(store), window)];
     const closed = closedUnmergedTasks(store);
@@ -370,7 +371,7 @@ type SessionStartOptions = {
   readonly unattended: boolean;
   readonly host: string | undefined;
   readonly feedback: FeedbackEnv | undefined;
-  /** The line on the host files an update refreshed; null when none were. */
+  /** What the hook found before the start: the host files an update refreshed first, then other lines, the age of the brief among them; null for none. */
   readonly refreshed: string | null;
   /** The one line on what doctor finds; `startingSession` is the record's id of the session this start opened, null when it opened none. */
   readonly doctor: ((projectDir: string, startingSession: string | null) => string | null) | undefined;
@@ -574,7 +575,9 @@ class SessionStart {
    */
   private markToldNotice(told: string, sent: string): void {
     const { feedback, refreshed } = this.options;
-    if (feedback === undefined || told === "" || refreshed !== null || !sent.includes(told)) return;
+    // The line on the age of the brief comes after any on the host files, so a text it opens refreshed none.
+    const hostFiles = refreshed !== null && !refreshed.startsWith(GITHUB_BEING_READ);
+    if (feedback === undefined || told === "" || hostFiles || !sent.includes(told)) return;
     try {
       markFirstRunTold(feedback);
     } catch {
@@ -599,7 +602,7 @@ class SessionStart {
       // After the ends, so a merge this start recorded names the tasks it left behind.
       const behind = leftBehindTasks(opened.store);
       const stalled = stalledRunsPart(opened.store, new Date(), activity === undefined ? undefined : { projectDir, probe: activity });
-      // After the syncer's pass, which the hook runs before this, so it judges a fresh record (trustmybot/tmb#69).
+      // Judged from the record as it is: the poll of the remote runs after this start (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName(), refs);
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const unanswered = unansweredQuestionLines(opened.store, projectDir);
