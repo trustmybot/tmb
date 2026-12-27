@@ -71,7 +71,7 @@ The screen, on a terminal or not, holds which hosts tmb is set up for, the numbe
 
 The planner's session start names what is left, each with its fix, from two places:
 
-- **The problems of the last init**, kept in `.tmb/init-problems.json`. The next init writes the file anew, and one with no problem deletes it. An init with `--host` keeps the problems of the other hosts. A workspace whose repos are all exempt has no push gate to write, which is a line of the log and no problem.
+- **The problems of the last init**, kept in `.tmb/init-problems.json`. The next init writes the file anew, and one with no problem deletes it. An init with `--host` keeps the problems of the other hosts, except for agent files that could not be written: every init, one with `--host` too, tries those again for each host set up, and the problem goes only once they are written. A workspace whose repos are all exempt has no push gate to write, which is a line of the log and no problem.
 - **What the session finds when it starts**, so a thing that is done is not named again: what its own host still needs, a repo with no commit, a pre-push hook that is another tool's, and a missing language tool.
 
 At most three problems and host needs are named, fewer where the host's room is short, and always the first. A line counts the rest and has the planner read them in the log now and name them to the user. The planner settles them with the user and never asks the user to debug.
