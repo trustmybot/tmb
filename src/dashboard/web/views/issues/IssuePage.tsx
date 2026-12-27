@@ -15,20 +15,23 @@ import { TicksToConfirm } from './TicksToConfirm.tsx';
 import { WaitingChanges } from './WaitingChanges.tsx';
 
 export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
-  const [editing, setEditing] = useState(false);
+  // An object of its own for each opened form, so that a late answer closes only the form whose save it settled.
+  const [editing, setEditing] = useState<object | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const page = useRef<HTMLDivElement>(null);
   // A conflict met while another is being answered stays on the issue as one to choose.
   const onRefused = useCallback((error: Error, write?: IssueWrite) => setAsked((open) => open ?? askedBy(error, write)), []);
   const closeDialog = useCallback(() => setAsked(null), []);
+  const closeAskedForm = () => setEditing((open) => (open === editing ? null : open));
+  // Both may come after the dialog was closed, when another one may be open.
   const endAnswered = () => {
-    closeDialog();
+    setAsked((open) => (open === asked ? null : open));
     // Until then the form was the only place that held the refused save.
-    if (asked?.unwritten) setEditing(false);
+    if (asked?.unwritten) closeAskedForm();
   };
   const endKept = () => {
-    setEditing(false);
-    setAsked((open) => open && { ...open, unwritten: undefined });
+    closeAskedForm();
+    setAsked((open) => (open && open === asked ? { ...open, unwritten: undefined } : open));
   };
   const { markOn, dialog } = useRemoteEdits(id, detail.remote_edits, () => page.current?.querySelector<HTMLElement>('[data-edit-issue]') ?? null);
   const { issue, comments, decision_in_force: inForce } = detail;
@@ -50,7 +53,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
       )}
       {dialog}
       {editing ? (
-        <IssueEditor id={id} detail={detail} onRefused={onRefused} onDone={() => setEditing(false)} />
+        <IssueEditor id={id} detail={detail} onRefused={onRefused} onDone={() => setEditing(null)} />
       ) : (
         <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -64,7 +67,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
               opened <RelativeTime value={openedAt(issue)} /> by {authorName(String(issue['author'] ?? '—'))}
             </span>
             <MirroredFrom row={issue} />
-            <Button size="small" className="ml-auto" data-edit-issue="" onClick={() => setEditing(true)}>Edit</Button>
+            <Button size="small" className="ml-auto" data-edit-issue="" onClick={() => setEditing({})}>Edit</Button>
           </div>
         </div>
       )}

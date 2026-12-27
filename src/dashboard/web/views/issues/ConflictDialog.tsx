@@ -190,9 +190,9 @@ interface ConflictDialogProps {
   detail: IssueDetail;
   asked: Asked;
   onClose: () => void;
-  /** Closes it once every question was answered, or left nothing to send. */
+  /** Closes it once every question was answered, or left nothing to send; told also when the dialog was closed before the answer came. */
   onAnswered: () => void;
-  /** Told when an answer that asks again was kept, though nothing of the save it opened on was: that save now waits on the issue. */
+  /** Told when an answer that asks again was kept, though nothing of the save it opened on was: that save now waits on the issue. Told also after the dialog was closed. */
   onKept: () => void;
   /** What takes the focus after the dialog; `dismissed` when it was closed with a question left open. */
   returnFocus: (dismissed: boolean) => HTMLElement | null;
@@ -229,16 +229,15 @@ export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, 
     // While the answer is on its way the dialog shows what it answers.
     setAsked({ ...asked, questions });
     if (Object.keys(sent.change).length === 0) return goOn();
-    write.mutate(sent, {
-      onSuccess: goOn,
-      onError: (error) => {
-        const isKept = keptIn(error).length > 0;
-        if (conflictsIn(error).length > 0) {
-          setAsked({ ...askAgain(chosen, asked.beside, error), unwritten: isKept ? undefined : asked.unwritten });
-          if (isKept && asked.unwritten) onKept();
-        } else if (isKept) goOn();
-      },
-    });
+    const onRefused = (error: unknown) => {
+      const isKept = keptIn(error).length > 0;
+      if (conflictsIn(error).length > 0) {
+        setAsked({ ...askAgain(chosen, asked.beside, error), unwritten: isKept ? undefined : asked.unwritten });
+        if (isKept && asked.unwritten) onKept();
+      } else if (isKept) goOn();
+    };
+    // The callbacks of `mutate` would not run once the dialog is closed, and the page must still learn what became of the save.
+    void write.mutateAsync(sent).then(goOn, onRefused);
   };
   const all = questions.map(({ field }) => field);
   const namesOf = (isNamed: (question: Question) => boolean) => questions.filter(isNamed).map(({ field }) => fieldName(field)).join(', ');
