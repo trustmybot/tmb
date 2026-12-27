@@ -4,6 +4,7 @@
 import type { Feature, Review, Store } from "../../record/index.ts";
 import { TOOL_ANSWER_CAP } from "../answer-cap.ts";
 import { HandlerError } from "../errors.ts";
+import { BranchReading } from "./feature-branches.ts";
 import { docsOnlyAt, lastReviewBefore, mergeBaseOf } from "./review-brief.ts";
 import { type BriefList, type FeatureBrief, type Finding, findingsOf, type ReportedFinding, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
 import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.ts";
@@ -34,8 +35,8 @@ export function firstReviewItems(docsOnly: boolean): ReviewItem[] {
  * The items of an ordinary review of `feature` at `tip`, in order; `dir` is its repo's folder. They follow from
  * the recorded reviews and the files the branch changes alone, never from the tasks, which can change while the tip stands still.
  */
-export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: string): ReviewItem[] {
-  return itemsAfter(lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip), docsOnlyAt(store, dir, feature, tip));
+export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: string, reading: BranchReading = new BranchReading(store, dir, feature, tip)): ReviewItem[] {
+  return itemsAfter(lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip, reading.tipHolds), docsOnlyAt(store, dir, feature, tip, reading));
 }
 
 /** The items of a review whose last earlier round is `last`; with none, a first review's. With `docsOnly`, only those a doc review can do. */
@@ -62,14 +63,14 @@ function itemsAfter(last: Review | undefined, docsOnly: boolean): ReviewItem[] {
 }
 
 /** The commits a review of `feature` at `tip` judges, short, as from..to: the same range feature_brief's reviewRange names. */
-export function judgedRangeOf(store: Store, dir: string, feature: Feature, tip: string): string {
-  const last = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip);
-  return last === undefined ? wholeRangeOf(store, dir, feature, tip) : `${last.commitSha.slice(0, 12)}..${tip.slice(0, 12)}`;
+export function judgedRangeOf(store: Store, dir: string, feature: Feature, tip: string, reading: BranchReading = new BranchReading(store, dir, feature, tip)): string {
+  const last = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip, reading.tipHolds);
+  return last === undefined ? wholeRangeOf(store, dir, feature, tip, reading) : `${last.commitSha.slice(0, 12)}..${tip.slice(0, 12)}`;
 }
 
 /** The commits of the whole branch at `tip`, short, as a first or a panel review judges them. */
-export function wholeRangeOf(store: Store, dir: string, feature: Feature, tip: string): string {
-  return `${mergeBaseOf(store, dir, feature, tip).slice(0, 12)}..${tip.slice(0, 12)}`;
+export function wholeRangeOf(store: Store, dir: string, feature: Feature, tip: string, reading: BranchReading = new BranchReading(store, dir, feature, tip)): string {
+  return `${mergeBaseOf(store, dir, feature, tip, reading).slice(0, 12)}..${tip.slice(0, 12)}`;
 }
 
 /** Why each host whose answer never started cannot give one, by host, from the marks of a checklist checklistFindings took. */
