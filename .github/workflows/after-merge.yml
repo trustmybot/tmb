@@ -1,0 +1,50 @@
+name: after merge
+
+# After each merge into dev, runs the integration and workflow tests the merge can affect, against dev as
+# it was before. It starts on no pull request and no merge queue group, so it holds nothing up and can
+# never be a required check. The queue already ran the unit tests of the same result, so they are not run
+# again. Needs no secret.
+#
+# No concurrency group: each push tests its own range, and a group would drop one that waits.
+
+on:
+  push:
+    branches: [dev]
+    # Docs, prompts, Markdown and images: a push of nothing else starts no run.
+    paths-ignore:
+      - "docs/**"
+      - "prompts/**"
+      - "**/*.md"
+      - "**/*.png"
+      - "**/*.jpg"
+      - "**/*.jpeg"
+      - "**/*.gif"
+      - "**/*.svg"
+      - "**/*.webp"
+      - "**/*.ico"
+
+permissions:
+  contents: read
+
+jobs:
+  affected-tests:
+    runs-on: ubuntu-latest
+    # Room for all integration and workflow tests, which a change to package.json runs, and for the
+    # failed files tried again one at a time. A test that hangs ends here, not at GitHub's 6 hours.
+    timeout-minutes: 60
+    env:
+      BEFORE_SHA: ${{ github.event.before }}
+      MERGED_SHA: ${{ github.sha }}
+    steps:
+      # The whole history: test:changed needs the merge base of the two commits.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      - run: bun install --frozen-lockfile
+      - run: bun run test:changed "$BEFORE_SHA" "$MERGED_SHA" --deep --report "$RUNNER_TEMP/after-merge.xml"
+      # cancelled() too, as the time limit cancels the job.
+      - if: failure() || cancelled()
+        run: bun scripts/after-merge-summary.ts "$BEFORE_SHA" "$MERGED_SHA" "$RUNNER_TEMP/after-merge.xml" >> "$GITHUB_STEP_SUMMARY"
