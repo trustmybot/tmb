@@ -172,14 +172,14 @@ A session gets its messages at two moments:
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|
-| Claude Code | The prompt hook tmb already uses | **Built:** Claude Code watches one file of the session's own, and a change to it runs tmb's `wake` hook, which starts a turn with what woke it. Tried only in throwaway sessions that another program drives. **Not tried yet:** the interactive terminal and the desktop app |
+| Claude Code | The prompt hook tmb already uses | **Built:** Claude Code watches one file of the session's own, and a change to it runs tmb's `wake` hook, which starts a turn with what woke it. Tried in throwaway sessions that another program drives, and in the desktop app. **Not tried yet:** the interactive terminal, and in the desktop app a session whose folder changed, since tmb names the file again |
 | Codex | The prompt hook tmb already uses | **Built:** tmb runs `codex queue`, which gives the session one fixed line and so starts a turn. Tried with the session open in the desktop app: the turn started within about 2 seconds. **Not tried yet:** a session in the terminal program, and one with every Codex program closed, where the line waits |
 | Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, so a session is told at its start. What comes later is offered to the open sessions on other hosts at once, and `session_message` with `list` shows it to this one. The first turn after the app opens may have no tmb tools | **Planned (trustmybot/tmb#1146), not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
 | Antigravity's command line | As in the app | No supported way is known: the message waits |
 
 **How a message wakes a session on Claude Code.** Nothing runs and no token is spent while the session waits.
 
-1. The session's start makes the folder `.tmb/wake/<the host's session id>/` and names the file `tmb-wake` in it for Claude Code to watch. Only a planner's session gets one.
+1. The session's start makes the folder `.tmb/wake/<the host's session id>/` and names the file `tmb-wake` in it for Claude Code to watch. Only a planner's session gets one. Claude Code drops that watch when the session's working folder changes, so the `cwd-changed` hook then names the same file again, whatever folder the session is in now, and adds no text to the chat. A subagent's `cd` raises no such hook and leaves the watch in place.
 2. tmb writes the time to that file, never any text, once the act or the comment is in the record.
 3. Claude Code runs the `wake` hook. It hands over the messages between sessions that this session was not told of, marks them told, and exits with code 2, which starts the turn. The messages that wake a session come first, oldest first, then the others, oldest first. While the session was not told of a comment that may wake it, the hook adds what changed outside its chat, as at a prompt, that comment first. With nothing left to tell it says nothing, so no turn starts and nothing can loop. It also says nothing, and marks nothing told, when the file was deleted or the record holds the session as ended: a resume tells what waits.
 4. The folder goes when the session ends. A later session start removes one that was left behind, once the record holds its session as ended.
@@ -207,13 +207,13 @@ A session gets its messages at two moments:
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
 - **Edge case 2.** A message does not fit in the host's text budget. The messages that wake a session are told first, on each host and at each read, so notices and claims that piled up do not hide a request. What does not fit stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
 - **Edge case 3.** The session that a request to everyone wakes is in the middle of a turn. It finishes that turn first, then hears the request.
-- **Edge case 4.** The file cannot be written, the session started before tmb had this hook, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn.
+- **Edge case 4.** The file cannot be written, or is written in the instant between a folder change and the hook's answer, the session started before tmb had this hook, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn.
 - **Edge case 5.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and waking needs no service.
 - **Edge case 6.** The user sends a prompt to a Codex session just after tmb queued its line. The prompt's turn gets the messages, and the line then costs one empty turn, which is accepted. Two requests in a row may queue two lines, with the same cost.
 - **Edge case 7.** The user's message and a comment both wait for a woken session. It gets the messages first, then the changes, the comment first among them.
 - **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.
 
-Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Codex with 0.180.0. On 2026-12-26, Claude Code 2.1.328 also ran a `FileChanged` hook that the session's own start had written to the settings, and it started a turn. Antigravity 1.6.4 was only read about. A line marked not tried is tried before waking is built on that host; on Claude Code and Codex, before waking is relied on there.
+Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Codex with 0.180.0. On 2026-12-26, Claude Code 2.1.328 also ran a `FileChanged` hook that the session's own start had written to the settings, and it started a turn. In the desktop app that day, one idle session was woken in under a second, and two whose folder had changed were not, as tmb did not name the file again yet. With the `cwd-changed` hook, throwaway sessions on Claude Code 2.1.358 were woken after a `cd` inside and outside the project; without it they were not. Antigravity 1.6.4 was only read about. A line marked not tried is tried before waking is built on that host; on Claude Code and Codex, before waking is relied on there.
 
 ### A comment wakes a session
 

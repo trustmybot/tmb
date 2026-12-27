@@ -61,6 +61,7 @@ export const tmbHooks = (tmbCommand: readonly string[]) => ({
   SessionEnd: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-end") }] }],
   Stop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "stop") }] }],
   FileChanged: [{ matcher: "tmb-wake", hooks: [{ type: "command", command: hookCommand(tmbCommand, "wake"), asyncRewake: true }] }],
+  CwdChanged: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "cwd-changed") }] }],
 });
 export const tmbSettings = { hooks: tmbHooks(BINARY), enabledMcpjsonServers: ["tmb"] };
-export const ALL_HOOKS = ["SessionStart", "PreToolUse", "PostToolUseFailure", "SubagentStop", "UserPromptSubmit", "SessionEnd", "FileChanged", "Stop"];
+export const ALL_HOOKS = ["SessionStart", "PreToolUse", "PostToolUseFailure", "SubagentStop", "UserPromptSubmit", "SessionEnd", "FileChanged", "CwdChanged", "Stop"];

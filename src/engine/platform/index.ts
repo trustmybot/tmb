@@ -11,7 +11,7 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type
 export { similarNames, typingDistance } from "./similar-names.ts";
 export { version, versionLine } from "./version.ts";
 export { notWritableParts, unwritableOf } from "./writable.ts";
-export { githubGuardsOf, type GithubGuards, type GithubGuardReader } from "./github-guards.ts";
+export { githubGuardsOf, type GithubGuards, type GithubGuardReader, mergeQueueOf, type MergeQueueRead } from "./github-guards.ts";
 export { DAY_MS, MINUTE_MS } from "./time.ts";
 export { GH_TIMEOUT_MS } from "./github.ts";
 export { GIT_ENV, GIT_TIMEOUT_MS } from "./git.ts";
