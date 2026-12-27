@@ -9,8 +9,8 @@ export function namingHostsOf(adapters: readonly HostAdapter[] = HOST_ADAPTERS):
 }
 
 /** Reads the connections the leases of `updater` name for a project. */
-export function connectionsOf(updater: Pick<Updater, "connections">): ProjectConnections {
-  const namingHosts = namingHostsOf();
+export function connectionsOf(updater: Pick<Updater, "connections">, adapters: readonly HostAdapter[] = HOST_ADAPTERS): ProjectConnections {
+  const namingHosts = namingHostsOf(adapters);
   return (projectDir) => {
     const held = updater.connections(projectDir);
     return held && { sessions: held.sessions.map(({ host, id }) => ({ host, hostSessionId: id })), unnamed: held.unnamed, namingHosts };
