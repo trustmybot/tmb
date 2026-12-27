@@ -22,7 +22,7 @@ type ProtectionBody = {
   restrictions?: unknown;
 };
 
-type Rule = { type: string; parameters?: { required_approving_review_count?: number; required_status_checks?: { context: string }[] } };
+type Rule = { type: string; parameters?: { required_approving_review_count?: number; required_status_checks?: { context: string; integration_id?: number | null }[] } };
 
 function parsed<T>(result: GhResult & { ok: true }): T | null {
   try {
@@ -56,7 +56,7 @@ function contextList(value: unknown): value is { context: string }[] {
 }
 
 /** The rules every active ruleset applies to the branch `base`, or why they cannot be read. */
-function readRules(read: GithubGuardReader, dir: string, repo: GithubRepo, base: string): { rules: Rule[] } | { unknown: string } {
+export function readRules(read: GithubGuardReader, dir: string, repo: GithubRepo, base: string): { rules: Rule[] } | { unknown: string } {
   // GitHub gives 30 rules a page unless asked for its most, 100.
   const result = read(dir, repo, `repos/${repo.owner}/${repo.name}/rules/branches/${encodeURIComponent(base)}?per_page=100`);
   if (!result.ok) return { unknown: `rulesets: ${result.why}` };

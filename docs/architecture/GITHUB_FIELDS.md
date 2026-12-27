@@ -114,7 +114,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `additions`, `deletions`, `changed_files` | Size of the change | `pull_requests.additions`, `pull_requests.deletions`, `pull_requests.changed_files` |
 | `mergeable`, `mergeable_state`, `mergeStateStatus` | Whether it can merge, and how it stands: clean, behind, blocked | `pull_requests.mergeable`, `pull_requests.merge_state`, as last read |
 | `rebaseable` | Whether it can be rebased | Not kept: `mergeable` says whether it merges without a conflict |
-| `isInMergeQueue`, `mergeQueueEntry` (position, state) | Its place in the merge queue | `pull_requests.in_merge_queue`, `pull_requests.merge_queue_position`. The entry's state is not kept |
+| `isInMergeQueue`, `mergeQueueEntry` (position, state) | Its place in the merge queue | `pull_requests.in_merge_queue`, `pull_requests.merge_queue_position`. The entry's state is not kept. Leaving the queue unmerged is [told to the planner](ENGINE.md#tmbs-own-events); why it left is not kept, as the pull request's timeline on GitHub says it |
 | `reactionGroups` | Count of each reaction | `pull_requests.reactions` |
 | `maintainer_can_modify` | Maintainers may push to the fork's branch | Not kept: no work depends on it |
 | `isCrossRepository` | It comes from a fork | Not kept. Derived: `pull_requests.head_remote` then differs from `pull_requests.remote` |
