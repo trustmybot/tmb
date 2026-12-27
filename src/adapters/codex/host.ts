@@ -209,9 +209,13 @@ export const EDIT_TOOL = "apply_patch";
 
 /** The planner's line on starting a subagent in Codex, for its session start; short, as each byte here is one the stalled runs lose. */
 export const START_SUBAGENT_NOTE =
-  "Start subagents with spawn_agent: set `agent_type` to the role's name and `task_name` to `task_<task id in lowercase>` for a worker, " +
-  "`feature_<feature id in lowercase>` for a reviewer (`spawnName` in task_start, feature_brief), as Codex encrypts the `message`. " +
-  "Open `message` with the brief's `task_id=<id>` or `feature=<name>` line, then wait_agent.";
+  "Start subagents with spawn_agent: set `agent_type` to the role, `task_name` to `task_<task id in lowercase>` or " +
+  "`feature_<feature id in lowercase>` (the brief's `spawnName`). Codex encrypts the `message`: " +
+  "open it with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
+
+/** The planner's lines on asking the user in Codex, whose own question tools are refused outside Plan mode or do not say whether anything was shown (codex-cli 0.179.0). */
+export const ASK_USER_NOTE =
+  "For a user's choice call `question_ask_user` unasked, never request_user_input(_async) or Plan mode; it was shown only if answered.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
 export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;

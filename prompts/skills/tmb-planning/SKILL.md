@@ -157,7 +157,7 @@ One pull request per feature branch. Unless the user or the contributing guide s
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers.
-With a merge queue a merge only queues. Once merged, by you or the user, settle its issues, look at the base branch's checks, then, and after each pull too, run `tmb index` and update what it lists (`references/acceptance.md`, "After a merge").
+With a merge queue a merge only queues. Once merged, settle its issues, look at the base branch's checks, then, as after a pull or when a session start asks, run `tmb index` and settle its list (`references/acceptance.md`, "After a merge").
 
 ### The product check and the delivery report
 Read `references/acceptance.md` before you report a goal met or recommend delivery or merge.

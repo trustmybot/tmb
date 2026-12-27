@@ -140,6 +140,142 @@ describe.each(PROTOCOLS)("onboarding's questions, protocol %s", (protocol) => {
   });
 });
 
+describe.each(PROTOCOLS)("the planner's own questions, protocol %s", (protocol) => {
+  let project: string;
+  const option = (label: string, recommended?: true) => ({ label, detail: `Keeps ${label}`, ...(recommended ? { recommended } : {}) });
+  const STORE = { topic: "Store", question: "Where are orders kept?", options: [option("Postgres", true), option("SQLite")] };
+  const REGION = { topic: "Region", question: "Which region is first?", options: [option("Europe"), option("Asia")], typed: true };
+  const NAME = { topic: "Name", question: "What is the shop called?" };
+  const LIMIT = { topic: "Limit", question: "How many items fit in an order?", options: [option("Ten"), option("Fifty")] };
+  const FOUR = [STORE, REGION, NAME, LIMIT];
+  const TOOL = "question_ask_user";
+  // Put together at run time, so no key's shape stands in the source.
+  const KEY = ["sk", "proj", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6"].join("-");
+
+  beforeEach(() => {
+    project = mkdtempSync(path.join(tmpdir(), "tmb-codex-questions-"));
+    const opened = openCopiedProjectStore(project);
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    open.push(() => rmSync(project, { recursive: true, force: true }));
+  });
+
+  test("are asked in one form, a typed pick in a second, and answered by topic", async () => {
+    const picks = filling([[/orders kept/, "SQLite"], [/region/, "Something else"], [/shop called/, "Corner"], [/items fit/, "Fifty"]]);
+    const client = await connected(protocol, toolSession(project), (form) => (Object.keys(form.requestedSchema.properties).length === 1 ? filling([[/region/, "Africa"]])(form) : picks(form)));
+    const { answers, ask, then } = await told(client, TOOL, { questions: FOUR });
+    expect(client.forms).toHaveLength(2);
+    const fields = Object.values(client.forms[0]!.requestedSchema.properties);
+    expect(fields.map(({ title }) => title)).toEqual(["Store", "Region", "Name", "Limit"]);
+    expect(fields[0]!.oneOf!.map(({ title }) => title)).toEqual(["Postgres (Recommended): Keeps Postgres", "SQLite: Keeps SQLite"]);
+    expect(answers).toEqual({ Store: "SQLite", Region: "Africa", Name: "Corner", Limit: "Fifty" });
+    expect(ask).toBeUndefined();
+    expect(then).toContain("Nothing is recorded");
+  });
+
+  test("come as numbered text to ask at once, with no word of a card shown, where no form was answered", async () => {
+    const session = toolSession(project);
+    const plain = await told(await connected(protocol, session, declining, {}), TOOL, { questions: FOUR });
+    expect(plain.ask!.text).toContain("  1. Postgres (recommended): Keeps Postgres\n  2. SQLite: Keeps SQLite");
+    expect(plain.ask!.text).toContain("What is the shop called?\nType your answer.");
+    expect(plain.then).toStartWith("Ask in your message now");
+    expect(plain.then).toContain("never say that a card or a form was shown");
+    expect(plain.answers).toBeUndefined();
+    const asText = await connected(protocol, session, declining);
+    expect(await told(asText, TOOL, { questions: FOUR, as_text: true })).toEqual(plain);
+    expect(asText.forms).toEqual([]);
+    for (const [fill, why] of [[declining, "declined"], [cancelling, "cancelled"], [broken, "could not be shown"]] as const) {
+      const answer = await told(await connected(protocol, session, fill), TOOL, { questions: FOUR });
+      expect(answer.ask).toEqual(plain.ask!);
+      expect(answer.answers).toBeUndefined();
+      expect(answer.then).toContain(why);
+      expect(answer.then).toEndWith(plain.then);
+    }
+  });
+
+  test("are refused, and open no form, when there are five or none, or one is not a question to answer", async () => {
+    const client = await connected(protocol, toolSession(project), declining);
+    for (const [questions, why] of [
+      [[...FOUR, { ...NAME, topic: "Fifth" }], "at most 4"],
+      [[], "at least 1"],
+      [[{ ...STORE, options: [option("Postgres")] }], "has one option"],
+      [[{ ...STORE, options: [option("Postgres", true), option("SQLite", true)] }], "more than one option"],
+      [[{ ...STORE, options: [option("Postgres"), option("postgres ")] }], "two options"],
+      [[{ ...STORE, options: [{ label: "Postgres" }, option("SQLite")] }], "questions must be a list"],
+      [[STORE, { ...NAME, topic: "store" }], "two questions have the topic"],
+      [[STORE, { ...NAME, topic: "\u0000\u0007" }], "the topic of question 2 is blank"],
+      [[{ ...STORE, options: [option("Postgres"), { ...option("SQLite"), label: "\u001b \u0001" }] }], "the label of option 2 of question 1 is blank"],
+    ] as const) {
+      const { isError, text } = await client.call(TOOL, { questions, role: "planner" });
+      expect(isError, why).toBe(true);
+      expect(text).toContain(why);
+    }
+    expect(client.forms).toEqual([]);
+  });
+
+  const wide = (columns: number) => "长".repeat(columns / 2);
+  const sized = ({ topic = 24, question = 240, label = 30, detail = 100, options = 4 }: Partial<Record<"topic" | "question" | "label" | "detail" | "options", number>>) => ({
+    topic: "t".repeat(topic),
+    question: wide(question),
+    options: Array.from({ length: options }, (_, at) => ({ label: `${at}`.padEnd(label, "l"), detail: "d".repeat(detail) })),
+  });
+
+  test("are asked with every text and the options at their limits, and refused, asking nothing, with one over", async () => {
+    const atLimit = await connected(protocol, toolSession(project), (form) => ({ action: "accept", content: Object.fromEntries(Object.entries(form.requestedSchema.properties).map(([name, { oneOf }]) => [name, oneOf![0]!.const])) }));
+    expect((await told(atLimit, TOOL, { questions: [sized({})] })).answers).toEqual({ ["t".repeat(24)]: "0".padEnd(30, "l") });
+    const client = await connected(protocol, toolSession(project), declining);
+    for (const [over, which, limit] of [
+      [{ topic: 25 }, "the topic of question 2 takes 25 columns", 24],
+      [{ question: 242 }, "the text of question 2 takes 242 columns", 240],
+      [{ label: 31 }, "the label of option 1 of question 2 takes 31 columns", 30],
+      [{ detail: 101 }, "the detail of option 1 of question 2 takes 101 columns", 100],
+      [{ options: 5 }, "question 2 has 5 options", 4],
+    ] as const) {
+      for (const as_text of [false, true]) {
+        const { isError, text } = await client.call(TOOL, { questions: [STORE, sized(over)], as_text, role: "planner" });
+        expect(isError, which).toBe(true);
+        expect(text).toContain(`${which}, over the limit of ${limit}`);
+        expect(text).toContain("put the background in your message before the call. Nothing was asked.");
+      }
+    }
+    expect(client.forms).toEqual([]);
+  });
+
+  test("are refused to a worker, a reviewer and an unattended run", async () => {
+    const client = await connected(protocol, toolSession(project), declining);
+    for (const role of ["worker", "reviewer"]) {
+      const { isError, text } = await client.call(TOOL, { questions: FOUR, role });
+      expect(isError).toBe(true);
+      expect(text).toContain(`the ${role} may not`);
+    }
+    const unattended = await connected(protocol, toolSession(project, { unattended: true }), declining);
+    const { isError, text } = await unattended.call(TOOL, { questions: FOUR, role: "planner" });
+    expect(isError).toBe(true);
+    expect(text).toContain("Take the default");
+    expect([...client.forms, ...unattended.forms]).toEqual([]);
+  });
+
+  test("refuse an answer with the shape of a key, typed in either form, and do not repeat it", async () => {
+    const first = filling([[/shop called/, KEY]]);
+    const second: Fill = (form) => (Object.keys(form.requestedSchema.properties).length === 1 ? filling([[/region/, KEY]])(form) : filling([[/region/, "Something else"]])(form));
+    for (const [questions, fill, topic] of [[[STORE, NAME], first, "Name"], [[STORE, REGION], second, "Region"]] as const) {
+      const { isError, text } = await (await connected(protocol, toolSession(project), fill)).call(TOOL, { questions, role: "planner" });
+      expect(isError).toBe(true);
+      expect(text).toContain(`the answer to "${topic}" has the shape of a key`);
+      expect(text).not.toContain(KEY);
+    }
+  });
+});
+
+test("the tool for the planner's own questions is listed only on a host asked in forms", () => {
+  const project = mkdtempSync(path.join(tmpdir(), "tmb-codex-questions-"));
+  open.push(() => rmSync(project, { recursive: true, force: true }));
+  const names = (session: ToolSession) => session.tools().map(({ name }) => name);
+  const without = new ToolSession(project, "claude-code");
+  open.push(() => without.close());
+  expect(names(toolSession(project)).filter((name) => !names(without).includes(name))).toEqual(["question_ask_user"]);
+});
+
 describe.each(PROTOCOLS)("doctor's fixes, protocol %s", (protocol) => {
   doctor.setUpEachTest();
   const session = () => toolSession(doctor.project, { host: "claude-code", commandPlans: { "doctor --fix": () => plannedDoctor(doctor.env(), { inSession: true }) } });
