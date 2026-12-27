@@ -1,7 +1,7 @@
 // The edits somebody else made on GitHub of the user's own texts, through a running dashboard: what the reads of an issue and of a pull
 // request give of them, and what the two write routes do with the user's answers. GitHub is a stand-in: no network.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
@@ -107,6 +107,52 @@ describe("the reads", () => {
     const { remote_edits, pending } = (await api(`issues/${ids.issue}`)).body;
     expect(remote_edits).toEqual([]);
     expect(pending).toMatchObject([{ field: "title", state: "conflict", theirs: "Theirs", theirsEditors: [ann], theirsSure: true }]);
+  });
+});
+
+describe("the edited titles", () => {
+  const titles = async (query = ""): Promise<any> => (await api(`remote-edits${query}`)).body;
+
+  test("are the open ones alone, each with its issue: no other text, and none answered", async () => {
+    expect(await titles()).toEqual([]);
+    const [kept, another] = onRecord((store) => ["I2", "I3"].map((remote_id) => store.mirror.createMirrored(SYNCER, "issue", { title: "Mine", body: "", repo_id: store.registerRepo(HUMAN, null), remote: REMOTE, remote_id, remote_url: `https://${REMOTE}/issues/${remote_id.slice(1)}`, remote_updated_at: "2026-11-26T00:00:00Z" }))) as [string, string];
+    const id = edited({ issueId: ids.issue }, "title", "Theirs");
+    edited({ issueId: ids.issue }, "body", "Their body", { inForce: BODY });
+    edited({ commentId: ids.comment }, "body", "Their comment");
+    const answered = edited({ issueId: kept }, "title", "Theirs");
+    onRecord((store) => store.remoteEdits.answer(HUMAN, answered, "mine"));
+    expect(await titles()).toEqual([
+      { on: { kind: "issue", id: ids.issue, title: "Mine", url: `https://${REMOTE}/issues/1`, repo: null }, edit: { id, target: { kind: "issue", id: ids.issue }, field: "title", mine: "Mine", theirs: "Theirs", editors: [ann], sure: true, token: expect.any(String), state: "open", why: null } },
+    ]);
+    edited({ issueId: another }, "title", "Theirs");
+    expect(await titles()).toHaveLength(2);
+  });
+
+  test("are those of the chosen repo in a workspace, and of every repo with none chosen", async () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-titles-")));
+    const repos = ["api", "web"];
+    for (const name of repos) {
+      mkdirSync(path.join(root, name));
+      Bun.spawnSync(["git", "init", "-q"], { cwd: path.join(root, name) });
+    }
+    const alone = project;
+    project = root;
+    let workspace: Dashboard | undefined;
+    try {
+      const issues = onRecord((store) => {
+        writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
+        return repos.map((name, at) => store.mirror.createMirrored(SYNCER, "issue", { title: "Mine", body: "", repo_id: store.registerRepo(HUMAN, name), remote: REMOTE, remote_id: `W${at}`, remote_url: `https://${REMOTE}/issues/${at + 1}` }));
+      }, true);
+      for (const issueId of issues) edited({ issueId }, "title", "Theirs");
+      workspace = startDashboard({ projectDir: root, port: 0, remoteIssues: github().writer });
+      const reposOf = async (query: string) => ((await (await fetch(new URL(`api/remote-edits${query}`, workspace!.url))).json()) as { on: { repo: string } }[]).map(({ on }) => on.repo);
+      expect(await reposOf("")).toEqual(repos);
+      expect(await reposOf("?repo=web")).toEqual(["web"]);
+    } finally {
+      await workspace?.stop();
+      project = alone;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

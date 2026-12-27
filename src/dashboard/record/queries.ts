@@ -50,6 +50,8 @@ import {
   SYNTHETIC_MODEL,
   TRIAGE_LABEL,
   WORKER,
+  type ListedRemoteEdit,
+  listRemoteEdits,
   remoteEditsOfIssue,
   shownPending,
   ticksToConfirm,
@@ -1276,6 +1278,11 @@ export class RecordQueries {
     if (!milestone) return null;
     const issues = this.all(`${ISSUE_LIST_SQL} WHERE i.milestone_id = ? ORDER BY i.state = 'open' DESC, opened_at DESC, i.id DESC`, id);
     return { milestone: milestoneRow(milestone), issues: issues.map((r) => shape(r, { labels: [], assignees: [] })).map(this.withPendingChange()) };
+  }
+
+  /** GET /api/remote-edits: somebody else's edits of issue titles that wait for the user, the oldest first, each with its issue. */
+  editedTitles(repo?: string): ListedRemoteEdit[] {
+    return listRemoteEdits(this.store, "open", { withhold: false }).filter(({ on, edit }) => on.kind === "issue" && edit.field === "title" && (repo === undefined || on.repo === repo));
   }
 
   issueDetail(id: string): Row | null {

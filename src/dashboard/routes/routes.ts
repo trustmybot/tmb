@@ -288,6 +288,7 @@ export class DashboardRoutes {
       "/api/issues/:id/close": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "open" }), { fresh: true }) },
       // The user's answers to what somebody else did on the remote to their texts: whose text stays, and which ticks count.
+      "/api/remote-edits": this.read((req) => q.editedTitles(this.repoOf(req))),
       "/api/remote-edits/answer": { POST: this.write((_, body) => answered("issue_answer_edits", onlyWith("answers", body)), { answers: true }) },
       "/api/ticks/confirm": { POST: this.write((_, body) => answered("issue_confirm_ticks", onlyWith("ids", body)), { answers: true }) },
       "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),

@@ -1,4 +1,4 @@
-// Draws the page of an issue or of a pull request with edits somebody else made on GitHub, presses its buttons as a person would, and
+// Draws the page of an issue or of a pull request, or the Issues list, with edits somebody else made on GitHub, presses its buttons as a person would, and
 // prints what it showed after each step and what it sent as JSON. The server is a stand-in: nothing leaves this process.
 //
 // Usage: bun others-edits-render.ts '<scenarios as JSON, by name>'
@@ -12,9 +12,11 @@ import { openRecord } from "../../lib/record.ts";
 
 type Fields = Record<string, unknown>;
 export type Scenario = {
-  page: "issue" | "pull";
+  page: "issue" | "pull" | "list";
   /** What the page's read holds beside the record: at first, then after each answer; the last one stays. */
   reads: Fields[];
+  /** On the Issues list: the paths of reads another page left in the cache. */
+  cached?: string[];
   /** What the server answers to each write. */
   answers?: Fields[];
   /** Each presses the first element of a selector, or a key where the focus is. */
@@ -25,15 +27,21 @@ export type View = {
   /** Each entry's text and whether it is folded, by its place in the list. */
   entries: { text: string; isOpen: boolean | null; marks: string[]; icons: number }[];
   dialog: { name: string; text: string; mine: string; theirs: string; marked: string[]; markup: number; buttons: { name: string; disabled: boolean; describedBy: string }[] } | null;
+  /** The line above the Issues list, and the rows of its dialog. */
+  line: string | null;
+  titles: { group: string; link: string | null; mine: string; theirs: string; radios: string[]; chosen: string[]; icons: number; refusal: string }[];
+  keepMine: string[];
+  send: string | null;
   alerts: string[];
   focus: string;
 };
-export type Run = { views: View[]; posts: { path: string; body: Fields }[] };
+export type Run = { views: View[]; posts: { path: string; body: Fields }[]; readsAfterPosts: string[] };
 
 type El = {
   textContent: string | null;
   open: boolean;
   disabled: boolean;
+  checked: boolean;
   id: string;
   parentElement: El | null;
   getAttribute(name: string): string | null;
@@ -72,8 +80,9 @@ async function main(): Promise<void> {
   const scenarios = JSON.parse(process.argv[2]!.replace(/\$(issue|comment|note|decision|pull)\b/g, (_, name: string) => ids[name]!)) as Record<string, Scenario>;
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const dom = globalThis as unknown as Dom;
-  const [{ IssueView }, { PullRequestView }, { createRoot }, { act, createElement }, { QueryClient, QueryClientProvider }] = await Promise.all([
+  const [{ IssueView }, { IssuesView }, { PullRequestView }, { createRoot }, { act, createElement }, { QueryClient, QueryClientProvider }] = await Promise.all([
     import(web("views/issues/IssueView.tsx")),
+    import(web("views/issues/IssuesView.tsx")),
     import(web("views/pulls/PullRequestView.tsx")),
     import("react-dom/client"),
     import("react"),
@@ -99,13 +108,31 @@ async function main(): Promise<void> {
         markup: all("img, script, strong", dialog).length,
         buttons: all("[data-value] button", dialog).map((button) => ({ name: text(button), disabled: button.disabled, describedBy: text(all("p", dialog).find(({ id }) => id !== "" && id === button.getAttribute("aria-describedby"))) })),
       },
+      line: body.querySelector("[data-edited-titles]") && text(body.querySelector("[data-edited-titles]")),
+      titles: all("[data-edited-title]").map((row) => {
+        const radios = all("input[type=radio]", row);
+        const labelled = (radio: El) => text(radio.parentElement);
+        return {
+          group: text(row.querySelector("legend")),
+          link: row.querySelector("legend a")?.getAttribute("href") ?? null,
+          mine: text(row.querySelector("[data-value=mine] div")),
+          theirs: text(row.querySelector("[data-value=theirs] div")),
+          radios: radios.map(labelled),
+          chosen: radios.filter(({ checked }) => checked).map(labelled),
+          icons: all("[data-chosen] svg", row).length,
+          refusal: text(row.querySelector("[data-refusal]")),
+        };
+      }),
+      keepMine: all("[data-dialog] [data-keep-mine-words]").map(text),
+      send: body.querySelector("[data-send]") && `${text(body.querySelector("[data-send]"))}${body.querySelector("[data-send]")!.disabled ? " (disabled)" : ""}`,
       alerts: all("main [role=alert], [data-dialog] [role=alert], [data-comment] [role=alert]").map(text),
       focus: dom.document.activeElement?.getAttribute("aria-label") ?? text(dom.document.activeElement),
     };
   };
 
-  async function run({ page, reads: over, answers = [], steps = [] }: Scenario): Promise<Run> {
+  async function run({ page, reads: over, cached = [], answers = [], steps = [] }: Scenario): Promise<Run> {
     const posts: Run["posts"] = [];
+    const readsAfterPosts: string[] = [];
     dom.fetch = async (url: string, init?: RequestInit) => {
       if (url === "/api/token") return Response.json({ token: "t" });
       if (init?.method === "POST") {
@@ -113,15 +140,24 @@ async function main(): Promise<void> {
         const answer = answers[posts.length - 1];
         return answer === undefined ? Response.json({ error: "internal", message: "The record is busy" }, { status: 500 }) : Response.json(answer);
       }
-      if (/^\/api\/(issues|pull-requests)\/\w{26}$/.test(url)) return Response.json({ ...reads[page], ...over[Math.min(posts.length, over.length - 1)] });
+      if (posts.length > 0) readsAfterPosts.push(url);
+      const now = over[Math.min(posts.length, over.length - 1)]!;
+      if (page === "list") {
+        if (url === "/api/remote-edits") return Response.json(now["remote_edits"]);
+        if (url === "/api/issues") return Response.json([]);
+        if (url === "/api/graph/repos") return Response.json({ repos: [] });
+        if (cached.includes(url.slice("/api/".length))) return Response.json({});
+      }
+      if (/^\/api\/(issues|pull-requests)\/\w{26}$/.test(url)) return Response.json({ ...reads[page as "issue" | "pull"], ...now });
       return Response.json({ error: "not_found" }, { status: 404 });
     };
     const root = dom.document.createElement("div");
     body.appendChild(root);
-    dom.location.hash = page === "issue" ? `#/issues/${ids.issue}` : `#/pulls/${ids.pull}`;
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    dom.location.hash = { issue: `#/issues/${ids.issue}`, pull: `#/pulls/${ids.pull}`, list: "#/issues" }[page];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    for (const at of cached) await client.prefetchQuery({ queryKey: [at], queryFn: async () => (await fetch(`/api/${at}`)).json() });
     const drawn = createRoot(root as never);
-    await act(async () => drawn.render(createElement(QueryClientProvider, { client }, createElement(page === "issue" ? IssueView : PullRequestView, { id: ids[page]! }))));
+    await act(async () => drawn.render(createElement(QueryClientProvider, { client }, page === "list" ? createElement(IssuesView) : createElement(page === "issue" ? IssueView : PullRequestView, { id: ids[page]! }))));
     await settle();
     const views = [view()];
     for (const step of steps) {
@@ -139,7 +175,7 @@ async function main(): Promise<void> {
     }
     await act(async () => drawn.unmount());
     root.remove();
-    return { views, posts };
+    return { views, posts, readsAfterPosts };
   }
 
   const runs: Record<string, Run> = {};

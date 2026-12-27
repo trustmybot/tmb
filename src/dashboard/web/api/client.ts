@@ -147,6 +147,12 @@ export interface ShownRemoteEdit {
   note?: string;
 }
 
+/** One of GET /api/remote-edits: an edited issue title that waits for the user, with its issue. */
+export interface EditedTitle {
+  on: { id: string; url: string | null; repo: string | null };
+  edit: ShownRemoteEdit;
+}
+
 export interface RemoteEditAnswer {
   id: string;
   token: string;
@@ -1753,7 +1759,7 @@ async function readIssue(client: QueryClient, id: string): Promise<IssueDetail> 
 }
 
 /** Ends once the record is read again after a write. Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it. */
-const readAfterWrite = (client: QueryClient, id: string) => Promise.all([refetchRecordReads(client), client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' })]);
+const readAfterWrite = (client: QueryClient, ...ids: string[]) => Promise.all([refetchRecordReads(client), ...ids.map((id) => client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' }))]);
 
 /** Refuses an answer to a kept change that is no longer the one the person was shown, by a read made right before the answer is sent. */
 async function refuseUnseenEdits(client: QueryClient, id: string, answers: NonNullable<IssueWrite['answers']>): Promise<void> {
@@ -1868,13 +1874,13 @@ export function useIssueWrite(id: string, action: IssueAction, onRefused?: (erro
   });
 }
 
-/** Sends `body` in the line of the page of issue or pull request `id`, and ends once that page read the record again. */
-async function postInLine<T>(client: QueryClient, id: string, path: string, body: Row, result: string): Promise<T> {
-  return issueWrites(id).run(async () => {
+/** Sends `body` in the line of writes `line`, a page's issue or pull request, and ends once the page, and the reads kept of `issueIds`, read the record again. */
+async function postInLine<T>(client: QueryClient, line: string, path: string, body: Row, result: string, issueIds: readonly string[] = [line]): Promise<T> {
+  return issueWrites(line).run(async () => {
     try {
       return (await postJson(path, body))[result] as T;
     } finally {
-      await readAfterWrite(client, id);
+      await readAfterWrite(client, ...issueIds);
     }
   });
 }
@@ -1883,6 +1889,15 @@ async function postInLine<T>(client: QueryClient, id: string, path: string, body
 export function useRemoteEditAnswers(id: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (answers: readonly RemoteEditAnswer[]) => postInLine<AnsweredRemoteEdit[]>(client, id, 'remote-edits/answer', { answers }, 'answers') });
+}
+
+/** Answers edited titles of several issues in one call. */
+export function useEditedTitleAnswers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (answered: readonly { issueId: string; answer: RemoteEditAnswer }[]) =>
+      postInLine<AnsweredRemoteEdit[]>(client, 'edited-titles', 'remote-edits/answer', { answers: answered.map(({ answer }) => answer) }, 'answers', answered.map(({ issueId }) => issueId)),
+  });
 }
 
 /** Confirms the outcomes somebody else ticked on issue `id`, by the ids of its `ticks_to_confirm`. */

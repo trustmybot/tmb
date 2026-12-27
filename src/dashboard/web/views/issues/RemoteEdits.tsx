@@ -2,7 +2,7 @@
 // stays. Only its two buttons send anything, each with the token of the text shown. The texts are strangers': each is drawn as text.
 import { AlertIcon, PencilIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { type RemoteEditAnswer, type ShownRemoteEdit, type TextEditor, useRemoteEditAnswers } from '../../api/index.ts';
+import { type AnsweredRemoteEdit, type RemoteEditAnswer, type ShownRemoteEdit, type TextEditor, useRemoteEditAnswers } from '../../api/index.ts';
 import { Dialog } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
 import { EditorsLine } from './EditorsLine.tsx';
@@ -41,10 +41,40 @@ function RemoteEditMark({ edit, onCompare }: { edit: ShownRemoteEdit; onCompare:
   );
 }
 
-const keepMineWords = ({ why }: ShownRemoteEdit) =>
+export const keepMineWords = ({ why }: ShownRemoteEdit) =>
   why === null ? "Keep mine puts your text back on GitHub in place of GitHub's version, for everyone who can see it there." : `Keep mine keeps your text in tmb alone. ${sentence(why)}`;
 
-const keptWords = ({ why }: ShownRemoteEdit) => (why === null ? 'You kept your text. The next sync puts it back on GitHub.' : `You kept your text, and GitHub shows another. ${sentence(why)}`);
+export const keptWords = ({ why }: ShownRemoteEdit) => (why === null ? 'You kept your text. The next sync puts it back on GitHub.' : `You kept your text, and GitHub shows another. ${sentence(why)}`);
+
+/** Why an answer to the text of `token` did nothing. */
+export function refusedWords({ why, edit }: AnsweredRemoteEdit, token: string): string {
+  if (edit === undefined || edit.token === token) return sentence(why ?? 'nothing was done');
+  return `GitHub's text changed again, so nothing was done. The newer text is shown here${edit.state === 'checking' ? '' : ': choose again'}.`;
+}
+
+/** Who edited the text and when, or that this is still asked, and the warning where the user's own edit is the newest. */
+export function EditedBy({ edit }: { edit: ShownRemoteEdit }) {
+  return (
+    <>
+      {edit.state === 'checking' ? <p className="text-xs text-fg-muted">GitHub is still to say who edited this text. You can answer once the next sync has asked.</p> : <EditorsLine editors={edit.editors} sure={edit.sure} />}
+      {edit.note !== undefined && (
+        <p data-edit-note className="flex items-start gap-1.5 font-semibold wrap-anywhere">
+          <AlertIcon size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+          {sentence(edit.note)}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Gives the focus to the dialog around the element of the ref it returns, each time an `outcome` arrives: the button pressed was disabled meanwhile, which drops the focus. */
+export function useDialogFocusOn(outcome: unknown) {
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (outcome) content.current?.closest<HTMLElement>('[role=dialog]')?.focus({ preventScroll: true });
+  }, [outcome]);
+  return content;
+}
 
 interface RemoteEditDialogProps {
   /** The issue or the pull request whose page this is. */
@@ -62,7 +92,7 @@ function RemoteEditDialog({ pageId, opened, now, onClose, returnFocus }: RemoteE
   const [compared, setCompared] = useState(opened);
   const [refusal, setRefusal] = useState<{ words: string; isOver: boolean } | null>(null);
   const isTaken = useRef(false);
-  const content = useRef<HTMLDivElement>(null);
+  const content = useDialogFocusOn(refusal ?? write.error);
   const keepMineId = useId();
   // A newer text never takes the place of the one being read: an answer to that one is refused with the newer.
   const edit = now?.token === compared.token ? now : compared;
@@ -73,11 +103,6 @@ function RemoteEditDialog({ pageId, opened, now, onClose, returnFocus }: RemoteE
   }, [mine, theirs]);
 
   const busy = write.isPending;
-  // The button pressed was disabled meanwhile, which drops the focus.
-  useEffect(() => {
-    if (refusal || write.error) content.current?.closest<HTMLElement>('[role=dialog]')?.focus({ preventScroll: true });
-  }, [refusal, write.error]);
-
   const answer = (keep: RemoteEditAnswer['keep']) => {
     setRefusal(null);
     write.mutate([{ id: edit.id, token: edit.token, keep }], {
@@ -88,9 +113,8 @@ function RemoteEditDialog({ pageId, opened, now, onClose, returnFocus }: RemoteE
           return;
         }
         const newer = settled.edit;
-        const isChanged = newer !== undefined && newer.token !== edit.token;
         if (newer !== undefined) setCompared(newer);
-        setRefusal({ words: isChanged ? `GitHub's text changed again, so nothing was done. The newer text is shown here${newer.state === 'checking' ? '' : ': choose again'}.` : sentence(settled.why ?? 'nothing was done'), isOver: newer === undefined });
+        setRefusal({ words: refusedWords(settled, edit.token), isOver: newer === undefined });
       },
     });
   };
@@ -122,13 +146,7 @@ function RemoteEditDialog({ pageId, opened, now, onClose, returnFocus }: RemoteE
           {busy ? <span className="sr-only">Sending your answer</span> : refusal && <Flash variant="warning">{refusal.words}</Flash>}
         </div>
         {write.error && <Flash variant="danger">{write.error.message}</Flash>}
-        {edit.state === 'checking' ? <p className="text-xs text-fg-muted">GitHub is still to say who edited this text. You can answer once the next sync has asked.</p> : <EditorsLine editors={edit.editors} sure={edit.sure} />}
-        {edit.note !== undefined && (
-          <p data-edit-note className="flex items-start gap-1.5 font-semibold wrap-anywhere">
-            <AlertIcon size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-            {sentence(edit.note)}
-          </p>
-        )}
+        <EditedBy edit={edit} />
         <p className="wrap-anywhere">{edit.state === 'kept' ? keptWords(edit) : 'Your text stays in force until you answer. Closing this dialog sends nothing.'}</p>
         <SideBySide owner={SAID.owner} values={values} action={action} />
       </div>
