@@ -278,7 +278,7 @@ describe("failed checks of a base branch and of a merge queue", () => {
     const queue = () => ids(s.failedChecks.unendedQueueFailures(DEV.remote));
     expect([base(), queue()]).toEqual([["CR2", "CR3"], ["CR5", "CR6"]]);
     expect(ids(s.failedChecks.unreadFailures(DEV.remote))).toEqual(["CR7", "CR6", "CR5", "CR4", "CR3", "CR2", "CR1"]);
-    expect(ids(s.failedChecks.unreadFailures(DEV.remote, "P1"))).toEqual(["CR1"]);
+    expect(ids(s.failedChecks.unreadFailures(DEV.remote, "P1"))).toEqual(["CR5", "CR1"]);
     passes(s, "CR2", { nextPass: pass("bbb", 9) });
     passes(s, "CR6", { noPass: true });
     s.failedChecks.recordFailures(SYNCER, held(s, "CR7").id, []);
