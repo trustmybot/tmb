@@ -190,6 +190,8 @@ interface ConflictDialogProps {
   detail: IssueDetail;
   asked: Asked;
   onClose: () => void;
+  /** Told when an answer goes out, and once it has ended, after what became of it; told also after the dialog was closed. */
+  onSending: (isSending: boolean) => void;
   /** Closes it once every question was answered, or left nothing to send; told also when the dialog was closed before the answer came. */
   onAnswered: () => void;
   /** Told when an answer that asks again was kept, though nothing of the save it opened on was: that save now waits on the issue. Told also after the dialog was closed. */
@@ -198,7 +200,7 @@ interface ConflictDialogProps {
   returnFocus: (dismissed: boolean) => HTMLElement | null;
 }
 
-export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, onKept, returnFocus }: ConflictDialogProps) {
+export function ConflictDialog({ id, detail, asked: first, onClose, onSending, onAnswered, onKept, returnFocus }: ConflictDialogProps) {
   const [asked, setAsked] = useState(first);
   const [readAtOpen] = useState(detail);
   const write = useIssueWrite(id, 'edit');
@@ -237,7 +239,8 @@ export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, 
       } else if (isKept) goOn();
     };
     // The callbacks of `mutate` would not run once the dialog is closed, and the page must still learn what became of the save.
-    void write.mutateAsync(sent).then(goOn, onRefused);
+    onSending(true);
+    void write.mutateAsync(sent).then(goOn, onRefused).finally(() => onSending(false));
   };
   const all = questions.map(({ field }) => field);
   const namesOf = (isNamed: (question: Question) => boolean) => questions.filter(isNamed).map(({ field }) => fieldName(field)).join(', ');

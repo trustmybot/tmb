@@ -14,16 +14,27 @@ import { Sidebar } from './Sidebar.tsx';
 import { TicksToConfirm } from './TicksToConfirm.tsx';
 import { WaitingChanges } from './WaitingChanges.tsx';
 
+/** An opened form, with an id of its own, so that a late answer reaches only the form whose save it settles. */
+interface OpenForm {
+  id: symbol;
+  /** An answer that sends the form's save again is on its way. */
+  isAnswering: boolean;
+}
+
 export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
-  // An object of its own for each opened form, so that a late answer closes only the form whose save it settled.
-  const [editing, setEditing] = useState<object | null>(null);
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const [form, setForm] = useState<OpenForm | null>(null);
+  const [asked, setAsked] = useState<(Asked & { formId?: symbol }) | null>(null);
   const page = useRef<HTMLDivElement>(null);
   // A conflict met while another is being answered stays on the issue as one to choose.
-  const onRefused = useCallback((error: Error, write?: IssueWrite) => setAsked((open) => open ?? askedBy(error, write)), []);
+  const onRefused = useCallback((error: Error, write?: IssueWrite, formId?: symbol) => {
+    const refused = askedBy(error, write);
+    setAsked((open) => open ?? (refused && { ...refused, formId }));
+  }, []);
   const closeDialog = useCallback(() => setAsked(null), []);
-  const closeAskedForm = () => setEditing((open) => (open === editing ? null : open));
-  // Both may come after the dialog was closed, when another one may be open.
+  const setAskedForm = (next: OpenForm | null) => setForm((open) => (open && open.id === asked?.formId ? next : open));
+  const closeAskedForm = () => setAskedForm(null);
+  const holdAskedForm = (isAnswering: boolean) => asked?.formId && setAskedForm({ id: asked.formId, isAnswering });
+  // These may come after the dialog was closed, when another one may be open.
   const endAnswered = () => {
     setAsked((open) => (open === asked ? null : open));
     // Until then the form was the only place that held the refused save.
@@ -46,14 +57,15 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
           detail={detail}
           asked={asked}
           onClose={closeDialog}
+          onSending={holdAskedForm}
           onAnswered={endAnswered}
           onKept={endKept}
           returnFocus={(dismissed) => (dismissed && !asked.unwritten && page.current?.querySelector<HTMLElement>('[data-waiting-change] button')) || (page.current?.querySelector<HTMLElement>('[data-edit-issue], [data-edit-body]') ?? null)}
         />
       )}
       {dialog}
-      {editing ? (
-        <IssueEditor id={id} detail={detail} onRefused={onRefused} onDone={() => setEditing(null)} />
+      {form ? (
+        <IssueEditor id={id} detail={detail} isAnswering={form.isAnswering} onRefused={(error, write) => onRefused(error, write, form.id)} onDone={() => setForm((open) => (open?.id === form.id ? null : open))} />
       ) : (
         <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -67,7 +79,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
               opened <RelativeTime value={openedAt(issue)} /> by {authorName(String(issue['author'] ?? '—'))}
             </span>
             <MirroredFrom row={issue} />
-            <Button size="small" className="ml-auto" data-edit-issue="" onClick={() => setEditing({})}>Edit</Button>
+            <Button size="small" className="ml-auto" data-edit-issue="" onClick={() => setForm({ id: Symbol(), isAnswering: false })}>Edit</Button>
           </div>
         </div>
       )}
