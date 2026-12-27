@@ -4,6 +4,7 @@
 import path from "node:path";
 import { type Capability, type ModelChoice, PROJECT_DIR_NAME, runningName } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
+import type { StartWay } from "../host-adapter.ts";
 
 export { SERVER_KEY };
 export { MARKERS, CHECKSUM_LINE_PREFIX, LISTENER_LEASE_MS } from "../common/index.ts";
@@ -14,6 +15,8 @@ export const MODEL_FAMILY = "Gemini";
 export const HOST_NAME = "Antigravity";
 /** The program the Human runs to start Antigravity's command line. */
 export const HOST_COMMAND = "agy";
+/** How the user starts Antigravity in a project. */
+export const START_WAYS: readonly StartWay[] = [{ name: null, steps: [`Run \`${HOST_COMMAND}\` in this folder, or open the folder in the app.`, "Trust the folder, if it asks."] }];
 /** agy starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit agy and start it again in this folder";
 /** agy's docs have a Restart of one server in `/mcp`, and do not say that its new tool definitions reach a running conversation (docs/cli/mcp, read 2026-12-23). */
@@ -29,6 +32,8 @@ export const TOOL_TIMEOUT_SECONDS = 3600;
  * permissions from the user's settings or a run's `--settings`, never from a project file, so tmb names it and never writes it.
  */
 export const ALLOW_RULE = `mcp(${SERVER_KEY}/*)`;
+/** The rules that allow every tool server's tools, tmb's among them. */
+export const ALLOW_RULES_WIDER: readonly string[] = ["mcp(*)", "mcp(*/*)"];
 /** The rule that lets agy run any command. `command` with no target allowed none in a headless run (agy 1.6.4). */
 export const COMMAND_RULE = "command(*)";
 export const USER_SETTINGS = "~/.gemini/antigravity-cli/settings.json";

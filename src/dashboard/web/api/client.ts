@@ -431,24 +431,32 @@ export interface LinkedTask {
   state?: string;
 }
 
-/** A failed attempt of a pull request's check on the remote; `ending` is null while how it ended is not known. */
+/** A failed attempt of a check on the remote, on a pull request, a merge queue or a base branch; `ending` is null while how it ended is not known. */
 export interface FailedRemoteCheck {
   id: string;
   name: string;
   url: string | null;
-  pull_request_id: string;
-  pull_request_url: string;
+  ran_on: 'pull_request' | 'merge_queue' | 'base_branch';
+  /** The base branch it ran on, or that its merge queue merges into; null for one on a pull request. */
+  branch: string | null;
+  /** The pull request it ran on; both null for one on a base branch or a merge queue. */
+  pull_request_id: string | null;
+  pull_request_url: string | null;
+  /** The pull request it ran on, or those tied to it, the last merged first. */
+  pull_requests: Array<{ id: string; url: string; head_commit: string | null }>;
   /** The commit it ran on. */
   head_commit: string;
+  /** That commit's page on the remote; null for one on a pull request. */
+  commit_url: string | null;
   /** The remote's word for its result, such as `failure` or `timed_out`. */
   conclusion: string;
   ended_at: string | null;
   recorded_at: string;
   ending: 'fixed' | 'rerun' | 'merged_red' | 'closed' | 'open' | null;
-  /** Our own review had passed the failing commit before the check failed. */
+  /** Our own review had passed the failing commit, or that of a pull request tied to it, before the check failed. */
   escaped_review: boolean;
-  /** When that review passed the commit; null when none had. */
-  passed_review_at: string | null;
+  /** The pull requests whose commit such a review had passed, and when. */
+  passed_reviews: Array<{ pull_request_id: string; at: string }>;
   /** The tasks it may come from: candidates, never the cause. */
   may_come_from: LinkedTask[];
   /** The tasks started or reopened to fix it. */
@@ -464,6 +472,11 @@ export type MessageSession = { address: string | null; host: string; name: strin
 export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof MessageSession, null>);
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
+/**
+ * What a claimed failed check that ran on no pull request of its own is about: the base branch, with the page of the check that failed there, null
+ * for a pass or where the remote gives none; or the pull requests of the merge queue's commit, the first few, with how many `more` there are.
+ */
+export type CheckedBranch = { kind: 'base_branch'; title: string; url: string | null } | { kind: 'merge_queue'; pull_requests: ChangedItem[]; more: number };
 
 export type MessageThread = {
   id: string;
@@ -506,8 +519,8 @@ export type ThreadMessage = {
   at: string;
   /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
   text: string;
-  /** What a request that claims an outside change is about; null for a message with a text of its own. */
-  changed: ChangedItem | null;
+  /** What a request that claims an outside change is about; null for a message with a text of its own, and for a change the record lacks. */
+  changed: ChangedItem | CheckedBranch | null;
   /** The sessions it went to, but for its sender, who is told only of what others do with it. */
   read_by: ReadSession[];
   unread_by: UnreadSession[];

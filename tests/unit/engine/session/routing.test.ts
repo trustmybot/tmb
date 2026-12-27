@@ -234,6 +234,52 @@ describe("the rules, combined", () => {
   });
 });
 
+describe("checks that fail after a merge", () => {
+  const DEV = { remote: REMOTE, branch: "dev" };
+  const failure = (remoteId: string, headCommit: string, pullRequestIds: string[]) => ({ remoteId, name: "test", workflow: "CI", headCommit, conclusion: "failure", endedAt: null, url: null, pullRequestIds });
+  /** The pull request of a feature branch the session started. */
+  const pullRequestOf = (id: string, number: number): string => {
+    const feature_id = store.createFeature(by(id), { name: `feat/${number}`, baseBranch: "dev", baseCommit: "abc1234" });
+    return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/${number}`, state: "open", remote: REMOTE, remote_id: `P${number}`, feature_id, link_source: "tmb" });
+  };
+  const failed = () => store.failedChecks.pageFailedChecks({ limit: 10, offset: 0 }).checks[0]!;
+
+  test("a base branch failure and its pass go to every open session, each with the change to claim", () => {
+    const pull = pullRequestOf(b, 7);
+    ask(a);
+    store.failedChecks.recordBaseFailures(SYNCER, DEV, [failure("CR1", "c1", [pull])]);
+    const claim = () => `claim it before you act on it: session_message claim with change ${store.history(failed().id).at(-1)!.id}; also told to 2 other sessions`;
+    for (const id of [a, b, c]) {
+      expect(lines(ask(id))).toEqual([expect.stringContaining(claim())]);
+      expect(ask(id)).toBe("");
+    }
+    store.failedChecks.recordPasses(SYNCER, failed().id, { lastPass: null, nextPass: { commit: "c2", at: "2026-12-26T00:00:00Z" }, noPass: false });
+    for (const id of [a, b, c]) expect(lines(ask(id))).toEqual([expect.stringMatching(/passes again on commit "c2"; .*claim with change /)]);
+  });
+
+  test("a merge queue failure goes to the sessions of each of its pull requests, once each, also when one is read later", () => {
+    const [one, two, three] = [pullRequestOf(a, 7), pullRequestOf(b, 8), pullRequestOf(c, 9)];
+    ask(a);
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, [failure("CR1", "c1", [one, two])]);
+    changed = failed().id;
+    expect(routedTo()).toEqual({ a: "doing", b: "doing" });
+    expect(lines(ask(a))).toHaveLength(1);
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, [failure("CR1", "c1", [three])]);
+    expect(routedTo()).toEqual({ c: "doing" });
+    expect(ask(a)).toBe("");
+    for (const id of [b, c]) expect(lines(ask(id))).toHaveLength(1);
+  });
+
+  test("a merge queue failure waits for the closed session of one pull request while the open one of another is told", () => {
+    const pulls = [pullRequestOf(a, 7), pullRequestOf(b, 8)];
+    ask(a);
+    connected = ["a", "c"];
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, [failure("CR1", "c1", pulls)]);
+    changed = failed().id;
+    expect(routedTo()).toEqual({ a: "doing", b: "doing", c: "waits_for_other" });
+  });
+});
+
 describe("telling", () => {
   test("each session picked is told once and the others never, in any order of asking", () => {
     for (const order of [[a, b, c], [c, b, a], [b, a, c]]) {

@@ -3,6 +3,7 @@
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../engine/index.ts";
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
+import type { StartWay } from "../host-adapter.ts";
 
 export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
@@ -13,6 +14,8 @@ export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";
 /** The program the Human runs to start Claude Code. */
 export const HOST_COMMAND = "claude";
+/** How the user starts Claude Code in a project. */
+export const START_WAYS: readonly StartWay[] = [{ name: null, steps: [`Run \`${HOST_COMMAND}\` in this folder.`, "Trust the folder, if it asks."] }];
 export const RESTART_HOST = "restart Claude";
 /** A conversation keeps the definition of a tool it loaded, also once the server lists a new one (anthropics/claude-code#97369); a compacted one and a new subagent load it again. */
 export const RELOAD_TOOLS = "`/compact`, or a subagent started now,";
@@ -317,8 +320,19 @@ export const SKILL_EVAL = {
   scaffoldScript: "tmb-scaffold.sh",
   /** The prefix a case names tmb's tools by, as a session in the project sees them. */
   projectToolPrefix: `mcp__${SERVER_KEY}__`,
-  /** The HTML report's name in an arm's output folder. */
+  /** The run's script, and the page that leads to every case's report. */
+  runScript: "run.sh",
   reportFile: "report.html",
+  /** The copy of the project every case of a run copies from, while the run goes on; the script that builds it, its list of a workspace root's files, its output and exit status. */
+  copyDir: "copy",
+  copyScript: "copy.sh",
+  copyList: "copy.list",
+  copyLog: "copy.log",
+  copyExit: "copy.exit",
+  /** Written last, once the run has ended and its shared copy is gone. */
+  endedFile: "ended",
+  /** A case's files in its own folder, one per arm and case: the eval's result, its output folder with the HTML report, what it printed and its exit status. */
+  caseFiles: { json: "result.json", output: "output", report: path.join("output", "report.html"), stdout: "stdout.log", stderr: "stderr.log", exit: "exit" },
   subcommand: ["plugin", "eval"],
   fixedFlags: ["--ablation", "none", "--mocks", "off", "--scaffold", "--no-publish", "--trust-plugin"],
 } as const;

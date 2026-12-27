@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { plannerRole } from "../../src/engine/index.ts";
+import { initLog, initLogLines } from "../lib/init-log.ts";
 import { privateTmbEntry } from "../lib/fake-host.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 import { buildGraphsAt } from "../lib/first-graph.ts";
@@ -24,7 +25,7 @@ const { env, newProject, config, sessionStart, cleanup } = tmbProcesses("tmb-flo
 afterAll(cleanup);
 
 describe("flow 1.1: install and session start", () => {
-  test("init prepares a fresh project with no question asked, and ends saying how the settings get filled; the session start then briefs the planner", async () => {
+  test("init prepares a fresh project with no question asked, and shows how to start the host; the session start then briefs the planner", async () => {
     const project = newProject();
     // stdin stays open and empty: an init that waited for an answer would never exit.
     const child = Bun.spawn([process.execPath, CLI, "init"], { cwd: project, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
@@ -33,15 +34,20 @@ describe("flow 1.1: install and session start", () => {
     clearTimeout(timer);
     const stdout = await new Response(child.stdout).text();
     expect(status).toBe(0);
-    expect(stdout).toContain("Building the code graph for the first time in the background;");
+    expect(initLog(project)).toContain("Building the code graph for the first time in the background;");
     buildGraphsAt(project, env);
     // Piped, so plain: no colour codes around the commands.
-    expect(stdout.trimEnd().split("\n").slice(-4)).toEqual([
-      "tmb is set up for Claude Code. Next:",
+    expect(stdout.trimEnd().split("\n")).toEqual([
+      "tmb is set up for Claude Code.",
+      "",
+      "Start here",
       "  1. Run `claude` in this folder.",
-      "  2. Send `@bro`.",
-      "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
+      "  2. Trust the folder, if it asks.",
+      "  3. Send `@bro`.",
+      "",
+      "Log: .tmb/init.log",
     ]);
+    expect(initLogLines(project).at(-1)).toBe("The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.");
     expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, role_models: CLAUDE_CODE_DEFAULT_MODELS, ...EMPTY });
     for (const file of [".tmb/trajectory.db", ".claude/settings.local.json", ".claude/agents/worker.md", ".git/hooks/pre-push"]) {
       expect(existsSync(path.join(project, file))).toBe(true);

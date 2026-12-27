@@ -78,19 +78,30 @@ function configsRead(userConfig: ConfigTable, folder: string, projectDir: string
   ];
 }
 
-/** The `env_vars` strings already listed on `mcp_servers.tmb` in `configs`. */
-function tmbServerEnvVars(configs: readonly JsonObject[]): string[] {
-  const vars: string[] = [];
+/** A flat table of a parsed config as a TOML inline table. */
+const inlineTable = (table: JsonObject): string => `{${Object.entries(table).map(([key, value]) => `${tomlString(key)}=${typeof value === "string" ? tomlString(value) : String(value)}`).join(",")}}`;
+
+/** The `env_vars` already listed on `mcp_servers.tmb` in `configs`, each as TOML by the variable's name: Codex takes a name, or a table with the name and where its value comes from. */
+function tmbServerEnvVars(configs: readonly JsonObject[]): Map<string, string> {
+  const vars = new Map<string, string>();
   for (const config of configs) {
     const servers = config[SERVERS_TABLE];
     if (!isObject(servers)) continue;
     const entry = servers[SERVER_KEY];
     if (!isObject(entry) || !Array.isArray(entry[LOCAL_RUN.envVarsKey])) continue;
-    for (const name of entry[LOCAL_RUN.envVarsKey] as unknown[]) {
-      if (typeof name === "string" && name !== "") vars.push(name);
+    for (const listed of entry[LOCAL_RUN.envVarsKey] as unknown[]) {
+      if (typeof listed === "string" && listed !== "") vars.set(listed, tomlString(listed));
+      else if (isObject(listed) && typeof listed.name === "string" && listed.name !== "") vars.set(listed.name, inlineTable(listed));
     }
   }
   return vars;
+}
+
+/** The override that has Codex pass `names` to tmb's tool server, beside what `configs` pass it already: Codex gives a server few variables of its own. */
+function serverEnvVars(configs: readonly JsonObject[], names: readonly string[]): string {
+  const vars = tmbServerEnvVars(configs);
+  for (const name of names) vars.set(name, tomlString(name));
+  return `${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.envVarsKey}=[${[...vars.values()].join(",")}]`;
 }
 
 /** The inline provider's id, of `prefix`: the one a resumed thread's rollout names, so that Codex finds it whichever of the two it reads, else a new one. */
@@ -142,10 +153,7 @@ function localOverrides(
   if (tools !== undefined && loaded) {
     overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.enabledToolsKey}=[${tools.map(tomlString).join(",")}]`);
   }
-  if (envVars.length > 0 && loaded) {
-    const merged = [...new Set([...tmbServerEnvVars(configsRead(userConfig, folder, projectDir, projectRoot)), ...envVars])];
-    overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.envVarsKey}=[${merged.map(tomlString).join(",")}]`);
-  }
+  if (envVars.length > 0 && loaded) overrides.push(serverEnvVars(configsRead(userConfig, folder, projectDir, projectRoot), envVars));
   return overrides.flatMap((override) => [ROLE_RUN.config, override]);
 }
 
@@ -221,6 +229,8 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
     ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES, resumes) : []),
+    // So the tool server knows the session is no planner's, also where Codex runs none of tmb's hooks.
+    ...(!local && tmbServerLoaded(userConfig, folder, projectDir, projectRoot) ? [ROLE_RUN.config, serverEnvVars(configsRead(userConfig, folder, projectDir, projectRoot), ROLE_START_VARIABLES)] : []),
     ...(paidProvider === undefined ? [] : paidOverrides(paidProvider, configsRead(userConfig, folder, projectDir, projectRoot))),
     ROLE_RUN.config,
     ROLE_RUN.approval,

@@ -61,7 +61,8 @@ export const init: Step = {
   covers: [162, 163, 167, 180, 184],
   run(world, checks) {
     const result = world.tmb(["init"]);
-    world.log("01-init.log", result.output);
+    const details = readIf(path.join(world.project, ".tmb", "init.log"));
+    world.log("01-init.log", `${result.output}\n${details}`);
     checks.must("init exits 0 with no terminal and asks nothing (trustmybot/tmb#162)", result.status === 0, result.output);
     checks.must("init makes the record in the project folder", existsSync(path.join(world.project, ".tmb", "trajectory.db")));
     checks.ok("init runs no git init in a folder that holds repos (trustmybot/tmb#167)", !existsSync(path.join(world.project, ".git")));
@@ -69,8 +70,8 @@ export const init: Step = {
     checks.ok("the record names all three repos, each on main (trustmybot/tmb#163, trustmybot/tmb#167)", REPOS.every((repo) => config.repos?.[repo]?.base_branch === "main"), JSON.stringify(config.repos));
     for (const repo of ["api", "notes"]) checks.ok(`init writes the push gate's pre-push hook in ${repo} (trustmybot/tmb#163)`, runsPushGate(readIf(hookOf(world, repo))), readIf(hookOf(world, repo)));
     checks.ok("init leaves the other tool's pre-push hook in tools as it was (trustmybot/tmb#184)", readIf(hookOf(world, "tools")) === FOREIGN_HOOK, readIf(hookOf(world, "tools")));
-    checks.ok("init says the push gate is off in tools and names the command that adds it (trustmybot/tmb#184)", /push gate is off in \S*tools/.test(result.stdout) && result.stdout.includes("--add-push-gate"), result.output);
-    checks.ok("init says that it builds the code graphs in the background, naming each repo (trustmybot/tmb#163)", REPOS.every((repo) => /^Building the code graphs? of .* in the background/m.exec(result.stdout)?.[0].includes(repo) === true), result.output);
+    checks.ok("init says the push gate is off in tools and names the command that adds it (trustmybot/tmb#184)", /push gate is off in \S*tools/.test(details) && details.includes("--add-push-gate"), details);
+    checks.ok("init says that it builds the code graphs in the background, naming each repo (trustmybot/tmb#163)", REPOS.every((repo) => /^Building the code graphs? of .* in the background/m.exec(details)?.[0].includes(repo) === true), details);
     // Waits for that build, which the next steps read the graphs of.
     const built = world.tmb([...BUILD_GRAPHS]);
     checks.ok("the background build of init's ends with no failure", built.status === 0, built.output);

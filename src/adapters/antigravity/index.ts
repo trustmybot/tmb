@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, Leftover, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { askQuestion, inSession } from "./ask-question.ts";
 import { splitsOf, transcriptOf } from "./conversations.ts";
@@ -13,8 +13,6 @@ import { readCreated, recordCreated } from "./created-marker.ts";
 import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
 import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
 import {
-  ALLOW_KEY_PATH,
-  ALLOW_RULE,
   ANTIGRAVITY_MODELS,
   CHECKSUM_LINE_PREFIX,
   FILES,
@@ -29,8 +27,9 @@ import {
   MARKERS,
   RELOAD_TOOLS,
   RESTART_HOST,
-  USER_SETTINGS,
+  START_WAYS,
 } from "./host.ts";
+import { agyLeftovers } from "./leftovers.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
@@ -196,12 +195,10 @@ export class AntigravityAdapter implements HostAdapter {
     return lines;
   }
 
-  /** agy reads permissions only from the user's settings or a run's `--settings`, so the Human allows tmb's tools there; tmb never writes them. */
-  pendingSteps(_projectDir: string): string[] {
-    return [
-      `Allow tmb's tools in agy: add the rule \`${ALLOW_RULE}\` under \`${ALLOW_KEY_PATH}\` in ${USER_SETTINGS}, or in the settings a run passes with \`--settings\`, as the runs tmb starts do. ` +
-        "agy reads no project file for permissions; without the rule an interactive session asks at each tmb call and a headless run you start yourself denies it. tmb does not write your settings.",
-    ];
+  readonly startWays = START_WAYS;
+
+  leftovers(): Leftover[] {
+    return agyLeftovers();
   }
 
   wiredCommand(projectDir: string): string[] | null {

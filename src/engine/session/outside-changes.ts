@@ -1,11 +1,12 @@
 // What changed in the record outside the planner's chat since the planner was last told: the
 // Human's issue changes on the dashboard, and the syncer's, comments it mirrors onto pull requests
 // included, what someone did to a pull request there, such as a retitle, a post that mentions the project's
-// account or a team it is in, a review asked of such a team, and the finished checks, new failed checks and submitted reviews the
-// syncer reads on the pull requests of tmb's own work, as the record's events show them. The
+// account or a team it is in, a review asked of such a team, the finished checks, new failed checks and submitted reviews the
+// syncer reads on the pull requests of tmb's own work, and a check that fails on a base branch after a
+// merge or passes there again, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each session once of each change that routing.ts delivered to it.
-import { ABANDONED, type Actor, type Delivery, type FailedCheck, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED, readAttribution } from "../record/index.ts";
+import { ABANDONED, type Actor, type BranchPosition, compareOnBranch, type Delivery, type FailedCheck, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED, positionOf, readAttribution } from "../record/index.ts";
 import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, loginsOf, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
 import { addressOf, oneWordName } from "./addresses.ts";
 import { DAY_MS } from "../platform/index.ts";
@@ -85,6 +86,8 @@ const REVIEW_STATES: ReadonlyMap<unknown, string> = new Map([["approved", "appro
 const FAILED_CHECKS_MAX = 10;
 /** The most names of what failed inside a check a line gives, the first; the rest are counted. */
 const FAILURES_MAX = 3;
+/** The most pull requests a failure's line names of those it may come from; the rest are counted. */
+const PULL_REQUESTS_MAX = 5;
 /** What a line says of a post whose text mentions the project's account; the mark is set once, so it is told once. */
 const MENTIONS = "mentions the project's account";
 const names = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -449,34 +452,145 @@ function headCommitAt(store: Store, event: StoredEvent): string | null {
   return (setting.at(-1)?.data.head_commit as string | undefined) ?? null;
 }
 
-/** Whether an event records a failure to tell: not a past one, on an open pull request tmb linked to work not abandoned, and not one that a checks-failed line of the same telling names or counts already. */
-function newFailedCheck(store: Store, event: StoredEvent, named: ReadonlySet<string>): boolean {
-  if (event.type !== "created" || event.data.past === true || named.has(event.recordId)) return false;
-  const pullRequest = store.mirror.rowOf("pull_request", store.getFailedCheck(event.recordId)?.pullRequestId ?? "");
+/** Whether a failure on a pull request is told: it is open, and tmb linked it to work not abandoned. */
+function tellsFailures(store: Store, pullRequestId: string): boolean {
+  const pullRequest = store.mirror.rowOf("pull_request", pullRequestId);
   if (pullRequest === null || pullRequest.state !== "open" || pullRequest.link_source !== "tmb") return false;
   const work = typeof pullRequest.task_id === "string" ? store.getTask(pullRequest.task_id) : typeof pullRequest.feature_id === "string" ? store.getFeature(pullRequest.feature_id) : null;
   return work !== null && work.state !== ABANDONED;
 }
 
+/** The pull requests whose sessions a failed check concerns: the one it ran on, or those of a merge queue's commit that failures are told on; none for one on a base branch, which is about no single session's work. */
+export function pullRequestsConcerned(store: Store, check: FailedCheck): string[] {
+  if (check.pullRequestId !== null) return [check.pullRequestId];
+  return check.ranOn === "merge_queue" ? store.failedChecks.pullRequestsTiedTo(check.id).filter((id) => tellsFailures(store, id)) : [];
+}
+
+/** Whether an event of a failed check is news, never one of a past failure; `routed` holds the failed checks' events before it in the same telling that are news, and `named` the checks that a checks-failed line of it names or counts already. */
+function isFailureNews(store: Store, event: StoredEvent, named: ReadonlySet<string>, routed: ReadonlySet<string>): boolean {
+  const check = store.getFailedCheck(event.recordId);
+  if (check === null || store.failedChecks.isPast(check.id)) return false;
+  switch (check.ranOn) {
+    case "pull_request":
+      return event.type === "created" && !named.has(check.id) && check.pullRequestId !== null && tellsFailures(store, check.pullRequestId);
+    case "merge_queue":
+      // A pull request added to a failure later may be of a session that has not heard of it.
+      return (event.type === "created" || "pull_requests" in event.data) && pullRequestsConcerned(store, check).length > 0;
+    case "base_branch":
+      return isBaseBranchNews(store, event, check, routed);
+  }
+}
+
+/** Those of these events that were given to a session. */
+function givenAmong(store: Store, events: readonly StoredEvent[]): StoredEvent[] {
+  const given = new Set(store.deliveries.ofEvents(events.map(({ id }) => id)).map(({ eventId }) => eventId));
+  return events.filter(({ id }) => given.has(id));
+}
+
+/** Whether an event says that a check passed after a failure. */
+const isPass = ({ data }: StoredEvent): boolean => "next_pass_commit" in data;
+/** Where the pass that such an event tells of stands on the base branch. */
+const passPosition = ({ data }: StoredEvent): BranchPosition => ({ place: typeof data.next_pass_place === "number" ? data.next_pass_place : null, at: String(data.next_pass_at) });
+
+/**
+ * Whether an event of a failure on a base branch is news, by what was told of its check, past failures left out, in the order of the branch. A
+ * failure is the first of its red stretch, or one with a failed test that nothing told had named. A pass is the one after the last failure, when
+ * the planner still holds the check for red: a failure was told, and no pass after it. What comes before a pass that was told is over.
+ * An event given to a session once is news to each it was given to, whatever the record holds since.
+ */
+function isBaseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, routed: ReadonlySet<string>): boolean {
+  if (givenAmong(store, [event]).length > 0) return true;
+  const stretches = store.failedChecks.tellableStretches(check.id);
+  const failures = stretches.flatMap((each) => each.failures);
+  const events = failures.flatMap(({ id }) => store.history(id));
+  const given = givenAmong(store, events);
+  const told = [...given, ...events.filter(({ id }) => routed.has(id))];
+  const isOver = (failure: FailedCheck): boolean => told.some((each) => isPass(each) && compareOnBranch(passPosition(each), positionOf(failure)) > 0);
+  if (isOver(check)) return false;
+  const standing = failures.filter((failure) => !isOver(failure) && told.some((each) => !isPass(each) && each.recordId === failure.id));
+  if (isPass(event)) {
+    const { pass } = stretches.at(-1)!;
+    return standing.length > 0 && pass !== null && compareOnBranch(passPosition(event), pass) === 0;
+  }
+  const { failures: stretch, pass } = stretches.find((each) => each.failures.some(({ id }) => id === check.id))!;
+  const { isFirst, newFailures } = store.failedChecks.redStretchOf(check.id)!;
+  // A pass read after the failure may show that it began a stretch of its own.
+  if (isFirst && !standing.some((failure) => stretch.includes(failure))) return event.type === "created" || ("last_pass_commit" in event.data && pass === null);
+  if ((event.type !== "created" && !("failures" in event.data)) || standing.some(({ id }) => id === check.id)) return false;
+  // Names are read in any order, so a later failure may have been told with a name before this one's were read.
+  const givenIds = new Set(given.map(({ recordId }) => recordId));
+  const toldNames = new Set(standing.filter(({ id }) => givenIds.has(id)).flatMap(({ failures: names }) => names ?? []));
+  return (newFailures ?? []).some((name) => !toldNames.has(name));
+}
+
 /** That a failure inside a check was seen on other pull requests of the repo, and on how many; empty when none was. The check's name alone in common is none. */
 function cameBack(store: Store, check: FailedCheck): string {
-  const seen = store.failedChecks.repeatsOf(check).filter((each) => each.sharedFailures.length > 0).length;
+  const seen = store.failedChecks.repeatsOf(check).filter((each) => each.pullRequestUrl !== null && each.sharedFailures.length > 0).length;
   return seen === 0 ? "" : `, came back: a failure of it was seen on ${seen} other pull ${seen === 1 ? "request" : "requests"}`;
+}
+
+/** The first of the names of what failed inside a check, quoted, and how many more there are. */
+function failuresNamed(names: readonly string[]): string {
+  const more = names.length - FAILURES_MAX;
+  return `${names.slice(0, FAILURES_MAX).map((each) => quoted(each)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /** A failed check in a line: its record id, name, conclusion and the first of the names of what failed inside it. */
 function failedCheckNamed({ id, name, conclusion, failures }: FailedCheck): string {
-  const inside = failures ?? [];
-  const more = inside.length - FAILURES_MAX;
-  const named = inside.length === 0 ? "" : ` in ${inside.slice(0, FAILURES_MAX).map((each) => quoted(each)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-  return `failed check ${id} ${quoted(name)}: ${quoted(conclusion)}${named}`;
+  return `failed check ${id} ${quoted(name)}: ${quoted(conclusion)}${(failures ?? []).length === 0 ? "" : ` in ${failuresNamed(failures!)}`}`;
 }
 
+/** A failed check's page in a line. */
+const checkLink = ({ url }: FailedCheck): string => (url === null ? "no link" : quoted(url, LINK_MAX));
+
+/** The later pass of a failed check as the end of a phrase; nothing when none is read. */
+const passedSince = ({ nextPass }: FailedCheck): string => (nextPass === null ? "" : `, passed since on commit ${quoted(nextPass.commit)}`);
+
 /** A new failed check as a line: its pull request, record id, name, conclusion, what failed inside it, commit and link, the later pass when the same check has one by now, and whether a failure came back. */
-function failedCheckLine(store: Store, event: StoredEvent): string {
+function failedCheckLine(store: Store, event: StoredEvent, logins: LoginsByRepo): string {
   const check = store.getFailedCheck(event.recordId)!;
-  const passed = check.nextPass === null ? "" : `, passed since on commit ${quoted(check.nextPass.commit)}`;
-  return `- ${pullRequestNamed(store, check.pullRequestId)}: ${failedCheckNamed(check)} on commit ${quoted(check.headCommit)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${passed}${cameBack(store, check)}, read by tmb's syncer at ${event.at}`;
+  if (check.ranOn === "base_branch") return isPass(event) ? basePassLine(store, event, check) : baseFailureLine(store, event, check);
+  if (check.ranOn === "merge_queue") return queueFailureLine(store, event, check, logins);
+  return `- ${pullRequestNamed(store, check.pullRequestId!)}: ${failedCheckNamed(check)} on commit ${quoted(check.headCommit)}, ${checkLink(check)}${passedSince(check)}${cameBack(store, check)}, read by tmb's syncer at ${event.at}`;
+}
+
+/** A failure on a merge queue's commit as a line: the pull requests that commit held, those failures are told on first, then as any failed check. A stranger's pull request among them may have named the check and its tests, so neither is given. */
+function queueFailureLine(store: Store, event: StoredEvent, check: FailedCheck, logins: LoginsByRepo): string {
+  const concerned = pullRequestsConcerned(store, check);
+  const all = [...concerned, ...store.failedChecks.pullRequestsTiedTo(check.id).filter((id) => !concerned.includes(id))];
+  const more = all.length - PULL_REQUESTS_MAX;
+  const on = `${all.slice(0, PULL_REQUESTS_MAX).map((id) => pullRequestNamed(store, id)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  const stranger = all.filter((id) => store.mirror.rowOf("pull_request", id)?.link_source !== "tmb").map((id) => strangerOf(store, "pull_request", id, logins)).find((writer) => writer !== null);
+  const named = stranger === undefined ? failedCheckNamed(check) : `failed check ${check.id}: ${quoted(check.conclusion)} (names withheld: one of these pull requests is by ${person(stranger)}${linkTo(stranger.url)})`;
+  return `- ${on}: ${named} on the merge queue's commit ${quoted(check.headCommit)}, ${checkLink(check)}${passedSince(check)}${cameBack(store, check)}, read by tmb's syncer at ${event.at}`;
+}
+
+/** The base branch a failure ran on, as its line starts. */
+const baseBranchNamed = (store: Store, { id, branch }: FailedCheck): string => `${store.failedChecks.remoteOf(id)}, base branch ${quoted(branch)}`;
+
+/** A failure on a base branch as a line: the branch, the check, how it ended and in what, or for a later one of a red stretch only what is new to it, the commit and link, the last pass, and the pull requests merged since, or without a known pass those known for the commit. */
+function baseFailureLine(store: Store, event: StoredEvent, check: FailedCheck): string {
+  const { isFirst, newFailures } = store.failedChecks.redStretchOf(check.id)!;
+  const isLater = !isFirst && newFailures !== null && newFailures.length > 0;
+  const what = isLater ? `${failedCheckNamed({ ...check, failures: null })} again, now also in ${failuresNamed(newFailures)}` : failedCheckNamed(check);
+  const urls = store.failedChecks.pullRequestsTiedTo(check.id).map((id) => String(store.mirror.rowOf("pull_request", id)?.url));
+  const more = urls.length - PULL_REQUESTS_MAX;
+  const [lastPass, some, none] =
+    check.lastPass === null
+      ? ["the commit it last passed on is not known", "pull requests known for the failing commit", "no pull request is known for the failing commit"]
+      : [`it last passed on commit ${quoted(check.lastPass.commit)}`, "pull requests merged since that pass", "no pull request merged since that pass is known"];
+  const causes = urls.length === 0 ? none : `${some}, each a possible cause: ${urls.slice(0, PULL_REQUESTS_MAX).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `- ${baseBranchNamed(store, check)}: ${what} on commit ${quoted(check.headCommit)}, ${checkLink(check)}${passedSince(check)}; ${lastPass}; ${causes}; read by tmb's syncer at ${event.at}`;
+}
+
+/** The pass that ends a red stretch of a base branch as a line: the branch, the check, the commit of that pass, and the failure of the stretch told first, with its link and how many others passed since; one that holds no pass itself is neither named nor counted. */
+function basePassLine(store: Store, event: StoredEvent, check: FailedCheck): string {
+  const hasPassed = ({ nextPass }: FailedCheck): boolean => nextPass !== null;
+  const passed = store.failedChecks.tellableOfStretch(check.id).filter(hasPassed);
+  const ended = passed.find(({ id }) => givenAmong(store, store.history(id)).some((each) => !isPass(each))) ?? passed[0]!;
+  const others = store.failedChecks.failuresOfStretch(check.id).filter(hasPassed).length - 1;
+  const also = others === 0 ? "" : `, and ${others} other ${others === 1 ? "failure" : "failures"} of it since the last pass`;
+  return `- ${baseBranchNamed(store, check)}: the check ${quoted(check.name)} passes again on commit ${quoted(event.data.next_pass_commit)}; that ends failed check ${ended.id}, ${checkLink(ended)}${also}; read by tmb's syncer at ${event.at}`;
 }
 
 /** The failed checks the record holds on the event's head commit, which its line names or counts. */
@@ -490,7 +604,7 @@ function failedChecksNamed(store: Store, event: StoredEvent, countOnly: boolean 
   const failed = failedOnHead(store, event);
   if (failed.length === 0) return "";
   if (countOnly) return ` (${failed.length} failed ${failed.length === 1 ? "check" : "checks"})`;
-  const named = failed.slice(-FAILED_CHECKS_MAX).map((check) => `${failedCheckNamed(check)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${cameBack(store, check)}`);
+  const named = failed.slice(-FAILED_CHECKS_MAX).map((check) => `${failedCheckNamed(check)}, ${checkLink(check)}${cameBack(store, check)}`);
   if (failed.length > named.length) named.push(`and ${failed.length - named.length} earlier`);
   return ` (${named.join("; ")})`;
 }
@@ -521,7 +635,7 @@ function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsB
 function changeLine(store: Store, change: Change, logins: LoginsByRepo): string {
   const { event, data, words } = change;
   if (event.recordKind === "pull_request") return pullRequestLine(store, change, logins);
-  if (event.recordKind === "failed_check") return failedCheckLine(store, event);
+  if (event.recordKind === "failed_check") return failedCheckLine(store, event, logins);
   if (event.recordKind === "pull_request_review") return reviewLine(store, change, logins);
   // An edit of a mirrored comment carries only what changed, so its issue is read from its row.
   const comment = event.recordKind === "comment" && event.type !== "created" ? store.mirror.rowOf("comment", event.recordId) : null;
@@ -627,7 +741,7 @@ function newsContext(store: Store): NewsContext {
   return { settings, logins: loginsByRepo(store, settings), teamsOf };
 }
 
-/** What of these events is news, in their order: `old` are the old items a whole read brought in, and `events` the rest. Left out are quiet fields, the planner's own posts and a failed check that the line of its pull request covers. */
+/** What of these events is news, in their order: `old` are the old items a whole read brought in, and `events` the rest. Left out are quiet fields, the planner's own posts, a failed check that the line of its pull request covers, and what a base branch's red stretch was told of already. */
 function newsAmong(store: Store, events: readonly StoredEvent[], { logins, teamsOf }: NewsContext): { events: Change[]; old: Change[] } {
   const threads = new Map<string, boolean>();
   const checked = (event: StoredEvent): boolean => event.recordKind === "pull_request" && finishedChecks(store, event);
@@ -635,9 +749,15 @@ function newsAmong(store: Store, events: readonly StoredEvent[], { logins, teams
     .map((event) => changeOf(store, event, threads, logins, teamsOf))
     .filter((change) => !isOwnPost(store, change, logins))
     // A pull request new to the record is told only for its finished checks, a mention of the account or its team, or a review asked of its team, and a review only for its verdict.
-    .filter(({ event, words }) => words.length > 0 || checked(event) || (event.recordKind !== "pull_request" && event.recordKind !== "pull_request_review" && event.type === "created"));
+    .filter(({ event, words }) => words.length > 0 || checked(event) || event.recordKind === "failed_check" || (event.recordKind !== "pull_request" && event.recordKind !== "pull_request_review" && event.type === "created"));
   const named = new Set(changed.filter(({ event }) => checked(event) && event.data.checks !== CHECKS_PASSED).flatMap(({ event }) => failedOnHead(store, event).map((check) => check.id)));
-  const news = changed.filter(({ event }) => event.recordKind !== "failed_check" || newFailedCheck(store, event, named));
+  const routed = new Set<string>();
+  const news = changed.filter(({ event }) => {
+    if (event.recordKind !== "failed_check") return true;
+    const isNews = isFailureNews(store, event, named, routed);
+    if (isNews) routed.add(event.id);
+    return isNews;
+  });
   const old = news.filter(({ event }) => isOldItem(event, checked(event)));
   return { events: news.filter((change) => !old.includes(change)), old };
 }
@@ -758,7 +878,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
     "These issues, comments, pull requests, pull request reviews and finished checks changed outside this chat since you were last told, so what you read of them earlier may be out of date. " +
     `${POST_RULES} ` +
     `Checks that passed leave the pull request ready for whoever merges it: ${whoMerges(settings)}, once every check passed, at the reviewed commit. ` +
-    "Checks that failed are yours to sort into fix tasks on that branch.\n\n";
+    "Fix failed checks on that branch, a base branch's on a new branch.\n\n";
   const mayWake = wakeRule(store, settings, logins);
   const { waking = [], events = [] } = Object.groupBy(news, ({ event }) => (mayWake(event) ? "waking" : "events"));
   const wakingIds = new Set(waking.map(({ event }) => event.id));

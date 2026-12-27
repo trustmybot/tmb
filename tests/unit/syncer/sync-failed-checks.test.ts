@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, FailedCheck } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { CHECK_FIELDS_ROW, FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pollGivenUp, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pollGivenUp, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 import { passedChecksOf } from "../../lib/record-rows.ts";
 
@@ -86,7 +86,6 @@ const opened = (...numbers: number[]) =>
 const poll = async (ask: ReturnType<typeof remote>["ask"], now = NOW) => (await syncProject(dir, { askFor: () => ask, force: true, now: () => now }))[0];
 const quiet = () => recordedAsk(nothingChanged());
 const rows = (number = 2) => withStore((store) => store.listFailedChecks(store.mirror.pullRequestAt(PR(number))!.id));
-const allChecks = () => withStore((store) => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks);
 /** Whether each was recorded as a past failure, one the planner is not told of. */
 const past = (checks: FailedCheck[]) => withStore((store) => checks.map((check) => store.history(check.id)[0]!.data.past === true));
 /** Whether a pull request's row is tied to local work. */
@@ -226,7 +225,7 @@ describe("a poll records the passed checks of linked pull requests", () => {
     expect(queries).toHaveLength(2);
     for (const query of queries) expect(query).toContain("conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, ACTION_REQUIRED, SUCCESS, NEUTRAL, SKIPPED]");
     for (const query of queries) expect(query).toContain("startedAt");
-    expect(queries[0]).toContain("app { name } workflowRun { runAttempt workflow { name } }");
+    expect(queries[0]).toContain("app { name } workflowRun { runAttempt workflow { name } event }");
   });
 });
 
@@ -240,7 +239,7 @@ describe("a server that lacks a field of a check", () => {
       }),
     });
   /** How a query asks for each field. */
-  const ASKS: Record<string, RegExp> = { "CheckRun.startedAt": /startedAt/, "WorkflowRun.runAttempt": /runAttempt/, "WorkflowRun.workflow": /workflow \{/, "Workflow.name": /workflow \{ name/, "CheckSuite.workflowRun": /workflowRun/ };
+  const ASKS: Record<string, RegExp> = { "CheckRun.startedAt": /startedAt/, "WorkflowRun.runAttempt": /runAttempt/, "WorkflowRun.workflow": /workflow \{/, "Workflow.name": /workflow \{ name/, "CheckSuite.workflowRun": /workflowRun/, "WorkflowRun.event": /\bevent\b/ };
   /** The remote without `lacking`: it refuses a query that asks for one, and gives of a check only what a query asks for. */
   function server(lacking: readonly string[], extensions = true) {
     const queries: string[] = [];
@@ -268,6 +267,7 @@ describe("a server that lacks a field of a check", () => {
     ["the attempt number, by the error's message alone", ["WorkflowRun.runAttempt"], { suiteAttempt: null }, false],
     ["the workflow", ["WorkflowRun.workflow"], { workflow: null }, true],
     ["the workflow's name", ["Workflow.name"], { workflow: null }, true],
+    ["the event that started it", ["WorkflowRun.event"], {}, true],
     ["the workflow and the attempt number", ["WorkflowRun.workflow", "WorkflowRun.runAttempt"], { workflow: null, suiteAttempt: null }, true],
     ["the workflow run, so the app stands for the workflow", ["CheckSuite.workflowRun"], { workflow: "GitHub Actions", suiteAttempt: null }, true],
   ] as const) {
@@ -455,7 +455,7 @@ describe("the past", () => {
     expect(rows(5)).toHaveLength(1);
     expect(rows(4)).toEqual([]);
     // Pull request 2 is not tmb's, so its failure is told of no more than those are.
-    expect(new Set(past(allChecks().filter((check) => check.remoteId !== "CR-P2")))).toEqual(new Set([true]));
+    expect(new Set(past(allFailedChecks().filter((check) => check.remoteId !== "CR-P2")))).toEqual(new Set([true]));
 
     const before = eventCount();
     const third = remote([pull(2)], failing);
@@ -490,7 +490,7 @@ describe("the past", () => {
 const at = (time: string) => `2026-12-22T${time}Z`;
 const failing = (...runs: Run[]) => () => failedChecksAnswer([commit("aaa1111", [suite("S1", runs)])]);
 /** What the record holds of how each failed check ended: its pull request's state, the commit of a later pass, and whether the last read found none. */
-const endings = () => withStore((store) => allChecks().map((check) => ({ state: store.mirror.rowOf("pull_request", check.pullRequestId)!.state, passedOn: check.nextPass?.commit ?? null, noPass: check.noPass })));
+const endings = () => withStore((store) => allFailedChecks().map((check) => ({ state: store.mirror.rowOf("pull_request", check.pullRequestId!)!.state, passedOn: check.nextPass?.commit ?? null, noPass: check.noPass })));
 const STILL_OPEN = { state: "open", passedOn: null, noPass: false };
 const LAST_READ_TO_COME = { state: "merged", passedOn: null, noPass: false };
 const MERGED_RED = { state: "merged", passedOn: null, noPass: true };

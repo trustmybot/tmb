@@ -25,7 +25,7 @@ Each scope holds the one before it:
 | Full suite | Every test, whatever changed |
 
 1. **Before the merge, and it blocks.** The task's own tests at its close, then the scope of the review you picked.
-2. **After the merge, and it blocks nothing.** The affected tests a standard review left out, on the remote. The project's own remote checks run them: tmb starts none, and does not tell you when one fails, so look yourself (`references/acceptance.md`, "After a merge"). A failure is a fix task or a revert, whichever is sooner, for the merge that changed what the failed test depends on. A project with no such run learns of a break in another module only at its next full suite: weigh that in the pick.
+2. **After the merge, and it blocks nothing.** The affected tests a standard review left out, on the remote. The project's own remote checks run them: tmb starts none, and tells you when one fails (`references/acceptance.md`, "Look at the base branch's checks"). A failure is a fix task or a revert, whichever is sooner, for the merge that changed what the failed test depends on. A project with no such run learns of a break in another module only at its next full suite: weigh that in the pick.
 
 When a full suite runs without a panel, such as at a release, is the project's own rule. Never add one to the base branch's checks unasked.
 

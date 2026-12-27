@@ -49,6 +49,7 @@ One more folder runs beside the layers:
 |---|---|
 | [paths.ts](lib/paths.ts) | The repo's root, `src/`, and tmb run from source |
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
+| [no-code-graph-releases.ts](lib/no-code-graph-releases.ts) | The code-graph release address where nothing answers, apart from `values.ts` as the preload loads it |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
 | [project.ts](lib/project.ts) | Files written and committed, a new repo with or without its first commit and with git's background maintenance off, and a record broken on purpose |
 | [made-once.ts](lib/made-once.ts) | A state many tests start from, made once per test process by the code under test and copied for each test; the feature-branch tests' `preparedProject` ([feature-branch-fixtures.ts](unit/engine/tools/handlers/feature-branch-fixtures.ts)) does so for a project with work on it |
@@ -77,7 +78,7 @@ One more folder runs beside the layers:
 | Every pull request | On Linux: the static checks and Lint |
 | Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows at the rc. |
 | Every push to `dev` | On Linux: the static checks and Lint |
-| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the Integration tests of the command line and those of the modules it changes, by [`test:changed --deep`](#the-deep-form) |
+| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the Integration tests of the command line and those of the modules it changes, by [`test:changed --deep`](#the-deep-form). A run still going after 50 minutes is stopped, and the job summary names each test file that was stuck |
 | Every push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | On Linux: the type check and the Unit, Integration and Workflow simulation tests that use code-graph, on its newest release ([RELEASE.md](../docs/contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)) |
 | Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |

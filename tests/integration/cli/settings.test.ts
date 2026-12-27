@@ -3,11 +3,12 @@
 // re-run of init changes no file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { initLog } from "../../lib/init-log.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { pathWithFakeClaude, userConfigFile } from "../../lib/fake-host.ts";
+import { codexNotInstalledFolder, pathWithFakeClaude, userConfigFile } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { stdoutOf } from "../../lib/tmb-command.ts";
 import { buildGraphsAt } from "../../lib/first-graph.ts";
@@ -64,7 +65,8 @@ function config(project: string): Record<string, unknown> {
 describe("tmb init, then the settings in .tmb/config.toml", () => {
   test("init in a fresh git project finds the host; the settings written in its config file are what tmb config shows", () => {
     const project = newBunProject();
-    expect(tmb(["init"], project)).toContain("Found Claude Code, the one supported host installed; setting tmb up for it.");
+    expect(tmb(["init"], project)).toStartWith("tmb is set up for Claude Code.\n");
+    expect(initLog(project)).toContain("Found Claude Code, the one supported host installed; setting tmb up for it.");
     writeSettings(project, { base_branch: "trunk", checks: ["bun run lint", "bun run test"] });
     expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: null, sync: null, role_models: { "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "claude-opus-5-6", effort: "medium" } } }, labels: null, account: null, wake_from: null, issue_remote: null, attribution: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, types: null, fields: null, required: null });
     expect(tmb(["config"], project)).toBe("host roles: claude-code planner\nrole hosts: each role a subagent of the planner's own host (not set)\nbase branch: trunk\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: (not set)\nsync: issues open, pull requests all, labels on, milestones on, releases off (not set)\nrole models: claude-code: reviewer claude-opus-5-6:medium, worker claude-opus-5-6:medium\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nwake from: nobody (not set)\nattribution: true (not set)\nissue remote: origin (not set)\npull request merger: human (not set)\npull request tests: (not set; a review's opening, a pass or a waiver runs no tests)\ntmb files: private (not set)\ndashboard: each Theme setting on its default (not set)\nhost billing: unknown for each host (not set)\n");
@@ -113,9 +115,8 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
 
   test("init with no host installed exits non-zero naming the supported hosts and writes nothing", () => {
     const project = newBunProject();
-    const emptyPath = path.join(scratch, "empty-path");
-    mkdirSync(emptyPath, { recursive: true });
-    const result = run(["init"], project, { PATH: emptyPath });
+    // Only a Codex that is not installed: with none on PATH, tmb would run the copy in the machine's ChatGPT app.
+    const result = run(["init"], project, { PATH: codexNotInstalledFolder(scratch) });
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("no supported host is installed; tmb supports Claude Code (claude-code), Codex (codex) and Antigravity (antigravity). Install one, then run tmb init again.");
     expect(readdirSync(project).sort()).toEqual([".git", "bun.lock", "package.json"]);

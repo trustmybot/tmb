@@ -1,19 +1,21 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
-import { beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GhResult, GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
-import type { Actor, Review } from "../../../../../src/engine/record/index.ts";
+import type { Actor, Panel, Review } from "../../../../../src/engine/record/index.ts";
 import { featureStart, featureWaive, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief, PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { reviewRangeOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
+import { panelChangeOf } from "../../../../../src/engine/tools/handlers/panel-review.ts";
+import { ReviewBaseRule } from "../../../../../src/engine/tools/handlers/review-base.ts";
+import { docsOnlyAt, reviewRangeOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, mergeInto, PLANNER, preparedProject, project, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, HUMAN, mergeInto, PLANNER, preparedProject, project, scratch, startTask, store, tip, useFeatureProject, verdictItems, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -40,9 +42,13 @@ function report(cases: Outcomes, file = "suite.test.ts"): string {
   return `<testsuites><testsuite name="${file}">${body.join("")}</testsuite></testsuites>\n`;
 }
 
-const logged = () => path.join(scratch, "runs.log");
+/** The log is in the project, and the commands name it by a variable, so that an opened review can be copied with what ran. */
+const logged = () => path.join(project, ".tmb", "runs.log");
+const LOG = "TMB_TEST_RUNS_LOG";
+beforeEach(() => void (process.env[LOG] = logged()));
+afterAll(() => void delete process.env[LOG]);
 const runs = () => (existsSync(logged()) ? readFileSync(logged(), "utf8").trim().split("\n").length : 0);
-const command = () => `cp results.xml out.xml; echo run >> '${logged()}'`;
+const command = () => `cp results.xml out.xml; echo run >> "$${LOG}"`;
 
 /** A feature branch whose suite gives `base` on the base and `atTip`, a report's text or its outcomes, on the tip; the base holds `more` files too. */
 async function branch(base: Outcomes, atTip: Outcomes | string, setPrTests = true, more: Record<string, string> = {}): Promise<void> {
@@ -58,12 +64,17 @@ async function branch(base: Outcomes, atTip: Outcomes | string, setPrTests = tru
   if (setPrTests) writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml" });
 }
 const clean = () => branch({ greets: "passed", waves: "failed" }, { greets: "passed", waves: "failed" });
+/** The project `made` makes, with `review` then opened on it: made once for each name of `made`, and copied. Returns the tests that opening showed. */
+const opened = (review: string, made: () => Promise<void> = clean) =>
+  preparedProject("review-opening's opened review", [review, made.name], async () => {
+    await made();
+    return (await open(review)).tests!;
+  });
 
-/** A pass by the reviewer on `host`, or one part of a panel, with the checklist its own brief gives. */
+/** A pass by the reviewer on `host`, or one part of a panel. */
 async function hand(host = A) {
   const run = store.appendRun(reviewer(host), { role: "reviewer", featureId: feature().id });
-  const { checklist } = await brief(reviewer(host));
-  const result = await reviewRecord(store, reviewer(host), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
+  const result = await reviewRecord(store, reviewer(host), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(verdictItems(host)) }, context());
   store.endRun(reviewer(host), run, { outcome: "finished" });
   return result;
 }
@@ -71,6 +82,7 @@ async function hand(host = A) {
 describe("opening a review", () => {
   test("runs the tests once, at the tip and its base, every brief carries the result, and a raise to deep and to a panel, its reports and its ruling run nothing more", async () => {
     await clean();
+    let shown: FeatureBrief["tests"];
     for (const review of REVIEWS) {
       const opened = await open(review);
       expect(runs()).toBe(2);
@@ -82,7 +94,9 @@ describe("opening a review", () => {
         means: expect.stringContaining("does not run them again: with a doubt it runs that one test and says why in its report"),
       });
       expect(opened.tests!.means).not.toContain("baseNotRun");
-      expect((await brief(PLANNER)).tests).toEqual(opened.tests!);
+      // The planner's brief of a panel is read below, once its reports are in.
+      if (review !== "panel") expect((await brief(PLANNER)).tests).toEqual(opened.tests!);
+      shown = opened.tests;
       expect(opened.tests!.means.includes("sets no tests of its own")).toBe(review !== "standard");
       const read = await brief(reviewer());
       expect(read.tests).toEqual(opened.tests!);
@@ -91,7 +105,7 @@ describe("opening a review", () => {
     }
     for (const host of [A, B]) await hand(host);
     const { checklist, tests } = await brief(PLANNER);
-    expect(tests!.results).toMatchObject([{ passed: 1 }]);
+    expect(tests).toEqual(shown!);
     const ruling = await reviewRecord(store, PLANNER, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
     expect(ruling.covered).toBe(true);
     expect(runs()).toBe(2);
@@ -106,15 +120,15 @@ describe("opening a review", () => {
       expect(opened.tests!.results).toEqual([{ strategy: "standard", command: command(), commit: tip(), base: git(project, "rev-parse", "main"), passed: 2, baseNotRun: true, failingOnBoth: [] }]);
       expect(opened.tests!.means).toContain("The standard tests did not run on the base (baseNotRun), because every test that ran at the tip passed.");
       expect((await brief(reviewer())).tests).toEqual(opened.tests!);
-      await open(review);
-      expect(runs()).toBe(1);
     }
+    await open("panel");
+    expect(runs()).toBe(1);
   });
 
   test("a later tip runs from the last clean one, a test it breaks refuses, and the pass, the waiver and every brief find the result", async () => {
     await branch({ greets: "passed", waves: "passed" }, { greets: "passed", waves: "passed" });
     const base = git(project, "rev-parse", "main");
-    const named = `cp results.xml out.xml; echo "$(git rev-parse HEAD) {base} {tip}" >> '${logged()}'`;
+    const named = `cp results.xml out.xml; echo "$(git rev-parse HEAD) {base} {tip}" >> "$${LOG}"`;
     writeSetting(store, HUMAN, "pr_tests", { command: named, report: "out.xml" });
     const ran = () => readFileSync(logged(), "utf8").trim().split("\n");
     /** Lands a task that sets the suite's outcomes; returns the new tip. */
@@ -147,7 +161,7 @@ describe("opening a review", () => {
   describe("with a retry", () => {
     /** Sets a retry that copies `from` to the report and logs its files, and returns what the retries logged, one line each. */
     const retryFrom = (from: string) => {
-      writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml", retry: `cp ${from} out.xml; echo retry {files} >> '${logged()}'` });
+      writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml", retry: `cp ${from} out.xml; echo retry {files} >> "$${LOG}"` });
       return () => readFileSync(logged(), "utf8").trim().split("\n");
     };
 
@@ -178,26 +192,23 @@ describe("opening a review", () => {
   });
 
   test("the answers of a panel carry the result too", async () => {
-    await clean();
-    const { tests } = await open("panel");
+    const tests = await opened("panel");
     const run = store.appendRun(reviewer(A), { role: "reviewer", featureId: feature().id });
-    const { checklist } = await brief(reviewer(A));
-    await reviewRecord(store, reviewer(A), { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["one"], checklist: doneMarks(checklist!) }, context());
+    await reviewRecord(store, reviewer(A), { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["one"], checklist: doneMarks(verdictItems(A)) }, context());
     store.endRun(reviewer(A), run, { outcome: "finished" });
     await hand(B);
-    expect(await brief(reviewer(B))).toMatchObject({ panel: { part: "answer" }, tests: tests! });
+    expect(await brief(reviewer(B))).toMatchObject({ panel: { part: "answer" }, tests });
     expect(runs()).toBe(2);
   });
 
   test("the pass reuses the result, and runs the tests when it is gone", async () => {
-    await clean();
-    await open("standard");
+    await opened("standard");
     expect((await hand()).covered).toBe(true);
     expect(runs()).toBe(2);
-    const { checklist } = await brief(reviewer());
+    const checklist = verdictItems(A);
     rmSync(path.join(project, ".tmb", "pr-tests"), { recursive: true });
     store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
-    await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
+    await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist) }, context());
     expect(runs()).toBe(4);
   });
 
@@ -267,13 +278,12 @@ describe("opening a review", () => {
   }
 
   test("a panel whose result is gone runs them again against the base its commit holds, wherever the base went", async () => {
-    await clean();
-    const { tests } = await open("panel");
+    const tests = await opened("panel");
     rmSync(path.join(project, ".tmb", "pr-tests"), { recursive: true });
     commitFile(project, "moved.txt");
     expect(startsOf(await brief(PLANNER))).toEqual([]);
     const again = await open("panel");
-    expect(again.tests).toEqual(tests!);
+    expect(again.tests).toEqual(tests);
     expect(startsOf(again).length).toBeGreaterThan(0);
     expect(runs()).toBe(4);
   });
@@ -291,7 +301,7 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
     writeFileSync(path.join(project, "bun.lock"), "old\n");
     for (const folder of folders) mkdirSync(path.join(project, folder));
     writeSetting(store, HUMAN, "shared_folders", folders);
-    writeSetting(store, HUMAN, "pr_tests", { command: `echo run >> '${logged()}'; ${run}`, report: "out.xml" });
+    writeSetting(store, HUMAN, "pr_tests", { command: `echo run >> "$${LOG}"; ${run}`, report: "out.xml" });
   }
 
   test("refuses, a waiver too, when the folder is still missing, though the new failure looks like an old one, and names that failure once the command makes the folder", async () => {
@@ -350,14 +360,20 @@ describe("a project in a subfolder of its repo", () => {
   const outcomes = { greets: "passed", waves: "failed" } as const;
   const writeReport = "cp results.xml out.xml";
 
-  /** Opens a standard review for the project in `app` of the repo, whose main folder has a package in node_modules and `mainLock` as its lockfile. */
-  async function openInSubfolder(run: string, mainLock: string): Promise<FeatureBrief> {
+  const PACKAGE = path.join("node_modules", "left-pad");
+  const OPENS = [{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }];
+
+  /**
+   * Has `check` open standard reviews for the project in `app` of the repo, whose main folder has a package in node_modules and
+   * `mainLock` as its lockfile: `opens` opens one with `run` as the tests' command, which no earlier opening ran.
+   */
+  async function inSubfolder(mainLock: string, check: (opens: (run: string) => Promise<FeatureBrief>) => Promise<void>): Promise<void> {
     const projectDir = path.join(project, "app");
     commitFile(project, "app/bun.lock", "new\n");
     commitFile(project, "app/results.xml", report(outcomes));
-    const opened = openCopiedProjectStore(projectDir);
-    if (!opened.ok) throw opened.error;
-    const own = opened.store;
+    const made = openCopiedProjectStore(projectDir);
+    if (!made.ok) throw made.error;
+    const own = made.store;
     try {
       const at = { projectDir, toolCatalog: toolCatalog() };
       writeSetting(own, HUMAN, "base_branch", "main");
@@ -368,36 +384,40 @@ describe("a project in a subfolder of its repo", () => {
       commitFile(task.worktree, "app/results.xml", `${report(outcomes)}\n`);
       await taskClose(own, WORKER, allDone(own, task.id), at);
       writeFileSync(path.join(projectDir, "bun.lock"), mainLock);
-      mkdirSync(path.join(projectDir, "node_modules", "left-pad"), { recursive: true });
-      writeFileSync(path.join(projectDir, "node_modules", "left-pad", "index.js"), "");
+      mkdirSync(path.join(projectDir, PACKAGE), { recursive: true });
+      writeFileSync(path.join(projectDir, PACKAGE, "index.js"), "");
       writeSetting(own, HUMAN, "shared_folders", ["node_modules"]);
-      writeSetting(own, HUMAN, "pr_tests", { command: run, report: "out.xml" });
-      return (await featureBriefOnGraph(own, PLANNER, asked("standard"), at)) as FeatureBrief;
+      await check(async (run) => {
+        writeSetting(own, HUMAN, "pr_tests", { command: run, report: "out.xml" });
+        return (await featureBriefOnGraph(own, PLANNER, asked("standard"), at)) as FeatureBrief;
+      });
     } finally {
       own.close();
     }
   }
 
-  for (const [lockfiles, mainLock] of [["equal", "new\n"], ["differing", "old\n"]] as const) {
-    test(`${lockfiles} lockfiles: a command that makes the folder in the project's folder opens the review`, async () => {
-      const given = await openInSubfolder(`mkdir node_modules; ${writeReport}`, mainLock);
-      expect(given.reviewLine).toBeDefined();
-      expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
-    });
-
-    test(`${lockfiles} lockfiles: a command that makes the folder at the repo's top opens the review`, async () => {
-      expect((await openInSubfolder(`mkdir ../node_modules; ${writeReport}`, mainLock)).reviewLine).toBeDefined();
-    });
+  /** A command that makes the folder opens the review, in the project's folder or at the repo's top. */
+  async function opensWhereMade(opens: (run: string) => Promise<FeatureBrief>): Promise<void> {
+    const given = await opens(`mkdir node_modules; ${writeReport}`);
+    expect(given.reviewLine).toBeDefined();
+    expect(given.tests!.results).toMatchObject(OPENS);
+    expect((await opens(`mkdir ../node_modules; ${writeReport}`)).reviewLine).toBeDefined();
   }
 
-  test("equal lockfiles: a command that makes no folder opens the review, with the main folder's packages linked", async () => {
-    const given = await openInSubfolder(`test -L node_modules/left-pad && test -f node_modules/left-pad/index.js && ${writeReport}`, "new\n");
-    expect(given.reviewLine).toBeDefined();
-    expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+  test("equal lockfiles: a command that makes the folder, in the project's folder or at the repo's top, or makes none opens the review, with the main folder's packages linked", async () => {
+    await inSubfolder("new\n", async (opens) => {
+      await opensWhereMade(opens);
+      const given = await opens(`test -L node_modules/left-pad && test -f node_modules/left-pad/index.js && ${writeReport}`);
+      expect(given.reviewLine).toBeDefined();
+      expect(given.tests!.results).toMatchObject(OPENS);
+    });
   });
 
-  test("differing lockfiles: a command that makes no folder is refused, naming it", async () => {
-    expect((await asyncRefusal(() => openInSubfolder(writeReport, "old\n"))).message).toContain("node_modules is still missing");
+  test("differing lockfiles: a command that makes the folder, in the project's folder or at the repo's top, opens the review, and one that makes none is refused, naming it", async () => {
+    await inSubfolder("old\n", async (opens) => {
+      expect((await asyncRefusal(() => opens(writeReport))).message).toContain("node_modules is still missing");
+      await opensWhereMade(opens);
+    });
   });
 });
 
@@ -413,8 +433,7 @@ describe("a brief read without a clean result", () => {
   });
 
   test("gives a panel's reviewer nothing of the panel or of earlier reviews", async () => {
-    await clean();
-    await open("panel");
+    await opened("panel");
     rmSync(path.join(project, ".tmb", "pr-tests"), { recursive: true });
     const read = await brief(reviewer(B));
     expect(read).toMatchObject({ worktree: null, checklist: [], reviews: [], tests: { results: [] } });
@@ -444,7 +463,7 @@ describe("a project that names no suite", () => {
 
 describe("tests of each strategy's own", () => {
   type Part = (typeof REVIEWS)[number];
-  const suite = (part: Part) => ({ command: `cp ${part}.xml out.xml; echo ${part} >> '${logged()}'`, report: "out.xml" });
+  const suite = (part: Part) => ({ command: `cp ${part}.xml out.xml; echo ${part} >> "$${LOG}"`, report: "out.xml" });
   /** The suites run so far, in order: once at the tip, and again at its base when the tip's run was not clean. */
   const ran = () => (existsSync(logged()) ? readFileSync(logged(), "utf8").trim().split("\n") : []);
   const strategies = async (review: string) => (await open(review)).tests!.results.map(({ strategy }) => strategy);
@@ -465,11 +484,10 @@ describe("tests of each strategy's own", () => {
   }
 
   test("a panel runs its own and those below, in order", async () => {
-    await branchOf();
-    const { tests } = await open("panel");
+    const tests = await opened("panel", branchOf);
     expect(ran()).toEqual([...REVIEWS]);
-    expect(tests!.results.map(({ strategy, command, passed }) => ({ strategy, command, passed }))).toEqual(REVIEWS.map((part) => ({ strategy: part, command: suite(part).command, passed: 1 })));
-    expect(tests!.noCleanResult).toEqual([]);
+    expect(tests.results.map(({ strategy, command, passed }) => ({ strategy, command, passed }))).toEqual(REVIEWS.map((part) => ({ strategy: part, command: suite(part).command, passed: 1 })));
+    expect(tests.noCleanResult).toEqual([]);
   });
 
   test("raising the strategy at one commit runs only what is added, and every brief then shows it", async () => {
@@ -500,11 +518,11 @@ describe("tests of each strategy's own", () => {
   test("the pick counts when it is stricter than the review asked for, in the opening, the brief and the pass", async () => {
     await branchOf({ pick: "deep" });
     expect(await strategies("standard")).toEqual(["standard", "deep"]);
-    const { checklist } = await brief(reviewer());
+    const checklist = verdictItems(A);
     rmSync(path.join(project, ".tmb", "pr-tests"), { recursive: true });
     expect(await isOpen(reviewer())).toBe(false);
     store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
-    await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
+    await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist) }, context());
     expect(ran()).toEqual(["standard", "deep", "standard", "deep"]);
   });
 
@@ -525,7 +543,7 @@ describe("tests of each strategy's own", () => {
 
   test("two parts with one command and different reports each run and compare, so a new failure in the later refuses the opening and the pass", async () => {
     await branchOf({ pick: "deep", atTip: { deep: { deep: "failed" } } });
-    const both = `cp standard.xml a.xml; cp deep.xml b.xml; echo both >> '${logged()}'`;
+    const both = `cp standard.xml a.xml; cp deep.xml b.xml; echo both >> "$${LOG}"`;
     writeSetting(store, HUMAN, "pr_tests", { command: both, report: "a.xml" });
     await open("deep");
     const { checklist } = await brief(reviewer());
@@ -542,7 +560,7 @@ describe("tests of each strategy's own", () => {
   });
 
   /** A reviewer's pass at the tip, with the checklist of `from`. */
-  async function pass({ checklist }: FeatureBrief) {
+  async function pass({ checklist }: Pick<FeatureBrief, "checklist"> = { checklist: verdictItems(A) }) {
     store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
     return await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
   }
@@ -574,7 +592,7 @@ describe("tests of each strategy's own", () => {
     await land("deep.xml", `${report({ deep: "passed" })}\n`);
     expect(startsOf(await brief(PLANNER))).toEqual([]);
     expect(startsOf(await open("deep")).length).toBeGreaterThan(0);
-    expect((await pass(await brief(reviewer()))).covered).toBe(true);
+    expect((await pass()).covered).toBe(true);
   });
 
   test("asking for standard replaces an earlier deep, never the tasks' pick", async () => {
@@ -583,7 +601,7 @@ describe("tests of each strategy's own", () => {
     const standard = await open("standard");
     expect(startsOf(standard).length).toBeGreaterThan(0);
     expect((await brief(PLANNER)).review.value).toBe("standard");
-    expect((await pass(await brief(reviewer()))).covered).toBe(true);
+    expect((await pass()).covered).toBe(true);
     const task = startTask(["b.txt"], { feature: FEATURE, review: "deep", review_reason: "its risk" });
     commitFile(task.worktree, "b.txt");
     await taskClose(store, WORKER, allDone(store, task.id), context());
@@ -592,8 +610,7 @@ describe("tests of each strategy's own", () => {
   });
 
   test("a panel leaves the opened review as it was, and a reviewer's ask or a refused call writes none", async () => {
-    await branchOf();
-    await open("panel");
+    await opened("panel", branchOf);
     const held = feature();
     expect(held).toMatchObject({ openedReview: null, panel: { commit: tip() } });
     await brief(reviewer(), { feature: FEATURE, review: "deep" });
@@ -606,25 +623,40 @@ describe("tests of each strategy's own", () => {
     expect(feature()).toMatchObject({ openedReview: "deep", panel: null });
   });
 
-  test("a stray or blank approval changes nothing with a standard, a deep or no review, at a tip with a panel or none", async () => {
-    await branchOf();
-    await open("panel");
-    const opened = feature().panel;
-    expect(opened).not.toBeNull();
-    for (const review of ["standard", "deep", undefined]) {
-      for (const panel of [null, opened]) {
-        const openedBefore = review === "deep" ? "standard" : "deep";
+  describe("a stray or blank approval changes nothing", () => {
+    const APPROVALS = ["yes", "", " "];
+    const [BESIDE_PANEL, ALONE] = [true, false];
+    /** The branch's panel, or none, and as the opened review another than `review`, for a call that asks for `review`. */
+    const row = (beside: boolean, panel: Panel, review?: string) => ({ panel: beside ? panel : null, openedReview: review === "deep" ? ("standard" as const) : ("deep" as const) });
+
+    test("in what the call does to the panel, with a standard, a deep or no review, at a tip with a panel or none", async () => {
+      await opened("panel", branchOf);
+      const panel = feature().panel!;
+      for (const review of ["standard", "deep", undefined] as const) {
+        for (const beside of [BESIDE_PANEL, ALONE]) {
+          const change = (approval?: string) => panelChangeOf(store, new ReviewBaseRule(store), project, PLANNER, { ...feature(), ...row(beside, panel, review) }, tip(), { review, approval });
+          expect(change()).toBe(review !== undefined && beside ? null : undefined);
+          for (const approval of APPROVALS) expect(change(approval)).toBe(change());
+        }
+      }
+    });
+
+    // A blank approval goes through the whole tool in one case, for the check of its input.
+    for (const [review, beside, approvals] of [["standard", BESIDE_PANEL, ["yes", ""]], ["deep", ALONE, ["yes"]], [undefined, ALONE, ["yes"]]] as const) {
+      test(`in the whole answer and the row it leaves, with ${review ?? "no"} review at a tip with ${beside ? "a panel" : "none"}`, async () => {
+        await opened("panel", branchOf);
+        const before = row(beside, feature().panel!, review);
         /** The answer to `extra` beside the review, and the row it leaves, from the same row each time; without the review's time, which grows while the calls run. */
         const outcomeOf = async (extra: Record<string, unknown>) => {
-          store.updateFeature(PLANNER, feature().id, { panel, openedReview: openedBefore });
+          store.updateFeature(PLANNER, feature().id, before);
           const { took: _took, ...answer } = await brief(PLANNER, { feature: FEATURE, ...(review === undefined ? {} : { review }), ...extra });
-          const { updatedAt: _, ...row } = feature();
-          return { answer, row };
+          const { updatedAt: _, ...left } = feature();
+          return { answer, left };
         };
         const without = await outcomeOf({});
-        expect(without.row).toMatchObject(review === undefined ? { panel, openedReview: openedBefore } : { panel: null, openedReview: review });
-        for (const approval of ["yes", "", " "]) expect(await outcomeOf({ approval })).toEqual(without);
-      }
+        expect(without.left).toMatchObject(review === undefined ? before : { panel: null, openedReview: review });
+        for (const approval of approvals) expect(await outcomeOf({ approval })).toEqual(without);
+      });
     }
   });
 
@@ -707,7 +739,7 @@ describe("tests of each strategy's own", () => {
     expect(each.means).toContain("The standard tests did not run on the base");
 
     rmSync(logged());
-    writeSetting(store, HUMAN, "pr_tests", { deep: { command: `cp deep.xml out.xml; echo {base} {tip} >> '${logged()}'`, report: "out.xml" } });
+    writeSetting(store, HUMAN, "pr_tests", { deep: { command: `cp deep.xml out.xml; echo {base} {tip} >> "$${LOG}"`, report: "out.xml" } });
     const { tests } = await open("deep");
     const pair = `${git(project, "rev-parse", "main")} ${tip()}`;
     expect(ran()).toEqual([pair, pair]);
@@ -734,10 +766,12 @@ describe("a branch that changes only docs", () => {
   }
   /** A branch of prose, a prompt and an image, on a base with code, where every strategy has tests. */
   async function docsBranch(): Promise<void> {
-    commitFile(project, "suite.test.ts");
-    commitFile(project, "results.xml", report({ greets: "passed" }));
-    featureStart(store, HUMAN, { name: FEATURE }, context());
-    await land({ "docs/guide.md": "a guide\n", "prompts/roles/worker/ROLE.md": "a role\n", "docs/flow.svg": "<svg/>\n", LICENSE: "a licence\n" });
+    await preparedProject("review-opening's branch of docs", [], async () => {
+      commitFile(project, "suite.test.ts");
+      commitFile(project, "results.xml", report({ greets: "passed" }));
+      featureStart(store, HUMAN, { name: FEATURE }, context());
+      await land({ "docs/guide.md": "a guide\n", "prompts/roles/worker/ROLE.md": "a role\n", "docs/flow.svg": "<svg/>\n", LICENSE: "a licence\n" });
+    });
     const suite = { command: command(), report: "out.xml" };
     writeSetting(store, HUMAN, "pr_tests", { ...suite, deep: suite, panel: suite });
   }
@@ -802,24 +836,32 @@ describe("a branch that changes only docs", () => {
     ]);
   });
 
-  for (const [what, file, text] of [["code", "src/a.ts", "export {};\n"], ["data", "package.json", "{}\n"], ["plain text", "requirements.txt", "left-pad\n"]] as const) {
-    test(`one ${what} file brings the picked review back, with its tests and its whole checklist, also after a pass`, async () => {
-      await docsBranch();
-      await open("deep");
-      await hand();
-      await land({ [file]: text });
-      await land({ "docs/more.md": "more\n" });
-      expect((await brief(PLANNER)).tests!.noCleanResult).toEqual(SUITES as never);
-      const opened = await open("standard");
-      expect(opened).not.toHaveProperty("docsOnly");
-      expect(opened).not.toHaveProperty("docsOnlyMeans");
-      expect(opened.tests!.results.map(({ strategy }) => strategy)).toContain("deep");
-      expect(opened.checklist!.join("\n")).toContain("The callers and tests of each changed symbol");
-      expect(opened.checklist).toHaveLength(9);
-      expect(runs()).toBeGreaterThan(0);
-      expect((await hand()).review.findings).toEqual([]);
-    });
-  }
+  test("one code file brings the picked review back, with its tests and its whole checklist, also after a pass", async () => {
+    await docsBranch();
+    await open("deep");
+    await hand();
+    await land({ "src/a.ts": "export {};\n" });
+    await land({ "docs/more.md": "more\n" });
+    expect((await brief(PLANNER)).tests!.noCleanResult).toEqual(SUITES as never);
+    const opened = await open("standard");
+    expect(opened).not.toHaveProperty("docsOnly");
+    expect(opened).not.toHaveProperty("docsOnlyMeans");
+    expect(opened.tests!.results.map(({ strategy }) => strategy)).toContain("deep");
+    expect(opened.checklist!.join("\n")).toContain("The callers and tests of each changed symbol");
+    expect(opened.checklist).toHaveLength(9);
+    expect(runs()).toBeGreaterThan(0);
+    expect((await hand()).review.findings).toEqual([]);
+  });
+
+  test("one code, data or plain text file beside the docs is not docs-only", async () => {
+    await docsBranch();
+    expect(docsOnlyAt(store, project, feature(), tip())).toBe(true);
+    git(project, "checkout", "-q", "--detach", FEATURE);
+    for (const [file, text] of [["src/a.ts", "export {};\n"], ["package.json", "{}\n"], ["requirements.txt", "left-pad\n"]] as const) {
+      expect([file, docsOnlyAt(store, project, feature(), commitFile(project, file, text))]).toEqual([file, false]);
+      git(project, "reset", "-q", "--hard", FEATURE);
+    }
+  });
 
   test("a branch with only requirements.txt changed, by a docs task, is not docs-only", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
@@ -898,20 +940,26 @@ describe("a branch that changes only docs", () => {
   });
 
   for (const [what, mode] of [["symlink", SYMLINK], ["submodule", SUBMODULE]] as const) {
-    test(`a ${what} at a doc's path is not docs-only`, async () => {
-      await landEntry(mode, "docs/link.md");
-      expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
+    /** Whether the branch is docs-only at the commit checked out. */
+    const docsOnlyHere = () => docsOnlyAt(store, project, feature(), git(project, "rev-parse", "HEAD"));
+
+    test(`a ${what} at a doc's path is not docs-only`, () => {
+      featureStart(store, HUMAN, { name: FEATURE }, context());
+      git(project, "checkout", "-q", "--detach", FEATURE);
+      commitFile(project, "docs/page.md");
+      expect(docsOnlyHere()).toBe(true);
+      commitEntry(project, mode, "docs/link.md", "after\n");
+      expect(docsOnlyHere()).toBe(false);
     });
 
-    test(`an ordinary doc that replaces a ${what} is not docs-only`, async () => {
+    test(`an ordinary doc that replaces a ${what} is not docs-only`, () => {
       commitEntry(project, mode, "docs/link.md", "before\n");
       featureStart(store, HUMAN, { name: FEATURE }, context());
-      const task = startTask(["docs/link.md"], { feature: FEATURE });
-      git(task.worktree, "rm", "-q", "--cached", "docs/link.md");
-      rmSync(path.join(task.worktree, "docs/link.md"), { recursive: true, force: true });
-      commitFile(task.worktree, "docs/link.md", "a page\n");
-      await taskClose(store, WORKER, allDone(store, task.id), context());
-      expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
+      git(project, "checkout", "-q", "--detach", FEATURE);
+      git(project, "rm", "-q", "--cached", "docs/link.md");
+      rmSync(path.join(project, "docs/link.md"), { recursive: true, force: true });
+      commitFile(project, "docs/link.md", "a page\n");
+      expect(docsOnlyHere()).toBe(false);
     });
   }
 });
@@ -950,28 +998,32 @@ describe("the base moved on while the branch lacks its tip", () => {
 
   /** A fork whose pull requests open on the GitHub repository octo/shop, and a branch that changed results.xml and `files`. */
   async function forked(files: Record<string, string> = {}): Promise<string> {
-    git(project, "branch", "-m", "main", BASE);
-    for (const [name, url] of [["origin", path.join(scratch, "origin.git")], ["upstream", "https://github.com/octo/shop.git"]] as const) {
-      git(scratch, "init", "-q", "--bare", path.join(scratch, `${name}.git`));
-      if (name === "upstream") git(project, "config", `url.${path.join(scratch, "upstream.git")}.insteadOf`, url);
-      git(project, "remote", "add", name, url);
-    }
-    writeSetting(store, HUMAN, "base_branch", BASE);
-    writeSetting(store, HUMAN, "issue_remote", "upstream");
-    advance({ "long.txt": LONG, "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
-    featureStart(store, HUMAN, { name: FEATURE }, context());
-    const task = startTask(["results.xml"], { feature: FEATURE });
-    commitAll(task.worktree, { "results.xml": `${report({ greets: "passed", waves: "failed" })}\n`, ...files });
-    await taskClose(store, WORKER, allDone(store, task.id), context());
-    writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml" });
-    return base();
+    return await preparedProject("review-opening's fork", [files], async () => {
+      // In the project's ignored folder, so that the copy has them.
+      const remotes = path.join(project, ".tmb", "remotes");
+      mkdirSync(remotes);
+      git(project, "branch", "-m", "main", BASE);
+      for (const [name, url] of [["origin", path.join(remotes, "origin.git")], ["upstream", "https://github.com/octo/shop.git"]] as const) {
+        git(remotes, "init", "-q", "--bare", `${name}.git`);
+        if (name === "upstream") git(project, "config", `url.${path.join(remotes, "upstream.git")}.insteadOf`, url);
+        git(project, "remote", "add", name, url);
+      }
+      writeSetting(store, HUMAN, "base_branch", BASE);
+      writeSetting(store, HUMAN, "issue_remote", "upstream");
+      advance({ "long.txt": LONG, "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
+      featureStart(store, HUMAN, { name: FEATURE }, context());
+      const task = startTask(["results.xml"], { feature: FEATURE });
+      commitAll(task.worktree, { "results.xml": `${report({ greets: "passed", waves: "failed" })}\n`, ...files });
+      await taskClose(store, WORKER, allDone(store, task.id), context());
+      writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml" });
+      return base();
+    });
   }
 
   async function pass() {
-    const { checklist } = (await featureBriefOnGraph(store, reviewer(), { feature: FEATURE }, queued())) as FeatureBrief;
     store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
     calls = [];
-    return await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, queued());
+    return await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(verdictItems(A)) }, queued());
   }
 
   test("with a merge queue the review opens and passes against the base the tip holds, asking GitHub once a call about the repository the pull request opens on", async () => {

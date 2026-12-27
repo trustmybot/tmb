@@ -4,17 +4,18 @@ import { type CallToolResult, CLIENT_CAPABILITIES_META_KEY, type ClientCapabilit
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, CommandPlans, FormUi, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
-import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, TOOL_CALL } from "../team/index.ts";
+import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { type FormClient, FormNeeded, FormRounds } from "./form-rounds.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
 import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
+import { checkSessionStartInput, NOT_THE_MAIN_SESSION, SESSION_START_TOOL, sessionStartAnswer, sessionStartDefinition, type UnrunHooks, unrunHooksInstructions } from "./session-start.ts";
 import { TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
-import { billingOf, hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
+import { billingOf, hostNameOf, hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, NewerRecordError, PLANNER_ROLE, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
@@ -22,7 +23,7 @@ export const SERVER_NAME = "tmb";
 // short, since every tool carries it, but MCP asks every field to say what it is.
 const ROLE_FIELD = { type: "string", description: "Your role; left out, the session's." } as const;
 
-/** The server's instructions, sent in its initialize result; none today. tool-budget.test.ts caps them. */
+/** The server's instructions, sent in its initialize result; none today but where the host does not run tmb's hooks (session-start.ts). tool-budget.test.ts caps them. */
 export const SERVER_INSTRUCTIONS: string | undefined = undefined;
 
 /** The `_meta` key that has a host which defers tools load this one's full definition at session start. */
@@ -218,6 +219,8 @@ export class ToolSession {
     private readonly formUi?: FormUi,
     /** Whether tool_call's description names the tools it reaches, for a host whose planner instruction has no room for them. */
     private readonly namesInToolCall = false,
+    /** What stands in for the session start hook, on a host that does not run tmb's hooks; absent when it does. */
+    private readonly unrunHooks?: UnrunHooks,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -286,6 +289,7 @@ export class ToolSession {
   async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult>;
   async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown, client?: FormClient): Promise<CallToolResult | InputRequiredResult> {
     if (named === TOOL_CALL && this.localSession !== undefined) return this.callByName(args, meta, client);
+    if (named === SESSION_START_TOOL && this.unrunHooks !== undefined) return this.startSession(this.unrunHooks, args, meta);
     const name = currentToolName(named);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...given } = args ?? {};
@@ -380,6 +384,23 @@ export class ToolSession {
     }
   }
 
+  /** Answers session_start: the session start hook's text, for the main session alone. It opens no session itself, as the hook's event does. */
+  private async startSession({ remedy, startText, isSubagentCall }: UnrunHooks, args: Record<string, unknown> | undefined, meta: unknown): Promise<CallToolResult> {
+    const { role, ...given } = args ?? {};
+    try {
+      checkSessionStartInput(given);
+      const store = this.openStore();
+      const hostSessionId = this.hostSessionId ?? this.metaSessionId(meta);
+      const held = hostSessionId === null ? null : store.sessionOf(this.host, hostSessionId);
+      // The caller calls to learn its role, so a word that names no subagent's role says nothing of who it is.
+      const isAnotherRole = role !== hostRole(store, this.host) && [...SUBAGENT_ROLES, ...store.listRoles()].some(({ name }) => name === role);
+      if (isAnotherRole || isSubagentCall(meta) || (held !== null && store.claimedRun(store.sessions.newestOf(held.id)) !== null)) return textResult(NOT_THE_MAIN_SESSION, true);
+      return textResult(sessionStartAnswer(hostNameOf(this.host), remedy, await startText(meta)));
+    } catch (error) {
+      return error instanceof NewerRecordError ? newerRecordRefusal(SESSION_START_TOOL, error, false) : textResult(describe(error), true);
+    }
+  }
+
   /** Answers tool_call: a tool's definition, or the answer of `call` for the tool it names, in the role either input gives. */
   private async callByName(args: Record<string, unknown> | undefined, meta: unknown, client: FormClient | undefined): Promise<CallToolResult | InputRequiredResult> {
     const { role, ...given } = args ?? {};
@@ -411,9 +432,16 @@ export class ToolSession {
     return codeGraphListingOf(this.storeIfAny(), this.projectDir);
   }
 
-  /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone. */
+  /** The instructions the server sends this session; none when its host runs tmb's hooks. */
+  instructions(): string | undefined {
+    if (this.unrunHooks === undefined) return SERVER_INSTRUCTIONS;
+    const store = this.storeIfAny();
+    return unrunHooksInstructions(hostNameOf(this.host), store === null ? undefined : hostRole(store, this.host));
+  }
+
+  /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone, session_start where the host does not run tmb's hooks. */
   tools(): Tool[] {
-    const listed = listTools(this.listing());
+    const listed = [...listTools(this.listing()), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition()])];
     if (this.localSession === undefined) return listed;
     const names = this.namesInToolCall ? namesByToolCall(listed.map((tool) => tool.name), this.storeIfAny()) : [];
     return [...listed, toolCallDefinition(ROLE_FIELD, names)];
@@ -494,9 +522,10 @@ function formClientOf(server: Server, { mcpReq }: ServerContext): FormClient {
 export function toolServer(session: ToolSession, version: string, codeGraph: string | null = null): Server {
   // The low-level Server, not McpServer: each tool keeps its own JSON Schema and its own refusals,
   // which McpServer would validate first.
+  const instructions = session.instructions();
   const server = new EngineServer({ name: SERVER_NAME, version }, {
     capabilities: { tools: {} },
-    ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
+    ...(instructions === undefined ? {} : { instructions }),
   }, codeGraph);
   server.setRequestHandler("tools/list", async () => ({ tools: session.tools() }));
   server.setRequestHandler("tools/call", async (request, context) => {
@@ -593,6 +622,8 @@ export async function serveTools(options: {
   onTmbFiles?: TmbFilesListener;
   /** Whether a local planner's tool_call names the tools it reaches in its description, as its host's instruction has no room for them. */
   namesInToolCall?: boolean;
+  /** What stands in for the session start hook where the host does not run tmb's hooks, which its adapter tells; none when not given. */
+  unrunHooks?: UnrunHooks;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -626,6 +657,7 @@ export async function serveTools(options: {
     options.sessionWakers,
     options.formUi,
     options.namesInToolCall,
+    options.unrunHooks,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

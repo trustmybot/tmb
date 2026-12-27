@@ -182,7 +182,8 @@ describe("issue sync unset with the other settings set", () => {
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget: 600 } }).context;
     expect(text.length).toBeLessThanOrEqual(600);
     expect(text).toContain("cut to fit");
-    expect(text).toContain(EMPTY_SETTINGS_HEADING);
+    // The settings' section does not fit, so its short line stands for it, without the remote's line given whole.
+    expect(text).toContain("Unset: base branch, checks. Load tmb-onboarding.");
     expect(text.split("Issue sync is not set yet")).toHaveLength(2);
   });
 

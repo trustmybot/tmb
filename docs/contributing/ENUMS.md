@@ -300,6 +300,16 @@ GitHub's words in lowercase (`src/syncer/github.ts`), and not `reviews.verdict`,
 
 GitHub's words for an item's `author_association`, in its own capitals. Owned by the code (`src/engine/record/values.ts`). A word the remote gives off this list, such as `MANNEQUIN`, is kept as it wrote it. NULL while no read gave one. No `CHECK`.
 
+### `failed_checks.ran_on` — where a failed check ran
+
+| Value | Source | Meaning |
+|---|---|---|
+| `pull_request` | tmb | On a commit of a pull request |
+| `merge_queue` | tmb | On the combined commit a merge queue tests before it merges |
+| `base_branch` | tmb | On a base branch, after a merge |
+
+Owned by the code (`FAILED_CHECK_PLACES` in `src/engine/record/values.ts`). A `CHECK` takes these three only, each with the columns [it needs](../architecture/TRAJECTORY.md#failed_checks).
+
 ### `failed_checks.conclusion` — how a failed check ended
 
 | Value | Source | Meaning |
@@ -324,7 +334,7 @@ These are GitHub's words in lowercase. The syncer records a run that ended with 
 
 ### A failed check's ending
 
-How a failure ended, worked out on each read from its row's passes and its pull request's state; there is no column. [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-a-failed-check-ended) holds the rule.
+How a failure ended, worked out on each read from its row's passes and its pull request's state; there is no column. TRAJECTORY.md holds the rule for [a pull request's](../architecture/TRAJECTORY.md#how-a-failed-check-ended) and for [a base branch's and a merge queue's](../architecture/TRAJECTORY.md#a-check-can-fail-after-the-merge), which the table below leaves out where it differs.
 
 | Value | Meaning |
 |---|---|
@@ -361,7 +371,7 @@ Each move of a task's state names one cause and the id of the record it rests on
 | `review_failed` | `in_review` to `in_progress` | the review |
 | `rebase_conflict` | `in_review` to `in_progress` | the task's base commit |
 | `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
-| `failed_check` | to `in_progress`, by a new task or a reopen that fixes a check which failed on a pull request | the `failed_checks` row |
+| `failed_check` | to `in_progress`, by a new task or a reopen that fixes a check which failed on a pull request, a base branch or a merge queue | the `failed_checks` row |
 | `review_comment` | to `in_progress`, by a new task or a reopen that acts on a comment on a pull request | the comment |
 | `human_feedback` | to `in_progress`, by a new task or a reopen the user's words asked for | the pull request, or the comment, note or decision on the task's issue that holds the words |
 | `pull_request_fix` | `in_review` to `in_progress`, only on events written before the three above took its place: a reopen of a task on its own branch whose pull request was open | the pull request, with the note saying why |

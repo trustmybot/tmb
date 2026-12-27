@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { isTmbHookCommand, TMB_HOOKS } from "../../../src/adapters/claude-code/settings.ts";
 import { projectDbPath, SUBAGENT_ROLES } from "../../../src/engine/index.ts";
+import { initLog } from "../../lib/init-log.ts";
 import { pathWithFakeClaude, privateTmbEntry } from "../../lib/fake-host.ts";
 import { excludeLines, statusLines } from "../../lib/git.ts";
 import { asHuman } from "../../lib/as-human.ts";
@@ -71,7 +72,8 @@ function newGitProject(): string {
 
 /** Runs `tmb init`, which writes the engine's subagent roles among the rest. */
 function setUp(project: string): void {
-  const out = tmb(["init"], project);
+  tmb(["init"], project);
+  const out = initLog(project);
   for (const name of ROLE_NAMES) expect(out).toContain(`Wrote the ${name} role to ${path.relative(project, roleFiles.filePath(project, name))}.`);
 }
 
@@ -127,8 +129,10 @@ describe("tmb init on a fresh project", () => {
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     for (const role of SUBAGENT_ROLES) expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toContain(role.prompt.trim());
 
-    const again = tmb(["init", "--host", "claude-code"], project);
-    expect(tmb(["init"], project)).toContain("already set up here; nothing to add");
+    tmb(["init", "--host", "claude-code"], project);
+    const again = initLog(project);
+    tmb(["init"], project);
+    expect(initLog(project)).toContain("already set up here; nothing to add");
     for (const name of ROLE_NAMES) expect(again).toContain(`${path.relative(project, roleFiles.filePath(project, name))} already holds the ${name} role; nothing to change.`);
 
     expect(projectDbPath(project)).toBe(path.join(project, ".tmb", "trajectory.db"));

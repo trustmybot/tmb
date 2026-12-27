@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PENDING_POST_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REMOTE_EDIT_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, FAILED_CHECK_PLACES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PENDING_POST_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REMOTE_EDIT_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -267,14 +267,16 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     lists: { state: PULL_REQUEST_STATES, link_source: PULL_REQUEST_LINK_SOURCES },
     ownTable: ["linked_tasks"],
   },
-  // One failed attempt of a check on a pull request (trustmybot/tmb#864). It changes to the pull request, of two that
-  // hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
+  // One failed attempt of a check (trustmybot/tmb#864). One on a pull request names no place and no repo in its event: the fold gives it both
+  // (withPlace). It changes to the pull request, of two that hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
   failed_check: {
     table: "failed_checks",
-    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures", "workflow"],
-    updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    columns: ["ran_on", "pull_request_id", "repo_id", "remote", "branch", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "commit_place", "next_pass_place", "last_pass_place", "no_pass", "failures", "workflow"],
+    updatable: ["pull_request_id", "repo_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "next_pass_place", "last_pass_place", "no_pass", "failures"],
     hasUpdatedAt: false,
     searchable: false,
+    lists: { ran_on: FAILED_CHECK_PLACES },
+    ownTable: ["pull_requests"],
   },
   // One check that passed on a pull request linked to local work (trustmybot/tmb#1005). It never changes.
   passed_check: {
@@ -443,7 +445,7 @@ export const RETIRED_RECORD_KINDS: readonly string[] = ["audit"];
 
 /** The names the record's schema defines: every record kind, its table and the columns its events fill or change. */
 export function recordSchemaNames(): Set<string> {
-  return new Set([...RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]), "pull_request_commits", "position", "pull_request_tasks"]);
+  return new Set([...RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]), "pull_request_commits", "position", "pull_request_tasks", "failed_check_pull_requests", "failed_check_id"]);
 }
 
 export function tableOf(kind: RecordKind): ProjectionTable {
@@ -537,6 +539,23 @@ function replaceLinkedTasks(db: Database, event: StoredEvent): void {
   for (const { task_id, link_source } of links as { task_id: string; link_source: string }[]) insert.run(event.recordId, task_id, link_source);
 }
 
+/** Puts the pull requests a failed check's event carries in `pull_requests` in the place of the rows held; an event without them changes none. */
+function replaceTiedPullRequests(db: Database, event: StoredEvent): void {
+  const { pull_requests: tied } = event.data;
+  if (!Array.isArray(tied)) return;
+  db.query("DELETE FROM failed_check_pull_requests WHERE failed_check_id = ?").run(event.recordId);
+  const insert = db.query("INSERT INTO failed_check_pull_requests (failed_check_id, pull_request_id) VALUES (?, ?)");
+  for (const pullRequestId of tied as string[]) insert.run(event.recordId, pullRequestId);
+}
+
+/** A failed check's event that names its pull request, with the place and the repo that follow from it: one written before version 75 holds neither, and none since repeats them. */
+function withPlace(db: Database, event: StoredEvent): StoredEvent {
+  const { pull_request_id: pullRequestId } = event.data;
+  if (typeof pullRequestId !== "string") return event;
+  const pullRequest = db.query("SELECT repo_id FROM pull_requests WHERE id = ?").get(pullRequestId) as { repo_id: string } | null;
+  return { ...event, data: { ...event.data, ran_on: "pull_request", repo_id: pullRequest?.repo_id } };
+}
+
 /** Keeps the full-text index in step with the issue, comment, task, doc or pull request review the event changed. */
 function syncSearch(db: Database, event: StoredEvent): void {
   if (event.recordKind === "pull_request_review") {
@@ -617,12 +636,14 @@ export function applyEvent(db: Database, event: StoredEvent): void {
   const shape = RECORDS[event.recordKind];
   if (!shape) throw new Error(`unknown record kind ${JSON.stringify(event.recordKind)}`);
   if (event.type === "accounts_named") return;
-  if (event.type === "created") applyCreated(db, shape, event);
-  else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, event);
+  const folded = event.recordKind === "failed_check" ? withPlace(db, event) : event;
+  if (event.type === "created") applyCreated(db, shape, folded);
+  else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, folded);
   else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);
   if (event.recordKind === "pull_request") {
     replaceCommits(db, event);
     replaceLinkedTasks(db, event);
   }
+  if (event.recordKind === "failed_check") replaceTiedPullRequests(db, event);
   if (shape.searchable) syncSearch(db, event);
 }

@@ -11,7 +11,7 @@ flowchart TD
     P1 --> C[Record created, host wired, push hook added, code graph indexed]
     P2 --> C
     P3 --> C
-    C --> D[Default models stored, the other settings left empty; init says how they get filled]
+    C --> D[Default models stored, the other settings left empty; init shows how to start each host]
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
     F --> I{Someone can answer?}
@@ -56,12 +56,36 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 
 **Init never waits for input, on a terminal or not. It sets up the installed hosts and preserves existing roles by default.** Use `--host <id>` to configure a single host. Two other flags affect setup. `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
 
-- **Example 1.** The user runs init in a repo. Init creates the record, wires the host, adds the push hook and has [a background process build the code graph](#when-init-builds-the-code-graph). The build installs the pinned tool of each detected language the machine has no copy of, such as the TypeScript compiler, and asks nothing: a language's own toolchain is never installed. Init names no missing tool that this build installs; one it cannot install, such as with installs off in the machine's `tools.json`, gets a line naming the fix. Its last lines say how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
+- **Example 1.** The user runs init in a repo. Init creates the record, wires the host, adds the push hook and has [a background process build the code graph](#when-init-builds-the-code-graph). The build installs the pinned tool of each detected language the machine has no copy of, such as the TypeScript compiler, and asks nothing: a language's own toolchain is never installed. Init names no missing tool that this build installs; one it cannot install, such as with installs off in the machine's `tools.json`, gets a line naming the fix. Its [log](#init-shows-little-and-leaves-the-rest-to-the-planner) says how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
 - **Example 2.** The folder is not a git work tree and holds repos. It becomes a multi-repo workspace: init records every top-level folder, repo or not, and finds repos up to two folders down. Here init also sets each repo's base branch and the checks found in it. Later steps never scan or guess ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
 - **Example 3.** The folder is not a git work tree and holds no repo. Init runs `git init`, and the folder is a project of one repo.
 - **Example 4.** With Claude Code and Codex installed, init configures both. Choose one for your session and follow its [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session). Running init later adds newly installed hosts.
 - **Edge case.** No supported host is installed. Init stops and changes nothing.
 - **Edge case.** Installs are turned off in `tools.json`, or an install fails (offline, a bad checksum). The build still succeeds by name-based resolution. Init says that installs are off; a failed install in the background build is named by `tmb doctor` and the next session start.
+
+## Init shows little and leaves the rest to the planner
+
+**The least a successful init gives is that a planner can read its prompt. The screen shows only the steps to that; the planner settles everything else.**
+
+The screen, on a terminal or not, holds which hosts tmb is set up for, the numbered [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) of each host set up in the project, one line when some things are left, the feedback program's notice when it is due, and the log's path. Every detail and each problem is in `.tmb/init.log`, written anew at each run with the time and tmb's version at the top, and with no key in it.
+
+| What goes wrong | What init does |
+|---|---|
+| No supported host, a record that cannot be opened or created, another project in the repo, or no chosen host that can be wired | Stops with the error |
+| Anything else, such as one host of several, the default models, the role files, the push hook or the code graph | Logs it as a problem, goes on and exits 0 |
+
+The planner's session start names what is left, each with its fix, from two places:
+
+- **The problems of the last init**, kept in `.tmb/init-problems.json`. The next init writes the file anew, and one with no problem deletes it. An init with `--host` keeps the problems of the other hosts, except for agent files that could not be written: every init, one with `--host` too, tries those again for each host set up, and the problem goes only once they are written. A workspace whose repos are all exempt has no push gate to write, which is a line of the log and no problem.
+- **What the session finds when it starts**, so a thing that is done is not named again: what its own host still needs, a repo with no commit, a pre-push hook that is another tool's, and a missing language tool.
+
+At most three problems and host needs are named, fewer where the host's room is short, and always the first. A line counts the rest and has the planner read them in the log now and name them to the user. The planner settles them with the user and never asks the user to debug.
+
+- **Example 1.** Codex's config cannot be parsed and Claude Code is wired. Init exits 0 and shows Claude Code's steps. Its planner names Codex's file, settles it with the user and runs `tmb init --host codex`, which clears the problem.
+- **Example 2.** In a new Antigravity project the user's settings do not allow tmb's tools. The planner offers to add the rule, and edits the file on the user's yes. The next session start says nothing of it.
+- **Edge case.** `--host codex` names one host, and it cannot be wired. Init stops with the error, whatever other host the project has.
+- **Edge case.** No one can answer in the run. What the host still needs takes the user's yes, so the session start leaves it out.
+- **Edge case.** A tmb file the user edited is kept. Init exits 1, and the line on what is left says why and names the conflict log.
 
 ## When init builds the code graph
 
@@ -75,7 +99,7 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 | Not there | Leaves it to the background process and says that a first graph can take minutes. [Until it is there, its lookups are refused](#until-the-first-graph-is-there) |
 | Not readable as it is | Says why and the fix, and leaves the build to the background process, which keeps the file |
 
-One line names the repos the process builds, and `tmb doctor` shows each graph's state.
+One line of the log names the repos the process builds, and `tmb doctor` shows each graph's state.
 
 - **Example 1.** A new workspace of two repos: init names both, says a first graph can take minutes, and ends in seconds.
 - **Example 2.** A workspace of three repos is set up, and one has new commits. Init run again names the two current graphs, says the third is updated in the background, and ends in seconds.
@@ -166,6 +190,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them, then sets [the defaults on the remote](#steps), names the project's areas and writes them.
 - **Example 2.** The planner tells the user it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 3.** The base branch, the checks, issue sync and the issue lists are stored. Later session starts say nothing more about settings.
+- **Edge case.** The host's room for the text is too small, as at Codex's first session. One short line stands for the section, naming what is not set yet; the incomplete code graph and doctor's findings keep a short line too ([ADAPTERS.md](../architecture/ADAPTERS.md), "Session-start and turn text limits").
 - **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks nothing and stores no account, issue sync or issue lists: every issue counts as the user's, and issue sync reads as all activity, until a session the user attends sets them. Each role runs on the pair stored for it, [the default init wrote](../architecture/CONFIG.md#the-default-models) unless the user set another. Each later session start names issue sync in one line, with its presets, until it is set.
 
 ## The account is `gh`'s login

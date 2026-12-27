@@ -314,7 +314,7 @@ const CHECKS: Row[] = [
 ];
 
 const remoteCheck = (id: string, name: string, ending: string | null, ended_at: string | null, url: string | null = `https://ci.example/${id}`): Row => ({
-  id, name, url, ending, ended_at, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
+  id, name, url, ending, ended_at, ran_on: "pull_request", branch: null, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", pull_requests: [{ id: "p12", url: "https://github.com/o/r/pull/12", head_commit: "abc" }], head_commit: "abc", commit_url: null, recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
 });
 const REMOTE_CHECKS: Row[] = [
   remoteCheck("c1", "test", "fixed", "2026-01-05T10:00:00Z"),

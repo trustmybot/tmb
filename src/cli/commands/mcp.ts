@@ -3,17 +3,25 @@
 // has the installed build look for updates while the session is open, and may apply one at its end.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, roleFilesFailures, sessionNamesOf, sessionWakersOf, writeRoleFiles } from "../../adapters/index.ts";
+import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, type HostAdapter, roleFilesFailures, sessionNamesOf, sessionWakersOf, writeRoleFiles } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { bringGraphTools, codeGraphInUse, findLocalModels, type GraphToolsOptions, hasProject, loadedCodeGraph, localSessionOf, openProjectStore, projectRootOf, recordProgramMove, roleStartOf, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
 import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
 import { connectionsOf } from "./connections.ts";
-import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
+import { HIDDEN, HUMAN, ParsedCommand, Runtime } from "../program/index.ts";
 import { plannedDoctor } from "./doctor/index.ts";
+import { HookCommand } from "./hook.ts";
 import { followUpdates, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, readUpdateMode, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
+/**
+ * Set by a front for each engine it starts, and for the build that replaces it: what the host's adapter said of tmb's hooks
+ * at the session's start, empty when they run. A session keeps it over a move to another build, and no engine asks again.
+ */
+const HOOKS_NOT_RUN_VARIABLE = "TMB_HOOKS_NOT_RUN";
+/** The `tmb hook` whose text session_start gives. */
+const SESSION_START_HOOK = "session-start";
 /** The flag a front starts its engine with. */
 const ENGINE_FLAG = "--engine";
 const PROJECT_FLAG = "--project";
@@ -184,9 +192,37 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     if (lease !== undefined && lease.codeGraph === undefined) updater.updateSession(lease.pid, { codeGraphs: [...(lease.codeGraphs ?? []), codeGraph] });
   }
 
+  /** What the user does so that the host runs tmb's hooks; null when it runs them, cannot tell, or tmb started the session for a role or a local model. */
+  private async hooksNotRun(adapter: HostAdapter | undefined, projectDir: string): Promise<string | null> {
+    const { env } = this.runtime;
+    const told = env[HOOKS_NOT_RUN_VARIABLE];
+    // It speaks of this session alone, so no tmb a check or another command starts inherits it.
+    delete env[HOOKS_NOT_RUN_VARIABLE];
+    if (adapter?.hooksNotRun === undefined || roleStartOf(env) !== undefined || localSessionOf(env) !== undefined) return null;
+    return told === undefined ? await adapter.hooksNotRun(projectDir) : told || null;
+  }
+
+  /** The text of the host's session start hook for the session of the tool call with this `_meta`, from the hook's own command. */
+  private async sessionStartText(adapter: HostAdapter, projectDir: string, meta: unknown): Promise<string> {
+    // The host starts the server in the session's folder, which may be a worktree of the project.
+    const cwd = this.runtime.cwd();
+    const folder = projectRootOf(cwd) === projectDir ? cwd : projectDir;
+    const [said, failed]: [string[], string[]] = [[], []];
+    const into = (texts: string[]) => ({ write: (text: string) => texts.push(text) > 0 }) as unknown as NodeJS.WriteStream;
+    const ports = { ...this.runtime.ports, stdout: into(said), stderr: into(failed), readStdin: async () => adapter.sessionStartInput!(meta, folder) };
+    await new HookCommand(new Runtime(ports)).run([SESSION_START_HOOK, "--host", adapter.id]);
+    const problem = failed.join("").trim();
+    if (problem !== "") this.runtime.err(problem);
+    const text = said.join("").trim();
+    if (text === "") throw new Error(`tmb could not give the session its start${problem === "" ? "" : `: ${problem}`}`);
+    return text;
+  }
+
   /** Serves the tools until the host is gone, then calls `onEnd`. */
   private async serve({ host, projectDir }: McpOptions, onEnd: () => void = () => {}): Promise<void> {
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
+    const remedy = await this.hooksNotRun(adapter, projectDir);
+    const unrunHooks = remedy === null ? undefined : { remedy, startText: (meta: unknown) => this.sessionStartText(adapter!, projectDir, meta), isSubagentCall: (meta: unknown) => adapter!.isSubagentCall?.(meta) === true };
     // The report the planner's tools send names the host that runs them.
     const feedback = this.runtime.feedbackEnvironment(adapter === undefined ? [] : [adapter]);
     // A change to the shared folders reaches the host's own files, so the worktrees it makes link them too.
@@ -213,7 +249,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     // Read afresh at each call, with doctor's own environment for the project this server serves.
     const commandPlans = { "doctor --fix": () => plannedDoctor(this.runtime.doctorEnvironment(projectDir), { inSession: true }) };
     // A check that starts tmb must not find the host's variables naming the real project.
-    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, formUi: adapter?.askInForms, commandPlans, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onTmbFiles, namesInToolCall: adapter?.namesInToolCall });
+    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, formUi: adapter?.askInForms, commandPlans, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onTmbFiles, namesInToolCall: adapter?.namesInToolCall, unrunHooks });
     onEnd();
     ended.abort();
     // A download or a build still running would keep the process alive, however long it takes.
@@ -283,8 +319,9 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const engineArgs = [this.name, ENGINE_FLAG, "--host", host, PROJECT_FLAG, projectDir];
     const installed = updater.options.target!;
     // What this process set for itself, such as its own code-graph's addon, is no other build's.
-    const env = withoutHandOverVariables(runtime.env);
+    const ownEnv = withoutHandOverVariables(runtime.env);
     try {
+      const env = { ...ownEnv, [HOOKS_NOT_RUN_VARIABLE]: (await this.hooksNotRun(adapter, projectDir)) ?? "" };
       // The engines know they are behind a front, so none hands the call over again.
       return await runFront({
         ownEngine: [...runtime.ownCommand(), ...engineArgs],

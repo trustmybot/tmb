@@ -17,11 +17,14 @@ import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { onboardAnswer } from "../../../src/engine/tools/handlers/index.ts";
 import { type HostRoleModels, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { isolateCodexProgram } from "../../lib/codex-home.ts";
+import { initLogLines } from "../../lib/init-log.ts";
 import { questionsAsGiven } from "../../lib/questions-as-given.ts";
 import { olderSessionQuestions } from "../../lib/setup-questions.ts";
 import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
+isolateCodexProgram();
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 
@@ -100,13 +103,12 @@ const configFile = () => path.join(project, ".tmb", "config.toml");
 const machineWith = (installed: readonly string[]): HostAdapter[] =>
   HOST_ADAPTERS.map((host) => Object.create(host, { detect: { value: () => ({ installed: installed.includes(host.id) }) } }) as HostAdapter);
 
-const initOptions = (installed: readonly string[], lines: string[], version = "1.0.0"): SetupOptions =>
-  ({ projectDir: project, tmbCommand: COMMAND, program: { name: "tmb", version }, adapters: machineWith(installed), flags: {}, out: (line) => lines.push(line) });
+const initOptions = (installed: readonly string[], version = "1.0.0"): SetupOptions =>
+  ({ projectDir: project, tmbCommand: COMMAND, program: { name: "tmb", version }, adapters: machineWith(installed), flags: {}, out: () => {} });
 
 async function init(installed: readonly string[], version?: string): Promise<string[]> {
-  const lines: string[] = [];
-  await runInit(initOptions(installed, lines, version));
-  return lines;
+  await runInit(initOptions(installed, version));
+  return initLogLines(project);
 }
 
 /** Each agent file's text, by host and file name. */
@@ -164,8 +166,8 @@ describe("the default pairs tmb init writes", () => {
     const edited = `${readFileSync(file, "utf8")}# mine\n`;
     writeFileSync(file, edited);
     writeSetting(store, { kind: "human" }, "role_models", {});
-    const lines: string[] = [];
-    const outcome = await runInit(initOptions(["codex"], lines));
+    const outcome = await runInit(initOptions(["codex"]));
+    const lines = initLogLines(project);
     expect(readFileSync(file, "utf8")).toBe(edited);
     expect(lines.filter((line) => line.includes("worker.toml differs from what tmb wrote"))).toHaveLength(1);
     expect(outcome.conflicts).toEqual([{ file: ".codex/agents/worker.toml", shipped: true }]);
@@ -180,7 +182,7 @@ describe("the default pairs tmb init writes", () => {
     writeSetting(store, { kind: "human" }, "role_models", {});
     class OnCodex extends InitCommand {
       protected override setupOptions(): SetupOptions {
-        return initOptions(["codex"], []);
+        return initOptions(["codex"]);
       }
     }
     expect(await new OnCodex({ attended: false } as Runtime).run([])).toBe(1);

@@ -7,6 +7,7 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
+import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
@@ -34,11 +35,14 @@ export const ATTRIBUTION_HEADING = "## Attribution lines";
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
-/** One line for each setting on the remote that setup sets a default for and is not set yet: issue sync and the issue lists. */
-function unsetRemoteLines(store: Store, projectDir: string): string[] {
+/** A setting on the remote that is not set yet: its short name and its line. */
+type UnsetRemoteSetting = { name: string; line: string };
+
+/** Each setting on the remote that setup sets a default for and is not set yet: issue sync and the issue lists. */
+function unsetRemoteSettings(store: Store, projectDir: string): UnsetRemoteSetting[] {
   const settings = readSettings(store);
-  const sync = syncUnset(settings.sync) ? [ISSUE_SYNC_UNSET_LINE] : [];
-  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNSET_LINE] : [];
+  const sync = syncUnset(settings.sync) ? [{ name: "issue sync", line: ISSUE_SYNC_UNSET_LINE }] : [];
+  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [{ name: "issue lists", line: LISTS_UNSET_LINE }] : [];
   return [...sync, ...lists];
 }
 
@@ -155,13 +159,26 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * so a host that cuts the middle of a long text never cuts it. `hostNote` is the adapter's own
  * line for the planner, which the state's text opens with. `hostFamily` is the model family the
  * planner's attribution line names when `model`, the one the host names at this start, is absent
- * or unknown; with no `hostFamily` the lines are not given. The adapter names them; with no budget
+ * or unknown; with no `hostFamily` the lines are not given. `leftovers` gives what init and the host left for the
+ * planner to settle, in versions from the fullest to the shortest, asked only for the planner's state; empty for none. The adapter names them; with no budget
  * nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
+export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean; leftovers?: () => readonly string[] };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
+
+/** The heading of what init and the host left for the planner to settle. */
+export const LEFTOVERS_HEADING = "## Left from setting tmb up";
+
+/** The versions of what init and the host left for the planner, each under its heading; none with nothing left. Never throws, as a session start must not fail. */
+function leftoversSections(leftovers: SessionStartTexts["leftovers"]): string[] {
+  try {
+    return (leftovers?.() ?? []).map((text) => `${LEFTOVERS_HEADING}\n\n${text}`);
+  } catch {
+    return [];
+  }
+}
 
 /** The host's own line for the planner under its heading; empty when the adapter gives none. */
 function hostNoteSection(hostNote: string | undefined): string {
@@ -394,6 +411,11 @@ function fitState(candidates: readonly string[], budget: number | undefined, who
   return sent;
 }
 
+/** Which of the sections among the shortest version's lists are given whole, not by their short line. */
+type WholeSections = { gaps: boolean; settings: boolean };
+/** The choices tried, the most whole sections first. */
+const WHOLE_SECTIONS: readonly WholeSections[] = [{ gaps: true, settings: true }, { gaps: true, settings: false }, { gaps: false, settings: true }, { gaps: false, settings: false }];
+
 /** The record's normal-order state candidates and, when the record opened, the pieces for the prioritized fallback and one-time news marking. */
 type RecordStates = {
   states: string[];
@@ -406,13 +428,24 @@ type RecordStates = {
     outsideFull: { text: string; told: readonly string[] };
     frozen: string;
     attribution: string;
-    unsetLines: string;
+    unsetRemote: string;
+    /** The settings not set, the remote's apart, for the short line that stands for their sections. */
+    open: OpenPoints;
+    /** The section on the incomplete code graph; empty with none. */
+    gaps: string;
+    /** The section on the settings that are not set, without the remote's; empty with none. */
+    unsetSettings: string;
+    /** Whether doctor's quick checks have run in the project yet. */
+    doctorHasRun: boolean;
     /** The part on the runs that may have stalled, with at most `max` listed. */
     stalled: (max: number) => string;
-    /** The shortest version's lists, without the stalled runs. */
-    shortestRest: string;
+    /** The shortest version's lists, without the stalled runs, and without a section a short line stands for. */
+    shortestRest: (whole: WholeSections) => string;
   };
 };
+
+/** The state's text by priority, and the one-time news it holds whole. */
+type FallbackText = { text: string; messagesTold: readonly string[]; pendingTold: readonly string[]; outsideTold: readonly string[] };
 
 /** One session start: the texts its host is given, built from the options it was started with. */
 class SessionStart {
@@ -444,10 +477,13 @@ class SessionStart {
 
   /**
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
-   * the normal order; when not even the shortest fits, the host's note, freeze line, attribution
-   * lines, refreshed files, doctor, the unset settings on the remote, then as many stalled runs as fit whole, then
-   * whole messages, pending news and outside changes that fit come first, and the shortest version's other lists
-   * take what is left (without repeating those lines of the settings section). Each step with an effect runs once, and
+   * the normal order; when not even the shortest fits, what is left from the setup comes before what can wait: the
+   * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
+   * unset settings on the remote, as many stalled runs as fit whole, then the messages, pending news and outside changes that fit
+   * whole, and the shortest version's other lists take what is left (without repeating those lines in the settings
+   * section). Doctor's findings, the settings not set and the incomplete code graph each keep a short line
+   * where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
+   * attribution lines and those short lines whole, and its first item always. Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
    * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
    * state, a bad one a line naming the problem.
@@ -457,11 +493,13 @@ class SessionStart {
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
     const findings = [this.hostFilesSection(), this.doctorSection()];
+    // A folder with no record has nothing set up, so nothing is left from it.
+    const leftovers = record.states.some((state) => state !== "") ? leftoversSections(texts.leftovers) : [];
     // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
-    const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told]));
+    const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, leftovers[0] ?? "", ...findings, told]));
 
     let pendingTold: readonly string[] = [];
     let messagesTold: readonly string[] = [];
@@ -484,61 +522,87 @@ class SessionStart {
       } else if (record.news === undefined) {
         sent = fitState(candidates, budget, texts.budget, unit);
       } else {
-        const contentLimit = budget - noteSize;
-        const priority = joined([hostNoteSection(hostNote), record.news.frozen, record.news.attribution, ...findings, record.news.unsetLines]).trimEnd();
-        const parts: string[] = priority === "" ? [] : [priority];
-        let used = priority === "" ? 0 : textSize(priority, unit);
-        const roomForNext = () => (parts.length === 0 ? contentLimit : contentLimit - used - 2);
-
-        // Before the news and the other lists: a stalled run holds work back until the planner acts.
-        const stalledRoom = roomForNext();
-        const { stalled: stalledPart } = record.news;
-        const stalledTexts = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => stalledPart(STALLED_RUNS_MAX - left).trim());
-        const stalled = stalledTexts.find((text) => textSize(text, unit) <= stalledRoom);
-        if (stalled !== undefined && stalled !== "") {
-          used += (parts.length === 0 ? 0 : 2) + textSize(stalled, unit);
-          parts.push(stalled);
-        }
-
-        const messagesRoom = roomForNext();
-        if (messagesRoom > 0) {
-          const fittedMessages = record.news.messages.fit(messagesRoom, unit, false);
-          if (fittedMessages.text !== "") {
-            used += (parts.length === 0 ? 0 : 2) + textSize(fittedMessages.text, unit);
-            parts.push(fittedMessages.text);
-          }
-          messagesTold = fittedMessages.told;
-        }
-
-        const pendingRoom = roomForNext();
-        if (pendingRoom > 0) {
-          const fittedPending = record.news.pending.fit(pendingRoom, unit, false);
-          if (fittedPending.text !== "") {
-            used += (parts.length === 0 ? 0 : 2) + textSize(fittedPending.text, unit);
-            parts.push(fittedPending.text);
-          }
-          pendingTold = fittedPending.told;
-        }
-
-        const outsideRoom = roomForNext();
-        if (outsideRoom > 0) {
-          const fittedOutside = record.news.outside.fit(outsideRoom, unit, false);
-          if (fittedOutside.text !== "") {
-            used += (parts.length === 0 ? 0 : 2) + textSize(fittedOutside.text, unit);
-            parts.push(fittedOutside.text);
-          }
-          outsideTold = fittedOutside.told;
-        }
-
-        const rest = joined([record.news.shortestRest, explanation, told]).trimEnd();
-        if (rest !== "") parts.push(rest);
-        sent = `${sliceToSize(parts.join("\n\n"), contentLimit, unit).trimEnd()}${note}`;
+        const fallback = this.prioritized(record.news, { limit: budget - noteSize, unit, hostNote: hostNoteSection(hostNote), leftovers, ending: [explanation, told] });
+        ({ messagesTold, pendingTold, outsideTold } = fallback);
+        sent = `${fallback.text}${note}`;
       }
     }
 
     this.markToldNotice(told, sent);
     this.markRecordTold(sent, [...pendingTold, ...outsideTold], messagesTold);
     return sent;
+  }
+
+  /**
+   * The state's text when not even the shortest version fits whole, within `limit` and without its cut line. The short
+   * lines of the sections the planner has to act on are set aside first; a section whose full text fits beside them is
+   * given whole in place of its line. Only the host's note, the first item left from the setup, the freeze line and the
+   * attribution lines come before them.
+   */
+  private prioritized(news: NonNullable<RecordStates["news"]>, { limit, unit, hostNote, leftovers, ending }: { limit: number; unit: TextUnit; hostNote: string; leftovers: readonly string[]; ending: readonly string[] }): FallbackText {
+    const size = (text: string) => textSize(text, unit);
+    /** What a text takes with the blank line that parts it from the next; nothing when empty. */
+    const cost = (text: string) => (text === "" ? 0 : size(text) + 2);
+    const { frozen, attribution, unsetRemote, open, gaps, unsetSettings } = news;
+    const shortLines = ({ remote: whole, ...rest }: WholeSections & { remote: boolean }) =>
+      [onboardingShortLine({ unset: rest.settings ? [] : open.unset, remote: whole ? [] : open.remote }), rest.gaps || gaps === "" ? "" : graphShortLine()].filter((line) => line !== "").join("\n");
+    const doctor = this.doctorTexts(news.doctorHasRun);
+
+    const parts: string[] = [];
+    let used = 0;
+    const add = (text: string) => {
+      if (text === "") return;
+      used += cost(text);
+      parts.push(text);
+    };
+    const room = () => limit - used;
+
+    let reserved = cost(doctor.short) + cost(shortLines({ gaps: false, settings: false, remote: false }));
+    const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNote, left, frozen, attribution]).trimEnd());
+    const shortest = openings.at(-1)!;
+    // The first item left from the setup stays whole, and so do the freeze line and the attribution lines where they fit: they
+    // come before the short lines. Attribution lines that cannot be whole give way to them.
+    const first = [hostNote, leftovers.at(-1) ?? ""];
+    const kept = [first, [...first, frozen], [...first, frozen, attribution]].map((texts) => size(joined(texts).trimEnd())).filter((most, at) => at === 0 || most <= limit).at(-1)!;
+    add(openings.find((text) => size(text) + 2 <= limit - reserved) ?? sliceToSize(shortest, Math.max(limit - reserved - 2, kept), unit).trimEnd());
+
+    add(sliceToSize(this.hostFilesSection(), room() - reserved - 2, unit).trimEnd());
+    reserved -= cost(doctor.short);
+    add(cost(doctor.full) <= room() - reserved ? doctor.full : doctor.short);
+    const remoteWhole = cost(unsetRemote) <= room() - cost(shortLines({ gaps: false, settings: false, remote: true }));
+    if (remoteWhole) add(unsetRemote);
+    // The short lines keep their room while the lists below are fitted, and give it back where the full text came after all.
+    const before = parts.length;
+    used += cost(shortLines({ gaps: false, settings: false, remote: remoteWhole }));
+
+    // Before the news and the other lists: a stalled run holds work back until the planner acts.
+    const stalled = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => news.stalled(STALLED_RUNS_MAX - left).trim()).find((text) => size(text) <= room());
+    add(stalled ?? "");
+    const told = [news.messages, news.pending, news.outside].map((plan) => {
+      if (room() <= 0) return [];
+      const fittedNews = plan.fit(room(), unit, false);
+      add(fittedNews.text);
+      return fittedNews.told;
+    });
+
+    const texts = WHOLE_SECTIONS.map((whole) => {
+      const short = shortLines({ ...whole, remote: remoteWhole });
+      const rest = joined([news.shortestRest(whole), ...ending]).trimEnd();
+      const text = sliceToSize([...parts.slice(0, before), short, ...parts.slice(before), rest].filter((part) => part !== "").join("\n\n"), limit, unit).trimEnd();
+      const isWhole = (!whole.gaps || text.includes(gaps.trim())) && (!whole.settings || text.includes(unsetSettings.trim()));
+      return { text, isWhole };
+    });
+    const { text } = texts.find(({ isWhole }) => isWhole)!;
+    return { text, messagesTold: told[0]!, pendingTold: told[1]!, outsideTold: told[2]! };
+  }
+
+  /** What doctor finds, whole and by its short line; while its checks have not run, both say so. Empty when there is nothing to say. */
+  private doctorTexts(hasRun: boolean): { full: string; short: string } {
+    const under = (line: string) => `${namingProgram(DOCTOR_HEADING)}\n\n${line}`;
+    const full = this.doctorSection();
+    if (full !== "") return { full, short: under(DOCTOR_SHORT_LINE) };
+    const text = hasRun || this.options.doctor === undefined ? "" : under(DOCTOR_NOT_RUN_LINE);
+    return { full: text, short: text };
   }
 
   /** Marks what is said of the remote, messages, pending news and outside changes as told where the text sent holds them whole. Never throws. */
@@ -594,9 +658,12 @@ class SessionStart {
       // Judged from the record as it is: the poll of the remote runs after this start (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName(), refs);
       const changed = drift === "" ? "" : `\n\n${drift}`;
-      const unsetRemote = unsetRemoteLines(opened.store, projectDir);
-      const settings = emptySettingsSection(opened.store, projectDir, unsetRemote);
-      const unsetLines = unsetRemote.join("\n\n");
+      const unsetOnRemote = unsetRemoteSettings(opened.store, projectDir);
+      const remoteLines = unsetOnRemote.map(({ line }) => line);
+      const open = { unset: emptySettings(readSettings(opened.store)).map((name) => SETTING_LABELS[name]), remote: unsetOnRemote.map(({ name }) => name) };
+      const doctorHasRun = opened.store.startChecks.state().found !== null;
+      const settings = emptySettingsSection(opened.store, projectDir, remoteLines);
+      const unsetRemote = remoteLines.join("\n\n");
       const unsetSettings = emptySettingsSection(opened.store, projectDir, []);
       const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
       this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
@@ -641,11 +708,11 @@ class SessionStart {
       const rendered = sizes.map(renderWork);
       const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
       const shortest = rendered.at(-1)!;
-      const shortestHead = gaps === "" ? "" : `${gaps}\n\n`;
-      const shortestRest = `${shortestHead}${shortest.withheld}${shortest.workWithoutStalled}${unsetSettings}${fromRemote}${backfills}${shortest.map}`;
+      const shortestRest = (whole: WholeSections) =>
+        `${whole.gaps && gaps !== "" ? `${gaps}\n\n` : ""}${shortest.withheld}${shortest.workWithoutStalled}${whole.settings ? unsetSettings : ""}${fromRemote}${backfills}${shortest.map}`;
       return {
         states,
-        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetLines, stalled, shortestRest },
+        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, doctorHasRun, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

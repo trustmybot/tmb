@@ -11,11 +11,12 @@ import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { wiredProgramAt } from "../../../src/cli/updates/index.ts";
 import { openProjectStore, readSettings, type Store, tiedProgram } from "../../../src/engine/index.ts";
-import { isolateCodexHome } from "../../lib/codex-home.ts";
+import { isolateCodexHome, isolateCodexProgram } from "../../lib/codex-home.ts";
 import { newRepoIn } from "../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 isolateCodexHome();
+isolateCodexProgram();
 
 type Program = "tmb" | "tmb-dev";
 type HostId = "claude-code" | "codex";

@@ -120,11 +120,14 @@ export type SkillEvalStart = { projectDir: string; skillDir: string; runs?: numb
 /** One evaluation case's score with the skill and without it, and the difference. */
 export type SkillEvalCase = { name: string; withSkill: number; withoutSkill: number; delta: number };
 
-/** Where a skill evaluation stands: still running since `startedAt` (an ISO time), done with its scores, or failed. */
+/**
+ * Where a skill evaluation stands: still running since `startedAt` (an ISO time), with the cases that ended both with
+ * the skill and without it so far, of `caseCount`; done with its scores; or failed, with the cases that ended with scores.
+ */
 export type SkillEvalState =
-  | { state: "running"; startedAt: string }
+  | { state: "running"; startedAt: string; cases: SkillEvalCase[]; caseCount: number }
   | { state: "done"; cases: SkillEvalCase[]; withSkill: number; withoutSkill: number; delta: number; reportPath: string }
-  | { state: "failed"; error: string };
+  | { state: "failed"; error: string; cases?: SkillEvalCase[] };
 
 /** The overall scores of a skill's newest finished run, when it started, and the hash of the files it ran on; null when that run kept none. */
 export type SkillEvalScores = { startedAt: string; withSkill: number; withoutSkill: number; sha256: string | null };

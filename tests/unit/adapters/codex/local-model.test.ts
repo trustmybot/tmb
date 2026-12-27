@@ -214,7 +214,7 @@ describe("a role on a local model server on Codex", () => {
     expect(hasTools(outside)).toBe(true);
   });
 
-  test("leaves commandPair, agentModel and a role with no server unchanged", () => {
+  test("leaves commandPair and agentModel unchanged, and a role with no server passes tmb's own server the start alone", () => {
     expect(agentModel({ name: "worker", model: "opus" })).toBe("gpt-6.2-sol");
     expect(commandPair({ name: "worker", model: "opus", effort: "medium" })).toEqual({ model: "gpt-6.2-sol", effort: "medium" });
 
@@ -231,6 +231,8 @@ describe("a role on a local model server on Codex", () => {
       "gpt-6.2-sol",
       "-c",
       "model_reasoning_effort=high",
+      "-c",
+      'mcp_servers.tmb.env_vars=["TMB_START_LINE","TMB_START_ID","TMB_START_PROJECT","TMB_START_MODEL","TMB_START_EFFORT","TMB_START_LOCAL","TMB_START_BILLING","TMB_START_OPTIONS","TMB_START_RESUMES","TMB_START_PARENT"]',
       "-c",
       'approval_policy="never"',
       "-s",
@@ -276,6 +278,20 @@ describe("a role on a local model server on Codex", () => {
     expect(overrides).toContain(`mcp_servers.tmb.env_vars=[${LOCAL_SESSION_VARS.map((v) => JSON.stringify(v)).join(",")}]`);
     expect(overrides).toContain('approval_policy="on-request"');
     expect(overrides.some((o) => o.startsWith("sandbox_workspace_write.writable_roots="))).toBe(true);
+  });
+
+  test("a role's start keeps the user's env_vars given as tables, each variable named once", () => {
+    writeFileSync(
+      adapter.parts.userWide.config.file,
+      '[mcp_servers.tmb]\ncommand = "/opt/tmb/bin/tmb"\nargs = ["mcp", "--host", "codex"]\nenv_vars = ["MINE", { name = "GH_TOKEN", source = "local" }, { name = "TMB_START_ID" }]\n',
+    );
+    const override = configOverrides(adapter.roleCommand({ name: "designer" }, "agent=designer", project, project).argv).find((o) => o.startsWith("mcp_servers.tmb.env_vars="))!;
+    const parsed = Bun.TOML.parse(override) as { mcp_servers: { tmb: { env_vars: unknown[] } } };
+    const [mine, token, ...own] = parsed.mcp_servers.tmb.env_vars;
+    expect([mine, token]).toEqual(["MINE", { name: "GH_TOKEN", source: "local" }]);
+    expect(own).toContain("TMB_START_LINE");
+    expect(own.filter((name) => name === "TMB_START_ID")).toHaveLength(1);
+    expect(own.every((name) => typeof name === "string")).toBe(true);
   });
 
   test("interactiveCommand merges env_vars, omits both mcp overrides when tmb is not registered, and guards dash-prefixed prompts", () => {

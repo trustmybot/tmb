@@ -1,5 +1,5 @@
 // A change on GitHub in words for people: who did what, written to be followed by the title of the issue or the pull request it was done to.
-import type { ChangeFacts } from "../../engine/index.ts";
+import type { ChangeFacts, FailedCheck } from "../../engine/index.ts";
 
 const FIELD_NAMES: Readonly<Record<string, string>> = {
   title: "title",
@@ -14,7 +14,7 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
   base_branch: "base branch",
 };
 
-const inOneLine = (parts: readonly string[]): string => (parts.length < 2 ? parts.join() : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
+export const inOneLine = (parts: readonly string[]): string => (parts.length < 2 ? parts.join() : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 
 /** What was done to the issue or the pull request itself, such as "closed and changed the title of". */
 function itemActs({ event: { type, recordKind }, changed }: ChangeFacts): string {
@@ -45,6 +45,18 @@ function commentActs({ event: { type, data }, changed }: ChangeFacts): string {
 }
 
 const REVIEW_ACTS: Readonly<Record<string, string>> = { approved: "approved", changes_requested: "requested changes on" };
+
+/** Where a check ran on no pull request of its own: `branch` as people read it, and whether its merge queue's pull requests follow. */
+type BranchCheck = Pick<FailedCheck, "ranOn"> & { branch: string; hasPullRequests: boolean };
+
+/**
+ * What a check did on a base branch, whose name follows, or in a merge queue, whose pull requests follow. `name` is null when a stranger's pull
+ * request may have chosen it.
+ */
+export function branchCheckSentence(name: string | null, { ranOn, branch, hasPullRequests }: BranchCheck, isPass: boolean): string {
+  const did = `${name === null ? "A check" : `The check ${name}`} ${isPass ? "passes again" : "failed"}`;
+  return ranOn === "base_branch" ? `${did} on the base branch` : `${did} in the merge queue of ${branch}${hasPullRequests ? " on" : ""}`;
+}
 
 export function changeSentence(facts: ChangeFacts): string {
   const { event, changed, checks, isUser, by } = facts;

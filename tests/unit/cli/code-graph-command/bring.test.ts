@@ -13,7 +13,7 @@ import { codeGraphCommandCheck } from "../../../../src/cli/commands/doctor/code-
 import type { DoctorEnv } from "../../../../src/cli/commands/doctor/types.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
 import { FORMER_FIELD_NAMES } from "../../../lib/former-field-names.ts";
-import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
+import { NO_CODE_GRAPH_RELEASES } from "../../../lib/no-code-graph-releases.ts";
 
 setDefaultTimeout(30_000);
 

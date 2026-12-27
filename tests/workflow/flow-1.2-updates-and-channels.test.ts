@@ -14,6 +14,7 @@ import { programOf } from "../../src/engine/platform/program.ts";
 import { assetName, channelOf, compareVersions, isCompiledEntry } from "../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
+import { initLog } from "../lib/init-log.ts";
 import { BUILD_GRAPHS } from "../lib/first-graph.ts";
 import { signedOutGh } from "../lib/fake-gh.ts";
 import { fakeClaudeFolder, privateTmbEntry } from "../lib/fake-host.ts";
@@ -680,18 +681,19 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
 
     const first = await init("tmb-dev");
     expect(first.status).toBe(0);
-    expect(first.stdout).toContain(`This project runs tmb-dev: its hooks and tool server call ${side.files["tmb-dev"]}`);
+    expect(initLog(project)).toContain(`This project runs tmb-dev: its hooks and tool server call ${side.files["tmb-dev"]}`);
     expect(privateTmbEntry(project, side.env.CLAUDE_CONFIG_DIR)?.command).toBe(side.files["tmb-dev"]);
     expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);
     expect(readFileSync(path.join(project, ".claude", "settings.local.json"), "utf8")).toContain(JSON.stringify(side.files["tmb-dev"]).slice(1, -1));
     expect(readFileSync(path.join(project, ".git", "hooks", "pre-push"), "utf8")).toContain(`tmb-dev${EXE}`);
 
     // Running the same program's init again neither moves nor re-records the tie.
-    expect((await init("tmb-dev")).stdout).not.toContain("This project runs");
+    await init("tmb-dev");
+    expect(initLog(project)).not.toContain("This project runs");
 
     const moved = await init("tmb");
     expect(moved.status).toBe(0);
-    expect(moved.stdout).toContain(`Moved this project from tmb-dev ${CHANNELS.dev.old} to tmb ${CHANNELS.stable.old}.`);
+    expect(initLog(project)).toContain(`Moved this project from tmb-dev ${CHANNELS.dev.old} to tmb ${CHANNELS.stable.old}.`);
     expect(privateTmbEntry(project, side.env.CLAUDE_CONFIG_DIR)?.command).toBe(side.files.tmb);
     expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
   }, 240_000);

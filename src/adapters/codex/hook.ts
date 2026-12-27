@@ -1,8 +1,8 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
 import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
-import type { HookReply, HookRun } from "../host-adapter.ts";
-import { calledTool, isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
+import type { HookReply, HookRun, Leftover } from "../host-adapter.ts";
+import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
@@ -106,6 +106,9 @@ function parsed(stdinText: string): JsonObject {
 
 /** Translates each Codex hook tmb wires; one instance per adapter. */
 export class CodexHookTranslator {
+  /** `leftovers` finds what Codex still needs from the user in a project, for the planner's session start. */
+  constructor(private readonly leftovers: (projectDir: string) => readonly Leftover[]) {}
+
   private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string | HookReply>> = {
     "session-start": (input, run) => this.sessionStart(input, run),
     "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
@@ -145,6 +148,8 @@ export class CodexHookTranslator {
         ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) } : { hostNote: START_SUBAGENT_NOTE }),
         hostFamily: MODEL_FAMILY,
         model: stringField(input, "model"),
+        // A local planner's command lists the commit folders as writable itself, and it starts no Codex subagent.
+        leftovers: () => leftoversTexts(projectDir, run.unattended, local ? undefined : this.leftovers),
       },
       hostSessionId: hostSessionIdOf(input),
       folder: folderOf(input),
@@ -340,6 +345,30 @@ export class CodexHookTranslator {
     const input = parsed(stdinText);
     return isAppsOwnSession(input, run) ? "" : answer(input, run);
   }
+}
+
+/** The object a tool call's `_meta` holds on its turn (seen from codex-cli 0.180.0). */
+const TURN_METADATA = "x-codex-turn-metadata";
+
+/**
+ * Whether a subagent made the tool call with this `_meta`. Its `sessionId` is the main session's, so the turn's
+ * `thread_source` tells, else a `threadId` of its own.
+ */
+export function isSubagentMeta(meta: unknown): boolean {
+  if (!isObject(meta)) return false;
+  const turn = meta[TURN_METADATA];
+  const source = isObject(turn) ? stringField(turn, "thread_source") : undefined;
+  if (source !== undefined) return source === "subagent";
+  const thread = stringField(meta, "threadId");
+  return thread !== undefined && thread !== sessionIdOfMeta(meta);
+}
+
+/** What Codex gives tmb's session start hook on stdin for the session that made the tool call with this `_meta`, in `folder`. */
+export function sessionStartInputOf(meta: unknown, folder: string): string {
+  const session = sessionIdOfMeta(meta);
+  const turn = isObject(meta) ? meta[TURN_METADATA] : undefined;
+  const model = isObject(turn) ? stringField(turn, "model") : undefined;
+  return JSON.stringify({ ...(session === null ? {} : { session_id: session }), cwd: folder, ...(model === undefined ? {} : { model }) });
 }
 
 /** Codex's own id for the session that made a tool call, from the call's `_meta.sessionId`; null when it names none. */

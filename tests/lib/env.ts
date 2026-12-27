@@ -2,10 +2,11 @@
 // restoreEnv, called from afterEach, puts every one back.
 const saved: Record<string, string | undefined> = {};
 
-/** Sets an environment variable for one test; restoreEnv puts it back. */
-export function setEnv(name: string, value: string): void {
+/** Sets an environment variable for one test, or removes it where `value` is undefined; restoreEnv puts it back. */
+export function setEnv(name: string, value: string | undefined): void {
   if (!(name in saved)) saved[name] = process.env[name];
-  process.env[name] = value;
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
 }
 
 /** The value a variable had before this test's first setEnv of it. */

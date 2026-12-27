@@ -7,7 +7,7 @@ import path from "node:path";
 import { PlaceCodeGraphCommand } from "../../../../src/cli/commands/place-code-graph.ts";
 import { type ProcessPorts, Runtime } from "../../../../src/cli/program/runtime.ts";
 import { CodeGraphReleases } from "../../../lib/code-graph-release.ts";
-import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
+import { NO_CODE_GRAPH_RELEASES } from "../../../lib/no-code-graph-releases.ts";
 
 setDefaultTimeout(30_000);
 

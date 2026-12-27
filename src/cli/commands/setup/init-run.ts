@@ -1,16 +1,18 @@
 // `tmb init`: picks the host, has its adapter wire tmb into the project, adds git's push hook and
-// indexes the code graph. It asks nothing and never waits for input, on a terminal or not
+// indexes the code graph. Its screen shows only how to start each host (screen.ts); the details go to
+// its log, and what failed without keeping every planner from its prompt is left for the planner. It asks nothing and never waits for input, on a terminal or not
 // (trustmybot/tmb#162, trustmybot/tmb#414): it writes each host's default models, leaves the other settings empty for the planner to fill at the first session start, and names the
 // languages whose tool is missing. A file of tmb's the Human edited is kept as theirs and named in the
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, readConflictLog, roleFilesFailures, SUPPORTED_HOST_IDS, writeConflictLog, writeRoleFiles } from "../../../adapters/index.ts";
+import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, INIT_LOG_SHOWN, type Leftover, readConflictLog, readInitProblems, roleFilesNotWritten, SUPPORTED_HOST_IDS, writeConflictLog, writeInitProblems, writeRoleFiles } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
   defaultRoleModel,
   baseGraphStanding,
+  cleanMessageOf,
   detectBaseBranch,
   detectBaseBranchWithEvidence,
   detectChecks,
@@ -38,6 +40,8 @@ import {
   otherProjectInRepo,
   PROJECT_DIR_NAME,
   projectElsewhereInWorktree,
+  PUSH_GATE_NOT_WRITTEN,
+  pushGateNothingWritten,
   repoDirOf,
   sharedFoldersOf,
   type Repo,
@@ -62,13 +66,16 @@ import {
 import { HUMAN } from "../../program/index.ts";
 import { graphLanguages, warnedLanguages } from "../code-languages.ts";
 import { CONFIG_FILE, howEmptySettingsFill, listed, noCommitYetLine, supportedHosts } from "./lines.ts";
-import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
+import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, type SetupOptions, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";
+import { leftLine, type ReadyHost, readyLines, startLines } from "./screen.ts";
 
 /** What init did, for the lines that close the run. */
 type Initialised = {
-  /** Each host wired, the stored one first when installed; the first is the record's `host` setting. */
-  readonly hosts: readonly { readonly adapter: HostAdapter; readonly role: HostRole }[];
+  /** Each host this run wired, the stored one first when installed. */
+  readonly hosts: readonly ReadyHost[];
+  /** Every host set up in the project, those of earlier runs too, in the record's order; one this run could not wire is left out. */
+  readonly ready: readonly ReadyHost[];
   /** The role of the project's main host, which init's closing lines speak for; the stored one when this run added none. */
   readonly mainRole: HostRole;
   readonly recorded: number;
@@ -98,40 +105,92 @@ function graphsOf(repos: readonly Repo[]): string {
 export class InitRun extends SetupRun {
   /** The tools the code graph's build installed in this run, each once. */
   private readonly installedTools = new Set<string>();
+  /** The run's details, one line each, for its log. */
+  private readonly details: string[];
+  /** Whether something is left that the planner's session start finds by itself, such as a repo with no commit. */
+  private somethingLeft = false;
+
+  constructor(options: SetupOptions) {
+    const details: string[] = [];
+    // The log is plain text, whatever the screen takes.
+    super({ ...options, out: (line) => details.push(line), colour: false });
+    this.details = details;
+    this.screen = options.out;
+    this.colour = options.colour === true;
+  }
+
+  private readonly screen: (line: string) => void;
+  private readonly colour: boolean;
 
   async run(): Promise<InitOutcome> {
-    const { out } = this;
     // A linked worktree outside its project's folder already uses that project: a second init would make a second one.
     const shared = worktreeProjectOf(this.projectDir);
     if (shared !== null) {
-      out(worktreeLine(shared));
+      this.screen(worktreeLine(shared));
       return { conflicts: [] };
     }
+    try {
+      return await this.setUp();
+    } catch (error) {
+      // The caller prints the error; the log says how far the run came.
+      this.writeLog(`Init stopped: ${cleanMessageOf(error)}`);
+      throw error;
+    }
+  }
+
+  private async setUp(): Promise<InitOutcome> {
+    const { out } = this;
     const init = await this.wire();
-    this.printSettings(init.recorded);
-    // Before the next steps, so they stay the last thing read.
-    this.nameMissingTools(init.building);
-    for (const { adapter, role } of init.hosts) this.sayReady(adapter, role);
-    const mainRole = init.mainRole;
+    await this.attempt("show the settings", () => this.printSettings(init.recorded), undefined);
+    await this.attempt("look for the language tools the repo misses", () => this.nameMissingTools(init.building), undefined);
+    const left = new Map<HostAdapter, readonly Leftover[]>();
+    for (const { adapter } of init.ready) left.set(adapter, await this.attempt(`tell what ${adapter.name} still needs`, () => adapter.leftovers?.(this.projectDir) ?? [], []));
+    const ready = await this.withWays(init.ready);
+    for (const host of init.hosts) this.sayReady(ready.find(({ adapter }) => adapter === host.adapter) ?? host, left.get(host.adapter) ?? []);
     // tmb has no settings command: the Human asks the planner, or edits the config file.
     const config = this.code(CONFIG_FILE);
-    const settings = this.storedSettings() ?? NO_SETTINGS;
-    const empty = emptySettings(settings).map((name) => name.replace("_", " "));
+    const empty = emptySettings(this.storedSettings() ?? NO_SETTINGS).map((name) => name.replace("_", " "));
     if (empty.length === 0) {
       out(`To change the settings, ask the planner, or edit ${config}.`);
     } else {
-      out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(mainRole)}. To set them yourself, ask the planner, or edit ${config}.`);
+      out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(init.mainRole)}. To set them yourself, ask the planner, or edit ${config}.`);
     }
     // The feedback program's notice, once per program on this machine, only on a terminal; its question is the planner's.
-    if (this.options.feedback !== undefined) firstRunAtInit(this.options.feedback, out);
-    // Said again last, so it is not lost above init's other lines.
+    const notice: string[] = [];
+    const { feedback } = this.options;
+    if (feedback !== undefined) await this.attempt("give the feedback program's notice", () => firstRunAtInit(feedback, (line) => notice.push(line)), undefined);
+    for (const line of notice) out(line);
     if (init.warning) out(init.warning);
-    // The very last line, as init then fails on it.
     if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts));
+
+    // An init for one host settles nothing of another's but its agent files, which every init tries again.
+    const { host } = this.flags;
+    if (host !== undefined) this.problems.push(...readInitProblems(this.projectDir).filter((problem) => problem.host !== undefined && problem.host !== host && problem.agentFiles !== true));
+    await this.attempt("keep what is left for the planner", () => writeInitProblems(this.projectDir, this.problems), undefined);
+    const log = this.writeLog();
+    const anyLeft = this.somethingLeft || this.problems.length > 0 || init.conflicts.length > 0 || [...left.values()].some((leftovers) => leftovers.length > 0);
+    // The notice opens with a blank line of its own.
+    const last = notice.length > 0 ? [...notice, "", log] : [log];
+    for (const line of [...readyLines(ready, this.colour), "", ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...(anyLeft || notice.length === 0 ? last : last.slice(1))]) this.screen(line);
     return { conflicts: init.conflicts };
   }
 
-  /** init's last line while files of tmb's the Human edited are in the way: where the log is, and who settles it. */
+  /** Writes the run's log anew, with no key in it, and returns the screen's line on it. Never throws; a project with no `.tmb` folder yet gets none. */
+  private writeLog(stopped?: string): string {
+    const { projectDir, details, problems } = this;
+    if (!existsSync(path.join(projectDir, PROJECT_DIR_NAME))) return "No log was written.";
+    const program = this.options.program ?? { name: DEFAULT_PROGRAM_NAME, version: packageVersion };
+    const found = problems.length === 0 ? [] : ["", "Problems:", ...problems.map(({ problem, fix }) => `- ${problem} Fix: ${fix}`)];
+    const text = [`${new Date().toISOString()} ${program.name} ${program.version} init`, "", ...details, ...found, ...(stopped === undefined ? [] : ["", stopped]), ""].join("\n");
+    try {
+      writeFileSync(path.join(projectDir, INIT_LOG_SHOWN), withoutKeys(text));
+      return `Log: ${INIT_LOG_SHOWN}`;
+    } catch (error) {
+      return `The log could not be written to ${INIT_LOG_SHOWN}: ${cleanMessageOf(error)}`;
+    }
+  }
+
+  /** The log's last line while files of tmb's the Human edited are in the way: where the log is, and who settles it. */
   private conflictsLine(conflicts: readonly HostFileConflict[]): string {
     // Two hosts may share a file, and each has its own entry for it.
     const count = new Set(conflicts.map(({ file }) => file)).size;
@@ -162,10 +221,10 @@ export class InitRun extends SetupRun {
         const command = adapter.wiredCommand?.(projectDir);
         return command != null && commandChanged(command);
       });
-    const adapters = this.chooseHosts(stored.host_roles, switching);
+    const chosen = this.chooseHosts(stored.host_roles, switching);
     const supported = options.supportedHostIds ?? SUPPORTED_HOST_IDS;
     // Only a host --host names can be unsupported: without it, init skips every host that is not.
-    const unsupported = adapters.find((adapter) => !supported.includes(adapter.id));
+    const unsupported = chosen.find((adapter) => !supported.includes(adapter.id));
     const warning =
       unsupported === undefined ? null : `Warning: ${unsupported.name} is not supported yet in this release: tmb sets it up so you can try it, but nothing guarantees it works.`;
     if (warning) out(warning);
@@ -187,21 +246,20 @@ export class InitRun extends SetupRun {
     const workspace = scan !== null && (stored.repos !== null || scan.repos.length > 0);
     if (scan !== null && !workspace) this.initGit();
     // The wiring: the host's registrations, which create the record, then the workspace's repos, then git's push hooks.
-    const checked = new Set(adapters.map((adapter) => adapter.id));
     const said = new Set<string>();
-    for (const adapter of adapters) {
-      for (const line of adapter.setup(projectDir, options.tmbCommand)) {
-        out(line);
-        said.add(line);
-      }
+    const { wired, failed } = this.wireHosts(chosen, hostsSetUp(stored), said);
+    const checked = new Set(wired.map((adapter) => adapter.id));
+    await this.attempt("share the project's folders with the hosts' worktrees", () => this.shareFolders(wired, sharedFoldersOf(stored, null)), undefined);
+    const repos = workspace && scan !== null ? await this.attempt("register the workspace's repos", () => this.registerRepos(stored.repos, scan), null) : null;
+    if (repos !== null) await this.attempt("give earlier tasks their repo", () => this.giveOldTasksRepos(repos), undefined);
+    // A workspace whose repos could not be registered is no project of one repo: its hooks and graphs wait for the next init.
+    const reposKnown = !workspace || repos !== null;
+    if (reposKnown) {
+      await this.attempt("record the project's repos", () => this.recordRepoRows(repos), undefined);
+      // With --add-push-gate, tmb's line goes first in each hook another tool owns, so the install below finds the gate on there.
+      if (this.flags.addPushGate === true) await this.attempt("add the push gate to another tool's hook", () => this.gateForeignHooks(repos), undefined);
+      await this.attempt("add git's pre-push hook", () => this.installGates(repos), undefined);
     }
-    this.shareFolders(adapters, sharedFoldersOf(stored, null));
-    const repos = workspace && scan !== null ? this.registerRepos(stored.repos, scan) : null;
-    if (repos !== null) this.giveOldTasksRepos(repos);
-    this.recordRepoRows(repos);
-    // With --add-push-gate, tmb's line goes first in each hook another tool owns, so the install below finds the gate on there.
-    if (this.flags.addPushGate === true) this.gateForeignHooks(repos);
-    for (const line of installPushGates(projectDir, repos, options.tmbCommand)) out(line);
     const configured = hostsSetUp(stored);
     const pending = switching ? configured.filter((id) => {
       if (checked.has(id)) return false;
@@ -210,42 +268,111 @@ export class InitRun extends SetupRun {
       const command = adapter.wiredCommand?.(projectDir);
       return command == null || commandChanged(command);
     }) : [];
-    if (pending.length === 0) this.tieToProgram(program);
-    else out(`The project still has hosts to wire to ${program.name}: ${listed(pending)}. Install them and run \`${program.name} init\` again.`);
+    if (pending.length === 0) await this.attempt(`tie the project to ${program.name}`, () => this.tieToProgram(program), undefined);
+    else {
+      const still = `The project still has hosts to wire to ${program.name}: ${listed(pending)}.`;
+      out(`${still} Install them and run \`${program.name} init\` again.`);
+      this.problem(still, `install them and run \`${program.name} init\` again.`);
+    }
 
     // The role is the host's main agent's: kept from an earlier init of this host unless --role names another.
-    const hosts = adapters.map((adapter) => ({ adapter, role: (switching && this.flags.host === undefined ? stored.host_roles?.[adapter.id] : undefined) ?? answered.role ?? stored.host_roles?.[adapter.id] ?? DEFAULT_HOST_ROLE }));
+    const hosts = wired.map((adapter) => ({ adapter, role: (switching && this.flags.host === undefined ? stored.host_roles?.[adapter.id] : undefined) ?? answered.role ?? stored.host_roles?.[adapter.id] ?? DEFAULT_HOST_ROLE }));
     const hostRoles = { ...(stored.host_roles ?? {}), ...Object.fromEntries(hosts.map(({ adapter, role }) => [adapter.id, role])) };
     // Only --host, or a record with no host yet, makes the first host wired the main one: appending leaves the earlier main host and every stored role as they are.
-    const first = adapters[0];
+    const first = wired[0];
     const setsHost = first !== undefined && (this.flags.host !== undefined || hostsSetUp(stored).length === 0);
-    const defaults = this.withDefaultModels(stored.role_models, options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined));
-    const recorded = this.storeAnswers({ host_roles: hostRoles, ...(defaults.hosts.length === 0 ? {} : { role_models: defaults.models }) });
+    const rolesRecorded = this.storeAnswers({ host_roles: hostRoles });
+    const defaults = await this.attempt(
+      "store the hosts' default models",
+      () => {
+        const { models, hosts: given } = this.withDefaultModels(stored.role_models, options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined));
+        return { given, recorded: given.length === 0 ? 0 : this.storeAnswers({ role_models: models }) };
+      },
+      { given: [], recorded: 0 },
+    );
     // The hosts wrote their agent files before the record held the defaults.
-    const roleFiles = this.writeDefaultRoleFiles(defaults.hosts);
-    for (const line of roleFiles.lines) if (!said.has(line)) out(line);
-    const conflicts = this.logConflicts(new Set([...adapters, ...roleFiles.written]));
+    const kept = new Set(readInitProblems(projectDir).flatMap(({ host, agentFiles }) => (agentFiles === true ? [host] : [])));
+    const roleFiles = this.writeAgentFiles(options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined && (defaults.given.includes(adapter) || kept.has(adapter.id))));
+    for (const line of [...roleFiles.lines, ...roleFiles.failures.map(({ problem }) => problem)]) if (!said.has(line)) out(line);
+    this.problems.push(...roleFiles.failures);
+    const conflicts = await this.attempt("log the tmb files the user edited", () => this.logConflicts(new Set([...wired, ...roleFiles.written])), []);
     // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
-    for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line);
+    await this.attempt("keep tmb's files as `tmb_files` asks", () => { for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line); }, undefined);
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
     const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
+    const building = reposKnown ? await this.attempt("build the code graph", () => this.buildGraphs(repos, stored.base_branch), []) : [];
+    const ready = Object.entries(hostRoles).flatMap(([id, role]) => {
+      const adapter = failed.has(id) ? undefined : options.adapters.find((candidate) => candidate.id === id);
+      return adapter === undefined ? [] : [{ adapter, role }];
+    });
+    return { building, hosts, ready, mainRole, recorded: rolesRecorded + defaults.recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
+  }
+
+  /**
+   * Wires each of `chosen` into the project: those wired, and the ids of those that could not be. One that fails is
+   * left to the planner while a planner can still read its prompt: on another host wired here or, when init chose the
+   * hosts, on one the project was set up for before. Else throws the first failure. `said` takes the lines it logs.
+   */
+  private wireHosts(chosen: readonly HostAdapter[], before: readonly string[], said: Set<string>): { wired: HostAdapter[]; failed: ReadonlySet<string> } {
+    const wired: HostAdapter[] = [];
+    const failures = new Map<string, unknown>();
+    for (const adapter of chosen) {
+      try {
+        for (const line of adapter.setup(this.projectDir, this.options.tmbCommand)) {
+          this.out(line);
+          said.add(line);
+        }
+        wired.push(adapter);
+      } catch (error) {
+        failures.set(adapter.id, error);
+        this.problem(`tmb could not set up ${adapter.name}: ${cleanMessageOf(error)}`, `settle what it names, then run ${this.code(`${this.programName()} init --host ${adapter.id}`)}.`, adapter.id);
+      }
+    }
+    const earlier = this.flags.host === undefined && before.some((id) => !failures.has(id));
+    if (failures.size > 0 && wired.length === 0 && !earlier) throw [...failures.values()][0];
+    return { wired, failed: new Set(failures.keys()) };
+  }
+
+  /** Writes git's pre-push hook into each repo, logs what it did, and notes each repo whose gate is off. */
+  private installGates(repos: RepoPolicies | null): void {
+    const allExempt = repos !== null && workingRepos(repos).length === 0 && Object.values(repos).some(({ exempt }) => exempt === true);
+    for (const line of installPushGates(this.projectDir, repos, this.options.tmbCommand)) {
+      this.out(line);
+      // The user exempted every repo, so a gate that is off is what they asked for.
+      if (allExempt) continue;
+      const nothing = pushGateNothingWritten(line);
+      const off = nothing !== null && !nothing.gateOn;
+      // The session start names another tool's hook itself, while it is there; a folder without git is a problem already.
+      if (off && (nothing.anotherTools || repos === null)) this.somethingLeft = true;
+      else if (off || PUSH_GATE_NOT_WRITTEN.parse(line) !== null) this.problem(line);
+    }
+  }
+
+  /** Has the code graphs that are missing or behind built; the repos whose graphs the background process builds. */
+  private async buildGraphs(repos: RepoPolicies | null, storedBase: string | null): Promise<readonly Repo[]> {
+    const { projectDir } = this;
     // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
     const toBuild: Repo[] = [];
     if (repos !== null) {
       for (const name of workingRepos(repos)) {
         const repo = this.repoOfPolicy(name, repos[name]!);
-        if (hasNoCommit(repo.dir)) out(noCommitYetLine(name));
+        if (hasNoCommit(repo.dir)) this.sayLeft(noCommitYetLine(name));
         else if (this.needsBuild(repo)) toBuild.push(repo);
       }
     } else if (hasNoCommit(projectDir)) {
-      out(noCommitYetLine(null));
-    } else if ((stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
+      this.sayLeft(noCommitYetLine(null));
+    } else if ((storedBase ?? detectBaseBranch(projectDir)) !== null) {
       // With no base branch set, the graph is built from the one tmb detects.
       const repo = this.withStore("cannot index the code graph", (store) => resolveRepo(store, projectDir, undefined));
       if (this.needsBuild(repo)) toBuild.push(repo);
     }
-    const building = (await this.buildInBackground(toBuild)) ? toBuild : [];
-    return { building, hosts, mainRole, recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
+    return (await this.buildInBackground(toBuild)) ? toBuild : [];
+  }
+
+  /** Logs a line on something left that the planner's session start finds by itself. */
+  private sayLeft(line: string): void {
+    this.out(line);
+    this.somethingLeft = true;
   }
 
   /**
@@ -268,14 +395,21 @@ export class InitRun extends SetupRun {
     return { models, hosts };
   }
 
-  /** Rewrites the agent files of `hosts` with the models the record now holds: the hosts written, and the lines to say, a host that could not be written included. */
-  private writeDefaultRoleFiles(hosts: readonly HostAdapter[]): { written: HostAdapter[]; lines: string[] } {
-    if (hosts.length === 0) return { written: [], lines: [] };
-    const writes = this.withStore("cannot write the hosts' agent files", (store) => writeRoleFiles(store, this.projectDir, hosts));
-    return {
-      written: writes.flatMap((write) => ("lines" in write ? [write.host] : [])),
-      lines: [...writes.flatMap((write) => ("lines" in write ? write.lines : [])), ...roleFilesFailures(writes)],
-    };
+  /** Rewrites the agent files of `hosts` with the models the record now holds: the hosts written, the lines to log, and a problem for each host that could not be written. Never throws. */
+  private writeAgentFiles(hosts: readonly HostAdapter[]): { written: HostAdapter[]; lines: string[]; failures: Leftover[] } {
+    if (hosts.length === 0) return { written: [], lines: [], failures: [] };
+    const fix = `settle what it names, then run ${this.code(`${this.programName()} init`)} again.`;
+    const failure = (host: HostAdapter, error: string) => ({ problem: roleFilesNotWritten(error, host), fix, host: host.id, agentFiles: true });
+    try {
+      const writes = this.withStore("cannot write the hosts' agent files", (store) => writeRoleFiles(store, this.projectDir, hosts));
+      return {
+        written: writes.flatMap((write) => ("lines" in write ? [write.host] : [])),
+        lines: writes.flatMap((write) => ("lines" in write ? write.lines : [])),
+        failures: writes.flatMap((write) => ("error" in write ? [failure(write.host, write.error)] : [])),
+      };
+    } catch (error) {
+      return { written: [], lines: [], failures: hosts.map((host) => failure(host, cleanMessageOf(error))) };
+    }
   }
 
   /**
@@ -302,7 +436,11 @@ export class InitRun extends SetupRun {
   private needsBuild(repo: Repo): boolean {
     const standing = this.withStore("cannot index the code graph", (store) => baseGraphStanding(this.projectDir, store, repo));
     if (standing.kind === "left") this.out(standing.said);
-    else if (standing.kind === "unbuildable") this.out(this.notIndexedLine(repo, standing.said));
+    else if (standing.kind === "unbuildable") {
+      const line = this.notIndexedLine(repo, standing.said);
+      this.out(line);
+      this.problem(line);
+    }
     else if (standing.kind === "current") this.sayCurrent(repo, standing);
     else return true;
     return false;
@@ -325,7 +463,7 @@ export class InitRun extends SetupRun {
     }
     handClaim(path.join(this.projectDir, PROJECT_DIR_NAME), pid, repos);
     // A file no build can use fails this one too: its fix is said now, not left to the first lookup.
-    for (const problem of problems.values()) if (problem !== null) this.out(problem.message);
+    for (const problem of problems.values()) if (problem !== null) this.sayLeft(problem.message);
     if (usable.length === 0) return true;
     const behind = usable.filter((repo) => !first.includes(repo));
     const doctor = this.code(`${this.programName()} doctor`);
@@ -568,7 +706,9 @@ export class InitRun extends SetupRun {
     const result = runGit(this.projectDir, ["init", "--quiet"]);
     // Without git, init goes on as it always has: the project works, with the push gate off.
     if (!result.ok) {
-      this.out(`This folder holds no git repo, and git init could not run in it (${withoutKeys(result.stderr || result.stdout) || "no output"}); tmb goes on without git.`);
+      const line = `This folder holds no git repo, and git init could not run in it (${withoutKeys(result.stderr || result.stdout) || "no output"}); tmb goes on without git.`;
+      this.out(line);
+      this.problem(line);
       return;
     }
     if (!empty) {
@@ -584,24 +724,25 @@ export class InitRun extends SetupRun {
     this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${withoutKeys(gitFailure(commit))}), so the user makes the first commit.`);
   }
 
-  /**
-   * The steps the Human must take before the host runs tmb, then what to do next: start the host
-   * here and, for the planner, greet bro.
-   */
-  private sayReady(adapter: HostAdapter, role: HostRole): void {
-    const { out, code } = this;
-    const steps = adapter.pendingSteps?.(this.projectDir) ?? [];
-    if (steps.length > 0) {
-      out(`Before ${adapter.name} runs tmb in this project, you need to:`);
-      for (const step of steps) out(`  - ${step}`);
+  /** `hosts`, each that tells how to start it as the project stands now with those ways; what it answered goes to the log. */
+  private async withWays(hosts: readonly ReadyHost[]): Promise<ReadyHost[]> {
+    const asked: ReadyHost[] = [];
+    for (const host of hosts) {
+      const start = await this.attempt(`tell how to start ${host.adapter.name}`, () => host.adapter.startNow?.(this.projectDir), undefined);
+      if (start !== undefined) this.out(start.said);
+      asked.push(start === undefined ? host : { ...host, ways: start.ways });
     }
-    out(`tmb is set up for ${adapter.name}. Next:`);
-    if (role === "planner") {
-      out(`  1. Run ${code(adapter.command)} in this folder.`);
-      out(`  2. Send ${code("@bro")}.`);
-    } else {
-      out(`  1. Run ${code(adapter.command)} in this folder; it starts as the ${role}.`);
-    }
+    return asked;
+  }
+
+  /** The log's lines on a host this run wired: how to start it, when those steps are needed again, and what the planner settles after. */
+  private sayReady(host: ReadyHost, leftovers: readonly Leftover[]): void {
+    const { out } = this;
+    out(`tmb is set up for ${host.adapter.name}. Next:`);
+    for (const line of [...startLines(host), ...(host.adapter.startNotes ?? []).map((note) => `  ${note}`)]) out(line);
+    if (leftovers.length === 0) return;
+    out(`Left for the planner to settle with the user, for ${host.adapter.name}:`);
+    for (const { problem, fix } of leftovers) out(`  - ${problem} Fix: ${fix}`);
   }
 
   /**
@@ -630,7 +771,7 @@ export class InitRun extends SetupRun {
       const language = note.slice(0, at);
       const [why = "", ...rest] = note.slice(at + 2).split("; ");
       const missing = [why, ...rest.filter((part) => !part.includes("installs no language") && !part.startsWith("name-based resolution"))].join("; ");
-      out(`${language}: ${missing}; ${falls}. Install ${language}'s own toolchain to fix that.`);
+      this.sayLeft(`${language}: ${missing}; ${falls}. Install ${language}'s own toolchain to fix that.`);
     }
     const off = installsOff(places.stateDir);
     const command = this.code(`${this.programName()} tools install`);
@@ -641,9 +782,9 @@ export class InitRun extends SetupRun {
       const line = off
         ? `${offer.why.split(/[:;] /)[0]}, so its calls are resolved name-based; installs are off on this machine, so install ${offer.tool} yourself.`
         : `${offer.why.split("; ").filter((part) => !part.includes("tools install`")).join("; ")}; ${falls}. Run ${command} to install ${offer.tool}.`;
-      out(`${languageList(offer.languages)}: ${line}`);
+      this.sayLeft(`${languageList(offer.languages)}: ${line}`);
     }
     const stuck = lackingRuntime(languages, places);
-    if (stuck.length > 0) out(`${languageList(stuck)}: no \`node\` or \`bun\` on PATH to run the TypeScript compiler; ${falls}. Install Node.js or Bun; the next lookup of the code graph then rebuilds it.`);
+    if (stuck.length > 0) this.sayLeft(`${languageList(stuck)}: no \`node\` or \`bun\` on PATH to run the TypeScript compiler; ${falls}. Install Node.js or Bun; the next lookup of the code graph then rebuilds it.`);
   }
 }
