@@ -50,7 +50,9 @@ import {
   SYNTHETIC_MODEL,
   TRIAGE_LABEL,
   WORKER,
+  remoteEditsOfIssue,
   shownPending,
+  ticksToConfirm,
 } from "../../engine/index.ts";
 import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type PriceReader, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
@@ -1284,6 +1286,8 @@ export class RecordQueries {
     return {
       issue: this.withPendingChange()(shape(issue, { labels: [], assignees: [], linked_branches: [] })),
       pending: shownPending(this.store, id),
+      remote_edits: remoteEditsOfIssue(this.store, id),
+      ticks_to_confirm: ticksToConfirm(this.store, id),
       repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
       relationships: this.relationships(id),
       intent: workIntents(this.db).of({ issue: id }).find((intent) => intent.id !== id) ?? null,

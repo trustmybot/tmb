@@ -79,16 +79,24 @@ function isMergedWhole(body: Json): boolean {
 const NEW_MILESTONE_FIELDS = ["title", "description", "due_on", "repo"];
 const EDITED_MILESTONE_FIELDS = ["title", "description", "due_on"];
 
+/** The body as sent, refused where it holds another field: `said` is the planner's to pass, never a page's. */
+function onlyWith(field: string, body: Json): Json {
+  const others = Object.keys(body).filter((name) => name !== field);
+  if (others.length > 0) throw new HttpError(400, "invalid_input", `send ${field} alone, not ${others.join(", ")}`);
+  return body;
+}
+
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
 /**
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read, which may be
  * an older one where `mayBeOlder` says so of the change; one to a
  * milestone, always that; a pin names the list in its path, not an issue; a code graph build or update
- * names its repo in the body, a new issue or milestone has no id yet, a setting names no record, and a
- * notice only ends, which the engine refuses once it is over.
+ * names its repo in the body, a new issue or milestone has no id yet, a setting names no record, `answers` name
+ * their records in the body, each with what the engine checks it by, and a notice only ends, which the engine
+ * refuses once it is over.
  */
-type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly notice: true };
+type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly answers: true } | { readonly notice: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -122,6 +130,11 @@ export class DashboardRoutes {
     // A post one of these queues starts a poll that is due, and never waits for it.
     const issueWrites: OperationContext = { ...this.context, onPostQueued: () => void this.recordRead(false) };
     const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, issueWrites));
+    const answered = async (operation: "issue_answer_edits" | "issue_confirm_ticks", input: Json) => {
+      const result = await OPERATIONS[operation].run(this.store, this.actor, input, issueWrites);
+      void this.recordRead(false);
+      return result;
+    };
     const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
       "/": page,
@@ -274,6 +287,9 @@ export class DashboardRoutes {
       },
       "/api/issues/:id/close": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "open" }), { fresh: true }) },
+      // The user's answers to what somebody else did on the remote to their texts: whose text stays, and which ticks count.
+      "/api/remote-edits/answer": { POST: this.write((_, body) => answered("issue_answer_edits", onlyWith("answers", body)), { answers: true }) },
+      "/api/ticks/confirm": { POST: this.write((_, body) => answered("issue_confirm_ticks", onlyWith("ids", body)), { answers: true }) },
       "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),
       "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
       "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
@@ -395,7 +411,7 @@ export class DashboardRoutes {
         this.guard.checkToken(req);
         const body = await readJson(req);
         if ("pin" in options) return json(await change(req.params.list!, body));
-        if ("build" in options || "create" in options || "setting" in options) return json(await change("", body));
+        if ("build" in options || "create" in options || "setting" in options || "answers" in options) return json(await change("", body));
         const id = req.params.id!;
         if ("notice" in options) return json(await change(id, body));
         const kind = "milestone" in options ? "milestone" : "issue";
