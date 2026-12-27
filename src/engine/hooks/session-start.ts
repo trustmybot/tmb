@@ -7,7 +7,7 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
-import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
+import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
@@ -412,9 +412,13 @@ function fitState(candidates: readonly string[], budget: number | undefined, who
 }
 
 /** Which of the sections among the shortest version's lists are given whole, not by their short line. */
-type WholeSections = { gaps: boolean; settings: boolean };
+type WholeSections = { gaps: boolean; settings: boolean; map: boolean };
 /** The choices tried, the most whole sections first. */
-const WHOLE_SECTIONS: readonly WholeSections[] = [{ gaps: true, settings: true }, { gaps: true, settings: false }, { gaps: false, settings: true }, { gaps: false, settings: false }];
+const WHOLE_SECTIONS: readonly WholeSections[] = [{ gaps: true, settings: true }, { gaps: true, settings: false }, { gaps: false, settings: true }, { gaps: false, settings: false }].flatMap((sections) => [
+  { ...sections, map: true },
+  { ...sections, map: false },
+]);
+const NONE_WHOLE: WholeSections = { gaps: false, settings: false, map: false };
 
 /** The record's normal-order state candidates and, when the record opened, the pieces for the prioritized fallback and one-time news marking. */
 type RecordStates = {
@@ -435,6 +439,8 @@ type RecordStates = {
     gaps: string;
     /** The section on the settings that are not set, without the remote's; empty with none. */
     unsetSettings: string;
+    /** The shortest version's project map, and the short line for what it says is left to compare; that line is empty with none left. */
+    map: { section: string; short: string };
     /** Whether doctor's quick checks have run in the project yet. */
     doctorHasRun: boolean;
     /** The part on the runs that may have stalled, with at most `max` listed. */
@@ -481,8 +487,8 @@ class SessionStart {
    * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
    * unset settings on the remote, as many stalled runs as fit whole, then the messages, pending news and outside changes that fit
    * whole, and the shortest version's other lists take what is left (without repeating those lines in the settings
-   * section). Doctor's findings, the settings not set and the incomplete code graph each keep a short line
-   * where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
+   * section). Doctor's findings, the settings not set, the incomplete code graph and the base commits
+   * not compared each keep a short line where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
    * attribution lines and those short lines whole, and its first item always. Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
    * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
@@ -543,9 +549,9 @@ class SessionStart {
     const size = (text: string) => textSize(text, unit);
     /** What a text takes with the blank line that parts it from the next; nothing when empty. */
     const cost = (text: string) => (text === "" ? 0 : size(text) + 2);
-    const { frozen, attribution, unsetRemote, open, gaps, unsetSettings } = news;
+    const { frozen, attribution, unsetRemote, open, gaps, unsetSettings, map } = news;
     const shortLines = ({ remote: whole, ...rest }: WholeSections & { remote: boolean }) =>
-      [onboardingShortLine({ unset: rest.settings ? [] : open.unset, remote: whole ? [] : open.remote }), rest.gaps || gaps === "" ? "" : graphShortLine()].filter((line) => line !== "").join("\n");
+      [onboardingShortLine({ unset: rest.settings ? [] : open.unset, remote: whole ? [] : open.remote }), rest.gaps || gaps === "" ? "" : graphShortLine(), rest.map ? "" : map.short].filter((line) => line !== "").join("\n");
     const doctor = this.doctorTexts(news.doctorHasRun);
 
     const parts: string[] = [];
@@ -557,7 +563,7 @@ class SessionStart {
     };
     const room = () => limit - used;
 
-    let reserved = cost(doctor.short) + cost(shortLines({ gaps: false, settings: false, remote: false }));
+    let reserved = cost(doctor.short) + cost(shortLines({ ...NONE_WHOLE, remote: false }));
     const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNote, left, frozen, attribution]).trimEnd());
     const shortest = openings.at(-1)!;
     // The first item left from the setup stays whole, and so do the freeze line and the attribution lines where they fit: they
@@ -569,11 +575,11 @@ class SessionStart {
     add(sliceToSize(this.hostFilesSection(), room() - reserved - 2, unit).trimEnd());
     reserved -= cost(doctor.short);
     add(cost(doctor.full) <= room() - reserved ? doctor.full : doctor.short);
-    const remoteWhole = cost(unsetRemote) <= room() - cost(shortLines({ gaps: false, settings: false, remote: true }));
+    const remoteWhole = cost(unsetRemote) <= room() - cost(shortLines({ ...NONE_WHOLE, remote: true }));
     if (remoteWhole) add(unsetRemote);
     // The short lines keep their room while the lists below are fitted, and give it back where the full text came after all.
     const before = parts.length;
-    used += cost(shortLines({ gaps: false, settings: false, remote: remoteWhole }));
+    used += cost(shortLines({ ...NONE_WHOLE, remote: remoteWhole }));
 
     // Before the news and the other lists: a stalled run holds work back until the planner acts.
     const stalled = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => news.stalled(STALLED_RUNS_MAX - left).trim()).find((text) => size(text) <= room());
@@ -589,7 +595,7 @@ class SessionStart {
       const short = shortLines({ ...whole, remote: remoteWhole });
       const rest = joined([news.shortestRest(whole), ...ending]).trimEnd();
       const text = sliceToSize([...parts.slice(0, before), short, ...parts.slice(before), rest].filter((part) => part !== "").join("\n\n"), limit, unit).trimEnd();
-      const isWhole = (!whole.gaps || text.includes(gaps.trim())) && (!whole.settings || text.includes(unsetSettings.trim()));
+      const isWhole = (!whole.gaps || text.includes(gaps.trim())) && (!whole.settings || text.includes(unsetSettings.trim())) && (!whole.map || map.short === "" || text.includes(map.section.trim()));
       return { text, isWhole };
     });
     const { text } = texts.find(({ isWhole }) => isWhole)!;
@@ -694,7 +700,7 @@ class SessionStart {
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const workAt = openWorkAt(opened.store, tipOf, areas);
-      const mapAt = projectMapAt(projectDir, opened.store);
+      const map = projectMapAt(projectDir, opened.store);
       // Only formats: what a size needs of the record, git and the graph is read above, once for them all.
       const renderWork = (size: ListSizes) => {
         const issues = workAt(size.work);
@@ -703,7 +709,7 @@ class SessionStart {
         const work = `${issues}${stalled(size.stalled)}${afterStalled}`;
         // Before the titles it speaks of, where a cut at the budget never reaches it.
         const withheld = hasWithheldTitle(work) ? `${TITLES_WITHHELD_LINE}\n\n` : "";
-        return { work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: mapAt(size.dirs) };
+        return { work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: map.section(size.dirs) };
       };
       const rendered = sizes.map(renderWork);
       const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
@@ -712,7 +718,7 @@ class SessionStart {
         `${whole.gaps && gaps !== "" ? `${gaps}\n\n` : ""}${shortest.withheld}${shortest.workWithoutStalled}${whole.settings ? unsetSettings : ""}${fromRemote}${backfills}${shortest.map}`;
       return {
         states,
-        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, doctorHasRun, stalled, shortestRest },
+        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };
