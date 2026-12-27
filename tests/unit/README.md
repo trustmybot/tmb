@@ -1,6 +1,6 @@
 # Unit tests
 
-One engine rule at a time, called directly. A review and the merge queue run those of the modules a change touches, and a version tag all of them ([when each runs](../README.md#when-each-layer-runs)). A test not listed here says what it proves in its header comment.
+One engine rule at a time, called directly. A review and the merge queue run those of the modules a change touches, each folder of `src/engine` counting as one, the run after a merge those of the other modules it reaches, and a version tag all of them ([when each runs](../README.md#when-each-layer-runs)). A test not listed here says what it proves in its header comment.
 
 ## Record and setup
 
