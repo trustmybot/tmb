@@ -29,6 +29,7 @@ import {
   PROJECT_DIR_NAME,
   readSettings,
   repoDirOf,
+  sendArrivedMarks,
   type SessionWakers,
   type Store,
   type SyncRow,
@@ -39,6 +40,7 @@ import {
 } from "../engine/index.ts";
 import { type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS } from "./reader.ts";
+import { syncerActor } from "./fold.ts";
 import { foldPullRequest, listsSynced, type PullRequestFold, type SyncOutcome, syncProject } from "./sync.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
@@ -442,7 +444,8 @@ function pullRequestsToFollow(store: Store, projectDir: string): Omit<Followed, 
  * started again; when none is left running, it exits. While `wake_from` names a login, sync reads
  * comments and a planner session is open, three of these do not end it, so a comment can wake an
  * idle session: it renews its own lease, at 24 hours it subscribes afresh, and with no child left
- * it reads the comments alone. After each comment read and at each check it wakes the sessions such a comment is for. Whenever it exits, it kills its children and clears its claim.
+ * it reads the comments alone. After each comment read and at each check it wakes the sessions such a comment is for. Each check also
+ * sends the review marks whose commit was pushed since. Whenever it exits, it kills its children and clears its claim.
  * Never throws.
  */
 export async function runListener(projectDir: string, options: RunListenerOptions = {}): Promise<{ end: ListenerEnd; why: string }> {
@@ -463,6 +466,8 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const failed = new Set<string>();
   const woken: WokenFor = new Map();
   const askedToWake = new Set<string>();
+  /** The commits whose review mark GitHub refused: this listener tries none of them again. */
+  const refusedMarks = new Set<string>();
   /** Why the last child ended, while none runs since and only the comment reads go on. */
   let streamless: string | null = null;
   const asking = new Set<Promise<void>>();
@@ -689,6 +694,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
       else {
         wakeSessions();
         readCommentsIfDue();
+        if (!ended) withProjectStore(projectDir, (store) => sendArrivedMarks(store, syncerActor(null), projectDir, { refused: refusedMarks, log }));
       }
     } catch (error) {
       // A newer build reshaped the record under this listener: stop as at an open that finds one, not a check that fails every minute.

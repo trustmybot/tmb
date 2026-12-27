@@ -1,9 +1,10 @@
 // The mark on GitHub: when tmb records a review's verdict or a Human waiver, it sets a commit
 // status on that exact commit, so the repo's own branch protection can require it before a merge.
 // A mark that could not be sent is recorded as not sent and sent at the next occasion (a review,
-// a waiver, once the syncer reads its pull request, or, with pull requests off, once features are listed
-// after its push); it never fails the review. Only the newest mark of a commit is
-// ever sent, so an old one never overwrites a newer verdict. tmb only reads branch protection.
+// a waiver, a running listener's check once a remote-tracking branch holds the commit, once the
+// syncer reads its pull request, or, with pull requests off, once features are listed after its push);
+// it never fails the review. Only the newest mark of a commit is ever sent, so an old one never
+// overwrites a newer verdict. tmb only reads branch protection.
 import { githubRepoOf, setCommitStatus } from "../../platform/index.ts";
 import type { Actor, ReviewMark, Store } from "../../record/index.ts";
 
@@ -73,9 +74,9 @@ function commitNotOnGithub(why: string): boolean {
  * Sends each commit's newest mark that is still not sent. An older mark of a commit with a newer
  * one is never sent. `wanted` says which commits to try. A commit
  * GitHub does not have yet is passed over and its mark waits; any other failure stops the sending,
- * since GitHub is then most likely out of reach.
+ * since GitHub is then most likely out of reach, and `refused` is told of it.
  */
-function sendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted: (commit: string) => boolean = () => true): { sent: number; pending: number } {
+function sendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted: (commit: string) => boolean = () => true, refused?: (commit: string, why: string) => void): { sent: number; pending: number } {
   const repo = githubRepoOf(projectDir);
   const newest = new Map<string, ReviewMark>();
   for (const mark of store.listReviewMarks()) newest.set(mark.commitSha, mark);
@@ -86,6 +87,7 @@ function sendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted
     const result = setCommitStatus(projectDir, repo, mark.commitSha, MARK_CONTEXT, mark.state as MarkState, mark.description);
     if (!result.ok) {
       if (commitNotOnGithub(result.why)) continue;
+      refused?.(mark.commitSha, result.why);
       break;
     }
     store.markSent(actor, mark.id, new Date().toISOString());
@@ -95,9 +97,9 @@ function sendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted
 }
 
 /** Like sendPendingMarks, but never throws: nothing waits on GitHub's statuses. */
-export function trySendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted?: (commit: string) => boolean): void {
+export function trySendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted?: (commit: string) => boolean, refused?: (commit: string, why: string) => void): void {
   try {
-    sendPendingMarks(store, actor, projectDir, wanted);
+    sendPendingMarks(store, actor, projectDir, wanted, refused);
   } catch {
     // The marks stay recorded as not sent, for the next occasion.
   }
@@ -107,6 +109,6 @@ export function trySendPendingMarks(store: Store, actor: Actor, projectDir: stri
 export function markLine(mark: MarkResult): string | null {
   if ("skipped" in mark) return mark.skipped === NOT_GITHUB ? null : `No mark was set on GitHub: ${mark.skipped}.`;
   if (mark.sent) return `Marked ${MARK_CONTEXT} ${mark.state} on ${mark.commit.slice(0, 12)} on GitHub.`;
-  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} once it reads a pull request at that commit, or, with pull requests off, when feature_list runs after the push.`;
-  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review or waiver, once it reads a pull request at that commit, or, with pull requests off, when feature_list runs after the push.`;
+  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} soon after the push while a session is open, once it reads a pull request at that commit, or, with pull requests off, when feature_list runs after the push.`;
+  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review or waiver, soon after the push while a session is open, once it reads a pull request at that commit, or, with pull requests off, when feature_list runs after the push.`;
 }

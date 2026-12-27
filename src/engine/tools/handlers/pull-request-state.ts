@@ -280,21 +280,32 @@ function pullRequestsSynced(store: Store, projectDir: string): (repo: string | n
 /**
  * In a repo with pull requests off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
  * branches does, for each commit a remote-tracking branch holds: asking git costs less than asking
- * GitHub about a commit nobody pushed. Never throws.
+ * GitHub about a commit nobody pushed. The listener's check gives `everyRepo`, which sends them in each
+ * repo, whatever its sync says, and tries a commit GitHub refuses for another reason than not having
+ * it once: `refused` keeps those commits between checks, and `log` is told why. Never throws.
  */
-export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string): void {
+export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string, everyRepo?: { refused: Set<string>; log: (line: string) => void }): void {
   try {
-    const synced = pullRequestsSynced(store, projectDir);
+    const synced = everyRepo === undefined ? pullRequestsSynced(store, projectDir) : () => false;
     const newest = new Map(store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
     const dirs = new Set(
       [...newest.values()]
-        .filter((mark) => mark.sentAt === null)
+        .filter((mark) => mark.sentAt === null && everyRepo?.refused.has(mark.commitSha) !== true)
         .map((mark) => (mark.featureId !== null ? store.getFeature(mark.featureId)! : store.getTask(mark.taskId!)!))
         .filter((work) => !synced(work.repo))
         .map((work) => repoOfRow(store, projectDir, work).dir),
     );
     for (const dir of dirs) {
-      trySendPendingMarks(store, actor, dir, (commit) => runGit(dir, ["for-each-ref", "--count=1", "--contains", commit, "refs/remotes"]).stdout !== "");
+      trySendPendingMarks(
+        store,
+        actor,
+        dir,
+        (commit) => everyRepo?.refused.has(commit) !== true && runGit(dir, ["for-each-ref", "--count=1", "--contains", commit, "refs/remotes"]).stdout !== "",
+        (commit, why) => {
+          everyRepo?.refused.add(commit);
+          everyRepo?.log(`${commit.slice(0, 12)}: its review mark was not sent (${why})`);
+        },
+      );
     }
   } catch {
     // The marks stay recorded as not sent, for the next listing.
