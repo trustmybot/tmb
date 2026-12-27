@@ -270,6 +270,15 @@ export class SessionRepository {
     });
   }
 
+  /** Stores how a known session's host says it is billed, in place of the billing it started with; writes nothing when it does not say, or says the one the session has. */
+  setBilling(host: string, hostSessionId: string, billing: Billing | null | undefined): void {
+    if (billing == null) return;
+    this.log.transaction(() => {
+      const held = this.sessionOf(host, hostSessionId);
+      if (held !== null && held.billing !== billing) this.log.update(sessionActor(held), "session", held.id, { billing });
+    });
+  }
+
   /** Gives the session the role of the run its main agent claimed; writes nothing when it has it. */
   setRole(actor: Actor, id: string, role: string): void {
     if (this.getSession(id)?.role !== role) this.log.update(actor, "session", id, { role: nonBlank("role", role) });

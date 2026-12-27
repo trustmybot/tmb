@@ -652,6 +652,14 @@ export class RunRepository {
     });
   }
 
+  /** Stores how a run's host says it was billed, in place of the billing it started with; writes nothing when it does not say, or says the one the run has. */
+  setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void {
+    if (billing == null) return;
+    this.log.transaction(() => {
+      if (this.getRun(id)?.billing !== billing) this.log.update(actor, "run", id, { billing });
+    });
+  }
+
   /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */
   hasLaterRun(run: Run): boolean {
     return this.log.db.query("SELECT 1 FROM runs WHERE role = ? AND id > ? AND task_id IS ? AND feature_id IS ? LIMIT 1").get(run.role, run.id, run.taskId, run.featureId) !== null;

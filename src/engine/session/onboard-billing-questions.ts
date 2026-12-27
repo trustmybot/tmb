@@ -1,5 +1,5 @@
-// Onboard's questions on how each host set up in the project is billed (trustmybot/tmb#838): the Human's answer
-// alone, as tmb looks at no login, key or environment to find out.
+// Onboard's questions on how each host set up in the project is billed (trustmybot/tmb#838): the Human's answer,
+// which a run keeps where its host's own session file does not say, as tmb looks at no login, key or environment to find out.
 import type { Question } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { HOST_BILLINGS, type HostBilling, hostNameOf, hostsWithNoBilling, type Settings } from "../workspace/index.ts";
