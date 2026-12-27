@@ -83,7 +83,7 @@ flowchart LR
 
 ## CI
 
-**The tests of the modules a change touches run on the developer's machine when its review opens, and once in the merge queue. A pull request runs only the fast Linux checks, so CI never slows a parallel session down. Everything else runs at a version tag.**
+**The tests of the modules a change touches run on the developer's machine when its review opens, and once in the merge queue. A pull request runs only the fast Linux checks, so CI never slows a parallel session down. After a merge, the integration and workflow tests it can affect run on `dev`, and nothing waits for them. Everything else runs at a version tag.**
 
 | When | What runs |
 |---|---|
@@ -91,6 +91,7 @@ flowchart LR
 | A pull request | `test`: typecheck, the component boundary lint, the link lint and the lint tests. It is the one required check. |
 | Its group in the merge queue | `test` with the unit tests of the modules it changes, on the combined result on Linux. The queue refuses a group that fails, so nothing reaches `dev` untested. |
 | A push to `dev` | `test`, as on a pull request. |
+| A push to `dev` that changes more than docs, prompts, Markdown or images | `after merge`: the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form), picked by what the push changes, on Linux. It blocks nothing; when it fails, the run's summary names the merged commits and the failed tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
 | A push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | The tests that use code-graph, on its newest release ([RELEASE.md](RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)). |
 | Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |
