@@ -10,9 +10,9 @@ import { type TestRecord } from "../../lib/record.ts";
 import { wireProject } from "../../lib/wired-project.ts";
 import { closeRecords, newRecord, withStore } from "./record-fixtures.ts";
 import { testHost, type TestHost } from "./doctor-host.ts";
-import { git as datedGit } from "./doctor-use-fixtures.ts";
+import { git as datedGit, lineAfterChecks } from "./doctor-use-fixtures.ts";
 
-export { newRecord, withStore };
+export { lineAfterChecks, newRecord, withStore };
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };

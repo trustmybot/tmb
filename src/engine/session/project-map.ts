@@ -6,6 +6,7 @@ import { type AreaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "
 import { readSettings, repoDirOf, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
 import { shellWord } from "../team/index.ts";
 import type { Store } from "../record/index.ts";
+import { firstLines } from "./first-lines.ts";
 import { knowledgeFlags } from "./knowledge-renewal.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
@@ -26,37 +27,48 @@ const shorten = (text: string): string => (text.length <= MAP_SUMMARY_MAX ? text
  * project has no graph yet or it cannot be read.
  */
 export function projectMapSection(projectDir: string, store: Store, maxDirs: number): string {
+  return projectMapAt(projectDir, store)(maxDirs);
+}
+
+/** projectMapSection at any number of directories, with the graph and each repo's HEAD read once for all of them. */
+export function projectMapAt(projectDir: string, store: Store): (maxDirs: number) => string {
   const repos = workspaceRepos(store);
   const settings = readSettings(store);
-  if (repos !== null) return workspaceSection(projectDir, repos, settings);
-  if (hasNoCommit(projectDir)) return `\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`;
-  if (!existsSync(graphDbPath(projectDir))) return "";
+  if (repos !== null) return whole(workspaceSection(projectDir, repos, settings));
+  if (hasNoCommit(projectDir)) return whole(`\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`);
+  if (!existsSync(graphDbPath(projectDir))) return whole("");
   try {
     const db = openGraphDb(projectDir);
     try {
       const layer = layerRow(db, BASE_LAYER);
-      if (layer === null) return "";
+      if (layer === null) return whole("");
       const dirs = db
-        .query("SELECT path, summary, file_count FROM dirs WHERE layer = ? AND depth <= ? ORDER BY depth, path LIMIT ?")
-        .all(BASE_LAYER, PROJECT_MAP_DEPTH, maxDirs) as { path: string; summary: string; file_count: number }[];
+        .query("SELECT path, summary, file_count FROM dirs WHERE layer = ? AND depth <= ? ORDER BY depth, path")
+        .all(BASE_LAYER, PROJECT_MAP_DEPTH) as { path: string; summary: string; file_count: number }[];
       const total = (db.query("SELECT count(*) AS n FROM dirs WHERE layer = ?").get(BASE_LAYER) as { n: number }).n;
-      const lines = dirs.map((dir) => {
+      const first = firstLines(dirs, (dir) => {
         const summary = dir.summary ? `: ${shorten(oneLineText(dir.summary))}` : "";
         return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
       });
-      if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; code_graph_map shows them.`);
       const areas = graphFlagLine(db, null);
-      return (
-        `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
-        `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
-      );
+      return (maxDirs) => {
+        const lines = first(maxDirs);
+        if (total > lines.length) lines.push(`- …and ${total - lines.length} more directories; code_graph_map shows them.`);
+        return (
+          `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
+          `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
+        );
+      };
     } finally {
       db.close();
     }
   } catch {
-    return "";
+    return whole("");
   }
 }
+
+/** A section that is the same at every size. */
+const whole = (section: string) => (): string => section;
 
 /** The one line on what the base layer's last index flagged, areas and concepts; null when nothing is. */
 function graphFlagLine(db: ReturnType<typeof openGraphDb>, repo: string | null): string | null {

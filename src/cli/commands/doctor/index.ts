@@ -1,22 +1,19 @@
 // `tmb doctor`: checks the machine and the project, prints one line per check with its fix, and
 // with `--fix` runs non-destructive fixes without asking and asks at most once for the rest
-// (trustmybot/tmb#160, trustmybot/tmb#849). Doctor itself only reads.
-import { Database } from "bun:sqlite";
-import { applyPlan, cleanMessageOf, commandPlan, keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
+// (trustmybot/tmb#160, trustmybot/tmb#849). Doctor itself only reads, but for the count of findings it keeps for the next session start.
+import { applyPlan, cleanMessageOf, commandPlan, keepLastError, runningName } from "../../../engine/index.ts";
 import { asksHelp, type Command, listed, parseWithJson, type Runtime, UsageError } from "../../program/index.ts";
-import { refusedCodeGraphLine } from "./code-graph-command-check.ts";
-import { failingUpdatesLine } from "./update-checks.ts";
 export { otherCommandLines } from "./code-graph-command-check.ts";
-import { UNFINISHED_CHECK } from "./project.ts";
 import { FIXES_QUESTION, fixableOf, NO_FIX, outcomeText, plannedDoctor } from "./fix-plan.ts";
 import { runChecks } from "./run-checks.ts";
-import { unfinishedCheck } from "./state-checks.ts";
-import { type DoableFix, type DoctorEnv, type Finding, SLOW_CHECKS, type Status } from "./types.ts";
+import { keepStartChecks } from "./start-line.ts";
+import type { DoableFix, DoctorEnv, Finding, Status } from "./types.ts";
 
 export { type DoctorEnv, type Finding, SLOW_CHECKS } from "./types.ts";
 export { runChecks } from "./run-checks.ts";
 export { plannedDoctor } from "./fix-plan.ts";
-export { lastSynced } from "./state-checks.ts";
+export { sessionStartLine } from "./start-line.ts";
+export { AfterStartCommand, startAfterStart } from "./after-start.ts";
 
 export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix [--plan | --apply <fix>... [--fingerprint <value>]]]
                             Check this machine and this project: the program and its old
@@ -188,11 +185,18 @@ async function applyNamedFixes(env: DoctorEnv, io: DoctorIo, { named, fingerprin
 }
 
 export async function runDoctorCommand(args: string[], env: DoctorEnv, io: DoctorIo): Promise<number> {
-  const { json, fix, plan, apply, fingerprint } = doctorOptions(args);
-  if (plan) {
+  const options = doctorOptions(args);
+  if (options.plan) {
     io.out(JSON.stringify(commandPlan(plannedDoctor(env)), null, 2));
     return 0;
   }
+  const code = await checkAndFix(options, env, io);
+  // Counted anew, after any fix: the session start says fewer things than doctor prints, and what is fixed no longer counts.
+  keepStartChecks(env);
+  return code;
+}
+
+async function checkAndFix({ json, fix, apply, fingerprint }: DoctorOptions, env: DoctorEnv, io: DoctorIo): Promise<number> {
   if (apply !== undefined) return applyNamedFixes(env, io, { named: apply, fingerprint, json });
   const findings = runChecks(env);
   keepBugs(findings, io);
@@ -212,53 +216,6 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
   const done = await applyFixes(fixable, io.ask, io.err);
   io.err(doneLine(done, env.program.name));
   return exitCode(runChecks(env));
-}
-
-/**
- * The line a planner's session start shows: at most one, "N things need a look", so its context
- * stays small; a push gate that is off, updates that failed for a day, and a newer code-graph this tmb refused, are said in words first. GitHub is not asked: the quick
- * checks use git alone (trustmybot/tmb#257). `startingSession` is the record's id of the session
- * that is starting, which unfinished work leaves out (trustmybot/tmb#644), as it does the slow runs,
- * which are alive. Null when there is
- * nothing to say. Never throws.
- */
-export function sessionStartLine(env: DoctorEnv, startingSession: string | null = null): string | null {
-  try {
-    const { mergedPulls: _asked, ...quick } = env;
-    const unfinished = fromRecord<Finding[]>(env, [], (store) => [unfinishedCheck(env, projectRootOf(env.cwd), store, { startingSession, slowRuns: false })]);
-    const findings = [...runChecks(quick, new Set([...SLOW_CHECKS, UNFINISHED_CHECK])), ...unfinished].filter((finding) => finding.status !== "ok");
-    // The check of the code-graph command is skipped here, as a start puts a missing one back; a refusal stays.
-    const refused = refusedCodeGraphLine(env);
-    const things = findings.length + (refused === null ? 0 : 1);
-    if (things === 0) return null;
-    const unnamed = fromRecord(env, 0, (store) => unnamedRepos(projectRootOf(env.cwd), readSettings(store).repos).length);
-    // The gate being off is said in words, not only counted: the Human may think the project is guarded (trustmybot/tmb#258).
-    const gate = unnamed > 0 ? `the push gate is off: the record names none of the ${unnamed === 1 ? "repo" : `${unnamed} repos`} in this folder; ` : "";
-    const failing = failingUpdatesLine(env);
-    return `${gate}${failing === null ? "" : `${failing}; `}${refused === null ? "" : `${refused}; `}${things === 1 ? "1 thing needs" : `${things} things need`} a look: \`${env.program.name} doctor\``;
-  } catch {
-    return null;
-  }
-}
-
-/** What `read` makes of the project's record, read only; `none` when the record cannot be read at this shape. */
-function fromRecord<T>(env: DoctorEnv, none: T, read: (store: Store) => T): T {
-  const projectDir = projectRootOf(env.cwd);
-  let db: Database;
-  try {
-    db = new Database(projectDbPath(projectDir), { readonly: true });
-  } catch {
-    return none;
-  }
-  try {
-    const version = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
-    if (version !== SCHEMA_VERSION) return none;
-    return read(new Store(db));
-  } catch {
-    return none;
-  } finally {
-    db.close();
-  }
 }
 
 /** `tmb doctor`: `--fix` asks only when a person is at both ends. */

@@ -1,8 +1,8 @@
 // While the sync cannot read the teams the account is in, `tmb doctor` says so and how to grant the scope (trustmybot/tmb#1042).
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { formatFindings, runChecks, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
+import { formatFindings, runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { git } from "../../lib/git.ts";
-import { env, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
+import { env, lineAfterChecks, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -24,7 +24,7 @@ beforeEach(() => {
 
 describe("tmb doctor", () => {
   test("warns with what the remote said, what the sync goes on with and the command, and no session start counts it", () => {
-    const before = sessionStartLine(env());
+    const before = lineAfterChecks(env());
     refused();
     expect(findings()).toMatchObject([
       {
@@ -34,7 +34,7 @@ describe("tmb doctor", () => {
       },
     ]);
     expect(formatFindings(findings())).toContain("`gh auth refresh -s read:org`");
-    expect(sessionStartLine(env())).toBe(before);
+    expect(lineAfterChecks(env())).toBe(before);
     // The lists of the remote were read, so the check of the sync itself says nothing of it.
     expect(of(runChecks(env()), "remote sync").map((finding) => finding.status)).toEqual(["ok"]);
     refused(SCOPE, REMOTE, null, { zax: ["core"] });

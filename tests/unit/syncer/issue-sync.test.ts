@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTi
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { type Ask, LISTS, listsSynced, type Request, syncProject, unreadReason } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
@@ -307,6 +307,26 @@ describe("a gone-check the remote refuses", () => {
     const issueReads = remote.asked.filter((request) => request.path.includes("/issues?"));
     expect(issueReads.length).toBeGreaterThan(0);
     for (const read of issueReads) expect(read.path.includes("since=") || read.tag !== null).toBe(true);
+  });
+
+  test("one refused with no wait is no reason the remote was not read, also while a later poll holds the claim; that poll's own failure is", async () => {
+    const hidden = new Set<number>();
+    const remote = fakeRemote([issue(1, "open", 1), issue(2, "open", 2)], { hidden, failing: new Set([2]) });
+    await poll(remote.ask);
+    hidden.add(2);
+    withStore((store) => {
+      for (const row of store.mirror.syncRows(REMOTE)) store.mirror.putSyncRow({ ...row, fullPassAt: new Date(clock - 8 * 24 * 60 * 60_000).toISOString() });
+    });
+    expect(await poll(remote.ask)).toMatchObject({ ok: true, fullPass: true });
+    const reason = () => withStore((store) => unreadReason(store.mirror.syncRows(REMOTE), listsSynced(record.settings(), LISTS)));
+    expect(reason()).toBeNull();
+    let during: string | null = "never asked";
+    await poll(async () => {
+      during = reason();
+      return { sent: false, why: "no_network", said: "offline" };
+    });
+    expect(during).toBeNull();
+    expect(reason()).toStartWith("no_network: ");
   });
 });
 

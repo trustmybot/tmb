@@ -43,7 +43,7 @@ describe("the record-read listener", () => {
     }
   });
 
-  test("a list or search answered while it still runs says so in one plain line, and only then", async () => {
+  test("a read of the issues answered while it still runs says so in one plain line, and only then", async () => {
     let finish: () => void = () => {};
     const slow = sessionWith(() => new Promise<void>((resolve) => {
       finish = resolve;
@@ -56,10 +56,13 @@ describe("the record-read listener", () => {
         { type: "text", text: SYNC_RUNNING_NOTE },
       ]);
       expect((await slow.call("issue_search", { query: "anything" })).content).toContainEqual({ type: "text", text: SYNC_RUNNING_NOTE });
+      const id = record.store.createIssue({ kind: "human" }, { title: "local" });
+      expect((await slow.call("issue_get", { id })).content.at(-1)).toEqual({ type: "text", text: SYNC_RUNNING_NOTE });
       expect(SYNC_RUNNING_NOTE).not.toContain("\n");
       finish();
       expect((await quick.call("issue_list", {})).content).toHaveLength(1);
       expect((await quick.call("issue_search", { query: "anything" })).content).toHaveLength(1);
+      expect((await quick.call("issue_get", { id })).content).toHaveLength(1);
     } finally {
       finish();
       slow.close();
