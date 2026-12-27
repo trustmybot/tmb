@@ -19,6 +19,9 @@ const NAMED_AT_MOST = 3;
 const PROBLEM_MAX_BYTES = 200;
 const FIX_MAX_BYTES = 130;
 
+/** A problem init keeps; `agentFiles` marks one of a host's agent files that could not be written, which every later init tries again. */
+type InitProblem = Leftover & { readonly agentFiles?: true };
+
 const problemsFile = (projectDir: string): string => path.join(projectDir, INIT_PROBLEMS_SHOWN);
 
 function cut(text: string, maxBytes: number): string {
@@ -30,22 +33,22 @@ function cut(text: string, maxBytes: number): string {
 }
 
 /** Keeps the problems of this init, each on one line and with no key in it; with none, deletes the file if it exists. */
-export function writeInitProblems(projectDir: string, problems: readonly Leftover[]): void {
+export function writeInitProblems(projectDir: string, problems: readonly InitProblem[]): void {
   const file = problemsFile(projectDir);
   if (problems.length === 0) {
     rmSync(file, { force: true });
     return;
   }
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(problems.map(({ problem, fix, host }) => ({ problem: cut(problem, PROBLEM_MAX_BYTES), fix: cut(fix, FIX_MAX_BYTES), host })), null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify(problems.map(({ problem, fix, host, agentFiles }) => ({ problem: cut(problem, PROBLEM_MAX_BYTES), fix: cut(fix, FIX_MAX_BYTES), host, agentFiles })), null, 2)}\n`);
 }
 
 /** The problems of the last init; none when there is no file or it cannot be read. */
-export function readInitProblems(projectDir: string): Leftover[] {
+export function readInitProblems(projectDir: string): InitProblem[] {
   try {
     const kept: unknown = JSON.parse(readFileSync(problemsFile(projectDir), "utf8"));
     if (!Array.isArray(kept)) return [];
-    return kept.flatMap((entry) => (isObject(entry) && typeof entry.problem === "string" && typeof entry.fix === "string" ? [{ problem: entry.problem, fix: entry.fix, ...(typeof entry.host === "string" ? { host: entry.host } : {}) }] : []));
+    return kept.flatMap((entry) => (isObject(entry) && typeof entry.problem === "string" && typeof entry.fix === "string" ? [{ problem: entry.problem, fix: entry.fix, ...(typeof entry.host === "string" ? { host: entry.host } : {}), ...(entry.agentFiles === true ? { agentFiles: true as const } : {}) }] : []));
   } catch {
     return [];
   }

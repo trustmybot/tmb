@@ -7,7 +7,7 @@
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, INIT_LOG_SHOWN, type Leftover, readConflictLog, readInitProblems, roleFilesFailures, SUPPORTED_HOST_IDS, writeConflictLog, writeInitProblems, writeRoleFiles } from "../../../adapters/index.ts";
+import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, INIT_LOG_SHOWN, type Leftover, readConflictLog, readInitProblems, roleFilesNotWritten, SUPPORTED_HOST_IDS, writeConflictLog, writeInitProblems, writeRoleFiles } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
   defaultRoleModel,
@@ -163,9 +163,9 @@ export class InitRun extends SetupRun {
     if (init.warning) out(init.warning);
     if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts));
 
-    // An init for one host settles nothing of another's.
+    // An init for one host settles nothing of another's but its agent files, which every init tries again.
     const { host } = this.flags;
-    if (host !== undefined) this.problems.push(...readInitProblems(this.projectDir).filter((problem) => problem.host !== undefined && problem.host !== host));
+    if (host !== undefined) this.problems.push(...readInitProblems(this.projectDir).filter((problem) => problem.host !== undefined && problem.host !== host && problem.agentFiles !== true));
     await this.attempt("keep what is left for the planner", () => writeInitProblems(this.projectDir, this.problems), undefined);
     const log = this.writeLog();
     const anyLeft = this.somethingLeft || this.problems.length > 0 || init.conflicts.length > 0 || [...left.values()].some((leftovers) => leftovers.length > 0);
@@ -291,9 +291,10 @@ export class InitRun extends SetupRun {
       { given: [], recorded: 0 },
     );
     // The hosts wrote their agent files before the record held the defaults.
-    const roleFiles = await this.attempt("write the hosts' agent files", () => this.writeDefaultRoleFiles(defaults.given), { written: [], lines: [], failures: [] });
-    for (const line of [...roleFiles.lines, ...roleFiles.failures.map((failure) => failure.line)]) if (!said.has(line)) out(line);
-    for (const { line, host } of roleFiles.failures) this.problem(line, undefined, host);
+    const kept = new Set(readInitProblems(projectDir).flatMap(({ host, agentFiles }) => (agentFiles === true ? [host] : [])));
+    const roleFiles = this.writeAgentFiles(options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined && (defaults.given.includes(adapter) || kept.has(adapter.id))));
+    for (const line of [...roleFiles.lines, ...roleFiles.failures.map(({ problem }) => problem)]) if (!said.has(line)) out(line);
+    this.problems.push(...roleFiles.failures);
     const conflicts = await this.attempt("log the tmb files the user edited", () => this.logConflicts(new Set([...wired, ...roleFiles.written])), []);
     // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
     await this.attempt("keep tmb's files as `tmb_files` asks", () => { for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line); }, undefined);
@@ -394,15 +395,21 @@ export class InitRun extends SetupRun {
     return { models, hosts };
   }
 
-  /** Rewrites the agent files of `hosts` with the models the record now holds: the hosts written, the lines to log, and one line with the host's id for each that could not be written. */
-  private writeDefaultRoleFiles(hosts: readonly HostAdapter[]): { written: HostAdapter[]; lines: string[]; failures: { line: string; host: string }[] } {
+  /** Rewrites the agent files of `hosts` with the models the record now holds: the hosts written, the lines to log, and a problem for each host that could not be written. Never throws. */
+  private writeAgentFiles(hosts: readonly HostAdapter[]): { written: HostAdapter[]; lines: string[]; failures: Leftover[] } {
     if (hosts.length === 0) return { written: [], lines: [], failures: [] };
-    const writes = this.withStore("cannot write the hosts' agent files", (store) => writeRoleFiles(store, this.projectDir, hosts));
-    return {
-      written: writes.flatMap((write) => ("lines" in write ? [write.host] : [])),
-      lines: writes.flatMap((write) => ("lines" in write ? write.lines : [])),
-      failures: writes.flatMap((write) => roleFilesFailures([write]).map((line) => ({ line, host: write.host.id }))),
-    };
+    const fix = `settle what it names, then run ${this.code(`${this.programName()} init`)} again.`;
+    const failure = (host: HostAdapter, error: string) => ({ problem: roleFilesNotWritten(error, host), fix, host: host.id, agentFiles: true });
+    try {
+      const writes = this.withStore("cannot write the hosts' agent files", (store) => writeRoleFiles(store, this.projectDir, hosts));
+      return {
+        written: writes.flatMap((write) => ("lines" in write ? [write.host] : [])),
+        lines: writes.flatMap((write) => ("lines" in write ? write.lines : [])),
+        failures: writes.flatMap((write) => ("error" in write ? [failure(write.host, write.error)] : [])),
+      };
+    } catch (error) {
+      return { written: [], lines: [], failures: hosts.map((host) => failure(host, cleanMessageOf(error))) };
+    }
   }
 
   /**
