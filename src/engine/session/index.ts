@@ -9,6 +9,7 @@ export { EXCEPTION_CAUSES, type ExceptionCause, type FeatureBaseHeldBy, type Fea
 export { lacking, type RequiredFacts } from "./lacks.ts";
 export { issueLacks, MISSING_REQUIRED_HEADING, MISSING_REQUIRED_MAX, missingRequiredSection } from "./required-gaps.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork, openWorkAt } from "./open-work.ts";
+export { rememberCompared } from "./compared-commits.ts";
 export { type IndexLine, type IndexOutcome, type OutdatedEntries, outdatedEntries, type OutdatedEntry } from "./outdated-entries.ts";
 export { oneLineText, projectMapSection, projectMapAt } from "./project-map.ts";
 export { hasWithheldTitle, type PostRow, postRow, quoted, repoOfPost, reviewWriterOf, strangerOf, TEXT_WITHHELD, titleOf, TITLES_WITHHELD_LINE, type Writer, writerOf } from "./post-author.ts";

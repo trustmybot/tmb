@@ -24,6 +24,11 @@ function index(project: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI_ENTRY, "index", ...args], { cwd: project, encoding: "utf8" });
   return { status, stdout, stderr };
 }
+/** What the record remembers as compared in the project's one repo. */
+const comparedIn = ({ store }: TestRecord) => {
+  const repo = store.findRepo(null);
+  return repo === null ? null : store.comparedCommits.of(repo);
+};
 const linesOf = (stdout: string) => stdout.trimEnd().split("\n").map((line) => JSON.parse(line) as IndexLine);
 const outcomeOf = (project: string, ...args: string[]) => linesOf(index(project, ...args, "--json").stdout).at(-1) as IndexOutcome;
 const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null, ...over });
@@ -252,6 +257,38 @@ describe("concepts written after a later merge", () => {
   });
 });
 
+describe("what a run leaves in the record", () => {
+  let project: string;
+  let record: TestRecord;
+  let commits: string[];
+
+  beforeAll(async () => {
+    project = newFolder();
+    commits = [gitRepo(project, { ".gitignore": RECORD_IGNORE, "billing/pay.ts": "export const pay = 0;\n" })];
+    for (const value of [1, 2, 3]) commits.push(commitFiles(project, { "billing/pay.ts": `export const pay = ${value};\n` }));
+    record = openRecord({ base_branch: "main" }, project);
+    await buildFirstGraph(project, record.store);
+    await runTool("code_graph_area_set", record.store, PLANNER, { name: "billing", purpose: "Payments.", include: ["billing/**"] }, { projectDir: project });
+  });
+  afterAll(() => {
+    record.close();
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  test("a failed run and one without commits leave nothing; a finished one is remembered for its area, then for all", () => {
+    const [first, second, third, newest] = commits as [string, string, string, string];
+    expect(index(project, "--commits", "nope").status).toBe(1);
+    expect(index(project, "--commits", newest, "--area", "nope").status).toBe(1);
+    expect(index(project).status).toBe(0);
+    expect(comparedIn(record)).toBeNull();
+
+    expect(index(project, "--commits", third, "--area", "billing")).toMatchObject({ status: 0, stderr: "" });
+    expect(comparedIn(record)).toEqual({ start: first, all: [], areas: { billing: [{ after: second, to: third }] } });
+    expect(index(project, "--commits", `${first}..main`).status).toBe(0);
+    expect(comparedIn(record)).toEqual({ start: newest, all: [], areas: {} });
+  });
+});
+
 describe("the build", () => {
   let project: string;
   let record: TestRecord;
@@ -275,7 +312,7 @@ describe("the build", () => {
     record = openRecord({ base_branch: "main" }, project);
     // Another process holds the claim, so the build waits for it until it is stopped.
     writeFileSync(path.join(project, ".tmb", "graph-tools.claim"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-    const child = spawn(process.execPath, [CLI_ENTRY, "index", "--json"], { cwd: project, stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(process.execPath, [CLI_ENTRY, "index", "--commits", "main", "--json"], { cwd: project, stdio: ["ignore", "pipe", "ignore"] });
     let stdout = "";
     child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += text));
     const ended = new Promise<number | null>((resolve) => child.once("close", resolve));
@@ -283,6 +320,7 @@ describe("the build", () => {
     child.kill(signal);
     expect(await ended).toBe(code);
     expect(linesOf(stdout)).toEqual([{ event: "step", step: "building" }, outcome({ state: "stopped" })]);
+    expect(comparedIn(record)).toBeNull();
   });
 
   test("a workspace needs a repo's name and builds that one alone; a project of one repo takes none", () => {

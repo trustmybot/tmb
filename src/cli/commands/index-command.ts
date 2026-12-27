@@ -2,7 +2,7 @@
 // outdated, for the planner that has their code in its context to update. It starts no agent.
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
-import { baseGraphStanding, cleanMessageOf, HandlerError, type IndexLine, type IndexOutcome, oneLineText, openProjectStore, outdatedEntries, type OutdatedEntries, type OutdatedEntry, projectRootOf, type Repo, repoOfRow, type Store, withoutKeys, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { baseGraphStanding, cleanMessageOf, HandlerError, type IndexLine, type IndexOutcome, oneLineText, openProjectStore, outdatedEntries, type OutdatedEntries, type OutdatedEntry, projectRootOf, rememberCompared, type Repo, repoOfRow, type Store, withoutKeys, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, type Runtime, STOP_SIGNALS, UsageError } from "../program/index.ts";
 import { BUILD_BEHIND_ARGS, noSuchRepo } from "./graph-build.ts";
 import { cannotOpenLine } from "./record.ts";
@@ -36,7 +36,8 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
                             code they changed in place, whose text may still be true. A concept
                             written again since is listed too, and its reason says when. Entries
                             outdated before are only counted. The newer end must be on the base
-                            branch; it may be older than its tip.
+                            branch; it may be older than its tip. A run that finished is remembered
+                            as compared for the area of --area, or for all areas without it.
                             --area lists only the entries of that area and those nested in it, and
                             the concepts in no area, and counts the others.
                             Exits 0 also when it lists entries.
@@ -133,7 +134,18 @@ class IndexRun {
     if (this.stop.aborted) return NOTHING_COMPARED;
     const entries = outdatedEntries(this.projectDir, repo, { commits, area });
     if (entries === null) throw new Refusal("the build left no code graph to read");
+    this.remember(repo, area, entries);
     return entries;
+  }
+
+  /** Keeps what was compared. The list is made by then, so a failure is said beside it instead of taking its place. */
+  private remember(repo: Repo, area: string | undefined, { compared }: OutdatedEntries): void {
+    if (compared === null) return;
+    try {
+      this.onRecord((store) => rememberCompared(store, repo, area, compared));
+    } catch (error) {
+      this.runtime.output.err(`${COMMAND}: the next session start counts these commits again, as they could not be remembered: ${withoutKeys(oneLineText(cleanMessageOf(error)))}`);
+    }
   }
 
   /** The one repo this run is for; a workspace needs its name, and a project of one repo takes none. */
