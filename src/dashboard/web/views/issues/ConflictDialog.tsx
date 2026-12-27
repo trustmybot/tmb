@@ -137,7 +137,7 @@ function QuestionBlock({ question, busy, onKeep }: { question: Question; busy: b
           {changedBy && ` by ${changedBy}`}
         </p>
       ) : (
-        <EditorsLine editors={editors} sure={sure === true} />
+        <EditorsLine editors={editors} sure={sure === true} changedAt={changedAt} />
       )}
       {mineChanged && (
         <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold">

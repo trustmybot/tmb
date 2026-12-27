@@ -5,7 +5,8 @@ import { useId, useRef, useState } from 'react';
 import { type EditedTitle, type RemoteEditAnswer, useEditedTitleAnswers } from '../../api/index.ts';
 import { Dialog, ENTITY_LINK, hrefFor, useRepoRead } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
-import { EditedBy, keepMineWords, keptWords, refusedWords, useDialogFocusOn } from './RemoteEdits.tsx';
+import { EditedBy, keepMineWords, keptWords, useDialogFocusOn } from './RemoteEdits.tsx';
+import { refusedWords } from './refusedWords.ts';
 import { type Side, SideBySide } from './SideBySide.tsx';
 
 type Keep = RemoteEditAnswer['keep'];

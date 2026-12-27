@@ -33,6 +33,9 @@ export type View = {
   keepMine: string[];
   send: string | null;
   alerts: string[];
+  /** The names of the buttons that confirm ticks, and the times shown with ticks and editors. */
+  confirms: (string | null)[];
+  times: (string | null)[];
   focus: string;
 };
 export type Run = { views: View[]; posts: { path: string; body: Fields }[]; readsAfterPosts: string[] };
@@ -126,6 +129,8 @@ async function main(): Promise<void> {
       keepMine: all("[data-dialog] [data-keep-mine-words]").map(text),
       send: body.querySelector("[data-send]") && `${text(body.querySelector("[data-send]"))}${body.querySelector("[data-send]")!.disabled ? " (disabled)" : ""}`,
       alerts: all("main [role=alert], [data-dialog] [role=alert], [data-comment] [role=alert]").map(text),
+      confirms: all("[data-ticks] button").map((button) => button.getAttribute("aria-label")),
+      times: all("[data-ticks] time, [data-editors] time").map((time) => time.getAttribute("datetime")),
       focus: dom.document.activeElement?.getAttribute("aria-label") ?? text(dom.document.activeElement),
     };
   };

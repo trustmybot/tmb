@@ -8,6 +8,7 @@ import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts"
 import { type Actor, openProjectStore, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../src/engine/index.ts";
 import type { ConflictRun, ConflictStep } from "./conflict-render.ts";
 import { github } from "./github-issue.ts";
+import { onRecordAt } from "./record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -18,15 +19,7 @@ let issueId: string;
 let dashboard: Dashboard | undefined;
 let remote: ReturnType<typeof github>;
 
-function onRecord<T>(work: (store: Store) => T, create = false): T {
-  const opened = openProjectStore(project, { create });
-  if (!opened.ok) throw opened.error;
-  try {
-    return work(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+const onRecord = <T>(work: (store: Store) => T, create = false): T => onRecordAt(project, work, create);
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-conflict-")));

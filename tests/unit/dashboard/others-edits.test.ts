@@ -4,9 +4,10 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { Run, Scenario, View } from "./others-edits-render.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const AT = "2026-12-20T10:00:00Z";
+const EARLIER = "2026-12-01T10:00:00Z";
 const ann = { login: "ann", at: AT, yours: false };
 const bob = { login: "bob", at: AT, yours: false };
 const unnamed = { login: null, at: AT, yours: false };
@@ -44,10 +45,12 @@ const SCENARIOS = {
   keptNow: { page: "issue", reads: [{ remote_edits: [title()] }, { remote_edits: [title(kept)] }], answers: [{ answers: [{ id: "E-title", result: "kept", edit: title(kept) }] }], steps: [compare("E-title"), answer("mine")] },
   changedAgain: { page: "issue", reads: [{ remote_edits: [title()] }, { remote_edits: [newer] }, { remote_edits: [] }], answers: [{ answers: [{ id: "E-title", result: "refused", why: "the token is old", edit: newer }] }, { answers: [{ id: "E-title", result: "taken" }] }], steps: [compare("E-title"), answer("mine"), answer("remote")] },
   stillAsked: { page: "issue", reads: [{ remote_edits: [title()] }, { remote_edits: [] }], answers: [{ answers: [{ id: "E-title", result: "refused", why: "the token is old", edit: { ...newer, state: "checking", editors: [], sure: false } }] }], steps: [compare("E-title"), answer("mine")] },
-  sameTextRefused: { page: "issue", reads: [{ remote_edits: [title()] }], answers: [{ answers: [{ id: "E-title", result: "refused", why: "the user's text is being put back on GitHub now", edit: title() }] }], steps: [compare("E-title"), answer("remote")] },
+  sameTextRefused: { page: "issue", reads: [{ remote_edits: [title()] }], answers: [{ answers: [{ id: "E-title", result: "refused", why: "the user's text is being put back on GitHub now, so nothing was done: answer once that is over", edit: title() }] }], steps: [compare("E-title"), answer("remote")] },
+  unknownReason: { page: "issue", reads: [{ remote_edits: [title()] }], answers: [{ answers: [{ id: "E-title", result: "refused", why: "a reason of a later tmb", edit: title() }] }], steps: [compare("E-title"), answer("remote")] },
   settledElsewhere: { page: "issue", reads: [{ remote_edits: [title()] }, { remote_edits: [] }], answers: [{ answers: [{ id: "E-title", result: "refused", why: "it is settled already: the record holds GitHub's text" }] }], steps: [compare("E-title"), answer("mine"), { key: "Escape" }] },
   failed: { page: "issue", reads: [{ remote_edits: [title()] }], steps: [compare("E-title"), answer("mine")] },
   ownChange: { page: "issue", reads: [{ remote_edits: [], pending: [conflict] }], steps: [{ press: "[data-waiting-change=title] button" }] },
+  ownChangeUnnamed: { page: "issue", reads: [{ remote_edits: [], pending: [{ ...conflict, theirsEditors: [], theirsChangedBy: null }] }], steps: [{ press: "[data-waiting-change=title] button" }] },
   pull: { page: "pull", reads: [{ remote_edits: [edit("comment"), edit("note", kept)] }, { remote_edits: [] }], answers: [{ answers: [{ id: "E-comment", result: "taken" }] }], steps: [compare("E-comment"), answer("remote")] },
   pullNone: { page: "pull", reads: [{}] },
   ticks: {
@@ -56,6 +59,7 @@ const SCENARIOS = {
     answers: [{ confirmed: [{ id: "T1", result: "confirmed" }] }],
     steps: [{ press: "[data-ticks] button" }],
   },
+  ticksApart: { page: "issue", reads: [{ ticks_to_confirm: [ticks("T1", [{ outcome: "It works", tickedBy: ann }, { outcome: "It is fast", tickedBy: { ...ann, at: EARLIER } }, { outcome: "It is safe", tickedBy: ann }])] }] },
   ticksRefused: { page: "issue", reads: [{ ticks_to_confirm: [ticks("T1", [{ outcome: "It works", tickedBy: ann }])] }, { ticks_to_confirm: [] }], answers: [{ confirmed: [{ id: "T1", result: "refused", why: "none of its ticks waits for a confirmation" }] }], steps: [{ press: "[data-ticks] button" }] },
 } satisfies Record<string, Scenario>;
 
@@ -65,7 +69,7 @@ beforeAll(async () => {
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`others-edits-render.ts exited ${code}: ${err}`);
   ({ runs } = JSON.parse(out) as { runs: typeof runs });
-});
+}, 60_000);
 
 const last = (name: keyof typeof SCENARIOS): View => runs[name].views.at(-1)!;
 const dialogOf = (name: keyof typeof SCENARIOS) => last(name).dialog!;
@@ -181,8 +185,9 @@ describe("an answer", () => {
   });
 
   test("refused for another reason says it, and does not say that the text changed", () => {
-    expect(dialogOf("sameTextRefused").text).toContain("The user's text is being put back on GitHub now.");
+    expect(dialogOf("sameTextRefused").text).toContain("Your text is being put back on GitHub now, so nothing was done. Answer once that is over.");
     expect(dialogOf("sameTextRefused").text).not.toContain("changed again");
+    expect(dialogOf("unknownReason").text).toContain("A reason of a later tmb.");
     const [, , refused, closed] = runs.settledElsewhere.views;
     expect(refused!.dialog!.text).toContain("It is settled already: the record holds GitHub's text.");
     expect(refused!.dialog!.buttons.every(({ disabled }) => disabled)).toBe(true);
@@ -202,7 +207,20 @@ test("with an unsent change of the user's own only the conflict dialog asks, and
   expect(asked!.dialog!.text).toMatch(/Edited on GitHub by you .+, ann .+\. GitHub may not name everyone who edited it\./);
 });
 
+test("a conflict whose editors GitHub does not name says when GitHub's text changed", () => {
+  const { dialog, times } = last("ownChangeUnnamed");
+  expect(dialog!.text).toContain("Edited on GitHub, which does not say by whom. Changed there ");
+  expect(times).toEqual([AT]);
+});
+
 describe("outcomes somebody else ticked", () => {
+  test("by one person at two times show each time, and the button names the person once", () => {
+    const { entries, times, confirms } = last("ticksApart");
+    expect(entries[0]!.marks[0]).toMatch(/^ann ticked “It works” and “It is safe” on GitHub .+ann ticked “It is fast” on GitHub .+Confirm/);
+    expect(times).toEqual([AT, EARLIER]);
+    expect(confirms).toEqual(["Confirm: ticked by ann"]);
+  });
+
   test("stand on the description's entry with who ticked which, and are confirmed by their edit's id", () => {
     const [page, confirmed] = runs.ticks.views;
     const [first, second] = page!.entries[0]!.marks;

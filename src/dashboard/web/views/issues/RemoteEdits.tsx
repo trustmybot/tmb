@@ -2,11 +2,12 @@
 // stays. Only its two buttons send anything, each with the token of the text shown. The texts are strangers': each is drawn as text.
 import { AlertIcon, PencilIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { type AnsweredRemoteEdit, type RemoteEditAnswer, type ShownRemoteEdit, type TextEditor, useRemoteEditAnswers } from '../../api/index.ts';
+import { type RemoteEditAnswer, type ShownRemoteEdit, type TextEditor, useRemoteEditAnswers } from '../../api/index.ts';
 import { Dialog } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
 import { EditorsLine } from './EditorsLine.tsx';
 import { diffLines } from './lineDiff.ts';
+import { refusedWords, sentence } from './refusedWords.ts';
 import { ONLY_ON_GITHUB, type Side, SideBySide, type SideWords, TextLines } from './SideBySide.tsx';
 
 const LIST = new Intl.ListFormat('en-GB');
@@ -33,9 +34,6 @@ function ownNewerEditWords(editors: readonly TextEditor[]): string {
   return `You edited GitHub's text after ${named.length === 0 ? 'somebody else' : names}. Keep mine replaces your newer edit too.`;
 }
 
-/** The engine's reason as a sentence of its own. */
-const sentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
-
 function RemoteEditMark({ edit, onCompare }: { edit: ShownRemoteEdit; onCompare: () => void }) {
   const isKept = edit.state === 'kept';
   const MarkIcon = isKept ? AlertIcon : PencilIcon;
@@ -56,12 +54,6 @@ export const keepMineWords = ({ why }: ShownRemoteEdit) =>
   why === null ? "Keep mine puts your text back on GitHub in place of GitHub's version, for everyone who can see it there." : `Keep mine keeps your text in tmb alone. ${sentence(why)}`;
 
 export const keptWords = ({ why }: ShownRemoteEdit) => (why === null ? 'You kept your text. The next sync puts it back on GitHub.' : `You kept your text, and GitHub shows another. ${sentence(why)}`);
-
-/** Why an answer to the text of `token` did nothing. */
-export function refusedWords({ why, edit }: AnsweredRemoteEdit, token: string): string {
-  if (edit === undefined || edit.token === token) return sentence(why ?? 'nothing was done');
-  return `GitHub's text changed again, so nothing was done. The newer text is shown here${edit.state === 'checking' ? '' : ': choose again'}.`;
-}
 
 /** Who edited the text and when, or that this is still asked, and the warning where the user's own edit is the newest. */
 export function EditedBy({ edit }: { edit: ShownRemoteEdit }) {

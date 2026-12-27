@@ -8,26 +8,31 @@ const LIST = new Intl.ListFormat('en-GB');
 const tickerOf = ({ tickedBy }: ShownTicks['outcomes'][number]) => (tickedBy === null ? 'Somebody' : (tickedBy.login ?? 'An account GitHub no longer names'));
 
 function Ticks({ ticks: { outcomes }, busy, onConfirm }: { ticks: ShownTicks; busy: boolean; onConfirm: () => void }) {
-  const byTicker = [...new Set(outcomes.map(tickerOf))].map((ticker) => ({ ticker, ticked: outcomes.filter((outcome) => tickerOf(outcome) === ticker) }));
+  const groupOf = (outcome: ShownTicks['outcomes'][number]) => `${tickerOf(outcome)} ${outcome.tickedBy?.at}`;
+  const groups = [...new Set(outcomes.map(groupOf))].map((key) => {
+    const ticked = outcomes.filter((outcome) => groupOf(outcome) === key);
+    return { key, ticked, ticker: tickerOf(ticked[0]!), at: ticked[0]!.tickedBy?.at };
+  });
+  const tickers = [...new Set(groups.map(({ ticker }) => ticker))];
   return (
     <div data-ticks className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <div className="flex min-w-0 items-start gap-1.5">
         <ChecklistIcon size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
         <div className="min-w-0 wrap-anywhere">
-          {byTicker.map(({ ticker, ticked }) => (
-            <p key={ticker}>
+          {groups.map(({ key, ticked, ticker, at }) => (
+            <p key={key}>
               <span className="font-semibold">{ticker}</span> ticked {LIST.format(ticked.map(({ outcome }) => `“${outcome}”`))} on GitHub
-              {ticked[0]!.tickedBy && (
+              {at !== undefined && (
                 <>
                   {' '}
-                  <RelativeTime value={ticked[0]!.tickedBy.at} />
+                  <RelativeTime value={at} />
                 </>
               )}
             </p>
           ))}
         </div>
       </div>
-      <Button size="small" aria-label={`Confirm: ticked by ${LIST.format(byTicker.map(({ ticker }) => ticker))}`} disabled={busy} onClick={onConfirm}>
+      <Button size="small" aria-label={`Confirm: ticked by ${LIST.format(tickers)}`} disabled={busy} onClick={onConfirm}>
         Confirm
       </Button>
       <span className="text-xs text-fg-muted">Confirming may close the issue.</span>

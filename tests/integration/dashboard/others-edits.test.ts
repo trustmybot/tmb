@@ -5,8 +5,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
-import { type Actor, openProjectStore, type ShownRemoteEdit, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { refusedWords } from "../../../src/dashboard/web/views/issues/refusedWords.ts";
+import { type Actor, type ShownRemoteEdit, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { github } from "./github-issue.ts";
+import { onRecordAt } from "./record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,15 +26,7 @@ let dashboard: Dashboard;
 let polls: number;
 let ids: { issue: string; note: string; pull: string; comment: string };
 
-function onRecord<T>(work: (store: Store) => T, create = false): T {
-  const opened = openProjectStore(project, { create });
-  if (!opened.ok) throw opened.error;
-  try {
-    return work(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+const onRecord = <T>(work: (store: Store) => T, create = false): T => onRecordAt(project, work, create);
 
 /** Ann's edit of a text as the syncer notes and judges it. */
 function edited(owner: Owner, field: "title" | "body", theirs: string, { inForce = "Mine", state = "open" as "open" | "ticked" } = {}): string {
@@ -188,6 +182,30 @@ describe("an answer", () => {
     const { issue, remote_edits } = (await api(`issues/${ids.issue}`)).body;
     expect([issue.title, issue.body, remote_edits.length]).toEqual(["Mine", "Their body", 1]);
   });
+});
+
+test("each refusal the engine words for the user is shown in the page's own words", async () => {
+  const over = edited({ issueId: ids.issue }, "body", "Their body", { inForce: BODY });
+  const title = edited({ issueId: ids.issue }, "title", "Theirs");
+  const blank = edited({ commentId: ids.comment }, "body", "");
+  const note = edited({ commentId: ids.note }, "body", "Their note");
+  const tokens = new Map([...(await issueEdits()), ...(await pullEdits())].map(({ id, token }) => [id, token]));
+  const later = new Date(Date.now() + 60_000).toISOString();
+  onRecord((store) => {
+    store.remoteEdits.end(SYNCER, { issueId: ids.issue }, "body");
+    store.remoteEdits.answer(HUMAN, note, "mine");
+    store.remoteEdits.beginSend(SYNCER, note, later);
+    store.pendingChanges.keep(HUMAN, { issueId: ids.issue, field: "title", value: "Mine, newer", base: "Mine", baseUpdatedAt: null, askedAt: "2026-12-25T00:00:00Z", why: null, theirs: null, state: "waiting" });
+  });
+  const answers = [over, title, blank, note].map((id) => ({ id, token: tokens.get(id)!, keep: "remote" }));
+  const refused = (await post(ANSWER, { answers })).body.answers as Parameters<typeof refusedWords>[0][];
+  expect(refused.every(({ why }) => why!.includes("the user"))).toBe(true);
+  expect(refused.map((each) => refusedWords(each, tokens.get(each.id)!))).toEqual([
+    "It is over: GitHub shows your text again.",
+    "A change of your own to this title waits on this same text, so nothing was done. Answer both at once with that change, on the issue's page.",
+    "The comment has no text on GitHub, and tmb keeps no comment without one, so nothing was done. You can only keep your own.",
+    "Your text is being put back on GitHub now, so nothing was done. Answer once that is over.",
+  ]);
 });
 
 test("a tick by somebody else is shown with who made it, and confirmed as the user", async () => {

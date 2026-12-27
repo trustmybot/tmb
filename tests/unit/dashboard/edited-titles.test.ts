@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { Run, Scenario, View } from "./others-edits-render.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const AT = "2026-12-20T10:00:00Z";
 const ann = { login: "ann", at: AT, yours: false };
@@ -48,7 +48,7 @@ beforeAll(async () => {
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`others-edits-render.ts exited ${code}: ${err}`);
   ({ runs } = JSON.parse(out) as { runs: typeof runs });
-});
+}, 60_000);
 
 const last = (name: keyof typeof SCENARIOS): View => runs[name].views.at(-1)!;
 const chosen = ({ titles }: View) => titles.map((row) => row.chosen);
@@ -134,7 +134,7 @@ describe("an answer", () => {
 
   test("offers a refused row only what it can still take", () => {
     const second = (name: "over" | "stillAsked" | "answeredElsewhere") => last(name).titles[1]!;
-    expect(second("over")).toMatchObject({ radios: [], refusal: "It is over: GitHub shows the user's text again." });
+    expect(second("over")).toMatchObject({ radios: [], refusal: "It is over: GitHub shows your text again." });
     expect(second("stillAsked")).toMatchObject({ radios: [], theirs: "GitHub's titleA newer title" });
     expect(second("answeredElsewhere")).toMatchObject({ radios: ["Use GitHub's version"], chosen: [], refusal: "It is being put back." });
     expect(last("answeredElsewhere").send).toBe("Send 2 answers");
