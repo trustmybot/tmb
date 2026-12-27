@@ -132,8 +132,8 @@ A run still going: wait for the worker's report; a close it is still fixing is t
 
 #### Step 9: Verify the close
 The worker closes its own task; you close docs tasks. `task_close` passes only when every item of the task's checklist is ticked and every check passes on the commit.
-Every item ticked: take the task as done, and check none of them again. An item the worker could not finish keeps the task in progress, with the reason beside it: judge the reason and settle the item yourself (`references/acceptance.md`).
-Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the user like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. Never put a file back yourself: the change may be the user's own.
+Every item ticked: take the task as done, and check none again. An item the worker could not finish keeps the task in progress, with its reason: judge that and settle the item yourself (`references/acceptance.md`).
+Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the user like a merge conflict: each file, how it changed, and the command that puts it back. Never put a file back yourself: the change may be the user's own.
 
 #### Step 10: Record what the code graph should learn
 A folder the task added in no area: the tmb-code-graph-knowledge skill.
@@ -157,7 +157,7 @@ One pull request per feature branch. Unless the user or the contributing guide s
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers.
-With a merge queue a merge only queues. Once merged, by you or the user, settle its issues, look at the base branch's checks, then run `tmb index` without asking (`references/acceptance.md`, "After a merge").
+With a merge queue a merge only queues. Once merged, by you or the user, settle its issues, look at the base branch's checks, then, and after each pull too, run `tmb index` and update what it lists (`references/acceptance.md`, "After a merge").
 
 ### The product check and the delivery report
 Read `references/acceptance.md` before you report a goal met or recommend delivery or merge.

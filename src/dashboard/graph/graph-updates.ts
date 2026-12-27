@@ -1,26 +1,23 @@
-// The updates of a repo's areas and concepts that the Code Graph page's Update button starts. Each runs
-// `tmb index --json` in the project folder as a child process of this dashboard's own executable, and what
-// it prints, line by line as it comes, is the update's state. One curator runs in a project at a time, so
-// one update does too: a request for the repo it is of joins it, and one for another repo is refused. The
-// state lives in this process only.
+// The updates of a repo's code graph that the Code Graph page's Update button starts. Each runs
+// `tmb index --json` in the project folder as a child process of this dashboard's own executable, and the
+// outcome it prints last is how the update ended. One process builds a project's graphs at a time, so
+// one update runs at a time too: a request for the repo it is of joins it, and one for another repo is
+// refused. The state lives in this process only.
 import { stripVTControlCharacters } from "node:util";
 import { HandlerError, type IndexLine, type IndexOutcome, resolveRepo, type Store } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import { graphRepos, lastLines, nameOf, ownCommand, repoKey } from "./graph-builds.ts";
 
-/** What an update does now: it builds the graph, or an agent writes the areas and concepts that were out of date. */
-export type UpdateStep = { name: "building" } | { name: "writing"; areas: number; concepts: number };
-
 export type UpdateOutcome = Omit<IndexOutcome, "event">;
 
 /**
  * One repo's update as GET /api/graph/updates answers it: `idle` when this dashboard started none, `running`
- * with the curator's run once known and whether it was told to stop, or `ended` with the command's outcome.
+ * with whether it was told to stop, or `ended` with the command's outcome.
  * `repo` is null in a project of one repo.
  */
 export type GraphUpdate =
   | { repo: string | null; state: "idle" }
-  | { repo: string | null; state: "running"; since: string; step: UpdateStep; runId: string | null; stopping: boolean }
+  | { repo: string | null; state: "running"; since: string; stopping: boolean }
   | { repo: string | null; state: "ended"; endedAt: string; outcome: UpdateOutcome };
 
 type RunningUpdate = Extract<GraphUpdate, { state: "running" }>;
@@ -36,7 +33,7 @@ export type UpdateRunner = (command: readonly string[], cwd: string, onLine: (li
 
 /** How much of the end of a command's stderr is kept, for the reason of a crash. */
 const STDERR_KEPT = 64 * 1024;
-/** How long an ended command's stderr is still read: a process the agent left behind may hold it open. */
+/** How long an ended command's stderr is still read: a process the command left behind may hold it open. */
 const STDERR_GRACE_MS = 1000;
 
 async function* textOf(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -80,18 +77,7 @@ function lineOf(text: string): IndexLine | null {
 }
 
 /** The outcome of an update whose command gave none. */
-const withoutOutcome = (state: "failed" | "stopped", runId: string | null, failedStep: UpdateOutcome["failedStep"], reason: string | null): UpdateOutcome => ({
-  state,
-  runId,
-  nothingOutOfDate: false,
-  renewed: 0,
-  removed: 0,
-  left: 0,
-  leftNames: { areas: [], concepts: [] },
-  removedUnasked: { areas: [], concepts: [] },
-  failedStep,
-  reason,
-});
+const withoutOutcome = (state: "failed" | "stopped", reason: string | null): UpdateOutcome => ({ state, compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason });
 
 export class GraphUpdates {
   private readonly updates = new Map<string, GraphUpdate>();
@@ -114,11 +100,11 @@ export class GraphUpdates {
   start(body: Json): UpdateAnswer {
     const repo = this.repoOf(body);
     const key = repoKey(repo);
-    if (this.current?.key === key) return { repo: repo.name, started: false, state: "running", message: `the areas and concepts of ${nameOf(repo)} are already being updated` };
+    if (this.current?.key === key) return { repo: repo.name, started: false, state: "running", message: `the code graph of ${nameOf(repo)} is already being updated` };
     if (this.current !== null) throw new HandlerError("refused", `${this.current.update.repo} is being updated, and one repo is updated at a time; try again once it ended`);
-    const update: RunningUpdate = { repo: repo.name, state: "running", since: this.stamp(), step: { name: "building" }, runId: null, stopping: false };
+    const update: RunningUpdate = { repo: repo.name, state: "running", since: this.stamp(), stopping: false };
     this.begin(key, update);
-    return { repo: repo.name, started: true, state: "running", message: `updating the areas and concepts of ${nameOf(repo)}` };
+    return { repo: repo.name, started: true, state: "running", message: `updating the code graph of ${nameOf(repo)}` };
   }
 
   /** Tells the running update of the repo `body` names to stop; it ends once its command has. */
@@ -129,7 +115,7 @@ export class GraphUpdates {
     return { repo: repo.name, stopping: true, message: `stopping the update of ${nameOf(repo)}` };
   }
 
-  /** Stops the update that runs, if one does, and waits for its end, so that no agent outlives the dashboard. */
+  /** Stops the update that runs, if one does, and waits for its end, so that no build outlives the dashboard. */
   async close(): Promise<void> {
     const ended = this.current?.ended;
     this.stopCurrent();
@@ -149,24 +135,17 @@ export class GraphUpdates {
 
   private begin(key: string, update: RunningUpdate): void {
     let outcome: UpdateOutcome | null = null;
-    let step: UpdateStep["name"] | null = null;
     const follow = (text: string): void => {
       const line = lineOf(text);
-      if (line === null) return;
-      if (line.event === "step") {
-        step = line.step;
-        update.step = line.step === "writing" ? { name: "writing", areas: line.areas, concepts: line.concepts } : { name: "building" };
-      } else if (line.event === "run") update.runId = line.runId;
-      else if (line.event === "outcome") {
-        const { event: _, ...told } = line;
-        outcome = { ...told, reason: told.reason === null ? null : stripVTControlCharacters(told.reason) };
-      }
+      if (line?.event !== "outcome") return;
+      const { event: _, ...told } = line;
+      outcome = { ...told, reason: told.reason === null ? null : stripVTControlCharacters(told.reason) };
     };
     const end = (without: () => UpdateOutcome): void => {
       this.updates.set(key, { repo: update.repo, state: "ended", endedAt: this.stamp(), outcome: outcome ?? without() });
       this.current = null;
     };
-    const failed = (reason: string) => withoutOutcome("failed", update.runId, step, reason);
+    const failed = (reason: string) => withoutOutcome("failed", reason);
     let command: RunningCommand;
     try {
       command = this.run(updateCommand(update.repo, this.self()), this.projectDir, follow);
@@ -179,7 +158,7 @@ export class GraphUpdates {
       ({ exitCode, stderr }) =>
         end(() =>
           // Stopped before the command listened for the signal, it ends with no outcome, which is no crash.
-          update.stopping ? withoutOutcome("stopped", update.runId, null, null) : failed(lastLines(stderr) || `the command ended with exit code ${exitCode} and gave no reason`),
+          update.stopping ? withoutOutcome("stopped", null) : failed(lastLines(stderr) || `the command ended with exit code ${exitCode} and gave no reason`),
         ),
       (error: unknown) => end(() => failed(couldNotRun(error))),
     );

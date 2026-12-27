@@ -6,7 +6,7 @@ export const CAPABILITIES = ["read-files", "edit-files", "run-commands"] as cons
 export type Capability = (typeof CAPABILITIES)[number];
 
 /** The roles a rule's header may name: tmb's own. */
-export const RULE_ROLES = ["planner", "worker", "reviewer", "curator"] as const;
+export const RULE_ROLES = ["planner", "worker", "reviewer"] as const;
 export type RuleRole = (typeof RULE_ROLES)[number];
 
 /** A role's or a skill's file: the header's name and description, and the body after the header. */

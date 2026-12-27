@@ -40,7 +40,7 @@ describe("the code graph from the dashboard's build", () => {
       await client.close();
     }
 
-    expect(run(["index"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("Every area and concept still matches code that exists.") });
+    expect(run(["index"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("No area or concept is marked outdated.") });
   });
 });
 

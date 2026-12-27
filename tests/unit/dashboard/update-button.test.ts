@@ -1,16 +1,21 @@
 // The Code Graph's Update button: when it shows, the update it starts with one press, what stands in its place
-// while the update runs, and the line that says how it ended.
-import { Database } from "bun:sqlite";
+// while the update runs, the line that says how it ended, and the request to copy for the outdated entries.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import { RecordQueries } from "../../../src/dashboard/record/index.ts";
-import { parseRunFilters, parseRunSort } from "../../../src/dashboard/record/run-filters.ts";
-import { openRecord } from "../../lib/record.ts";
 import type { UpdateReport } from "./update-button-render.ts";
 
 setDefaultTimeout(30_000);
 
-const { endWords, namesBehind, outputOf, staleWords, stepWords } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "updateWords.ts"));
+const { endWords, outputOf, staleWords, updateRequest } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "updateWords.ts"));
+
+const REQUEST = `@bro In the code graph of the repo shop-api, 1 area and 2 concepts no longer match the code. Use the tmb-code-graph-knowledge skill to bring each one below up to date, or to remove it. This request approves nothing else.
+
+Areas:
+- web
+
+Concepts:
+- Paging
+- Refund request`;
 
 const names = (count: number) => Array.from({ length: count }, (_, i) => `Part ${i + 1}`);
 
@@ -24,8 +29,8 @@ beforeAll(async () => {
 });
 
 describe("the Update button", () => {
-  test("stands left of Search with the warning icon while something is stale, described by the counts", () => {
-    expect(report.stale.buttons).toEqual(["Update", "Search"]);
+  test("stands left of Copy request and Search with the warning icon while something is stale, described by the counts", () => {
+    expect(report.stale.buttons).toEqual(["Update", "Copy request", "Search"]);
     expect(report.stale).toMatchObject({ button: { icon: expect.stringContaining("octicon-alert") }, tip: "1 area and 2 concepts need an update" });
   });
 
@@ -41,31 +46,13 @@ describe("the Update button", () => {
     ]);
   });
 
-  test("while the update runs, its place says Updating with an icon, the step in words and Stop", () => {
-    expect(report.building).toMatchObject({ buttons: ["Stop", "Search"], updating: { text: "Updating", hasIcon: true, href: null }, tip: "Building the code graph", end: null });
-    expect(report.writing).toMatchObject({ updating: { text: "Updating", href: "#/runs?q=RUN1" }, tip: "An agent is updating 1 area and 20 concepts" });
-  });
-
-  test("with a repo chosen, its link opens Runs with the run found, though a curator's run is in no repo", async () => {
-    const { href } = report.inRepo.updating!;
-    expect(href).toBe("#/runs?account=octocat&q=RUN1");
-    const record = openRecord({ repos: { "shop-api": { base_branch: "main" } } });
-    try {
-      const runId = record.store.appendRun({ kind: "agent", role: "curator", host: "claude-code" }, { role: "curator", startedAt: "2026-01-01T10:00:00.000Z" });
-      const db = new Database(record.path, { readonly: true });
-      const params = new URLSearchParams(href!.split("?")[1]!.replace("RUN1", runId));
-      const read = (repo?: string) => new RecordQueries(db).runList({ filters: parseRunFilters(params), sort: parseRunSort(params), offset: 0 }, repo).rows.map(({ row }) => row.id);
-      expect(read(params.get("repo") ?? undefined)).toEqual([runId]);
-      expect(read("shop-api")).toEqual([]);
-      db.close();
-    } finally {
-      record.close();
-    }
+  test("while the update runs, its place says Updating with an icon, what it does and Stop, and links to no run", () => {
+    expect(report.running).toMatchObject({ buttons: ["Stop", "Search"], updating: { text: "Updating", hasIcon: true, links: 0 }, tip: "Bringing the code graph up to date", end: null });
   });
 
   test("a page opened while it runs shows the same, also with nothing stale and on another level", () => {
-    expect(report.reloaded).toEqual(report.writing);
-    expect(report.onArea).toEqual(report.writing);
+    expect(report.reloaded).toEqual(report.running);
+    expect(report.onArea).toEqual(report.running);
   });
 
   test("once told to stop, says so until the update ended", () => {
@@ -78,52 +65,64 @@ describe("the Update button", () => {
 });
 
 describe("the line of an update's end", () => {
-  test("shows with an icon, the names behind it, and the graph read again, whose stale entries keep the button", () => {
-    expect(report.ended).toMatchObject({ button: { text: "Update" }, tip: "1 area needs an update", end: { text: "Update done: 1 renewed, 1 removed, 1 left.", state: "done", hasIcon: true, names: null } });
+  test("says the graph is up to date and how much is outdated, and the graph read again keeps the buttons for it", () => {
+    expect(report.ended).toMatchObject({
+      buttons: ["Update", "Copy request", "Search"],
+      tip: "1 area needs an update",
+      end: { text: "The code graph is up to date. 1 area or concept is outdated.", state: "done", hasIcon: true },
+    });
     expect(report.mapReads.onceEnded).toBeGreaterThan(report.mapReads.whileRunning);
-    expect(report.named.end!.names).toBe("Areas still out of dateweb" + "Concepts removed though the agent was not asked toLogin");
   });
 
   test("goes when dismissed, and is not there for an update that ended before the page was opened", () => {
     expect(report.dismissed.end).toBeNull();
     expect(report.endedBefore.end).toBeNull();
-    expect(report.busy.end).toMatchObject({ state: "busy", hasIcon: true });
+    expect(report.failed.end).toEqual({ text: "Update failed: its base branch has no commit.", state: "failed", hasIcon: true });
   });
 
-  const outcome = { state: "done", runId: null, nothingOutOfDate: false, renewed: 0, removed: 0, left: 0, leftNames: { areas: [], concepts: [] }, removedUnasked: { areas: [], concepts: [] }, failedStep: null, reason: null };
+  const outcome = { state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null };
 
   test.each([
-    [{ renewed: 19, removed: 1, left: 1 }, "Update done: 19 renewed, 1 removed, 1 left."],
-    [{ nothingOutOfDate: true }, "Nothing was out of date: every area and concept still matches code that exists."],
-    [{ state: "busy", left: 3, reason: "a curator is running" }, "Update not started: another agent is updating areas and concepts in this project. Try again once it has ended."],
+    [{}, "The code graph is up to date. No area or concept is outdated."],
+    [{ outdatedBefore: 21 }, "The code graph is up to date. 21 areas and concepts are outdated."],
     [{ state: "stopped" }, "Update stopped."],
-    [{ state: "stopped", renewed: 2, left: 4 }, "Update stopped: 2 renewed, 0 removed, 4 left."],
-    [{ state: "failed", left: 4, reason: "the project is frozen" }, "Update failed: the project is frozen."],
-    [{ state: "failed", renewed: 1, left: 3, reason: "the host exited with code 1" }, "Update failed: the host exited with code 1. Before that: 1 renewed, 0 removed, 3 left."],
+    [{ state: "failed", reason: "its base branch has no commit" }, "Update failed: its base branch has no commit."],
     [{ state: "failed", reason: "error: no code-graph\n  at load" }, "Update failed: it ended without a result. Its last output is below."],
   ])("%j reads as one line", (part, words) => {
     expect(endWords({ ...outcome, ...part })).toBe(words);
   });
 
   test("a reason of one line is in the line, and one of several stands under it", () => {
-    expect(outputOf("frozen")).toBeNull();
+    expect(outputOf("no commit")).toBeNull();
     expect(outputOf("error\n  at load")).toBe("error\n  at load");
-  });
-
-  test("has no names behind it when nothing is left or gone unasked", () => {
-    expect(namesBehind(outcome)).toEqual([]);
-    expect(namesBehind({ ...outcome, leftNames: { areas: [], concepts: ["Paging"] }, removedUnasked: { areas: ["web"], concepts: [] } })).toEqual([
-      { heading: "Concepts still out of date", names: ["Paging"] },
-      { heading: "Areas removed though the agent was not asked to", names: ["web"] },
-    ]);
   });
 });
 
-test("the words for what is stale and for a step count areas and concepts, in the singular for one alone", () => {
+describe("the request to copy", () => {
+  test("names the outdated entries for a planner, and the button says it was copied and opens nothing", () => {
+    expect(report.copies).toEqual([REQUEST]);
+    expect(report.copied).toMatchObject({ buttons: ["Update", "Copied", "Search"], dialog: null });
+  });
+
+  test("shows selected where there is no clipboard or it refuses, and the button never says Copied", () => {
+    for (const shown of [report.clipboardRefused, report.noClipboard]) {
+      expect(shown).toMatchObject({ buttons: ["Update", "Copy request", "Search"], dialog: { request: REQUEST, selected: REQUEST, hasFocus: true } });
+    }
+    expect(report.closed.dialog).toBeNull();
+  });
+
+  test("names every entry, has no heading over nothing, and asks about this project's repo where that has no name", () => {
+    const request = updateRequest({ areas: [], concepts: names(300) }, null) as string;
+    expect(request).toStartWith("@bro In the code graph of this project's repo, 300 concepts no longer match the code.");
+    expect(request.split("\n").filter((line) => line.startsWith("- "))).toEqual(names(300).map((name) => `- ${name}`));
+    expect(request).not.toContain("Areas:");
+    expect(updateRequest({ areas: ["web"], concepts: [] }, "tmb")).toContain("1 area no longer matches the code");
+  });
+});
+
+test("the words for what is stale count areas and concepts, in the singular for one alone", () => {
   expect(staleWords({ areas: names(1), concepts: names(20) })).toBe("1 area and 20 concepts need an update");
   expect(staleWords({ areas: [], concepts: names(1) })).toBe("1 concept needs an update");
   expect(staleWords({ areas: names(2), concepts: [] })).toBe("2 areas need an update");
   expect(staleWords({ areas: [], concepts: [] })).toBeNull();
-  expect(stepWords({ name: "building" })).toBe("Building the code graph");
-  expect(stepWords({ name: "writing", areas: 0, concepts: 1 })).toBe("An agent is updating 1 concept");
 });

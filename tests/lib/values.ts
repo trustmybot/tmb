@@ -17,11 +17,10 @@ export const SYNC_OFF = {
   releases: { enabled: false },
 } satisfies Required<Omit<SyncSettings, "enabled" | "preset" | "mentions_from">>;
 
-/** The `role_models` setting `tmb init` writes on Claude Code: a default for the worker, the reviewer and the curator. */
+/** The `role_models` setting `tmb init` writes on Claude Code: a default for the worker and the reviewer. */
 export const CLAUDE_CODE_DEFAULT_MODELS = {
   "claude-code": {
     worker: { model: "claude-opus-5-6", effort: "medium" },
     reviewer: { model: "claude-opus-5-6", effort: "medium" },
-    curator: { model: "claude-opus-5-6", effort: "medium" },
   },
 } satisfies HostRoleModels;

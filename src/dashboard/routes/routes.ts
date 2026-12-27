@@ -257,7 +257,7 @@ export class DashboardRoutes {
       // Each repo's build here, whoever asked for it: queued, running since when, or how it ended.
       "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
       "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
-      // Each repo's update of its areas and concepts by an agent: its step, or how it ended.
+      // Each repo's `tmb index` that its Update button started: running since when, or how it ended.
       "/api/graph/updates": (req: RouteRequest) => this.graph.updateList(req),
       "/api/graph/update": { POST: this.write((_, body) => this.graph.updates.start(body), { build: true }) },
       "/api/graph/update/stop": { POST: this.write((_, body) => this.graph.updates.stop(body), { build: true }) },

@@ -1,6 +1,6 @@
-// Updates of areas and concepts started from the Code Graph page: POST /api/graph/update runs `tmb index --json`
+// Updates of the code graph started from the Code Graph page: POST /api/graph/update runs `tmb index --json`
 // for one repo, POST /api/graph/update/stop ends it by its command's own stop, and GET /api/graph/updates
-// answers each repo's step, run and end as the command's lines tell them. No child process runs here.
+// answers each repo's state and end as the command's last line tells it. No child process runs here.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { REASON_LINES, type UpdateRunner, updateCommand } from "../../../src/dashboard/graph/index.ts";
@@ -26,9 +26,8 @@ afterAll(() => {
   oneRepo.close();
 });
 
-const NO_NAMES = { areas: [], concepts: [] };
-const OUTCOME = { state: "done", runId: "RUN1", nothingOutOfDate: false, renewed: 2, removed: 1, left: 1, leftNames: { areas: ["billing"], concepts: [] }, removedUnasked: { areas: [], concepts: ["Paging"] }, failedStep: null, reason: null };
-const WITHOUT_OUTCOME = { nothingOutOfDate: false, renewed: 0, removed: 0, left: 0, leftNames: NO_NAMES, removedUnasked: NO_NAMES };
+const WITHOUT_OUTCOME = { compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0 };
+const OUTCOME = { ...WITHOUT_OUTCOME, state: "done", outdatedBefore: 3, reason: null };
 
 type Call = { command: readonly string[]; cwd: string; say: (line: unknown) => void; end: (exitCode: number, stderr?: string) => Promise<void>; fail: (error: Error) => Promise<void>; stops: number };
 
@@ -61,7 +60,7 @@ const messageOf = async (answer: Response) => ((await answer.json()) as { messag
 describe("starting an update", () => {
   test("runs tmb index in the project folder: for the repo by name in a workspace, for none in a project of one repo", async () => {
     const many = dashboard(workspace);
-    expect(await (await many.start({ repo: "shop" })).json()).toEqual({ repo: "shop", started: true, state: "running", message: "updating the areas and concepts of shop" });
+    expect(await (await many.start({ repo: "shop" })).json()).toEqual({ repo: "shop", started: true, state: "running", message: "updating the code graph of shop" });
     expect(many.calls.map(({ command, cwd }) => [command, cwd])).toEqual([[["/bin/tmb", "index", "shop", "--json"], workspace.dir]]);
     const one = dashboard(oneRepo);
     expect((await one.start({})).status).toBe(200);
@@ -73,7 +72,7 @@ describe("starting an update", () => {
   test("a second request for the repo joins its update, and one for another repo is refused until it ended", async () => {
     const { calls, start } = dashboard(workspace);
     await start({ repo: "shop" });
-    expect(await (await start({ repo: "shop" })).json()).toMatchObject({ started: false, state: "running", message: "the areas and concepts of shop are already being updated" });
+    expect(await (await start({ repo: "shop" })).json()).toMatchObject({ started: false, state: "running", message: "the code graph of shop is already being updated" });
     const other = await start({ repo: "api" });
     expect(other.status).toBe(409);
     expect(await messageOf(other)).toBe("shop is being updated, and one repo is updated at a time; try again once it ended");
@@ -101,35 +100,32 @@ describe("starting an update", () => {
 });
 
 describe("an update's state", () => {
-  test("follows the command's lines from its step to its run to its outcome", async () => {
+  test("runs until the command ends, with the outcome it printed last", async () => {
     const { calls, start, list, of } = dashboard(workspace);
     expect(await list()).toEqual([{ repo: "api", state: "idle" }, { repo: "shop", state: "idle" }]);
     await start({ repo: "shop" });
     const [call] = calls;
     call!.say({ event: "step", step: "building" });
-    expect(await of("shop")).toEqual({ repo: "shop", state: "running", since: expect.any(String), step: { name: "building" }, runId: null, stopping: false });
-    call!.say({ event: "step", step: "writing", areas: 1, concepts: 20 });
-    call!.say({ event: "run", runId: "RUN1" });
-    expect(await of("shop")).toMatchObject({ step: { name: "writing", areas: 1, concepts: 20 }, runId: "RUN1" });
+    expect(await of("shop")).toEqual({ repo: "shop", state: "running", since: expect.any(String), stopping: false });
     call!.say({ event: "outcome", ...OUTCOME });
     await call!.end(0);
     expect(await of("shop")).toEqual({ repo: "shop", state: "ended", endedAt: expect.any(String), outcome: OUTCOME });
     expect(await of("api")).toEqual({ repo: "api", state: "idle" });
   });
 
-  test("an end with no outcome is a failure at its step, with the last lines of stderr as the reason", async () => {
+  test("an end with no outcome is a failure, with the last lines of stderr as the reason", async () => {
     const { calls, start, of } = dashboard(workspace);
     await start({ repo: "shop" });
     calls[0]!.say("not JSON");
     calls[0]!.say({ event: "step", step: "building" });
     await calls[0]!.end(134, Array.from({ length: REASON_LINES + 3 }, (_, i) => `line ${i}`).join("\n"));
     const { outcome } = await of("shop");
-    expect(outcome).toMatchObject({ ...WITHOUT_OUTCOME, state: "failed", failedStep: "building" });
+    expect(outcome).toMatchObject({ ...WITHOUT_OUTCOME, state: "failed" });
     expect(outcome.reason.split("\n")).toHaveLength(REASON_LINES);
     expect(outcome.reason).toEndWith(`line ${REASON_LINES + 2}`);
     await start({ repo: "shop" });
     await calls[1]!.end(9);
-    expect((await of("shop")).outcome).toMatchObject({ state: "failed", failedStep: null, reason: "the command ended with exit code 9 and gave no reason" });
+    expect((await of("shop")).outcome).toMatchObject({ state: "failed", reason: "the command ended with exit code 9 and gave no reason" });
   });
 
   test("a failure's reason holds no terminal escape sequence, from stderr or from the outcome, and keeps its line breaks", async () => {
@@ -178,7 +174,7 @@ describe("stopping an update", () => {
     await start({ repo: "shop" });
     await stop({ repo: "shop" });
     await calls[0]!.end(143);
-    expect((await of("shop")).outcome).toEqual({ ...WITHOUT_OUTCOME, state: "stopped", runId: null, failedStep: null, reason: null });
+    expect((await of("shop")).outcome).toEqual({ ...WITHOUT_OUTCOME, state: "stopped", reason: null });
   });
 
   test("closing stops the update that runs and waits for its end; with none it is done at once", async () => {
