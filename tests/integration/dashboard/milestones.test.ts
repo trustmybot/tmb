@@ -242,7 +242,7 @@ describe("the Milestones card and a milestone's page", () => {
     expect(issue!.found[DRAWER]).toEqual([]);
   });
 
-  test("the addresses of Milestones, Labels and Types each open the Issues page with the Manage drawer over it, three cards side by side, the address's card scrolled into view", async () => {
+  test("the addresses of Milestones, Labels, Types and Sync each open the Issues page with the Manage drawer over it, four cards side by side, the address's card scrolled into view", async () => {
     const cards = `${DRAWER} section[data-manage-card]`;
     const headings = `${cards} > h3`;
     const iconed = `${cards} > h3 > svg[aria-hidden="true"]`;
@@ -251,13 +251,13 @@ describe("the Milestones card and a milestone's page", () => {
     const pageTitles = "main h2";
     const backLinks = 'a[aria-label^="Back to"]';
     const selectors = [DRAWER, name, headings, iconed, behind, pageTitles, backLinks, "[data-drawer-backdrop]", `${DRAWER} button[aria-label="Close ${MANAGE}"]`, `${IN_MILESTONES} button`];
-    const shown = await render(["#/milestones", "#/labels", "#/types"].map((hash) => ({ hash, texts: [NOTE, "In no milestone", "Alpha"], selectors })));
+    const shown = await render(["#/milestones", "#/labels", "#/types", "#/sync"].map((hash) => ({ hash, texts: [NOTE, "In no milestone", "Alpha"], selectors })));
     for (const [at, step] of shown.entries()) {
-      const card = ["Milestones", "Labels", "Types"][at]!;
+      const card = ["Milestones", "Labels", "Types", "Sync"][at]!;
       expect(step.found[DRAWER]).toHaveLength(1);
       expect(step.found[name]).toEqual([MANAGE]);
-      expect(step.found[headings]).toEqual(["Milestones", "Labels", "Types"]);
-      expect(step.found[iconed]).toHaveLength(3);
+      expect(step.found[headings]).toEqual(["Milestones", "Labels", "Types", "Sync"]);
+      expect(step.found[iconed]).toHaveLength(4);
       expect(step.found["[data-drawer-backdrop]"]).toHaveLength(1);
       expect(step.found[`${DRAWER} button[aria-label="Close ${MANAGE}"]`]).toHaveLength(1);
       // The Issues list stays behind the drawer, and no page title or Back button of the old pages is left.
@@ -266,7 +266,7 @@ describe("the Milestones card and a milestone's page", () => {
       expect(step.found[backLinks]).toEqual([]);
       expect(step.found[`${IN_MILESTONES} button`]).toContain("New milestone");
       expect(step.scrolledTo.filter((text) => text.startsWith(card))).toHaveLength(1);
-      expect(step.hash).toBe(["#/milestones", "#/labels", "#/types"][at]!);
+      expect(step.hash).toBe(["#/milestones", "#/labels", "#/types", "#/sync"][at]!);
     }
   });
 

@@ -132,7 +132,7 @@ export { API_BILLING, hearsAtTurns, type HostModelRules, hostTakesServer, isAnot
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
-export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type SyncFilter, type SyncInForce, type SyncState, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
+export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type IssueSyncPush, type SyncFilter, type SyncInForce, type SyncState, SYNC_VALUES, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
 export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";

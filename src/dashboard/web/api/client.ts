@@ -1974,6 +1974,50 @@ export function useTypesSave() {
   });
 }
 
+/** A kind of what tmb sends to GitHub, as the `sync.issues.push` setting names it. */
+export type SyncPush = 'fields' | 'issues' | 'notes' | 'decisions';
+
+/** What a `sync` setting sends, and whether sync, or its issues, is off, which holds it back. */
+interface SyncSends {
+  push: SyncPush[];
+  sync_off: boolean;
+  issues_off: boolean;
+}
+
+/** A repo whose own `sync` setting decides what it sends. */
+export interface RepoSync extends SyncSends {
+  repo: string;
+}
+
+/** A local issue, note or decision queued for GitHub. */
+export interface QueuedPost {
+  kind: Exclude<SyncPush, 'fields'>;
+  state: 'refused' | 'waiting' | 'sending';
+  why: string | null;
+  asked_at: string;
+  issue_id: string;
+  issue_title: string;
+  /** Whether the project's choice decides for its repo, so that turning its kind off drops it. */
+  follows_project: boolean;
+}
+
+/** GET /api/sync: what the project sends to GitHub, each repo with its own choice, and what is queued, the refused first. */
+export interface ProjectSync extends SyncSends {
+  /** Every kind there is to choose, in the engine's order. */
+  kinds: SyncPush[];
+  own_repos: RepoSync[];
+  posts: QueuedPost[];
+}
+
+/** Saves the whole list of what tmb sends; `read` is the list the page read, as for the labels. */
+export function useSyncSave() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { push: SyncPush[]; read: SyncPush[] }) => postJson('sync', body),
+    onSuccess: () => refetchRecordReads(client),
+  });
+}
+
 /** GET /api/theme: the project's Theme settings, each its own value or its default. */
 export const readTheme = () => getJson<ThemeValues>('theme');
 

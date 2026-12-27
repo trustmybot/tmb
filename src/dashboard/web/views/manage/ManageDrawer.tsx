@@ -1,16 +1,18 @@
-// The Manage drawer over the Issues page: Milestones, Labels and Types as three cards side by side, each scrolling on its own.
+// The Manage drawer over the Issues page: Milestones, Labels, Types and Sync as four cards side by side, each scrolling on its own.
 // It stays in the Issues page while closed, so that it can slide out.
 import { type ReactNode, useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { Drawer, PAGE_NAME, replaceHash, subscribeHash } from '../../shared/index.ts';
 import { MANAGE_BUTTON_ID, MANAGE_LABEL, MANAGED_PAGES, type ManagedPage, manageCloseHref, movedMilestonesHref } from '../issues/index.ts';
 import { LabelsView, UNSAVED_MARK } from '../labels/index.ts';
 import { MilestonesView } from '../milestones/index.ts';
+import { SyncView } from '../sync/index.ts';
 import { TypesView } from '../types/index.ts';
 
 const CARD_CONTENT: Readonly<Record<ManagedPage, () => ReactNode>> = {
   milestones: () => <MilestonesView />,
   labels: () => <LabelsView />,
   types: () => <TypesView />,
+  sync: () => <SyncView />,
 };
 
 const CARD_ATTRIBUTE = 'data-manage-card';
