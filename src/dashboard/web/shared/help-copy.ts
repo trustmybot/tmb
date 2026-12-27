@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'messages';
+export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'sync' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'messages';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -50,8 +50,8 @@ const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
 
 const TASK_USE = 'the work on a task and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used.';
 
-/** The pages with no product tour of their own: the lists the Manage drawer shows over the Issues page, and one milestone's page. */
-type UntouredPage = 'milestones' | 'labels' | 'types';
+/** The pages with no product tour of their own: the cards the Manage drawer shows over the Issues page, and one milestone's page. */
+type UntouredPage = 'milestones' | 'labels' | 'types' | 'sync';
 
 /** Each page's product tour, in the order its steps are shown. */
 export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> = {
@@ -70,7 +70,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
     pinStep('an issue'),
-    { target: 'manage-issues', title: 'Milestones, labels and types', text: '[Manage] opens [Milestones], [Labels] and [Types] side by side in a drawer, the lists an issue takes its milestone, labels and type from.' },
+    { target: 'manage-issues', title: 'Issue lists and sync', text: '[Manage] opens four cards in a drawer: [Milestones], [Labels] and [Types], the lists an issue takes its own from, and [Sync], which says what tmb sends to GitHub.' },
     trajectoryStep('issues'),
   ],
   issue: [
@@ -152,6 +152,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   milestones: 'Milestones',
   labels: 'Labels',
   types: 'Types',
+  sync: 'Sync',
   insights: 'Insights',
   code: 'Code Graph',
   ...DETAIL_PAGE,
