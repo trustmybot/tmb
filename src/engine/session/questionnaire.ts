@@ -2,28 +2,9 @@
 // engine, in a shape no host owns. A host's adapter lays it out for the host's question UI; the
 // terminal walks it one question at a time. Both ask the same thing.
 import { NOT_REPEATED } from "../workspace/index.ts";
+import { optionOf, type QuestionKind, type QuestionOption, unofferedValue } from "./option-text.ts";
 
-/** How a question is answered: one option, any number of them, or a yes or no the Human alone gives. */
-export type QuestionKind = "pick_one" | "pick_several" | "consent";
-
-export type QuestionOption = {
-  /** What the answer holds when this option is picked. */
-  value: string;
-  /** The option in a few words. */
-  label: string;
-  /** What the Human reads beside the label; on a card the planner shows, one short clause. */
-  detail: string;
-  /** The option tmb recommends, with `reason`. A consent question has none. */
-  recommended?: true;
-  /** Why tmb recommends it, as the rest of a sentence. */
-  reason?: string;
-  /** The value stored now, on a second run. */
-  stored?: true;
-  /** The label is read back as the answer without the option it came from, so a question UI shows it whole, never cut, and only the same text, case included, names it: another case may be an option no longer here. */
-  whole?: true;
-  /** In a pick-several question: the option that means none of the others, picked alone. */
-  clears?: true;
-};
+export type { QuestionKind, QuestionOption };
 
 export type Question = {
   /** The question's name in the answers. */
@@ -104,20 +85,7 @@ export function foundSentence(question: Question): string {
   return question.found.length === 0 ? "" : `tmb found: ${question.found.join("; ")}.`;
 }
 
-/** The option a text names, by its value or its label: the one it matches exactly, else one it matches in another case. */
-export function optionOf({ options }: Question, text: string): QuestionOption | undefined {
-  const given = text.trim();
-  const wanted = given.toLowerCase();
-  const inAnyCase = options.filter((option) => !option.whole);
-  return (
-    options.find((option) => option.value === given) ??
-    options.find((option) => option.label === given) ??
-    inAnyCase.find((option) => option.value.toLowerCase() === wanted) ??
-    inAnyCase.find((option) => option.label.toLowerCase() === wanted)
-  );
-}
-
-/** Whether a text is an option's value or label. */
+/** Whether a text is an option's value or label, marked or not. */
 export function namesOption(question: Question, text: string): boolean {
   return optionOf(question, text) !== undefined;
 }
@@ -140,7 +108,7 @@ function oneValue(question: Question, given: unknown): { value: string; clears: 
   const option = optionOf(question, given);
   if (option !== undefined) return { value: option.value, clears: option.clears === true };
   if (question.other === null) throw refusedAnswer(question);
-  return { value: given.trim(), clears: false };
+  return { value: unofferedValue(question, given), clears: false };
 }
 
 /**

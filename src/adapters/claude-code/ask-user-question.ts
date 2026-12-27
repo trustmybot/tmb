@@ -1,7 +1,7 @@
 // "Ask the Human" on Claude Code: a questionnaire laid out as the cards its AskUserQuestion tool
 // takes, and that tool's answers read back by question. The tool's limits live in host.ts.
-import { type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi } from "../../engine/index.ts";
-import { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, optionNamed, pickedTexts, questionText, type ShownOption, typedTexts, unknownKey } from "../common/index.ts";
+import { type Answers, cardMarksOf, foundSentence, givenTexts, type OfferedOption, offeredOption, type Question, type Questionnaire, type QuestionOption, type QuestionUi, unofferedValue } from "../../engine/index.ts";
+import { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, questionText, typedTexts, unknownKey } from "../common/index.ts";
 import { ASK_TOOL } from "./host.ts";
 
 /** One option of a card's question, as AskUserQuestion takes it. */
@@ -22,23 +22,18 @@ export type AskUserQuestionLayout = {
 };
 
 /** A card question with the option each of its labels stands for in the questionnaire. */
-type Part = { id: string; card: CardQuestion; labelled: ShownOption[] };
+type Part = { id: string; card: CardQuestion; labelled: OfferedOption[] };
 
 function clip(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
 }
 
-const MARKS = { both: " (stored now, recommended)", stored: " (stored now)", recommended: " (Recommended)" } as const;
-
-function labelOf(option: QuestionOption): string {
-  const mark = option.stored && option.recommended ? MARKS.both : option.stored ? MARKS.stored : option.recommended ? MARKS.recommended : "";
-  return `${option.whole ? option.label : clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
-}
-
-/** A picked label without the mark labelOf put on it: the options may have changed since the cards were laid out. */
-function unmarked(label: string): string {
-  const mark = Object.values(MARKS).find((each) => label.toLowerCase().endsWith(each.toLowerCase()));
-  return mark === undefined ? label : label.slice(0, -mark.length);
+/** An option's label, cut to leave room for its marks, and with them. */
+function labelOf(option: QuestionOption): { cut: string; label: string } {
+  const marks = cardMarksOf(option);
+  const mark = marks === "" ? "" : ` ${marks}`;
+  const cut = option.whole ? option.label : clip(option.label, ASK_TOOL.labelLength - mark.length);
+  return { cut, label: `${cut}${mark}` };
 }
 
 function header(topic: string, part: number, parts: number): string {
@@ -66,7 +61,7 @@ function partsOf(question: Question): Part[] {
   const groups: QuestionOption[][] = [];
   for (let at = 0; at < offered.length; at += size) groups.push(offered.slice(at, at + size));
   return groups.map((group, at) => {
-    const labelled = group.map((option) => ({ label: labelOf(option), unmarked: option.label, option }));
+    const labelled = group.map((option) => ({ option, ...labelOf(option) }));
     const options = labelled.map(({ label, option }) => ({ label, description: option.detail }));
     if (padded) options.push({ label: NOT_HERE, description: clearing ? "Leave these as they are." : split ? "The answer is in another part of this question, or is not listed." : LEAVE_AS_IS });
     return {
@@ -87,19 +82,9 @@ function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id
   return { parts, typed };
 }
 
-function optionOf({ labelled }: Part, given: string): QuestionOption | undefined {
-  const text = given.trim();
-  return optionNamed(labelled, text, unmarked(text));
-}
-
 /** What the Human picked or typed in one part of `question`, as the tool gives it: one text, or a list. */
-function picked(question: Question, part: Part, given: unknown): string[] {
-  return pickedTexts(question, given, (text) => (isNotHere(text) ? NOT_HERE : optionOf(part, text)), (text) => unmarked(text.trim()) !== text.trim());
-}
-
-/** What a picked label or a typed text answers: the value of the option it names, else the text itself without a mark. */
-function valueOf(part: Part, given: string): string {
-  return optionOf(part, given)?.value ?? unmarked(given.trim());
+function picked(question: Question, { labelled }: Part, given: unknown): string[] {
+  return givenTexts(question, given, (text) => (isNotHere(text) ? NOT_HERE : offeredOption(labelled, text)));
 }
 
 /**
@@ -142,7 +127,7 @@ export const askUserQuestion: QuestionUi = {
         const labels = picked(question, part, answer);
         const values = labels
           .filter((label) => !isNotHere(label))
-          .map((label) => valueOf(part, label));
+          .map((label) => offeredOption(part.labelled, label)?.value ?? unofferedValue(question, label));
         if (key === part.card.question && values.length > 0 && values.length < labels.length && question.options.some((option) => option.clears)) {
           throw notHereAlone(question);
         }
@@ -152,7 +137,7 @@ export const askUserQuestion: QuestionUi = {
       const id = typed.find((candidate) => candidate.question === key)?.id ?? (questions.has(key) ? key : undefined);
       if (id === undefined) throw unknownKey(questionnaire);
       // The question may have had options, and so marks and "none of these", when its card was laid out.
-      lists.set(id, [...(lists.get(id) ?? []), ...typedTexts(answer).filter((text) => !isNotHere(text)).map(unmarked)]);
+      lists.set(id, [...(lists.get(id) ?? []), ...typedTexts(answer).filter((text) => !isNotHere(text)).map((text) => unofferedValue(questions.get(id)!, text))]);
     }
     // Every part answered with "none of these" is the question's own "none".
     return answersOf(questionnaire, lists);

@@ -1,13 +1,14 @@
 // A questionnaire as plain text with numbered options, for a session with no question UI, and the
 // numbers of that text read back as the options they stand for.
-import { AnswerError, foundSentence, namesOption, optionOf, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
+import { AnswerError, foundSentence, namesOption, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
+import { DETAIL, marksOf, mayJoinMarked, optionOf, withoutMarks } from "./option-text.ts";
 
 /** A questionnaire to show as text: what to do with it, the text, and each question's id by its sentence. */
 export type TextLayout = { how: string; text: string; ids: Record<string, string> };
 
-function marksOf({ stored, recommended }: QuestionOption): string {
-  const marks = [...(stored ? ["stored now"] : []), ...(recommended ? ["recommended"] : [])];
-  return marks.length === 0 ? "" : ` (${marks.join(", ")})`;
+function optionLine(option: QuestionOption, at: number): string {
+  const marks = marksOf(option);
+  return `  ${at + 1}. ${option.label}${marks === "" ? "" : ` ${marks}`}${option.detail === "" ? "" : `${DETAIL}${option.detail}`}`;
 }
 
 function howToAnswer({ kind, options, other }: Question): string {
@@ -24,7 +25,7 @@ function questionText(question: Question): string {
     question.leadIn,
     foundSentence(question),
     question.question,
-    ...question.options.map((option, at) => `  ${at + 1}. ${option.label}${marksOf(option)}${option.detail === "" ? "" : `: ${option.detail}`}`),
+    ...question.options.map(optionLine),
     howToAnswer(question),
   ]
     .filter((line) => line !== "")
@@ -45,15 +46,32 @@ export function askAsText(questionnaire: Questionnaire): TextLayout {
 
 const NUMBER = /^\d+$/;
 
-/** The labels a text joins with commas, though a label may hold a comma too; null when `known` does not know them all. */
+/**
+ * The labels a text joins with commas, though a label may hold a comma too, the longest first; null when
+ * `known` does not know them all. It asks `known` about each run of the text's pieces once at most.
+ */
 export function joinedLabels(text: string, known: (label: string) => boolean): string[] | null {
   if (known(text)) return [text];
-  for (let comma = text.lastIndexOf(","); comma > 0; comma = text.lastIndexOf(",", comma - 1)) {
-    if (!known(text.slice(0, comma))) continue;
-    const rest = joinedLabels(text.slice(comma + 1), known);
-    if (rest !== null) return [text.slice(0, comma), ...rest];
+  const pieces = text.split(",");
+  /** Where the label that starts at each piece ends, when the rest after it is labels too. */
+  const ends: (number | undefined)[] = [];
+  ends[pieces.length] = pieces.length;
+  for (let from = pieces.length - 1; from >= 0; from--) {
+    for (let to = pieces.length; to > from && ends[from] === undefined; to--) {
+      if (ends[to] !== undefined && known(pieces.slice(from, to).join(","))) ends[from] = to;
+    }
   }
-  return null;
+  if (ends[0] === undefined) return null;
+  const labels: string[] = [];
+  for (let from = 0; from < pieces.length; from = ends[from]!) labels.push(pieces.slice(from, ends[from]).join(","));
+  return labels;
+}
+
+/** The most commas an answer is read apart at: the work grows with their square, and a card's answer has a few. */
+export const MAX_COMMAS = 100;
+
+function requireFewCommas(question: Question, text: string): void {
+  if (text.split(",").length - 1 > MAX_COMMAS) throw refusedAnswer(question, `what was given has more than ${MAX_COMMAS} commas in one text, too many to tell picked options from typed text, so it does not answer`);
 }
 
 /** Whether a text is a number that picks one of `count` options, right or wrong: where the question takes typed text, a number past them is that text. */
@@ -73,7 +91,7 @@ export function unreadableAnswer(question: Question): AnswerError {
 type OfferedPiece = { from: number; to: number; option: unknown };
 
 /** Every run of `pieces` that names an offered option, as a label may hold a comma too. */
-function offeredIn(pieces: readonly string[], named: (text: string) => unknown): OfferedPiece[] {
+function offeredIn(pieces: readonly string[], named: Naming): OfferedPiece[] {
   return pieces.flatMap((_, from) =>
     pieces.slice(from).flatMap((_piece, length): OfferedPiece[] => {
       const to = from + length + 1;
@@ -83,21 +101,23 @@ function offeredIn(pieces: readonly string[], named: (text: string) => unknown):
   );
 }
 
+/** What a text names on a question UI: an option, or the UI's own "none of these"; undefined for a typed text. */
+export type Naming = (text: string) => unknown;
+
 /**
  * The picks and the typed text of an answer given as one text joined with commas, in its order: each
- * option it names, and the rest as one typed text whose own commas stay. `named` gives the option a
- * text names, `isMarked` whether one has a question UI's mark. Throws AnswerError where another
+ * option it names, and the rest as one typed text whose own commas stay. Throws AnswerError where another
  * reading is as likely, as a wrong guess would store a broken value.
  */
-export function joinedAnswer(question: Question, text: string, named: (text: string) => unknown = (part) => optionOf(question, part), isMarked: (text: string) => boolean = () => false): string[] {
+function joinedAnswer(question: Question, text: string, named: Naming): string[] {
   const known = (part: string) => named(part) !== undefined;
   if (question.kind !== "pick_several" || question.options.length === 0 || known(text)) return [text];
+  requireFewCommas(question, text);
   if (question.other === null) return joinedLabels(text, known) ?? [text];
   const pieces = text.split(",");
   const offered = offeredIn(pieces, named);
   if (offered.length === 0) {
-    // The mark is of an option offered no more, whose label may hold the comma or end at it.
-    if (pieces.length > 1 && pieces.some(isMarked)) throw unreadableAnswer(question);
+    if (mayJoinMarked(text)) throw unreadableAnswer(question);
     return [text];
   }
   if (offered.some(({ from }, at) => at > 0 && from < offered[at - 1]!.to)) throw unreadableAnswer(question);
@@ -110,11 +130,43 @@ export function joinedAnswer(question: Question, text: string, named: (text: str
   const typed = pieces.slice(from, to);
   const isSplit = typed.length > left.length;
   const isPickedTwice = new Set(offered.map(({ option }) => option)).size < offered.length;
-  const endsBlank = typed[0]!.trim() === "" || typed.at(-1)!.trim() === "";
+  // A mark apart from its label says nothing of its own.
+  const endsBlank = withoutMarks(typed[0]!) === "" || withoutMarks(typed.at(-1)!) === "";
   // A comma with no space after it may be the typed text's own, as in "eslint src,test" where "test" is offered.
   const mayGoOn = [from, to].some((at) => at > 0 && at < pieces.length && !/^\s/.test(pieces[at]!));
-  if (isSplit || isPickedTwice || endsBlank || mayGoOn || (typed.length > 1 && typed.some(isMarked))) throw unreadableAnswer(question);
+  if (isSplit || isPickedTwice || endsBlank || mayGoOn || mayJoinMarked(typed.join(","))) throw unreadableAnswer(question);
   return inOrder([{ from, to }]);
+}
+
+/**
+ * One item of a list: one answer, or picks joined with commas. The list keeps answers apart, so an item that
+ * joins a pick with a typed text is refused, and an offered label inside a typed text's own commas is not a pick.
+ */
+function listItem(question: Question, text: string, named: Naming): string[] {
+  const known = (part: string) => named(part) !== undefined;
+  if (question.kind !== "pick_several" || question.options.length === 0 || known(text)) return [text];
+  requireFewCommas(question, text);
+  const pieces = text.split(",");
+  const isPicked = (part: string) => known(part) || isPick(question, part, question.options.length);
+  const picks = joinedLabels(text, isPicked);
+  if (picks !== null) return picks;
+  const holdsLabelAtEnd = offeredIn(pieces, named).some(({ from, to }) => from === 0 || to === pieces.length);
+  if (holdsLabelAtEnd || mayJoinMarked(text)) throw unreadableAnswer(question);
+  return [text];
+}
+
+/**
+ * The texts given for a question, each one pick or one typed text: one text, which in a pick-several question
+ * may join them with commas, or a list. Throws AnswerError for what is neither, and where picks and typed text
+ * cannot be told apart.
+ */
+export function givenTexts(question: Question, given: unknown, named: Naming = (text) => optionOf(question, text)): string[] {
+  if (typeof given === "string") return joinedAnswer(question, given, named);
+  if (!Array.isArray(given)) throw refusedAnswer(question);
+  return given.flatMap((text) => {
+    if (typeof text !== "string") throw refusedAnswer(question);
+    return listItem(question, text, named);
+  });
 }
 
 const asText = (item: unknown): unknown => (typeof item === "number" ? String(item) : item);
@@ -130,6 +182,7 @@ export function numbersAsValues(question: Question, given: unknown, values: read
   const several = (item: unknown): unknown[] => {
     const text = asText(item);
     if (typeof text !== "string" || !holdsPick(question, text, values.length)) return [text];
+    requireFewCommas(question, text);
     const parts = joinedLabels(text, (part) => picks(part) || namesOption(question, part));
     if (parts !== null) return parts.map((part) => (picks(part) ? values[Number(part) - 1] : undefined) ?? part.trim());
     if (question.other !== null) throw refusedAnswer(question);

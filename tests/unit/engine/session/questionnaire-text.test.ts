@@ -1,7 +1,7 @@
 // The numbered text a questionnaire is shown as where no question UI can be used, and the numbers read
 // back, by settings_questions and settings_answer (trustmybot/tmb#594).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { numbersAsValues, type Question, questionnaireText, type QuestionOption, readSettings, registerHostModels, type TextLayout, unsetSetting, withoutNumbers } from "../../../../src/engine/index.ts";
+import { givenTexts, joinedLabels, MAX_COMMAS, numbersAsValues, type Question, questionnaireText, type QuestionOption, readSettings, registerHostModels, type TextLayout, unsetSetting, withoutNumbers } from "../../../../src/engine/index.ts";
 import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { LOGINS, olderSessionQuestions, severalLogins, type Shown } from "../../../lib/setup-questions.ts";
 import { context, PLANNER, project, refusal, setUpEachTest, store, HUMAN } from "./onboard-fixtures.ts";
@@ -60,6 +60,45 @@ describe("a questionnaire as text", () => {
     for (const given of ["1", "2", "2, mia"]) expect(() => withoutNumbers(typed, given), given).toThrow("as_text");
     for (const given of ["3", "mia, 77"]) expect(withoutNumbers(typed, given)).toBe(given);
     expect(withoutNumbers(question([], { other: "a name" }), "1")).toBe("1");
+  });
+});
+
+describe("an answer with many commas", () => {
+  const several = (other: string | null) => question([option("a", { label: "a" }), option("b", { label: "a,a" })], { kind: "pick_several", other });
+  const commas = (count: number, end = "a") => `${"a,".repeat(count)}${end}`;
+  /** How many texts were looked up as a label while `read` ran. */
+  const lookups = (read: (named: (text: string) => unknown) => unknown): number => {
+    let count = 0;
+    const named = (text: string) => {
+      count++;
+      return ["a", "a,a"].includes(text.trim()) ? text.trim() : undefined;
+    };
+    try {
+      read(named);
+    } catch (error) {
+      expect((error as Error).name).toBe("AnswerError");
+    }
+    return count;
+  };
+
+  test("is read up to the bound, and refused by name past it, in one text, a list or with a number", () => {
+    const typed = (count: number) => `make ${",x".repeat(count)}`;
+    expect(givenTexts(several("a command"), typed(MAX_COMMAS))).toEqual([typed(MAX_COMMAS)]);
+    for (const given of [typed(1000), [typed(1000)], commas(1000)]) for (const other of ["a command", null]) expect(() => givenTexts(several(other), given)).toThrow(/^Topic: .*commas/);
+    expect(() => numbersAsValues(question([option("x")]), `1${",z".repeat(1000)}`)).toThrow(/^Topic: .*commas/);
+  });
+
+  test("takes a number of lookups that the bound limits, whatever the labels", () => {
+    const runs = ((MAX_COMMAS + 1) * (MAX_COMMAS + 2)) / 2;
+    for (const other of ["a command", null]) {
+      for (const end of ["a", "x"]) {
+        for (const shape of [(text: string) => text, (text: string) => [text]]) {
+          expect(lookups((named) => givenTexts(several(other), shape(commas(1000, end)), named))).toBeLessThanOrEqual(1);
+          expect(lookups((named) => givenTexts(several(other), shape(commas(MAX_COMMAS, end)), named))).toBeLessThanOrEqual(2 * runs + 1);
+        }
+      }
+    }
+    expect(lookups((named) => joinedLabels(commas(MAX_COMMAS, "x"), (text) => named(text) !== undefined))).toBeLessThanOrEqual(runs + 1);
   });
 });
 
