@@ -975,6 +975,36 @@ process.exit(first ? 1 : status!);
           expect(run.ran).toEqual(["lint", "outer"]);
         });
 
+        const mentionDeep = (file: string, name: string) => stub(file, name, "", `String("src/a/deep.ts");`);
+        const mentioned = (output: string) => output.split("\n").filter((line) => line.includes("only tests of other modules name src/a/deep.ts"));
+
+        test("runs the nearest tests too when only another module's test names it", () => {
+          const run = fixed(editDeep, { before: () => (chain(), mentionDeep("tests/unit/b/mention.test.ts", "mention")) });
+          expect(run.ran).toEqual(["lint", "mention", "mid"]);
+          expect(mentioned(run.output)).toEqual([expect.stringMatching(/nearest tests run.*: 1 test files\.$/)]);
+        });
+
+        test("runs the wide pick too when only another module's test names it and no importer has a test", () => {
+          const run = fixed(editDeep, {
+            before: () => {
+              around();
+              write("src/a/deep.ts", "export const deep = 1;\n");
+              mentionDeep("tests/unit/b/mention.test.ts", "mention");
+            },
+          });
+          expect(run.ran).toEqual(["by-path", "deeper", "lint", "mention", "named"]);
+          expect(mentioned(run.output)).toEqual([expect.stringMatching(/wide pick runs: 3 test files\.$/)]);
+        });
+
+        test.each<[string, () => void]>([
+          ["its own module's test names it", () => mentionDeep("tests/unit/a/own.test.ts", "own")],
+          ["a test is named after it", () => stub("tests/unit/a/deep-late.test.ts", "own")],
+          ["a test imports it", () => stub("tests/unit/b/own.test.ts", "own", `import { deep } from "../../../src/a/deep.ts";`, "deep;")],
+        ])("runs no nearest tests beside another module's mention when %s", (_what, own) => {
+          const run = fixed(editDeep, { before: () => (chain(), mentionDeep("tests/unit/b/mention.test.ts", "mention"), own()) });
+          expect(run.ran).toEqual(["lint", "mention", "own"]);
+        });
+
         test("runs the wide pick when no importer's test reaches it, beside the nearest tests of another file", () => {
           const run = fixed(() => (editDeep(), write("src/b/far.ts", "export const far = 2;\n")), {
             before: () => {

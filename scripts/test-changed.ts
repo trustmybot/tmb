@@ -39,8 +39,9 @@
 // the files that import it in the same way or, when these have none, the files that import those, and so on outwards to
 // the first step with a test. With none at any step, and for a deleted file or one that is not code, it takes the wide
 // pick, a first round's, for that file. A line names each such file that adds tests, which of the two it takes and how
-// many. A file that the tip holds as its merge base with origin/dev does came in with a merge of dev and does not count.
-// A line says so. The merge queue runs the wide pick on the combined result.
+// many. A changed code file that only tests of other modules name, none of which imports it or is named after it, takes
+// those tests and, beside them, what a file with no such test takes. A file that the tip holds as its merge base with
+// origin/dev does came in with a merge of dev and does not count. A line says so. The merge queue runs the wide pick on the combined result.
 // When origin/dev cannot be read, the pick is the wide one.
 //
 // --deep, which takes both commits, runs integration and workflow tests and nothing else. They start the
@@ -501,8 +502,9 @@ function nearestTests(file: string, importers: Map<string, string[]>, testsOf: (
 
 /**
  * The unit test files that `changes` touch directly: changed themselves, importing, naming or using a changed file
- * themselves, or named after one. A changed code file that touches none adds the tests of the nearest files that import
- * it; one that no importer's test reaches, or that is deleted or not code, adds its wide pick. A line names each.
+ * themselves, or named after one. A changed code file that touches none, or only tests of other modules that merely name
+ * it, adds the tests of the nearest files that import it; one that no importer's test reaches, or that is deleted or not
+ * code, adds its wide pick. A line names each.
  */
 function testsTouched(changes: Change[], tree: string, orders: Orders): string[] {
   const tests = testFiles(UNIT, tree)
@@ -510,8 +512,10 @@ function testsTouched(changes: Change[], tree: string, orders: Orders): string[]
     .map((test) => ({ test, code: codeOf(path.join(tree, test)), imports: new Set(importsOf(path.join(tree, test))) }));
   const users = usersOf(changes, tree, true);
   const files = [...new Bun.Glob("**/*").scanSync({ cwd: tree, dot: true })];
-  const touchedBy = (file: string): string[] => {
-    const stem = moduleTests(file) && `${UNIT}/${file.slice(0, file.length - path.extname(file).length).replace(/^src\//, "")}`;
+  /** The tests that touch `file`, and whether they suffice: for a code file, a mere mention in another module's test does not. */
+  const touchedBy = (file: string): { found: string[]; suffice: boolean } => {
+    const own = moduleTests(file);
+    const stem = own && `${UNIT}/${file.slice(0, file.length - path.extname(file).length).replace(/^src\//, "")}`;
     const isNamedAfter = (test: string) => stem !== undefined && test.startsWith(stem) && !test.slice(stem.length).includes("/");
     // As in testsThatName, the bare name of a file at the repo's top counts for none.
     const name = file.includes("/") ? namePattern([file]) : undefined;
@@ -521,24 +525,33 @@ function testsTouched(changes: Change[], tree: string, orders: Orders): string[]
     const isUniqueName = name !== undefined && files.every((each) => (path.posix.basename(each) === last) === (each === file));
     const endsWithName = isUniqueName ? new RegExp(`["'\`/]${last.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`) : undefined;
     const using = users.get(file) ?? [];
-    return tests.filter(({ test, code, imports }) => test === file || isNamedAfter(test) || imports.has(path.join(tree, file)) || using.includes(test) || (code.includes(last) && (name?.test(code) || endsWithName?.test(code)))).map(({ test }) => test);
+    const found: string[] = [];
+    let suffice = false;
+    for (const { test, code, imports } of tests) {
+      const isTied = test === file || isNamedAfter(test) || imports.has(path.join(tree, file)) || using.includes(test);
+      if (!isTied && !(code.includes(last) && (name?.test(code) || endsWithName?.test(code)))) continue;
+      found.push(test);
+      suffice ||= isTied || !CODE.test(file) || (own !== undefined && inside(test, [own]));
+    }
+    return { found, suffice };
   };
   // Those that use a changed helper under tests/lib are kept to the changed modules, by testsOfHelpers.
   const touched = new Set(testsOfHelpers(changes, changes.flatMap(({ file }) => moduleTests(file) ?? []), orders, users));
-  const untouched = changes.filter(({ file }) => {
-    if (file.startsWith(HELPERS)) return false;
-    const found = touchedBy(file);
+  const unsettled = changes.flatMap((change) => {
+    if (change.file.startsWith(HELPERS)) return [];
+    const { found, suffice } = touchedBy(change.file);
     for (const test of found) touched.add(test);
-    return found.length === 0;
+    return suffice ? [] : [{ change, isNamed: found.length > 0 }];
   });
-  if (untouched.length === 0) return [...touched];
+  if (unsettled.length === 0) return [...touched];
   const importers = importersIn(tree);
-  for (const change of untouched) {
+  for (const { change, isNamed } of unsettled) {
     const { file, deleted } = change;
-    const nearest = deleted || !CODE.test(file) ? [] : nearestTests(path.join(tree, file), importers, (each) => touchedBy(path.relative(tree, each)));
+    const nearest = deleted || !CODE.test(file) ? [] : nearestTests(path.join(tree, file), importers, (each) => touchedBy(path.relative(tree, each)).found);
     const found = nearest.length > 0 ? nearest : widePick([change], tree, orderTests([change], tree));
     for (const test of found) touched.add(test);
-    if (found.length > 0) console.log(`test:changed: no unit test touches ${file} directly, so its ${nearest.length > 0 ? "nearest tests run, those of the files that import it" : "wide pick runs"}: ${found.length} test files.`);
+    const why = isNamed ? `only tests of other modules name ${file}, and none imports it` : `no unit test touches ${file} directly`;
+    if (found.length > 0) console.log(`test:changed: ${why}, so its ${nearest.length > 0 ? "nearest tests run, those of the files that import it" : "wide pick runs"}: ${found.length} test files.`);
   }
   return [...touched];
 }
