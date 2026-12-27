@@ -9,6 +9,7 @@ import path from "node:path";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor } from "../../../src/engine/index.ts";
 import { openRecord } from "../../lib/record.ts";
+import { DEADLINE_MS, settledPage } from "../../integration/dashboard/settled.ts";
 
 type Fields = Record<string, unknown>;
 export type Scenario = {
@@ -55,7 +56,7 @@ type El = {
   dispatchEvent(event: Event): boolean;
   click(): void;
 };
-type Dom = { IS_REACT_ACT_ENVIRONMENT: boolean; KeyboardEvent: new (type: string, init: object) => Event; document: { body: El; activeElement: El | null; createElement(tag: string): El }; location: { hash: string }; fetch: unknown };
+type Dom = { KeyboardEvent: new (type: string, init: object) => Event; document: { body: El; activeElement: El | null; createElement(tag: string): El }; location: { hash: string }; fetch: unknown };
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const HUMAN: Actor = { kind: "human" };
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
   const scenarios = JSON.parse(process.argv[2]!.replace(/\$(issue|comment|note|decision|pull)\b/g, (_, name: string) => ids[name]!)) as Record<string, Scenario>;
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const dom = globalThis as unknown as Dom;
-  const [{ IssueView }, { IssuesView }, { PullRequestView }, { createRoot }, { act, createElement }, { QueryClient, QueryClientProvider }] = await Promise.all([
+  const [{ IssueView }, { IssuesView }, { PullRequestView }, { createRoot }, { createElement }, { QueryClient, QueryClientProvider }] = await Promise.all([
     import(web("views/issues/IssueView.tsx")),
     import(web("views/issues/IssuesView.tsx")),
     import(web("views/pulls/PullRequestView.tsx")),
@@ -91,10 +92,8 @@ async function main(): Promise<void> {
     import("react"),
     import("@tanstack/react-query"),
   ]);
-  dom.IS_REACT_ACT_ENVIRONMENT = true;
   const { body } = dom.document;
   const text = (el: El | null | undefined) => (el?.textContent ?? "").replaceAll("\u00a0", " ").trim();
-  const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
   const all = (selector: string, within: El = body) => [...within.querySelectorAll(selector)];
 
   const view = (): View => {
@@ -161,24 +160,32 @@ async function main(): Promise<void> {
     dom.location.hash = { issue: `#/issues/${ids.issue}`, pull: `#/pulls/${ids.pull}`, list: "#/issues" }[page];
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     for (const at of cached) await client.prefetchQuery({ queryKey: [at], queryFn: async () => (await fetch(`/api/${at}`)).json() });
+    const settled = settledPage(body, client);
+    const isBusy = () => client.isMutating() > 0 || text(body).includes("Loading…");
+    // settledPage waits for the reads but not for the end of a write: the page must rest once more after it.
+    const settle = async () => {
+      const deadline = Date.now() + DEADLINE_MS;
+      for (let wasBusy = true; wasBusy || isBusy(); ) {
+        wasBusy = isBusy();
+        await settled(deadline);
+      }
+    };
     const drawn = createRoot(root as never);
-    await act(async () => drawn.render(createElement(QueryClientProvider, { client }, page === "list" ? createElement(IssuesView) : createElement(page === "issue" ? IssueView : PullRequestView, { id: ids[page]! }))));
+    drawn.render(createElement(QueryClientProvider, { client }, page === "list" ? createElement(IssuesView) : createElement(page === "issue" ? IssueView : PullRequestView, { id: ids[page]! })));
     await settle();
     const views = [view()];
     for (const step of steps) {
-      await act(async () => {
-        if ("key" in step) (dom.document.activeElement ?? body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
-        else {
-          const target = body.querySelector(step.press) as (El & { focus(): void }) | null;
-          if (target === null) throw new Error(`nothing to press at ${step.press}; the page shows ${text(body)}`);
-          target.focus();
-          target.click();
-        }
-      });
+      if ("key" in step) (dom.document.activeElement ?? body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
+      else {
+        const target = body.querySelector(step.press) as (El & { focus(): void }) | null;
+        if (target === null) throw new Error(`nothing to press at ${step.press}; the page shows ${text(body)}`);
+        target.focus();
+        target.click();
+      }
       await settle();
       views.push(view());
     }
-    await act(async () => drawn.unmount());
+    drawn.unmount();
     root.remove();
     return { views, posts, readsAfterPosts };
   }
