@@ -233,7 +233,7 @@ flowchart LR
 
 - **The endings.** `passed`, `failed`, `skipped`, `not_in_run`, or `not_known` when two tests of that name ended differently. `rest` is the ending most names share; the other names are listed under theirs.
 - **When nothing is known.** `no_result`: no result of that commit is kept, as when no review's tests ran there or a test newly failed. `no_names`: the names were not read, or there are none.
-- **Which results.** Any kept for that commit, also one made with a command the project no longer sets.
+- **Which results.** Any kept for that commit, also one made with a command the project no longer sets. A test that did not run at that commit is looked up at the earlier commit its result builds on, and so on back.
 - **How a name is matched.** The remote's log often names a test without its file. So a test matches when its kept name is the same or ends with the log's name after a ` > `. A name of 300 characters, the most the record keeps, may be cut, so it also matches a longer name that goes on from there.
 - **What it does not say.** Whether a task's own checks ran the test: the record holds their commands, not the tests in them.
 
