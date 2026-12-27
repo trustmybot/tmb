@@ -11,6 +11,7 @@ import { RemoveCommand } from "../../../src/cli/commands/index.ts";
 import { runInit, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
+import { initLogLines } from "../../lib/init-log.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
@@ -183,7 +184,7 @@ describe("init, on the disk", () => {
   let output: string[];
 
   /** The hooks init writes run this checkout's tmb, so a push in a test goes through the real gate. */
-  const workspaceOptions = (flags: SetupFlags = {}) => ({ projectDir: workspace, tmbCommand: TMB_COMMAND, adapters: [HOST], supportedHostIds: ["a"], flags, out: (line: string) => output.push(line) });
+  const workspaceOptions = (flags: SetupFlags = {}) => ({ projectDir: workspace, tmbCommand: TMB_COMMAND, adapters: [HOST], supportedHostIds: ["a"], flags, out: () => {} });
   const hookOf = (repo: string) => path.join(workspace, repo, ".git", "hooks", "pre-push");
 
   const graphOf = (repo?: string) => withRecordOf(workspace, (record) => record.graphFile(repo));
@@ -192,7 +193,6 @@ describe("init, on the disk", () => {
     scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-workspace-")));
     workspace = path.join(scratch, "workspace");
     mkdirSync(workspace);
-    output = [];
     const a = makeWorkspaceRepo(scratch, workspace, "a", "dev");
     makeWorkspaceRepo(scratch, workspace, "b", "main");
     // A linked worktree in the workspace has a .git file, never a repo of its own.
@@ -201,6 +201,7 @@ describe("init, on the disk", () => {
     mkdirSync(path.join(workspace, "notes", "deep"), { recursive: true });
     writeFileSync(path.join(workspace, "notes", "deep", "data.txt"), "data\n");
     await runInit(workspaceOptions());
+    output = initLogLines(workspace);
     // Each repo's own checks, so init run again has a policy of each to keep.
     withRecordOf(workspace, (record) => record.set("repos", { a: { base_branch: "dev", checks: ["touch checked-in-a"] }, b: { base_branch: "main", checks: ["false"] }, notes: { git: false } }));
   });
@@ -231,8 +232,8 @@ describe("init, on the disk", () => {
     test("init again keeps each repo's policy, adds a new repo and drops a gone one", async () => {
       makeWorkspaceRepo(scratch, workspace, "tools/c", "trunk");
       rmSync(path.join(workspace, "b"), { recursive: true, force: true });
-      output = [];
       await runInit(workspaceOptions());
+      output = initLogLines(workspace);
       const repos = withRecordOf(workspace, (record) => record.settings().repos);
       expect(repos).toEqual({ a: { base_branch: "dev", checks: ["touch checked-in-a"] }, notes: { git: false }, "tools/c": { base_branch: "trunk", checks: [] } });
       expect(output).toContain("  notes (not a repo)");
@@ -254,8 +255,8 @@ describe("init, on the disk", () => {
     test("init runs git init in a folder that holds no repo, and the project is one repo, named .", async () => {
       const empty = path.join(scratch, "empty");
       mkdirSync(path.join(empty, "material"), { recursive: true });
-      output = [];
       await runInit({ ...workspaceOptions(), projectDir: empty });
+      output = initLogLines(empty);
       expect(output).toContain("This folder held no git repo, so tmb ran git init in it: it is a project of one repo.");
       expect(statSync(path.join(empty, ".git")).isDirectory()).toBe(true);
       expect(existsSync(path.join(empty, ".git", "hooks", "pre-push"))).toBe(true);
@@ -265,7 +266,6 @@ describe("init, on the disk", () => {
     test("init goes on without git when git init cannot run", async () => {
       const empty = path.join(scratch, "no-git");
       mkdirSync(empty);
-      output = [];
       const pathBefore = process.env.PATH;
       process.env.PATH = path.join(scratch, "nowhere");
       try {
@@ -273,6 +273,7 @@ describe("init, on the disk", () => {
       } finally {
         process.env.PATH = pathBefore;
       }
+      output = initLogLines(empty);
       expect(output.some((line) => line.startsWith("This folder holds no git repo, and git init could not run in it"))).toBe(true);
       expect(existsSync(path.join(empty, ".git"))).toBe(false);
     });

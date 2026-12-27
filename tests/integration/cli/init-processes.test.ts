@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import { graphDbPath } from "../../../src/engine/index.ts";
+import { initLog } from "../../lib/init-log.ts";
 import { excludeLines } from "../../lib/git.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 import { installPinnedTools } from "../../lib/pinned-tools.ts";
@@ -60,7 +61,8 @@ describe("tmb init", () => {
   test("in a folder with no repo, runs git init first, so its own files are ignored on the first run (trustmybot/tmb#180)", () => {
     const project = mkdtempSync(path.join(scratch, "bare-"));
     writeFileSync(path.join(project, "notes.md"), "# notes\n");
-    expect(tmb(["init"], project)).toContain("so tmb ran git init in it");
+    tmb(["init"], project);
+    expect(initLog(project)).toContain("so tmb ran git init in it");
     const status = git(project, "status", "--porcelain", "--untracked-files=all");
     expect(status).toContain("notes.md");
     expect(status).not.toContain(".tmb/");

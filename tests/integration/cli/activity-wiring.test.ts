@@ -5,8 +5,10 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
-import { callAnswer, connect, env, newGitProject, openScratch, removeScratch, run, scratch, tmb } from "./entry-points-harness.ts";
+import { commitFiles } from "../../lib/project.ts";
+import { callAnswer, connect, env, newGitProject, openScratch, removeScratch, run, scratch, tmb, writeBaseBranch } from "./entry-points-harness.ts";
 
 setDefaultTimeout(30_000);
 
@@ -37,7 +39,13 @@ beforeAll(() => {
   written(lastActive.codex, "codex-home", "sessions", "2026", "12", "01", `rollout-2026-12-01T09-00-00-${THREAD}.jsonl`);
 
   project = newGitProject();
+  commitFiles(project, { "README.md": "a project\n" });
   tmb(["init", "--host", "claude-code"], project);
+  // Nothing is left from init and every setting is set, so the session start has room for both runs.
+  const commitFolders = ["objects", "refs", "logs", "worktrees"].map((folder) => path.join(project, ".git", folder));
+  writeFileSync(path.join(env.CODEX_HOME, "config.toml"), `[sandbox_workspace_write]\nwritable_roots = ${JSON.stringify(commitFolders)}\n`);
+  writeBaseBranch(project);
+  writeSettings(project, { checks: ["true"], sync: { enabled: false }, host_billing: { "claude-code": "subscription", codex: "subscription", antigravity: "subscription" } });
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   const { store } = opened;

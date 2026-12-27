@@ -2,7 +2,7 @@
 // project's record.
 import path from "node:path";
 import { addToForeignHook, baseGraphStanding, buildClaimed, cleanMessageOf, foreignHooks, GraphUnusable, HandlerError, LeftToNewerReader, notReadSummary, openProjectStore, PROJECT_DIR_NAME, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, waitForClaim, writeSetting } from "../../../engine/index.ts";
-import type { HostAdapter } from "../../../adapters/index.ts";
+import type { HostAdapter, Leftover } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
 import { DEFAULT_PROGRAM_NAME, type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
@@ -13,6 +13,8 @@ export abstract class SetupRun {
   protected readonly projectDir: string;
   protected readonly flags: SetupFlags;
   protected readonly out: (line: string) => void;
+  /** What failed without stopping the run, each with its fix, for the planner. */
+  protected readonly problems: Leftover[] = [];
 
   constructor(protected readonly options: SetupOptions) {
     this.projectDir = options.projectDir;
@@ -22,6 +24,21 @@ export abstract class SetupRun {
 
   /** Throws SetupError or SettingError, before writing anything when it can; resolves to what the command's exit status needs, if anything. */
   abstract run(): Promise<unknown>;
+
+  /** Runs a step the planner can read its prompt without: a failure is kept as a problem, and the run goes on with `otherwise`. `what` is the step as "tmb could not …". */
+  protected async attempt<T>(what: string, step: () => T | Promise<T>, otherwise: T): Promise<T> {
+    try {
+      return await step();
+    } catch (error) {
+      this.problem(`tmb could not ${what}: ${cleanMessageOf(error)}`);
+      return otherwise;
+    }
+  }
+
+  /** Keeps a problem for the planner; `host` is the id of the host it is about, when it is about one. */
+  protected problem(problem: string, fix: string = `settle what it names, then run ${this.code(`${this.programName()} init`)} again.`, host?: string): void {
+    this.problems.push({ problem: /[.!?]$/.test(problem) ? problem : `${problem}.`, fix, ...(host === undefined ? {} : { host }) });
+  }
 
   /** The name of the program running setup, as the commands it names are written. */
   protected programName(): string {
@@ -99,11 +116,12 @@ export abstract class SetupRun {
       const message = cleanMessageOf(error);
       // Both say themselves what is wrong and what comes next.
       if (error instanceof LeftToNewerReader || error instanceof GraphUnusable) return out(message);
-      out(
+      const said =
         error instanceof HandlerError
           ? this.notIndexedLine(repo, message)
-          : `The code graph${of} could not be indexed now (${message}); run ${this.code(`${this.programName()} init`)} again to build it.`,
-      );
+          : `The code graph${of} could not be indexed now (${message}); run ${this.code(`${this.programName()} init`)} again to build it.`;
+      out(said);
+      this.problem(said);
     } finally {
       claimed.release();
       opened.store.close();

@@ -182,8 +182,10 @@ describe("issue sync unanswered with the other settings set", () => {
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget: 600 } }).context;
     expect(text.length).toBeLessThanOrEqual(600);
     expect(text).toContain("cut to fit");
-    expect(text).toContain(EMPTY_SETTINGS_HEADING);
+    // The settings' section does not fit, so its short line stands for it, without the question given whole.
+    expect(text).toContain("Unset: base branch, checks. Load tmb-onboarding.");
     expect(text.split("Issue sync is not answered yet")).toHaveLength(2);
+    expect(text).not.toContain("Unanswered:");
   });
 
   const answered: [string, SyncSettings][] = [["a preset alone", { preset: "all-activity" }], ["the old card's open", { issues: { state: "open" } }], ["the old card's off", SYNC_OFF]];

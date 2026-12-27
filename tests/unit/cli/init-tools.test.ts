@@ -13,6 +13,7 @@ import path from "node:path";
 import { runInit, type SetupOptions } from "../../../src/cli/commands/setup.ts";
 import { setEnv, restoreEnv } from "../../lib/env.ts";
 import { standInForBuild } from "../../lib/graph-build.ts";
+import { initLogLines } from "../../lib/init-log.ts";
 import { HOST } from "../../lib/workspace.ts";
 
 setDefaultTimeout(30_000);
@@ -66,7 +67,10 @@ afterEach(() => {
 /** The places init looks for a tool in: the test's user bin folder and state folder. */
 const places = (): SetupOptions["tools"] => ({ places: { searchPath: userBin, stateDir: state } });
 
-const init = (tools: SetupOptions["tools"] = places(), startGraphBuild?: SetupOptions["startGraphBuild"]) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools, startGraphBuild });
+async function init(tools: SetupOptions["tools"] = places(), startGraphBuild?: SetupOptions["startGraphBuild"]): Promise<void> {
+  await runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: () => {}, tools, startGraphBuild });
+  output = initLogLines(project);
+}
 /** Whether anything was downloaded: an install is the only thing that makes the state folder's tools folder. */
 const downloaded = () => existsSync(path.join(state, "tools"));
 

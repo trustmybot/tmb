@@ -120,23 +120,17 @@ describe("setup and remove", () => {
 });
 
 describe("what is left to the Human, and what Codex can do", () => {
-  test("pendingSteps names trusting the project's folder, the sandbox lines and reviewing its hooks", () => {
-    const steps = adapter.pendingSteps(dir);
-    expect(steps).toHaveLength(3);
-    expect(steps[0]).toContain("Trust this folder in Codex");
-    expect(steps[0]).toContain(dir);
-    expect(steps[1]).toContain("[sandbox_workspace_write]");
-    expect(steps[2]).toContain("Review tmb's hooks in Codex and allow them: once on this machine");
-  });
+  /** The fix of the one thing Codex still needs. */
+  const fix = (project: string = dir) => adapter.leftovers(project)[0]?.fix;
 
-  test("the sandbox step names the absolute objects, refs, logs and worktrees folders under the git common dir, and why", () => {
+  test("the sandbox step names the objects, refs, logs and worktrees folders under the git common dir, and why", () => {
     expect(spawnSync("git", ["init", "-q", dir]).status).toBe(0);
-    const common = path.join(dir, ".git");
-    const step = adapter.pendingSteps(dir)[1];
-    const roots = ["objects", "refs", "logs", "worktrees"].map((folder) => JSON.stringify(path.join(common, folder))).join(", ");
-    expect(step).toContain(`[sandbox_workspace_write]\nwritable_roots = [${roots}]`);
-    expect(step).toContain(path.join(process.env.CODEX_HOME!, "config.toml"));
-    expect(step).toContain("Codex keeps `.git` read-only");
+    const [left, ...others] = adapter.leftovers(dir);
+    expect(others).toEqual([]);
+    const step = left!.fix;
+    expect(step).toContain(`the absolute paths of objects, refs, logs, worktrees in \`.git\` to \`writable_roots\` under \`[sandbox_workspace_write]\``);
+    expect(step).toContain("in `config.toml` of `$CODEX_HOME`, else `~/.codex`");
+    expect(left!.problem).toContain("keeps `.git` read-only");
   });
 
   test("from a linked worktree the sandbox step names the main repository's git dir", () => {
@@ -147,32 +141,30 @@ describe("what is left to the Human, and what Codex can do", () => {
     run(main, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base"]);
     const linked = path.join(dir, "linked");
     run(main, ["worktree", "add", "-q", linked]);
-    expect(adapter.pendingSteps(linked)[1]).toContain(JSON.stringify(path.join(main, ".git", "objects")));
+    expect(fix(linked)).toContain(` in ${path.join(main, ".git")} to `);
   });
 
   test("outside a git repository the sandbox step falls back to the project's .git", () => {
-    expect(adapter.pendingSteps(dir)[1]).toContain(JSON.stringify(path.join(dir, ".git", "refs")));
+    expect(fix()).toContain(" in `.git` to ");
   });
 
-  test("pendingSteps writes no sandbox lines into the user's config.toml", () => {
+  test("leftovers writes no sandbox lines into the user's config.toml", () => {
     adapter.setup(dir, COMMAND);
-    adapter.pendingSteps(dir);
+    adapter.leftovers(dir);
     expect(readFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), "utf8")).not.toContain("sandbox_workspace_write");
   });
 
-  test("a config that already lists writable_roots gets the missing folders named for that list, and no step once it has them all", () => {
+  test("a config that already lists writable_roots gets only the missing folders named, and nothing is left once it has them all", () => {
     const config = path.join(process.env.CODEX_HOME!, "config.toml");
     const folders = ["objects", "refs", "logs", "worktrees"].map((folder) => JSON.stringify(path.join(dir, ".git", folder)));
     writeFileSync(config, `[sandbox_workspace_write]\nwritable_roots = ["/mine", ${folders[0]}]\n`);
-    const step = adapter.pendingSteps(dir)[1];
-    expect(step).toContain(`add these folders to the \`writable_roots\` list already in ${config}: ${folders.slice(1).join(", ")}`);
-    expect(step).not.toContain("[sandbox_workspace_write]");
+    expect(fix()).toContain("the absolute paths of refs, logs, worktrees in ");
 
     writeFileSync(config, "[sandbox_workspace_write]\nnetwork_access = true\n");
-    expect(adapter.pendingSteps(dir)[1]).toContain(`add this line under \`[sandbox_workspace_write]\` in ${config}: writable_roots = [${folders.join(", ")}]`);
+    expect(fix()).toContain("the absolute paths of objects, refs, logs, worktrees in ");
 
     writeFileSync(config, `[sandbox_workspace_write]\nwritable_roots = [${folders.join(", ")}]\n`);
-    expect(adapter.pendingSteps(dir)).toHaveLength(2);
+    expect(adapter.leftovers(dir)).toEqual([]);
   });
 
   test("limits: denies tool calls, a model per role, names the agent; the session start, a subagent's start and stop and tmb tool calls are its events", () => {

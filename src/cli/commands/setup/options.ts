@@ -15,12 +15,13 @@ export type SetupOptions = {
   tmbCommand: readonly string[];
   adapters: readonly HostAdapter[];
   flags: SetupFlags;
+  /** Where init's few lines for the screen go; its details go to its log. */
   out: (line: string) => void;
   /** The ids of the hosts this release supports; init warns for any other. SUPPORTED_HOST_IDS unless given. */
   supportedHostIds?: readonly string[];
   /** The tmb program running setup, which the project is tied to; plain tmb at its package version unless given. */
   program?: { name: string; version: string };
-  /** Whether `out` may be coloured: the commands init's next steps name are then painted. Plain unless given. */
+  /** Whether `out` may be coloured: the heading and the commands of init's start steps are then painted. Plain unless given. */
   colour?: boolean;
   /** The feedback program's environment: init's end on a terminal gives its notice once; the question is the planner's. Nothing is said unless given. */
   feedback?: FeedbackEnv;

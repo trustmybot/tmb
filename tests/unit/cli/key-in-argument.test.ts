@@ -57,6 +57,7 @@ describe("a key typed as an argument of a command that fails on it", () => {
   });
 
   test.each([
+    ["init's host", ["init", "--host", KEY]],
     ["a command", [KEY]],
     ["a command's help", ["help", KEY]],
     ["an action", ["task", KEY]],
@@ -79,7 +80,7 @@ describe("a key typed as an argument of a command that fails on it", () => {
   test("the search finds a word typed the same way that is no key", () => {
     const { stderr } = processes.run(["init", "--host", "made-up-host-name"], project);
     expect(stderr).toContain("made-up-host-name");
-    expect(filesHolding("made-up-host-name")).toEqual([lastError]);
+    expect(filesHolding("made-up-host-name").sort()).toEqual([lastError, path.join(project, ".tmb", "init.log")].sort());
   });
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("the search fails on a file it cannot read", () => {

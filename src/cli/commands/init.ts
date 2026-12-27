@@ -18,6 +18,7 @@ export class InitCommand extends PrepareCommand {
                             push gate is off there. Asks nothing: it stores a default model for
                             each host's worker and reviewer that has none, and leaves the other
                             settings empty for the planner to fill at its first session.
+                            Prints how to start each host; the details go to .tmb/init.log.
                             Run it once per host to use two hosts on one record. Exits 1 while
                             a tmb file you edited is kept as yours: .tmb/init-conflicts.log
                             names it`;

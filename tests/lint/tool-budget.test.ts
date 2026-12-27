@@ -9,6 +9,7 @@ import type { Tool } from "@modelcontextprotocol/server";
 import { defaultPermissions, localRoleInstruction, localRoleTools, plannerRole, type RoleName, TOOL_CALL, toolsByToolCall, toolsOutOfReach } from "../../src/engine/index.ts";
 import { isOperationName } from "../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";
+import { sessionStartDefinition, unrunHooksInstructions } from "../../src/engine/tools/session-start.ts";
 import { toolCallDefinition } from "../../src/engine/tools/tool-call.ts";
 
 setDefaultTimeout(30_000);
@@ -27,6 +28,8 @@ const CODE_GRAPH_DESCRIPTION_BUDGET = 1508;
 const SESSION_START_BUDGET: Readonly<Record<string, number>> = { planner: 8_000, worker: 4_000, reviewer: 4_000 };
 /** The most tools pinned to load up front; Anthropic advises keeping 3–5 most-used tools non-deferred. */
 const PIN_LIMIT = 5;
+/** The most characters the instructions may hold where the host does not run tmb's hooks: Codex gives its current models about 300. */
+const UNRUN_HOOKS_INSTRUCTIONS_BUDGET = 280;
 /** The host's upfront cut on server instructions. */
 const INSTRUCTIONS_BUDGET = 4_096;
 const tools = listTools();
@@ -73,6 +76,11 @@ describe("tool budget", () => {
 
   test(`the server's instructions are at most ${INSTRUCTIONS_BUDGET} characters`, () => {
     expect(instructions.length).toBeLessThanOrEqual(INSTRUCTIONS_BUDGET);
+  });
+
+  test(`where the host does not run tmb's hooks, the instructions are at most ${UNRUN_HOOKS_INSTRUCTIONS_BUDGET} characters, and session_start's description at most ${DESCRIPTION_BUDGET}`, () => {
+    expect(unrunHooksInstructions("Codex").length).toBeLessThanOrEqual(UNRUN_HOOKS_INSTRUCTIONS_BUDGET);
+    expect(sessionStartDefinition().description!.length).toBeLessThanOrEqual(DESCRIPTION_BUDGET);
   });
 
   for (const [role, budget] of Object.entries(SESSION_START_BUDGET)) {

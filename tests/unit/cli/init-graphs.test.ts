@@ -9,9 +9,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { startAlone } from "../../../src/cli/updates/index.ts";
+import { initLog, initLogLines } from "../../lib/init-log.ts";
 import { type BackgroundBuilds, watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
-import { fakeClaudeFolder } from "../../lib/fake-host.ts";
+import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { git } from "../../lib/git.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { commitFiles } from "../../lib/project.ts";
@@ -33,7 +34,7 @@ beforeEach(() => {
   writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
   builds = watchBackgroundBuilds(path.join(scratch, "builds"));
   env = {
-    PATH: [signedOutGh(scratch).bin, fakeClaudeFolder(scratch), process.env.PATH].join(path.delimiter),
+    PATH: [signedOutGh(scratch).bin, pathWithFakeClaude(scratch)].join(path.delimiter),
     HOME: path.join(scratch, "home"),
     XDG_CONFIG_HOME: path.join(scratch, "xdg-config"),
     CLAUDE_CONFIG_DIR: path.join(scratch, "claude-config"),
@@ -58,11 +59,11 @@ function makeRepo(name: string): void {
   commitFiles(dir, { "a.ts": "export function pick() {}\n" });
 }
 
-/** Runs `tmb init` in the workspace, which must pass; returns what it printed. */
+/** Runs `tmb init` in the workspace, which must pass; returns its log. */
 function init(): string {
   const result = spawnSync(process.execPath, [CLI_ENTRY, "init"], { cwd: workspace, env, encoding: "utf8" });
   expect(result).toMatchObject({ status: 0, stderr: "" });
-  return result.stdout;
+  return initLog(workspace);
 }
 
 /** Runs init and waits for the background build it starts. */
@@ -235,17 +236,17 @@ describe("tmb init and the code graphs", () => {
     await initAndBuild();
     const head = commitFiles(path.join(workspace, "api"), { "b.ts": "export function newer() {}\n" }, "second");
     makeRepo("web");
-    const output: string[] = [];
     await runInit({
       projectDir: workspace,
       tmbCommand: ["tmb"],
       adapters: [HOST],
       supportedHostIds: [HOST.id],
       flags: {},
-      out: (line) => output.push(line),
+      out: () => {},
       tools: { places: { searchPath: "", stateDir: env.TMB_STATE_DIR! } },
       startGraphBuild: () => startAlone(path.join(scratch, "no-such-program"), [], env, workspace),
     });
+    const output = initLogLines(workspace);
     const at = output.indexOf("Indexing the code graph of api; this can take minutes.");
     expect(output[at + 1]).toStartWith(`Indexed the code graph of api from main at ${head.slice(0, 12)}`);
     expect(output).toContain("Indexing the code graph of web; this can take minutes.");

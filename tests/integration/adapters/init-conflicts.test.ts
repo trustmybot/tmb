@@ -8,7 +8,8 @@ import path from "node:path";
 import { type HostAdapter, HOST_ADAPTERS, readConflictLog } from "../../../src/adapters/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
-import { isolateCodexHome } from "../../lib/codex-home.ts";
+import { isolateCodexHome, isolateCodexProgram } from "../../lib/codex-home.ts";
+import { initLogLines } from "../../lib/init-log.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,6 +28,7 @@ const LOG = () => path.join(project, ".tmb", "init-conflicts.log");
 
 describe("an edited file a session start logged, settled by the next init", () => {
   isolateCodexHome();
+  isolateCodexProgram();
 
   const CODEX_WORKER = ".codex/agents/worker.toml";
   const CODEX_REVIEWER = ".codex/agents/reviewer.toml";
@@ -38,8 +40,8 @@ describe("an edited file a session start logged, settled by the next init", () =
   const onDisk = (file: string) => path.join(project, file);
   const logged = () => readConflictLog(project).map(({ file, host }) => `${file} ${host}`);
 
-  const initHost = (host: string, out: (line: string) => void = () => {}) =>
-    runInit({ projectDir: project, tmbCommand: ["tmb"], program: { name: "tmb", version: "1.0.0" }, adapters: hosts, flags: { host }, out });
+  const initHost = (host: string) =>
+    runInit({ projectDir: project, tmbCommand: ["tmb"], program: { name: "tmb", version: "1.0.0" }, adapters: hosts, flags: { host }, out: () => {} });
 
   /** Sets up `ids`, edits `files`, and starts a session under the next version, which logs them. */
   async function sessionStartKeeping(ids: readonly string[], files: readonly string[]): Promise<void> {
@@ -59,10 +61,9 @@ describe("an edited file a session start logged, settled by the next init", () =
 
   test("a skill two hosts share, still edited, is counted once by init while each host keeps its entry", async () => {
     await sessionStartKeeping(["codex", "antigravity"], [SHARED_SKILL]);
-    const said: string[] = [];
-    await initHost("codex", (line) => said.push(line));
+    await initHost("codex");
     expect(logged().sort()).toEqual([`${SHARED_SKILL} antigravity`, `${SHARED_SKILL} codex`]);
-    expect(said.at(-1)).toStartWith("1 file of tmb's you edited is kept as yours, ");
+    expect(initLogLines(project).at(-1)).toStartWith("1 file of tmb's you edited is kept as yours, ");
   });
 
   for (const [log, asLogged] of [["with the host in its entry", () => {}], ["of an earlier build, with no host", dropHosts]] as const) {

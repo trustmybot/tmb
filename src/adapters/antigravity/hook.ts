@@ -5,9 +5,10 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { type Decision, decide, decideClaimed, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type TmbEvent, type TmbEventType, UNNAMED_AGENT } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
-import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
+import { isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
+import { agyLeftovers } from "./leftovers.ts";
 import { readTranscript, sessionReadingOf } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
@@ -177,7 +178,7 @@ export class AntigravityHookTranslator {
       doctor: run.doctor,
       activity: run.activity,
       connections: run.connections,
-      texts: { withRole: true, hostNote: hostNoteOf(run), hostFamily: MODEL_FAMILY, model: stringField(input, "modelName") },
+      texts: { withRole: true, hostNote: hostNoteOf(run), hostFamily: MODEL_FAMILY, model: stringField(input, "modelName"), leftovers: () => leftoversTexts(projectDir, run.unattended, agyLeftovers) },
       hostSessionId: hostSessionIdOf(input),
       folder: agentFolderOf(input),
       prompt: stringField(input, "lastUserInput"),
