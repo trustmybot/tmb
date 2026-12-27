@@ -28,6 +28,7 @@ export const TMB_HOOKS = [
 
 type TmbHook = (typeof TMB_HOOKS)[number];
 export type HookName = TmbHook["name"];
+export type HookEvent = TmbHook["hookEvent"];
 
 /** The words a Codex hook line puts between `hook` and the hook's name, so `tmb hook` answers as Codex. */
 const HOST_WORDS = ["--host", HOST_ID] as const;
@@ -53,6 +54,9 @@ export function isTmbHookCommand(command: unknown, name?: HookName): boolean {
   const found = tmbHookName(command);
   return found !== null && (name === undefined || found === name);
 }
+
+/** Whether the command is one of tmb's hooks all projects share. */
+export const isSharedHookCommand = (command: unknown): boolean => sharedHookName(command) !== null;
 
 const isTmbHookOf =
   (name?: HookName) =>

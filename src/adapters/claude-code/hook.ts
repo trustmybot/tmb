@@ -1,7 +1,7 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
 import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
-import { calledTool, isObject, type JsonObject } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
@@ -126,7 +126,7 @@ export class HookTranslator {
     const projectDir = projectDirOf(input);
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
-    const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
+    const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model"), leftovers: () => leftoversTexts(projectDir, run.unattended) };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
     return addedText(answer.context, "SessionStart", this.wakeFileOf(input, run));
   }

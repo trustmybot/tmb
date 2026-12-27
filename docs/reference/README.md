@@ -73,12 +73,17 @@ In the project's root folder:
 tmb init
 ```
 
-Init ends by naming the next steps. For Claude Code as the planner:
+Init shows how to start each host. For Claude Code as the planner:
 
 ```
-tmb is set up for Claude Code. Next:
+tmb is set up for Claude Code.
+
+Start here
   1. Run `claude` in this folder.
-  2. Send `@bro`.
+  2. Trust the folder, if it asks.
+  3. Send `@bro`.
+
+Log: .tmb/init.log
 ```
 
 | Command | Does | Asks questions |
@@ -116,12 +121,13 @@ At the first session the planner fills the settings init left empty ([Onboarding
   | Flag | Does |
   |---|---|
   | `--host <id>` | The host to wire. One host per run. |
-  | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
+  | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, the log names the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
-- **It ends by printing the settings and the next steps:** the command that starts each selected host in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **It shows only the steps to start each host set up in the project,** one block per host, and whether some things are left, which the planner settles at the first session. What it did, the settings, how the empty ones get filled and each problem are in `.tmb/init.log`, written anew at each run ([2_ONBOARD.md](../flows/2_ONBOARD.md#init-shows-little-and-leaves-the-rest-to-the-planner)). The heading and the commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **It fails only when no planner could read its prompt,** such as with no supported host or a record it cannot open. Any other failure is in the log, and the planner's session start names it with its fix.
 - **It sets a host up again when its wiring is not where this tmb puts it.** Example: a project an earlier tmb wired for Codex in its own `.codex/` files. A plain `tmb init` moves that wiring to your own Codex folder; the refresh after an update never does.
 - **When you explicitly select a host again, init refreshes its managed files** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
-- **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line for each host it belongs to, so a skill two hosts share has two: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init --host <host>` again (a plain `tmb init` skips a host already set up) to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line for each host it belongs to, so a skill two hosts share has two: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init --host <host>` again (a plain `tmb init` skips a host already set up) to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The screen names that log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ### One repo or a workspace of several
 
@@ -135,7 +141,7 @@ The folder you run `tmb init` in decides the project's shape ([One record, one o
 
 In a workspace init also:
 
-- Finds the repos up to two folders down and stores them in the `repos` setting, each with the base branch its own git points at and the checks found in it. It records each top-level folder that is not a repo as `{"git": false}`, and leaves it alone. It prints a line for each repo or folder it added, with where a base branch came from, and for each one it dropped because it is gone. A repo's policy set before is kept. A repo folder renamed or moved inside the workspace is the same repo when its first commit is that of exactly one repo gone from the scan: init prints `Renamed repo <old> to <new>: the same first commit <short sha>.` in place of the drop and add lines, the repo keeps its record and its policy moves to the new name. A new folder that matches several gone repos is added, and init names the ones that matched; a second clone of a repo still there is always a new repo.
+- Finds the repos up to two folders down and stores them in the `repos` setting, each with the base branch its own git points at and the checks found in it. It records each top-level folder that is not a repo as `{"git": false}`, and leaves it alone. Its log has a line for each repo or folder it added, with where a base branch came from, and for each one it dropped because it is gone. A repo's policy set before is kept. A repo folder renamed or moved inside the workspace is the same repo when its first commit is that of exactly one repo gone from the scan: the log says `Renamed repo <old> to <new>: the same first commit <short sha>.` in place of the drop and add lines, the repo keeps its record and its policy moves to the new name. A new folder that matches several gone repos is added, and init names the ones that matched; a second clone of a repo still there is always a new repo.
 - Writes git's pre-push hook into each repo that is not exempt, and `tmb remove` deletes each. The hook is shared by every worktree of that repo, so a session already working there meets the gate at its next push.
 - Has each repo's code graph built from its own base branch, in the background.
 
@@ -168,7 +174,7 @@ The checks tmb finds in a project, to suggest: the `lint`, `typecheck` and `test
 
 ### Settings
 
-The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md). Init prints the settings in force, and `tmb config` shows them later.
+The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md). Init's log holds the settings in force, and `tmb config` shows them later.
 
 Four of them say what issues and pull requests carry, each set for every repo and, in a workspace, per repo: `labels` (the label list), `types` (the issue types), `fields` (the issue fields and their values) and `required` (what a new issue and pull request must carry; nothing while unset). Set them only in your own words to the planner, or in the file ([CONFIG.md](../architecture/CONFIG.md#repo-defaults)).
 
@@ -191,10 +197,10 @@ The following example shows what `tmb init` writes for Claude Code. Other [host 
 - Writes tmb's own skills in `.claude/skills/`, one folder each, marked as tmb's. A role loads one when its trigger fires.
 - Never overwrites an agent file in `.claude/agents/` that tmb did not write, nor one of its own that you edited since tmb wrote it.
 - In a git work tree, keeps what it writes out of git with lines in the repo's `.git/info/exclude`, and never edits `.gitignore`: `.tmb/`, `.claude/settings.local.json`, and each agent file and skill folder of tmb's. It says so in one line per host. With `tmb_files = "shared"` in `.tmb/config.toml`, the agent files and skill folders get no line, and lines added earlier are taken out, so git shows them; the rest stay hidden, and going back to `private` names any of them git tracks with the `git rm --cached` command that stops tracking them, which tmb never runs ([CONFIG.md](../architecture/CONFIG.md#tmb_files)). A path git already ignores or tracks gets no line, and nothing else in `.claude/` does, so a file you add there still shows in `git status`. A project an earlier tmb set up, whose lines are in `.gitignore`, gets the missing ones in `.git/info/exclude` the next time tmb refreshes its files, and its `.gitignore` stays as it is.
-- In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
+- In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init's log names the line to add to it.
 - Has the code graph of the base branch built in the background, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.
 
-Run again with the same tmb and the folder unchanged, init changes no file and records nothing.
+Run again with the same tmb and the folder unchanged, init changes no file but its log and records nothing.
 
 Once the project is set up:
 
@@ -558,6 +564,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
 | `tool_call` | `tool_call`, only in a [planner's session on a local model](../architecture/ADAPTERS.md#the-planner-on-a-local-model): the definition of any other tool by its exact name, or its run |
+| `session_start` | `session_start`, only where [Codex does not run tmb's hooks](../architecture/ADAPTERS.md#where-codex-does-not-run-tmbs-hooks): the planner's prompt and the project's state, for the main session alone; it takes no input |
 | `doc` | `doc`, one tool whose `action` is `add`, `update`, `retire` or `list` |
 
 **The design docs are one tool, `doc`.** Each doc says where a design lives (a path in the repo, a link outside it, or its text kept in the record) and what it is for. The planner and you add, update and retire them, through the action `doc.manage`; every role lists them, which is reading the record. `task_start` takes an optional `doc`, the id of a current doc the task implements, and the task's brief then shows that doc's id, title and location. Edge cases:

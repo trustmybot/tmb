@@ -11,6 +11,7 @@ import { watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
 import { buildGraphsAt } from "../../lib/first-graph.ts";
+import { initLog } from "../../lib/init-log.ts";
 
 setDefaultTimeout(30_000);
 
@@ -155,8 +156,14 @@ describe("a workspace with one damaged graph", () => {
     // Before any check, so a failed one does not remove the folder under the build.
     await builds.untilEnded(1);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain(`\n${BROKEN}`);
-    expect(result.stdout).toContain("\nUpdating the code graph of two in the background;");
+    const log = initLog(root);
+    expect(log).toContain(`\n${BROKEN}`);
+    expect(log).toContain("\nUpdating the code graph of two in the background;");
+    // The screen only says that something is left: the planner reads what from its session start.
+    expect(result.stdout).toContain("Some things are left;");
+    const session = sessionStart(root);
+    expect(count(session, BROKEN)).toBe(1);
+    expect(session).toContain(FIX);
   });
 });
 

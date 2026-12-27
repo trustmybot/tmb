@@ -3,6 +3,7 @@
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../engine/index.ts";
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
+import type { StartWay } from "../host-adapter.ts";
 
 export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
@@ -13,6 +14,8 @@ export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";
 /** The program the Human runs to start Claude Code. */
 export const HOST_COMMAND = "claude";
+/** How the user starts Claude Code in a project. */
+export const START_WAYS: readonly StartWay[] = [{ name: null, steps: [`Run \`${HOST_COMMAND}\` in this folder.`, "Trust the folder, if it asks."] }];
 export const RESTART_HOST = "restart Claude";
 /** A conversation keeps the definition of a tool it loaded, also once the server lists a new one (anthropics/claude-code#97369); a compacted one and a new subagent load it again. */
 export const RELOAD_TOOLS = "`/compact`, or a subagent started now,";

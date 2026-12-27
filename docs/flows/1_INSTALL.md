@@ -129,6 +129,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 | Init writes | Where |
 |---|---|
 | The record and one code graph per repo | `.tmb/` |
+| Its log, and the problems it leaves to the planner | `.tmb/init.log` and `.tmb/init-problems.json` ([2_ONBOARD.md](2_ONBOARD.md#init-shows-little-and-leaves-the-rest-to-the-planner)) |
 | Each host's project files | The project |
 | A default model for the worker and the reviewer on each host, where none is stored | `role_models` in `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md#the-default-models)) |
 | The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
@@ -137,10 +138,10 @@ An unattended first contact stores the base branch, the checks and the shared fo
 
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 
-- **Example 1.** Init leaves the base branch and the checks empty. It ends by saying so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
-- **Example 2.** Only Codex is installed. Init sets it up and lists the trust, sandbox and hook steps.
+- **Example 1.** Init leaves the base branch and the checks empty. Its log says so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
+- **Example 2.** Only Codex is installed. Init sets it up and asks Codex whether tmb's hooks are trusted. They are not yet, so its first step is to trust them in Codex's command line, before the desktop app is used. The planner settles the sandbox folders.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
-- **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. It names that file; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Example 5.** `git worktree add ../wt` beside a set-up repo. Every command in `../wt` uses the repo's record, code graph and settings, and `init` there says so and writes nothing ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
 - **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The user's own entries stay. Files marked as written by `tmb setup` count as tmb's. A file of tmb's that the user edited is kept, init says so and exits 1 with the log, and the session start names it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 

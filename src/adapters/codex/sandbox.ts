@@ -5,7 +5,9 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { withoutHandOverVariables } from "../../engine/index.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
-import { tomlString } from "./config-toml.ts";
+import type { Leftover } from "../host-adapter.ts";
+import { type CodexConfigFile, tomlString } from "./config-toml.ts";
+import type { UserWideWiring } from "./user-wide.ts";
 
 /** The folders under the git common dir that a commit in a linked worktree writes. */
 const SHARED_FOLDERS = ["objects", "refs", "logs"] as const;
@@ -49,17 +51,21 @@ function writableRoots(config: JsonObject): unknown[] | null {
 }
 
 /**
- * What the Human changes in the user's config file `file`, now `user`, so a Codex worker can commit in its
- * worktree; null when that config or the project's own, `own`, already lets it.
+ * What Codex still needs from the user though its planner can read its prompt: the folders a worker's commit in its
+ * worktree writes, while neither the user's config nor the project's own lists them as writable. Kept short, as
+ * Codex's session start has few bytes left after the role: the folders share one parent, so it is named once, and
+ * by its path only when it is not the project's own `.git`.
  */
-export function sandboxChange(projectDir: string, file: string, user: JsonObject, own: JsonObject): string | null {
+export function codexLeftovers(projectDir: string, { userWide, toolServer }: { userWide: UserWideWiring; toolServer: CodexConfigFile }): Leftover[] {
   const common = gitCommonDir(projectDir);
-  const listedRoots = writableRoots(user);
-  const granted = new Set([...(listedRoots ?? []), ...(writableRoots(own) ?? [])]);
-  const folders = COMMIT_FOLDERS.map((folder) => path.join(common, folder)).filter((folder) => !granted.has(folder));
-  if (folders.length === 0) return null;
-  const roots = folders.map(tomlString).join(", ");
-  if (listedRoots !== null) return `add these folders to the \`${ROOTS_KEY}\` list already in ${file}: ${roots}`;
-  if (user[SANDBOX_TABLE] !== undefined) return `add this line under \`[${SANDBOX_TABLE}]\` in ${file}: ${ROOTS_KEY} = [${roots}]`;
-  return `add these lines to ${file}:\n[${SANDBOX_TABLE}]\n${ROOTS_KEY} = [${roots}]`;
+  const granted = new Set([userWide.config.settings(), toolServer.settings(projectDir)].flatMap((config) => writableRoots(config) ?? []));
+  const missing = COMMIT_FOLDERS.filter((folder) => !granted.has(path.join(common, folder)));
+  if (missing.length === 0) return [];
+  const parent = common === path.join(projectDir, ".git") ? "`.git`" : common;
+  return [
+    {
+      problem: "Codex's sandbox keeps `.git` read-only, so its workers cannot commit.",
+      fix: `on the user's yes, add the absolute paths of ${missing.join(", ")} in ${parent} to \`${ROOTS_KEY}\` under \`[${SANDBOX_TABLE}]\` in \`config.toml\` of \`$CODEX_HOME\`, else \`~/.codex\`.`,
+    },
+  ];
 }

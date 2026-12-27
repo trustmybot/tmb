@@ -9,6 +9,7 @@ import { howFarBehind } from "../../../src/cli/commands/doctor/update-checks.ts"
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { COMMAND, env, git, HUMAN, newRecord, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 import { testHost } from "./doctor-host.ts";
+import { initLogLines } from "../../lib/init-log.ts";
 import type { TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -61,8 +62,8 @@ describe("tasks that name no repo once the project is a workspace", () => {
       runReader: () => { throw new Error("this host runs no role in this test"); },
       answerHook: () => "",
     };
-    const output: string[] = [];
-    await runInit({ projectDir: folder, tmbCommand: COMMAND, adapters: [host], supportedHostIds: ["a"], flags: {}, out: (line: string) => output.push(line) });
+    await runInit({ projectDir: folder, tmbCommand: COMMAND, adapters: [host], supportedHostIds: ["a"], flags: {}, out: () => {} });
+    const output = initLogLines(folder);
     expect(output).toContain("  Tasks made before this was a workspace: 1 given their repo, 0 left with none.");
     expect(output).toContain(`  Gave task ${id} its repo api: its branch tmb/task-b is there.`);
     expect(withStore(folder, (store) => store.getTask(id)!.repo)).toBe("api");

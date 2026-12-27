@@ -3,6 +3,7 @@
 import path from "node:path";
 import { type ModelChoice, PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
+import type { StartWay } from "../host-adapter.ts";
 
 export { SERVER_KEY };
 export { MARKERS, CHECKSUM_LINE_PREFIX, LISTENER_LEASE_MS } from "../common/index.ts";
@@ -13,8 +14,36 @@ export const MODEL_FAMILY = "Codex";
 export const HOST_NAME = "Codex";
 /** The program the Human runs to start Codex. */
 export const HOST_COMMAND = "codex";
+/** The choice that trusts every hook on the "Hooks need review" screen Codex's command line opens with (codex-cli 0.180.0). */
+const TRUST_CHOICE = '"Trust all and continue"';
+const DESKTOP_APP = "the ChatGPT desktop app";
+
+/**
+ * How the user starts Codex in a project, where `command` opens its command line. tmb's hooks give the planner its prompt,
+ * and Codex runs them only once the user trusted them: its command line asks for that, the desktop app never does, so the command line comes first until they are.
+ */
+export function startWaysOf(command: string, hooksTrusted: boolean): StartWay[] {
+  if (hooksTrusted) return [{ name: null, steps: [`Run \`${command}\` in this folder, or open the folder in ${DESKTOP_APP}.`, "Trust the folder, if it asks."] }];
+  return [
+    {
+      name: null,
+      steps: [`Run \`${command}\` in this folder and choose ${TRUST_CHOICE} for the hooks: needed once, before you use the desktop app.`],
+      highlightFirst: true,
+      greetWhere: `there or in a new session of ${DESKTOP_APP}`,
+    },
+  ];
+}
+export const START_NOTES: readonly string[] = [
+  "Codex keeps trust per path, so each worktree is trusted on its own.",
+  "tmb's hooks are trusted once on this machine, as every project shares the ones in the user's Codex folder, and again whenever they change. Codex runs none of them before.",
+];
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit Codex and start it again in this folder";
+const NEW_SESSION = "then start a new session; an app restart is not needed.";
+/** What the user does so that Codex, whose command line `command` opens, runs tmb's hooks. tmb never trusts them itself. */
+export const trustHooks = (command: string): string => `run \`${command}\` in the project folder, choose ${TRUST_CHOICE}, ${NEW_SESSION}`;
+/** The same for a hook the user trusted and turned off, about which Codex asks nothing at its start. */
+export const turnOnHooks = (command: string): string => `run \`${command}\` in the project folder, turn tmb's hooks on in \`/hooks\`, ${NEW_SESSION}`;
 /** Codex's docs name nothing that reloads a server's tools in a running session: `/mcp` lists them and signs in (developer-commands and extend/mcp, read 2026-12-23). */
 export const RELOAD_TOOLS = "A new Codex session";
 
@@ -162,7 +191,7 @@ export function startLineOfSpawnName(taskName: string): string | null {
   return `${START_LINE_KEYS[kind]}=${match[2]!.toUpperCase()}`;
 }
 
-/** How a spawn names its task for tmb, shared by the planner's note and a denied start's reason. */
+/** How a spawn names its task for tmb, and why, for a denied start's reason. */
 const SPAWN_TASK_NAME =
   "set `task_name` to `task_<task id in lowercase>` for a worker or `feature_<feature id in lowercase>` for a reviewer, " +
   "the `spawnName` that task_start and feature_brief give, " +
@@ -180,9 +209,9 @@ export const EDIT_TOOL = "apply_patch";
 
 /** The planner's line on starting a subagent in Codex, for its session start; short, as each byte here is one the stalled runs lose. */
 export const START_SUBAGENT_NOTE =
-  "To start a subagent in Codex, call the spawn_agent tool with `agent_type` set to the role's name; " +
-  `${SPAWN_TASK_NAME}; and put the brief's \`task_id=<id>\` or \`feature=<name>\` line at the head of \`message\` for the subagent. ` +
-  "Then wait for it with the wait_agent tool.";
+  "Start subagents with spawn_agent: set `agent_type` to the role's name and `task_name` to `task_<task id in lowercase>` for a worker, " +
+  "`feature_<feature id in lowercase>` for a reviewer (`spawnName` in task_start, feature_brief), as Codex encrypts the `message`. " +
+  "Open `message` with the brief's `task_id=<id>` or `feature=<name>` line, then wait_agent.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
 export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;

@@ -8,6 +8,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
+import { initLog } from "../../lib/init-log.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 import { closing, briefTicks } from "../../lib/checklist.ts";
@@ -27,7 +28,8 @@ describe("the push gate", () => {
     expect(existsSync(file)).toBe(false);
 
     writeFileSync(file, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    expect(tmb(["init"], project)).toContain("is not tmb's, so it was left alone");
+    tmb(["init"], project);
+    expect(initLog(project)).toContain("is not tmb's, so it was left alone");
     expect(readFileSync(file, "utf8")).toBe("#!/bin/sh\nexit 0\n");
     human(["remove", path.basename(project)], project);
     expect(readFileSync(file, "utf8")).toBe("#!/bin/sh\nexit 0\n");
