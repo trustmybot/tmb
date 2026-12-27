@@ -9,7 +9,7 @@ import { openRunsOf, roleCommandOf, STOPPED } from "../../team/index.ts";
 import { hostsSetUp, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type AskedReview, type OperationContext, PANEL_REVIEW } from "./common.ts";
-import { featureDir, featureTip } from "./feature-branches.ts";
+import { type BranchReading, featureDir, featureTip } from "./feature-branches.ts";
 import type { ReviewBaseRule } from "./review-base.ts";
 import { docsOnlyAt, openReviewWorktree, refuseReviewWithOpenTasks, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
 import { answeredBy, firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
@@ -144,8 +144,8 @@ const settleItem = ({ reported }: PanelFinding, answers: readonly string[] = [])
 });
 
 /** The checklist of an ordinary verdict on `feature` at `tip`: first what a panel found and no verdict settled. */
-export function ordinaryItemsOf(store: Store, dir: string, feature: Feature, tip: string): ReviewItem[] {
-  return [...findingsToSettle(store, feature).map((finding) => settleItem(finding)), ...reviewItemsOf(store, dir, feature, tip)];
+export function ordinaryItemsOf(store: Store, dir: string, feature: Feature, tip: string, reading?: BranchReading): ReviewItem[] {
+  return [...findingsToSettle(store, feature).map((finding) => settleItem(finding)), ...reviewItemsOf(store, dir, feature, tip, reading)];
 }
 
 export function panelStateOf(store: Store, feature: Feature, panel: Panel): PanelState {
@@ -246,8 +246,8 @@ function rulingWaitsFor(state: PanelState): string | null {
 export const rulingOpen = (state: PanelState): boolean => state.settled === null && rulingHeldBy(state) === null;
 
 /** That the base moved since the panel opened, and what that asks once it is ruled on; null when the review of its tip holds all the same (review-base.ts), or git cannot read it, which refuses the ruling with why. A panel judges its own commit, so nothing in it waits for this. */
-function baseMovedOf(baseRule: ReviewBaseRule, dir: string, { feature, panel, settled }: PanelState): string | null {
-  const behind = baseRule.behind(dir, feature, panel.commit);
+function baseMovedOf(baseRule: ReviewBaseRule, dir: string, { feature, panel, settled }: PanelState, reading?: BranchReading): string | null {
+  const behind = baseRule.behind(dir, feature, panel.commit, reading);
   if (behind === null || !behind.moved) return null;
   return settled !== null ? behind.why : `${behind.why}. Do so once you ruled: until then the panel goes on at this commit, and a new tip would end it`;
 }
@@ -289,8 +289,8 @@ export function panelRunOf(store: Store, feature: Feature, host: string): Run | 
 }
 
 /** The checklist of one part, `dir` being its repo's folder: a first review's for a report, which carries nothing of an earlier round, and for an answer what the other hosts reported. */
-export function panelItemsOf(store: Store, dir: string, state: PanelState, part: PanelPart, host: string): ReviewItem[] {
-  if (part === "report") return firstReviewItems(docsOnlyAt(store, dir, state.feature, state.panel.commit));
+export function panelItemsOf(store: Store, dir: string, state: PanelState, part: PanelPart, host: string, reading?: BranchReading): ReviewItem[] {
+  if (part === "report") return firstReviewItems(docsOnlyAt(store, dir, state.feature, state.panel.commit, reading));
   const others = state.reports.filter((report) => report.host !== host);
   return [true, false].flatMap((blocking) =>
     others.flatMap(({ review }) => panelFindingsOf(store, review, (finding) => finding.blocking === blocking && answerable(finding))).map(({ reported, review }) => ({
@@ -364,10 +364,10 @@ export function panelNote({ feature, panel, reports, answers, missing, missingAn
 type PanelStarts = Pick<PanelStatus, "starts" | "replacements">;
 
 /** The panel as the planner reads it, with what it may start now: nothing, for a reader that starts none; `dir` is its repo's folder. */
-export function panelStatusOf(store: Store, baseRule: ReviewBaseRule, dir: string, state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }): PanelStatus {
+export function panelStatusOf(store: Store, baseRule: ReviewBaseRule, dir: string, state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }, reading?: BranchReading): PanelStatus {
   const { panel, reports, answers, missing, missingAnswers, settled } = state;
   const waitsFor = settled !== null ? null : rulingWaitsFor(state);
-  const baseMoved = baseMovedOf(baseRule, dir, state);
+  const baseMoved = baseMovedOf(baseRule, dir, state, reading);
   const notes = !rulingOpen(state) ? [] : [...reports, ...answers].flatMap(({ review }) => panelFindingsOf(store, review, isNote)).map((note): PanelNote => ({ ...note.reported, answers: answersTo(state, note) }));
   return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, answers: answers.map(countOf), missingAnswers, notes, settled: settledOf(state), waitsFor, ...(baseMoved === null ? {} : { baseMoved }), starts, replacements };
 }
@@ -430,14 +430,14 @@ export const opensReviews = (actor: Actor): boolean => actor.kind !== "agent" ||
  * change. A reviewer that names a review changes nothing at a tip that holds a panel. `closed` is why the branch takes
  * no review now, when it takes none. Refuses what cannot be done, and writes nothing.
  */
-export function panelChangeOf(store: Store, baseRule: ReviewBaseRule, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Panel | null | undefined {
+export function panelChangeOf(store: Store, baseRule: ReviewBaseRule, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string, reading?: BranchReading): Panel | null | undefined {
   const holds = takesReview(feature) && panelAt(feature, tip) !== null;
   if (review === undefined || (review === PANEL_REVIEW) === holds) return undefined;
   const settles = opensReviews(actor);
   if (!settles && holds) return undefined;
   if (!holds) {
     if (!settles) throw refused(`no panel review of ${feature.name} is open at ${tip}, and only the planner opens one, with the user's yes`);
-    return newPanel(store, baseRule, projectDir, feature, tip, approval, closed);
+    return newPanel(store, baseRule, projectDir, feature, tip, approval, closed, reading);
   }
   const startable = panelHosts(store);
   const running = runsAtWork(store, feature).filter((run) => holdsPanel(startable, hostOfRun(run)));
@@ -452,13 +452,13 @@ const PANEL_NOT_OPENED: TipRefusal = {
   remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then asks for the panel again",
 };
 
-function newPanel(store: Store, baseRule: ReviewBaseRule, projectDir: string, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined): Panel {
+function newPanel(store: Store, baseRule: ReviewBaseRule, projectDir: string, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined, reading?: BranchReading): Panel {
   if (closed !== undefined) throw refused(`no panel review of ${feature.name} opens: ${closed}`);
   const dir = featureDir(store, projectDir, feature);
   // An open task would refuse its ruling, and a tip tmb did not make every report, once each reviewer had done its work; one whose base must be merged in first would need another review from the start.
   refuseReviewWithOpenTasks(store, feature, PANEL_NOT_OPENED.notDone, "asks for the panel again");
-  requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED);
-  const base = baseRule.require(dir, feature, tip, PANEL_NOT_OPENED.notDone);
+  requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED, reading);
+  const base = baseRule.require(dir, feature, tip, PANEL_NOT_OPENED.notDone, reading);
   if (approval === undefined || approval.trim() === "") {
     throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up, and again to answer what the others found, so it opens only once the user said yes to it: ask the user first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
   }

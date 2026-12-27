@@ -1,11 +1,13 @@
 // Reading feature branches and the base branch in git: the base a branch is cut from, a branch's
 // folder and tip, and the feature branch a task starts on.
+import path from "node:path";
 import { runningName } from "../../platform/index.ts";
 import { ancestry, fetchedRefs, gitFailure, type RepoRefs, runGit, upstreamRemotesOf } from "../../platform/index.ts";
 import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type BaseHeldBy, type Feature, OPEN_FEATURE_STATES, type Store, type TipOf } from "../../record/index.ts";
 import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED, ORIGIN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
+import { changesBetween, type FileChange } from "./changed-files.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 
 function howToStart(): string {
@@ -102,6 +104,77 @@ export function featureTip(projectDir: string, feature: Feature): string {
     throw new HandlerError("refused", `cannot read the feature branch ${feature.name}: ${why}`);
   }
   return resolved.stdout;
+}
+
+/** Room for the paths of a large repo's tree, past the default of a spawned command's output. */
+export const TREE_OUTPUT_BYTES = 256 * 1024 * 1024;
+
+/** Whether a path, a folder's too, is in the tree of `commit`, from `dir`; the tree is read once, when first asked. */
+export function pathsAt(dir: string, commit: string): (file: string) => boolean {
+  let paths: ReadonlySet<string> | null = null;
+  return (file) => {
+    paths ??= new Set(runGit(dir, ["ls-tree", "-r", "-t", "--name-only", "-z", commit], undefined, { maxOutputBytes: TREE_OUTPUT_BYTES }).stdout.split("\0"));
+    return paths.has(path.posix.normalize(file));
+  };
+}
+
+/** `read`, run at the first call alone: each later one gives the same answer, or throws the same refusal. */
+function once<T>(read: () => T): () => T {
+  let answer: { value: T } | { refusal: unknown } | null = null;
+  return () => {
+    if (answer === null) {
+      try {
+        answer = { value: read() };
+      } catch (refusal) {
+        answer = { refusal };
+      }
+    }
+    if ("refusal" in answer) throw answer.refusal;
+    return answer.value;
+  };
+}
+
+/** `read`, run once for each commit it is asked of. */
+function oncePerCommit<T>(read: (commit: string) => T): (commit: string) => T {
+  const answers = new Map<string, T>();
+  return (commit) => {
+    if (!answers.has(commit)) answers.set(commit, read(commit));
+    return answers.get(commit)!;
+  };
+}
+
+/**
+ * What git says of a feature branch and its base branch at one moment: each question is asked when first needed, and once.
+ * One call of a tool makes one and passes it on, so all it says is of one state even when a branch moves meanwhile. It never
+ * outlives the call, and a check whether something moved since, as after the tests ran, takes a new one. `tip` is the
+ * branch's tip when the caller read it already.
+ */
+export class BranchReading {
+  /** The branch's tip; refuses when git no longer has the branch. */
+  readonly tip: () => string;
+  /** The tip of the base branch (knownBase), without fetching; refuses with why when git cannot read it. */
+  readonly base: () => string;
+  /** git's search for the commit the base and the tip share. */
+  readonly shared: () => ReturnType<typeof runGit>;
+  /** git's trial merge of the tip and the base, which changes no branch. */
+  readonly trialMerge: () => ReturnType<typeof runGit>;
+  /** Whether the tip holds a commit. */
+  readonly tipHolds: (commit: string) => boolean;
+  /** What changed from a commit to the tip; null when git cannot say. */
+  readonly changesSince: (commit: string) => FileChange[] | null;
+  /** Whether a path is in the tip's tree. */
+  readonly isInTip: (file: string) => boolean;
+
+  constructor(store: Store, dir: string, feature: Feature, tip?: string) {
+    this.tip = once(() => tip ?? featureTip(dir, feature));
+    this.base = once(() => knownBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`));
+    this.shared = once(() => runGit(dir, ["merge-base", this.base(), this.tip()]));
+    this.trialMerge = once(() => runGit(dir, ["merge-tree", "--write-tree", "--no-messages", this.base(), this.tip()]));
+    this.tipHolds = oncePerCommit((commit) => isAncestor(dir, commit, this.tip()));
+    this.changesSince = oncePerCommit((commit) => changesBetween(dir, commit, this.tip()));
+    const treeOfTip = once(() => pathsAt(dir, this.tip()));
+    this.isInTip = (file) => treeOfTip()(file);
+  }
 }
 
 /** Reads each feature branch's tip in its repo's folder; null when git no longer has the branch. */

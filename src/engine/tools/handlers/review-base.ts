@@ -1,15 +1,16 @@
 // Whether a review of a feature branch holds at a tip once its base branch moved on
 // (docs/flows/3_WORKFLOW.md, "When the base moved"). Every opening, verdict, waiver and brief asks here.
-import { ghApi, type GithubGuardReader, gitFailure, issueRepoOf, mergeQueueOf, type MergeQueueRead, runGit } from "../../platform/index.ts";
+import { ghApi, type GithubGuardReader, gitFailure, issueRepoOf, mergeQueueOf, type MergeQueueRead } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { issueRemoteOf, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
-import { hasOrigin, holdsPush, isAncestor } from "./fold.ts";
-import { baseOf, heldBaseAt } from "./review-brief.ts";
+import { BranchReading } from "./feature-branches.ts";
+import { hasOrigin, holdsPush } from "./fold.ts";
+import { heldBaseOf } from "./review-brief.ts";
 
 /**
  * How a tip stands to its base branch, whose tip is `base`: it holds it; it lacks it and the review `holds` all
- * the same, against `heldBase` (heldBaseAt); or the base must be merged in first.
+ * the same, against `heldBase` (heldBaseOf); or the base must be merged in first.
  * `why` gives the reason, empty where there is no queue. `known` is false when GitHub could not say whether there is a queue.
  */
 export type BaseStanding =
@@ -19,6 +20,7 @@ export type BaseStanding =
 
 /**
  * The rule for one call of a tool, which asks GitHub at most once about a branch, and only when a tip lacks its base's.
+ * Each method takes what the call read of the branch at `tip` as `reading`, and with none asks git anew.
  * With no origin its texts name no fetch, push or pull request, which cannot be done there (trustmybot/tmb#1202).
  */
 export class ReviewBaseRule {
@@ -30,24 +32,24 @@ export class ReviewBaseRule {
   ) {}
 
   /** How `tip` stands to its base. A base git cannot read refuses with why. */
-  standingOf(dir: string, feature: Feature, tip: string): BaseStanding {
-    const base = baseOf(this.store, dir, feature);
-    if (isAncestor(dir, base, tip)) return { base, lacks: false };
+  standingOf(dir: string, feature: Feature, tip: string, reading = new BranchReading(this.store, dir, feature, tip)): BaseStanding {
+    const base = reading.base();
+    if (reading.tipHolds(base)) return { base, lacks: false };
     const name = feature.baseBranch;
     const queue = this.queueOn(dir, feature);
     if ("unknown" in queue) return { base, lacks: true, holds: false, known: false, why: `GitHub could not be asked whether ${name} has a merge queue, with which a review can hold although the base moved: ${queue.unknown}` };
     if (!queue.queue) return { base, lacks: true, holds: false, known: true, why: "" };
     const refused = (why: string): BaseStanding => ({ base, lacks: true, holds: false, known: true, why: `${name} has a merge queue, but the review does not hold without its new commits: ${why}` });
-    const merged = runGit(dir, ["merge-tree", "--write-tree", "--no-messages", base, tip]);
+    const merged = reading.trialMerge();
     // git exits 1 on a conflict; any other failure is its own, as from a git before 2.38.
     if (!merged.ok) return refused(merged.status === 1 ? "the two merge with a conflict" : `git could not try to merge the two: ${gitFailure(merged)}`);
-    const heldBase = heldBaseAt(dir, feature, base, tip, "the two cannot be compared");
+    const heldBase = heldBaseOf(feature, reading, "the two cannot be compared");
     return { base, lacks: true, holds: true, heldBase, why: `${name} has a merge queue on GitHub, which tests the two together before it merges them; they merge without a conflict, and the branch is reviewed against ${heldBase}, the commit of ${name} it holds` };
   }
 
   /** The commit of the base branch a review of `tip` goes by; refuses when the base must be merged in first. `doing` names what was refused. */
-  require(dir: string, feature: Feature, tip: string, doing: string): string {
-    const standing = this.standingOf(dir, feature, tip);
+  require(dir: string, feature: Feature, tip: string, doing: string, reading?: BranchReading): string {
+    const standing = this.standingOf(dir, feature, tip, reading);
     if (!standing.lacks) return standing.base;
     if (standing.holds) return standing.heldBase;
     const { name, baseBranch } = feature;
@@ -61,9 +63,9 @@ export class ReviewBaseRule {
   }
 
   /** That the base must be merged into the branch before the pull request, and why, or, with `moved` false, why git cannot say; null when a review of `tip` holds. */
-  behind(dir: string, feature: Feature, tip: string): { moved: boolean; why: string } | null {
+  behind(dir: string, feature: Feature, tip: string, reading?: BranchReading): { moved: boolean; why: string } | null {
     try {
-      const standing = this.standingOf(dir, feature, tip);
+      const standing = this.standingOf(dir, feature, tip, reading);
       if (!standing.lacks || standing.holds) return null;
       const { name, baseBranch } = feature;
       const steps = hasOrigin(dir)
