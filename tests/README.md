@@ -118,7 +118,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 
 ### A later review round
 
-**In a later round of a review, the command with both commits and without `--deep` runs only `tests/lint` and the unit tests that the fix touches directly.** tmb then names the branch's last clean commit as `<base>`, and the script can tell, since that commit is not in `origin/dev` while a first round's base is. A line says that the pick is narrow and from which commit. The merge queue runs the wide pick, the table above, on the combined result.
+**In a later round of a review, the command with both commits and without `--deep` runs only `tests/lint` and the unit tests that the fix touches directly.** tmb then names the branch's last clean commit as `<base>`, and the script can tell, since that commit is not in `origin/dev` while a first round's base is. A line says that the pick is narrow and from which commit. The merge queue runs the wide pick, the table above, on the combined result, and [the run after the merge](#the-form-after-a-merge) the unit tests of the engine's other parts and of the other modules that the change reaches.
 
 | Changed since the last clean commit | Runs |
 |---|---|
@@ -132,7 +132,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 | A file that the tip holds as its merge base with `origin/dev` does, such as one that only a merge of `dev` changed | Nothing |
 | What runs all of `tests/unit` in the table above | All of `tests/unit` |
 
-- **Example.** A fix changes `src/engine/gates/pr-tests.ts`. A test that imports only `src/engine/gates/index.ts` does not run, and the merge queue runs it.
+- **Example.** A fix changes `src/engine/gates/pr-tests.ts`. A test in `tests/unit/engine/gates` that imports only `src/engine/gates/index.ts` does not run, and the merge queue runs it. Such a test of another part or module runs after the merge.
 - **Example.** A fix changes a file that no unit test imports or names. One file imports it, and two tests import that one: those two run, and not the tests of the files further out.
 - **Edge case.** `origin/dev` cannot be read, as in a clone without it. The pick is the wide one.
 - **Edge case.** The narrow run is not clean. tmb runs the same narrow command in a checkout of the base commit in `dev` too and compares the two. That comparison can refuse the branch, as for a test that fails on the tip and passed on the base. Only when it finds nothing does tmb run the wide pick, from that base, and that result decides.
@@ -168,9 +168,12 @@ It also runs the unit tests that the command without `--deep` would add if the e
 
 ### The form after a merge
 
-**`bun run test:changed <base> <tip> --deep --after-merge --report <path>` runs what the deep form runs, and the unit tests of every other module that import a changed file, directly or not.** It runs none that the merge queue ran on the same change. A second line says how many files it adds.
+**`bun run test:changed <base> <tip> --deep --after-merge --report <path>` runs what the deep form runs, and the unit tests of every other module that import a changed file, directly or not.** It runs none that the merge queue ran on the commit at `<tip>`. A second line says how many files it adds.
+
+One push can bring several merges. The queue ran the pick of each on the result as it was then, so only the last one's pick, against the commit before it, ran on the final code and is left out. The pick of the whole push runs otherwise, and a line counts it. The commits are counted along the first parents from `<base>` to `<tip>`.
 
 - **Example.** A change in `src/engine/record` ran `tests/unit/engine/record` in the merge queue. After the merge, the unit tests of the engine's tools and of the command line that reach the changed file run.
+- **Example.** One push brings a change in `src/engine/tools`, then one in `src/engine/record`. A test of the tools that reaches the record ran before the record changed, so it runs again after the merge.
 - **Edge case.** A changed helper under `tests/lib` runs the unit tests of every module that import it.
 - **Edge case.** A test that builds the path it imports as it runs, as many in `tests/unit/dashboard` do, is not found by import. It runs when its own module changes, or at a version tag. So do the three tests that try every order.
 

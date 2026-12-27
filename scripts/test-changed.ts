@@ -43,7 +43,8 @@
 // the first step with a test. With none at any step, and for a deleted file or one that is not code, it takes the wide
 // pick, a first round's, for that file. A line names each such file that adds tests, which of the two it takes and how
 // many. A file that the tip holds as its merge base with origin/dev does came in with a merge of dev and does not count.
-// A line says so. The merge queue runs the wide pick on the combined result.
+// A line says so. The merge queue runs the wide pick on the combined result, and the run after a merge
+// the unit tests of the engine's other parts and of the other modules that the change reaches.
 // When origin/dev cannot be read, the pick is the wide one.
 //
 // --deep, which takes both commits, runs integration and workflow tests, and the unit tests that the run without it
@@ -57,7 +58,9 @@
 //
 // --after-merge, with --deep, is for the run after a merge: it also runs the unit tests of every other module that
 // import a changed file, through any files, and a second line says how many files that adds. None that the merge queue
-// ran on the same change, the wide pick, runs again. A test that builds the path it imports as it runs, as many in
+// ran on the commit at <tip>, the wide pick of its last merge, runs again. When the first parents from <base> to <tip>
+// hold several commits, one push brought several merges, and the queue ran each one's pick on the result as it was then: so
+// the rest of the whole push's wide pick runs too, and a line counts it. A test that builds the path it imports as it runs, as many in
 // tests/unit/dashboard do, is not found this way.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -619,20 +622,24 @@ function testsReached(changes: Change[], tree: string, direct: boolean, split = 
 
 /**
  * The unit test files that --deep adds to what testsReached gives for the same change: those it would give too if no
- * module were split. With `everyModule`, also each other one that imports a changed file, through any files. A line counts
- * each addition.
+ * module were split. With `queued`, the changes of the last merge, for the run after a merge: also the rest of what
+ * testsReached gives, and each other one that imports a changed file, through any files, but none that the merge queue ran
+ * for `queued`. A line counts each addition.
  */
-function testsAdded(changes: Change[], tree: string, direct: boolean, everyModule: boolean): string[] {
+function testsAdded(changes: Change[], tree: string, direct: boolean, queued?: Change[]): string[] {
   const first = new Set(quietly(() => testsReached(changes, tree, direct)));
-  const ofParts = quietly(() => testsReached(changes, tree, direct, [])).filter((test) => !first.has(test));
+  const ran = new Set(queued && quietly(() => testsReached(queued, tree, false)));
+  const ofParts = quietly(() => testsReached(changes, tree, direct, [])).filter((test) => !first.has(test) && !ran.has(test));
   say(`the other parts of ${SPLIT_MODULES.map((name) => `src/${name}`).join(", ")} that the change reaches add ${ofParts.length} unit test files.`);
-  if (!everyModule) return ofParts;
+  if (!queued) return ofParts;
+  const ofEarlier = [...first].filter((test) => !ran.has(test));
+  if (ofEarlier.length > 0) say(`the push holds several merges, and the merge queue did not run on the last one's result ${ofEarlier.length} test files of the modules that the earlier ones changed: they run too.`);
   const { leftOut } = orderTests(changes, tree);
-  const picked = new Set([...first, ...ofParts, ...leftOut]);
+  const picked = new Set([...first, ...ran, ...ofParts, ...leftOut]);
   const changed = new Set(changes.map(({ file }) => path.join(tree, file)));
   const ofOthers = testFiles(UNIT, tree).filter((test) => !picked.has(test) && reachesChange(path.join(tree, test), changed));
   say(`the other modules that the change reaches add ${ofOthers.length} unit test files.`);
-  return [...ofParts, ...ofOthers];
+  return [...ofEarlier, ...ofParts, ...ofOthers];
 }
 
 /** Why every test of the deep layers must run, or undefined when the changed folders say which do. `tests` are all of them. */
@@ -666,6 +673,12 @@ function deepTests(changes: Change[], tree: string): string[] {
   return run;
 }
 
+/** The changes of the last merge into `tip`, which the merge queue tested there: all of `changes` when the push from `base` holds one commit. */
+function lastMerge(base: string, tip: string, changes: Change[], root: string): Change[] {
+  const commits = Number(git(["rev-list", "--first-parent", "--count", `${base}..${tip}`], root));
+  return commits > 1 ? changesBetween([`${tip}^1`, tip], root) : changes;
+}
+
 /** The tests that the change from `base` to `tip` reaches, or touches directly when `base` is not in dev, or, when `deep`, those it selects of the deep layers and those testsAdded gives, picked from the files of `tip` whatever is checked out. */
 function testsBetween(base: string, tip: string, root: string, { deep, afterMerge }: { deep: boolean; afterMerge: boolean }): string[] {
   // The real path, as imports resolve to it.
@@ -679,8 +692,8 @@ function testsBetween(base: string, tip: string, root: string, { deep, afterMerg
     const changes = changesBetween([base, tip], root);
     // The merge queue runs the wide pick, whatever the base.
     const fix = afterMerge ? undefined : fixSince(base, tip, changes, root);
-    if (deep) return [...deepTests(changes, tree), ...testsAdded(fix ?? changes, tree, fix !== undefined, afterMerge)].sort();
-    if (fix) say(`narrow pick: ${base} is not in origin/dev, so only the tests that the fix since it touches directly run here. The merge queue runs the rest.`);
+    if (deep) return [...deepTests(changes, tree), ...testsAdded(fix ?? changes, tree, fix !== undefined, afterMerge ? lastMerge(base, tip, changes, root) : undefined)].sort();
+    if (fix) say(`narrow pick: ${base} is not in origin/dev, so only the tests that the fix since it touches directly run here. The merge queue runs all those of the changed modules and engine parts, and the run after a merge those of the others that the change reaches.`);
     return testsReached(fix ?? changes, tree, fix !== undefined).sort();
   } finally {
     rmSync(scratch, { recursive: true, force: true });

@@ -2,8 +2,9 @@ name: after merge
 
 # After each merge into dev, runs the integration and workflow tests the merge can affect, against dev as
 # it was before, and the unit tests of the engine's other parts and of the other modules that it reaches by import. It starts on no pull request and no merge queue group, so it holds nothing up and can
-# never be a required check. The queue already ran the unit tests of the changed modules on the same result, so
-# those are not run again. Needs no secret.
+# never be a required check. The queue already ran the unit tests of the modules and engine parts that the last
+# merge changed on the same result, so those are not run again. When one push brings several merges, it ran those of
+# the earlier ones on an older result, so they run here too. Needs no secret.
 #
 # No concurrency group: each push tests its own range, and a group would drop one that waits.
 

@@ -859,7 +859,7 @@ process.exit(first ? 1 : status!);
         expect(run).toMatchObject({ code: 0, ran: ["a", "direct", "lint", "named"] });
         const lines = run.output.split("\n").filter((line) => line.startsWith(NARROW));
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(/narrow pick: [0-9a-f]{40} is not in origin\/dev.*The merge queue runs the rest\./);
+        expect(lines[0]).toMatch(/narrow pick: [0-9a-f]{40} is not in origin\/dev.*The merge queue runs all those of the changed modules and engine parts, and the run after a merge those of the others that the change reaches\./);
       });
 
       test.each<[string, () => void]>([
@@ -1250,6 +1250,19 @@ process.exit(first ? 1 : status!);
         expect(ran).toEqual([...DEEP, "cli-unit", "tools", "tools-by-path", "tools-entry"].sort());
         expect(output).toContain("the other parts of src/engine that the change reaches add 3 unit test files.");
         expect(output).toContain("the other modules that the change reaches add 1 unit test files.");
+      });
+
+      test("--after-merge, for a push of two merges, leaves out only what the queue ran on the last one's result", () => {
+        const twoMerges = () => {
+          editCall();
+          git(repo, "commit", "-qam", "tools");
+          editStore();
+        };
+        const { ran, output } = picked(twoMerges, "--deep", "--after-merge");
+        // The tools' tests reach record, which changed after the queue ran them. Those of RECORD ran on the result.
+        expect(ran).toEqual([...DEEP, "cli-unit", "tools", "tools-by-path", "tools-entry"].sort());
+        expect(output).toContain("the merge queue did not run on the last one's result 3 test files");
+        expect(picked(editStore, "--deep", "--after-merge").output).not.toContain("several merges");
       });
 
       test("--after-merge adds the users of a changed helper in every module", () => {
