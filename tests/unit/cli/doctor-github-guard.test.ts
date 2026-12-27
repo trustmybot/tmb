@@ -15,7 +15,7 @@ setUpEachTest();
 
 const CHECK = "github guards";
 const PROTECTION = "repos/acme/app/branches/main/protection";
-const RULES = "repos/acme/app/rules/branches/main";
+const RULES = "repos/acme/app/rules/branches/main?per_page=100";
 
 /** The page of the base's rules that `endpoint` asks for, as GitHub cuts it: 30 unless the ask gives a size. */
 function rulesPage(answers: Record<string, GhResult>, endpoint: string): GhResult | undefined {

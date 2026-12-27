@@ -60,6 +60,8 @@ export const TMB_HOOKS = [
   { hookEvent: "SessionEnd", name: "session-end" },
   // A message or a comment for the session wrote its wake file, which the session start named to watch: exit code 2 starts a turn in an idle session.
   { hookEvent: "FileChanged", name: "wake", matcher: WAKE_FILE, asyncRewake: true },
+  // Claude Code drops the files a hook named to watch when the session's folder changes, so this names the wake file again.
+  { hookEvent: "CwdChanged", name: "cwd-changed" },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
   { hookEvent: "Stop", name: "stop" },
 ] as const;

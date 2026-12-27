@@ -82,7 +82,7 @@ function featureBriefLines(brief: FeatureBrief): string[] {
   return [
     `Feature branch ${brief.name}  ${brief.state}  into ${brief.baseBranch}`,
     `Tip: ${brief.tip}  (review the diff from ${brief.mergeBase})`,
-    `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; merge it into the branch ${brief.panel === undefined ? "before the review" : "once the panel is ruled on"}`}`,
+    `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; ${brief.lacksBase?.reviewHolds === true ? `a review of this tip holds all the same: ${brief.lacksBase.why}` : `merge it into the branch ${brief.panel === undefined ? "before the review" : "once the panel is ruled on"}`}`}`,
     `Covered at the tip: ${cover}`,
     ...(brief.projectFolder == null ? [] : [`Review in: ${brief.projectFolder}  (a clean worktree at the tip; it goes when the verdict is recorded)`]),
     ...(brief.panel === undefined || !("hosts" in brief.panel) ? [] : panelLines(brief.panel)),

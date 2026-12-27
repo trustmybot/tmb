@@ -185,7 +185,7 @@ flowchart LR
     D --> E["Checks pass: task closes with no review and is fast-forward merged"]
     E --> F["Feature branch pushed as a backup, no pull request"]
     F --> C
-    F --> S["Topic done: base branch merged in"]
+    F --> S["Topic done: base branch merged in where the review asks for it"]
     S --> G["Reviewer reviews the whole branch"]
     G -- "pass, or the user's waiver" --> H["One pull request into the base branch"]
     H --> I["User merges"]

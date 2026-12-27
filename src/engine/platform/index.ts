@@ -10,7 +10,7 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type
 export { similarNames, typingDistance } from "./similar-names.ts";
 export { version, versionLine } from "./version.ts";
 export { notWritableParts, unwritableOf } from "./writable.ts";
-export { githubGuardsOf, type GithubGuards, type GithubGuardReader } from "./github-guards.ts";
+export { githubGuardsOf, type GithubGuards, type GithubGuardReader, mergeQueueOf, type MergeQueueRead } from "./github-guards.ts";
 export { mergeQueueGapsOf, type MergeQueueGap } from "./merge-queue.ts";
 export { DAY_MS, MINUTE_MS } from "./time.ts";
 export { GH_TIMEOUT_MS } from "./github.ts";
