@@ -33,6 +33,8 @@ function onRecord<T>(use: (store: Store) => T): T {
   }
 }
 
+const createAuditor = (): string => onRecord((store) => store.createRole({ kind: "human" }, { name: "auditor", purpose: "Audits.", prompt: "Audit." }));
+
 describe("the wake file", () => {
   test("a planner's start names its own, in a folder that is there until its end", () => {
     createRecord();
@@ -44,9 +46,8 @@ describe("the wake file", () => {
 
   test("a session tmb started for a role gets none, nor does a reviewer's, one with no id or one whose id is no plain name", () => {
     createRecord();
-    onRecord((store) => store.createRole({ kind: "human" }, { name: "auditor", purpose: "Audits.", prompt: "Audit." }));
+    createAuditor();
     expect(watched("role", { ...ATTENDED, start: { line: "agent=auditor", id: "start-1" } })).toBeUndefined();
-    expect(watched("curator", { ...ATTENDED, start: { line: "agent=curator", id: "start-2" } })).toBeUndefined();
     for (const id of ["", "..", "../out", "a/b", "a\\b", "a..b"]) expect(watched(id)).toBeUndefined();
     expect(existsSync(path.join(project, ".tmb", "wake"))).toBe(false);
     openRecord({ host_roles: { "claude-code": "reviewer" } }, project).close();
@@ -124,11 +125,12 @@ describe("the wake file after a folder change", () => {
 
   test("a session that works as another role, or was opened in a task's worktree, gets none", () => {
     createRecord();
-    const curator = { ...ATTENDED, start: { line: "agent=curator", id: "start-1" } };
-    answer("session-start", "started", curator);
-    expect(moved("started", subfolder(), {}, curator)).toBe("");
+    createAuditor();
+    const auditor = { ...ATTENDED, start: { line: "agent=auditor", id: "start-1" } };
+    answer("session-start", "started", auditor);
+    expect(moved("started", subfolder(), {}, auditor)).toBe("");
     answer("session-start", "prompted");
-    answer("user-prompt-submit", "prompted", ATTENDED, { prompt: "agent=curator\nRenew the concept Price rule." });
+    answer("user-prompt-submit", "prompted", ATTENDED, { prompt: "agent=auditor\nAudit the prices." });
     expect(moved("prompted", subfolder())).toBe("");
     answer("session-start", "opened-there", ATTENDED, { cwd: openTaskWorktree() });
     expect(moved("opened-there", project)).toBe("");
@@ -163,15 +165,16 @@ describe("the wake hook", () => {
     expect(answer("user-prompt-submit", "s2")).toBe("");
   });
 
-  test("a curator's session is told nothing and is on no list of sessions a message wakes, by its start or its first prompt", () => {
+  test("a created role's session is told nothing and is on no list of sessions a message wakes, by its start or its first prompt", () => {
     createRecord();
+    createAuditor();
     answer("session-start", "s1");
-    answer("session-start", "started", { ...ATTENDED, start: { line: "agent=curator", id: "start-1" } });
+    answer("session-start", "started", { ...ATTENDED, start: { line: "agent=auditor", id: "start-1" } });
     answer("session-start", "prompted");
-    answer("user-prompt-submit", "prompted", ATTENDED, { prompt: "agent=curator\nRenew the concept Price rule." });
+    answer("user-prompt-submit", "prompted", ATTENDED, { prompt: "agent=auditor\nAudit the prices." });
     onRecord((store) => {
       actsOf(store, "s1").request("Run the billing tests");
-      expect(["started", "prompted"].map((session) => store.sessionOf("claude-code", session)!.role)).toEqual(["curator", "curator"]);
+      expect(["started", "prompted"].map((session) => store.sessionOf("claude-code", session)!.role)).toEqual(["auditor", "auditor"]);
       expect(store.sessions.plannerSessions().map(({ hostSessionId }) => hostSessionId)).toEqual(["s1"]);
     });
     for (const session of ["started", "prompted"]) expect(answer("wake", session)).toBe("");

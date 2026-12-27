@@ -118,7 +118,7 @@ export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBa
 export { unreadTeamsFound } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
-export { endLostStart, inLocalRoleStart, keepStartProcesses, recordHostRun, ROLE_START_VARIABLES, runIdOfStart, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole, withoutRoleStartVariables } from "./hooks/index.ts";
+export { endLostStart, inLocalRoleStart, keepStartProcesses, recordHostRun, ROLE_START_VARIABLES, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole, withoutRoleStartVariables } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
@@ -197,7 +197,7 @@ export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
 export { GH_TIMEOUT_MS } from "./platform/index.ts";
 export { cleanMessageOf, isObject, messageOf, stackOf, withoutKeys } from "./platform/index.ts";
 export { isLocked, isProcessGone, isProcessRunning, type ProcessMark, processMarkOf, takeLock } from "./platform/index.ts";
-export { CURATOR, hostFailureOf, HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
+export { hostFailureOf, HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
 export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./record/index.ts";
 export { ABANDONED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";

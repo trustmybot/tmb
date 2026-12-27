@@ -326,7 +326,6 @@ describe("the session start's area line", () => {
     expect(line).toContain("broken, matching no file: billing");
     expect(line).toContain("for review, their size moved by more than a quarter: login");
     expect(line).toEndWith(UPDATE_YOURSELF);
-    expect(line).not.toContain("curator");
     expect(line).not.toContain("code_graph_area_");
   });
 
@@ -380,7 +379,6 @@ describe("the session start's area line", () => {
     const line = flagLineOf(text);
     expect(line).toContain("Concepts broken for review: invoice rule.");
     expect(line).toEndWith(UPDATE_YOURSELF);
-    expect(line).not.toContain("curator");
     expect(line).not.toContain("Areas: ");
     expect(text.split("\n").filter((l) => l.includes("broken for review"))).toHaveLength(1);
   });

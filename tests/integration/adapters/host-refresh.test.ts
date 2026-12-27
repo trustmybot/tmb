@@ -128,6 +128,28 @@ describe("refreshing a project's host files after an update", () => {
     expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
   });
 
+  test("the agent file of the role curator, which tmb no longer has, goes on every host, and one the Human edited is kept", () => {
+    const dir = newProject("curator");
+    wire(dir, A);
+    for (const adapter of HOST_ADAPTERS) adapter.setup(dir, COMMAND);
+    withStore(dir, (store) => writeSetting(store, HUMAN, "host_roles", Object.fromEntries(HOST_ADAPTERS.map(({ id }) => [id, "planner"]))));
+    const files = [".claude/agents/curator.md", ".codex/agents/curator.toml", ".agents/agents/curator.md"].map((file) => path.join(dir, file));
+    const curator = { ...SUBAGENT_ROLES[1]!, name: "curator" };
+    const writeOld = () => {
+      for (const adapter of HOST_ADAPTERS) adapter.writeRoles!(dir, [...SUBAGENT_ROLES, curator]);
+    };
+    writeOld();
+    expect(files.map((file) => existsSync(file))).toEqual([true, true, true]);
+    refresh(dir);
+    expect(files.map((file) => existsSync(file))).toEqual([false, false, false]);
+
+    writeOld();
+    const edited = files.map((file) => `${readFileSync(file, "utf8")}# mine\n`);
+    files.forEach((file, at) => writeFileSync(file, edited[at]!));
+    refresh(dir, "1.2.0");
+    expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(edited);
+  });
+
   test("an Antigravity agent file an earlier tmb wrote as no main agent becomes one, and a file the Human edited is kept", () => {
     const dir = newProject("agy");
     wire(dir, A);

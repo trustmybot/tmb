@@ -424,7 +424,7 @@ describe("role_hosts", () => {
 
   test("takes a role the project created, and refuses the planner and a role that does not exist", () => {
     setUp();
-    expect(() => writeSetting(store, HUMAN, "role_hosts", { planner: "host-b" })).toThrow("a host is set for the worker, the reviewer, the curator or a role the project created, not planner");
+    expect(() => writeSetting(store, HUMAN, "role_hosts", { planner: "host-b" })).toThrow("a host is set for the worker, the reviewer or a role the project created, not planner");
     expect(() => writeSetting(store, HUMAN, "role_hosts", { designer: "host-b" })).toThrow(/not designer/);
     store.createRole(HUMAN, { name: "designer", purpose: "Designs.", prompt: "Design." });
     expect(writeSetting(store, HUMAN, "role_hosts", { designer: "host-b" })).toBe(true);
@@ -435,6 +435,47 @@ describe("role_hosts", () => {
     setUp();
     expect(() => writeSetting(store, HUMAN, "role_hosts", { reviewer: "host-c" })).toThrow('the role reviewer\'s host must be a host set up in the project, host-a or host-b, got "host-c"');
     expect(readSettings(store).role_hosts).toBeNull();
+  });
+});
+
+describe("the settings of the role curator, which tmb no longer has", () => {
+  const MODELS = { "host-a": { curator: { model: "m1", effort: "low" }, worker: { model: "m2" } } };
+  const FILE = `[host_roles]
+host-a = "planner"
+
+[role_hosts]
+curator = "host-a"
+worker = "host-a"
+
+[role_models.host-a]
+curator = { model = "m1", effort = "low" }
+worker = { model = "m2" }
+`;
+  beforeEach(() => {
+    writeFileSync(path.join(store.folder, "config.toml"), FILE);
+  });
+
+  test("are read, and stay beside another setting that is written", () => {
+    const read = () => (({ role_hosts, role_models }) => ({ role_hosts, role_models }))(readSettings(store));
+    const stored = { role_hosts: { curator: "host-a", worker: "host-a" }, role_models: MODELS };
+    expect(read()).toEqual(stored);
+    expect(writeSetting(store, HUMAN, "base_branch", "main")).toBe(true);
+    expect(read()).toEqual(stored);
+  });
+
+  test("go with the next write of their own setting, which carries them as a merge does", () => {
+    expect(writeSetting(store, HUMAN, "role_hosts", { curator: "host-a", worker: "host-a", reviewer: "host-a" })).toBe(true);
+    expect(writeSetting(store, HUMAN, "role_models", { "host-a": { ...MODELS["host-a"], worker: { model: "m3" } } })).toBe(true);
+    expect(readSettings(store)).toMatchObject({ role_hosts: { reviewer: "host-a", worker: "host-a" }, role_models: { "host-a": { worker: { model: "m3" } } } });
+    expect(configFileText(store.folder)).not.toContain("curator");
+  });
+
+  test("are refused as an unknown role's when a caller names them anew, or changed", () => {
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { curator: { model: "m9" } } })).toThrow(/not curator/);
+    writeSetting(store, HUMAN, "role_hosts", {});
+    writeSetting(store, HUMAN, "role_models", {});
+    expect(() => writeSetting(store, HUMAN, "role_hosts", { curator: "host-a" })).toThrow(/not curator/);
+    expect(() => writeSetting(store, HUMAN, "role_models", MODELS)).toThrow(/not curator/);
   });
 });
 
