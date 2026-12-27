@@ -841,7 +841,6 @@ describe("the base moved on while the branch lacks its tip", () => {
   const BASE = "release/next";
   const QUEUE = JSON.stringify([{ type: "pull_request", parameters: {} }, { type: "merge_queue", parameters: { merge_method: "SQUASH" } }]);
   const LONG = Array.from({ length: 30 }, (_, line) => `line ${line}\n`).join("");
-  const MANY = Array.from({ length: 7 }, (_, index) => `many-${index}.txt`);
   const edited = (from: string, to: string) => LONG.replace(from, to);
   let calls: string[];
   let answer: GhResult;
@@ -880,7 +879,7 @@ describe("the base moved on while the branch lacks its tip", () => {
     }
     writeSetting(store, HUMAN, "base_branch", BASE);
     writeSetting(store, HUMAN, "issue_remote", "upstream");
-    advance({ "long.txt": LONG, ...Object.fromEntries(MANY.map((file) => [file, LONG])), "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
+    advance({ "long.txt": LONG, "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const task = startTask(["results.xml"], { feature: FEATURE });
     commitAll(task.worktree, { "results.xml": `${report({ greets: "passed", waves: "failed" })}\n`, ...files });
@@ -941,26 +940,28 @@ describe("the base moved on while the branch lacks its tip", () => {
     });
   }
 
-  test("with a merge queue a conflict and a file both changed each refuse the review, saying which, a renamed file included", async () => {
-    const ofBranch = Object.fromEntries(["long.txt", ...MANY].map((file) => [file, edited("line 2\n", "the branch's\n")]));
-    const held = await forked(ofBranch);
-    const refusals: { move: () => void; says: string }[] = [
-      { move: () => advance({ "long.txt": edited("line 2\n", "the base's\n") }), says: "the two merge with a conflict" },
-      // The next ones merge cleanly.
-      { move: () => advance({ "long.txt": edited("line 28\n", "the base's\n") }), says: "both changed long.txt" },
-      { move: () => (git(project, "mv", "long.txt", "renamed.txt"), advance({ "elsewhere.txt": "new\n" })), says: "both changed long.txt" },
-      { move: () => advance(Object.fromEntries(MANY.map((file) => [file, edited("line 28\n", "the base's\n")]))), says: `both changed ${MANY.slice(0, 5).join(", ")} and 2 more` },
-    ];
-    for (const { move, says } of refusals) {
-      git(project, "reset", "-q", "--hard", held);
-      move();
-      const { message } = await asyncRefusal(() => planner("standard"));
-      expect(message).toContain(`(${base()}), so the review was not opened. Merge ${BASE} into ${FEATURE}`);
-      expect(message).toEndWith(`the review does not hold without its new commits: ${says}`);
-    }
-    expect((await planner()).lacksBase).toEqual({ reviewHolds: false, why: expect.stringContaining("both changed") });
+  test("with a merge queue a conflict refuses the review, and says so", async () => {
+    await forked({ "long.txt": edited("line 2\n", "the branch's\n") });
+    advance({ "long.txt": edited("line 2\n", "the base's\n") });
+    const { message } = await asyncRefusal(() => planner("standard"));
+    expect(message).toContain(`(${base()}), so the review was not opened. Merge ${BASE} into ${FEATURE}`);
+    expect(message).toEndWith("the review does not hold without its new commits: the two merge with a conflict");
+    expect((await planner()).lacksBase).toEqual({ reviewHolds: false, why: expect.stringContaining("the two merge with a conflict") });
     expect(runs()).toBe(0);
   });
+
+  for (const { what, move } of [
+    { what: "changed other lines of a file the branch changed", move: () => advance({ "long.txt": edited("line 28\n", "the base's\n") }) },
+    { what: "renamed a file the branch changed", move: () => (git(project, "mv", "long.txt", "renamed.txt"), advance({})) },
+  ]) {
+    test(`with a merge queue the review opens and passes when the base ${what} and the two merge cleanly`, async () => {
+      const held = await forked({ "long.txt": edited("line 2\n", "the branch's\n") });
+      move();
+      const opened = await planner("standard");
+      expect(opened).toMatchObject({ holdsBase: false, lacksBase: { reviewHolds: true, why: expect.stringContaining("they merge without a conflict") }, tests: { results: [{ base: held }] } });
+      expect((await pass()).covered).toBe(true);
+    });
+  }
 
   test("without a queue, or when GitHub cannot be asked, the refusal stands, and says which", async () => {
     await forked();
