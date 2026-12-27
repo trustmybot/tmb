@@ -72,7 +72,8 @@ function newGitProject(): string {
 
 /** Runs `tmb init`, which writes the engine's subagent roles among the rest. */
 function setUp(project: string): void {
-  const out = tmb(["init"], project);
+  tmb(["init"], project);
+  const out = initLog(project);
   for (const name of ROLE_NAMES) expect(out).toContain(`Wrote the ${name} role to ${path.relative(project, roleFiles.filePath(project, name))}.`);
 }
 
@@ -128,7 +129,8 @@ describe("tmb init on a fresh project", () => {
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     for (const role of SUBAGENT_ROLES) expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toContain(role.prompt.trim());
 
-    const again = tmb(["init", "--host", "claude-code"], project);
+    tmb(["init", "--host", "claude-code"], project);
+    const again = initLog(project);
     tmb(["init"], project);
     expect(initLog(project)).toContain("already set up here; nothing to add");
     for (const name of ROLE_NAMES) expect(again).toContain(`${path.relative(project, roleFiles.filePath(project, name))} already holds the ${name} role; nothing to change.`);

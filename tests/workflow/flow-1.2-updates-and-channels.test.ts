@@ -693,7 +693,7 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
 
     const moved = await init("tmb");
     expect(moved.status).toBe(0);
-    expect(moved.stdout).toContain(`Moved this project from tmb-dev ${CHANNELS.dev.old} to tmb ${CHANNELS.stable.old}.`);
+    expect(initLog(project)).toContain(`Moved this project from tmb-dev ${CHANNELS.dev.old} to tmb ${CHANNELS.stable.old}.`);
     expect(privateTmbEntry(project, side.env.CLAUDE_CONFIG_DIR)?.command).toBe(side.files.tmb);
     expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
   }, 240_000);
