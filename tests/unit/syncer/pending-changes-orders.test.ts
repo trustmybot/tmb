@@ -44,6 +44,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test }
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, Folder, readDetails, writeIssue } from "../../../src/syncer/index.ts";
+import { mergeSameTextsOnce } from "../../lib/merges-once.ts";
 import { closeIssuesIfDone, moveIssues, runTool, sendPendingChanges } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
@@ -52,6 +53,7 @@ setDefaultTimeout(30_000);
 // Bun keeps 20 prepared statements by default, fewer than an event runs, so most of the time went into preparing them again.
 Database.MAX_QUERY_CACHE_SIZE = 1_000;
 setUpEachTest();
+mergeSameTextsOnce();
 beforeEach(() => set("sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
 
 const realTicks = performance.now;
@@ -190,9 +192,10 @@ function holdOpen(db: RecordDb): void {
   db.query("BEGIN").run();
 }
 
-/** Runs `each`, then puts the record, its history too, and the play's world back as they were. */
+/** Runs `each` on a copy of the play's world, then puts the record, its history too, and that world back. The events named before it can so be run after it. */
 async function trial(db: RecordDb, play: { world: { now: number } }, each: () => Promise<void>): Promise<void> {
-  const world = structuredClone(play.world);
+  const { world } = play;
+  play.world = structuredClone(world);
   db.query("SAVEPOINT trial").run();
   try {
     await each();
@@ -219,6 +222,7 @@ class Play {
   /** The rows a sync of the event under way sent and GitHub took. */
   private landed: string[] = [];
   private readonly db: RecordDb;
+  private readonly settings = settings();
   private issueId = "";
   /** The states after one sync that a second one left as they should be. */
   private readonly rests = new Set<string>();
@@ -500,7 +504,7 @@ class Play {
   private async sync(sending: Sending): Promise<void> {
     const { account } = this.world;
     const began = new Date().toISOString();
-    const folder = new Folder(this.store, ".", false, settings(), () => began);
+    const folder = new Folder(this.store, ".", false, this.settings, () => began);
     const changes = { issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] };
     const ids = folder.wanted(changes as never).beforeFold.map(({ remoteId }) => remoteId);
     const details = ids.length === 0 ? new Map() : (await readDetails({ repo: REPO, ask: (request) => this.answerTo(request, sending.network), ids, now: new Date() })).found;
@@ -826,7 +830,7 @@ async function runOrders(play: Play, length: number, stopAfter: number): Promise
           continue;
         }
         await play.trial(async () => {
-          const event = play.events()[which]!;
+          const event = events[which]!;
           await play.at(event.run);
           run += 1;
           const key = play.key();
@@ -876,9 +880,8 @@ test.each(UNITS.slice(0, 2))("an edit of $name with a second call beside it, how
     for (const [start, reach] of [["", null], ["someone's change is not read yet", () => play.changeUnread()], ["an earlier change waits", () => play.keepOne(false)], ["an earlier change is in conflict", () => play.keepOne(true)], ["an edit is refused for someone's change no sync has read", () => play.meetUnread()]] as const) {
       play.restore(fresh);
       if (reach !== null) await play.at(reach);
-      for (const which of play.overlaps().keys()) {
+      for (const event of play.overlaps()) {
         await play.trial(async () => {
-          const event = play.overlaps()[which]!;
           await play.at(event.run);
           run += 1;
           if (play.wrong.length === 0) await play.judgeRest();
@@ -995,7 +998,10 @@ class MergePlay {
   /** How many merges were sent that held a part of each side. */
   merges = 0;
   private underWay = 0;
+  /** The states after one sync that a second one left as they should be. */
+  private readonly rests = new Set<string>();
   private readonly db: RecordDb;
+  private readonly settings = settings();
   private issueId = "";
 
   constructor(private readonly store: Store, private readonly unit: MergedUnit) {
@@ -1141,7 +1147,7 @@ class MergePlay {
 
   private async sync(network: Network, beside?: { when: When; run: () => Promise<void> }): Promise<void> {
     const began = new Date().toISOString();
-    const folder = new Folder(this.store, ".", false, settings(), () => began);
+    const folder = new Folder(this.store, ".", false, this.settings, () => began);
     folder.fold({ issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] });
     await sendPendingChanges(this.store, REMOTE, this.writer(network, beside));
   }
@@ -1249,7 +1255,16 @@ class MergePlay {
   async judgeRest(): Promise<void> {
     await this.at(() => this.sync("well"), KILLED_FOR_MS);
     if (this.live().some(({ state }) => state === "conflict")) this.judgeAsked();
+    // Beside the state, the rows that are over and that the rules below read.
+    const over = this.store.pendingChanges.list(this.issueId).filter(({ askedAt, state }) => askedAt === this.world.wanted?.at || state === "superseded");
+    const synced = `${this.key()} ${JSON.stringify(over.map(({ value, state }) => [value, state]))}`;
+    if (this.wrong.length === 0 && this.rests.has(synced)) return;
     await this.at(() => this.sync("well"));
+    this.judgeSettled();
+    if (this.wrong.length === 0) this.rests.add(synced);
+  }
+
+  private judgeSettled(): void {
     const { github, wanted, setBy } = this.world;
     if (this.differing(this.record(), github.parts).length > 0) this.wrong.push(`the record says ${JSON.stringify(this.record())}, and GitHub holds ${JSON.stringify(github.parts)}`);
     const rows = this.store.pendingChanges.list(this.issueId);
@@ -1342,11 +1357,10 @@ test.each(MERGED)("in every short order of changes to its $field by both sides, 
     let run = 0;
     const isSampled = sampler(unit.every);
     const follow = async (order: string[], left: number): Promise<void> => {
-      for (const which of play.events().keys()) {
+      for (const { name, run: event } of play.events()) {
         if (failures.length >= 5) return;
         if (left === 1 && !isSampled()) continue;
         await play.trial(async () => {
-          const { name, run: event } = play.events()[which]!;
           await play.at(event);
           run += 1;
           const state = `${left} ${play.key()}`;
@@ -1480,6 +1494,7 @@ class SettlingPlay {
   /** The states from which the rest was judged, by what was left to do, and kept the rule. */
   private readonly rests = new Set<string>();
   private readonly db: RecordDb;
+  private readonly settings = settings();
   private issueId = "";
   private work = { featureId: "", taskId: "" };
 
@@ -1614,7 +1629,7 @@ class SettlingPlay {
   private async sync(run: Run): Promise<void> {
     if (run.network === "out of reach") return;
     const began = new Date().toISOString();
-    const folder = new Folder(this.store, ".", false, settings(), () => began);
+    const folder = new Folder(this.store, ".", false, this.settings, () => began);
     folder.fold({ issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] });
     const { world } = this;
     if (world.settledSeq !== null && world.tickReadSeq === null && this.askedFor(world.github.body) === undefined && !world.bodies.some(({ seq }) => seq === world.settledSeq)) world.tickReadSeq = ++world.seq;
@@ -1757,14 +1772,14 @@ test.each(SETTLED)("in every short order, a body that settles the outcomes of an
     const follow = async (order: string[], left: number, wrong: number): Promise<void> => {
       /** By event tried here, the moments it came to. */
       const cameTo = new Map<string, ReadonlySet<Moment>>();
-      for (const [which, { name, variant, isJudged }] of play.events().entries()) {
+      for (const { name, run: event, variant, isJudged } of play.events()) {
         const plain = variant === undefined ? undefined : cameTo.get(variant.of);
         if (plain !== undefined && !variant!.at.some((moment) => plain.has(moment))) continue;
         const isWrong = !isPlain(name);
         if ((left === 1 && isJudged) || (isWrong && wrong === 0)) continue;
         const rest = { left: left - 1, wrong: wrong - (isWrong ? 1 : 0) };
         await play.trial(async () => {
-          await play.at(play.events()[which]!.run);
+          await play.at(event);
           cameTo.set(name, new Set(play.moments));
           run += 1;
           const key = play.key();
