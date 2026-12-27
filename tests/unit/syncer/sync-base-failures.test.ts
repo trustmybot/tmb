@@ -1,0 +1,451 @@
+// The failed checks of a repo's base branch, through a poll: which are recorded, with which passes and pull requests, and what the
+// reading costs. The remote is a small stand-in that answers in GitHub's GraphQL shape. No network.
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { FailedCheck } from "../../../src/engine/index.ts";
+import { BASE_FAILURES_ROW } from "../../../src/syncer/base-failures.ts";
+import { CHECK_FIELDS_ROW } from "../../../src/syncer/failed-checks.ts";
+import { COMMIT_CHECKS_BATCH } from "../../../src/syncer/github.ts";
+import { type Answer, type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { jsonAnswer as json } from "../../lib/sync-answer.ts";
+
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+type Run = { name?: string; workflow?: string; passed?: boolean; at?: number };
+/** A commit of the base branch: the runs on it, the pull request it came with, and `checks`, its overall result, when the runs do not say it. */
+type Commit = { oid: string; runs?: Run[]; pr?: number; checks?: string; parent?: string };
+
+const START = Date.parse("2026-12-22T00:00:00Z");
+/** A time some minutes after the first poll; a negative one is before it. */
+const minute = (at: number): string => new Date(START + at * 60_000).toISOString().replace(".000Z", "Z");
+const PR = (number: number) => `https://${REMOTE}/pull/${number}`;
+const runId = (oid: string, run: Run) => `${oid}-${run.workflow ?? "CI"}-${run.name ?? "test"}-${run.at ?? 0}`;
+const page = (nodes: unknown[]) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes });
+
+const down: Answer = { sent: true, status: 502, headers: {}, body: JSON.stringify({ message: "Bad Gateway" }) };
+
+/** The remote: its base branch's commits, oldest first, and the numbers of the merged pull requests its lists give. A test changes them between polls. */
+let base: Commit[];
+let merged: number[];
+/** Answers a request instead of the stand-in, null to leave it to it. */
+let instead: (request: Request) => Answer | null;
+let clock: number;
+/** Whether the lists name the commit each merge made. */
+let namesMergeCommit: boolean;
+
+beforeEach(() => {
+  set("base_branch", "dev");
+  [base, merged, instead, clock, namesMergeCommit] = [[], [], () => null, 0, false];
+});
+
+const resultOf = ({ runs = [], checks }: Commit): string | null => checks ?? (runs.length === 0 ? null : latest(runs).every((run) => run.passed === true) ? "SUCCESS" : "FAILURE");
+const latest = (runs: Run[]): Run[] => [...new Map(runs.map((run) => [`${run.workflow} ${run.name}`, run])).values()];
+
+const history = (query: string) => ({
+  ref: {
+    target: {
+      history: {
+        nodes: base
+          .map((commit, index) => ({
+            id: `C_${commit.oid}`,
+            oid: commit.oid,
+            parents: { nodes: index === 0 ? [] : [{ oid: commit.parent ?? base[index - 1]!.oid }] },
+            statusCheckRollup: resultOf(commit) === null ? null : { state: resultOf(commit) },
+            ...(query.includes("associatedPullRequests") ? { associatedPullRequests: { nodes: commit.pr === undefined ? [] : [{ id: `P${commit.pr}` }] } } : {}),
+          }))
+          .reverse(),
+      },
+    },
+  },
+});
+const commitNode = (id: string) => {
+  const commit = base.find((each) => `C_${each.oid}` === id)!;
+  const suites = Map.groupBy(commit.runs ?? [], (run) => run.workflow ?? "CI");
+  return {
+    id,
+    oid: commit.oid,
+    statusCheckRollup: { state: resultOf(commit) },
+    status: null,
+    checkSuites: page(
+      [...suites].map(([workflow, runs]) => ({
+        id: `S_${commit.oid}_${workflow}`,
+        app: { name: "GitHub Actions" },
+        workflowRun: { runAttempt: 1, workflow: { name: workflow } },
+        checkRuns: page(runs.map((run) => ({ id: runId(commit.oid, run), name: run.name ?? "test", conclusion: run.passed === true ? "SUCCESS" : "FAILURE", completedAt: minute(run.at ?? 0), detailsUrl: `https://ci.example/${runId(commit.oid, run)}` }))),
+      })),
+    ),
+  };
+};
+
+const pull = (number: number) => ({
+  html_url: PR(number),
+  node_id: `P${number}`,
+  number,
+  title: "Work",
+  body: "",
+  state: "closed",
+  merged_at: minute(number),
+  merge_commit_sha: namesMergeCommit ? `m${number}` : null,
+  draft: false,
+  user: { login: "octocat" },
+  head: { sha: `head${number}`, ref: `feat/${number}`, repo: { full_name: "trustmybot/tmb" } },
+  base: { sha: "def5678", ref: "dev", repo: { full_name: "trustmybot/tmb" } },
+  labels: [],
+  assignees: [],
+  created_at: minute(0),
+  updated_at: minute(number),
+});
+
+/** One poll, five minutes after the last. `own` are the requests it made for the base branch alone: `history`, or the commits it read. */
+async function poll(): Promise<{ own: ("history" | string[])[]; batched: Request[] }> {
+  clock += 5;
+  const now = new Date(minute(clock));
+  const own: ("history" | string[])[] = [];
+  const batched: Request[] = [];
+  const lists = recordedAsk([["/pulls?", json(merged.map(pull))], ["repos/", json([])]]);
+  const ask: Ask = async (request) => {
+    if (request.graphql === undefined) return lists.ask(request);
+    const { query, variables } = request.graphql;
+    if (asksAnnotations(request)) return instead(request) ?? annotationsAnswer(["a test broke", "FAILURE"]);
+    if (Array.isArray(variables.commits)) own.push((variables.commits as string[]).map((id) => id.slice(2)));
+    else if (Array.isArray(variables.ids)) batched.push(request);
+    else if (variables.ref !== undefined) own.push("history");
+    const other = instead(request);
+    if (other !== null) return other;
+    if (Array.isArray(variables.commits)) return json({ data: { nodes: (variables.commits as string[]).map(commitNode) } });
+    if (typeof variables.id === "string") return failedChecksAnswer([]);
+    if (variables.ids === undefined) return json({ data: { repository: history(query) } });
+    const answer = graphqlStandIn(Object.fromEntries(merged.map((number) => [`P${number}`, pullRequestNode({ state: "MERGED", mergedBy: "ann", checks: "SUCCESS" })])))(request) as Extract<Answer, { sent: true }>;
+    const body = JSON.parse(answer.body);
+    return variables.ref === undefined ? answer : json({ ...body, data: { ...body.data, repository: history(query) } });
+  };
+  const [outcome] = await syncProject(dir, { askFor: () => ask, force: true, now: () => now, fetchGit: async () => ({ ok: true, stdout: "", stderr: "", status: 0 }) });
+  expect(outcome).toMatchObject({ ok: true });
+  return { own, batched };
+}
+/** Merges a pull request, whose commit on the base branch then has these runs. */
+const merge = (number: number, runs: Run[] = []): void => {
+  merged.push(number);
+  base.push({ oid: `m${number}`, pr: number, runs });
+};
+const on = (oid: string): Commit => base.find((commit) => commit.oid === oid)!;
+const pass = (at: number, more: Run = {}): Run => ({ passed: true, at, ...more });
+const fail = (at: number, more: Run = {}): Run => ({ at, ...more });
+
+/** The failures held, the first that ended first, as commit and passes, the pull requests by number, and whether each is past. */
+const held = () =>
+  withStore((store) =>
+    store.failedChecks
+      .pageFailedChecks({ limit: 100, offset: 0 })
+      .checks.reverse()
+      .map((check: FailedCheck) => ({
+        on: check.headCommit,
+        next: check.nextPass?.commit ?? null,
+        last: check.lastPass?.commit ?? null,
+        prs: store.failedChecks.pullRequestsTiedTo(check.id).map((id) => Number(String(store.mirror.rowOf("pull_request", id)!.url).split("/").at(-1))).sort(),
+        past: store.history(check.id)[0]!.data.past === true,
+      })),
+  );
+const checks = () => withStore((store) => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks);
+const row = () => withStore((store) => store.mirror.syncRows(REMOTE).find((each) => each.list === BASE_FAILURES_ROW));
+
+/** A base branch that passed on pull request 1, already polled. */
+const greenBase = async (): Promise<void> => {
+  merge(1, [pass(-60)]);
+  await poll();
+  expect(checks()).toEqual([]);
+};
+
+describe("a check that failed on the base branch", () => {
+  test("after a merge is recorded with its commit, link, workflow, failed tests and the pull request merged since its last pass", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    expect(checks()).toMatchObject([{ ranOn: "base_branch", branch: "dev", pullRequestId: null, name: "test", workflow: "CI", headCommit: "m2", conclusion: "failure", endedAt: minute(6), url: "https://ci.example/m2-CI-test-6", failures: ["a test broke"], lastPass: { commit: "m1", at: minute(-60) } }]);
+    expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
+    const events = eventCount();
+    await poll();
+    expect(eventCount()).toBe(events);
+  });
+
+  test("on a schedule is recorded, whatever its workflow is called, with every pull request merged since it last passed", async () => {
+    merge(1, [pass(-60), pass(-50, { workflow: "Nightly soak" })]);
+    merge(2, [pass(-40)]);
+    merge(3, [pass(-30)]);
+    await poll();
+    on("m3").runs!.push(fail(7, { workflow: "Nightly soak" }));
+    await poll();
+    expect(checks()).toMatchObject([{ workflow: "Nightly soak", headCommit: "m3" }]);
+    expect(held()).toEqual([{ on: "m3", next: null, last: "m1", prs: [2, 3], past: false }]);
+  });
+
+  test("on a commit it had passed on is tied to no pull request", async () => {
+    await greenBase();
+    on("m1").runs!.push(fail(7));
+    await poll();
+    expect(held()).toEqual([{ on: "m1", next: null, last: "m1", prs: [], past: false }]);
+  });
+
+  test("after a direct push is recorded with no pull request", async () => {
+    await greenBase();
+    base.push({ oid: "pushed", runs: [fail(6)] });
+    await poll();
+    expect(held()).toEqual([{ on: "pushed", next: null, last: "m1", prs: [], past: false }]);
+  });
+
+  test("and never passed before is tied to the failing commit's own pull request alone", async () => {
+    await greenBase();
+    merge(2, [pass(5)]);
+    merge(3, [fail(6, { name: "new" }), pass(6)]);
+    await poll();
+    expect(held()).toEqual([{ on: "m3", next: null, last: null, prs: [3], past: false }]);
+  });
+
+  test("is told apart from one of the same name in another workflow", async () => {
+    merge(1, [pass(-60, { workflow: "A" }), pass(-60, { workflow: "B" })]);
+    await poll();
+    merge(2, [fail(6, { workflow: "A" }), pass(6, { workflow: "B" })]);
+    await poll();
+    merge(3, [pass(12, { workflow: "B" })]);
+    await poll();
+    expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
+  });
+
+  test("of a pull request's own branch, brought in by a merge commit, is not one of the base branch", async () => {
+    await greenBase();
+    base.push({ oid: "work", runs: [fail(5)], parent: "m1" });
+    merged.push(2);
+    base.push({ oid: "m2", pr: 2, runs: [pass(8)], parent: "m1" });
+    const { own } = await poll();
+    expect(checks()).toEqual([]);
+    expect(own).toEqual([]);
+  });
+});
+
+describe("a red stretch", () => {
+  test("over several merges ties each failure to the pull requests merged since the last pass, and one pass ends them all", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    merge(3, [fail(11)]);
+    await poll();
+    merge(4, [fail(15)]);
+    merge(5, [fail(16)]);
+    await poll();
+    const stretch = [{ on: "m2", prs: [2] }, { on: "m3", prs: [2, 3] }, { on: "m4", prs: [2, 3, 4] }, { on: "m5", prs: [2, 3, 4, 5] }];
+    expect(held()).toEqual(stretch.map((each) => ({ ...each, next: null, last: "m1", past: false })));
+    merge(6, [pass(21)]);
+    await poll();
+    expect(held().map(({ next }) => next)).toEqual(["m6", "m6", "m6", "m6"]);
+    withStore((store) => expect(checks().map(({ id }) => store.failedChecks.redStretchOf(id)!.isFirst)).toEqual([false, false, false, true]));
+  });
+
+  test("a rerun that passes on the same commit ends it there, also when the commit is no longer the newest", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    merge(3, [pass(7, { name: "other" })]);
+    await poll();
+    on("m2").runs!.push(pass(12));
+    await poll();
+    expect(held()).toEqual([{ on: "m2", next: "m2", last: "m1", prs: [2], past: false }]);
+  });
+
+  test("a later green commit where the check did not run ends nothing, and the next one where it ran does", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    merge(3, [pass(11, { name: "docs" })]);
+    await poll();
+    expect(held()).toMatchObject([{ on: "m2", next: null }]);
+    merge(4, [pass(16)]);
+    await poll();
+    expect(held()).toMatchObject([{ on: "m2", next: "m4" }]);
+  });
+
+  test("a new failure after a pass starts from that pass", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    merge(3, [pass(7)]);
+    merge(4, [fail(8)]);
+    await poll();
+    expect(held()).toEqual([
+      { on: "m2", next: "m3", last: "m1", prs: [2], past: true },
+      { on: "m4", next: null, last: "m3", prs: [4], past: false },
+    ]);
+  });
+});
+
+describe("the first read", () => {
+  test("records what failed before it as past, and one still red on the newest commit as new", async () => {
+    merge(1, [pass(-60)]);
+    merge(2, [fail(-50)]);
+    merge(3, [pass(-40)]);
+    merge(4, [fail(-30)]);
+    merge(5, [fail(-20)]);
+    await poll();
+    expect(held()).toEqual([
+      { on: "m2", next: "m3", last: "m1", prs: [2], past: true },
+      { on: "m4", next: null, last: "m3", prs: [4], past: true },
+      { on: "m5", next: null, last: "m3", prs: [4, 5], past: false },
+    ]);
+    const events = eventCount();
+    await poll();
+    expect(eventCount()).toBe(events);
+  });
+
+  test("takes the newest red commits, and the next poll those left", async () => {
+    const pairs = COMMIT_CHECKS_BATCH + 3;
+    for (let at = 0; at < pairs; at += 1) base.push({ oid: `green${at}`, runs: [pass(at * 2 - 200)] }, { oid: `red${at}`, runs: [fail(at * 2 - 199)] });
+    merged.push(1);
+    const { own } = await poll();
+    const newest = Array.from({ length: COMMIT_CHECKS_BATCH }, (_, at) => `red${at + 3}`);
+    expect(held().map((each) => each.on)).toEqual(newest);
+    expect(own[0]).toEqual([...newest].reverse());
+    expect(own.flat()).toHaveLength(new Set(own.flat()).size);
+    expect(own.length).toBeLessThanOrEqual(4);
+    await poll();
+    expect(held().map((each) => [each.on, each.last, each.past])).toEqual(Array.from({ length: pairs }, (_, at) => [`red${at}`, `green${at}`, at < pairs - 1]));
+  });
+
+  test("of another base branch starts anew", async () => {
+    await greenBase();
+    set("base_branch", "main");
+    await poll();
+    merge(2, [fail(6)]);
+    await poll();
+    expect(checks()).toMatchObject([{ branch: "main", headCommit: "m2" }]);
+    expect(held()).toMatchObject([{ past: false }]);
+  });
+});
+
+describe("the requests a poll makes for the base branch alone", () => {
+  test("are none while no commit has a check, with or without a batched ask", async () => {
+    merge(1);
+    const first = await poll();
+    expect(first.batched).toHaveLength(1);
+    expect(first.batched[0]!.graphql!.variables).toMatchObject({ owner: "trustmybot", repo: "tmb", ref: "refs/heads/dev" });
+    expect(first.own).toEqual([]);
+    const second = await poll();
+    expect([second.batched, second.own]).toEqual([[], []]);
+  });
+
+  test("are none for a green base when the batched ask brings its history, and one when no batched ask is made", async () => {
+    merge(1, [pass(-60)]);
+    expect((await poll()).own).toEqual([]);
+    const events = eventCount();
+    expect(await poll()).toMatchObject({ batched: [], own: ["history"] });
+    expect(eventCount()).toBe(events);
+  });
+
+  test("are two for a base that stays red, and one more only for what is new", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    // The batched ask brings the history; the red commit is read, then the one before it for the last pass.
+    expect((await poll()).own).toEqual([["m2"], ["m1"]]);
+    expect((await poll()).own).toEqual(["history", ["m2"]]);
+    expect((await poll()).own).toEqual(["history", ["m2"]]);
+    base.push({ oid: "running", checks: "PENDING" });
+    expect((await poll()).own).toEqual(["history", ["running"]]);
+    on("running").checks = "SUCCESS";
+    on("running").runs = [pass(24)];
+    expect((await poll()).own).toEqual(["history", ["running"]]);
+    expect(held()).toMatchObject([{ on: "m2", next: "running" }]);
+    expect((await poll()).own).toEqual(["history"]);
+  });
+
+  test("follow the switch of the pull requests", async () => {
+    await greenBase();
+    set("sync", { pull_requests: { enabled: false } });
+    expect(await poll()).toEqual({ own: [], batched: [] });
+  });
+});
+
+describe("an answer that does not come", () => {
+  const isRead = (request: Request) => Array.isArray(request.graphql?.variables.commits);
+
+  test("for a commit costs nothing else, is kept on the row, and is asked again", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    instead = (request) => (isRead(request) ? down : null);
+    await poll();
+    expect(checks()).toEqual([]);
+    expect(row()!.lastError).toStartWith("failed: the base branch's failed checks: the remote answered 502");
+    withStore((store) => {
+      expect(store.mirror.pullRequestAt(PR(2))).toMatchObject({ state: "merged", checks: "success" });
+      for (const each of store.mirror.syncRows(REMOTE)) if (each.list !== BASE_FAILURES_ROW) expect(each.lastError).toBeNull();
+    });
+    instead = () => null;
+    await poll();
+    expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
+    expect(row()).toMatchObject({ lastError: null, since: null, waitUntil: null });
+  });
+
+  test("for one commit, however often, holds back none of the others", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    const refusesTwo = (request: Request) => (isRead(request) && (request.graphql!.variables.commits as string[]).includes("C_m2") ? json({ data: { nodes: [] }, errors: [{ message: "Something went wrong" }] }) : null);
+    instead = refusesTwo;
+    await poll();
+    base.push({ oid: "next", runs: [fail(12, { name: "lint" }), pass(12)] });
+    // The search for lint's last pass meets the refused commit too, so its own failure waits with it.
+    const { own } = await poll();
+    expect(own.slice(0, 3)).toEqual(["history", ["next"], ["m2"]]);
+    instead = () => null;
+    await poll();
+    await poll();
+    expect(held().map(({ on: commit }) => commit)).toEqual(["m2", "next"]);
+  });
+
+  test("while the remote asks for a wait, nothing is asked, and what was new is read after it", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    const wait = minute(18);
+    instead = (request) => (isRead(request) ? { sent: true, status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Date.parse(wait) / 1000) }, body: "{}" } : null);
+    await poll();
+    expect(Date.parse(row()!.waitUntil!)).toBeGreaterThanOrEqual(Date.parse(wait));
+    instead = () => null;
+    expect((await poll()).own).toEqual([]);
+    await poll();
+    expect(checks()).toMatchObject([{ headCommit: "m2" }]);
+  });
+
+  test("when the remote rejects the batched ask with the history, the pull requests are read without it, and the next poll asks for it apart", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    instead = (request) => (request.graphql?.variables.ids !== undefined && request.graphql.variables.ref !== undefined ? down : null);
+    const { batched, own } = await poll();
+    expect(batched).toHaveLength(2);
+    expect(own).toEqual([]);
+    withStore((store) => expect(store.mirror.pullRequestAt(PR(2))).toMatchObject({ state: "merged", checks: "success" }));
+    merge(3, [pass(8, { name: "other" })]);
+    const next = await poll();
+    expect(next.batched).toHaveLength(1);
+    expect(next.own[0]).toBe("history");
+    expect(held()).toMatchObject([{ on: "m2", last: "m1" }]);
+  });
+
+  test("a server that cannot name a commit's pull request leaves that out alone, for good, and the merge commit still names it", async () => {
+    const lacks = { errors: [{ message: "Field 'associatedPullRequests' doesn't exist on type 'Commit'", extensions: { code: "undefinedField", typeName: "Commit", fieldName: "associatedPullRequests" } }] };
+    instead = (request) => (request.graphql?.query.includes("associatedPullRequests") === true ? json(lacks) : null);
+    namesMergeCommit = true;
+    merge(1, [pass(-60)]);
+    expect((await poll()).batched).toHaveLength(2);
+    withStore((store) => expect(store.mirror.syncRows(REMOTE).find((each) => each.list === CHECK_FIELDS_ROW)?.resume).toBe('["commitPullRequests"]'));
+    merge(2, [fail(6)]);
+    expect((await poll()).batched).toHaveLength(1);
+    expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
+  });
+
+  test("a server that cannot give the history leaves the base branch out, and the rest is read", async () => {
+    const lacks = { errors: [{ message: "Field 'history' doesn't exist on type 'Commit'", extensions: { code: "undefinedField", typeName: "Commit", fieldName: "history" } }] };
+    instead = (request) => (request.graphql?.query.includes("history(") === true ? json(lacks) : null);
+    merge(1, [fail(-60)]);
+    expect(await poll()).toMatchObject({ own: [] });
+    withStore((store) => expect(store.mirror.pullRequestAt(PR(1))).toMatchObject({ checks: "success" }));
+    merge(2, [fail(6)]);
+    const { batched, own } = await poll();
+    expect([batched.length, own]).toEqual([1, []]);
+    expect(checks()).toEqual([]);
+  });
+});

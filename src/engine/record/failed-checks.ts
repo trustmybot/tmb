@@ -246,6 +246,25 @@ export class FailedCheckRepository {
     });
   }
 
+  /** Whether the record holds a failed attempt already, wherever it ran, by the rule of recordFailedChecks. */
+  isHeld(check: NewFailedCheck): boolean {
+    return this.heldAs(check) !== null;
+  }
+
+  /**
+   * The pull requests merged into a branch that brought these commits: each held under one of `remoteIds`, or whose merge made one of `commits`.
+   * One merged into another branch, or not known as merged, is left out.
+   */
+  mergedInto({ remote, branch }: RemoteBranch, { remoteIds, commits }: { remoteIds: readonly string[]; commits: readonly string[] }): { id: string; remoteId: string | null; mergeCommit: string | null }[] {
+    return this.log.db
+      .query(
+        `SELECT pr.id, pr.remote_id AS remoteId, pr.merge_commit AS mergeCommit FROM pull_requests pr JOIN remotes ON remotes.id = pr.remote
+         WHERE remotes.url = $remote AND pr.state = 'merged' AND coalesce(pr.base_branch, $branch) = $branch
+           AND (pr.remote_id IN (SELECT value FROM json_each($remoteIds)) OR pr.merge_commit IN (SELECT value FROM json_each($commits))) ORDER BY pr.id`,
+      )
+      .all({ $remote: remote, $branch: branch, $remoteIds: JSON.stringify(remoteIds), $commits: JSON.stringify(commits) }) as { id: string; remoteId: string | null; mergeCommit: string | null }[];
+  }
+
   /** The row that holds a failed attempt already, by its remote id or as the one it is a copy of; null when none does. */
   private heldAs(check: NewFailedCheck): Pick<FailedCheckRow, "id" | "ran_on" | "pull_request_id"> | null {
     const id = (this.log.db.query("SELECT id FROM failed_checks WHERE remote_id = ?").get(check.remoteId) as HeldCheck | null)?.id ?? copiedFrom(this.log.db, "failed_checks", check)?.id;
@@ -363,12 +382,14 @@ export class FailedCheckRepository {
     });
   }
 
-  /** The failed checks of one remote, wherever they ran, whose `failures` are still to be read, the newest failure first; only those that ran on `pullRequest`, a remote id, when given. */
+  /** The failed checks of one remote, wherever they ran, whose `failures` are still to be read, the newest failure first; only those that ran on `pullRequest`, a remote id, or are tied to it, when given. */
   unreadFailures(remote: string, pullRequest: string | null = null): FailedCheck[] {
     const rows = this.log.db
       .query(
         `SELECT failed_checks.* FROM failed_checks LEFT JOIN pull_requests pr ON pr.id = failed_checks.pull_request_id JOIN remotes ON remotes.id = coalesce(failed_checks.remote, pr.remote)
-         WHERE remotes.url = $remote AND failed_checks.failures IS NULL AND ($pullRequest IS NULL OR pr.remote_id = $pullRequest)
+         WHERE remotes.url = $remote AND failed_checks.failures IS NULL AND ($pullRequest IS NULL OR pr.remote_id = $pullRequest
+             OR EXISTS (SELECT 1 FROM failed_check_pull_requests tie JOIN pull_requests tied ON tied.id = tie.pull_request_id
+                         WHERE tie.failed_check_id = failed_checks.id AND tied.remote_id = $pullRequest))
          ORDER BY julianday(coalesce(failed_checks.ended_at, failed_checks.created_at)) DESC, failed_checks.id DESC`,
       )
       .all({ $remote: remote, $pullRequest: pullRequest }) as FailedCheckRow[];

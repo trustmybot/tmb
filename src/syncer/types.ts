@@ -215,6 +215,12 @@ export type TimelineItem = { kind: string; account: string | null; at: string; f
  */
 export type ListFields = Partial<Pick<RemoteItem, "author" | "authorAssociation" | "createdAt"> & Pick<RemoteIssue, "reactions" | "subIssues"> & Pick<RemotePullRequest, "title" | "body" | "baseBranch" | "headBranch" | "closedAt" | "mergedAt" | "mergeCommit" | "autoMerge" | "requestedReviewers" | "requestedTeams">> & Lock;
 
+/** One time a pull request was taken out of a merge queue: why, in the remote's words such as merged, and the queue's own commit, with its parents and the result of its checks. */
+export type QueueDrop = { reason: string | null; at: string; id: string; commit: string; parents: string[]; checks: string | null };
+
+/** A commit the base branch was at: its remote id, its id in git, the result of its checks in the remote's words, null for no check, and the remote id of a pull request it came with. */
+export type BaseCommit = { id: string; commit: string; checks: string | null; pullRequest: string | null };
+
 /**
  * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items
  * a list showed as changed. A field left out was not asked for; null is the remote naming none.
@@ -244,6 +250,8 @@ export type RemoteDetails = {
   mergeState?: string | null;
   /** Whether a pull request waits in the merge queue, and its place there. */
   mergeQueue?: { queued: boolean; position: number | null };
+  /** The newest times a pull request was taken out of a merge queue, oldest first. */
+  queueDrops?: QueueDrop[];
   reactions?: Reactions;
   /** A pull request's newest reviews and review threads; `cut` when it has more than were read. */
   reviews?: { items: RemoteReview[]; cut: boolean };
