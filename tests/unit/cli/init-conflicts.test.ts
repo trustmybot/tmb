@@ -1,6 +1,6 @@
 // trustmybot/tmb#461: tmb init keeps a file of tmb's the Human edited, writes everything else, logs the
 // file in .tmb/init-conflicts.log with how to settle it, and exits 1; with no conflict it deletes the log.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter, HostFileConflict } from "../../../src/adapters/index.ts";
@@ -9,7 +9,7 @@ import type { SetupFlags, SetupOptions } from "../../../src/cli/commands/setup.t
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { FeedbackEnv } from "../../../src/engine/index.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { fakeHost, init, output, project, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
+import { fakeHost, init, output, project, settings, setUpEachTest, setUpWith, withoutGitIdentity } from "./setup-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -63,12 +63,15 @@ describe("tmb init with a file of tmb's the Human edited", () => {
 });
 
 describe("init's exit status", () => {
-  /** `tmb init` as the command line runs it, on the given host, in the test's project. */
+  let shown: string;
+  beforeEach(() => void (shown = ""));
+
+  /** `tmb init` as the command line runs it, on the given host, in the test's project; `shown` gets what it prints. */
   async function initCommand(host: HostAdapter, args: string[] = []): Promise<number> {
     const ports = {
       env: { ...process.env, NO_COLOR: "1" },
       stdin: { isTTY: false },
-      stdout: { write: () => true, isTTY: false },
+      stdout: { write: (text: string) => { shown += text; return true; }, isTTY: false },
       stderr: { write: () => true, isTTY: false },
       execPath: process.execPath,
       pid: process.pid,
@@ -96,6 +99,12 @@ describe("init's exit status", () => {
     kept = [];
     expect(await initCommand(host, ["--host", "a"])).toBe(0);
     expect(existsSync(LOG())).toBe(false);
+  });
+
+  test("is 0 with no git identity for the first commit, and the screen says that something is left", async () => {
+    withoutGitIdentity();
+    expect(await initCommand(fakeHost("a", true))).toBe(0);
+    expect(shown).toContain("Some things are left; bro settles them with the user at the first session.\n");
   });
 });
 

@@ -1,6 +1,7 @@
 // Shared setup for the tmb init tests: a fresh project folder per test, fake host adapters and readers of the record.
 import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { restoreEnv, setEnv } from "../../lib/env.ts";
 import { initLogLines } from "../../lib/init-log.ts";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import type { Settings } from "../../../src/engine/index.ts";
 import type { SettingChange } from "../../../src/engine/record/index.ts";
 import { runInit, type SetupFlags, type SetupOptions } from "../../../src/cli/commands/setup.ts";
 import { existingRecord, openRecord } from "../../lib/record.ts";
+import { TEST_AUTHOR } from "../../lib/values.ts";
 
 export let project: string;
 /** What init's log says, one line each, after a run; what it shows on the screen is `screen`. */
@@ -86,6 +88,26 @@ export function record<T>(read: (settings: Settings, audit: SettingChange[]) => 
 export const settings = () => record((current) => current);
 export const auditCount = () => record((_, audit) => audit.length);
 
+/** Who git says makes a commit: the test author, or nobody where `author` is undefined. */
+function setGitIdentity(author: { name: string; email: string } | undefined): void {
+  for (const role of ["AUTHOR", "COMMITTER"]) {
+    setEnv(`GIT_${role}_NAME`, author?.name);
+    setEnv(`GIT_${role}_EMAIL`, author?.email);
+  }
+}
+
+/** For the rest of the test, git has no identity to commit with, whatever the machine's own config holds. */
+export function withoutGitIdentity(): void {
+  setGitIdentity(undefined);
+  setEnv("EMAIL", undefined);
+  setEnv("GIT_CONFIG_NOSYSTEM", "1");
+  setEnv("GIT_CONFIG_GLOBAL", path.join(tmpdir(), "tmb-no-gitconfig"));
+  // Without a configured identity, git would otherwise guess one from the machine's names.
+  setEnv("GIT_CONFIG_COUNT", "1");
+  setEnv("GIT_CONFIG_KEY_0", "user.useConfigOnly");
+  setEnv("GIT_CONFIG_VALUE_0", "true");
+}
+
 /** Registers the per-test setup and cleanup in the calling test file. */
 export function setUpEachTest(): void {
   beforeEach(() => {
@@ -94,9 +116,12 @@ export function setUpEachTest(): void {
     output = [];
     screen = [];
     setUpWith = [];
+    // init makes the first commit of an empty folder, which a machine with no git identity would refuse.
+    setGitIdentity(TEST_AUTHOR);
   });
 
   afterEach(() => {
+    restoreEnv();
     rmSync(project, { recursive: true, force: true });
   });
 }
