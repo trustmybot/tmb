@@ -165,13 +165,26 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * so a host that cuts the middle of a long text never cuts it. `hostNote` is the adapter's own
  * line for the planner, which the state's text opens with. `hostFamily` is the model family the
  * planner's attribution line names when `model`, the one the host names at this start, is absent
- * or unknown; with no `hostFamily` the lines are not given. The adapter names them; with no budget
+ * or unknown; with no `hostFamily` the lines are not given. `leftovers` gives what init and the host left for the
+ * planner to settle, in versions from the fullest to the shortest, asked only for the planner's state; empty for none. The adapter names them; with no budget
  * nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
+export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean; leftovers?: () => readonly string[] };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
+
+/** The heading of what init and the host left for the planner to settle. */
+export const LEFTOVERS_HEADING = "## Left from setting tmb up";
+
+/** The versions of what init and the host left for the planner, each under its heading; none with nothing left. Never throws, as a session start must not fail. */
+function leftoversSections(leftovers: SessionStartTexts["leftovers"]): string[] {
+  try {
+    return (leftovers?.() ?? []).map((text) => `${LEFTOVERS_HEADING}\n\n${text}`);
+  } catch {
+    return [];
+  }
+}
 
 /** The host's own line for the planner under its heading; empty when the adapter gives none. */
 function hostNoteSection(hostNote: string | undefined): string {
@@ -454,7 +467,7 @@ class SessionStart {
   /**
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
    * the normal order; when not even the shortest fits, the host's note, freeze line, attribution
-   * lines, refreshed files, doctor, unanswered questions, then as many stalled runs as fit whole, then
+   * lines, refreshed files, doctor, unanswered questions, then as many stalled runs and as much of what init left as fit whole, then
    * whole messages, pending news and outside changes that fit come first, and the shortest version's other lists
    * take what is left (without repeating the questions in the settings section). Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
@@ -466,11 +479,13 @@ class SessionStart {
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
     const findings = [this.hostFilesSection(), this.doctorSection()];
+    // A folder with no record has nothing set up, so nothing is left from it.
+    const leftovers = record.states.some((state) => state !== "") ? leftoversSections(texts.leftovers) : [];
     // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
-    const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told]));
+    const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, leftovers[0] ?? "", told]));
 
     let pendingTold: readonly string[] = [];
     let messagesTold: readonly string[] = [];
@@ -507,6 +522,13 @@ class SessionStart {
         if (stalled !== undefined && stalled !== "") {
           used += (parts.length === 0 ? 0 : 2) + textSize(stalled, unit);
           parts.push(stalled);
+        }
+
+        const leftoversRoom = roomForNext();
+        const left = leftovers.find((text) => textSize(text, unit) <= leftoversRoom);
+        if (left !== undefined) {
+          used += (parts.length === 0 ? 0 : 2) + textSize(left, unit);
+          parts.push(left);
         }
 
         const messagesRoom = roomForNext();

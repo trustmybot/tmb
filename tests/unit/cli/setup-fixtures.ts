@@ -1,6 +1,7 @@
 // Shared setup for the tmb init tests: a fresh project folder per test, fake host adapters and readers of the record.
 import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { initLogLines } from "../../lib/init-log.ts";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
@@ -10,7 +11,10 @@ import { runInit, type SetupFlags, type SetupOptions } from "../../../src/cli/co
 import { existingRecord, openRecord } from "../../lib/record.ts";
 
 export let project: string;
+/** What init's log says, one line each, after a run; what it shows on the screen is `screen`. */
 export let output: string[];
+/** What init showed on the screen. */
+export let screen: string[];
 /** Where the commands' lines go: `output`, unless a test file that reassigns its own `output` mid-test points them there with collectOutputIn. */
 let outputLines = (): string[] => output;
 export let setUpWith: string[];
@@ -59,12 +63,16 @@ export function optionsOf(options: RunOptions): SetupOptions {
     adapters,
     supportedHostIds: options.supportedHostIds ?? adapters.map((adapter) => adapter.id),
     flags: options.flags ?? {},
-    out: (line) => outputLines().push(line),
+    out: (line) => screen.push(line),
     colour: options.colour,
   };
 }
 
-export const init = (options: RunOptions = {}) => runInit(optionsOf(options));
+export async function init(options: RunOptions = {}) {
+  const outcome = await runInit(optionsOf(options));
+  outputLines().push(...initLogLines(project));
+  return outcome;
+}
 
 export function record<T>(read: (settings: Settings, audit: SettingChange[]) => T): T {
   const opened = existingRecord(project);
@@ -84,6 +92,7 @@ export function setUpEachTest(): void {
     // Not a git work tree, so the base branch has no detected default unless a test makes one.
     project = mkdtempSync(path.join(tmpdir(), "tmb-setup-"));
     output = [];
+    screen = [];
     setUpWith = [];
   });
 

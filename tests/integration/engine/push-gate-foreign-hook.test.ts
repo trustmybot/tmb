@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkS
 import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
+import { initLog } from "../../lib/init-log.ts";
 import { BASE_BRANCH, CLI } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
@@ -64,7 +65,8 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     writeFileSync(hookFile(project), node, { mode: 0o755 });
     tmb(["init"], project);
     writeSettings(project, { base_branch: BASE_BRANCH, checks: ["true"] });
-    const gated = tmb(["init", "--add-push-gate"], project);
+    tmb(["init", "--add-push-gate"], project);
+    const gated = initLog(project);
     expect(gated).toContain(`git's pre-push hook ${hookFile(project)} is a node script, not a shell one, so tmb does not change it`);
     expect(gated).toContain("'tmb' 'pre-push' '--project' '.'");
     expect(readFileSync(hookFile(project), "utf8")).toBe(node);
@@ -76,7 +78,8 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
 
   test("init, every session start and doctor say the gate is off; with the yes an unreviewed push is refused; remove takes the line out", () => {
     const project = setUpWithForeignHook();
-    const initialised = tmb(["init"], project);
+    tmb(["init"], project);
+    const initialised = initLog(project);
     expect(initialised).toContain(`The push gate is off in ${project}`);
     expect(initialised).toContain("`tmb init --add-push-gate`");
     expect(initialised).not.toContain("tmb onboard");
@@ -88,7 +91,8 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     expect(doctor).toContain("the push gate is off where git's pre-push hook is another tool's");
     expect(doctor).toContain("`tmb init --add-push-gate`");
 
-    const gated = tmb(["init", "--add-push-gate"], project);
+    tmb(["init", "--add-push-gate"], project);
+    const gated = initLog(project);
     expect(gated).toContain("Added tmb's line first in git's pre-push hook");
     expect(gated).not.toContain("The push gate is off");
     const text = readFileSync(hookFile(project), "utf8");

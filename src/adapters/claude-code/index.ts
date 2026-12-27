@@ -7,7 +7,7 @@ import type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFile
 import { lastActivityOf, transcriptOf } from "./activity.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
 import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
@@ -65,6 +65,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly name = HOST_NAME;
   readonly modelFamily = MODEL_FAMILY;
   readonly command = HOST_COMMAND;
+  readonly startWays = START_WAYS;
   readonly restartHost = RESTART_HOST;
   readonly reloadTools = RELOAD_TOOLS;
   readonly limits: HostLimits = {

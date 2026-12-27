@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { startAlone } from "../../../src/cli/updates/index.ts";
+import { initLog, initLogLines } from "../../lib/init-log.ts";
 import { type BackgroundBuilds, watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
@@ -58,11 +59,11 @@ function makeRepo(name: string): void {
   commitFiles(dir, { "a.ts": "export function pick() {}\n" });
 }
 
-/** Runs `tmb init` in the workspace, which must pass; returns what it printed. */
+/** Runs `tmb init` in the workspace, which must pass; returns its log. */
 function init(): string {
   const result = spawnSync(process.execPath, [CLI_ENTRY, "init"], { cwd: workspace, env, encoding: "utf8" });
   expect(result).toMatchObject({ status: 0, stderr: "" });
-  return result.stdout;
+  return initLog(workspace);
 }
 
 /** Runs init and waits for the background build it starts. */
@@ -235,17 +236,17 @@ describe("tmb init and the code graphs", () => {
     await initAndBuild();
     const head = commitFiles(path.join(workspace, "api"), { "b.ts": "export function newer() {}\n" }, "second");
     makeRepo("web");
-    const output: string[] = [];
     await runInit({
       projectDir: workspace,
       tmbCommand: ["tmb"],
       adapters: [HOST],
       supportedHostIds: [HOST.id],
       flags: {},
-      out: (line) => output.push(line),
+      out: () => {},
       tools: { places: { searchPath: "", stateDir: env.TMB_STATE_DIR! } },
       startGraphBuild: () => startAlone(path.join(scratch, "no-such-program"), [], env, workspace),
     });
+    const output = initLogLines(workspace);
     const at = output.indexOf("Indexing the code graph of api; this can take minutes.");
     expect(output[at + 1]).toStartWith(`Indexed the code graph of api from main at ${head.slice(0, 12)}`);
     expect(output).toContain("Indexing the code graph of web; this can take minutes.");

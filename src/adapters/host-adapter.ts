@@ -8,6 +8,12 @@ export type HostDetection = { readonly installed: boolean; readonly version?: st
 /** A file of tmb's the Human edited since tmb wrote it: its path from the project folder, and whether this version still ships it. */
 export type HostFileConflict = { readonly file: string; readonly shipped: boolean; readonly host?: string };
 
+/** One thing left from setting tmb up, which the planner settles with the user: what is wrong, and what fixes it, a sentence each. */
+export type Leftover = { readonly problem: string; readonly fix: string };
+
+/** One way to start the host in the project: its steps until the planner can read its prompt, with each command to run in backticks. `name` tells it from the host's other ways; null when it is the only one. */
+export type StartWay = { readonly name: string | null; readonly steps: readonly string[] };
+
 /** What the host can do, so the engine can fall back or refuse where it cannot. */
 export type HostLimits = {
   /** The host asks before a tool call and obeys a deny. */
@@ -320,10 +326,18 @@ export interface HostAdapter {
   /** Takes that wiring out whichever projects use it; returns what changed, one line each. */
   removeMachineWiring?(): string[];
   /**
-   * What the Human must still do in the host before it runs tmb in the project, such as trust
-   * the project or tmb's hooks, one step each; none when nothing is left. tmb never does these itself.
+   * The ways to start the host in a project, each with what the user must do before the planner can read its
+   * prompt, such as trust the folder or tmb's hooks. Init shows them and adds the first message to send.
+   * Absent when running the host's command in the folder is all.
    */
-  pendingSteps?(projectDir: string): string[];
+  readonly startWays?: readonly StartWay[];
+  /** What init's log adds to those steps, one line each, such as when they are needed again. */
+  readonly startNotes?: readonly string[];
+  /**
+   * What the host still needs from the user though the planner can read its prompt without it, such as a wider
+   * sandbox; looked up now, so one that is done is not named. The planner settles them: tmb never does these itself. Reads only.
+   */
+  leftovers?(projectDir: string): Leftover[];
   /**
    * Makes the host link the project's shared folders, paths inside the repo, from the main folder
    * into every worktree it makes, keeping the Human's own entries; an empty list takes tmb's away.

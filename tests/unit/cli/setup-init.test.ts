@@ -10,7 +10,7 @@ import type { Runtime } from "../../../src/cli/program/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 import { TEST_AUTHOR } from "../../lib/values.ts";
-import { A, auditCount, B, fakeHost, init, MISSING, output, project, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
+import { A, auditCount, B, fakeHost, init, MISSING, output, project, screen, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -218,15 +218,17 @@ describe("tmb init", () => {
     expect(output.at(-1)).toEndWith("To set them yourself, ask the planner, or edit `.tmb/config.toml`.");
   });
 
-  test("paints the commands to run when colour is on, and only then", async () => {
+  test("paints the heading and the commands to run when colour is on, and only then", async () => {
     await init({ colour: true });
-    const painted = output.slice(-4).join("\n");
+    const painted = screen.join("\n");
+    expect(painted).toContain("\u001b[1m\u001b[32mStart here\u001b[39m\u001b[22m");
     expect(painted).toContain("`\u001b[1m\u001b[36mhost-a\u001b[39m\u001b[22m`");
     expect(painted).toContain("`\u001b[1m\u001b[36m@bro\u001b[39m\u001b[22m`");
-    expect(painted).toContain("`\u001b[1m\u001b[36m.tmb/config.toml\u001b[39m\u001b[22m`");
-    output.length = 0;
-    await init({ colour: false });
+    // The log is plain whatever the screen takes.
     expect(output.join("\n")).not.toContain("\u001b[");
+    screen.length = 0;
+    await init({ colour: false });
+    expect(screen.join("\n")).not.toContain("\u001b[");
   });
 
   test("keeps the settings in .tmb/config.toml, and a re-run changes nothing", async () => {

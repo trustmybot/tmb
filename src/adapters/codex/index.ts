@@ -5,20 +5,20 @@ import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
 import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { ApiKeyRule, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
+import type { ApiKeyRule, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { runsSessionStartHook } from "./hooks-trust.ts";
-import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, TRUST_HOOKS } from "./host.ts";
+import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, START_WAYS, TRUST_HOOKS } from "./host.ts";
 import { appFolders, codexProgram } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./role-files.ts";
 import { CodexRunReader } from "./run-stream.ts";
 import { sessionReadingOf, watchThread } from "./rollout.ts";
-import { sandboxChange } from "./sandbox.ts";
+import { codexLeftovers } from "./sandbox.ts";
 import { questionForms } from "./question-form.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 import { wakeSession } from "./wake.ts";
@@ -47,11 +47,11 @@ export type CodexParts = {
 
 /** The parts as tmb ships them. */
 export function defaultParts(): CodexParts {
+  const configs = { userWide: new UserWideWiring(), toolServer: new CodexConfigFile() };
   return {
-    userWide: new UserWideWiring(),
-    toolServer: new CodexConfigFile(),
+    ...configs,
     hooksFile: new CodexHooksFile(),
-    hooks: new CodexHookTranslator(),
+    hooks: new CodexHookTranslator((projectDir) => codexLeftovers(projectDir, configs)),
     roleFiles: new CodexRoleFiles(),
     skillFiles: new SkillFiles({ skillsDir: FILES.skillsDir, skillFile: FILES.skillFile, mark: SKILL_FILE_MARK }),
     appFolders,
@@ -342,21 +342,11 @@ export class CodexAdapter implements HostAdapter {
     return this.parts.userWide.takeOut();
   }
 
-  /**
-   * Codex loads a project's own .codex folder only once the Human trusted the project, and runs no hook they have not reviewed.
-   * Its sandbox keeps `.git` read-only, so the Human grants a worker the folders a commit writes; tmb never writes that grant.
-   */
-  pendingSteps(projectDir: string): string[] {
-    const { userWide, toolServer } = this.parts;
-    const { config, hooks } = userWide;
-    const sandbox = sandboxChange(projectDir, config.file, config.settings(), toolServer.settings(projectDir));
-    return [
-      `Trust this folder in Codex: start \`${HOST_COMMAND}\` in ${projectDir} and trust it when it asks. Codex keeps trust per path, so each worktree is trusted on its own.`,
-      ...(sandbox === null
-        ? []
-        : [`Let Codex workers commit in their worktrees, because Codex keeps \`.git\` read-only and a worktree's commits write under the git common dir. tmb does not write this; loosening the sandbox is your call. To allow it, ${sandbox}`]),
-      `Review tmb's hooks in Codex and allow them: once on this machine, as every project shares the ones in ${hooks.file}, and again whenever they change. Codex runs none of them before.`,
-    ];
+  readonly startWays = START_WAYS;
+  readonly startNotes = START_NOTES;
+
+  leftovers(projectDir: string): Leftover[] {
+    return codexLeftovers(projectDir, this.parts);
   }
 
   /** The command of the project's own files; null when they wire none, or are the user's. */

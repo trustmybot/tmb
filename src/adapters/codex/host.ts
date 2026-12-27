@@ -3,6 +3,7 @@
 import path from "node:path";
 import { type ModelChoice, PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
+import type { StartWay } from "../host-adapter.ts";
 
 export { SERVER_KEY };
 export { MARKERS, CHECKSUM_LINE_PREFIX, LISTENER_LEASE_MS } from "../common/index.ts";
@@ -13,6 +14,18 @@ export const MODEL_FAMILY = "Codex";
 export const HOST_NAME = "Codex";
 /** The program the Human runs to start Codex. */
 export const HOST_COMMAND = "codex";
+/**
+ * How the user starts Codex in a project: tmb's hooks give the planner its prompt, and Codex runs them only once the
+ * user trusted them. The command line asks for that; the desktop app asks only for the folder's trust, so its hooks are trusted in its settings.
+ */
+export const START_WAYS: readonly StartWay[] = [
+  { name: "Command line", steps: [`Run \`${HOST_COMMAND}\` in this folder.`, "Trust the folder, then trust all hooks, when it asks."] },
+  { name: "ChatGPT desktop app", steps: ["Open this folder and trust it.", "Trust tmb's hooks under Settings > Hooks, as the app does not ask for them."] },
+];
+export const START_NOTES: readonly string[] = [
+  "Codex keeps trust per path, so each worktree is trusted on its own.",
+  "tmb's hooks are trusted once on this machine, as every project shares the ones in the user's Codex folder, and again whenever they change. Codex runs none of them before.",
+];
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit Codex and start it again in this folder";
 /** What the user does so that Codex runs tmb's hooks, in the ChatGPT desktop app, which never asks, and in the command line. tmb never trusts them itself. */
