@@ -79,6 +79,8 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | The tests to run for a change | `code_graph_tests_for` |
 | How far to trust a thin answer | `code_graph_stats` |
 
+Then settle the task's reach, which sets its test scope and review (`references/review-strategy.md`, "Find the reach").
+
 Something you learned here that no concept says: record it now (tmb-code-graph-knowledge).
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
@@ -86,7 +88,7 @@ Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
-When the task adds a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout.
+For a new file or folder, say in the intent which existing folder it belongs to and why.
 
 #### Step 5: Write the spec
 
@@ -97,8 +99,8 @@ When the task adds a file or a folder, say in the intent which existing folder i
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
 | `criteria` | The task's checklist, ticked by the worker at its close, in two parts (`references/acceptance.md`). **Code:** 2 to 5 testable statements, then "Scope: only ... changed". **Tests:** "Tests: <file>: <cases>", then "Test scope: only ... written, changed or run". Each scope is an item of its own. Each statement breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
 | `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it. |
-| `checks` | Commands this task adds to the project's checks: the test files the checklist's tests part names, and the type check or lint where the project has one. Never the whole suite. Prefer the project's own scripts. |
-| `review`, `review_reason` | The review you picked, `standard` or `deep`, and why in one line (`references/review-strategy.md`). |
+| `checks` | Commands added to the project's checks: the checklist's test files, and the type check or lint where the project has one. Never the whole suite. Prefer the project's own scripts. |
+| `review`, `review_reason` | `standard` or `deep`, and why in one line: the reach or the risk. |
 
 Treat 8 files, 8 checks, 5 code criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, this one's or a later one's you name on the issue.
 
@@ -155,7 +157,7 @@ One pull request per feature branch. Unless the user or the contributing guide s
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers.
-After each merge, yours or the user's, settle each issue it served, then run `tmb index` without asking, both as `references/acceptance.md`, "After a merge", says.
+After each merge, yours or the user's, settle each issue it served, look at the base branch's checks, then run `tmb index` without asking, all as `references/acceptance.md`, "After a merge", says.
 
 ### The product check and the delivery report
 Read `references/acceptance.md` before you report a goal met or recommend delivery or merge.
