@@ -107,6 +107,8 @@ A merge that changes, moves or removes code can leave the areas and concepts tha
 | Your own merge | `tmb index [<repo>] --commits <merge commit>`; for a merge that landed as several commits, `<base before it>..<its last commit>` | Every entry it lists, those in other areas too: your merge made them outdated |
 | A pull of others' commits | `tmb index [<repo>] --commits <old>..<new> --area <your area>`, from the base commit you last compared to the newest | Every entry it lists. The rest are counted, and are their planners' |
 
+You do not know the last commit you compared, as in a new session: start from the base commit of a week ago, `git log -1 --before="1 week ago" --format=%h origin/<base>`. An entry updated in between says so in its reason. No area is yours: leave `--area` out, and update what no other open session's area covers.
+
 3. Update or remove each listed entry with the tmb-code-graph-knowledge skill, from the final diff.
 4. It lists nothing: you are done. It failed: tell the user the reason it gives.
 

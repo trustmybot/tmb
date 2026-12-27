@@ -76,7 +76,7 @@ Then write the corrections (Step 3). Of each pair keep the one anchored where th
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
-`tmb index --commits <range>` names what a merge or a pull made outdated (tmb-planning, "After a merge"). Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read a file again only where the diff does not settle it. With entries to update and no list, take the marked ones of your own area from the two calls below.
+`tmb index --commits <range>` names what a merge or a pull made outdated (tmb-planning, "After a merge"). Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. With entries to update and no list, take the marked ones of your own area from the two calls below.
 Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and the areas marked broken or for review.
@@ -85,7 +85,7 @@ Parameters: limit 200, and offset for each next page
 Wait for: the concepts, those marked broken among them.
 - Files in no area: add them to the area that fits, or write a new one (Step 1).
 - An area marked broken: fix its patterns. One marked for review has grown or shrunk by more than a quarter: check that its patterns and purpose still fit, then write it again. One that no longer fits: `code_graph_area_remove`.
-- A concept whose code changed in place: hold its text, search words and questions against the diff. Still true: leave it. Else write it again (Step 3).
+- A concept whose code changed in place: hold its text, search words and questions against the diff, also when the list says it was written again since: its writer may not have seen this change. Still true: leave it. Else read its anchored code as it stands now, as another merge may have changed it too, and write it again (Step 3).
 - A concept marked broken: read the code again and rewrite its body and anchors (Step 3), or remove it when the code no longer does it.
 - An area or a concept with no search_terms: write it again with one.
 
