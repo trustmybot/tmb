@@ -186,6 +186,12 @@ export function missingTests(tip: TestReport, base: TestReport, fileExistsAtTip:
  */
 export const PR_TESTS_TIMEOUT_MS = 30 * 60 * 1000;
 
+/**
+ * The highest exit code of a run that ended by itself. A shell that outlives a runner a signal killed exits with 128 plus the
+ * signal's number, so a higher code counts as stopped, a runner's own count of failures included.
+ */
+const OWN_EXIT_CODE_MAX = 128;
+
 /** A suite's run: each test's outcome, or why tmb cannot compare it, with the command's output tail. */
 export type SuiteRun = TestReport | { problem: string };
 
@@ -203,7 +209,7 @@ export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs
   const tail = result.outputTail.trim() === "" ? "it printed nothing" : `its output ends:\n${result.outputTail}`;
   if (!existsSync(report)) return { problem: `${ran} and wrote no report at ${prTests.report}; ${tail}` };
   try {
-    return { ...parseJunit(readFileSync(report, "utf8")), exitedZero: result.exitCode === 0, finished: result.exitCode !== null };
+    return { ...parseJunit(readFileSync(report, "utf8")), exitedZero: result.exitCode === 0, finished: result.exitCode !== null && result.exitCode <= OWN_EXIT_CODE_MAX };
   } catch (error) {
     if (!(error instanceof JunitParseError)) throw error;
     return { problem: `${ran}, and its report ${prTests.report} does not parse as JUnit XML (${error.message}); ${tail}` };

@@ -698,6 +698,14 @@ describe("runTestSuite", () => {
     expect(await runTestSuite({ command: `${writes}; sleep 10`, report: "out.xml" }, folder, 1000)).toMatchObject({ outcomes: { "s > t": "passed" }, exitedZero: false, finished: false });
   });
 
+  test("a runner that a signal killed inside a compound command did not finish, though the shell exits with a code; 128 itself is finished", async () => {
+    const writes = `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml`;
+    const killed = await runTestSuite({ command: `${writes}; sh -c 'kill -KILL $$'; exit $?`, report: "out.xml" }, folder);
+    expect(killed).toMatchObject({ outcomes: { "s > t": "failed" }, exitedZero: false, finished: false });
+    expect(await runTestSuite({ command: `${writes}; exit 129`, report: "out.xml" }, folder)).toMatchObject({ finished: false });
+    expect(await runTestSuite({ command: `${writes}; exit 128`, report: "out.xml" }, folder)).toMatchObject({ finished: true });
+  });
+
   test("a missing report is a problem naming the exit and the output tail; an old report in the folder is not read", async () => {
     writeFileSync(path.join(folder, "out.xml"), '<testsuite name="old"/>');
     const run = await runTestSuite({ command: "echo the suite crashed; exit 3", report: "out.xml" }, folder);

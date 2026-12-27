@@ -187,7 +187,7 @@ export const settingsSetSchema: InputSchema = {
     pr_tests: {
       type: "object",
       description:
-        "Only on the user's word: {command, report, retry, deep, panel}, a review's tests, run on the feature tip when it opens, then on the base unless clean; one failing only on the tip refuses. command writes a JUnit XML report at report, relative to the checkout; {base} and {tip} in it become the two commits. retry, optional, is a command holding {files} that writes the same report: tmb runs only the failed tests' files with it, in place of the whole base run. deep and panel, each its own {command, report, retry}, are what those reviews add; with one, the first three may be left out. Replaces the whole setting: pass each part that stays.",
+        "Only on the user's word: {command, report, retry, deep, panel}, a review's tests, run on the feature tip when it opens, then on the base unless clean; one failing only on the tip refuses. command writes a JUnit XML report at report, relative to the checkout; {base} and {tip} in it become the two commits. retry, optional, is a command holding {files} that writes the same report: tmb runs the failed tests' files again with it, and the whole base run for what that cannot settle; set it only when CONFIG.md's three conditions hold. deep and panel, each its own {command, report, retry}, are what those reviews add; with one, the first three may be left out. Replaces the whole setting: pass each part that stays.",
       additionalProperties: { type: ["string", "object"], pattern: NOT_BLANK, additionalProperties: { type: "string", pattern: NOT_BLANK } },
     },
     types: {
