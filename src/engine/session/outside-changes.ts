@@ -532,15 +532,9 @@ function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { 
   const isTold = (failure: FailedCheck): boolean => !isOver(failure) && told.some((each) => !isPass(each) && each.recordId === failure.id);
   const counts = ({ failures, isQuiet }: (typeof stretches)[number]): boolean => !isQuiet || failures.some(isTold);
 
-  if (isPass(event)) {
-    const last = stretches.findLastIndex(counts);
-    const ends = last === -1 || stretches[last]!.pass === null ? [] : stretches.slice(last).flatMap(({ pass }) => pass ?? []);
-    return !isOver(check) && failures.some(isTold) && ends.some((pass) => compareOnBranch(passPosition(event), pass) === 0) ? [event] : [];
-  }
-
   const news: StoredEvent[] = [];
   const own = stretches.find((each) => each.failures.some(({ id }) => id === check.id));
-  const shown = own !== undefined && (event.type === "created" || ("last_pass_commit" in event.data && own.pass === null)) ? [own] : [];
+  const shown = own !== undefined && !isPass(event) && (event.type === "created" || ("last_pass_commit" in event.data && own.pass === null)) ? [own] : [];
   for (const stretch of new Set([...shown, ...stretches.slice(-1).filter(({ pass }) => pass === null)])) {
     const first = stretch.failures.find((failure) => !isOver(failure));
     if (first === undefined || !counts(stretch) || stretch.failures.some(isTold)) continue;
@@ -551,6 +545,11 @@ function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { 
     const began = store.history(first.id)[0]!;
     news.push(began);
     told.push(began);
+  }
+  if (isPass(event)) {
+    const last = stretches.findLastIndex(counts);
+    const ends = last === -1 || stretches[last]!.pass === null ? [] : stretches.slice(last).flatMap(({ pass }) => pass ?? []);
+    return !isOver(check) && failures.some(isTold) && ends.some((pass) => compareOnBranch(passPosition(event), pass) === 0) ? [...news, event] : news;
   }
   if (own === undefined || !bringsNames(store, event) || isOver(check) || isTold(check) || !own.failures.some(isTold)) return news;
   // Names are read in any order, so a later failure may have been told with a name before this one's were read.

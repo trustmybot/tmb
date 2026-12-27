@@ -133,6 +133,13 @@ describe("a session that opens on a red branch", () => {
     store.transaction = held;
     expect(taken).toBe(0);
     expect(db.query("SELECT total_changes() AS n").get()).toEqual(before);
+    let sql = "";
+    const query = db.query.bind(db);
+    db.query = ((text: string) => query((sql = text))) as typeof db.query;
+    expect(store.failedChecks.redNotGivenTo(b)).toEqual([]);
+    db.query = query;
+    const plan = (query(`EXPLAIN QUERY PLAN ${sql}`).all(b) as { detail: string }[]).map(({ detail }) => detail);
+    expect(plan.filter((detail) => detail.startsWith("SCAN"))).toEqual([]);
   });
 
   test("reads who claimed the failure, and a claimer that lost its own delivery is not given it again", () => {

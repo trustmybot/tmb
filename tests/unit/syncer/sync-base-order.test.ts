@@ -183,11 +183,27 @@ function stretchesOf(check: string): ModelStretch[] {
   return failures.length === 0 ? stretches : [...stretches, { failures, pass: null }];
 }
 
+/**
+ * Whether a run of failures looks so flaky that nobody hears of it: it is on one commit alone, and at least two runs before it, each over at most 14 days
+ * before it began and each after a pass, failed in every test it fails in. A failure that no poll read, as its rerun passed first, counts for nothing.
+ */
+function isQuiet(check: string, { failures }: ModelStretch): boolean {
+  const [first] = failures as [Placed];
+  const held = new Set(allFailedChecks().map(({ remoteId }) => remoteId));
+  const hadPassed = inOrder(check).findIndex(({ isPass }) => isPass) === 0;
+  const alike = stretchesOf(check).filter(({ failures: earlier, pass }, index) => {
+    if (pass === null || pass.place > first.place || (pass.place === first.place && pass.at > first.at) || (index === 0 && !hadPassed)) return false;
+    const wait = first.at - pass.at;
+    return wait >= 0 && wait <= 14 * 24 * 60 && failures.every(({ tests }) => tests.every((name) => earlier.some((each) => held.has(each.id) && each.tests.includes(name))));
+  });
+  return alike.length >= 2 && failures.every(({ commit }) => commit === first.commit);
+}
+
 /** What a planner that hears after each poll is told of one check. */
 class Model {
   private readonly seen = new Set<string>();
   private readonly past = new Set<string>();
-  /** The failures told since the last pass that was told. */
+  /** The failures told since the last pass that was told. A test counts as told for the run of failures it was told in alone, as a session that opened since heard of no earlier one. */
   private standing: Placed[] = [];
 
   constructor(private readonly check: string) {}
@@ -195,21 +211,26 @@ class Model {
   hears(): string[] {
     const stretches = stretchesOf(this.check);
     const lines: string[] = [];
+    const now: Placed[] = [];
     const isNew = (failure: Placed): boolean => !this.seen.has(failure.id);
     for (const { failures, pass } of stretches) for (const failure of failures) if (isNew(failure) && pass !== null) this.past.add(failure.id);
-    const red = stretches.find(({ pass }) => pass === null)?.failures ?? [];
+    const isTold = (failure: Placed): boolean => this.standing.some(({ id }) => id === failure.id);
+    // One that was told before it looked flaky stays told.
+    const heard = stretches.filter((stretch) => stretch.failures.some(isTold) || !isQuiet(this.check, stretch));
+    const red = heard.find(({ pass }) => pass === null)?.failures ?? [];
     const tell = (failure: Placed): void => {
       this.standing.push(failure);
-      lines.push(`fails: ${failure.id}`);
+      now.push(failure);
     };
-    const isTold = (failure: Placed): boolean => this.standing.some(({ id }) => id === failure.id);
     if (red.length > 0 && !red.some(isTold)) tell(red[0]!);
     for (const failure of red.filter(isNew)) {
-      const named = new Set(this.standing.flatMap(({ tests }) => tests));
+      const named = new Set(red.filter(isTold).flatMap(({ tests }) => tests));
       if (!isTold(failure) && failure.tests.some((name) => !named.has(name))) tell(failure);
     }
+    // The attempts on one commit are one line, which names the newest.
+    lines.push(...now.filter(({ commit, at }) => !now.some((other) => other.commit === commit && other.at > at)).map(({ id }) => `fails: ${id}`));
     if (red.length === 0 && this.standing.length > 0) {
-      lines.push(`${this.check} passes on ${stretches.findLast(({ failures }) => failures.some(({ id }) => !this.past.has(id)))!.pass!.commit}`);
+      lines.push(`${this.check} passes on ${heard.findLast(({ failures }) => failures.some(({ id }) => !this.past.has(id)))!.pass!.commit}`);
       this.standing = [];
     }
     for (const { failures } of stretches) for (const { id } of failures) this.seen.add(id);
@@ -312,8 +333,11 @@ describe("random histories", () => {
     expect({ state, twice: failures.filter((line, index) => failures.indexOf(line) !== index) }).toEqual({ state, twice: [] });
     for (const check of Object.keys(WORKFLOWS)) {
       const last = lines.findLast((line) => line.includes(`${check} `));
-      const isRed = stretchesOf(check).some(({ pass }) => pass === null);
-      expect({ state, check, isToldRed: last?.startsWith("fails: ") ?? false }).toEqual({ state, check, isToldRed: isRed });
+      const red = stretchesOf(check).find(({ pass }) => pass === null);
+      const isToldRed = last?.startsWith("fails: ") ?? false;
+      // One that is quiet now may have been told before its failed tests were read.
+      if (red !== undefined && isQuiet(check, red)) continue;
+      expect({ state, check, isToldRed }).toEqual({ state, check, isToldRed: red !== undefined });
     }
   });
 });
