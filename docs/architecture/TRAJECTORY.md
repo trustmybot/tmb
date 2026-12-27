@@ -1248,7 +1248,7 @@ flowchart TD
   - **Edge case 1.** A role has fewer than 20 finished runs in the 30 days. Its threshold is 15 minutes for the worker, 5 for the reviewer and 30 for any other role.
   - **Edge case 2.** A worker waits an hour on a long build and writes nothing. It is `quiet` and it is working: a judgment is not a fact, so tmb never ends a run for it.
   - **Edge case 3.** The host cannot tell, or the record names no subagent for the run. It is `unknown`, and the planner reads the task's trail instead.
-- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
+- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)). A reviewer's run has no task: a new reviewer takes over the branch ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#feature-branch-review)).
 - **Last activity needs no heartbeat.** The host is asked when a list is read; nothing polls.
 - **Nothing is ended for the agent.** tmb lists what has no end and deletes nothing.
 

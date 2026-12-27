@@ -146,7 +146,7 @@ The review takes only a tip a task's close or a base merge made.
 Call MCP tool: `feature_brief`
 Parameters: feature, review (your pick)
 Wait for: its tests, then the `feature=<name>` line (`references/review-strategy.md`, "Open the review"); with `docsOnly`, skip the deep-review parts
-Start the reviewer with that line at the head of its prompt; for a brief carrying `startOn`, run its command instead. Name a raised pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request then needs the user's waiver.
+Start the reviewer with that line at the head of its prompt; for a brief carrying `startOn`, run its command instead. Name a raised pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. No report: that page, "Check on a running reviewer". Review when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. With a task open it is refused, so an early pull request then needs the user's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. Judge a task with no doc against its issue's decisions. Fix misfits one task per root cause, like a fail.
 In a deep review, run the system review now (tmb-system-review).
 A panel review takes the user's yes and your ruling: `references/review-strategy.md`, "Run a panel".
