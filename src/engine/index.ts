@@ -3,7 +3,7 @@ import type { Billing, ModelUsage } from "./record/index.ts";
 import type { LocalSession } from "./team/index.ts";
 import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, sessionWake, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow, repoOfPost } from "./session/index.ts";
-export { type IndexLine, type IndexOutcome, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry, rememberCompared } from "./session/index.ts";
+export { commitsLeft, type ComparedCommits, type IndexLine, type IndexOutcome, namedCommits, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry, rememberCompared } from "./session/index.ts";
 import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/index.ts";
 
 /**

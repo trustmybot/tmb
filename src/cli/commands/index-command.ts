@@ -1,8 +1,9 @@
 // `tmb index`: bring one repo's code graph up to date, and list the areas and concepts that named commits made
-// outdated, for the planner that has their code in its context to update. It starts no agent.
+// outdated, for the planner that has their code in its context to update, which then says with `--done` that they are
+// compared. It starts no agent.
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
-import { baseGraphStanding, cleanMessageOf, HandlerError, type IndexLine, type IndexOutcome, oneLineText, openProjectStore, outdatedEntries, type OutdatedEntries, type OutdatedEntry, projectRootOf, rememberCompared, type Repo, repoOfRow, type Store, withoutKeys, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { baseGraphStanding, cleanMessageOf, commitsLeft, type ComparedCommits, HandlerError, type IndexLine, type IndexOutcome, namedCommits, oneLineText, openProjectStore, outdatedEntries, type OutdatedEntries, type OutdatedEntry, projectRootOf, rememberCompared, type Repo, repoOfRow, runningName, shellWord, type Store, withoutKeys, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, type Runtime, STOP_SIGNALS, UsageError } from "../program/index.ts";
 import { BUILD_BEHIND_ARGS, noSuchRepo } from "./graph-build.ts";
 import { cannotOpenLine } from "./record.ts";
@@ -11,8 +12,10 @@ const COMMAND = "tmb index";
 const FAILED = 1;
 /** How many of an entry's files the text names; --json has them all. */
 const FILES_SHOWN = 10;
+/** The most entries a run lists without saying that they can be worked off in parts. */
+export const ENTRIES_AT_ONCE_MAX = 50;
 
-type IndexOptions = { readonly repo: string | undefined; readonly commits: string | undefined; readonly area: string | undefined; readonly json: boolean };
+type IndexOptions = { readonly repo: string | undefined; readonly commits: string | undefined; readonly area: string | undefined; readonly isNew: boolean; readonly isDone: boolean; readonly json: boolean };
 
 const NOTHING_COMPARED: OutdatedEntries = { compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0 };
 
@@ -26,7 +29,7 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
   }
 
   usage(): string {
-    return `  tmb index [<repo>] [--commits <range>] [--area <name>] [--json]
+    return `  tmb index [<repo>] [--commits <range> [--done] | --new] [--area <name>] [--json]
                             Bring the code graph of a repo up to date and count the areas and
                             concepts it marks outdated. It starts no agent and changes none of them.
                             A workspace needs the repo's name; a project of one repo takes none.
@@ -36,8 +39,13 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
                             code they changed in place, whose text may still be true. A concept
                             written again since is listed too, and its reason says when. Entries
                             outdated before are only counted. The newer end must be on the base
-                            branch; it may be older than its tip. A run that finished is remembered
-                            as compared for the area of --area, or for all areas without it.
+                            branch; it may be older than its tip. A run that lists entries ends with
+                            the --done command to run once they are updated.
+                            --new, in place of --commits, compares the base commits not compared
+                            yet for the area of --area, or for any area without it.
+                            --done lists and builds nothing: it remembers the range of --commits as
+                            compared for the area of --area, or for all areas without it. A run that
+                            lists no entry is remembered by itself.
                             --area lists only the entries of that area and those nested in it, and
                             the concepts in no area, and counts the others.
                             Exits 0 also when it lists entries.
@@ -46,9 +54,13 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
   }
 
   protected parse(args: readonly string[]): IndexOptions {
-    const { values, positionals } = parseWithJson(args, { commits: { type: "string" }, area: { type: "string" } });
+    const { values, positionals } = parseWithJson(args, { commits: { type: "string" }, area: { type: "string" }, new: { type: "boolean" }, done: { type: "boolean" } });
+    const { commits, area, json = false, new: isNew = false, done: isDone = false } = values;
     if (positionals.length > 1) throw new UsageError(`index takes one repo, got ${positionals.join(" ")}`);
-    return { repo: positionals[0], commits: values.commits, area: values.area, json: values.json === true };
+    if (isNew && commits !== undefined) throw new UsageError("--new names the commits itself, so it takes no --commits");
+    if (isNew && isDone) throw new UsageError("--done needs the range that was listed, as commits may have come since: name it with --commits, not --new");
+    if (isDone && commits === undefined) throw new UsageError("--done needs the range that was listed: name it with --commits");
+    return { repo: positionals[0], commits, area, isNew, isDone, json };
   }
 
   protected async execute(options: IndexOptions): Promise<number> {
@@ -63,7 +75,7 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
         stop.abort();
       });
     for (const signal of STOP_SIGNALS) listenFor(signal);
-    const say = options.json ? (line: IndexLine) => output.out(JSON.stringify(line)) : (line: IndexLine) => sayText(output, line, options.area);
+    const say = options.json ? (line: IndexLine) => output.out(JSON.stringify(line)) : (line: IndexLine) => sayText(output, line, options);
     const outcome = await new IndexRun(this.runtime, say, stop.signal).run(options);
     say(outcome);
     if (stoppedBy !== null) return 128 + constants.signals[stoppedBy];
@@ -71,22 +83,35 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
   }
 }
 
-function sayText({ out, err }: Output, line: IndexLine, area: string | undefined): void {
+function sayText({ out, err }: Output, line: IndexLine, options: IndexOptions): void {
   if (line.event === "step") return out("Bringing the code graph up to date.");
   if (line.state === "stopped") return err(`${COMMAND}: stopped`);
   if (line.state === "failed") return err(`${COMMAND}: ${line.reason}`);
   const { compared, areas, concepts, inOtherAreas, outdatedBefore } = line;
+  const { area, isNew, isDone } = options;
   const within = area === undefined ? "" : ` in the area ${oneLineText(area)}`;
   if (compared === null) {
+    if (isNew) return out(`No base commit is left to compare${area === undefined ? "" : ` for the area ${oneLineText(area)}`}.`);
     out(outdatedBefore === 0 ? `No area or concept${within} is marked outdated.` : `${counted(outdatedBefore)}${within} ${outdatedBefore === 1 ? "is" : "are"} marked outdated.`);
     return out(`To list what commits made outdated, name them: ${COMMAND} --commits <commit>, or <old>..<new>.`);
   }
-  out(`Compared ${compared.from?.slice(0, 12) ?? "nothing"}..${compared.to.slice(0, 12)}.`);
+  const range = `${compared.from?.slice(0, 12) ?? "nothing"}..${compared.to.slice(0, 12)}`;
+  if (isDone) return out(`Remembered ${range} as compared for ${area === undefined ? "all areas" : `the area ${oneLineText(area)}`}.`);
+  out(`Compared ${range}.`);
   if (areas.length + concepts.length === 0) out(`These commits made no area or concept${within} outdated.`);
   sayEntries(out, "Areas", areas);
   sayEntries(out, "Concepts", concepts);
   if (inOtherAreas > 0) out(`Left to the planners of other areas: ${counted(inOtherAreas)}.`);
   if (outdatedBefore > 0) out(`Outdated before these commits${within}: ${counted(outdatedBefore)}.`);
+  const count = areas.length + concepts.length;
+  if (count > ENTRIES_AT_ONCE_MAX) out(`These are ${counted(count)}. They can be worked off in parts: name a shorter range with --commits, update what it lists and run its own --done, then name the next.`);
+  if (count > 0) out(`Once they are updated, run: ${doneCommand(options, compared)}`);
+}
+
+/** The command that remembers what a run compared, as a shell takes it. */
+function doneCommand({ repo, area }: IndexOptions, { from, to }: ComparedCommits): string {
+  const words = ["index", ...(repo === undefined ? [] : [repo]), "--commits", from === null ? to : `${from}..${to}`, ...(area === undefined ? [] : ["--area", area]), "--done"];
+  return `${runningName()} ${words.map(shellWord).join(" ")}`;
 }
 
 function sayEntries(out: Output["out"], heading: string, entries: readonly OutdatedEntry[]): void {
@@ -127,25 +152,46 @@ class IndexRun {
     }
   }
 
-  private async steps({ repo: named, commits, area }: IndexOptions): Promise<OutdatedEntries> {
-    const repo = this.onRecord((store) => this.repoOf(store, named));
+  private async steps(options: IndexOptions): Promise<OutdatedEntries> {
+    const { area } = options;
+    const repo = this.onRecord((store) => this.repoOf(store, options.repo));
+    if (options.isDone) return this.done(repo, options.commits!, area);
     this.say({ event: "step", step: "building" });
     await this.build(repo);
     if (this.stop.aborted) return NOTHING_COMPARED;
+    const left = options.isNew ? this.onRecord((store) => commitsLeft(this.projectDir, store, repo, area)) : null;
+    const commits = left === null ? options.commits : `${left.from}..${left.to}`;
     const entries = outdatedEntries(this.projectDir, repo, { commits, area });
     if (entries === null) throw new Refusal("the build left no code graph to read");
-    this.remember(repo, area, entries);
+    if (entries.compared !== null && entries.areas.length + entries.concepts.length === 0) this.rememberEmpty(repo, area, entries.compared);
     return entries;
   }
 
-  /** Keeps what was compared. The list is made by then, so a failure is said beside it instead of taking its place. */
-  private remember(repo: Repo, area: string | undefined, { compared }: OutdatedEntries): void {
-    if (compared === null) return;
+  /** What `--done` does: the listed entries are updated, so their commits count as compared. */
+  private done(repo: Repo, commits: string, area: string | undefined): OutdatedEntries {
+    const compared = namedCommits(this.projectDir, repo, { commits, area });
+    if (compared === null) throw new Refusal(`the code graph is not built yet, so nothing was compared with it; ${COMMAND} builds it`);
+    let remembered: number;
     try {
-      this.onRecord((store) => rememberCompared(store, repo, area, compared));
+      remembered = this.remember(repo, area, compared);
     } catch (error) {
-      this.runtime.output.err(`${COMMAND}: the next session start counts these commits again, as they could not be remembered: ${withoutKeys(oneLineText(cleanMessageOf(error)))}`);
+      throw new Refusal(notRemembered(error));
     }
+    if (remembered === 0) throw new Refusal(`nothing to remember: ${JSON.stringify(commits)} holds no base commit with its whole change`);
+    return { ...NOTHING_COMPARED, compared };
+  }
+
+  /** Remembers a run that listed no entry, as nothing is left to update. A failure is said beside its outcome instead of taking its place. */
+  private rememberEmpty(repo: Repo, area: string | undefined, compared: ComparedCommits): void {
+    try {
+      this.remember(repo, area, compared);
+    } catch (error) {
+      this.runtime.output.err(`${COMMAND}: ${withoutKeys(oneLineText(notRemembered(error)))}`);
+    }
+  }
+
+  private remember(repo: Repo, area: string | undefined, compared: ComparedCommits): number {
+    return this.onRecord((store) => rememberCompared(store, repo, area, compared));
   }
 
   /** The one repo this run is for; a workspace needs its name, and a project of one repo takes none. */
@@ -198,6 +244,8 @@ class IndexRun {
     }
   }
 }
+
+const notRemembered = (error: unknown): string => `the next session start counts these commits again, as they could not be remembered: ${cleanMessageOf(error)}`;
 
 /** Why a workspace's build failed, as its answer on stdout says; null when it says nothing of it. */
 function buildFailure(stdout: string): string | null {

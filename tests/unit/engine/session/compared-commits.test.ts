@@ -1,11 +1,11 @@
-// What `tmb index --commits` remembers as compared, and what a planner's session start says is left.
+// Which base commits count as compared once remembered, what `tmb index --new` compares, and what a planner's session start says is left.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { upsertArea } from "../../../../src/engine/graph/index.ts";
 import { runningName } from "../../../../src/engine/platform/index.ts";
-import { AREAS_NAMED_MAX, GROUPS_NAMED_MAX, notComparedLine, rememberCompared, WITHOUT_AREA_NOTE } from "../../../../src/engine/session/compared-commits.ts";
+import { AREAS_NAMED_MAX, commitsLeft, GROUPS_NAMED_MAX, notCompared, rememberCompared } from "../../../../src/engine/session/compared-commits.ts";
 import { projectMapSection } from "../../../../src/engine/session/index.ts";
 import { repoOfRow } from "../../../../src/engine/workspace/index.ts";
 import { buildFirstGraph } from "../../../lib/first-graph.ts";
@@ -20,8 +20,8 @@ setDefaultTimeout(30_000);
 const NOW = new Date("2026-06-30T12:00:00Z");
 const HUMAN = { kind: "human" } as const;
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
-const YOUNG = 1;
-const OLD = 10;
+const YOUNG = 0.5;
+const OLD = 3;
 
 let record: TestRecord;
 let project: string;
@@ -73,44 +73,48 @@ const compareOne = (commit: string, area?: string) => compare(git(project, "rev-
 function line(now = NOW): string | null {
   const db = record.openGraph();
   try {
-    return notComparedLine(db, record.store, theRepo(), now);
+    return notCompared(db, record.store, theRepo(), now)?.line ?? null;
   } finally {
     db.close();
   }
 }
-/** The part of the line that counts, such as "2 for all areas since <commit>". */
+/** The part of the line that counts, such as "2 for all areas". */
 const counts = (now = NOW) => /yet: (.*?)\. Run /.exec(line(now) ?? "")?.[1] ?? null;
-const short = (commit: string | undefined) => commit!.slice(0, 12);
+/** What `--new` compares; null with none left. */
+const left = (area?: string, now = NOW) => commitsLeft(project, record.store, theRepo(), area, now);
 
 describe("with nothing remembered", () => {
-  test("counting starts at the last base commit older than a week, and the line gives the command", () => {
+  test("counting starts at the last base commit older than a day, and the line gives the command", () => {
     const commits = branchOf(20, OLD, YOUNG, YOUNG);
     withAreas({ billing: null, shop: null });
     expect(line()).toBe(
-      `Base commits not compared with the areas and concepts yet: 2 for all areas since ${short(commits[1])}. ` +
-        `Run \`${runningName()} index --commits ${short(commits[1])}..${short(commits[3])} --area <your area>\` and update what it lists.`,
+      `Base commits not compared with the areas and concepts yet: 2 for all areas. ` +
+        `Run \`${runningName()} index --new --area <your area>\`, update what it lists, then run the command it ends with.`,
     );
+    expect(left("billing")).toEqual({ from: commits[1]!, to: commits[3]! });
   });
 
   test("a younger branch counts from its first commit", () => {
-    const [first] = branchOf(3, 2, 1);
+    const [first] = branchOf(0.9, 0.5, 0.1);
     withAreas({ billing: null });
-    expect(counts()).toBe(`2 for all areas since ${short(first)}`);
+    expect(counts()).toBe("2 for all areas");
+    expect(left()?.from).toBe(first);
   });
 
-  test("a branch whose newest commit is older than a week, or that has one commit, has none left", () => {
+  test("a branch whose newest commit is older than a day, or that has one commit, has none left", () => {
     branchOf(YOUNG);
     withAreas({ billing: null });
     expect(line()).toBeNull();
     expect(line(new Date("2027-01-01T00:00:00Z"))).toBeNull();
+    expect(left()).toBeNull();
   });
 
-  test("the first run fixes the start, so it no longer moves with the date, also when it compared only older commits", () => {
+  test("the first commits remembered fix the start, so it no longer moves with the date, also when they are older ones", () => {
     const commits = branchOf(20, OLD, YOUNG, YOUNG);
     withAreas({ billing: null, shop: null });
     compareOne(commits[1]!, "billing");
     expect(kept()).toEqual({ start: commits[1]!, all: [], areas: {} });
-    expect(counts(new Date("2027-01-01T00:00:00Z"))).toBe(`2 for all areas since ${short(commits[1])}`);
+    expect(counts(new Date("2027-01-01T00:00:00Z"))).toBe("2 for all areas");
   });
 });
 
@@ -119,10 +123,10 @@ describe("what counts as compared", () => {
     const commits = branchOf(OLD, YOUNG, YOUNG, YOUNG);
     withAreas({ billing: null, refunds: "billing", invoices: "billing", shop: null });
     compare(commits[0]!, commits[2]!, "billing");
-    expect(counts()).toBe(`1 for billing, invoices, refunds since ${short(commits[2])}; 3 for all other areas since ${short(commits[0])}`);
-    expect(line()).toContain(`--commits ${short(commits[0])}..${short(commits[3])} --area <your area>\` and update what it lists; the commit named for your area may start the range instead.`);
+    expect(counts()).toBe("1 for billing, invoices, refunds; 3 for all other areas");
+    expect([left("billing"), left("refunds"), left("shop"), left()].map((range) => range?.from)).toEqual([commits[2]!, commits[2]!, commits[0]!, commits[0]!]);
     compare(commits[2]!, commits[3]!, "refunds");
-    expect(counts()).toBe(`1 for billing, invoices since ${short(commits[2])}; 0 for refunds; 3 for all other areas since ${short(commits[0])}`);
+    expect(counts()).toBe("1 for billing, invoices; none for refunds; 3 for all other areas");
   });
 
   test("a run without an area leaves its commits for none, and with nothing left the line and the kept ranges go", () => {
@@ -130,41 +134,43 @@ describe("what counts as compared", () => {
     withAreas({ billing: null, shop: null });
     compareOne(commits[1]!, "billing");
     compareOne(commits[1]!);
-    expect(counts()).toBe(`1 for all areas since ${short(commits[1])}`);
+    expect(counts()).toBe("1 for all areas");
     compareOne(commits[2]!);
     expect(line()).toBeNull();
     expect(kept()).toEqual({ start: commits[2]!, all: [], areas: {} });
+    expect(left()).toBeNull();
     const next = commit();
-    expect(line()).toContain(`${short(commits[2])}..${short(next)}`);
+    expect(left()).toEqual({ from: commits[2]!, to: next });
   });
 
   test("once every area had a run of its own, no other area is named, and with none left the line goes", () => {
     const commits = branchOf(OLD, YOUNG);
     withAreas({ billing: null, shop: null });
     compareOne(commits[1]!, "billing");
-    expect(counts()).toBe(`0 for billing; 1 for all other areas since ${short(commits[0])}`);
+    expect(counts()).toBe("none for billing; 1 for all other areas");
     compareOne(commits[1]!, "shop");
     expect(line()).toBeNull();
+    expect(left()).toBeNull();
   });
 
-  test("the command starts at the earliest commit left for any area, also when that area has fewer left", () => {
+  test("--new starts at the first commit left for its area, and without one at the first left for any area", () => {
     const commits = branchOf(OLD, YOUNG, YOUNG, YOUNG, YOUNG);
     withAreas({ billing: null, shop: null });
     compare(commits[1]!, commits[4]!, "billing");
     compare(commits[0]!, commits[2]!, "shop");
-    expect(counts()).toBe(`2 for shop since ${short(commits[2])}; 1 for billing since ${short(commits[0])}`);
-    expect(line()).toContain(`--commits ${short(commits[0])}..${short(commits[4])} `);
+    expect(counts()).toBe("2 for shop; 1 for billing");
+    expect([left("shop"), left("billing"), left()]).toEqual([commits[2]!, commits[0]!, commits[0]!].map((from) => ({ from, to: commits[4]! })));
   });
 
   test("a commit compared after a gap is not counted again, and the older ones stay counted until compared", () => {
     const commits = branchOf(OLD, YOUNG, YOUNG, YOUNG, YOUNG);
     withAreas({ billing: null });
     compareOne(commits[3]!);
-    expect(counts()).toBe(`3 for all areas since ${short(commits[0])}`);
+    expect(counts()).toBe("3 for all areas");
     compareOne(commits[1]!);
-    expect(counts()).toBe(`2 for all areas since ${short(commits[1])}`);
+    expect(counts()).toBe("2 for all areas");
     compareOne(commits[2]!);
-    expect(counts()).toBe(`1 for all areas since ${short(commits[3])}`);
+    expect(counts()).toBe("1 for all areas");
     expect(kept()).toEqual({ start: commits[3]!, all: [], areas: {} });
   });
 
@@ -179,10 +185,29 @@ describe("what counts as compared", () => {
     withAreas({ billing: null });
     compareOne(inside);
     expect(record.store.findRepo(null)).toBeNull();
-    expect(counts()).toBe(`2 for all areas since ${short(first)}`);
+    expect(counts()).toBe("2 for all areas");
     compareOne(merge);
-    expect(counts()).toBe(`1 for all areas since ${short(first)}`);
+    expect(counts()).toBe("1 for all areas");
     expect(kept()!.all).toEqual([{ after: beside, to: merge }]);
+  });
+
+  test("a range that starts inside a merged branch counts neither its merge nor one that also brought in what the range leaves out", () => {
+    const [first] = branchOf(OLD);
+    git(project, "switch", "-q", "-c", "work");
+    commit();
+    const tip = commit();
+    git(project, "switch", "-q", "main");
+    commit();
+    const beside = commit();
+    const merge = committed(YOUNG, "merge", "-q", "--no-ff", "-m", "merge", "work");
+    withAreas({ billing: null });
+    expect(compare(tip, merge)).toBe(1);
+    expect(kept()!.all).toEqual([{ after: git(project, "rev-parse", `${beside}^`), to: beside }]);
+    const next = commit();
+    expect(compare(tip, next)).toBe(2);
+    expect(counts()).toBe("2 for all areas");
+    expect(compare(first!, next)).toBe(4);
+    expect(line()).toBeNull();
   });
 
   test("two runs in turn on a branch that moved between them keep each other's commits", () => {
@@ -203,10 +228,10 @@ describe("a base branch that was rewritten", () => {
     expect(line()).toBeNull();
     git(project, "reset", "-q", "--hard", commits[1]!);
     const [replaced, newest] = [commit(), commit()];
-    expect(counts()).toBe(`2 for all areas since ${short(commits[1])}`);
+    expect(counts()).toBe("2 for all areas");
     compareOne(replaced);
     expect(kept()).toEqual({ start: replaced, all: [], areas: {} });
-    expect(line()).toContain(`${short(replaced)}..${short(newest)}`);
+    expect(left()).toEqual({ from: replaced, to: newest });
   });
 
   test("counts an area from the start when only its commits are gone, and git no longer holding a commit is no error", () => {
@@ -215,9 +240,9 @@ describe("a base branch that was rewritten", () => {
     compareOne(commits[1]!, "billing");
     git(project, "reset", "-q", "--hard", commits[0]!);
     commit();
-    expect(counts()).toBe(`1 for all areas since ${short(commits[0])}`);
+    expect(counts()).toBe("1 for all areas");
     record.store.comparedCommits.change(record.store.findRepo(null)!, () => ({ start: "0".repeat(39) + "1", all: [], areas: {} }));
-    expect(counts()).toBe(`1 for all areas since ${short(commits[0])}`);
+    expect(counts()).toBe("1 for all areas");
   });
 });
 
@@ -244,9 +269,28 @@ describe("the line", () => {
     for (let at = 0; at < groups; at++) compare(commits[0]!, commits[at + 1]!, `area${at}`);
     compare(commits[0]!, commits[1]!, "removed");
     const said = counts()!;
-    expect(said).toStartWith(`${groups} for area0, nested0, nested1, nested2, nested3 and 2 more since ${short(commits[1])}; ${groups - 1} for area1 since`);
-    expect(said).toEndWith(`; fewer for 1 more area; ${groups + 1} for all other areas since ${short(commits[0])}`);
+    expect(said).toStartWith(`${groups} for area0, nested0, nested1, nested2, nested3 and 2 more; ${groups - 1} for area1; `);
+    expect(said).toEndWith(`; ${groups + 1} for all other areas but 1 not named here`);
     expect(said).not.toContain("removed");
+  });
+
+  test("groups areas by their count alone, and claims no count for those past the groups it names", () => {
+    const groups = GROUPS_NAMED_MAX + 1;
+    const commits = branchOf(OLD, ...Array(groups).fill(YOUNG));
+    const names = Array.from({ length: groups }, (_, at) => `area${at}`);
+    withAreas({ ...Object.fromEntries(names.map((name) => [name, null])), tied: null });
+    // area0, area2 and `tied` have as many commits left, and not the same ones.
+    names.forEach((name, at) => at > 0 && compare(commits[0]!, commits[at]!, name));
+    compare(commits[0]!, commits[1]!, "area0");
+    compareOne(commits[2]!, "area0");
+    compareOne(commits[groups]!, "tied");
+    compare(commits[0]!, commits[1]!, "tied");
+    const said = counts()!;
+    expect(said).toContain("4 for area0, area2, tied;");
+    expect(said).not.toContain("not named");
+
+    for (const name of ["area0", "tied"]) compare(commits[0]!, commits[groups]!, name);
+    expect(counts()).toBe("5 for area1; 4 for area2; 3 for area3; 2 for area4; 1 for area5; 2 more areas not named here");
   });
 });
 
@@ -256,19 +300,18 @@ describe("the session start", () => {
   const printedCommand = (section: string) => /Run `(\S+) index ([^`]*)`/.exec(section)![2]!;
   const run = (command: string) => spawnSync(process.execPath, [CLI_ENTRY, "index", ...command.split(" ")], { cwd: project, encoding: "utf8" });
 
-  test("gives a command that runs as printed once the area is filled in, and the line goes when none is left", async () => {
+  test("gives a command that runs as printed once the area is filled in, and the line goes when that lists nothing", async () => {
     gitRepo(project, { ".gitignore": RECORD_IGNORE, "billing/price.ts": "export const price = 1;\n" });
     commitFiles(project, { "billing/price.ts": "export const price = 2;\n" });
     await buildFirstGraph(project, record.store);
     await runTool("code_graph_area_set", record.store, PLANNER, { name: "billing", purpose: "Payments.", include: ["billing/**"] }, { projectDir: project });
     const section = projectMapSection(project, record.store, 40);
-    expect(section).toContain("1 for all areas since");
-    expect(section).toEndWith(WITHOUT_AREA_NOTE);
+    expect(section).toContain("yet: 1 for all areas.");
     expect(run(printedCommand(section).replace("<your area>", "billing"))).toMatchObject({ status: 0, stderr: "" });
     expect(projectMapSection(project, record.store, 40)).not.toContain("not compared");
   });
 
-  test("of a workspace says it for each repo that has commits left, names the repo in the command, and says the note once", async () => {
+  test("of a workspace says it for each repo that has commits left, and names the repo in the command", async () => {
     const policy = { base_branch: "main", checks: [] };
     for (const name of ["api", "web", "empty"]) {
       mkdirSync(path.join(project, name));
@@ -280,14 +323,17 @@ describe("the session start", () => {
     for (const name of ["api", "web"]) await conceptOn("price.ts", name);
 
     const section = projectMapSection(project, record.store, 40);
-    const lineOf = (name: string) => section.split("\n").find((each) => each.startsWith(`- ${name} on`))!;
-    expect(lineOf("api")).toMatch(/yet: 1 since \w{12}\. Run `\S+ index api --commits \w{12}\.\.\w{12}` and update what it lists\.$/);
-    expect(lineOf("web")).toContain(" index web --commits ");
+    const lineOf = (name: string, told = section) => told.split("\n").find((each) => each.startsWith(`- ${name} on`))!;
+    expect(lineOf("api")).toMatch(/yet: 1\. Run `\S+ index api --new`, update what it lists, then run the command it ends with\.$/);
+    expect(lineOf("web")).toContain(" index web --new`");
     expect(lineOf("empty")).not.toContain("not compared");
-    expect(section.split(WITHOUT_AREA_NOTE)).toHaveLength(2);
-    expect(run(printedCommand(lineOf("api")))).toMatchObject({ status: 0, stderr: "" });
+    const listing = run(printedCommand(lineOf("api")));
+    expect(listing).toMatchObject({ status: 0, stderr: "" });
+    expect(lineOf("api", projectMapSection(project, record.store, 40))).toContain("yet: 1.");
+    const [, done] = /run: \S+ index (api .* --done)\n$/.exec(listing.stdout)!;
+    expect(run(done!)).toMatchObject({ status: 0, stderr: "" });
     const after = projectMapSection(project, record.store, 40);
-    expect(after).not.toContain(" index api ");
-    expect(after).toContain(" index web ");
+    expect(lineOf("api", after)).not.toContain("not compared");
+    expect(lineOf("web", after)).toContain("not compared");
   });
 });

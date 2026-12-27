@@ -5,7 +5,7 @@ import { hasNoCommit, runningName } from "../platform/index.ts";
 import { type AreaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
 import { readSettings, repoDirOf, repoOfRow, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
-import { notComparedLine, WITHOUT_AREA_NOTE } from "./compared-commits.ts";
+import { type NotCompared, notCompared } from "./compared-commits.ts";
 import { firstLines } from "./first-lines.ts";
 import { knowledgeFlags } from "./knowledge-renewal.ts";
 import { oneLineText } from "./one-line-text.ts";
@@ -28,14 +28,17 @@ const shorten = (text: string): string => (text.length <= MAP_SUMMARY_MAX ? text
  * project has no graph yet or it cannot be read.
  */
 export function projectMapSection(projectDir: string, store: Store, maxDirs: number): string {
-  return projectMapAt(projectDir, store)(maxDirs);
+  return projectMapAt(projectDir, store).section(maxDirs);
 }
 
-/** projectMapSection at any number of directories, with the graph and each repo's HEAD read once for all of them. */
-export function projectMapAt(projectDir: string, store: Store): (maxDirs: number) => string {
+/** The section at any number of directories, and what is left to compare in each repo that has something left. */
+export type ProjectMap = { readonly section: (maxDirs: number) => string; readonly notCompared: readonly NotCompared[] };
+
+/** projectMapSection at any number of directories, with the graph and each repo's git read once for all of them. */
+export function projectMapAt(projectDir: string, store: Store): ProjectMap {
   const repos = workspaceRepos(store);
   const settings = readSettings(store);
-  if (repos !== null) return whole(workspaceSection(projectDir, store, repos, settings));
+  if (repos !== null) return workspaceMap(projectDir, store, repos, settings);
   if (hasNoCommit(projectDir)) return whole(`\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`);
   if (!existsSync(graphDbPath(projectDir))) return whole("");
   try {
@@ -52,9 +55,9 @@ export function projectMapAt(projectDir: string, store: Store): (maxDirs: number
         return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
       });
       const areas = graphFlagLine(db);
-      const notCompared = notComparedLine(db, store, repoOfRow(store, projectDir, { repo: null }));
-      const knowledge = [areas, notCompared === null ? null : `${notCompared} ${WITHOUT_AREA_NOTE}`].filter((line) => line !== null).map((line) => `\n\n${line}`);
-      return (maxDirs) => {
+      const left = notCompared(db, store, repoOfRow(store, projectDir, { repo: null }));
+      const knowledge = [areas, left?.line ?? null].filter((line) => line !== null).map((line) => `\n\n${line}`);
+      const section = (maxDirs: number) => {
         const lines = first(maxDirs);
         if (total > lines.length) lines.push(`- …and ${total - lines.length} more directories; code_graph_map shows them.`);
         return (
@@ -62,6 +65,7 @@ export function projectMapAt(projectDir: string, store: Store): (maxDirs: number
           `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${knowledge.join("")}`
         );
       };
+      return { section, notCompared: left === null ? [] : [left] };
     } finally {
       db.close();
     }
@@ -70,8 +74,8 @@ export function projectMapAt(projectDir: string, store: Store): (maxDirs: number
   }
 }
 
-/** A section that is the same at every size. */
-const whole = (section: string) => (): string => section;
+/** A section that is the same at every size, with nothing left to compare. */
+const whole = (section: string): ProjectMap => ({ section: () => section, notCompared: [] });
 
 /** The one line on what the base layer's last index flagged, areas and concepts; null when nothing is. */
 function graphFlagLine(db: ReturnType<typeof openGraphDb>): string | null {
@@ -104,9 +108,9 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | n
   return sentences.length === 0 ? null : sentences.join(" ");
 }
 
-/** A repo's graph as last indexed, in a few words, without bringing it forward, and the line on the commits not compared with it. */
-function indexedLine(projectDir: string, store: Store, repo: string): { indexed: string; notCompared: string | null } {
-  const only = (indexed: string) => ({ indexed, notCompared: null });
+/** A repo's graph as last indexed, in a few words, without bringing it forward, and what is left to compare with it. */
+function indexedLine(projectDir: string, store: Store, repo: string): { indexed: string; left: NotCompared | null } {
+  const only = (indexed: string) => ({ indexed, left: null });
   if (hasNoCommit(repoDirOf(projectDir, repo))) return only(NO_COMMIT_TEXT);
   if (!existsSync(graphDbPath(projectDir, repo))) return only("not indexed yet");
   try {
@@ -116,7 +120,7 @@ function indexedLine(projectDir: string, store: Store, repo: string): { indexed:
       if (layer === null) return only("not indexed yet");
       const areas = graphFlagLine(db);
       const indexed = `indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols${areas === null ? "" : `. ${areas}`}`;
-      return { indexed, notCompared: notComparedLine(db, store, repoOfRow(store, projectDir, { repo })) };
+      return { indexed, left: notCompared(db, store, repoOfRow(store, projectDir, { repo })) };
     } finally {
       db.close();
     }
@@ -126,21 +130,21 @@ function indexedLine(projectDir: string, store: Store, repo: string): { indexed:
 }
 
 /** In a workspace: its repos, each with its base branch and graph, and that work names its repo. */
-function workspaceSection(projectDir: string, store: Store, repos: RepoPolicies, settings: Settings): string {
+function workspaceMap(projectDir: string, store: Store, repos: RepoPolicies, settings: Settings): ProjectMap {
   const names = Object.keys(repos);
-  let hasNotCompared = false;
+  const allLeft: NotCompared[] = [];
   const lines = names.map((name) => {
     const policy = repos[name]!;
     if (policy.git === false) return `- ${oneLineText(name)}: not a repo, tmb does no work in it`;
     if (policy.exempt === true) return `- ${oneLineText(name)}: exempt, tmb does no work in it`;
-    const { indexed, notCompared } = indexedLine(projectDir, store, name);
-    if (notCompared !== null) hasNotCompared = true;
-    const ending = notCompared === null ? "" : `${indexed.endsWith(".") ? "" : "."} ${notCompared}`;
+    const { indexed, left } = indexedLine(projectDir, store, name);
+    if (left !== null) allLeft.push(left);
+    const ending = left === null ? "" : `${indexed.endsWith(".") ? "" : "."} ${left.line}`;
     return `- ${oneLineText(name)} on \`${oneLineText(policy.base_branch ?? "")}\`: ${indexed}${ending}`;
   });
-  return (
+  const section =
     `\n\n${PROJECT_MAP_HEADING}\n\nThis project is a workspace of ${names.length} repo${names.length === 1 ? "" : "s"} sharing one record. ` +
     "feature_start, task_start and the graph tools take repo, the repo's name below; with several repos they refuse a call that names none. " +
-    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}${hasNotCompared ? `\n\n${WITHOUT_AREA_NOTE}` : ""}`
-  );
+    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`;
+  return { section: () => section, notCompared: allLeft };
 }

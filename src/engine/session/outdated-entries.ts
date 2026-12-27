@@ -42,11 +42,7 @@ export type OutdatedQuery = { readonly commits?: string | undefined; readonly ar
 
 /** The entries of the graph of `repo` that are outdated, as the graph stands; null when it has no base layer yet. */
 export function outdatedEntries(projectDir: string, repo: Repo, { commits, area }: OutdatedQuery): OutdatedEntries | null {
-  if (!existsSync(graphDbPath(projectDir, repo.name))) return null;
-  const db = openGraphDbReadOnly(projectDir, repo.name);
-  try {
-    const layer = layerRow(db, BASE_LAYER);
-    if (layer === null) return null;
+  return readBaseGraph(projectDir, repo, (db, tip) => {
     const areas = listAreas(db);
     const scope = area === undefined ? { area: () => true, concept: () => true } : scopeOf(db, areas, area);
     const flags = knowledgeFlags(db);
@@ -54,8 +50,8 @@ export function outdatedEntries(projectDir: string, repo: Repo, { commits, area 
     const markedConcepts = new Set(flags.brokenConcepts);
     const concepts = listConcepts(db);
 
-    const compared = commits === undefined ? null : comparedCommits(repo.dir, commits, layer.commit_sha);
-    const change = compared === null ? null : new CommitChange(repo.dir, compared, layer.commit_sha);
+    const compared = commits === undefined ? null : comparedCommits(repo.dir, commits, tip);
+    const change = compared === null ? null : new CommitChange(repo.dir, compared, tip);
     const areaEntry = (each: Area) => (change === null || !markedAreas.has(each.name) ? null : outdatedArea(db, each, change));
     const symbolsAt = symbolReader(db);
     const conceptEntry = (each: Concept) => (change === null ? null : outdatedConcept(each, markedConcepts.has(each.name), change, symbolsAt));
@@ -72,19 +68,41 @@ export function outdatedEntries(projectDir: string, repo: Repo, { commits, area 
       inOtherAreas: judged.filter((each) => !each.isAsked && each.entry !== null).length,
       outdatedBefore: judged.filter((each) => each.isAsked && each.isMarked && each.entry === null).length,
     };
+  });
+}
+
+/** The two commits a listing of `commits` compares, refused as that listing is, `area` included; null when the graph has no base layer yet. */
+export function namedCommits(projectDir: string, repo: Repo, { commits, area }: { readonly commits: string; readonly area: string | undefined }): ComparedCommits | null {
+  return readBaseGraph(projectDir, repo, (db, tip) => {
+    if (area !== undefined) requireArea(listAreas(db), area);
+    return comparedCommits(repo.dir, commits, tip);
+  });
+}
+
+/** What `read` makes of a repo's graph and the base commit it holds; null when it has no base layer yet. */
+export function readBaseGraph<T>(projectDir: string, repo: Repo, read: (db: GraphDatabase, tip: string) => T): T | null {
+  if (!existsSync(graphDbPath(projectDir, repo.name))) return null;
+  const db = openGraphDbReadOnly(projectDir, repo.name);
+  try {
+    const layer = layerRow(db, BASE_LAYER);
+    return layer === null ? null : read(db, layer.commit_sha);
   } finally {
     db.close();
   }
 }
 
-/** What belongs to the area `named` and those nested in it; a concept that is in no area at all belongs to every one, so that it is never lost. */
-function scopeOf(db: GraphDatabase, areas: readonly Area[], named: string): { area: (area: Area) => boolean; concept: (concept: Concept) => boolean } {
+function requireArea(areas: readonly Area[], named: string): void {
   const names = areas.map(({ name }) => name);
   if (!names.includes(named)) throw new HandlerError("not_found", `no area ${JSON.stringify(named)} in the code graph; its areas are ${names.join(", ")}`);
+}
+
+/** What belongs to the area `named` and those nested in it; a concept that is in no area at all belongs to every one, so that it is never lost. */
+function scopeOf(db: GraphDatabase, areas: readonly Area[], named: string): { area: (area: Area) => boolean; concept: (concept: Concept) => boolean } {
+  requireArea(areas, named);
   const parentOf = new Map(areas.map(({ name, parent }) => [name, parent]));
   const isWithin = (name: string | null): boolean => name !== null && (name === named || isWithin(parentOf.get(name) ?? null));
   const isInside = symbolAreaFilter(db, BASE_LAYER, { area: named })!;
-  const isInNone = symbolAreaFilter(db, BASE_LAYER, { skip: names })!;
+  const isInNone = symbolAreaFilter(db, BASE_LAYER, { skip: areas.map(({ name }) => name) })!;
   return { area: ({ name }) => isWithin(name), concept: ({ anchors }) => anchors.some(isInside) || anchors.every(isInNone) };
 }
 

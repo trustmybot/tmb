@@ -1,5 +1,5 @@
-// Which base commits were compared with a repo's areas and concepts, and which are left: `tmb index --commits`
-// remembers what it compared, and a planner's session start says what no run compared yet. Base commits are the
+// Which base commits were compared with a repo's areas and concepts, and which are left: `tmb index` remembers them,
+// and compares what is left with `--new`, and a planner's session start says how many are left. Base commits are the
 // first-parent commits of the base branch.
 import { type Area, listAreas, listConcepts } from "../graph/index.ts";
 import { baseCommit, DAY_MS, gitFailure, runGit, runningName } from "../platform/index.ts";
@@ -7,46 +7,63 @@ import { type ComparedRange, HUMAN, type RepoCompared, type Store } from "../rec
 import { shellWord } from "../team/index.ts";
 import type { Repo } from "../workspace/index.ts";
 import type { GraphDatabase } from "./knowledge-renewal.ts";
-import type { ComparedCommits } from "./outdated-entries.ts";
+import { type ComparedCommits, readBaseGraph } from "./outdated-entries.ts";
 import { oneLineText } from "./one-line-text.ts";
 
 /** How far back the comparison starts in a repo where no run compared a commit yet. */
-export const NEVER_COMPARED_START_MS = 7 * DAY_MS;
+export const NEVER_COMPARED_START_MS = DAY_MS;
 /** How many groups of areas a repo's line names, and how many areas in one group. */
 export const GROUPS_NAMED_MAX = 5;
 export const AREAS_NAMED_MAX = 5;
 
-/** Said once beside the lines of notComparedLine. */
-export const WITHOUT_AREA_NOTE = "A run without `--area` counts as compared for all areas.";
+const BASE_UNREADABLE = "git could not read the base branch";
 
 /** The base commits after `start`, oldest first; `kept` is what the record holds of them, null when it holds nothing that still applies. */
 type Counted = { readonly start: string; readonly commits: readonly string[]; readonly kept: RepoCompared | null };
 
 /**
- * Remembers that a run compared the base commits in `compared`, for `area` and those nested in it, or for all
- * areas without it. A range that holds no base commit, such as one commit inside a merged branch, leaves nothing.
+ * Remembers the base commits that `from` to `to` holds as compared, for `area` and those nested in it, or for all
+ * areas without it. Returns how many those are: 0 leaves the record as it is, as for one commit inside a merged branch.
  */
-export function rememberCompared(store: Store, repo: Repo, area: string | undefined, { from, to }: ComparedCommits, now: Date = new Date()): void {
-  const read = runGit(repo.dir, ["rev-list", to, ...(from === null ? [] : [`^${from}`])], undefined, { maxOutputBytes: Infinity });
-  if (!read.ok) throw new Error(`git could not list the compared commits: ${gitFailure(read)}`);
-  const inRange = new Set(read.stdout.split("\n"));
+export function rememberCompared(store: Store, repo: Repo, area: string | undefined, { from, to }: ComparedCommits, now: Date = new Date()): number {
+  const inRange = commitsOf(repo.dir, to, from);
   // The base branch is read under the write lock: a run that read it earlier would drop what one that saw newer commits stored.
-  store.transaction(() => {
+  return store.transaction(() => {
     const newest = newestBaseCommit(repo);
-    const base = newest === null ? null : firstParentCommits(repo.dir, newest, null);
-    if (newest === null || base === null) throw new Error("git could not read the base branch");
-    if (!base.some((commit) => inRange.has(commit))) return;
+    const base = newest === null ? null : firstParentLine(repo.dir, newest, null);
+    if (newest === null || base === null) throw new Error(BASE_UNREADABLE);
+    const held = heldWhole(repo.dir, base, from, inRange);
+    if (held.size === 0) return 0;
     store.comparedCommits.change(store.registerRepo(HUMAN, repo.name), (stored) => {
       const counted = countedCommits(repo.dir, newest, stored, now);
-      if (counted === null) throw new Error("git could not read the base branch");
-      return withRun(counted, area, inRange);
+      if (counted === null) throw new Error(BASE_UNREADABLE);
+      return withRun(counted, area, held);
     });
+    return held.size;
   });
 }
 
-/** What is kept once a run compared the commits `inRange`. `start` moves past what all areas have, so the row stays small. */
-function withRun({ start, commits, kept }: Counted, area: string | undefined, inRange: ReadonlySet<string>): RepoCompared {
-  const now = commits.filter((commit) => inRange.has(commit));
+function commitsOf(dir: string, to: string, from: string | null): Set<string> {
+  const read = runGit(dir, ["rev-list", to, ...(from === null ? [] : [`^${from}`])], undefined, { maxOutputBytes: Infinity });
+  if (!read.ok) throw new Error(`git could not list the compared commits: ${gitFailure(read)}`);
+  return new Set(read.stdout === "" ? [] : read.stdout.split("\n"));
+}
+
+/** The commits of `base` in the range from `from` whose whole change is in it: a range that starts inside a merged branch holds the merge, but not all it brought in. */
+function heldWhole(dir: string, base: readonly BaseCommit[], from: string | null, inRange: ReadonlySet<string>): Set<string> {
+  const startsOnBase = from === null || base.some(({ commit }) => commit === from);
+  const isWhole = ({ commit, parents }: BaseCommit): boolean => {
+    const [first, ...merged] = parents;
+    if (!inRange.has(commit)) return false;
+    if (first === undefined || first === from) return true;
+    return inRange.has(first) && (startsOnBase || merged.length === 0 || commitsOf(dir, commit, first).isSubsetOf(inRange));
+  };
+  return new Set(base.filter(isWhole).map(({ commit }) => commit));
+}
+
+/** What is kept once the base commits `held` were compared. `start` moves past what all areas have, so the row stays small. */
+function withRun({ start, commits, kept }: Counted, area: string | undefined, held: ReadonlySet<string>): RepoCompared {
+  const now = commits.filter((commit) => held.has(commit));
   const read = rangeReader(start, commits);
   const all = new Set([...read(kept?.all), ...(area === undefined ? now : [])]);
   const areas = new Map(Object.entries(kept?.areas ?? {}).map(([name, ranges]) => [name, read(ranges)]));
@@ -87,6 +104,12 @@ function rangeReader(start: string, commits: readonly string[]): (ranges: readon
 
 const newestBaseCommit = ({ dir, baseBranch }: Repo): string | null => (baseBranch === null ? null : baseCommit(dir, baseBranch));
 
+/** What the record holds of a repo; null before the first run that compared a base commit. */
+function keptOf(store: Store, repo: Repo): RepoCompared | null {
+  const id = store.findRepo(repo.name);
+  return id === null ? null : store.comparedCommits.of(id);
+}
+
 /**
  * The commits that count: those after the kept start, or, with none that is still on the base branch, after its last
  * commit of NEVER_COMPARED_START_MS ago, or after its first commit when it is younger. Null when git cannot read them.
@@ -102,87 +125,112 @@ function countedCommits(dir: string, newest: string, stored: RepoCompared | null
   return old.stdout === "" ? { start: commits[0]!, commits: commits.slice(1), kept: null } : { start: old.stdout, commits, kept: null };
 }
 
+/** The commits of firstParentLine, without their parents. */
+const firstParentCommits = (dir: string, newest: string, after: string | null): string[] | null => firstParentLine(dir, newest, after)?.map(({ commit }) => commit) ?? null;
+
+type BaseCommit = { readonly commit: string; readonly parents: readonly string[] };
+
 /** The first-parent commits up to `newest`, oldest first: all of them, or those after `after`. Null when `after` is not one of them, or git cannot read them. */
-function firstParentCommits(dir: string, newest: string, after: string | null): string[] | null {
+function firstParentLine(dir: string, newest: string, after: string | null): BaseCommit[] | null {
   const read = runGit(dir, ["rev-list", "--first-parent", "--reverse", "--parents", newest, ...(after === null ? [] : [`^${after}`])], undefined, { maxOutputBytes: Infinity });
   if (!read.ok) return null;
-  const lines = read.stdout === "" ? [] : read.stdout.split("\n").map((line) => line.split(" "));
-  const follows = lines.length === 0 ? newest : lines[0]![1];
-  return after !== null && follows !== after ? null : lines.map(([commit]) => commit!);
+  const line = read.stdout === "" ? [] : read.stdout.split("\n").map((each) => each.split(" ")).map(([commit, ...parents]) => ({ commit: commit!, parents }));
+  const follows = line.length === 0 ? newest : line[0]!.parents[0];
+  return after !== null && follows !== after ? null : line;
 }
 
-/** Areas with the same commits left: how many, and the commit before the first of them. */
-type Group = { readonly areas: string[]; readonly left: number; readonly since: string };
-
-/**
- * The one line on the base commits not compared yet in a repo, by area, with the command that compares them; null
- * when none is left, when the graph has no area and no concept, and when git or the record cannot be read.
- */
-export function notComparedLine(db: GraphDatabase, store: Store, repo: Repo, now: Date = new Date()): string | null {
-  try {
-    const areas = listAreas(db);
-    // The area of the tests is in every graph, before anyone described the project.
-    const named = areas.filter(({ builtin }) => !builtin);
-    if (named.length === 0 && listConcepts(db).length === 0) return null;
-    const newest = newestBaseCommit(repo);
-    if (newest === null) return null;
-    const repoId = store.findRepo(repo.name);
-    const counted = countedCommits(repo.dir, newest, repoId === null ? null : store.comparedCommits.of(repoId), now);
-    if (counted === null) return null;
-
-    const { groups, others } = groupsOf(counted, areas, named);
-    const withLeft = [...groups, ...(others === null ? [] : [others])].filter(({ left }) => left > 0);
-    if (withLeft.length === 0) return null;
-    // From the earliest commit named, so that the command as printed misses no commit for any area.
-    const starts = new Set(withLeft.map(({ since }) => since));
-    const earliest = [counted.start, ...counted.commits].find((commit) => starts.has(commit))!;
-    const command = [runningName(), "index", ...(repo.name === null ? [] : [shellWord(oneLineText(repo.name))]), "--commits", `${short(earliest)}..${short(newest)}`, ...(named.length === 0 ? [] : ["--area <your area>"])].join(" ");
-    const narrower = starts.size > 1 ? "; the commit named for your area may start the range instead" : "";
-    return `Base commits not compared with the areas and concepts yet: ${groupsText(groups, others, named.length > 0)}. Run \`${command}\` and update what it lists${narrower}.`;
-  } catch {
-    return null;
-  }
-}
-
-/** The areas by what is left for them, the most first; `others` are those no run was for, themselves or an area they are nested in, and null when there is none. */
-function groupsOf({ start, commits, kept }: Counted, areas: readonly Area[], named: readonly Area[]): { groups: Group[]; others: Group | null } {
+/** Reads the commits left for an area, by its name; those left for an area no run was for, itself or one it is nested in, by null. */
+function leftReader({ start, commits, kept }: Counted, areas: readonly Area[]): (area: string | null) => string[] {
   const read = rangeReader(start, commits);
   const forAll = read(kept?.all);
   const comparedFor = new Map(Object.entries(kept?.areas ?? {}).map(([name, ranges]) => [name, read(ranges)]));
   const parentOf = new Map(areas.map(({ name, parent }) => [name, parent]));
   const comparedAround = (name: string | null): Set<string>[] => (name === null ? [] : [comparedFor.get(name) ?? new Set<string>(), ...comparedAround(parentOf.get(name) ?? null)]);
-  const groupFor = (compared: readonly ReadonlySet<string>[]): Group => {
-    const isLeft = (commit: string) => !forAll.has(commit) && !compared.some((each) => each.has(commit));
-    const first = commits.findIndex(isLeft);
-    return { areas: [], left: commits.filter(isLeft).length, since: commits[first - 1] ?? start };
+  return (area) => {
+    const compared = [forAll, ...comparedAround(area)];
+    return commits.filter((commit) => !compared.some((each) => each.has(commit)));
   };
-
-  const others = groupFor([]);
-  const groups = new Map<string, Group>();
-  let hasOthers = named.length === 0;
-  for (const { name } of named) {
-    const group = groupFor(comparedAround(name));
-    if (group.left === others.left) {
-      hasOthers = true;
-      continue;
-    }
-    const key = `${group.left} ${group.since}`;
-    if (!groups.has(key)) groups.set(key, group);
-    groups.get(key)!.areas.push(name);
-  }
-  return { groups: [...groups.values()].sort((a, b) => b.left - a.left), others: hasOthers ? others : null };
 }
 
-function groupsText(groups: readonly Group[], others: Group | null, hasAreas: boolean): string {
-  const said = ({ left, since }: Group, areas: string) => `${left}${areas}${left === 0 ? "" : ` since ${short(since)}`}`;
-  const parts = groups.slice(0, GROUPS_NAMED_MAX).map((group) => {
-    const unnamed = group.areas.length - AREAS_NAMED_MAX;
-    return said(group, ` for ${group.areas.slice(0, AREAS_NAMED_MAX).map(oneLineText).join(", ")}${unnamed > 0 ? ` and ${unnamed} more` : ""}`);
+/** The areas the project's planner wrote: the area of the tests is in every graph, before anyone described the project. */
+const writtenAreas = (areas: readonly Area[]): Area[] => areas.filter(({ builtin }) => !builtin);
+
+/**
+ * What `tmb index --new` compares: from the commit before the first one left for `area`, or without it for any area,
+ * to the newest base commit. Null when none is left, and when the graph has no base layer yet.
+ */
+export function commitsLeft(projectDir: string, store: Store, repo: Repo, area: string | undefined, now: Date = new Date()): ComparedCommits | null {
+  return readBaseGraph(projectDir, repo, (db) => {
+    const newest = newestBaseCommit(repo);
+    const counted = newest === null ? null : countedCommits(repo.dir, newest, keptOf(store, repo), now);
+    if (newest === null || counted === null) throw new Error(BASE_UNREADABLE);
+    const areas = listAreas(db);
+    const leftFor = leftReader(counted, areas);
+    const written = writtenAreas(areas).map(({ name }) => name);
+    const asked = area !== undefined ? [area] : written.length > 0 ? written : [null];
+    const left = new Set(asked.flatMap(leftFor));
+    const first = counted.commits.findIndex((commit) => left.has(commit));
+    return first === -1 ? null : { from: counted.commits[first - 1] ?? counted.start, to: newest };
   });
-  const unnamed = groups.slice(GROUPS_NAMED_MAX).flatMap(({ areas }) => areas).length;
-  if (unnamed > 0) parts.push(`fewer for ${unnamed} more area${unnamed === 1 ? "" : "s"}`);
-  if (others !== null) parts.push(said(others, !hasAreas ? "" : groups.length === 0 ? " for all areas" : " for all other areas"));
+}
+
+/** The base commits of a repo that are left to compare. */
+export type NotCompared = {
+  /** The repo's name in a workspace; null in a project of one repo. */
+  readonly repo: string | null;
+  /** The most left for any area. */
+  readonly most: number;
+  /** How many are left for which areas, with the command that lists what they made outdated. */
+  readonly line: string;
+};
+
+/** What is left to compare in a repo; null when nothing is, when the graph has no area and no concept, and when git or the record cannot be read. */
+export function notCompared(db: GraphDatabase, store: Store, repo: Repo, now: Date = new Date()): NotCompared | null {
+  try {
+    const areas = listAreas(db);
+    const written = writtenAreas(areas);
+    if (written.length === 0 && listConcepts(db).length === 0) return null;
+    const newest = newestBaseCommit(repo);
+    const counted = newest === null ? null : countedCommits(repo.dir, newest, keptOf(store, repo), now);
+    if (counted === null) return null;
+
+    const { groups, others } = groupsOf(leftReader(counted, areas), written);
+    const most = Math.max(...groups.map(({ left }) => left), others ?? 0);
+    if (most === 0) return null;
+    const command = [runningName(), "index", ...(repo.name === null ? [] : [shellWord(oneLineText(repo.name))]), "--new", ...(written.length === 0 ? [] : ["--area <your area>"])].join(" ");
+    const line = `Base commits not compared with the areas and concepts yet: ${groupsText(groups, others, written.length > 0)}. Run \`${command}\`, update what it lists, then run the command it ends with.`;
+    return { repo: repo.name, most, line };
+  } catch {
+    return null;
+  }
+}
+
+/** Areas with the same number of commits left. */
+type Group = { readonly areas: string[]; readonly left: number };
+
+/** The areas by how many commits are left for them, the most first; `others` is the number left for those no run was for, and null when there is none. */
+function groupsOf(leftFor: (area: string | null) => string[], written: readonly Area[]): { groups: Group[]; others: number | null } {
+  const leftForOthers = leftFor(null).length;
+  const byLeft = new Map<number, string[]>();
+  for (const { name } of written) {
+    const left = leftFor(name).length;
+    byLeft.set(left, [...(byLeft.get(left) ?? []), name]);
+  }
+  const hasOthers = written.length === 0 || byLeft.delete(leftForOthers);
+  const groups = [...byLeft].map(([left, areas]) => ({ left, areas })).sort((a, b) => b.left - a.left);
+  return { groups, others: hasOthers ? leftForOthers : null };
+}
+
+function groupsText(groups: readonly Group[], others: number | null, hasAreas: boolean): string {
+  const count = (left: number) => (left === 0 ? "none" : String(left));
+  const parts = groups.slice(0, GROUPS_NAMED_MAX).map(({ left, areas }) => {
+    const unnamed = areas.length - AREAS_NAMED_MAX;
+    return `${count(left)} for ${areas.slice(0, AREAS_NAMED_MAX).map(oneLineText).join(", ")}${unnamed > 0 ? ` and ${unnamed} more` : ""}`;
+  });
+  const leftOut = groups.slice(GROUPS_NAMED_MAX).flatMap(({ areas }) => areas).length;
+  if (others !== null) {
+    const areas = !hasAreas ? "" : groups.length === 0 ? " for all areas" : " for all other areas";
+    parts.push(`${count(others)}${areas}${leftOut === 0 ? "" : ` but ${leftOut} not named here`}`);
+  } else if (leftOut > 0) parts.push(`${leftOut} more area${leftOut === 1 ? "" : "s"} not named here`);
   return parts.join("; ");
 }
-
-const short = (commit: string): string => commit.slice(0, 12);
