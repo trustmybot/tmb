@@ -15,11 +15,22 @@ const TARGET_NAME = { comment: 'Comment', note: 'Note', decision: 'Decision' } a
 
 const textName = ({ target: { kind }, field }: ShownRemoteEdit) => (kind !== 'issue' ? TARGET_NAME[kind] : field === 'title' ? 'Title' : 'Description');
 
-function editedByWords(editors: readonly TextEditor[]): string {
+function otherEditors(editors: readonly TextEditor[]) {
   const logins = [...new Set(editors.filter(({ yours }) => !yours).map(({ login }) => login))];
-  if (logins.length === 0) return 'Edited on GitHub by somebody it does not name';
-  if (!logins.includes(null)) return `Edited by ${LIST.format(logins as string[])} on GitHub`;
-  return `Edited on GitHub by ${LIST.format([...logins.filter((login) => login !== null), 'an account it no longer names'])}`;
+  const named = logins.filter((login) => login !== null);
+  const hasUnnamed = logins.includes(null);
+  return { named, hasUnnamed, names: LIST.format(hasUnnamed ? [...named, 'an account it no longer names'] : named) };
+}
+
+function editedByWords(editors: readonly TextEditor[]): string {
+  const { hasUnnamed, names } = otherEditors(editors);
+  if (names === '') return 'Edited on GitHub by somebody it does not name';
+  return hasUnnamed ? `Edited on GitHub by ${names}` : `Edited by ${names} on GitHub`;
+}
+
+function ownNewerEditWords(editors: readonly TextEditor[]): string {
+  const { named, names } = otherEditors(editors);
+  return `You edited GitHub's text after ${named.length === 0 ? 'somebody else' : names}. Keep mine replaces your newer edit too.`;
 }
 
 /** The engine's reason as a sentence of its own. */
@@ -60,7 +71,7 @@ export function EditedBy({ edit }: { edit: ShownRemoteEdit }) {
       {edit.note !== undefined && (
         <p data-edit-note className="flex items-start gap-1.5 font-semibold wrap-anywhere">
           <AlertIcon size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          {sentence(edit.note)}
+          {ownNewerEditWords(edit.editors)}
         </p>
       )}
     </>

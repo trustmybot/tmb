@@ -27,7 +27,7 @@ const three = titles(title(1), title(2), title(3));
 const SCENARIOS = {
   none: list([titles()], []),
   one: list([titles(title(1))], []),
-  two: list([titles(title(1), title(2, { editors: [{ ...ann, login: "me", yours: true }, ann], note: "keeping mine replaces your newest edit too" }))], [REVIEW]),
+  two: list([titles(title(1), title(2, { editors: [{ ...ann, login: "me", yours: true }, ann], note: `ann edited it at ${AT}, then the user at ${AT}` }))], [REVIEW]),
   markup: list([titles(title(1, { theirs: '<img src="x"> **bold**' }), title(2, { mine: "<strong>Mine</strong>" }))], [REVIEW]),
   differs: list([titles(title(1), title(2, { why: PULL_SYNC }))], [REVIEW]),
   sameWhy: list([titles(title(1, { why: PULL_SYNC }), title(2, { why: PULL_SYNC }))], [REVIEW]),
@@ -62,12 +62,15 @@ test("the line says how many titles wait from two on, and nothing below", () => 
 });
 
 describe("the dialog", () => {
-  test("shows each pair with who edited it, its note and its issue, and nothing chosen", () => {
+  test("shows each pair with who edited it, the warning on the user's own newer edit and its issue, and nothing chosen", () => {
     const { dialog, titles: rows, keepMine, send } = last("two");
     expect(dialog!.name).toBe("Titles somebody else changed on GitHub");
     expect(rows).toEqual([1, 2].map((n) => ({ group: `Issue #${n}: My title ${n}`, link: `#/issues/I${n}`, mine: `Your titleMy title ${n}`, theirs: `GitHub's titleTheir title ${n}`, radios: ["Keep mine", "Use GitHub's version"], chosen: [], icons: 0, refusal: "" })));
     expect(dialog!.text).toMatch(/Edited on GitHub by ann .+Edited on GitHub by you .+, ann /);
-    expect(dialog!.text).toContain("Keeping mine replaces your newest edit too.");
+    expect(dialog!.text.match(/You edited GitHub's text after .+? your newer edit too\./g)).toEqual(["You edited GitHub's text after ann. Keep mine replaces your newer edit too."]);
+    expect(dialog!.text).not.toContain("the user");
+    expect(dialog!.text).not.toContain(AT);
+    expect(last("markup").dialog!.text).not.toContain("your newer edit");
     expect([keepMine, send]).toEqual([[KEEP_MINE_PUBLIC], "Send 0 answers (disabled)"]);
   });
 

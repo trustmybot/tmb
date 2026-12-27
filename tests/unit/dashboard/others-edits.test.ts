@@ -16,6 +16,7 @@ const edit = (kind: string, fields: Edit = {}): Edit => ({ id: `E-${kind}`, targ
 const title = (fields: Edit = {}) => edit("issue", { id: "E-title", field: "title", mine: "The goal", theirs: "Another goal", ...fields });
 const kept = { state: "kept" };
 const PULL_SYNC = "sync.issues.direction is pull. tmb does not put your text back on GitHub, which goes on showing the other";
+const NOTE = `ann edited it at ${AT}, then the user at ${AT}. The newest edit is the user's own: keeping mine replaces it too, with the text from before both`;
 
 const compare = (id: string) => ({ press: `[data-remote-edit="${id}"] button` });
 const answer = (keep: "mine" | "remote") => ({ press: `[data-answer=${keep}]` });
@@ -31,7 +32,10 @@ const SCENARIOS = {
   held: showing(title({ why: PULL_SYNC })),
   kept: showing(title(kept)),
   keptHeld: showing(title({ ...kept, why: PULL_SYNC })),
-  noted: showing(title({ editors: [you, ann], note: "ann edited it, then the user. The newest edit is the user's own: keeping mine replaces it too" })),
+  noted: showing(title({ editors: [you, ann], note: NOTE })),
+  notedUnnamed: showing(title({ editors: [you, unnamed, ann], note: NOTE })),
+  notedOnlyUnnamed: showing(title({ editors: [you, unnamed], note: NOTE })),
+  notedOnlyYou: showing(title({ editors: [you], sure: false, note: NOTE })),
   unnamed: showing(title({ editors: [unnamed, ann], sure: false })),
   onlyYou: showing(title({ editors: [you], sure: false })),
   noEditors: showing(title({ editors: [], sure: false })),
@@ -129,8 +133,14 @@ describe("the dialog", () => {
     for (const name of ["kept", "keptHeld"] as const) expect(dialogOf(name).buttons.map((button) => button.name)).toEqual(["Use GitHub's version"]);
   });
 
-  test("shows the edit's note", () => {
-    expect(dialogOf("noted").text).toContain("Ann edited it, then the user. The newest edit is the user's own: keeping mine replaces it too.");
+  test("warns the user in its own words that Keep mine replaces their newer edit too, and only where the edit has a note", () => {
+    const warning = (names: string) => `You edited GitHub's text after ${names}. Keep mine replaces your newer edit too.`;
+    expect(dialogOf("noted").text).toContain(warning("ann"));
+    expect(dialogOf("notedUnnamed").text).toContain(warning("ann and an account it no longer names"));
+    for (const name of ["notedOnlyUnnamed", "notedOnlyYou"] as const) expect(dialogOf(name).text).toContain(warning("somebody else"));
+    expect(dialogOf("noted").text).not.toContain("the user");
+    expect(dialogOf("noted").text).not.toContain(AT);
+    expect(dialogOf("open").text).not.toContain("your newer edit");
   });
 
   test("says where GitHub names an account no longer, not everyone, or nobody", () => {
