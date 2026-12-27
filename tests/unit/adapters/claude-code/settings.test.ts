@@ -67,6 +67,7 @@ describe("settings: setup", () => {
         Stop: [...prior.hooks.Stop, ...ours.Stop],
         SessionEnd: ours.SessionEnd,
         FileChanged: ours.FileChanged,
+        CwdChanged: ours.CwdChanged,
       },
     });
   });
@@ -149,7 +150,7 @@ describe("hook commands", () => {
   });
 
   test("recognises each of tmb's hooks from a binary and from source, quoted or not", () => {
-    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end", "wake"] as const) {
+    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end", "wake", "cwd-changed"] as const) {
       expect(isTmbHookCommand(hookCommand(BINARY, name))).toBe(true);
       expect(isTmbHookCommand(hookCommand(SOURCE, name), name)).toBe(true);
       expect(isTmbHookCommand(`"/opt/bun/bin/bun" /srv/code/tmb/src/cli.ts hook ${name}`)).toBe(true);
