@@ -93,9 +93,9 @@ describe("what a host still needs", () => {
     expect(text).toMatch(/- and \d more: read them in \.tmb\/init-problems\.json now and name them to the user\./);
   });
 
-  test("the first of them is whole on Codex however little room is left, in a local session with the project frozen too", () => {
-    writeInitProblems(project, Array.from({ length: 3 }, (_, at) => ({ problem: `${at} ${"long ".repeat(200)}`, fix: "fix ".repeat(200) })));
-    const [{ problem, fix }] = readInitProblems(project) as [Leftover];
+  test("the first of them is named with its whole fix on Codex however little room is left, in a local session with the project frozen too", () => {
+    writeInitProblems(project, Array.from({ length: 3 }, (_, at) => ({ problem: `${at} ${"long ".repeat(200)}long.`, fix: "fix ".repeat(200) })));
+    const [{ fix }] = readInitProblems(project) as [Leftover];
     const { store, close } = existingRecord(project);
     store.recordFreeze({ kind: "human" }, { reason: "a long reason ".repeat(40) });
     close();
@@ -104,13 +104,15 @@ describe("what a host still needs", () => {
     for (const [localSession, more] of [[undefined, 3], [{ server: "http://127.0.0.1:11434", model: "gpt-oss:20b" }, 2]] as const) {
       const text = adapterById("codex").answerHook("session-start", input, { unattended: false, localSession, doctor: () => "1 thing needs a look" }) as string;
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(adapterById("codex").sessionText!.budget);
-      expect(text).toContain(`${HEADING}\n\nSettle these with the user; never ask them to debug.\n\n- ${problem} Fix: ${fix}\n- and ${more} more: read them in `);
+      const [, first] = text.split(`${HEADING}\n\nSettle these with the user; never ask them to debug.\n\n`);
+      expect(first).toMatch(/^- 0 long .+…/);
+      expect(first).toContain(`long. (whole line: .tmb/init-problems.json) Fix: ${fix}\n- and ${more} more: read them in `);
     }
   });
 
   test("the longest first problem leaves room on Codex for the attribution lines and for a short line of each section that does not fit", () => {
-    writeInitProblems(project, Array.from({ length: 3 }, (_, at) => ({ problem: `${at} ${"long ".repeat(200)}`, fix: "fix ".repeat(200) })));
-    const [{ problem, fix }] = readInitProblems(project) as [Leftover];
+    writeInitProblems(project, Array.from({ length: 3 }, (_, at) => ({ problem: `${at} ${"long ".repeat(200)}long.`, fix: "fix ".repeat(200) })));
+    const [{ fix }] = readInitProblems(project) as [Leftover];
     writeFileSync(path.join(project, "main.ts"), "export const one = 1;\n");
     git(project, "init", "-q", "-b", "main");
     git(project, "add", "main.ts");
@@ -118,11 +120,30 @@ describe("what a host still needs", () => {
     const input = JSON.stringify({ session_id: "s", cwd: project, hook_event_name: "SessionStart", source: "startup" });
     const text = adapterById("codex").answerHook("session-start", input, { unattended: false, doctor: () => "the push gate is off ".repeat(20) }) as string;
     expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(adapterById("codex").sessionText!.budget);
-    expect(text).toContain(`- ${problem} Fix: ${fix}\n`);
+    expect(text).toContain(`long. (whole line: .tmb/init-problems.json) Fix: ${fix}\n`);
     expect(text).toContain("Posted by Codex via [Trust My Bot](https://trustmy.bot)\n");
     expect(text).toContain("## What `tmb doctor` finds\n\nThings need a look.\n");
     expect(text).toContain("Unset: base branch, checks. Unanswered: issue sync");
     expect(text).toContain("Code graph incomplete (`tmb doctor`): tell the user.\n");
+  });
+
+  const DEEP = `/Users/someone/${"a long folder name/".replaceAll(" ", "-").repeat(9)}shop`;
+  test.each([
+    ["a config.toml that is not valid TOML", `tmb could not set up Codex: ${DEEP}/.codex/config.toml is not valid TOML (TOML Parse error: Expected a value but found '='); fix it, then run tmb again.`, "config.toml is not valid TOML (TOML Parse error: Expected a value but found '=')"],
+    ["an agent file that cannot be written", `the change is recorded, but Codex's agent files were not rewritten: EACCES: permission denied, open '${DEEP}/.codex/agents/worker.toml'. Run \`tmb init\` to write them again.`, "EACCES: permission denied, open '…/agents/worker.toml'"],
+  ])("%s is named with its file, its reason and init's log on Codex, whose start is nearly full, and whole on a host with room", (_, problem, shown) => {
+    const fix = "settle what it names, then run `tmb init --host codex`.";
+    writeInitProblems(project, [{ problem, fix, host: "codex" }, { problem: "another.", fix: "fix." }]);
+    writeFileSync(path.join(project, ".tmb", "init.log"), "log\n");
+    writeFileSync(path.join(project, "main.ts"), "export const one = 1;\n");
+    git(project, "init", "-q", "-b", "main");
+    git(project, "add", "main.ts");
+    git(project, "commit", "-q", "-m", "first");
+    const codex = sessionStart("codex");
+    expect(Buffer.byteLength(codex, "utf8")).toBeLessThanOrEqual(adapterById("codex").sessionText!.budget);
+    expect(codex).toContain(shown);
+    expect(codex).toContain(` (whole line: .tmb/init.log) Fix: ${fix}\n`);
+    expect(JSON.parse(sessionStart("claude-code")).hookSpecificOutput.additionalContext).toContain(`- ${problem} Fix: ${fix}\n`);
   });
 
   test("Antigravity has the planner offer the rule for tmb's tools, writes no settings itself, and leaves it out of an unattended run", () => {

@@ -37,12 +37,15 @@ describe("the problems of the last init", () => {
     expect(kept!.problem).not.toContain(key);
   });
 
-  test("one longer than its room is cut within its bytes, also where a character takes several", () => {
-    writeInitProblems(project, [{ problem: "长".repeat(300), fix: "x".repeat(500) }]);
-    const [kept] = readInitProblems(project);
-    expect(Buffer.byteLength(kept!.problem)).toBeLessThanOrEqual(200);
-    expect(Buffer.byteLength(kept!.fix)).toBeLessThanOrEqual(130);
-    expect(kept!.problem).toMatch(/^长+…$/);
+  test("are kept whole however long, and the same when a later init writes them again; only a fix is cut, within its bytes", () => {
+    const problem = `${"长".repeat(300)} /a/${"folder/".repeat(60)}config.toml is not valid TOML.`;
+    writeInitProblems(project, [{ problem, fix: "长".repeat(500), host: "codex" }]);
+    const first = readInitProblems(project);
+    expect(first[0]!.problem).toBe(problem);
+    expect(Buffer.byteLength(first[0]!.fix)).toBeLessThanOrEqual(130);
+    expect(first[0]!.fix).toMatch(/^长+…$/);
+    writeInitProblems(project, first);
+    expect(readInitProblems(project)).toEqual(first);
   });
 
   test("a file that is no such list reads as none", () => {
@@ -90,6 +93,35 @@ describe("the planner's text on what is left", () => {
     const texts = leftoversTexts(project, false);
     expect(texts.map((text) => text.split("Fix:").length - 1)).toEqual([3, 2, 1]);
     expect(texts.at(-1)).toContain("- problem 1. Fix: fix 1.\n- and 3 more: ");
+  });
+
+  const DEEP = `/Users/someone/${"folder-with-a-long-name/".repeat(9)}shop`;
+  const LOG = ` (whole line: ${INIT_LOG_SHOWN}) Fix: fix.`;
+  test.each([
+    ["a config.toml that is not valid TOML", `tmb could not set up Codex: ${DEEP}/.codex/config.toml is not valid TOML (TOML Parse error: Expected a value but found '='); fix it, then run tmb again.`, "…/.codex/config.toml is not valid TOML (TOML Parse error: Expected a value but found '=')."],
+    ["an agent file that cannot be written", `the change is recorded, but Codex's agent files were not rewritten: EACCES: permission denied, open '${DEEP}/.codex/agents/worker.toml'. Run \`tmb init\` to write them again.`, "EACCES: permission denied, open '…/agents/worker.toml'."],
+  ])("shows %s whole where there is room, and with its file, its reason and init's log in the shortest version", (_, problem, shown) => {
+    writeInitProblems(project, [{ problem, fix: "fix." }]);
+    writeFileSync(path.join(project, INIT_LOG_SHOWN), "log\n");
+    const texts = leftoversTexts(project, false);
+    expect(texts[0]).toContain(`- ${problem} Fix: fix.`);
+    expect(texts[0]).not.toContain("whole line");
+    expect(texts[1]).toContain(`${shown.slice(0, -1)}`);
+    expect(texts.at(-1)).toContain(`${shown}${LOG}`);
+  });
+
+  test("shortens the folders of a path before anything else, and keeps the end of a long reason and of one with no file", () => {
+    const last = (problem: string) => {
+      writeInitProblems(project, [{ problem, fix: "fix." }]);
+      return leftoversTexts(project, false).at(-1)!.split("\n").find((line) => line.startsWith("- "))!;
+    };
+    expect(last(`cannot read ${DEEP}/a.toml: it is a folder.`)).toStartWith("- cannot read …/shop/a.toml: it is a folder. (whole line: ");
+    for (const lead of ["", `${DEEP}/a.toml: `]) {
+      const line = last(`${lead}${"长 words ".repeat(90)}the disk is full.`);
+      expect(line).toContain("the disk is full. (whole line: .tmb/init-problems.json)");
+      if (lead !== "") expect(line).toContain("…/shop/a.toml");
+      expect(Buffer.byteLength(line.slice(2, line.indexOf(" (whole line")))).toBeLessThanOrEqual(110);
+    }
   });
 
   test("leaves out what the host needs in a run with nobody to answer, and never fails over it", () => {

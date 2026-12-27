@@ -209,9 +209,9 @@ export const EDIT_TOOL = "apply_patch";
 
 /** The planner's line on starting a subagent in Codex, for its session start; short, as each byte here is one the stalled runs lose. */
 export const START_SUBAGENT_NOTE =
-  "Start subagents with spawn_agent: set `agent_type` to the role, `task_name` to `task_<task id in lowercase>` for workers, " +
-  "`feature_<feature id in lowercase>` for reviewers (the brief's `spawnName`), as Codex encrypts the `message`. " +
-  "Open `message` with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
+  "Start subagents with spawn_agent: set `agent_type` to the role, `task_name` to `task_<task id in lowercase>` or " +
+  "`feature_<feature id in lowercase>` (the brief's `spawnName`). Codex encrypts the `message`: " +
+  "open it with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
 
 /** The planner's lines on asking the user in Codex, whose own question tools are refused outside Plan mode or do not say whether anything was shown (codex-cli 0.179.0). */
 export const ASK_USER_NOTE =

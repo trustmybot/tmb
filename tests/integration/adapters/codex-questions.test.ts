@@ -211,6 +211,34 @@ describe.each(PROTOCOLS)("the planner's own questions, protocol %s", (protocol) 
     expect(client.forms).toEqual([]);
   });
 
+  const wide = (columns: number) => "长".repeat(columns / 2);
+  const sized = ({ topic = 24, question = 240, label = 30, detail = 100, options = 4 }: Partial<Record<"topic" | "question" | "label" | "detail" | "options", number>>) => ({
+    topic: "t".repeat(topic),
+    question: wide(question),
+    options: Array.from({ length: options }, (_, at) => ({ label: `${at}`.padEnd(label, "l"), detail: "d".repeat(detail) })),
+  });
+
+  test("are asked with every text and the options at their limits, and refused, asking nothing, with one over", async () => {
+    const atLimit = await connected(protocol, toolSession(project), (form) => ({ action: "accept", content: Object.fromEntries(Object.entries(form.requestedSchema.properties).map(([name, { oneOf }]) => [name, oneOf![0]!.const])) }));
+    expect((await told(atLimit, TOOL, { questions: [sized({})] })).answers).toEqual({ ["t".repeat(24)]: "0".padEnd(30, "l") });
+    const client = await connected(protocol, toolSession(project), declining);
+    for (const [over, which, limit] of [
+      [{ topic: 25 }, "the topic of question 2 takes 25 columns", 24],
+      [{ question: 242 }, "the text of question 2 takes 242 columns", 240],
+      [{ label: 31 }, "the label of option 1 of question 2 takes 31 columns", 30],
+      [{ detail: 101 }, "the detail of option 1 of question 2 takes 101 columns", 100],
+      [{ options: 5 }, "question 2 has 5 options", 4],
+    ] as const) {
+      for (const as_text of [false, true]) {
+        const { isError, text } = await client.call(TOOL, { questions: [STORE, sized(over)], as_text, role: "planner" });
+        expect(isError, which).toBe(true);
+        expect(text).toContain(`${which}, over the limit of ${limit}`);
+        expect(text).toContain("put the background in your message before the call. Nothing was asked.");
+      }
+    }
+    expect(client.forms).toEqual([]);
+  });
+
   test("are refused to a worker, a reviewer and an unattended run", async () => {
     const client = await connected(protocol, toolSession(project), declining);
     for (const role of ["worker", "reviewer"]) {
