@@ -69,7 +69,7 @@ import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, ty
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import { SessionWorkRepository } from "./session-work.ts";
 import type { ModelUsage } from "./usage.ts";
-import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
+import type { Billing, ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -377,6 +377,7 @@ export class Store {
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
   setSessionProvider(host: string, hostSessionId: string, provider: string | null | undefined): void { this.sessions.setProvider(host, hostSessionId, provider); }
+  setSessionBilling(host: string, hostSessionId: string, billing: Billing | null | undefined): void { this.sessions.setBilling(host, hostSessionId, billing); }
   setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
   sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
   sessionStartedInReview(id: string): string | null { return this.sessions.startedInReview(id); }
@@ -423,6 +424,7 @@ export class Store {
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId, sessionId, featureId); }
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void { this.runs.setRunProvider(actor, id, provider); }
+  setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void { this.runs.setRunBilling(actor, id, billing); }
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listFeatureRuns(featureId: string): Run[] { return this.runs.listFeatureRuns(featureId); }

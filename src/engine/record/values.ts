@@ -185,7 +185,7 @@ export const TASK_MOVE_CAUSES = [
 export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
 /** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
 export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "abandoned"];
-/** How a run or a session was billed, as the Human answered for its host (trustmybot/tmb#838). One with none is unknown. */
+/** How a run or a session was billed, as its host's own session file says, else as the Human answered for the host (trustmybot/tmb#838). One with none is unknown. */
 export const BILLINGS = ["subscription", "api"] as const;
 export type Billing = (typeof BILLINGS)[number];
 /** A pending change whose field is still to be sent or answered: on its way in the call that asks for it, waiting for the remote, or in conflict and waiting for the Human. */

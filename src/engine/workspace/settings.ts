@@ -283,8 +283,8 @@ export function hostsWithNoBilling(settings: Settings): string[] {
 }
 
 /**
- * How a run or a session that starts on `host` now is billed, as the Human answered; null for unknown. It
- * asks nothing else, such as a login or the environment (trustmybot/tmb#838). Settings tmb cannot read give null, as they must not stop a start.
+ * How a run or a session that starts on `host` now is billed, as the Human answered; null for unknown. What the
+ * host's own session file says later replaces it. It asks nothing else, such as a login or the environment (trustmybot/tmb#838). Settings tmb cannot read give null, as they must not stop a start.
  */
 export function billingOf(store: Store, host: string): Billing | null {
   try {

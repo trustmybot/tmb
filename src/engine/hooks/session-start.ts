@@ -78,10 +78,10 @@ const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participati
 /** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
 const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
 
-/** How a host is billed is the Human's answer alone, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
+/** The Human's answer on how a host is billed stands where its session file does not say, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
 function billingUnansweredLines(settings: Settings): string[] {
   const hosts = hostsWithNoBilling(settings).map(hostNameOf);
-  return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown.`];
+  return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown unless the host's session file says.`];
 }
 
 /** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */

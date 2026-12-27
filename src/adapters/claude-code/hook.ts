@@ -4,7 +4,7 @@ import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import type { SessionTranscript, SubagentTranscript } from "./usage.ts";
+import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
 import { type HookName, RUN_TOOLS, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
@@ -89,11 +89,11 @@ function denyOutput(answer: Decision): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } });
 }
 
-/** Reads a main session's transcript once for its prompt: its tokens and the provider of its model, each null when it cannot. */
+/** Reads a main session's transcript once for its prompt: its tokens, the provider of its model and its billing, each null when it cannot. */
 export type SessionTranscriptReader = (transcriptFile: string | undefined) => SessionTranscript;
-/** Reads the provider a main session's transcript names, or null when it cannot. */
-export type ProviderReader = (transcriptFile: string | undefined) => string | null;
-/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given. */
+/** Reads the provider and the billing a main session's transcript names, each null when it cannot. */
+export type RouteReader = (transcriptFile: string | undefined) => SessionRoute;
+/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, billing, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given. */
 export type StopTranscriptReader = (transcriptFile: string | undefined, since?: string) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
@@ -115,7 +115,7 @@ export class HookTranslator {
     private readonly settings: SettingsFile,
     private readonly readSession: SessionTranscriptReader,
     private readonly readStopTranscript: StopTranscriptReader,
-    private readonly readProvider: ProviderReader,
+    private readonly readRoute: RouteReader,
   ) {}
 
   /**
@@ -232,18 +232,21 @@ export class HookTranslator {
     // The subagent's own transcript holds its usage, effort, tool calls and start prompt; the input's transcript_path is the main session's.
     // Claude Code's stop names no task or feature, so the start prompt is what matches the stop to its run.
     const transcript = stringField(input, "agent_transcript_path");
-    const { usage, effort: readEffort, provider: own, tools, prompt } = this.readStopTranscript(transcript);
+    const { usage, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript);
     const local = run.localSession;
     const cost = usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage;
     const effort = local?.effort ?? readEffort;
-    // Claude Code names the provider in the main session's transcript alone, and a subagent runs in that session.
-    const provider = local !== undefined ? LOCAL_PROVIDER : (own ?? this.readProvider(stringField(input, "transcript_path")));
+    // Claude Code names the provider and the credential in the main session's transcript alone, and a subagent runs in that session.
+    const main = local === undefined ? this.readRoute(stringField(input, "transcript_path")) : null;
+    const provider = main === null ? LOCAL_PROVIDER : (ownProvider ?? main.provider);
+    const billing = main === null ? null : (ownBilling ?? main.billing);
     decide({
       ...subagentEventOf(input, "after-agent-stop", agentType, agentType),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
       ...(provider === null ? {} : { provider }),
+      ...(billing === null ? {} : { detectedBilling: billing }),
       ...(tools ?? {}),
       ...(prompt === null ? {} : { prompt }),
     });
@@ -258,15 +261,15 @@ export class HookTranslator {
   private userPromptSubmit(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
-    const { usage: cost, provider } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
-    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
+    const { usage: cost, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
+    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, billing, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
     return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
-  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider and tool calls. */
+  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */
   readingOf(transcript: string | undefined, since?: string): SessionReading {
-    const { usage: cost, effort, provider, tools } = this.readStopTranscript(transcript, since);
-    return { cost, effort, provider, ...(tools ?? {}) };
+    const { usage: cost, effort, provider, billing, tools } = this.readStopTranscript(transcript, since);
+    return { cost, effort, provider, billing, ...(tools ?? {}) };
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Claude Code takes no answer. */
@@ -285,7 +288,7 @@ export class HookTranslator {
    */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, cleared: input.reason === "clear", read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), start: run.start, localSession: run.localSession, cleared: input.reason === "clear", read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 

@@ -1,6 +1,6 @@
 // How a run and a session were billed and which provider served their model, from each host's own hooks
-// (trustmybot/tmb#838): the billing is the Human's answer for the host the row ran on, when the row was made; the
-// provider is the host's own word, and NULL where it gives none.
+// (trustmybot/tmb#838): the billing is the Human's answer for the host the row ran on, when the row was made,
+// where the host's file says nothing of it (detected-billing.test.ts has what it says); the provider is the host's own word, and NULL where it gives none.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
