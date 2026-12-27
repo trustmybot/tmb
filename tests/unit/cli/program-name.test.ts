@@ -13,6 +13,7 @@ import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
 import { buildGraphsAt } from "../../lib/first-graph.ts";
+import { initLog } from "../../lib/init-log.ts";
 
 setDefaultTimeout(30_000);
 
@@ -125,7 +126,11 @@ describe(`a tmb installed as ${NAME}`, () => {
     git(repo, "push", "-q", "origin", "main");
     // A Claude Code on PATH, so init finds a host and registers the tool server through it.
     const withHost = `${fakeClaudeFolder(root)}${path.delimiter}${bin}${path.delimiter}${machinePath}`;
-    expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
+    run(repo, ["init"], withHost);
+    const log = initLog(repo);
+    // The log is read too, so the last test looks for plain tmb in it.
+    printed.push({ run: `${NAME} init's log`, text: log });
+    expect(log).toContain(`This project runs ${NAME}:`);
     buildGraphsAt(repo, { ...env, PATH: withHost }, [program]);
     writeSettings(repo, { base_branch: "main", checks: ["true"] });
     run(repo, ["doctor"], withHost);
