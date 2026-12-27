@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { effortOfUsage, readTranscript, toolsOfTranscript, usageOfTranscript } from "../../../../src/adapters/antigravity/transcript.ts";
+import { effortOfUsage, plainPair, readTranscript, toolsOfTranscript, usageOfTranscript } from "../../../../src/adapters/antigravity/transcript.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,6 +27,18 @@ describe("effortOfUsage", () => {
   test("is none when that name ends in no known level", () => {
     for (const model of ["gemini-4-neon", "gemini-4-high-neon", "gemini-4-neon-turbo", "gemini-4-neon-minimal", "gemini-pro-orchestrator", "low"]) expect(effortOfUsage([usage(model, 1, 0, 9), usage("x-high", 1, 0, 1)])).toBeNull();
     expect(effortOfUsage([])).toBeNull();
+  });
+});
+
+describe("plainPair", () => {
+  test("drops the effort beside an id that ends in one, whatever effort it is", () => {
+    for (const effort of ["medium", "high"]) expect(plainPair({ model: "gemini-4-neon-medium", effort })).toEqual({ model: "gemini-4-neon-medium" });
+  });
+
+  test("keeps the pair of an id with no effort at its end, an alias, an unknown model or a local server", () => {
+    for (const model of ["gemini-pro-orchestrator", "pro", "own-model-medium"]) expect(plainPair({ model, effort: "medium" })).toEqual({ model, effort: "medium" });
+    const local = { model: "gemini-4-neon-medium", effort: "medium", server: "http://127.0.0.1:11434" };
+    expect(plainPair(local)).toEqual(local);
   });
 });
 

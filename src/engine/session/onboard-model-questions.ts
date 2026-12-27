@@ -106,15 +106,20 @@ function roleModelQuestion(
   const choices = advice?.choices(role) ?? [];
   if (choices.length === 0 && local.offered.length === 0 && !answering) return null;
 
+  const plain = (pair: RoleModel) => advice?.plainPair?.(pair) ?? pair;
+  const runsAsStored = (choice: RoleModel) => stored !== undefined && sameRoleModel(plain(choice), plain(stored));
+
   const options: QuestionOption[] = [];
   if (choices.length > 0) {
     for (const [at, choice] of choices.entries()) {
+      const isStored = runsAsStored(choice);
       options.push({
-        value: roleModelText(choice),
+        // The stored pair itself, so picking the option writes nothing.
+        value: roleModelText(isStored ? stored! : choice),
         label: choice.label,
         detail: choice.detail,
         ...(at === 0 ? { recommended: true as const, reason: choice.reason ?? "it is the pair your host recommends for this work" } : {}),
-        ...(stored !== undefined && sameRoleModel(choice, stored) ? { stored: true as const } : {}),
+        ...(isStored ? { stored: true as const } : {}),
       });
     }
   } else {
@@ -131,7 +136,7 @@ function roleModelQuestion(
   const onSession = choices.length > 0 && stored !== undefined && isSessionModel(stored);
   const storedInOffered =
     stored !== undefined &&
-    (choices.some((choice) => sameRoleModel(choice, stored)) || local.offered.some((entry) => isStoredLocal(entry.pair, stored)));
+    (choices.some(runsAsStored) || local.offered.some((entry) => isStoredLocal(entry.pair, stored)));
   // A stored pair that neither the host nor local discovery offers is offered too, so the Human can keep it.
   if (stored !== undefined && !onSession && !storedInOffered) {
     const detail = "The model set now";

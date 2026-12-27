@@ -34,7 +34,7 @@ import {
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
-import { sessionReadingOf } from "./transcript.ts";
+import { plainPair, sessionReadingOf } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
@@ -99,7 +99,7 @@ export class AntigravityAdapter implements HostAdapter {
   }
 
   readonly askHuman: AskHuman = { ...askQuestion, inSession };
-  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
+  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS, undefined, plainPair);
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
   readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(transcriptOf(hostSessionId));

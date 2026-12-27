@@ -7,7 +7,7 @@ import path from "node:path";
 import type { AskQuestionLayout } from "../../../src/adapters/antigravity/ask-question.ts";
 import { adapter } from "../../../src/adapters/antigravity/index.ts";
 import { plannedDoctor } from "../../../src/cli/commands/doctor/index.ts";
-import { readSettings, type TextLayout } from "../../../src/engine/index.ts";
+import { readSettings, type RoleModel, type TextLayout, writeSetting } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { type CommandApplyResult, feedbackDraft, feedbackSend, type OperationContext, OPERATIONS, type ShownPlan } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
@@ -60,6 +60,28 @@ describe("onboarding's questions", () => {
     expect(readSettings(store).sync).toMatchObject({ preset: "ignore" });
     expect(readSettings(store).role_models?.antigravity).toMatchObject({ worker: { model: "gemini-4-neon-high" }, reviewer: { model: "gemini-helium-high" } });
     expect(about(await asked(), "for the worker?").options).toContain(`(stored now) ${high}`);
+  });
+
+  const storeWorker = (worker: RoleModel) => writeSetting(store, { kind: "human" }, "role_models", { antigravity: { worker } });
+
+  test("a stored model whose effort repeats its id's is listed once, and picking it by its text, label or value changes nothing", async () => {
+    const stored = { model: "gemini-4-neon-medium", effort: "medium" };
+    storeWorker(stored);
+    const worker = about(await asked(), "for the worker?");
+    expect(worker.options).toHaveLength(4);
+    expect(worker.options.filter((text) => text.includes("neon-medium") || text.includes("Neon, medium"))).toEqual([worker.options[0]!]);
+    expect(worker.options[0]).toStartWith("(Recommended) (stored now) Gemini 4 Neon, medium effort: ");
+    for (const answer of [worker.options[0], "Gemini 4 Neon, medium effort", "gemini-4-neon-medium:medium"]) {
+      expect(await called<{ stored: string[]; unchanged: string[] }>("settings_answer", { answers: { [worker.question]: answer } })).toMatchObject({ stored: [], unchanged: ["Worker model"] });
+      expect(readSettings(store).role_models?.antigravity?.worker).toEqual(stored);
+    }
+  });
+
+  test("a stored model that is not offered is offered as the model set now", async () => {
+    storeWorker({ model: "pro" });
+    const { options } = about(await asked(), "for the worker?");
+    expect(options).toHaveLength(5);
+    expect(options).toContain("(stored now) pro: The model set now");
   });
 
   test("a skipped question stores nothing and is asked again, and an answer that fits none stores none of them", async () => {
