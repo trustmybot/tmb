@@ -3,7 +3,7 @@
 
 type Scope = { querySelector(selector: string): unknown };
 
-const CARD_ADDRESS = /^#\/(milestones|labels|types)(?=\?|$)/;
+const CARD_ADDRESS = /^#\/(milestones|labels|types|sync)(?=\?|$)/;
 
 /** The selector of the Manage drawer's card that `hash` opens, or null where it opens a page. */
 export const manageCardOf = (hash: string): string | null => {

@@ -171,10 +171,10 @@ describe("the product tours' steps", () => {
     expect(HELP[page]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });
 
-  test("on Issues, one step points at the Manage button and says it opens Milestones, Labels and Types in a drawer", () => {
+  test("on Issues, one step points at the Manage button and says it opens Milestones, Labels, Types and Sync in a drawer", () => {
     const steps = HELP["issues"]!.filter(({ target }) => target === "manage-issues");
     expect(steps).toHaveLength(1);
-    expect(stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text)).toEqual([MANAGE_LABEL, "Milestones", "Labels", "Types"]);
+    expect(stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text)).toEqual([MANAGE_LABEL, "Milestones", "Labels", "Types", "Sync"]);
     expect(steps[0]!.text).toMatch(/drawer/);
     expect(steps[0]!.text).not.toMatch(/menu/);
     expect(tourTargets(sources("views/issues/ManageMenu.tsx"))("manage-issues")).toBe(true);
@@ -207,7 +207,7 @@ describe("the product tours' steps", () => {
     }
   });
 
-  test("Milestones, Labels and Types have no tour: their addresses hold the Issues tour under the Manage drawer, and one milestone's page holds none", () => {
+  test("Milestones, Labels, Types and Sync have no tour: their addresses hold the Issues tour under the Manage drawer, and one milestone's page holds none", () => {
     const managed = MANAGED_PAGES.map(({ page }: { page: string }) => page) as string[];
     expect(managed.filter((page) => page in HELP)).toEqual([]);
     for (const page of managed) expect(tourAt(page)).toBe(HELP["issues"]!);

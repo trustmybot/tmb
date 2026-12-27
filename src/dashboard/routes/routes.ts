@@ -15,6 +15,7 @@ import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { fieldsChangedOnRemote } from "./remote-fields.ts";
+import { saveSyncChoice, syncChoice } from "./sync.ts";
 import { saveTheme, themeInForce } from "./theme.ts";
 import { saveTypes, typesInForce } from "./types.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
@@ -155,6 +156,11 @@ export class DashboardRoutes {
       "/api/types": {
         GET: this.read((req) => typesInForce(this.store, q, this.repoOf(req))),
         POST: this.write((_, body) => saveTypes(this.store, this.actor, body), { setting: true }),
+      },
+      // What tmb sends to the remote and what waits to go, the same whatever repo is chosen, and the user's edit of it.
+      "/api/sync": {
+        GET: this.read(() => syncChoice(this.store)),
+        POST: this.write((_, body) => saveSyncChoice(this.store, this.actor, body), { setting: true }),
       },
       // The page's Theme settings, the project's own, and the user's change of one.
       "/api/theme": {

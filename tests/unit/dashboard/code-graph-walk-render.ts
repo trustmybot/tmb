@@ -71,9 +71,11 @@ async function main(): Promise<void> {
   const insideReads: string[] = [];
   let started = 0;
   let answered = 0;
+  let held = Promise.resolve();
   globalThis.fetch = (async (input: string) => {
     started += 1;
     await new Promise((done) => setTimeout(done, 15));
+    await held;
     answered += 1;
     const read = readOf(input);
     if (/^graph\/(area|concept)\?/.test(read)) insideReads.push(read.split("=")[1]!);
@@ -93,9 +95,8 @@ async function main(): Promise<void> {
   let page: El;
   let unmount = () => {};
   const pause = (ms: number) => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
-  /** Waits `ms`, or until a whole pause has passed in which no read was started, answered or awaited. */
-  const settle = async (ms?: number) => {
-    if (ms !== undefined) return pause(ms);
+  /** Waits until a whole pause has passed in which no read was started, answered or awaited. */
+  const settle = async () => {
     for (let before = -1; before !== started + answered || answered !== started; ) {
       before = started + answered;
       await pause(80);
@@ -115,20 +116,34 @@ async function main(): Promise<void> {
     await act(async () => draw());
     await settle();
   };
-  const goTo = async (hash: string, ms?: number) => {
+  const moveTo = async (hash: string) => {
     await act(async () => {
       const before = dom.location.hash;
       const moved = new Promise((done) => addEventListener("hashchange", done, { once: true }));
       dom.location.hash = hash;
       if (dom.location.hash !== before) await moved;
     });
-    await settle(ms);
+  };
+  const goTo = async (hash: string) => {
+    await moveTo(hash);
+    await settle();
   };
   const texts = (selector: string) => Array.from(page.querySelectorAll(selector), (el) => el.textContent ?? "");
-  const press = async (selector: string, ms?: number) => {
+  const linkOf = (selector: string) => {
     const link = page.querySelector(selector);
     if (link === null) throw new Error(`no ${selector} at ${dom.location.hash}`);
-    await goTo(link.getAttribute("href")!, ms);
+    return link.getAttribute("href")!;
+  };
+  const press = (selector: string) => goTo(linkOf(selector));
+  /** What `read` finds after a press while every answer is held back; the answers then come and settle. */
+  const whileHeld = async <T>(selector: string, read: () => T): Promise<T> => {
+    let release = () => {};
+    held = new Promise((done) => (release = done));
+    await moveTo(linkOf(selector));
+    const shown = read();
+    release();
+    await settle();
+    return shown;
   };
   const state = (): Shown => ({
     hash: decodeURIComponent(dom.location.hash),
@@ -145,9 +160,7 @@ async function main(): Promise<void> {
   report.area = state();
   await press('[data-box="concept"]');
   report.concept = state();
-  await press('[data-box="step"]', 1);
-  report.whileLoading = state();
-  await settle();
+  report.whileLoading = await whileHeld('[data-box="step"]', state);
   report.dock = state();
   const atDock = dom.location.hash;
   await press('[aria-label="Used by"] a');
@@ -189,9 +202,7 @@ async function main(): Promise<void> {
   report.inside = { closed: inside() } as WalkReport["inside"];
   report.insideReads = { closed: [...insideReads] } as WalkReport["insideReads"];
   scrolledTo = null;
-  await press('[data-column="0"] [data-box="area"]', 1);
-  report.inside.reading = inside();
-  await settle();
+  report.inside.reading = await whileHeld('[data-column="0"] [data-box="area"]', inside);
   report.inside.area = inside();
   report.insideReads.area = [...insideReads];
   const atArea = dom.location.hash;
