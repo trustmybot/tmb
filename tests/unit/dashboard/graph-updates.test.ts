@@ -26,7 +26,7 @@ afterAll(() => {
   oneRepo.close();
 });
 
-const WITHOUT_OUTCOME = { compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0 };
+const WITHOUT_OUTCOME = { compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, newFiles: [], newFilesInOtherAreas: 0 };
 const OUTCOME = { ...WITHOUT_OUTCOME, state: "done", outdatedBefore: 3, reason: null };
 
 type Call = { command: readonly string[]; cwd: string; say: (line: unknown) => void; end: (exitCode: number, stderr?: string) => Promise<void>; fail: (error: Error) => Promise<void>; stops: number };

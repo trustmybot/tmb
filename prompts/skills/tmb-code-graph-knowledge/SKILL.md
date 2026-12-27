@@ -15,6 +15,7 @@ Someone who does not know this code types a few words, a question or a symptom, 
 | Something you learned about the code that no concept says | Steps 3 to 5, for that one thing |
 | Files in no area | Step 6, for those files |
 | Entries `tmb index` lists, or a request names | Step 6, for those entries alone |
+| New files with no concept, which `tmb index` lists | Steps 3 to 5, for each that does something of its own |
 | Test code the graph takes for product code, or several SQL databases | `references/tests-and-databases.md` |
 
 ## Instructions
@@ -76,7 +77,7 @@ Then write the corrections (Step 3). Of each pair keep the one anchored where th
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
-`tmb index --commits <range>` names what a merge or a pull made outdated, and `--new` what the commits not compared yet did (tmb-planning, "After a merge"). Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. Once all are settled, run the `--done` command the list ended with. With entries to update and no list, take the marked ones of your own area from the two calls below.
+`tmb index --commits <range>` names what a merge or a pull made outdated, and `--new` what the commits not compared yet did (tmb-planning, "After a merge"). It also lists the code files those commits added that no concept covers. Update those entries and no others, and write a concept for each of those files that does something of its own (Step 3), from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. Once all are settled, run the `--done` command the list ended with. With entries to update and no list, take the marked ones of your own area from the two calls below.
 Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and the areas marked broken or for review.

@@ -1552,6 +1552,8 @@ export type UpdateOutcome = {
   concepts: OutdatedEntry[];
   inOtherAreas: number;
   outdatedBefore: number;
+  newFiles: string[];
+  newFilesInOtherAreas: number;
   reason: string | null;
 };
 

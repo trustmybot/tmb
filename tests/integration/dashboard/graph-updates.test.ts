@@ -18,7 +18,7 @@ if (process.argv.slice(2).join(" ") !== "index --json") process.exit(2);
 if (existsSync("crash")) { console.error("code-graph did not load"); process.exit(1); }
 process.once("SIGTERM", () => {
   writeFileSync("stopped", "SIGTERM");
-  say({ event: "outcome", state: "stopped", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null });
+  say({ event: "outcome", state: "stopped", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, newFiles: [], newFilesInOtherAreas: 0, reason: null });
   process.exit(143);
 });
 say({ event: "step", step: "building" });
