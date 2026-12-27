@@ -1,7 +1,7 @@
-// Changes to mirrored issues that GitHub did not take and nobody settled since, and posts that never got there. Reads the record only.
-import { changeLabel, DAY_MS, listPending, listPosts, type PendingItem, type Settings, type Store } from "../../../engine/index.ts";
+// Changes to mirrored issues that GitHub did not take and nobody settled since, edits by somebody else that wait for the Human's answer, and posts that never got there. Reads the record only.
+import { changeLabel, DAY_MS, editedBy, listPending, listPosts, openEdits, type PendingItem, placeOfEdit, type RemoteEdit, type Settings, type Store } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
-import { type DoctorEnv, type Finding, PENDING_CHANGES_CHECK, PENDING_POSTS_CHECK } from "./types.ts";
+import { type DoctorEnv, type Finding, OPEN_EDITS_CHECK, PENDING_CHANGES_CHECK, PENDING_POSTS_CHECK } from "./types.ts";
 import { plural } from "./use.ts";
 
 const issueNamed = ({ textWithheld, title, url }: PendingItem["issue"]): string => `${textWithheld === undefined ? JSON.stringify(title) : "an issue whose title is withheld"}${url === null ? "" : ` (${url})`}`;
@@ -22,6 +22,32 @@ export function pendingChangesCheck(env: DoctorEnv, store: Store, settings: Sett
       summary: `${plural(stuck.length, "change")} to GitHub's issues waited more than a day, or lost ${stuck.length === 1 ? "its" : "their"} issue`,
       details: stuck,
       fix: { say: `\`${env.program.name} sync pending\` on a terminal answers or takes back each one` },
+    }),
+  ];
+}
+
+/** An edited text by its issue or pull request, without a title, which may be a stranger's. */
+function editNamed(store: Store, edit: RemoteEdit): string {
+  const place = placeOfEdit(store, edit);
+  const [on, url] = "issueId" in place ? [`issue ${place.issueId}`, store.getIssue(place.issueId)!.remoteUrl] : [`pull request ${place.pullRequestId}`, store.getPullRequest(place.pullRequestId)!.url];
+  const text = edit.commentId === null ? `${edit.field} of` : `text of a ${store.mirror.rowOf("comment", edit.commentId)!.kind} on`;
+  return `${text} ${on}${url === null ? "" : ` (${url})`}`;
+}
+
+/** One warning for the edits that waited more than a day for the Human's answer; nothing when there is none. One that a change of theirs meets is that change's. */
+export function openEditsCheck(env: DoctorEnv, store: Store): Finding[] {
+  const now = env.now().getTime();
+  const stuck = openEdits(store).flatMap((edit) => {
+    const openedAt = store.history(edit.id).findLast(({ data }) => data.state === "open")!.at;
+    return now - Date.parse(openedAt) <= DAY_MS ? [] : [`${editNamed(store, edit)}, edited by ${editedBy([edit])}, since ${openedAt}: waits for your answer`];
+  });
+  if (stuck.length === 0) return [];
+  return [
+    finding(OPEN_EDITS_CHECK, {
+      status: "warn",
+      summary: `${plural(stuck.length, "edit")} by somebody else of your texts on GitHub waited more than a day for your answer`,
+      details: stuck,
+      fix: { say: `\`${env.program.name} sync pending\` on a terminal shows both texts and asks which stays` },
     }),
   ];
 }

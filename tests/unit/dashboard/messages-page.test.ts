@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MessageThreads } from "../../../src/dashboard/record/index.ts";
-import { HOST_ADAPTERS } from "../../lib/record.ts";
+import { registerNewsAtStartOnly } from "../../lib/record.ts";
 import { textOf } from "./html-text.ts";
 import type { DialogReport, LostReport, RefreshReport, Scenario } from "./messages-refresh-render.ts";
 import { MessagesRecord } from "./messages-record.ts";
@@ -18,6 +18,9 @@ const { clockWords, hearsWords, lettersOf } = await import(path.join(WEB, "views
 const { IssuePage } = await import(path.join(WEB, "views", "issues", "IssuePage.tsx"));
 
 const RECORD_ID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/;
+/** A host that tells its sessions nothing at a turn: tmb ships none. */
+const QUIET_HOST = "host-quiet";
+registerNewsAtStartOnly(QUIET_HOST);
 const STORED_WORDS = /submitted|working|completed|canceled|rejected|lifted|bro2bro/i;
 
 const globals = globalThis as { window?: unknown };
@@ -165,8 +168,7 @@ describe("the user's messages", () => {
   });
 
   test("open as from You to @all, with who has read it and when, and when each other session will, and no field to answer in", () => {
-    const quiet = HOST_ADAPTERS.find(({ newsAtStartOnly }) => newsAtStartOnly)!;
-    record.open("agy", "Schema", quiet.id);
+    record.open("agy", "Schema", QUIET_HOST);
     record.used("dashboard", { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
     record.used("code graph", { model: "claude-sonnet-5-5", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
     const { id } = record.user.notice("Stop starting **tasks**");
@@ -179,8 +181,8 @@ describe("the user's messages", () => {
     const readers = items(open.replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it");
     expect(readers.map(words)[0]).toMatch(/^Opus 5\.6 · dashboard Read, .*\d\d:\d\d/);
     expect(readers.map(words).slice(1).sort()).toEqual([
-      "Antigravity · Schema Not read yet: reads it when it starts or lists its messages",
       "Claude Code · communication Not read yet: reads it at its next turn",
+      "Host Quiet · Schema Not read yet: reads it when it starts or lists its messages",
       "Sonnet 5.5 · code graph Not read yet: reads it at its next turn",
     ]);
     for (const reader of readers) expect(reader).toMatch(/^<li><svg/);
@@ -233,9 +235,7 @@ describe("an open thread", () => {
   });
 
   test("says at an active notice when each session that has not read it will, true for each host", () => {
-    const quiet = HOST_ADAPTERS.find(({ newsAtStartOnly }) => newsAtStartOnly)!;
-    expect(quiet.id).toBe("antigravity");
-    record.open("agy", "Schema", quiet.id);
+    record.open("agy", "Schema", QUIET_HOST);
     const { id } = record.as("communication").notice("Hold merges into dev");
     const unread = () => words(thread(page(id))).slice(words(thread(page(id))).indexOf("Not read by"));
     expect(unread()).toContain("code graph: each reads it at its next turn");

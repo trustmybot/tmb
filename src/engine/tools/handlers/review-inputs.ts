@@ -174,6 +174,8 @@ export type FeatureBrief = {
   startOn?: StartOn;
   /** The question that waits on the branch's review, or an answered one the newest run never saw; absent when there is none. */
   question?: QuestionView;
+  /** One line for each issue its tasks serve, the abandoned ones left out, with texts of the user's that somebody else edited and that wait for the user's answer; absent when there is none. */
+  openEdits?: string[];
   /**
    * The panel review open at the tip; absent when none is. A reviewer reads its own part of it; anyone else the
    * whole panel with the starts to make, in place of startOn and spawnName.

@@ -1,8 +1,8 @@
 // What a tool's answer gives of a post by a stranger (`PostRow` 4 in record/post-row.ts): who wrote it,
 // their role, the link and the facts the remote sets, and none of the words the stranger chose. The
 // record keeps every word, and the code's own logic reads it there; only the answers go through here.
-import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store } from "../../record/index.ts";
-import { reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
+import { type Comment, type FailedCheck, type Issue, type IssueProgress, type IssueSummary, keptEditors, type PullRequest, type PullRequestReview, type SearchHit, type StoredEvent, type Store } from "../../record/index.ts";
+import { postRow, repoOfPost, reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
 import { type LoginsByRepo, loginsByRepo, type Settings } from "../../workspace/index.ts";
 import type { ShownPendingChange } from "../errors.ts";
 
@@ -37,6 +37,7 @@ const WORDS = {
   passed_check: ["name", "workflow"],
   // What a change would replace: the issue's own text, or a value set on the remote. Of a title or a body its value too (`wordsIn`).
   pending_change: ["base", "theirs"],
+  remote_edit: ["theirs", "agent_family"],
 } as const;
 
 /** Whether a change of this field is of the issue's own text: the value the Human asks for is then an edit of it, so it may repeat its writer's words. */
@@ -168,11 +169,36 @@ export class TextWithholder {
       return writer.row === 4 ? writer : null;
     }
     if (kind === "pending_change") return strangerOf(this.store, "issue", String(events[0]?.data.issue_id), this.logins);
+    if (kind === "remote_edit") return this.editorWithheld(id, events);
     // A passed check never changes, so its first event names its pull request.
     if (kind === "passed_check") return this.checkWriter({ pullRequestId: String(events[0]?.data.pull_request_id) });
     if (kind !== "failed_check") return strangerOf(this.store, kind, id, this.logins);
     const check = this.store.getFailedCheck(id);
     return check === null ? null : this.checkWriter(check);
+  }
+
+  /** Of the edits of a text of the user's, the first by an account that is a stranger to the repository, or whose editor the remote is yet to name; null where there is none. */
+  private editorWithheld(id: string, events: readonly StoredEvent[]): Writer | null {
+    const edit = this.store.remoteEdits.get(id)!;
+    const row = edit.issueId === null ? this.store.mirror.rowOf("comment", edit.commentId!)! : this.store.mirror.rowOf("issue", edit.issueId)!;
+    const repoId = String(repoOfPost(this.store, row));
+    const writer = (login: string | null): Writer => {
+      const role = login === null ? null : this.store.accounts.roleOf(repoId, login);
+      return { row: postRow(login, role, this.logins(repoId), null), login, role, url: String(edit.issueId === null ? row.url : row.remote_url) };
+    };
+    let isNamed = true;
+    for (const { data } of events) {
+      if ("theirs" in data) {
+        if (!isNamed) return writer(null);
+        isNamed = false;
+      }
+      if (typeof data.editors !== "string") continue;
+      const editors = keptEditors(data.editors);
+      const stranger = editors.map(({ login }) => writer(login)).find((each) => each.row === 4);
+      if (stranger !== undefined || (data.sure !== true && editors.every(({ yours }) => yours))) return stranger ?? writer(null);
+      isNamed = true;
+    }
+    return isNamed ? null : writer(null);
   }
 
   /**
