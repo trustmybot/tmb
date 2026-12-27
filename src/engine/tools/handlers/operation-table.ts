@@ -623,7 +623,7 @@ const DEFINITIONS = {
     title: "Read a skill evaluation",
     permission: "skill.eval",
     description:
-      "Read a skill evaluation by run_id: while running, its time so far; once done, each case's scores with and without the skill, deltas and the report's path, or why it failed. Use it after skill_eval, to see how the run went.",
+      "Read a skill evaluation by run_id: in any state, the ended cases' scores with and without the skill; while running, also its time so far and case count; once done, the report's path; if failed, why. Use it after skill_eval, to see how the run went.",
     inputSchema: skillEval.skillEvalReportSchema,
     run: skillEval.skillEvalReport,
     annotations: { readOnlyHint: true, openWorldHint: false },
