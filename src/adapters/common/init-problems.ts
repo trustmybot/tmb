@@ -16,7 +16,7 @@ const NAMED_AT_MOST = 3;
  * The most bytes of a problem and of its fix, so that one, with its heading, fits whole in the smallest room a host
  * leaves the state, a local planner's on Codex; init's log holds an error that is longer.
  */
-const PROBLEM_MAX_BYTES = 200;
+const PROBLEM_MAX_BYTES = 110;
 const FIX_MAX_BYTES = 130;
 
 /** A problem init keeps; `agentFiles` marks one of a host's agent files that could not be written, which every later init tries again. */

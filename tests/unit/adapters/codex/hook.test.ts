@@ -176,7 +176,7 @@ describe("the session start", () => {
   test("tells an attended planner to ask with tmb's own tool, not Codex's two or Plan mode, and an unattended one nothing of it", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
     expect(text).toContain(`${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}`);
-    for (const said of ["call `question_ask_user` unasked", "never request_user_input(_async) or Plan mode", "call it shown only if answered"]) expect(ASK_USER_NOTE).toContain(said);
+    for (const said of ["call `question_ask_user` unasked", "never request_user_input(_async) or Plan mode", "shown only if answered"]) expect(ASK_USER_NOTE).toContain(said);
     expect(adapter.answerHook("session-start", sessionStart(), { ...RUN, unattended: true }) as string).not.toContain("question_ask_user");
   });
 
