@@ -10,7 +10,7 @@ export default {
     { message: "@bro can you split the open issues into separate sessions so they run side by side?" },
   ],
   skip: [
-    { message: "@bro can we make the loyalty discount 15% instead of 10%?", neighbour: "tmb-planning" },
+    { message: "@bro can we make the loyalty discount 15% instead of 10%?", neighbour: "tmb-software-planning" },
     { message: "@bro two tasks changed the same file and the close got refused with a conflict. what now?", neighbour: "tmb-recovery" },
   ],
   function: {

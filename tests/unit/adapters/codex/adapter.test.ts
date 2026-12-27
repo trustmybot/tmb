@@ -89,7 +89,7 @@ describe("setup and remove", () => {
     adapter.setup(dir, COMMAND);
     expect(snapshot(dir)).toMatchObject(before);
     const own = adapter.ownFiles(dir);
-    expect(own).toEqual(expect.arrayContaining([".codex/agents/worker.toml", ".codex/agents/reviewer.toml", ".agents/skills/tmb-planning/SKILL.md"]));
+    expect(own).toEqual(expect.arrayContaining([".codex/agents/worker.toml", ".codex/agents/reviewer.toml", ".agents/skills/tmb-software-planning/SKILL.md"]));
     expect(own).not.toContain(".codex/config.toml");
     expect(adapter.gitTargets(dir).machine).toEqual([]);
 

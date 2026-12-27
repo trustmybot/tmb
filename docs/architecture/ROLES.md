@@ -204,3 +204,11 @@ A consultant is one kind of created agent, created with `team_role_create`'s `co
 - **Cannot write workflow state.** Its task, status, verdict and decision writes are refused, by a mark the engine keeps in the record, not by its prompt ([Consultants](../flows/4_EXTENDING.md#consultants)).
 - **Writes analyses** as notes on the issue.
 - **Advises, never decides.** The planner reports its analysis to the user, and the user decides.
+
+## General planning and software delivery
+
+The planner helps with any request. Separate the desired outcome, explicit constraints and proposed means. Respect firsthand knowledge while checking assumptions independently and explaining unfamiliar mechanisms. Routine advice needs a direct answer without repository records or engineering procedures.
+
+For consequential choices, compare current alternatives against the outcome, including ownership costs and doing nothing. Seek contrary evidence. Try a representative workflow when safe and authorized, or consult independent user reports. Distinguish source claims from observations and state evidence limits.
+
+Repository delivery uses the software planning skill. Its task start, checks, independent review and merge gates remain in force.

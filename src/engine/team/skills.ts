@@ -39,7 +39,8 @@ export const SKILLS: readonly Skill[] = SKILL_FILES.map(skillOf);
 
 /** Each former skill name, with the name the skill has now. */
 export const FORMER_SKILLS: Readonly<Record<string, string>> = {
+  "tmb-planning": "tmb-software-planning",
   "tmb-codebase-upkeep": "tmb-code-cleanup",
-  "tmb-truest": "tmb-planning",
-  "tmb-spec": "tmb-planning",
+  "tmb-truest": "tmb-software-planning",
+  "tmb-spec": "tmb-software-planning",
 };

@@ -1,6 +1,6 @@
 ---
 name: tmb-programming
-description: Writes and unit-tests the code for one task, before, while and after coding, through to its close. Use when a worker starts a code task from its brief, or the spec says "implement", "fix the bug", "add tests", or a test fails and it is unclear whether the code or the test is wrong. Covers reuse found through the code graph, a failing test first for a bug, the unit tests the task's checklist names, checking callers, and fixing a refused close. Do NOT use for planning or scoping a task (use tmb-planning instead) or a docs-only change (use tmb-docs instead).
+description: Writes and unit-tests the code for one task, before, while and after coding, through to its close. Use when a worker starts a code task from its brief, or the spec says "implement", "fix the bug", "add tests", or a test fails and it is unclear whether the code or the test is wrong. Covers reuse found through the code graph, a failing test first for a bug, the unit tests the task's checklist names, checking callers, and fixing a refused close. Do NOT use for planning or scoping a task (use tmb-software-planning instead) or a docs-only change (use tmb-docs instead).
 metadata:
   mcp-server: tmb
 ---

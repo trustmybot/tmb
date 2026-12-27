@@ -1,6 +1,6 @@
 # The checklists, the product check and the delivery report
 
-Read from the tmb-planning skill, Steps 1, 5, 9, 12 and 13. You write two checklists. The issue's is yours: it says when the goal is met, and you tick it. A task's is its worker's: it breaks down part of the issue's, and the worker ticks it at the close. One issue often has several tasks, so the issue's list is the wider one, and it depends on theirs: every item of it needs a task item that serves it.
+Read from the tmb-software-planning skill, Steps 1, 5, 9, 12 and 13. You write two checklists. The issue's is yours: it says when the goal is met, and you tick it. A task's is its worker's: it breaks down part of the issue's, and the worker ticks it at the close. One issue often has several tasks, so the issue's list is the wider one, and it depends on theirs: every item of it needs a task item that serves it.
 
 ## The issue's checklist
 Write it when you create the issue, one section per issue, in the form tmb's automatic closure reads. When the issue form has no place for it, add the section to the body right after.

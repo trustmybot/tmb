@@ -114,7 +114,7 @@ flowchart LR
 | Deep | A long-lived feature branch, a risky change, or any change to the code of tmb's workflow or core design, however small. It adds a doc review and a system review. | The planner, without asking |
 | [Panel](../flows/3_WORKFLOW.md#panel-review) | A release candidate only, which a panel cannot judge yet (planned, trustmybot/tmb#902): one reviewer from each model family, each answering the others, then the planner's ruling | Only with the maintainer's approval |
 
-What each review reads, and the risks that call for a deep one, are in [the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md).
+What each review reads, and the risks that call for a deep one, are in [the review strategy](../../prompts/skills/tmb-software-planning/references/review-strategy.md).
 
 - **Example.** A fix to one dashboard page gets a standard review. A change to the close's gate gets a deep one, since it changes the workflow. A reworded rule in a planner's skill, alone on its branch, gets the doc review.
 - **Edge case.** A reviewer reads the test results recorded for the commit and does not run those tests again.

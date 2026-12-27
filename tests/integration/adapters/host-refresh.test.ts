@@ -199,13 +199,13 @@ describe("refreshing a project's host files after an update", () => {
   test("a skill without tmb's mark is named with the step that takes tmb's, and following that step replaces its whole folder", async () => {
     const dir = newProject("unmarked");
     wire(dir, A);
-    const file = skillFiles.filePath(dir, "tmb-planning");
+    const file = skillFiles.filePath(dir, "tmb-software-planning");
     const shipped = readFileSync(file, "utf8");
     writeFileSync(file, "an unmarked copy\n");
 
     const line = refresh(dir)!;
     expect(line).toContain(`: ${path.relative(dir, file)}. To take tmb's version, move or delete the file (for a skill, its whole folder), then run \`tmb init --host claude-code\`.`);
-    expect(refreshes(dir)[0]!.changed.join("\n")).not.toContain("tmb-planning");
+    expect(refreshes(dir)[0]!.changed.join("\n")).not.toContain("tmb-software-planning");
     expect(readFileSync(file, "utf8")).toBe("an unmarked copy\n");
 
     rmSync(path.dirname(file), { recursive: true });

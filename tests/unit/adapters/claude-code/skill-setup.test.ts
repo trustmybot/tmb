@@ -35,7 +35,7 @@ describe("adapter setup, doctor and remove with skills", () => {
     expect(existsSync(human)).toBe(true);
   });
 
-  test("setup over an earlier build's tmb-spec skill removes tmb's folder, writes tmb-planning, and never removes a tmb-spec folder the Human made", () => {
+  test("setup over an earlier build's tmb-spec skill removes tmb's folder, writes tmb-software-planning, and never removes a tmb-spec folder the Human made", () => {
     const old: Skill = { name: "tmb-spec", description: "An earlier build's skill", prompt: "Write the spec." };
     skillFiles.write(project, [old]);
     const oldFolder = path.dirname(skillFiles.filePath(project, "tmb-spec"));
@@ -45,12 +45,28 @@ describe("adapter setup, doctor and remove with skills", () => {
     expect(existsSync(oldFolder)).toBe(false);
     expect(lines.join("\n")).toContain("tmb-spec");
     expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILL_NAMES);
-    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-planning");
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-software-planning");
 
     const human = writeHumanSkill("tmb-spec", "---\nname: tmb-spec\ndescription: mine\n---\n\nThe Human's own spec skill.\n");
     adapter.setup(project, BINARY);
     expect(readFileSync(human, "utf8")).toBe("---\nname: tmb-spec\ndescription: mine\n---\n\nThe Human's own spec skill.\n");
-    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-planning");
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-software-planning");
+  });
+
+  test("upgrades managed planning skills and preserves edited copies", () => {
+    const old: Skill = { name: "tmb-planning", description: "Earlier planning skill", prompt: "Plan work." };
+    const file = skillFiles.filePath(project, old.name);
+    skillFiles.write(project, [old]);
+    adapter.setup(project, BINARY);
+    expect(existsSync(path.dirname(file))).toBe(false);
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-software-planning");
+    rmSync(skillFiles.dir(project), { recursive: true });
+    skillFiles.write(project, [old]);
+    const edited = `${readFileSync(file, "utf8")}My own step.\n`;
+    writeFileSync(file, edited);
+    adapter.setup(project, BINARY);
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-software-planning");
   });
 
   test("setup, which the refresh runs, over the earlier tmb-codebase-upkeep skill leaves tmb-code-cleanup alone, and keeps a copy the Human edited", () => {

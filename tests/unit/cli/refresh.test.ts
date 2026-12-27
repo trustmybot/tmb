@@ -128,8 +128,8 @@ describe("refreshing a project's host files after an update", () => {
   test("a file without tmb's mark is named with the step that takes tmb's, and is no change", async () => {
     const dir = newProject();
     await wire(dir, A);
-    const file = ".claude/skills/tmb-planning/SKILL.md";
-    next.lines = ["Wrote the host's file.", `${file} is not tmb's, so it was kept as it is and the tmb-planning skill was not written.`];
+    const file = ".claude/skills/tmb-software-planning/SKILL.md";
+    next.lines = ["Wrote the host's file.", `${file} is not tmb's, so it was kept as it is and the tmb-software-planning skill was not written.`];
 
     const line = refresh(dir)!;
     expect(line).toContain(`to ${B}: 1 change, kept in the record.`);

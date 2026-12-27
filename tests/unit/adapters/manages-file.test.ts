@@ -13,10 +13,10 @@ const managing = (file: string) => HOST_ADAPTERS.filter((adapter) => adapter.man
 
 test.each([
   [".claude/agents/worker.md", ["claude-code"]],
-  [".claude/skills/tmb-planning/SKILL.md", ["claude-code"]],
+  [".claude/skills/tmb-software-planning/SKILL.md", ["claude-code"]],
   [".codex/agents/worker.toml", ["codex"]],
   [".agents/agents/worker.md", ["antigravity"]],
-  [".agents/skills/tmb-planning/SKILL.md", ["antigravity", "codex"]],
+  [".agents/skills/tmb-software-planning/SKILL.md", ["antigravity", "codex"]],
   [".agents/skills/no-longer-shipped/SKILL.md", ["antigravity", "codex"]],
   [".claude/agents/My role.old.md", ["claude-code"]],
 ])("%s is managed by %p", (file, hosts) => {
@@ -30,7 +30,7 @@ test.each([
   ".claude/agents/worker.toml",
   ".claude/agents/deeper/worker.md",
   ".claude/skills/SKILL.md",
-  ".claude/skills/tmb-planning/reference.md",
+  ".claude/skills/tmb-software-planning/reference.md",
 ])("%s is managed by no host", (file) => {
   expect(managing(file)).toEqual([]);
 });
