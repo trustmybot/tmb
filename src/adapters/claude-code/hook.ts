@@ -108,6 +108,7 @@ export class HookTranslator {
     stop: (input) => this.stop(input),
     "session-end": (input, run) => this.sessionEnd(input, run),
     wake: (input) => this.wake(input),
+    "cwd-changed": (input, run) => this.cwdChanged(input, run),
   };
 
   constructor(
@@ -127,8 +128,16 @@ export class HookTranslator {
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
-    const watched = sessionWakeFile({ projectDir, host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start });
-    return addedText(answer.context, "SessionStart", watched);
+    return addedText(answer.context, "SessionStart", this.wakeFileOf(input, run));
+  }
+
+  private wakeFileOf(input: JsonObject, run: HookRun): string | null {
+    return sessionWakeFile({ projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start });
+  }
+
+  /** The main session's folder changed, and Claude Code dropped its watch: the session's wake file again, with no text. */
+  private cwdChanged(input: JsonObject, run: HookRun): string {
+    return hostAgentIdOf(input) === undefined ? addedText("", "CwdChanged", this.wakeFileOf(input, run)) : "";
   }
 
   /** The role, its own text. Claude Code runs it beside the state's hook, so it only reads. */
@@ -281,7 +290,7 @@ export class HookTranslator {
   }
 
   /**
-   * The session's wake file changed: the messages it was not told of, on stderr with exit code 2, which
+   * The session's wake file changed: the messages and the waking comments it was not told of, on stderr with exit code 2, which
    * starts a turn in an idle session. Nothing with none untold, so no turn starts, nor when the file was
    * deleted, as a session's end does.
    */

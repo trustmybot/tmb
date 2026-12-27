@@ -12,7 +12,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * answered as the planner's. A session start answers with the project's state, and the role too
  * unless `texts` says the host takes it apart, from `session-role`, which only reads. Before the
  * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing. `session-wake`
- * answers with the untold messages between sessions alone, once a write to the session's wake file asks for them.
+ * answers with the untold messages, and with what changed outside its chat only when a comment that may wake it is among that, once a write to the session's wake file asks for them.
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
@@ -106,8 +106,8 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { sessionWakeFile } from "./hooks/index.ts";
-export { type Hearing, hearingOf, WAKE_FILE, wakeAllFor, wokenBy } from "./session/index.ts";
-export { type ListedSession, listSessions, oneWordName, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, type SessionWakers, signsOf } from "./session/index.ts";
+export { type Hearing, hearingOf, WAKE_FILE, wakeAllFor, wakeForComments, type WokenFor, wokenBy } from "./session/index.ts";
+export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, type SessionWakers, signsOf } from "./session/index.ts";
 export { type ChangeFacts, changeFacts, isHolderGone, type MessageStep, messageSteps, readersOf } from "./session/index.ts";
 export type { Message, MessageState, Session } from "./record/index.ts";
 export { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice } from "./session/index.ts";
@@ -132,7 +132,7 @@ export { API_BILLING, hearsAtTurns, type HostModelRules, hostTakesServer, isAnot
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
-export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type SyncFilter, type SyncInForce, type SyncState, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
+export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type IssueSyncPush, type SyncFilter, type SyncInForce, type SyncState, SYNC_VALUES, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
 export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
@@ -173,7 +173,7 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, progr
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, keyCommentLines, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, followBody, isMovedTo, isSameBody, loginsOnIssue, MERGED_FIELDS, mergeOnto, type PostKind, postsNotSent, sentBody, issuesNoLongerKeptOpen, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
-export { askedSinceLeft, dropPostsNotNamed, issuesLeft, type ListedPendingChange, listPending, listPosts, moveIssues, OPENED_WITHOUT, type PendingItem, type PendingPostItem, postCounts, sendPendingChanges, shownPending, trySendPendingMarks, writtenOut } from "./tools/handlers/index.ts";
+export { askedSinceLeft, dropPostsNotNamed, issuesLeft, kindLeft, type ListedPendingChange, listPending, listPosts, moveIssues, OPENED_WITHOUT, type PendingItem, type PendingPostItem, postCounts, sendPendingChanges, shownPending, trySendPendingMarks, writtenOut } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";

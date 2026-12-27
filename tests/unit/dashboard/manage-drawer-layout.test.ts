@@ -8,7 +8,7 @@ import path from "node:path";
 setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
-const CARD_FOLDERS = ["manage", "milestones", "labels", "types"];
+const CARD_FOLDERS = ["manage", "milestones", "labels", "types", "sync"];
 /** A milestone's own page, which fills the window. */
 const PAGES_OF_THEIR_OWN = ["milestones/MilestoneView.tsx"];
 
@@ -24,7 +24,7 @@ describe("the Manage drawer's cards", () => {
   });
 
   test("the forms' files are among those read", () => {
-    expect(cardFiles).toEqual(expect.arrayContaining(["milestones/MilestoneForm.tsx", "labels/LabelGroup.tsx", "labels/NewLabel.tsx", "types/TypesView.tsx"]));
+    expect(cardFiles).toEqual(expect.arrayContaining(["milestones/MilestoneForm.tsx", "labels/LabelGroup.tsx", "labels/NewLabel.tsx", "types/TypesView.tsx", "sync/SyncView.tsx"]));
   });
 
   test.each(cardFiles)("%s lays nothing out by the window's width", (file) => {

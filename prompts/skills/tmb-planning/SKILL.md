@@ -139,8 +139,8 @@ Read its answer: a file changed outside the spec → decide whether the task sho
 A folder the task added in no area: the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
-When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; once a pass or a waiver covered a commit of it (since it was made or reopened), push only once one covers the new tip. A conflict: the tmb-recovery skill.
-The review takes only a tip that a task's close or a merge of the base made: any other commit put on the branch fails it.
+When the topic is done, and earlier whenever the base moved, merge it into the feature branch and push; with a merge queue on it, only when the brief's `lacksBase.reviewHolds` is false. Once a pass or a waiver covered a commit of the branch since it was made or reopened, push only once one covers the new tip. A conflict: the tmb-recovery skill.
+The review takes only a tip a task's close or a base merge made.
 
 #### Step 12: Review the branch
 Call MCP tool: `feature_brief`
@@ -153,7 +153,7 @@ A panel review takes the user's yes and your ruling: `references/review-strategy
 Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the user the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it and a pass or the user's waiver covers that tip. Its title follows `references/titles.md`. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
+One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it (or `lacksBase.reviewHolds`) and a pass or the user's waiver covers that tip. Its title follows `references/titles.md`. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers.

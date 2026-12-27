@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, Folder, syncProject } from "../../../src/syncer/index.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { changes, dir, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
+import { changes, dir, everyList, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -46,6 +46,18 @@ describe("syncProject with lists", () => {
     expect(outcome).toMatchObject({ ok: true, count: { created: 0, skipped: 1 } });
     withStore((store) => expect(store.mirror.findMirrored("comment", "IC12")).toBeNull());
     expect(rowOf("comments")).toMatchObject({ since: null, tag: null });
+  });
+
+  test("it gives back the claims of its own lists alone", async () => {
+    const claimUntil = "2026-12-06T11:00:00.000Z";
+    withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "listener"), claimedBy: "reader", claimUntil }));
+    const asked = recordedAsk(everyList());
+    for (const lists of [COMMENT_LISTS, undefined]) {
+      const [outcome] = await syncProject(dir, { askFor: () => asked.ask, ...(lists === undefined ? {} : { lists }), now: NOW, by: "reader", force: true });
+      expect(outcome).toMatchObject({ ok: true });
+      expect(rowOf("listener")).toMatchObject({ claimedBy: "reader", claimUntil });
+      expect(rows().filter((row) => row.list !== "listener" && row.claimedBy !== null)).toEqual([]);
+    }
   });
 
   test("it leaves the details row and the other lists' rows as they were", async () => {
