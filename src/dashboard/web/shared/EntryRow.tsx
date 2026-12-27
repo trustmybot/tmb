@@ -53,9 +53,11 @@ type EntryRowProps = {
   oneLine?: boolean;
   /** What it opens to, or a function that draws it by whether it is open; an entry of none is its summary alone, with no fold. */
   children?: ReactNode | ((isOpen: boolean) => ReactNode);
+  /** Stands under the entry, whether it is folded or open. */
+  below?: ReactNode;
 } & Omit<RailEntryProps, 'children'>;
 
-export function EntryRow({ entryId, summary, oneLine = false, children = null, ...entry }: EntryRowProps) {
+export function EntryRow({ entryId, summary, oneLine = false, children = null, below, ...entry }: EntryRowProps) {
   const ownId = useId();
   const id = entryId ?? ownId;
   const folds = children !== null;
@@ -70,6 +72,7 @@ export function EntryRow({ entryId, summary, oneLine = false, children = null, .
       ) : (
         <div className={`tmb-card flex min-w-0 items-center gap-2 text-sm ${ENTRY_INSET}`}>{summary}</div>
       )}
+      {below ? <div className="mt-1.5 space-y-1.5 px-4 empty:hidden">{below}</div> : null}
     </RailEntry>
   );
 }

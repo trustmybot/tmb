@@ -1,10 +1,12 @@
 // trustmybot/tmb#257: doctor says whether tmb is being used and its record is whole: work that went around it and runs and sessions with a measure missing. Each is broken once here and found.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { runChecks, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
+import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
+import { workAroundCheck } from "../../../src/cli/commands/doctor/use.ts";
 import { costCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
 import type { RunEnd } from "../../../src/engine/record/index.ts";
-import { COMMAND, commit, env, git, HUMAN, LATER, newRecord, PLANNER, repo, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
+import { COMMAND, commit, env, git, HUMAN, LATER, lineAfterChecks, newRecord, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 import { testHost } from "./doctor-host.ts";
 import { writeImport } from "../../lib/record-rows.ts";
 
@@ -79,13 +81,109 @@ describe("work that went around tmb", () => {
     expect(finding.details).toEqual([`${path.basename(project)}: 1 of 1 commit on main`]);
   });
 
-  test("the planner's session start carries one line, and does not ask GitHub", () => {
+  test("the count of the planner's session start is one line, and does not ask GitHub", () => {
     commit(project, "by hand", LATER);
     testHost().setup(project, COMMAND);
     let asked = 0;
-    const line = sessionStartLine(env(project, { mergedPulls: () => (asked++, { numbers: [] }) }));
-    expect(line).toMatch(/^\d+ things? needs? a look: `tmb doctor`$/);
+    const line = lineAfterChecks(env(project, { mergedPulls: () => (asked++, { numbers: [] }) }));
+    expect(line).toMatch(/^\d+ things? needs? a look: `tmb doctor` \(checked \S+Z\)$/);
     expect(asked).toBe(0);
+  });
+});
+
+describe("what each feature branch holds over its own base", () => {
+  let held: ReturnType<typeof newRecord>;
+  let project: string;
+  beforeEach(() => {
+    held = newRecord({ base_branch: "main" });
+    project = held.dir;
+    repo(project, "main");
+  });
+  const head = () => git(project, ["rev-parse", "HEAD"]);
+  const feature = (name: string, baseCommit: string, state?: "abandoned") =>
+    withStore(project, (store) => {
+      const id = store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit });
+      if (state !== undefined) store.updateFeature(PLANNER, id, { state });
+    });
+  /** Merges a new branch of one commit into main, recorded with the base it was cut from. */
+  const merged = (name: string) => {
+    const base = head();
+    git(project, ["checkout", "-q", "-b", name]);
+    commit(project, `work on ${name}`, LATER);
+    git(project, ["checkout", "-q", "main"]);
+    git(project, ["merge", "-q", "--no-ff", "-m", `merge ${name}`, name], { GIT_AUTHOR_DATE: LATER, GIT_COMMITTER_DATE: LATER });
+    feature(name, base);
+  };
+  const summary = () => runChecks(env(project)).find((finding) => finding.check === "work around tmb")!.summary;
+
+  test("a later branch's base that holds an earlier branch does not take that branch's commits away", () => {
+    for (const name of ["feat-1", "feat-2", "feat-3"]) merged(name);
+    expect(summary()).toStartWith("every commit on a base branch");
+  });
+
+  test("a commit below a branch's base is not the branch's, and one of another branch fast-forwarded over it is", () => {
+    commit(project, "by hand", LATER);
+    const base = head();
+    git(project, ["checkout", "-q", "-b", "feat-ff"]);
+    commit(project, "fast one", LATER);
+    commit(project, "fast two", LATER);
+    git(project, ["checkout", "-q", "main"]);
+    git(project, ["merge", "-q", "--ff-only", "feat-ff"]);
+    feature("feat-ff", base);
+    // Neither parent of "by hand" nor itself is over the base.
+    expect(summary()).toStartWith("1 of 3 commits on base branches (33%)");
+  });
+
+  test("a missing branch, a base git does not know and an abandoned branch count for nothing, and fail no other", () => {
+    merged("feat-1");
+    const base = head();
+    git(project, ["checkout", "-q", "-b", "dropped"]);
+    commit(project, "dropped work", LATER);
+    git(project, ["checkout", "-q", "main"]);
+    git(project, ["merge", "-q", "--ff-only", "dropped"]);
+    feature("dropped", base, "abandoned");
+    feature("gone", base);
+    feature("feat-1b", "abc1234");
+    git(project, ["branch", "feat-1b"]);
+    expect(summary()).toStartWith("1 of 2 commits on base branches (50%)");
+  });
+
+  test("branches of unrelated histories are each read", () => {
+    merged("feat-1");
+    git(project, ["checkout", "-q", "--orphan", "other"]);
+    commit(project, "other root", "2020-01-01T00:00:00Z");
+    const base = head();
+    git(project, ["checkout", "-q", "-b", "feat-other"]);
+    commit(project, "on the other", LATER);
+    git(project, ["checkout", "-q", "main"]);
+    git(project, ["merge", "-q", "--no-ff", "--allow-unrelated-histories", "-m", "join", "feat-other"], { GIT_AUTHOR_DATE: LATER, GIT_COMMITTER_DATE: LATER });
+    feature("feat-other", base);
+    expect(summary()).toStartWith("every commit on a base branch");
+  });
+
+  test.skipIf(process.platform === "win32")("the git processes do not grow with the merged feature branches", () => {
+    const log = path.join(root, "git.log");
+    const bin = path.join(root, "counting-git");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "$1" >> '${log}'\nexec '${Bun.which("git")}' "$@"\n`, { mode: 0o755 });
+    /** The git processes of the check, by an env whose PATH finds the counting git first. */
+    const processes = () => {
+      const pathBefore = process.env.PATH;
+      const settings = held.settings();
+      writeFileSync(log, "");
+      process.env.PATH = `${bin}${path.delimiter}${pathBefore}`;
+      try {
+        expect(withStore(project, (store) => workAroundCheck(env(project), project, store, settings)).status).toBe("ok");
+      } finally {
+        process.env.PATH = pathBefore;
+      }
+      return readFileSync(log, "utf8").trim().split("\n").length;
+    };
+    for (const name of ["a1", "a2"]) merged(name);
+    const few = processes();
+    for (let at = 0; at < 12; at++) merged(`b${at}`);
+    expect(processes()).toBe(few);
+    expect(few).toBeGreaterThan(0);
   });
 });
 

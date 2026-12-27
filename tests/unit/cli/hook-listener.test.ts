@@ -15,7 +15,6 @@ import { wireCodexInProject } from "../../lib/real-host.ts";
 import { existingRecord, openRecord, roleStartEnvironment, syncRowOf } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { gateDecisionsOf } from "../../lib/record-rows.ts";
-import { noPoll } from "./session-sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -76,6 +75,8 @@ function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
       killed.push(target);
     },
     spawn: (command) => {
+      // What follows a session start is hook-sync.test.ts's.
+      if (command.at(-1) === "after-session-start") return 7;
       if (fields.spawnThrows === true) throw new Error("spawn exploded");
       spawned.push(command);
       return pid++;
@@ -103,7 +104,7 @@ async function hook(event: string, input: Record<string, unknown>, seams: Listen
     once: () => undefined,
     exit: () => undefined,
   } as unknown as ProcessPorts;
-  const code = await new HookCommand(new Runtime(ports), noPoll, seams).run([...hostArgs, event]);
+  const code = await new HookCommand(new Runtime(ports), seams).run([...hostArgs, event]);
   return { code, out, err };
 }
 

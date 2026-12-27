@@ -3,9 +3,9 @@
 // again. The answers are small ones in GitHub's GraphQL shape. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, FailedCheck } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { CHECK_FIELDS_ROW, FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pollGivenUp, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 import { passedChecksOf } from "../../lib/record-rows.ts";
 
@@ -782,11 +782,7 @@ describe("a run given up after its fold leaves the changed pull requests to a la
   const fetched = async () => ({ ok: true, stdout: "", stderr: "", status: 0 });
   /** The same remote, whose batched ask for this pull request never answers. */
   const hangingFor = (id: string, ask: Ask): Ask => (request) => (request.path === "graphql" && typeof request.graphql?.variables.id !== "string" && JSON.stringify(request.graphql?.variables).includes(id) ? never<Answer>() : ask(request));
-  const giveUp = async (ask: Ask, fetchGit: FetchGit) => {
-    const brief = await syncBriefly(dir, 300, { askFor: () => ask, force: true, now: () => NOW, by: "hook", fetchGit });
-    expect(brief.ended()).toBe(false);
-    expect(brief.giveUp()).toBe(true);
-  };
+  const giveUp = (ask: Ask, fetchGit: FetchGit) => pollGivenUp(300, { askFor: () => ask, now: () => NOW, fetchGit });
   /** The next poll finds the pull requests unchanged, and still asks for the ended one. */
   const nextPollEndsIt = async (...pulls: ReturnType<typeof pull>[]) => {
     const next = remote(pulls, (request) => (request.graphql!.variables.id === "P2" ? failing() : failedChecksAnswer([])), "FAILURE", noPass);

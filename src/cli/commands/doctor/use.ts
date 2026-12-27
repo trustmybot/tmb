@@ -45,20 +45,61 @@ function dayOf(iso: string): string {
 /** How many base-branch commits check 1 reads per repo, newest first; more is said, not read. */
 export const WALK_CAP = 5000;
 
+/** What git may print of a repo's history before its read stops: enough for millions of commits. */
+const HISTORY_MAX_BYTES = 512 * 1024 * 1024;
+
 /**
  * The commits the record holds as its own in a repo: tasks' recorded commits, and what each feature
  * branch not abandoned holds over its base. A project with no remote merges locally (trustmybot/tmb#183),
  * so a pull request number alone would not prove it.
  */
 function recordedCommits(store: Store, repoDir: string, repo: string | null): Set<string> {
-  const own = new Set<string>();
+  const features = store.listFeatures().filter((feature) => feature.repo === repo && feature.state !== "abandoned");
+  const own = heldOverBases(repoDir, features.map((feature) => ({ tip: `refs/heads/${feature.name}`, base: feature.baseCommit })));
   for (const task of store.listTasks()) if (task.repo === repo && task.commitSha !== null) own.add(task.commitSha);
-  for (const feature of store.listFeatures()) {
-    if (feature.repo !== repo || feature.state === "abandoned") continue;
-    const held = runGit(repoDir, ["rev-list", `refs/heads/${feature.name}`, `^${feature.baseCommit}`, "--"]);
-    if (held.ok && held.stdout !== "") for (const sha of held.stdout.split("\n")) own.add(sha);
-  }
   return own;
+}
+
+/**
+ * The commits that at least one branch holds over its own base, as `git rev-list <tip> ^<base>` gives them for each,
+ * in three git processes however many branches there are. A branch whose tip or base git does not know holds none.
+ */
+function heldOverBases(repoDir: string, branches: readonly { tip: string; base: string }[]): Set<string> {
+  const held = new Set<string>();
+  if (branches.length === 0) return held;
+  const names = branches.flatMap(({ tip, base }) => [`${tip}^{commit}`, `${base}^{commit}`]);
+  const found = runGit(repoDir, ["cat-file", "--batch-check"], undefined, { input: `${names.join("\n")}\n`, maxOutputBytes: HISTORY_MAX_BYTES });
+  if (!found.ok) return held;
+  const commits = found.stdout.split("\n").map((line) => /^([0-9a-f]{40,64}) commit \d+$/.exec(line)?.[1] ?? null);
+  // One bit per branch: which tips, and which bases, reach a commit.
+  const tips = new Map<string, bigint>();
+  const bases = new Map<string, bigint>();
+  const mark = (marks: Map<string, bigint>, sha: string, bits: bigint): void => void (bits !== 0n && marks.set(sha, (marks.get(sha) ?? 0n) | bits));
+  branches.forEach((_, at) => {
+    const [tip, base] = [commits[2 * at], commits[2 * at + 1]];
+    if (tip == null || base == null || tip === base) return;
+    mark(tips, tip, 1n << BigInt(at));
+    mark(bases, base, 1n << BigInt(at));
+  });
+  if (tips.size === 0) return held;
+  // What every base holds is no branch's own, so the read stops there; with no such commit it goes to the roots.
+  const shared = runGit(repoDir, ["merge-base", "--octopus", ...bases.keys()]);
+  const starts = [...tips.keys(), ...bases.keys(), ...(shared.ok && shared.stdout !== "" ? [`^${shared.stdout}`] : [])];
+  // Children come before their parents, so a commit has every bit by the time it is read.
+  const history = runGit(repoDir, ["rev-list", "--topo-order", "--parents", "--stdin"], undefined, { input: `${starts.join("\n")}\n`, maxOutputBytes: HISTORY_MAX_BYTES });
+  if (!history.ok || history.stdout === "") return held;
+  for (const line of history.stdout.split("\n")) {
+    const [sha, ...parents] = line.split(" ");
+    const [ofTips, ofBases] = [tips.get(sha!) ?? 0n, bases.get(sha!) ?? 0n];
+    if ((ofTips & ~ofBases) !== 0n) held.add(sha!);
+    for (const parent of parents) {
+      mark(tips, parent, ofTips);
+      mark(bases, parent, ofBases);
+    }
+    tips.delete(sha!);
+    bases.delete(sha!);
+  }
+  return held;
 }
 
 /**

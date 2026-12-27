@@ -338,7 +338,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     throw error;
   }
   if (context.unattended === true && Object.keys(answers.host_billing).length > 0) {
-    throw new HandlerError("refused", "only the user says how a host is billed, and no one can answer in this run. Nothing was stored.");
+    throw new HandlerError("refused", "only the user answers host_billing, and no one can answer in this run. Nothing was stored.");
   }
   if (context.unattended === true && answers.account !== undefined) {
     throw new HandlerError("refused", "only the user says which GitHub login is theirs, and no one can answer in this run. Nothing was stored.");

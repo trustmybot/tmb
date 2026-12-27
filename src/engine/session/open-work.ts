@@ -9,70 +9,87 @@ import { type LoginsByRepo, loginsByRepo, readSettings } from "../workspace/inde
 import { inAreas, labelReader } from "./areas.ts";
 import { oneLineText } from "./project-map.ts";
 import { titleOf } from "./post-author.ts";
-import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttention } from "./needs-attention.ts";
+import { firstLines } from "./first-lines.ts";
+import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttentionAt } from "./needs-attention.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
 
 /** `tips` reads each feature branch's tip once; with none, the newest done task's commit stands for each, as historical evidence only. A session that owns `areas` is given their open issues first. */
-export function openWork(store: Store, max: number, tipOf: FeatureTips = memoisedTipOf(store), areas: readonly string[] = []): string {
-  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max, areas)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
+export function openWork(store: Store, max: number, tipOf?: FeatureTips, areas?: readonly string[]): string {
+  return openWorkAt(store, tipOf, areas)(max);
 }
 
-function openIssues(store: Store, max: number, areas: readonly string[]): string {
+/** openWork at any list size, with the record read once for all of them. */
+export function openWorkAt(store: Store, tipOf: FeatureTips = memoisedTipOf(store), areas: readonly string[] = []): (max: number) => string {
+  const parts = [openIssues(store, areas), openTasks(store), openFeatures(store, tipOf), needsAttentionAt(store, tipOf)];
+  const broken = brokenExtensions(store);
+  return (max) => `${OPEN_WORK_HEADING}\n\n${parts.map((part) => part(max)).join("")}${broken}`;
+}
+
+function openIssues(store: Store, areas: readonly string[]): (max: number) => string {
   // The store lists issues by when each was opened on its remote (in the record, for a local one), so the newest come last.
   const open = store.listIssues({ state: "open" }).reverse();
-  if (areas.length === 0) return open.length === 0 ? "No open issues." : issueList(store, max, open);
+  if (areas.length === 0) return open.length === 0 ? () => "No open issues." : issueList(store, open);
   const counted = labelReader(store, readSettings(store));
   const owned = open.filter((issue) => {
     const repoId = String(store.mirror.rowOf("issue", issue.id)!.repo_id);
     return inAreas(counted(repoId, issue.labels), counted(repoId, areas));
   });
   const others = open.length - owned.length;
-  const parts = [
+  const ownedList = owned.length === 0 ? () => "No open issues in its areas." : issueList(store, owned);
+  return (max) => [
     `This session owns ${areas.map(oneLineText).join(", ")}. Start from its open issues below. File a problem outside it under its own area, and leave it to that area's session.`,
-    owned.length === 0 ? "No open issues in its areas." : issueList(store, max, owned),
+    ownedList(max),
     ...(others === 0 ? [] : [`${others} other open issue${others === 1 ? "" : "s"}; issue_list shows them.`]),
-  ];
-  return parts.join("\n\n");
+  ].join("\n\n");
 }
 
 /** A decision cut short, with whose it is when the record says. */
 const decisionText = ({ author, body }: Comment): string => `decision${author === undefined ? "" : ` by ${author}`}: ${clip(body)}`;
 
-function issueList(store: Store, max: number, open: readonly IssueSummary[]): string {
+function issueList(store: Store, open: readonly IssueSummary[]): (max: number) => string {
   const logins = loginsByRepo(store);
-  const lines = open.slice(0, max).map((issue) => {
+  const first = firstLines(open, (issue) => {
     const decision = store.newestDecision(issue.id);
     const others = othersAssignees(issue.assignees, logins(store.mirror.rowOf("issue", issue.id)?.repo_id));
     return `- ${issue.id} ${titleOf(store, issue, logins)}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (${decisionText(decision)})` : ""}`;
   });
-  if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);
-  return `Newest first:\n\n${lines.join("\n")}`;
+  return (max) => {
+    const lines = first(max);
+    if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);
+    return `Newest first:\n\n${lines.join("\n")}`;
+  };
 }
 
 /** The open tasks, oldest first, so a session resumes a task a worker left open; empty when none is. */
-function openTasks(store: Store, max: number): string {
+function openTasks(store: Store): (max: number) => string {
   const open = store.listTasks("in_progress");
-  if (open.length === 0) return "";
-  const lines = open.slice(0, max).map((task) => {
+  if (open.length === 0) return () => "";
+  const first = firstLines(open, (task) => {
     const feature = task.featureId === null ? null : store.getFeature(task.featureId)?.name;
     const session = store.sessionOfTask(task.id);
     return `- ${task.id} ${task.title} (issue ${task.issueId}${feature ? `, feature branch ${feature}` : ""}, worktree ${task.worktree ?? "none"})${session === null ? "" : ` (session ${session.hostSessionId})`}`;
   });
-  if (open.length > max) lines.push(`- …and ${open.length - max} newer open tasks; task_list shows them all.`);
-  return `\n\nOpen tasks, oldest first:\n\n${lines.join("\n")}`;
+  return (max) => {
+    const lines = first(max);
+    if (open.length > max) lines.push(`- …and ${open.length - max} newer open tasks; task_list shows them all.`);
+    return `\n\nOpen tasks, oldest first:\n\n${lines.join("\n")}`;
+  };
 }
 
 const COUNTED_TASK_STATES: readonly [state: string, label: string][] = [[DONE, "done"], [IN_PROGRESS, "in progress"], ["failed", "failed"], ["in_review", "in review"]];
 
 /** The feature branches not yet merged, closed or abandoned, oldest first, each traced to its goal and review state; empty when none is. */
-function openFeatures(store: Store, max: number, tipOf: FeatureTips): string {
+function openFeatures(store: Store, tipOf: FeatureTips): (max: number) => string {
   const open = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).sort((a, b) => (a.id < b.id ? -1 : 1));
-  if (open.length === 0) return "";
-  const lines = open.slice(0, max).map((feature) => featureLine(store, feature, tipOf));
-  if (open.length > max) lines.push(`- …and ${open.length - max} newer open feature branches; feature_list shows them all.`);
-  return `\n\nOpen feature branches, oldest first:\n\n${lines.join("\n")}`;
+  if (open.length === 0) return () => "";
+  const first = firstLines(open, (feature) => featureLine(store, feature, tipOf));
+  return (max) => {
+    const lines = first(max);
+    if (open.length > max) lines.push(`- …and ${open.length - max} newer open feature branches; feature_list shows them all.`);
+    return `\n\nOpen feature branches, oldest first:\n\n${lines.join("\n")}`;
+  };
 }
 
 function featureLine(store: Store, feature: Feature, tipOf: FeatureTips): string {

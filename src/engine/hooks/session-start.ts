@@ -1,15 +1,15 @@
 // What a new session is told: the planner role, then the open work from the record, so the
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
-import { namingProgram, runningName } from "../platform/index.ts";
+import { namingProgram, RepoRefs, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
+import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapSection, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -24,6 +24,11 @@ export const CLOSED_ISSUE_TASKS_HEADING = "## Closed issues with tasks not finis
 export const MERGED_FEATURE_TASKS_HEADING = "## Merged feature branches with tasks not finished";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
+/**
+ * How the line of a host-file refresh opens (refreshProject, src/cli/updates/refresh.ts), a refresh that stopped part way
+ * included, as it may have replaced files. It is the first line of `refreshed`; every other line there tells of no refresh.
+ */
+const HOST_FILES_REFRESHED = /^tmb (?:refreshed|could not finish refreshing|could not refresh) this project's host files /;
 export const ATTRIBUTION_HEADING = "## Attribution lines";
 // Written with `tmb doctor` in backticks, so namingProgram names the running program in it (trustmybot/tmb#268).
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
@@ -41,12 +46,11 @@ function unansweredQuestionLines(store: Store, projectDir: string): string[] {
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
  * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
- * all are set, only the lines of the questions the Human has not answered, else empty.
+ * all are set, only the lines of the questions the Human has not answered, `unanswered`, else empty.
  */
-function emptySettingsSection(store: Store, projectDir: string, includeQuestions: boolean = true): string {
+function emptySettingsSection(store: Store, projectDir: string, unanswered: readonly string[]): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
-  const unanswered = includeQuestions ? unansweredQuestionLines(store, projectDir) : [];
   if (empty.length === 0) return unanswered.map((line) => `\n\n${line}`).join("");
   const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
   const detected = detectedSettings(projectDir);
@@ -78,10 +82,10 @@ const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participati
 /** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
 const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
 
-/** How a host is billed is the Human's answer alone, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
+/** The Human's answer on how a host is billed stands where its session file does not say, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
 function billingUnansweredLines(settings: Settings): string[] {
   const hosts = hostsWithNoBilling(settings).map(hostNameOf);
-  return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown.`];
+  return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown unless the host's session file says.`];
 }
 
 /** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */
@@ -289,7 +293,7 @@ function tidyClosedTasks(store: Store, projectDir: string, writeMarkers: readonl
  * during rework, at every start while it stays so. Empty when
  * there is nothing to say. Never throws.
  */
-function endedPullRequests(store: Store, projectDir: string, host: string | undefined, session: string | null): string {
+function endedPullRequests(store: Store, projectDir: string, host: string | undefined, session: string | null, refs: RepoRefs): string {
   const actor: Actor = host === undefined ? { kind: "human" } : session === null ? { kind: "agent", role: "planner", host } : { kind: "agent", role: "planner", host, session };
   try {
     // The previous planner session's start is read from the record's `sessions` table, which keeps
@@ -299,7 +303,8 @@ function endedPullRequests(store: Store, projectDir: string, host: string | unde
     const previous = store.previousSession(PLANNER_ROLE, session);
     // Ends written by this start come back from refreshPullRequestStates as lines, so the record is read up to the newest event before it.
     const through = store.newestEventId();
-    const moved = refreshPullRequestStates(store, actor, projectDir);
+    // No start waits for a remote: the process that follows it fetches, and the next refresh records what that brought.
+    const moved = refreshPullRequestStates(store, actor, projectDir, { refs, fetch: false });
     const window = { since: previous?.startedAt ?? null, through, exceptSession: previous?.id ?? null };
     const ended = [...recordedPullRequestEnds(store, window), ...moved, ...skippedGatesEnded(store, projectDir, readSettings(store), window)];
     const closed = closedUnmergedTasks(store);
@@ -371,7 +376,7 @@ type SessionStartOptions = {
   readonly unattended: boolean;
   readonly host: string | undefined;
   readonly feedback: FeedbackEnv | undefined;
-  /** The line on the host files an update refreshed; null when none were. */
+  /** What the hook found before the start: the host files an update refreshed first, then other lines, the age of the brief among them; null for none. */
   readonly refreshed: string | null;
   /** The one line on what doctor finds; `startingSession` is the record's id of the session this start opened, null when it opened none. */
   readonly doctor: ((projectDir: string, startingSession: string | null) => string | null) | undefined;
@@ -575,7 +580,7 @@ class SessionStart {
    */
   private markToldNotice(told: string, sent: string): void {
     const { feedback, refreshed } = this.options;
-    if (feedback === undefined || told === "" || refreshed !== null || !sent.includes(told)) return;
+    if (feedback === undefined || told === "" || (refreshed !== null && HOST_FILES_REFRESHED.test(refreshed)) || !sent.includes(told)) return;
     try {
       markFirstRunTold(feedback);
     } catch {
@@ -594,16 +599,19 @@ class SessionStart {
       if (session !== null && cleared) continueCleared(opened.store, session);
       if (session !== null) keepHostName(opened.store, opened.store.getSession(session), sessionTitle ?? "");
       tidyClosedTasks(opened.store, projectDir, this.writeMarkers);
-      const ended = endedPullRequests(opened.store, projectDir, host, session);
+      // The one reading of the branches this start judges, made after the clean-up, which deletes some.
+      const refs = new RepoRefs();
+      const ended = endedPullRequests(opened.store, projectDir, host, session, refs);
       // After the ends, so a merge this start recorded names the tasks it left behind.
       const behind = leftBehindTasks(opened.store);
       const stalled = stalledRunsPart(opened.store, new Date(), activity === undefined ? undefined : { projectDir, probe: activity });
-      // After the syncer's pass, which the hook runs before this, so it judges a fresh record (trustmybot/tmb#69).
-      const drift = taskDriftSection(opened.store, projectDir, runningName());
+      // Judged from the record as it is: the poll of the remote runs after this start (trustmybot/tmb#69).
+      const drift = taskDriftSection(opened.store, projectDir, runningName(), refs);
       const changed = drift === "" ? "" : `\n\n${drift}`;
-      const settings = emptySettingsSection(opened.store, projectDir);
-      const questions = unansweredQuestionLines(opened.store, projectDir).join("\n\n");
-      const unsetSettings = emptySettingsSection(opened.store, projectDir, false);
+      const unanswered = unansweredQuestionLines(opened.store, projectDir);
+      const settings = emptySettingsSection(opened.store, projectDir, unanswered);
+      const questions = unanswered.join("\n\n");
+      const unsetSettings = emptySettingsSection(opened.store, projectDir, []);
       const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
       this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
       const fromRemote = notes.map(({ text }) => `\n\n${text}`).join("");
@@ -626,19 +634,23 @@ class SessionStart {
       const pending = readPendingNews(opened.store, session, true);
       const pendingFull = pending.fit();
       const head = [frozen, attribution, gaps, pendingFull.text].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
-      // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
-      const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
+      // They answer as the git readers of feature_list's order do, so the start and `tmb feature order` agree on each tip.
+      const { tipOf: readTip, baseHeldBy } = openFeatureReaders(opened.store, projectDir, refs);
+      const tipOf = memoisedTipOf(opened.store, readTip, baseHeldBy);
       // By the host's session id, so a compaction, a resume and a restart keep the session's areas.
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
-      const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
+      const workAt = openWorkAt(opened.store, tipOf, areas);
+      const mapAt = projectMapAt(projectDir, opened.store);
+      // Only formats: what a size needs of the record, git and the graph is read above, once for them all.
       const renderWork = (size: ListSizes) => {
-        const issues = openWork(opened.store, size.work, tipOf, areas);
-        const afterStalled = `${missing(size.work)}${changed}${ended}${behind}`;
+        const issues = workAt(size.work);
+        const missing = missingAt(size.work);
+        const afterStalled = `${missing === "" ? "" : `\n\n${missing}`}${changed}${ended}${behind}`;
         const work = `${issues}${stalled(size.stalled)}${afterStalled}`;
         // Before the titles it speaks of, where a cut at the budget never reaches it.
         const withheld = hasWithheldTitle(work) ? `${TITLES_WITHHELD_LINE}\n\n` : "";
-        return { work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: projectMapSection(projectDir, opened.store, size.dirs) };
+        return { work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: mapAt(size.dirs) };
       };
       const rendered = sizes.map(renderWork);
       const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);

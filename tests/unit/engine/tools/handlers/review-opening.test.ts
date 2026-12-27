@@ -311,7 +311,7 @@ describe("a project in a subfolder of its repo", () => {
   const outcomes = { greets: "passed", waves: "failed" } as const;
   const writeReport = "cp results.xml out.xml";
 
-  /** Opens a standard review for the project in `app` of the repo, whose main folder has node_modules and `mainLock` as its lockfile. */
+  /** Opens a standard review for the project in `app` of the repo, whose main folder has a package in node_modules and `mainLock` as its lockfile. */
   async function openInSubfolder(run: string, mainLock: string): Promise<FeatureBrief> {
     const projectDir = path.join(project, "app");
     commitFile(project, "app/bun.lock", "new\n");
@@ -329,7 +329,8 @@ describe("a project in a subfolder of its repo", () => {
       commitFile(task.worktree, "app/results.xml", `${report(outcomes)}\n`);
       await taskClose(own, WORKER, allDone(own, task.id), at);
       writeFileSync(path.join(projectDir, "bun.lock"), mainLock);
-      mkdirSync(path.join(projectDir, "node_modules"));
+      mkdirSync(path.join(projectDir, "node_modules", "left-pad"), { recursive: true });
+      writeFileSync(path.join(projectDir, "node_modules", "left-pad", "index.js"), "");
       writeSetting(own, HUMAN, "shared_folders", ["node_modules"]);
       writeSetting(own, HUMAN, "pr_tests", { command: run, report: "out.xml" });
       return (await featureBriefOnGraph(own, PLANNER, asked("standard"), at)) as FeatureBrief;
@@ -348,11 +349,17 @@ describe("a project in a subfolder of its repo", () => {
     test(`${lockfiles} lockfiles: a command that makes the folder at the repo's top opens the review`, async () => {
       expect((await openInSubfolder(`mkdir ../node_modules; ${writeReport}`, mainLock)).reviewLine).toBeDefined();
     });
-
-    test(`${lockfiles} lockfiles: a command that makes no folder is refused, naming it`, async () => {
-      expect((await asyncRefusal(() => openInSubfolder(writeReport, mainLock))).message).toContain("node_modules is still missing");
-    });
   }
+
+  test("equal lockfiles: a command that makes no folder opens the review, with the main folder's packages linked", async () => {
+    const given = await openInSubfolder(`test -L node_modules/left-pad && test -f node_modules/left-pad/index.js && ${writeReport}`, "new\n");
+    expect(given.reviewLine).toBeDefined();
+    expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+  });
+
+  test("differing lockfiles: a command that makes no folder is refused, naming it", async () => {
+    expect((await asyncRefusal(() => openInSubfolder(writeReport, "old\n"))).message).toContain("node_modules is still missing");
+  });
 });
 
 describe("a brief read without a clean result", () => {
@@ -874,7 +881,6 @@ describe("the base moved on while the branch lacks its tip", () => {
   const BASE = "release/next";
   const QUEUE = JSON.stringify([{ type: "pull_request", parameters: {} }, { type: "merge_queue", parameters: { merge_method: "SQUASH" } }]);
   const LONG = Array.from({ length: 30 }, (_, line) => `line ${line}\n`).join("");
-  const MANY = Array.from({ length: 7 }, (_, index) => `many-${index}.txt`);
   const edited = (from: string, to: string) => LONG.replace(from, to);
   let calls: string[];
   let answer: GhResult;
@@ -913,7 +919,7 @@ describe("the base moved on while the branch lacks its tip", () => {
     }
     writeSetting(store, HUMAN, "base_branch", BASE);
     writeSetting(store, HUMAN, "issue_remote", "upstream");
-    advance({ "long.txt": LONG, ...Object.fromEntries(MANY.map((file) => [file, LONG])), "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
+    advance({ "long.txt": LONG, "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const task = startTask(["results.xml"], { feature: FEATURE });
     commitAll(task.worktree, { "results.xml": `${report({ greets: "passed", waves: "failed" })}\n`, ...files });
@@ -974,26 +980,28 @@ describe("the base moved on while the branch lacks its tip", () => {
     });
   }
 
-  test("with a merge queue a conflict and a file both changed each refuse the review, saying which, a renamed file included", async () => {
-    const ofBranch = Object.fromEntries(["long.txt", ...MANY].map((file) => [file, edited("line 2\n", "the branch's\n")]));
-    const held = await forked(ofBranch);
-    const refusals: { move: () => void; says: string }[] = [
-      { move: () => advance({ "long.txt": edited("line 2\n", "the base's\n") }), says: "the two merge with a conflict" },
-      // The next ones merge cleanly.
-      { move: () => advance({ "long.txt": edited("line 28\n", "the base's\n") }), says: "both changed long.txt" },
-      { move: () => (git(project, "mv", "long.txt", "renamed.txt"), advance({ "elsewhere.txt": "new\n" })), says: "both changed long.txt" },
-      { move: () => advance(Object.fromEntries(MANY.map((file) => [file, edited("line 28\n", "the base's\n")]))), says: `both changed ${MANY.slice(0, 5).join(", ")} and 2 more` },
-    ];
-    for (const { move, says } of refusals) {
-      git(project, "reset", "-q", "--hard", held);
-      move();
-      const { message } = await asyncRefusal(() => planner("standard"));
-      expect(message).toContain(`(${base()}), so the review was not opened. Merge ${BASE} into ${FEATURE}`);
-      expect(message).toEndWith(`the review does not hold without its new commits: ${says}`);
-    }
-    expect((await planner()).lacksBase).toEqual({ reviewHolds: false, why: expect.stringContaining("both changed") });
+  test("with a merge queue a conflict refuses the review, and says so", async () => {
+    await forked({ "long.txt": edited("line 2\n", "the branch's\n") });
+    advance({ "long.txt": edited("line 2\n", "the base's\n") });
+    const { message } = await asyncRefusal(() => planner("standard"));
+    expect(message).toContain(`(${base()}), so the review was not opened. Merge ${BASE} into ${FEATURE}`);
+    expect(message).toEndWith("the review does not hold without its new commits: the two merge with a conflict");
+    expect((await planner()).lacksBase).toEqual({ reviewHolds: false, why: expect.stringContaining("the two merge with a conflict") });
     expect(runs()).toBe(0);
   });
+
+  for (const { what, move } of [
+    { what: "changed other lines of a file the branch changed", move: () => advance({ "long.txt": edited("line 28\n", "the base's\n") }) },
+    { what: "renamed a file the branch changed", move: () => (git(project, "mv", "long.txt", "renamed.txt"), advance({})) },
+  ]) {
+    test(`with a merge queue the review opens and passes when the base ${what} and the two merge cleanly`, async () => {
+      const held = await forked({ "long.txt": edited("line 2\n", "the branch's\n") });
+      move();
+      const opened = await planner("standard");
+      expect(opened).toMatchObject({ holdsBase: false, lacksBase: { reviewHolds: true, why: expect.stringContaining("they merge without a conflict") }, tests: { results: [{ base: held }] } });
+      expect((await pass()).covered).toBe(true);
+    });
+  }
 
   test("without a queue, or when GitHub cannot be asked, the refusal stands, and says which", async () => {
     await forked();

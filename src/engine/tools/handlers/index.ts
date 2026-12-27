@@ -12,7 +12,7 @@ export * from "./skill-eval.ts";
 export { type CheckoutBlocker, keptCheckouts, removeTaskCheckout, retryKeptCheckouts, sweepMarkerOnlyFolders, taskCheckoutBlocker, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
 export { moveIssues } from "./issue-status.ts";
 export { commitsWithUnsentMark, type PushedMarksOptions, sendPushedMarks, trySendPendingMarks, type WaitingMarks } from "./marks.ts";
-export { closedUnmergedTasks, featureStateAfterPullRequest, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
+export { closedUnmergedTasks, featureStateAfterPullRequest, fetchDeliveryBases, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";

@@ -56,8 +56,8 @@ function gateEventType(event: string): string {
   return event;
 }
 
-/** What unfinished work is read with: the time, the hosts' probe, the session whose start is asking, and whether slow runs are named. */
-export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSession?: string | null; slowRuns?: boolean };
+/** What unfinished work is read with: the time, the hosts' probe, the session whose start is asking and when it did, and whether slow runs are named. */
+export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSession?: string | null; startedAt?: string | null; slowRuns?: boolean };
 
 /**
  * Runs past their role's usual time, host sessions and check runs with a start and no end, open code
@@ -65,9 +65,9 @@ export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSe
  * what may be stuck. A run under its role's threshold is running normally, and a session its host shows
  * active is in use, so neither is here. A docs task has no run, as the planner writes it itself
  * (trustmybot/tmb#460). `startingSession`, the record's id of a session whose start is asking, is left
- * out: it has just started, so it is not stuck.
+ * out, and so is each session started since `startedAt`: they have just started, so they are not stuck.
  */
-export function unfinishedWork(store: Store, { now = new Date(), hosts, startingSession = null, slowRuns = true }: UnfinishedOptions = {}): string[] {
+export function unfinishedWork(store: Store, { now = new Date(), hosts, startingSession = null, startedAt = null, slowRuns = true }: UnfinishedOptions = {}): string[] {
   const withRuns = store.tasksWithRuns();
   const lines = [
     ...stalledRuns(store, now, hosts)
@@ -75,7 +75,7 @@ export function unfinishedWork(store: Store, { now = new Date(), hosts, starting
       .map(stalledRunLine),
     ...store
       .unendedSessions()
-      .filter((session) => session.id !== startingSession && !sessionActive(session, now, hosts))
+      .filter((session) => session.id !== startingSession && !(startedAt !== null && session.startedAt >= startedAt) && !sessionActive(session, now, hosts))
       .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
     ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
     ...store
@@ -89,7 +89,7 @@ export function unfinishedWork(store: Store, { now = new Date(), hosts, starting
   return lines;
 }
 
-export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store, options: Pick<UnfinishedOptions, "startingSession" | "slowRuns"> = {}): Finding {
+export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store, options: Omit<UnfinishedOptions, "now" | "hosts"> = {}): Finding {
   const lines = unfinishedWork(store, { ...options, now: env.now(), hosts: { projectDir, probe: activityProbeOf(env.adapters) } });
   if (lines.length === 0) {
     return finding("unfinished work", { status: "ok", summary: "every open run is within its role's usual time, every session has an end or is active, and every open code task has a run" });

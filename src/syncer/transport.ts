@@ -59,7 +59,7 @@ export function ghArgs(request: Request): string[] {
 }
 
 /**
- * `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its poll was given up.
+ * `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its lookup was given up.
  * A log is asked for without LOG_FLAG once this gh refused the flag.
  */
 export function askThroughGh(cwd: string, stop?: AbortSignal): Ask {

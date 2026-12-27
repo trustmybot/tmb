@@ -1,9 +1,9 @@
 // Reading feature branches and the base branch in git: the base a branch is cut from, a branch's
 // folder and tip, and the feature branch a task starts on.
 import { runningName } from "../../platform/index.ts";
-import { fetchedRefs, gitFailure, runGit, upstreamRemotesOf } from "../../platform/index.ts";
+import { ancestry, fetchedRefs, gitFailure, type RepoRefs, runGit, upstreamRemotesOf } from "../../platform/index.ts";
 import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
-import type { BaseHeldBy, Feature, Store, TipOf } from "../../record/index.ts";
+import { type BaseHeldBy, type Feature, OPEN_FEATURE_STATES, type Store, type TipOf } from "../../record/index.ts";
 import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED, ORIGIN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, isAncestor } from "./fold.ts";
@@ -127,6 +127,47 @@ export function baseHeldReader(store: Store, projectDir: string): BaseHeldBy {
     }
     return isAncestor(dir, base, tip);
   };
+}
+
+/**
+ * featureTipReader and baseHeldReader for one session start, which asks both of every open feature
+ * branch: the tips come from `refs`, each base is read once, and the first question about a base
+ * settles it for all the open branches together.
+ */
+export function openFeatureReaders(store: Store, projectDir: string, refs: RepoRefs): { tipOf: TipOf; baseHeldBy: BaseHeldBy } {
+  const bases = new Map<string, string | null>();
+  const baseOf = (dir: string, feature: Feature): string | null => {
+    const issueRemote = issueRemoteOf(readSettings(store), feature.repo);
+    const key = JSON.stringify([dir, issueRemote, feature.baseBranch]);
+    if (!bases.has(key)) {
+      try {
+        bases.set(key, knownBase(dir, issueRemote, feature.baseBranch, `the feature branch ${feature.name}`));
+      } catch {
+        bases.set(key, null);
+      }
+    }
+    return bases.get(key)!;
+  };
+  const tipOf: TipOf = (feature) => {
+    try {
+      return refs.commitOf(featureDir(store, projectDir, feature), branchRef(feature.name));
+    } catch {
+      return null;
+    }
+  };
+  let held: Map<string, boolean | null> | null = null;
+  const settleAll = (): Map<string, boolean | null> => {
+    const read = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).flatMap((feature) => {
+      const tip = tipOf(feature);
+      if (tip === null) return [];
+      const dir = featureDir(store, projectDir, feature);
+      return [{ id: feature.id, dir, tip, base: baseOf(dir, feature) }];
+    });
+    const known = read.flatMap(({ id, dir, tip, base }) => (base === null ? [] : [{ id, dir, ancestor: base, descendant: tip }]));
+    const answers = ancestry(known);
+    return new Map<string, boolean | null>([...read.map(({ id }) => [id, null] as const), ...known.map(({ id }, at) => [id, answers[at] === true] as const)]);
+  };
+  return { tipOf, baseHeldBy: (feature) => (held ??= settleAll()).get(feature.id) ?? null };
 }
 
 /**

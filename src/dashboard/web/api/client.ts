@@ -120,6 +120,65 @@ export interface IssuePullRequest {
 /** A field's value; an issue's state goes with its status, under the field `state`. */
 export type PendingValue = string | string[] | { state?: string; status?: string | null } | null;
 
+/** One edit of a text on GitHub: the login, null for an account GitHub no longer names, when, and whether it is the user's own. */
+export interface TextEditor {
+  login: string | null;
+  at: string;
+  yours: boolean;
+}
+
+/** An edit somebody else made on GitHub of a text of the user's: `open` waits for their answer, `kept` is answered and not on GitHub yet, and `checking`, only in a refused answer, waits until GitHub said who edited it. */
+export interface ShownRemoteEdit {
+  id: string;
+  target: { kind: 'issue' | 'comment' | 'note' | 'decision'; id: string };
+  field: 'title' | 'body';
+  mine: string;
+  theirs: string;
+  /** Newest first; empty where GitHub does not say. */
+  editors: readonly TextEditor[];
+  /** Whether `editors` are all there were. */
+  sure: boolean;
+  /** Stands for `theirs` in an answer. */
+  token: string;
+  state: 'open' | 'kept' | 'checking';
+  /** Why the user's text, once kept, stays in tmb alone; null where a sync puts it back on GitHub. */
+  why: string | null;
+  /** Said where the user's own edit is the newest. */
+  note?: string;
+}
+
+/** One of GET /api/remote-edits: an edited issue title that waits for the user, with its issue. */
+export interface EditedTitle {
+  on: { id: string; url: string | null; repo: string | null };
+  edit: ShownRemoteEdit;
+}
+
+export interface RemoteEditAnswer {
+  id: string;
+  token: string;
+  keep: 'mine' | 'remote';
+}
+
+/** What came of one answer; a refused one has `why`, and the edit as it stands unless it is settled. */
+export interface AnsweredRemoteEdit {
+  id: string;
+  result: 'taken' | 'kept' | 'refused';
+  why?: string;
+  edit?: ShownRemoteEdit;
+}
+
+/** An edit by somebody else that ticked required outcomes nobody confirmed; `tickedBy` is null where GitHub does not say. */
+export interface ShownTicks {
+  id: string;
+  outcomes: { outcome: string; tickedBy: TextEditor | null }[];
+}
+
+export interface ConfirmedTicks {
+  id: string;
+  result: 'confirmed' | 'refused';
+  why?: string;
+}
+
 /** One field's change that waits for GitHub, or, in `conflict`, for the user: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
 export interface PendingChange {
   id: string;
@@ -132,6 +191,9 @@ export interface PendingChange {
   theirs?: PendingValue;
   theirsChangedAt?: string;
   theirsChangedBy?: string | null;
+  /** Who edited `theirs`, newest first, where GitHub was asked; `theirsSure` says whether that is everyone. */
+  theirsEditors?: readonly TextEditor[];
+  theirsSure?: boolean;
   /** Replaces GitHub's value when sent back as `replace_remote`. */
   token?: string;
   /** The answer to a send of it never came, so GitHub may already hold it. */
@@ -146,6 +208,9 @@ export interface FieldConflict {
   changedAt?: string;
   changedBy?: string | null;
   token?: string;
+  /** Who edited `theirs`, newest first, where GitHub was asked; `sure` says whether that is everyone. */
+  editors?: readonly TextEditor[];
+  sure?: boolean;
 }
 
 /** The top-level parent issue: why the issues below it are done. */
@@ -172,6 +237,9 @@ export interface IssueDetail {
   milestones: string[];
   /** The user's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
   pending: PendingChange[];
+  /** The edits somebody else made on GitHub of its texts, those left out that a change in `pending` waits on. */
+  remote_edits: ShownRemoteEdit[];
+  ticks_to_confirm: ShownTicks[];
   /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
   changed_on_remote: string[];
 }
@@ -187,6 +255,8 @@ export interface PullRequestDetail {
   tasks_usage: TasksUsage;
   /** One entry for each issue it closes that the record holds and each issue of its tasks. */
   issue_tasks: IssueTaskShare[];
+  /** The edits somebody else made on GitHub of the user's comments on it. */
+  remote_edits: ShownRemoteEdit[];
 }
 
 /** A pull request as the tasks bound to it name it; `number` is null when its url ends in none. */
@@ -1689,7 +1759,7 @@ async function readIssue(client: QueryClient, id: string): Promise<IssueDetail> 
 }
 
 /** Ends once the record is read again after a write. Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it. */
-const readAfterWrite = (client: QueryClient, id: string) => Promise.all([refetchRecordReads(client), client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' })]);
+const readAfterWrite = (client: QueryClient, ...ids: string[]) => Promise.all([refetchRecordReads(client), ...ids.map((id) => client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' }))]);
 
 /** Refuses an answer to a kept change that is no longer the one the person was shown, by a read made right before the answer is sent. */
 async function refuseUnseenEdits(client: QueryClient, id: string, answers: NonNullable<IssueWrite['answers']>): Promise<void> {
@@ -1802,6 +1872,38 @@ export function useIssueWrite(id: string, action: IssueAction, onRefused?: (erro
     mutationFn: (write: IssueWrite) => issueWrites(id).run(() => sendIssueChange(client, id, action, write)),
     onError: (error, write) => onRefused?.(error, write),
   });
+}
+
+/** Sends `body` in the line of writes `line`, a page's issue or pull request, and ends once the page, and the reads kept of `issueIds`, read the record again. */
+async function postInLine<T>(client: QueryClient, line: string, path: string, body: Row, result: string, issueIds: readonly string[] = [line]): Promise<T> {
+  return issueWrites(line).run(async () => {
+    try {
+      return (await postJson(path, body))[result] as T;
+    } finally {
+      await readAfterWrite(client, ...issueIds);
+    }
+  });
+}
+
+/** Answers edits somebody else made on GitHub, each by itself, in the line of the page of `id`. */
+export function useRemoteEditAnswers(id: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (answers: readonly RemoteEditAnswer[]) => postInLine<AnsweredRemoteEdit[]>(client, id, 'remote-edits/answer', { answers }, 'answers') });
+}
+
+/** Answers edited titles of several issues in one call. */
+export function useEditedTitleAnswers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (answered: readonly { issueId: string; answer: RemoteEditAnswer }[]) =>
+      postInLine<AnsweredRemoteEdit[]>(client, 'edited-titles', 'remote-edits/answer', { answers: answered.map(({ answer }) => answer) }, 'answers', answered.map(({ issueId }) => issueId)),
+  });
+}
+
+/** Confirms the outcomes somebody else ticked on issue `id`, by the ids of its `ticks_to_confirm`. */
+export function useTicksConfirm(id: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (ids: readonly string[]) => postInLine<ConfirmedTicks[]>(client, id, 'ticks/confirm', { ids }, 'confirmed') });
 }
 
 export interface IssueChoices {

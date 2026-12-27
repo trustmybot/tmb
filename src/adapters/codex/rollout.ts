@@ -1,17 +1,17 @@
-// What a Codex rollout file holds that tmb records: the model and effort of the last turn_context, the provider,
+// What a Codex rollout file holds that tmb records: the model and effort of the last turn_context, the provider, how it is billed,
 // the session's token total from the last token_count with a total, and the model's tool calls. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
-import type { ModelUsage, SessionReading } from "../../engine/index.ts";
+import type { Billing, ModelUsage, SessionReading } from "../../engine/index.ts";
 import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
 import { rolloutOf } from "./activity.ts";
 import { API_RUN } from "./host.ts";
 
 /** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
-export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
+export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; billing: Billing | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
 
-const NOTHING: RolloutReading = { model: null, effort: null, providerId: null, provider: null, usage: null, tools: null };
+const NOTHING: RolloutReading = { model: null, effort: null, providerId: null, provider: null, billing: null, usage: null, tools: null };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -55,14 +55,14 @@ function linesOf(rollout: string): RolloutLine[] {
 const metaOf = (lines: readonly RolloutLine[]): JsonObject | undefined => lines.find(({ type }) => type === "session_meta")?.payload;
 
 /**
- * The lines the rollout's own thread wrote. A forked thread's rollout opens with a copy of its parent's
- * history, which names no thread; its own part starts at the first line that names it.
+ * The lines the rollout's own thread wrote; null when a fork's cannot be told from its parent's. A forked thread's
+ * rollout opens with a copy of its parent's history, which names no thread; its own part starts at the first line that names it.
  */
-function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] {
+function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] | null {
   const meta = metaOf(lines);
   if (meta === undefined || text(meta.forked_from_id) === null) return lines;
   const start = lines.findIndex(({ payload }) => payload.thread_id !== undefined && payload.thread_id === meta.id);
-  return start === -1 ? lines : lines.slice(start);
+  return start === -1 ? null : lines.slice(start);
 }
 
 /** The index of the first line written at `since` or later, as Codex goes on in one file when it resumes a thread; the number of lines when there is none. */
@@ -74,10 +74,32 @@ function firstLineSince(lines: readonly RolloutLine[], since: string): number {
   return first === -1 ? lines.length : first;
 }
 
+const isTokenCount = ({ type, payload }: RolloutLine): boolean => type === "event_msg" && payload.type === "token_count";
+
 /** The thread's token total a line reports; null for any other line. */
-function totalOf({ type, payload }: RolloutLine): { info: JsonObject; total: JsonObject } | null {
-  if (type !== "event_msg" || payload.type !== "token_count" || !isObject(payload.info) || !isObject(payload.info.total_token_usage)) return null;
-  return { info: payload.info, total: payload.info.total_token_usage };
+function totalOf(line: RolloutLine): { info: JsonObject; total: JsonObject } | null {
+  const { info } = line.payload;
+  if (!isTokenCount(line) || !isObject(info) || !isObject(info.total_token_usage)) return null;
+  return { info, total: info.total_token_usage };
+}
+
+/**
+ * Codex's plan words that prove no subscription: three plans billed by use, and `unknown`, its word for any plan it does not recognise.
+ * `PlanType` in codex-rs/protocol/src/account.rs lists them.
+ */
+const PLANS_NOT_SUBSCRIPTIONS: readonly string[] = ["self_serve_business_usage_based", "enterprise_cbp_usage_based", "hc_consumption", "unknown"];
+
+/**
+ * How the thread whose own lines are `lines` is billed: by a subscription when a token count names a plan, by the API when the thread
+ * used tokens on OpenAI's own provider under rate limits that name none. Null when they do not say, as when any names one of `PLANS_NOT_SUBSCRIPTIONS`.
+ */
+function billingOfLines(lines: readonly RolloutLine[], provider: string | null): Billing | null {
+  const counts = lines.filter(isTokenCount);
+  const limits = counts.map(({ payload }) => payload.rate_limits).filter(isObject);
+  const plans = limits.map(({ plan_type }) => text(plan_type)).filter((plan) => plan !== null);
+  if (plans.some((plan) => PLANS_NOT_SUBSCRIPTIONS.includes(plan))) return null;
+  if (plans.length > 0) return "subscription";
+  return provider === API_RUN.recordedProvider && limits.length > 0 && counts.some((line) => totalOf(line) !== null) ? "api" : null;
 }
 
 /** The response items that are the model's calls of a tool. A script the model runs with its `exec` tool is one call, whatever the script calls. */
@@ -173,8 +195,10 @@ export function readingOfRollout(rollout: string, since?: string): RolloutReadin
   // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the id tmb makes for a start on the user's API key.
   const providerId = text(metaOf(lines)?.model_provider);
   const provider = providerId !== null && isInlineProviderId(API_RUN.providerPrefix, providerId) ? API_RUN.recordedProvider : providerId;
-  const tools = lines.length === 0 ? null : toolsOf(since === undefined ? ownLines(lines) : lines.slice(start));
-  return { model, effort, providerId, provider, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
+  const own = since === undefined ? ownLines(lines) : lines.slice(start);
+  const tools = lines.length === 0 ? null : toolsOf(own ?? lines);
+  const billing = own === null ? null : billingOfLines(own, provider);
+  return { model, effort, providerId, provider, billing, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
 }
 
 /** Reads the rollout at `file`, from `since` on when it is given; nothing when the path is missing, null or unreadable. */
@@ -239,10 +263,10 @@ export function totalBefore(file: string | null, since: string): JsonObject | nu
   }
 }
 
-/** What a main session's own rollout at `file` says of it, from `since` on when it is given: its tokens, effort, provider and tool calls. */
+/** What a main session's own rollout at `file` says of it, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */
 export function sessionReadingOf(file: string | undefined | null, since?: string): SessionReading {
-  const { usage: cost, effort, provider, tools } = readRollout(file, since);
-  return { cost, effort, provider, ...(tools ?? {}) };
+  const { usage: cost, effort, provider, billing, tools } = readRollout(file, since);
+  return { cost, effort, provider, billing, ...(tools ?? {}) };
 }
 
 /** The spawn name and parent thread recorded in a subagent's session metadata. */
