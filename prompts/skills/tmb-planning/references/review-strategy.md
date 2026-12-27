@@ -61,16 +61,16 @@ Every review, standard, deep or panel, opens with your `feature_brief` call with
 - **Reading runs nothing.** Without `review`, the call only reads the brief; while the tests have no clean result it gives no start and says to open the review.
 
 ## Let the reviewer read first
-A fault found by reading costs minutes; found after the tests, it costs their run again. So where the host lets you resume a subagent, start the reviewer before you open the review, or while its tests run:
-1. Head its prompt with the `feature=<name>` line, and say: read first, the tests have not run, record no verdict.
-2. It names a fault that would block: fix it in a task on the branch before you open the review, or, when the tests run already, before a deep part starts. Check the finding first, as you do a verdict's.
-3. The tests are clean: resume the same reviewer with the same first line and say so. It records the verdict.
+A fault found by reading costs minutes; found after the tests, it costs their run again. So where the host lets you resume a subagent, start the reviewer before you open the review:
+1. Head its prompt with a `feature=<name>` line, which you write yourself, as the brief gives none yet. Say: read first, the review is not open, record no verdict.
+2. It names a fault that would block: check the finding as you do a verdict's, then fix it in a task on the branch. Open the review only then: one call runs the standard and the deep tests with no stop between.
+3. The review is open and its tests are clean: resume the same reviewer with the same first line and say so. It records the verdict.
 
 A brief with `startOn` starts a program you cannot resume: open the review first there. So does a panel. For a small change whose tests take a minute or two, open the review first too.
 
 ## Keep a review short
 - **Open it when the branch's work is done.** Each new commit is another round.
-- **After a pass, only a fix for a failed check or a review comment goes on that branch.** Other work gets its own.
+- **After a pass, put on the branch only a fix for a failed check or a review comment, and work that builds on what the branch holds.** Each is another round. Work that can stand alone gets its own branch.
 - **A later round judges the fix, not the branch again.** Do not ask for more in the reviewer's prompt unless you have a reason, and name it there.
 
 ## Check on a running reviewer
