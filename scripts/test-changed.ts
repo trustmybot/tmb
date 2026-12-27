@@ -34,7 +34,8 @@
 // base is. The change is then a fix, and only the unit tests it touches directly run beside tests/lint, unless it
 // reaches every test: each changed test file, the tests that import a changed file themselves, those named after one
 // (tests/unit/engine/graph/find*.test.ts for src/engine/graph/find.ts), and those that name a changed file by its path
-// or use a changed helper, themselves. A changed code file with no such test takes the nearest ones: those that touch
+// or use a changed helper, themselves. A string that is the file's name or a path ending with it counts too, unless
+// another file of the tip has that name. A changed code file with no such test takes the nearest ones: those that touch
 // the files that import it in the same way or, when these have none, the files that import those, and so on outwards to
 // the first step with a test. With none at any step, and for a deleted file or one that is not code, it takes the wide
 // pick, a first round's, for that file. A line names each such file that adds tests, which of the two it takes and how
@@ -508,6 +509,7 @@ function testsTouched(changes: Change[], tree: string, orders: Orders): string[]
     .filter((test) => !orders.leftOut.includes(test))
     .map((test) => ({ test, code: codeOf(path.join(tree, test)), imports: new Set(importsOf(path.join(tree, test))) }));
   const users = usersOf(changes, tree, true);
+  const files = [...new Bun.Glob("**/*").scanSync({ cwd: tree, dot: true })];
   const touchedBy = (file: string): string[] => {
     const stem = moduleTests(file) && `${UNIT}/${file.slice(0, file.length - path.extname(file).length).replace(/^src\//, "")}`;
     const isNamedAfter = (test: string) => stem !== undefined && test.startsWith(stem) && !test.slice(stem.length).includes("/");
@@ -515,8 +517,11 @@ function testsTouched(changes: Change[], tree: string, orders: Orders): string[]
     const name = file.includes("/") ? namePattern([file]) : undefined;
     // Every form of the path ends in it, and to look for it first is far quicker than the pattern.
     const last = path.posix.basename(file);
+    // A test can join the path from a constant, so its last string alone names the file, unless the tip has another file of that name.
+    const isUniqueName = name !== undefined && files.every((each) => (path.posix.basename(each) === last) === (each === file));
+    const endsWithName = isUniqueName ? new RegExp(`["'\`/]${last.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`) : undefined;
     const using = users.get(file) ?? [];
-    return tests.filter(({ test, code, imports }) => test === file || isNamedAfter(test) || imports.has(path.join(tree, file)) || using.includes(test) || (code.includes(last) && name?.test(code))).map(({ test }) => test);
+    return tests.filter(({ test, code, imports }) => test === file || isNamedAfter(test) || imports.has(path.join(tree, file)) || using.includes(test) || (code.includes(last) && (name?.test(code) || endsWithName?.test(code)))).map(({ test }) => test);
   };
   // Those that use a changed helper under tests/lib are kept to the changed modules, by testsOfHelpers.
   const touched = new Set(testsOfHelpers(changes, changes.flatMap(({ file }) => moduleTests(file) ?? []), orders, users));

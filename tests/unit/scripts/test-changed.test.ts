@@ -918,6 +918,25 @@ process.exit(first ? 1 : status!);
           expect(fixed(() => write(PANEL, "export const Panel = 2;\n"), { before: loads }).ran).toEqual(["lint", "pins"]);
         });
 
+        /** Tests that join a path from a constant: to Panel.tsx, to its bare name, and to a name that only ends in it. */
+        const joins = () => {
+          loads();
+          const constant = `import path from "node:path";\nconst WEB = path.join(import.meta.dir, "web");`;
+          stub("tests/unit/dashboard/joined.test.ts", "joined", constant, `path.join(WEB, "shared", "Panel.tsx");`);
+          stub("tests/unit/b/bare.test.ts", "bare", constant, `path.join(WEB, "Panel.tsx");`);
+          stub("tests/unit/b/in-one.test.ts", "in-one", constant, `path.join(WEB, "shared/Panel.tsx");`);
+          stub("tests/unit/b/longer.test.ts", "longer", constant, `path.join(WEB, "SidePanel.tsx");`);
+        };
+
+        test("runs the tests that join its path from a constant", () => {
+          expect(fixed(() => write(PANEL, "export const Panel = 2;\n"), { before: joins }).ran).toEqual(["bare", "in-one", "joined", "lint", "pins"]);
+        });
+
+        test("runs none by a file name that another file of the tip shares", () => {
+          const before = () => (joins(), write("src/b/Panel.tsx", "export const Panel = 1;\n"));
+          expect(fixed(() => write(PANEL, "export const Panel = 2;\n"), { before }).ran).toEqual(["lint", "pins"]);
+        });
+
         test("runs the wide pick for the changed file that no test touches directly, and says so", () => {
           const run = fixed(() => (write("src/dashboard/web/shared/Card.tsx", "export const Card = 2;\n"), editA()), { before: () => (loads(), around()) });
           expect(run.ran).toEqual(["a", "dashboard", "direct", "lint", "named", "pins"]);
