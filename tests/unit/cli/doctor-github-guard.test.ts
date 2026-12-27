@@ -16,6 +16,7 @@ setUpEachTest();
 const CHECK = "github guards";
 const PROTECTION = "repos/acme/app/branches/main/protection";
 const RULES = "repos/acme/app/rules/branches/main";
+const REPO = "repos/acme/app";
 
 /** The page of the base's rules that `endpoint` asks for, as GitHub cuts it: 30 unless the ask gives a size. */
 function rulesPage(answers: Record<string, GhResult>, endpoint: string): GhResult | undefined {
@@ -182,6 +183,7 @@ describe("a base with a merge queue", () => {
     const { findings, guard, asked } = guards({
       [PROTECTION]: unprotected,
       [RULES]: json([GUARDED, ...rules]),
+      [REPO]: json({ allow_auto_merge: true }),
       [WORKFLOWS]: json(names.map((name) => ({ name, path: `.github/workflows/${name}`, sha: `sha-${name}` }))),
       ...Object.fromEntries(names.map((name) => [`repos/acme/app/git/blobs/sha-${name}`, json({ encoding: "base64", content: Buffer.from(files[name]!).toString("base64") })])),
       ...more,
@@ -324,6 +326,45 @@ describe("a base with a merge queue", () => {
     expect(said[0]!.summary).toContain("the merge queue's rulesets: ");
     expect(said[0]!.summary).toContain(why);
     expect(asked).not.toContain(WORKFLOWS);
+  });
+
+  test.each([
+    ["no check is required", []],
+    ["a required check runs in the queue", [requires("tmb/review")]],
+  ])("a repo that does not allow auto-merge is warned of once when %s, with the setting to turn on", (_what, rules) => {
+    const { said } = queued([QUEUE, ...rules], { "mark.yml": MARK }, { [REPO]: json({ allow_auto_merge: false }) });
+    expect(said.map(({ status }) => status)).toEqual(["warn"]);
+    expect(said[0]!.summary).toContain("`gh pr merge` cannot queue a pull request");
+    expect(said[0]!.fix!.say).toContain("in acme/app's Settings > General > Pull Requests, turn on 'Allow auto-merge'");
+    expect(said[0]!.fix!.say).toContain("tmb never changes this setting");
+    expect(said[0]!.fix!.apply).toBeUndefined();
+  });
+
+  test("a repo that does not allow auto-merge is warned of beside the queue's other gaps", () => {
+    const { said } = queued([QUEUE, requires("test")], { "ci.yml": "on: push\njobs:\n  test:\n    runs-on: x\n" }, { [REPO]: json({ allow_auto_merge: false }) });
+    expect(said.map(({ summary }) => summary)).toEqual([expect.stringContaining("auto-merge"), expect.stringContaining("requires test,")]);
+  });
+
+  test.each([
+    ["allows auto-merge", { allow_auto_merge: true }],
+    ["does not show the setting", { name: "app" }],
+  ])("nothing is said of a repo that %s", (_what, body) => {
+    const { said, asked } = queued([QUEUE], {}, { [REPO]: json(body) });
+    expect(said).toEqual([]);
+    expect(asked).toContain(REPO);
+  });
+
+  test("with no queue the repo is not asked for its auto-merge setting", () => {
+    const { said, asked } = queued([requires("tmb/review")], { "mark.yml": MARK }, { [REPO]: json({ allow_auto_merge: false }) });
+    expect(said).toEqual([]);
+    expect(asked).not.toContain(REPO);
+  });
+
+  test("a repo that cannot be read is a could not check that names the setting", () => {
+    const { said } = queued([QUEUE], {}, { [REPO]: { ok: false, why: "gh: Server Error (HTTP 500)", notFound: false } });
+    expect(said.map(({ status }) => status)).toEqual(["ok"]);
+    expect(said[0]!.summary).toContain("could not check");
+    expect(said[0]!.summary).toContain("auto-merge setting: gh: Server Error (HTTP 500)");
   });
 
   test("a workflow file or an answer that cannot be read is a plain could not check", () => {

@@ -300,7 +300,7 @@ function pullRequestsSynced(store: Store, projectDir: string): (repo: string | n
 }
 
 /**
- * In a repo with pull requests off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
+ * In a repo with pull requests off no syncer sends a mark that still waits after its push (marks.ts), so a tool call that refreshes the
  * branches does, for each commit a remote-tracking branch holds: asking git costs less than asking
  * GitHub about a commit nobody pushed. Never throws.
  */

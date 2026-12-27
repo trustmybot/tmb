@@ -1,13 +1,19 @@
 // The mark on GitHub, against a stand-in for GitHub: a pass, a fail and a waiver each set the
 // commit status tmb/review on the reviewed commit; a mark that could not be sent is recorded and
-// sent at the next occasion. The project's origin has a GitHub address that git rewrites to a bare
+// sent at the next occasion, the push of its commit among them. The project's origin has a GitHub address that git rewrites to a bare
 // repository.
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { writeSettings } from "../../lib/config.ts";
 import { githubStandIn } from "../../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { closing, briefTicks } from "../../lib/checklist.ts";
+import { git as gitIn } from "../../lib/git.ts";
+import { TMB_COMMAND } from "../../lib/paths.ts";
+import { a, PLANNER, scratch as workspaceScratch, setUpEachTest, withStore, workspace } from "../../unit/engine/workspace/workspace-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -54,4 +60,47 @@ describe("the mark on GitHub, in agile mode", () => {
       await client.close();
     }
   }, 60_000);
+});
+
+describe("a push in a workspace whose root is no git repo", () => {
+  setUpEachTest(TMB_COMMAND);
+  let ownPath: string | undefined;
+  let gh: ReturnType<typeof githubStandIn>;
+
+  beforeEach(() => {
+    // Every `gh` of the process the hook starts is the stand-in, never GitHub's.
+    ownPath = process.env.PATH;
+    const own = { PATH: process.env.PATH! };
+    gh = githubStandIn(workspaceScratch, own, gitIn);
+    gh.point(a);
+    process.env.PATH = own.PATH;
+  });
+  afterEach(() => {
+    process.env.PATH = ownPath;
+  });
+
+  test("sends the mark that waited for its tip, from a worktree gone right after, and prints nothing of it", async () => {
+    const worktree = path.join(workspaceScratch, "gone");
+    gitIn(a, "worktree", "add", "-q", "-b", "feat/late", worktree);
+    gitIn(worktree, "commit", "-q", "--allow-empty", "-m", "late");
+    const tip = gitIn(worktree, "rev-parse", "HEAD");
+    // GitHub has the commit from another branch already, so the first try sends the mark and no pause runs.
+    gitIn(path.join(workspaceScratch, "a-origin.git"), "fetch", "-q", a, "feat/late:refs/heads/other");
+    withStore((store) => {
+      const featureId = store.createFeature(PLANNER, { name: "feat/late", repo: "a", baseBranch: "dev", baseCommit: gitIn(a, "rev-parse", "dev") });
+      store.recordReviewMark(PLANNER, { featureId, commitSha: tip, kind: "pass", state: "success", sentAt: null, description: "Passed" });
+    });
+
+    const pushed = spawnSync("git", ["push", "-q", "origin", "feat/late"], { cwd: worktree, encoding: "utf8", timeout: 20_000 });
+    gitIn(a, "worktree", "remove", "--force", worktree);
+    expect(pushed).toMatchObject({ status: 0, stdout: "", stderr: "" });
+
+    const sentAt = (): string | null => withStore((store) => store.listReviewMarks()[0]!.sentAt);
+    const log = path.join(workspace, ".tmb", "review-marks.log");
+    const said = (): string => (existsSync(log) ? readFileSync(log, "utf8") : "");
+    for (const end = Date.now() + 15_000; Date.now() < end && !said().includes("\n"); ) await Bun.sleep(50);
+    expect(said()).toBe(`${tip.slice(0, 12)}: its review mark was sent\n`);
+    expect(sentAt()).not.toBeNull();
+    expect(gh.statuses(tip)).toEqual([{ state: "success", context: "tmb/review", description: "Passed" }]);
+  });
 });
