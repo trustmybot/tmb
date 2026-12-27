@@ -260,7 +260,7 @@ export type SettingValues = {
   /** What a new issue and pull request must carry; unset, nothing. */
   required: RequiredMetadata;
   dashboard: DashboardSettings;
-  /** How each host is billed; a host left out reads as unknown. */
+  /** How the user says each host is billed; a host left out has no answer. */
   host_billing: HostBillings;
 };
 /** Each setting's current value, null while it has never been set. */
