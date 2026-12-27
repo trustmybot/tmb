@@ -53,17 +53,19 @@ function writableRoots(config: JsonObject): unknown[] | null {
 /**
  * What Codex still needs from the user though its planner can read its prompt: the folders a worker's commit in its
  * worktree writes, while neither the user's config nor the project's own lists them as writable. Kept short, as
- * Codex's session start has few bytes left after the role; the folders share one parent, so it is named once.
+ * Codex's session start has few bytes left after the role: the folders share one parent, so it is named once, and
+ * by its path only when it is not the project's own `.git`.
  */
 export function codexLeftovers(projectDir: string, { userWide, toolServer }: { userWide: UserWideWiring; toolServer: CodexConfigFile }): Leftover[] {
   const common = gitCommonDir(projectDir);
   const granted = new Set([userWide.config.settings(), toolServer.settings(projectDir)].flatMap((config) => writableRoots(config) ?? []));
   const missing = COMMIT_FOLDERS.filter((folder) => !granted.has(path.join(common, folder)));
   if (missing.length === 0) return [];
+  const parent = common === path.join(projectDir, ".git") ? "this project's `.git`" : common;
   return [
     {
       problem: "Codex's sandbox keeps `.git` read-only, so its workers cannot commit.",
-      fix: `on the user's yes, add the absolute paths of ${missing.join(", ")} in ${common} to \`${ROOTS_KEY}\` under \`[${SANDBOX_TABLE}]\` in ${userWide.config.file}.`,
+      fix: `on the user's yes, add the absolute paths of ${missing.join(", ")} in ${parent} to \`${ROOTS_KEY}\` under \`[${SANDBOX_TABLE}]\` in the user's Codex config.toml (\`$CODEX_HOME\`, else \`~/.codex\`).`,
     },
   ];
 }

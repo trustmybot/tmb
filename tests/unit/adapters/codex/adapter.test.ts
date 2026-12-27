@@ -130,14 +130,13 @@ describe("what is left to the Human, and what Codex can do", () => {
     expect(app!.steps.join(" ")).toContain("Trust tmb's hooks under Settings > Hooks, as the app does not ask");
   });
 
-  test("the sandbox step names the absolute objects, refs, logs and worktrees folders under the git common dir, and why", () => {
+  test("the sandbox step names the objects, refs, logs and worktrees folders under the git common dir, and why", () => {
     expect(spawnSync("git", ["init", "-q", dir]).status).toBe(0);
-    const common = path.join(dir, ".git");
     const [left, ...others] = adapter.leftovers(dir);
     expect(others).toEqual([]);
     const step = left!.fix;
-    expect(step).toContain(`the absolute paths of objects, refs, logs, worktrees in ${common} to \`writable_roots\` under \`[sandbox_workspace_write]\``);
-    expect(step).toContain(path.join(process.env.CODEX_HOME!, "config.toml"));
+    expect(step).toContain(`the absolute paths of objects, refs, logs, worktrees in this project's \`.git\` to \`writable_roots\` under \`[sandbox_workspace_write]\``);
+    expect(step).toContain("the user's Codex config.toml (`$CODEX_HOME`, else `~/.codex`)");
     expect(left!.problem).toContain("keeps `.git` read-only");
   });
 
@@ -153,7 +152,7 @@ describe("what is left to the Human, and what Codex can do", () => {
   });
 
   test("outside a git repository the sandbox step falls back to the project's .git", () => {
-    expect(fix()).toContain(` in ${path.join(dir, ".git")} to `);
+    expect(fix()).toContain(" in this project's `.git` to ");
   });
 
   test("leftovers writes no sandbox lines into the user's config.toml", () => {
