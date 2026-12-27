@@ -82,6 +82,33 @@ async function wheelsRest(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + REST_MARGIN_MS));
 }
 
+/**
+ * `settle`, with the wheels' settle time counted only from its end: a process the machine holds up takes longer than
+ * that to see the page settle, and the wheels would rest during the step that turned them.
+ */
+export async function settleBeforeWheelsRest(settle: () => Promise<void>): Promise<() => Promise<void>> {
+  const { SETTLE_MS } = (await import(WHEEL_PICKERS)) as { SETTLE_MS: number };
+  const { setTimeout: start, clearTimeout: stop } = globalThis;
+  const held = new Map<unknown, () => void>();
+  const started = new Map<unknown, ReturnType<typeof start>>();
+  const hold = (run: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    if (delay !== SETTLE_MS) return start(run, delay, ...args);
+    const timer = {};
+    held.set(timer, () => run(...args));
+    return timer;
+  };
+  const clear = (timer: ReturnType<typeof start>) => {
+    held.delete(timer);
+    stop(started.get(timer) ?? timer);
+  };
+  Object.assign(globalThis, { setTimeout: hold, clearTimeout: clear });
+  return async () => {
+    await settle();
+    for (const [timer, run] of held) started.set(timer, start(run, SETTLE_MS));
+    held.clear();
+  };
+}
+
 function layOut(trigger: PairEl, { buttonLeft, buttonWidth, popoverWidth, windowWidth }: PairLayout): void {
   const view = globalThis as unknown as { HTMLElement: { prototype: object }; dispatchEvent(event: Event): boolean };
   Object.assign(trigger, { getBoundingClientRect: () => ({ left: buttonLeft, width: buttonWidth, right: buttonLeft + buttonWidth, top: 0, bottom: 0, height: 0 }) });

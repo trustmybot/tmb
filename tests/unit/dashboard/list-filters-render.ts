@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { drawnPage } from "./drawn-page.ts";
-import { pairViews, pickInPair, type PairStep, type PairView, takePairStep } from "./filter-pair-driver.ts";
+import { pairViews, pickInPair, type PairStep, type PairView, settleBeforeWheelsRest, takePairStep } from "./filter-pair-driver.ts";
 
 export type ListStep = { menu: string; item: string } | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
 
@@ -71,7 +71,7 @@ async function main(): Promise<void> {
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
   // The panel behind an amount is drawn in the body, beside the list.
-  const settle = drawnPage(dom.document.body);
+  const settle = await settleBeforeWheelsRest(drawnPage(dom.document.body));
   createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
 
   let hashChanges = 0;
