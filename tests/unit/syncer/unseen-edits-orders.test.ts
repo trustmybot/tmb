@@ -14,6 +14,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
+import { randomFrom } from "../../lib/random.ts";
 import { remoteEditsOfIssue, runTool, ticksToConfirm } from "../../lib/record.ts";
 import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
 import { dir, openedStore, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
@@ -38,16 +39,6 @@ type Network = (typeof NETWORKS)[number];
 
 const plain = (text: unknown): string => String(text).replaceAll("\r\n", "\n");
 const annsWords = (text: unknown): string[] => (typeof text === "string" ? (text.match(/Ann\d+/g) ?? []) : []);
-
-function randomFrom(seed: number): () => number {
-  let state = Math.imul(seed, 0x9e3779b1) >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
-  };
-}
 
 class Play {
   readonly story: string[] = [];
