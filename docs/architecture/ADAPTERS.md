@@ -631,7 +631,7 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 
 | Host | `subscription` | `api` | Says nothing |
 |---|---|---|---|
-| Claude Code | The last `api-request-route` line whose `credential` tmb knows has `login` | It has `key` | Every other word, such as `token`, `cloud`, `gateway` or `unrecorded`, and a version that writes no such line. A subagent's own transcript holds no such line, so its run gets its session's, read at its stop |
+| Claude Code | The last `api-request-route` line that [names a provider](#who-served-the-model) has `login` as its `credential` | It has `key` | It has any other word, such as `token`, `cloud` or `gateway`: tmb looks at no line before it. Nor does a transcript with no line that names a provider. A subagent's own transcript holds no such line, so its run gets its session's, read at its stop |
 | Codex | A `token_count` line of the thread names a plan in `rate_limits.plan_type` | The provider is `openai`, a line has a token total, and the lines have a `rate_limits` object and name no plan | Another provider with no plan, no `rate_limits` object, or no tokens used yet |
 | Antigravity | Never | Never | Always: its hooks, transcript and output name neither, so the start's value stays |
 

@@ -1,6 +1,7 @@
 // How a run and a session were billed as each host's own session file says (trustmybot/tmb#1274): which words count,
 // what wins over them, and that nothing else of the account is kept. Every line here is made up.
-import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { beforeEach, describe, expect, mock, setDefaultTimeout, test } from "bun:test";
+import * as fs from "node:fs";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
@@ -90,15 +91,31 @@ describe("on Claude Code", () => {
     expect(runOf(task).billing).toBe("api");
   });
 
-  test("the last credential tmb knows counts, whichever line names the provider, and text that quotes a route line does not", () => {
+  test("the last line that names a provider gives both facts, and a line that names none or text that quotes one gives neither", () => {
     const quoted = { type: "user", message: { role: "user", content: JSON.stringify(route("login")) }, credential: "login" };
-    const file = sessionFile(route("login"), route("key", { provider: "unrecorded" }), route("gateway", { provider: "made-up" }), quoted);
-    expect(routeOfTranscriptFile(file)).toEqual({ provider: "made-up", billing: "api" });
+    const after = [route("login", { provider: "unrecorded" }), quoted];
+    expect(routeOfTranscriptFile(sessionFile(route("login"), route("key", { provider: "made-up" }), ...after))).toEqual({ provider: "made-up", billing: "api" });
+    expect(routeOfTranscriptFile(sessionFile(route("login"), route("gateway", { provider: "made-up" }), ...after))).toEqual({ provider: "made-up", billing: null });
+    expect(routeOfTranscriptFile(sessionFile(...after))).toEqual({ provider: null, billing: null });
   });
 
-  test("the credential is found past the first read from the end, with the provider in a later line", () => {
+  test("the reader stops at a line whose credential is token, and reads nothing further back", () => {
     const filler = { type: "user", message: { role: "user", content: "x".repeat(1_500_000) } };
-    expect(routeOfTranscriptFile(sessionFile(route("login"), filler, route("token", { provider: "bedrock" }), filler))).toEqual({ provider: "bedrock", billing: "subscription" });
+    const file = sessionFile(route("login"), filler, filler, route("token"));
+    const realFs = { ...fs };
+    const readSync = mock(realFs.readSync);
+    mock.module("node:fs", () => ({ ...realFs, readSync }));
+    try {
+      expect(routeOfTranscriptFile(file)).toEqual({ provider: "anthropic", billing: null });
+      expect(readSync).toHaveBeenCalledTimes(1);
+    } finally {
+      mock.module("node:fs", () => realFs);
+    }
+  });
+
+  test("both facts are found past the first read from the end", () => {
+    const filler = { type: "user", message: { role: "user", content: "x".repeat(1_500_000) } };
+    expect(routeOfTranscriptFile(sessionFile(route("key"), route("login", { provider: "bedrock" }), filler))).toEqual({ provider: "bedrock", billing: "subscription" });
   });
 });
 

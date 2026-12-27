@@ -123,35 +123,35 @@ const ROUTE_TYPE = '"api-request-route"';
 /** How a session is billed by the kind of credential its route line names. Claude Code's other words, such as `token`, `cloud` and `gateway`, do not say. */
 const BILLING_OF_CREDENTIAL: ReadonlyMap<unknown, Billing> = new Map([["login", "subscription"], ["key", "api"]]);
 
-/** What a main session's route lines say, each null when none does: who served the model, in Claude Code's own word (trustmybot/tmb#838), and how the session is billed. */
+/** What a main session's last route line that names a provider says: who served the model, in Claude Code's own word (trustmybot/tmb#838), and how the session is billed, null when its credential does not say. Both are null when no line names a provider. */
 export type SessionRoute = { provider: string | null; billing: Billing | null };
 const NO_ROUTE: SessionRoute = { provider: null, billing: null };
 
-/** `later` with what it does not say taken from `earlier`. */
-const filledFrom = (later: SessionRoute, earlier: SessionRoute): SessionRoute => ({ provider: later.provider ?? earlier.provider, billing: later.billing ?? earlier.billing });
-const isWhole = ({ provider, billing }: SessionRoute): boolean => provider !== null && billing !== null;
-
 /**
- * The provider and the billing of a main session's transcript, each from the last route line that names it.
+ * The provider and the billing of a main session's transcript, both from the last route line that names a provider.
  * Claude Code writes such a line for each request, so the search starts at the end, and only a line
- * that holds the type is parsed: a long transcript is megabytes.
+ * that holds the type is parsed: a long transcript is megabytes. It ends at that line even when the
+ * credential does not say the billing, as in a session on a gateway or a token no line does.
  */
 export function routeOfTranscript(text: string): SessionRoute {
   const lines = text.split("\n");
-  let route = NO_ROUTE;
-  for (let i = lines.length - 1; i >= 0 && !isWhole(route); i--) {
+  for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!;
-    if (line.includes(ROUTE_TYPE)) route = filledFrom(route, routeOfLine(line));
+    if (!line.includes(ROUTE_TYPE)) continue;
+    const route = routeOfLine(line);
+    if (route.provider !== null) return route;
   }
-  return route;
+  return NO_ROUTE;
 }
 
-/** What one transcript line says of the route; nothing when it is no route line. The credential's own word goes no further than here. */
+/** What one transcript line says of the route; nothing when it is no route line or names no provider. The credential's own word goes no further than here. */
 function routeOfLine(line: string): SessionRoute {
   try {
     const entry: unknown = JSON.parse(line);
     if (!isObject(entry) || entry.type !== "api-request-route") return NO_ROUTE;
-    return { provider: entry.provider === UNRECORDED_ROUTE ? null : named(entry.provider), billing: BILLING_OF_CREDENTIAL.get(entry.credential) ?? null };
+    const provider = named(entry.provider);
+    if (provider === null || provider === UNRECORDED_ROUTE) return NO_ROUTE;
+    return { provider, billing: BILLING_OF_CREDENTIAL.get(entry.credential) ?? null };
   } catch {
     return NO_ROUTE;
   }
@@ -207,7 +207,7 @@ const TAIL_BYTES = 1_048_576;
 /**
  * The provider and the billing the main session's transcript at `file` names, each null when it cannot be read.
  * A subagent's stop needs nothing else of that file, which is megabytes in a long session, so it is read from its
- * end, no further than the last lines that name both.
+ * end, no further than the last route line that names a provider.
  */
 export function routeOfTranscriptFile(file: string | undefined): SessionRoute {
   if (file === undefined) return NO_ROUTE;
@@ -215,7 +215,6 @@ export function routeOfTranscriptFile(file: string | undefined): SessionRoute {
   try {
     fd = openSync(file, "r");
     let at = fstatSync(fd).size;
-    let route = NO_ROUTE;
     // The end of a line whose start is not read yet.
     let rest = Buffer.alloc(0);
     while (at > 0) {
@@ -229,11 +228,11 @@ export function routeOfTranscriptFile(file: string | undefined): SessionRoute {
         continue;
       }
       const lines = part.subarray(firstLine);
-      if (lines.includes(ROUTE_TYPE)) route = filledFrom(route, routeOfTranscript(lines.toString("utf8")));
-      if (isWhole(route)) return route;
+      const route = lines.includes(ROUTE_TYPE) ? routeOfTranscript(lines.toString("utf8")) : NO_ROUTE;
+      if (route.provider !== null) return route;
       rest = part.subarray(0, firstLine);
     }
-    return route;
+    return NO_ROUTE;
   } catch {
     return NO_ROUTE;
   } finally {
