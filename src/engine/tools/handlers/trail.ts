@@ -1,6 +1,6 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
@@ -164,13 +164,15 @@ const FAILED_CHECKS_PAGE = 20;
 const FAILED_CHECKS_PAGE_MAX = 100;
 /** A candidate's title is cut here: a branch can hold dozens of tasks, each listed under each failure. */
 const CANDIDATE_TITLE_MAX = 80;
-/** The most other pull requests listed under one failure, the newest; `total` counts them all. */
+/** The most other pull requests and base branches listed under one failure, the newest; `total` counts them all. */
 const REPEATS_MAX = 5;
+/** The most tied pull requests listed under a failure on a base branch or a merge queue, the last merged; `total` counts them all. */
+const TIED_MAX = 5;
 
 export const failedCheckListSchema: InputSchema = {
   type: "object",
   properties: {
-    pull_request: { type: "string", description: "Only this pull request's: its number, or its address.", pattern: "^(#?[0-9]+|https?://\\S+)$" },
+    pull_request: { type: "string", description: "Only this pull request's, those tied to it included: its number, or its address.", pattern: "^(#?[0-9]+|https?://\\S+)$" },
     id: { type: "string", description: "Only this failed check.", pattern: RECORD_ID },
     escaped_review: { type: "boolean", description: "true: only those whose commit the branch's latest review of it before the failure had passed, with or without a task in fixedBy." },
     ...periodFields("those that ended"),
@@ -186,7 +188,7 @@ type RunRef = { id: string; outcome: string | null };
 type TaskRef = { task: string; kind: string | null; title: string; workerRuns: RunRef[] };
 
 /**
- * How the review's own tests (`pr_tests`) ended, at the failed commit, for each name in `failures`: the ending most of them share as
+ * How the review's own tests (`pr_tests`) ended, at the failed commit, or at the head commits of the pull requests tied to a failure on a base branch or a merge queue, for each name in `failures`: the ending most of them share as
  * `rest`, the other names under theirs. `no_result`: no result of that commit is kept; `no_names`: `failures` holds none.
  */
 export type ReviewTestsOfFailures = "no_result" | "no_names" | ({ rest: NamedOutcome } & { [ending in NamedOutcome]?: string[] });
@@ -200,12 +202,20 @@ function reviewTestsOf(failures: readonly string[] | null, keptResults: () => re
   return { rest: byEnding[0]![0], ...Object.fromEntries(others) };
 }
 
+/** Where a failure ran; one on a base branch or a merge queue has that branch, and its tied pull requests' addresses. */
+type RanOn = { pullRequest: string | null; ranOn: FailedCheckPlace; branch?: string | null; pullRequests?: { total: number; addresses: string[] } };
+
+const ranOnOf = ({ check, pullRequestUrl, pullRequests }: FailedCheckWork): RanOn => ({
+  pullRequest: pullRequestUrl,
+  ranOn: check.ranOn,
+  ...(check.pullRequestId === null ? { branch: check.branch, pullRequests: { total: pullRequests.length, addresses: pullRequests.slice(0, TIED_MAX).map(({ url }) => url) } } : {}),
+});
+
 /** One failed check with the local work it belongs to; its candidates are where it may come from, never who is to blame. */
-export type FailedCheckView = {
+export type FailedCheckView = RanOn & {
   id: string;
-  pullRequest: string;
   name: string;
-  /** Said, with the writer of the pull request, when a stranger opened it: `name`, `failures` and the names shared with other pull requests are then left out, as the stranger's code chose them. */
+  /** Said, with the writer of the pull request, when a stranger opened it, or one of a merge queue's: `name`, `failures` and the names shared with other pull requests are then left out, as the stranger's code chose them. */
   textWithheld?: string;
   remoteAuthor?: string | null;
   authorAssociation?: string;
@@ -216,7 +226,7 @@ export type FailedCheckView = {
   /** What failed inside it: its failed tests, or a code scan's alert titles. Null: not read yet; empty: it names none, or can no longer be read. */
   failures: string[] | null;
   reviewTests: ReviewTestsOfFailures;
-  /** Whether the pull request is linked to a feature branch or a task, or the project's `account` opened it; null when that is not known. Apart from `linked`. */
+  /** Whether the pull request, or one tied to it, is linked to a feature branch or a task, or the project's `account` opened it; null when that is not known. Apart from `linked`. */
   ours: boolean | null;
   linked: boolean;
   mayComeFrom: TaskRef[];
@@ -224,24 +234,27 @@ export type FailedCheckView = {
   passedReviews: { id: string; at: string; reviewerRun: RunRef | null }[];
   /** The tasks started or reopened with this failure as their cause. */
   fixedBy: TaskRef[];
-  /** How it ended; null when its pull request ended and the syncer has not read it since. */
+  /** How it ended; null when its pull requests ended and the syncer has not read them since. */
   ending: FailedCheckEnding | null;
-  /** The first later pass of the same check on the pull request, and the last one before the failure. */
+  /** The first later pass of the same check on the pull request or the base branch, and the last one before the failure. */
   nextPass: CheckPass | null;
   lastPass: CheckPass | null;
-  /** The other pull requests of the repo on which the same check failed on one of the same names, however it ended there; where either names none, those merged red or still red. Newest first. */
-  repeats: { total: number; pullRequests: { failedCheck: string; pullRequest: string; ending: FailedCheckEnding | null; endedAt: string | null; sharedFailures: string[] }[] };
+  /** The other pull requests of the repo on which the same check failed on one of the same names, however it ended there; where either names none, those merged red or still red. Newest first. One with no `pullRequest` is a base branch, `branch`, while the check stayed red there. */
+  repeats: { total: number; pullRequests: { failedCheck: string; pullRequest: string | null; branch?: string; ending: FailedCheckEnding | null; endedAt: string | null; sharedFailures: string[] }[] };
 };
 
 export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
 
-/** Whose a failure is: ours when its pull request is linked to a feature branch or a task, by evidence too, or its author is one of the `account` setting's `logins`; not known with no account set, or no author on the row. */
-function isOurs(linked: boolean, author: string | null, logins: ReadonlySet<string> | null): boolean | null {
+/** Whose a failure is: ours when one of its pull requests is linked to a feature branch or a task, by evidence too, or its author is one of the `account` setting's `logins`; not known with no account set, no pull request, or no author on a row. */
+function isOurs(linked: boolean, authors: readonly (string | null)[], logins: ReadonlySet<string> | null): boolean | null {
   if (linked) return true;
-  return logins === null || author === null ? null : logins.has(author.toLowerCase());
+  if (logins === null) return null;
+  if (authors.some((author) => author !== null && logins.has(author.toLowerCase()))) return true;
+  return authors.length === 0 || authors.includes(null) ? null : false;
 }
 
-function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder, keptResults: () => readonly TestOutcomes[]): FailedCheckView {
+function failedCheckView(work: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder, keptResults: () => readonly TestOutcomes[]): FailedCheckView {
+  const { check, pullRequests, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats } = work;
   const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
@@ -251,14 +264,14 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
   const names = withholder.checkNames(check);
   return {
     id: check.id,
-    pullRequest: pullRequestUrl,
+    ...ranOnOf(work),
     ...names,
     conclusion: check.conclusion,
     commit: check.headCommit,
     endedAt: check.endedAt,
     url: check.url,
     reviewTests: reviewTestsOf(names.failures, keptResults),
-    ours: isOurs(linked, author, logins),
+    ours: isOurs(linked, pullRequests.map(({ author }) => author), logins),
     linked,
     mayComeFrom: mayComeFrom.map(taskRef),
     passedAt,
@@ -269,7 +282,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     lastPass: check.lastPass,
     repeats: {
       total: repeats.length,
-      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ending: each.ending, endedAt: each.endedAt, sharedFailures: names.textWithheld === undefined ? each.sharedFailures : [] })),
+      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ...(each.branch === null ? {} : { branch: each.branch }), ending: each.ending, endedAt: each.endedAt, sharedFailures: names.textWithheld === undefined ? each.sharedFailures : [] })),
     },
   };
 }
@@ -288,7 +301,6 @@ export function failedCheckList(store: Store, _actor: Actor, input: unknown): Fa
   if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
   const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, ...periodOf({ since, until }), pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
   const logins = loginsByRepo(store);
-  const loginsOfPull = (id: string) => logins(store.mirror.rowOf("pull_request", id)?.repo_id);
   const withholder = new TextWithholder(store);
   // Several failures share a commit, and a result can be large, so each commit's are read once.
   const results = new Map<string, TestOutcomes[]>();
@@ -297,7 +309,8 @@ export function failedCheckList(store: Store, _actor: Actor, input: unknown): Fa
     results.set(commit, read);
     return read;
   };
-  const failedChecks = page.checks.map((work) => failedCheckView(work, loginsOfPull(work.check.pullRequestId), withholder, () => resultsAt(work.check.headCommit)));
+  // The review's tests ran at a pull request's head commit, never at a merge or a queue's combined commit.
+  const failedChecks = page.checks.map((work) => failedCheckView(work, logins(work.check.repoId), withholder, () => work.pullRequests.flatMap(({ headCommit }) => (headCommit === null ? [] : resultsAt(headCommit)))));
   const next = offset + failedChecks.length;
   if (next >= page.total) return { failedChecks, total: page.total };
   return { failedChecks, total: page.total, more: `${page.total - next} more failed checks are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
@@ -358,7 +371,7 @@ export type TrailEntry =
 
 /** The most failed checks each list of a task's history names, the newest. */
 const HISTORY_FAILED_CHECKS_MAX = 10;
-type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusion: string; commit: string; failures: string[] | null; textWithheld?: string };
+type FailedCheckRef = RanOn & { id: string; name: string; conclusion: string; commit: string; failures: string[] | null; textWithheld?: string };
 /** The failed checks of a task: those it was started or reopened to fix, and those it may have caused, a candidate and not blame. */
 export type TaskFailedChecks = { startedToFix: FailedCheckRef[]; mayHaveCaused: FailedCheckRef[]; more: string };
 
@@ -439,7 +452,7 @@ function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
   if (startedToFix.length + mayHaveCaused.length === 0) return null;
   const withholder = new TextWithholder(store);
   const refs = (works: readonly FailedCheckWork[]): FailedCheckRef[] =>
-    works.slice(0, HISTORY_FAILED_CHECKS_MAX).map(({ check, pullRequestUrl }) => ({ id: check.id, pullRequest: pullRequestUrl, ...withholder.checkNames(check), conclusion: check.conclusion, commit: check.headCommit }));
+    works.slice(0, HISTORY_FAILED_CHECKS_MAX).map((work) => ({ id: work.check.id, ...ranOnOf(work), ...withholder.checkNames(work.check), conclusion: work.check.conclusion, commit: work.check.headCommit }));
   const left = [startedToFix, mayHaveCaused].reduce((sum, works) => sum + Math.max(0, works.length - HISTORY_FAILED_CHECKS_MAX), 0);
   return {
     startedToFix: refs(startedToFix),

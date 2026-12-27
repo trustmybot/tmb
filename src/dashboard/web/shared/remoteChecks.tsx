@@ -1,7 +1,7 @@
 import { LinkExternalIcon } from '@primer/octicons-react';
-import type { LinkedTask } from '../api/index.ts';
+import type { FailedRemoteCheck, LinkedTask } from '../api/index.ts';
 import { Disclosure } from '../ui/index.ts';
-import { ENTITY_LINK, hrefFor } from './columns.tsx';
+import { ENTITY_LINK, hrefFor, Sha, SHA_LENGTH } from './columns.tsx';
 import { statusLook } from './status.ts';
 import { SmallTaskRow } from './TaskRow.tsx';
 
@@ -47,6 +47,22 @@ export const PullRequestLink = ({ id, url }: { id: string; url: string }) => (
     {pullRequestName(url)}
   </a>
 );
+
+/** Where a failed remote check ran, in words, such as `dev` or `the merge queue of dev`; null for one on a pull request. */
+export function branchPlace({ ran_on, branch }: Pick<FailedRemoteCheck, 'ran_on' | 'branch'>): string | null {
+  if (ran_on === 'pull_request') return null;
+  return ran_on === 'merge_queue' ? `the merge queue of ${branch}` : branch;
+}
+
+/** Where a failed remote check ran: its pull request's page here, or the branch with its commit's page on the remote. */
+export function RanOn({ check }: { check: Pick<FailedRemoteCheck, 'ran_on' | 'branch' | 'pull_request_id' | 'pull_request_url' | 'head_commit' | 'commit_url'> }) {
+  if (check.pull_request_id !== null && check.pull_request_url !== null) return <PullRequestLink id={check.pull_request_id} url={check.pull_request_url} />;
+  return (
+    <>
+      {branchPlace(check)} at {check.commit_url === null ? <Sha sha={check.head_commit} /> : <RemoteLink href={check.commit_url} title={check.head_commit}>{check.head_commit.slice(0, SHA_LENGTH)}</RemoteLink>}
+    </>
+  );
+}
 
 export function TaskLinks({ tasks }: { tasks: readonly LinkedTask[] }) {
   return (

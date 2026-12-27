@@ -3,6 +3,7 @@ import { CommentIcon, IssueOpenedIcon, NoteIcon } from '@primer/octicons-react';
 import { type IssueTaskShare, type PullRequestDetail, type PullRequestTask, type Row, type ShownRemoteEdit, type TitledState, useApi } from '../../api/index.ts';
 import {
   Badge,
+  branchPlace,
   capitalized,
   type Column,
   DataTable,
@@ -38,6 +39,7 @@ const FAILED_CHECK_COLUMNS: Column[] = [
     cell: (r) => (
       <div className="space-y-1.5">
         <RemoteLink href={r['url'] as string | null}>{String(r['name'])}</RemoteLink>
+        <div className="text-xs text-fg-muted empty:hidden">{branchPlace(r as unknown as PullRequestDetail['failed_checks'][number])}</div>
         <div className="max-w-md text-xs empty:hidden">
           <MayComeFrom tasks={r['may_come_from'] as PullRequestDetail['failed_checks'][number]['may_come_from']} />
         </div>

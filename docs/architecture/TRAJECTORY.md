@@ -227,6 +227,22 @@ flowchart LR
 - **Edge case 2.** Two workflows each have a check named `test`. GitHub's name does not tell them apart, so a pass of one counts for the other.
 - **Edge case 3.** A commit status that failed on a commit and passed there later shows its pass only while it is the latest state.
 
+### A check can fail after the merge
+
+**A failed check says in `ran_on` where it ran: on a commit of a pull request, on a base branch after a merge (`base_branch`), or on the combined commit a merge queue tests before it merges (`merge_queue`). One of the last two ran on no pull request, so it is tied to those it may come from, in [`failed_check_pull_requests`](#failed_check_pull_requests).** The syncer does not read them from the remote yet.
+
+- **Which pull requests.** For a base branch: those merged since the check last passed there, up to the failing commit. For a merge queue: those it dropped with that commit; one read later is added to the row held.
+- **How it ends.** On a base branch: `rerun` when the check next passes on the same commit, `fixed` on a later one, and `open` until then, as a base branch neither merges nor closes. In a merge queue, the next pass is the check's pass on the commit that merged. With none, it is `open` while any of its pull requests is open, `merged_red` when one merged and `closed` when all closed unmerged.
+- **A red stretch.** The failures of one check, by its repo, branch, workflow and name, on a base branch with no pass between them; the field has no term for it. The record tells which failure is the first of its stretch, and which failed tests no earlier failure of it named, so the same red branch is news once.
+- **What it leads to.** The [tasks it may come from](#a-failed-check-leads-to-the-work-it-may-come-from) are those of each of its pull requests: its own task, or the tasks merged into its feature branch in the round of its head commit, or the tasks it holds commits of. The review that passed it, and the [review's tests](#what-the-reviews-tests-said-of-a-failure), are those of each pull request's head commit when the record took the failure in.
+- **As a repeat.** It counts for a pull request's failure and the other way round: once for each other pull request, and once for each red stretch of a base branch other than its own.
+- **As a cause.** A failure on a base branch can be the [cause](../flows/3_TASKS.md#why-a-task-is-rework) of any task, as its pull requests merged already. One in a merge queue is that of a task on one of its pull requests.
+- **Whose words its names are.** On a base branch the project's own, so they are always shown. In a merge queue they are left out when any of its pull requests is a stranger's.
+
+- **Example.** Pull requests 7 and 8 each pass alone and merge. `test` then fails on `dev`. The failure is tied to both, and may come from the tasks of either. The next merge fails on the same test: same stretch, nothing new. Then `test` passes on a later commit, and both failures end as `fixed`.
+- **Edge case 1.** One failed attempt is read both on a pull request's commit and on a base branch, as after a fast-forward. It stays one row, of the kind recorded first.
+- **Edge case 2.** A failure on a base branch with no pull request known, as after a direct push, is tied to none: `linked` is false and no task is a candidate.
+
 ### What the review's tests said of a failure
 
 **`failed_check_list` says in `reviewTests` how the review's own tests ([`pr_tests`](CONFIG.md#pr_tests)) ended, at the failed commit, for each name in `failures`. It is worked out on each read from the results tmb keeps on this machine, and never stored.**
@@ -1298,14 +1314,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 74` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 75` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file and append-only. A rebuild leaves them alone.
 
@@ -1377,7 +1393,11 @@ erDiagram
     issues |o--o{ remote_edits : "edited in"
     comments |o--o{ remote_edits : "edited in"
     pull_requests |o--o{ comments : "has"
-    pull_requests ||--o{ failed_checks : "failed"
+    pull_requests |o--o{ failed_checks : "failed"
+    repos ||--o{ failed_checks : "failed in"
+    remotes |o--o{ failed_checks : "failed on"
+    failed_checks ||--o{ failed_check_pull_requests : "tied by"
+    pull_requests ||--o{ failed_check_pull_requests : "tied to"
     pull_requests ||--o{ passed_checks : "passed"
     pull_requests ||--o{ pull_request_reviews : "reviewed in"
     pull_requests ||--o{ pull_request_commits : "holds"
@@ -1866,21 +1886,25 @@ On a tag's row, every column from `name` to `remote_updated_at` but `commit_sha`
 
 #### `failed_checks`
 
-One row per failed attempt of a check on a pull request (trustmybot/tmb#864), written by the syncer. Rows are never removed: they stay when the pull request later passes, so a task can name the check it fixes. Record kind `failed_check`; only its `pull_request_id`, the pass columns and `failures` can change. [How the syncer reads them](#failed-checks-are-read-attempt-by-attempt), [what failed inside each](#what-failed-inside-a-failed-check), [how each ended](#how-a-failed-check-ended), and [the work each may come from](#a-failed-check-leads-to-the-work-it-may-come-from).
+One row per failed attempt of a check on a pull request (trustmybot/tmb#864), or [on a base branch or a merge queue](#a-check-can-fail-after-the-merge), written by the syncer. Rows are never removed: they stay when the check later passes, so a task can name the check it fixes. Record kind `failed_check`; only its `pull_request_id`, the `repo_id` that follows from it, the pass columns and `failures` can change. [How the syncer reads them](#failed-checks-are-read-attempt-by-attempt), [what failed inside each](#what-failed-inside-a-failed-check), [how each ended](#how-a-failed-check-ended), and [the work each may come from](#a-failed-check-leads-to-the-work-it-may-come-from).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `id` | TEXT | PK |  |
-| `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id` |
+| `ran_on` | TEXT | NOT NULL | Where it ran ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)). A CHECK ties it to the next columns: `pull_request` has a `pull_request_id` and neither `remote` nor `branch`; the other two have both and no `pull_request_id` |
+| `pull_request_id` | TEXT | nullable | FK → `pull_requests.id`. The pull request it ran on |
+| `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo of its pull request, or of its remote |
+| `remote` | TEXT | nullable | FK → `remotes.id`. The remote its `branch` is on. NULL for one on a pull request, which names its own |
+| `branch` | TEXT | nullable | The base branch it ran on, or that its merge queue merges into |
 | `remote_id` | TEXT | NOT NULL | UNIQUE. The remote's own id for the attempt, so a second read of it writes nothing. A [copied job](#failed_checks) has another id and no row |
 | `name` | TEXT | NOT NULL | The check's name, in the remote's words |
 | `head_commit` | TEXT | NOT NULL | The commit it ran on |
 | `conclusion` | TEXT | NOT NULL | The remote's word in lowercase ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)) |
 | `ended_at` | TEXT | nullable | When it ended. For a commit status, when it was set. NULL when the remote names no time |
 | `url` | TEXT | nullable | Its page. NULL when the remote gives no web address |
-| `next_pass_commit`, `next_pass_at` | TEXT | nullable | The first later pass of the same check on the pull request: its commit and when it ended. NULL while none is known |
+| `next_pass_commit`, `next_pass_at` | TEXT | nullable | The first later pass of the same check on the pull request or the base branch; for a merge queue's, its pass on the commit that merged: its commit and when it ended. NULL while none is known |
 | `last_pass_commit`, `last_pass_at` | TEXT | nullable | The last pass of the same check before the failure. NULL when none is known |
-| `no_pass` | INTEGER | NOT NULL | Default 0. 1 once the pull request had ended when its passes were read, and none came after the failure |
+| `no_pass` | INTEGER | NOT NULL | Default 0. 1 once the pull request, or each of a merge queue's, had ended when its passes were read, and none came after the failure |
 | `workflow` | TEXT | nullable | The workflow it belongs to, or the app that made it when it has none. NULL for a commit status, and on a row made before version 57 |
 | `failures` | TEXT | nullable | A JSON list of the names of [what failed inside it](#what-failed-inside-a-failed-check): at most 100, of at most 300 characters. NULL: not read yet. `[]`: it names none, or can no longer be read |
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
@@ -1888,6 +1912,19 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 - **Example.** `test` fails twice on one commit and passes the third time. There are two rows, with the same name and commit.
 - **Edge case: a copied job.** When one job of a GitHub Actions run is run again, GitHub copies the run's other finished jobs into the new attempt, with new ids. A failure whose Actions run (the repo and the run number in its `url`), `name`, `head_commit` and `ended_at` are those of one already held, on whichever pull request, is that copy: it adds no row, and is treated as the held one read again. One with no end, or with no Actions run in its `url`, is told apart by its `remote_id` alone.
 - **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row. A pull request tmb linked comes before one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), and that one before one with no link. Of two linked the same way, the one whose feature branch or task has the commit comes first, else the one read first. When the closer one is read second, also through a copied job, an `updated` event moves the row to it.
+- **The upgrade to version 75** marked every row held as `pull_request`, in its pull request's repo, and asked the remote for nothing. An event that names a pull request holds neither fact: the fold adds both.
+
+#### `failed_check_pull_requests`
+
+**One row per pull request a failure [on a base branch or in a merge queue](#a-check-can-fail-after-the-merge) may come from.** The failure's event holds them all in `pull_requests`, and they take the place of those held, as [`pull_request_tasks`](#pull_request_tasks) does. So it has no record kind, id or times of its own. A failure on a pull request has no row here: `failed_checks.pull_request_id` names it.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `failed_check_id` | TEXT | NOT NULL | FK → `failed_checks.id`. PRIMARY KEY together with `pull_request_id` |
+| `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id` |
+
+- **Example.** A merge queue drops two pull requests with one combined commit. The first is read, then the second: one failure, two rows.
+- **The upgrade to version 75** made the table empty.
 
 #### `passed_checks`
 
@@ -2475,6 +2512,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_remotes_repo` | `remotes` | `repo_id, id` | no |
 | `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
 | `idx_failed_checks_pull_request` | `failed_checks` | `pull_request_id, id` | no |
+| `idx_failed_check_pull_requests_pull_request` | `failed_check_pull_requests` | `pull_request_id, failed_check_id` | no |
 | `idx_passed_checks_commit` | `passed_checks` | `head_commit, name` | no |
 | `idx_accounts_login` | `accounts` | `repo_id, login_key` | yes |
 | `idx_pull_request_reviews_pull_request` | `pull_request_reviews` | `pull_request_id, id` | no |

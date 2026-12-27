@@ -171,7 +171,7 @@ export class TextWithholder {
     if (kind === "pending_change") return strangerOf(this.store, "issue", String(events[0]?.data.issue_id), this.logins);
     if (kind === "remote_edit") return this.editorWithheld(id, events);
     // A passed check never changes, so its first event names its pull request.
-    if (kind === "passed_check") return this.checkWriter({ pullRequestId: String(events[0]?.data.pull_request_id) });
+    if (kind === "passed_check") return this.pullRequestCodeWriter(String(events[0]?.data.pull_request_id));
     if (kind !== "failed_check") return strangerOf(this.store, kind, id, this.logins);
     const check = this.store.getFailedCheck(id);
     return check === null ? null : this.checkWriter(check);
@@ -202,10 +202,20 @@ export class TextWithholder {
   }
 
   /**
-   * The stranger whose pull request a check ran on; null for any other. A pull request tmb linked to its
+   * The stranger whose code chose a failed check's names; null for none. On a base branch the project's own code did, and on a
+   * merge queue's commit that of each pull request in it, so one stranger's is enough.
+   */
+  checkWriter({ id, ranOn, pullRequestId }: Pick<FailedCheck, "id" | "ranOn" | "pullRequestId">): Writer | null {
+    if (ranOn === "base_branch") return null;
+    const pullRequestIds = pullRequestId === null ? this.store.failedChecks.pullRequestsTiedTo(id) : [pullRequestId];
+    return pullRequestIds.map((each) => this.pullRequestCodeWriter(each)).find((writer) => writer !== null) ?? null;
+  }
+
+  /**
+   * The stranger whose pull request this is; null for any other. A pull request tmb linked to its
    * own work runs the project's code, whoever's account opened it.
    */
-  checkWriter({ pullRequestId }: Pick<FailedCheck, "pullRequestId">): Writer | null {
+  private pullRequestCodeWriter(pullRequestId: string): Writer | null {
     if (this.store.mirror.rowOf("pull_request", pullRequestId)?.link_source === "tmb") return null;
     return strangerOf(this.store, "pull_request", pullRequestId, this.logins);
   }

@@ -28,7 +28,7 @@ type Mirrored = {
   author: string | null;
   /** The remote's own word for its checks; null when not recorded. */
   checks: string | null;
-  /** How many failed checks the record holds on any of its commits, those that passed later included. */
+  /** How many failed checks the record holds on any of its commits, or on a merge queue's commit it was dropped with, those that passed later included. */
   failed_checks: number;
   linked_to: PullRequestLink;
   /** How it was linked to its task or feature branch, `tmb`, `commit` or `branch_name`; null when it is linked to neither. */
@@ -102,7 +102,8 @@ const PULL_REQUEST_SQL = `
 SELECT p.id, p.url, p.title, p.head_branch, p.base_branch, p.link_source, p.remote_merged_at AS merged_at, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.checks, p.review_decision, p.auto_merge, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
   p.task_id, t.title AS task_title, p.feature_id, f.name AS feature_name, m.title AS milestone,
   COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_updated_at, p.updated_at) AS updated_at,
-  (SELECT count(*) FROM failed_checks c WHERE c.pull_request_id = p.id) AS failed_checks,
+  (SELECT count(*) FROM failed_checks c WHERE c.pull_request_id = p.id)
+    + (SELECT count(*) FROM failed_check_pull_requests tie JOIN failed_checks c ON c.id = tie.failed_check_id WHERE tie.pull_request_id = p.id AND c.ran_on = 'merge_queue') AS failed_checks,
   CASE WHEN p.task_id IS NOT NULL THEN 'task' WHEN p.feature_id IS NOT NULL THEN 'feature' WHEN p.closes_read IS NOT 1 THEN 'unread' WHEN json_array_length(p.closes) > 0 THEN 'issue' ELSE 'nothing' END AS linked_to
 FROM pull_requests p JOIN repos r ON r.id = p.repo_id
 LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN milestones m ON m.id = p.milestone_id`;
@@ -177,7 +178,7 @@ export function pullRequestDetail(
   const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (Named | Record<keyof Named, null>)>;
   return {
     pull_request: { ...shaped(found), ...(db.query("SELECT body, additions, deletions, changed_files, commit_count FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
-    failed_checks: failedRemoteChecks(store, { pullRequestIds: [id] }),
+    failed_checks: failedRemoteChecks(store, { pullRequestIds: [id], ranOn: ["pull_request", "merge_queue"] }),
     issues: closed.map(({ number, ...issue }) => ({ number, url: issueUrl(found.url, number), issue: issue.id === null ? null : issue })),
     ...tasksOf(found, closed.flatMap((issue) => (issue.id === null ? [] : [issue.id]))),
     remote_edits: remoteEditsOfPullRequest(store, id),
