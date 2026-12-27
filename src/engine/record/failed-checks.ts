@@ -99,14 +99,18 @@ function passedBetween(earlier: FailedCheck, later: FailedCheck): boolean {
   return Date.parse(last.at) > timeOf(earlier);
 }
 
-/** The red stretch each of these failures on base branches is in, by the failure's id: its failures, the first that ended first. */
+/**
+ * The red stretch each of these failures on base branches is in, by the failure's id: its failures, the first that ended first. An older commit's
+ * check can end after a newer one's, so a failure is compared with every one of a stretch, and in both orders: it joins the newest stretch that
+ * holds one with no pass between the two.
+ */
 function redStretches(failures: readonly FailedCheck[]): Map<string, FailedCheck[]> {
   const stretches = new Map<string, FailedCheck[]>();
   for (const held of Map.groupBy(failures, ({ repoId, branch, workflow, name }) => JSON.stringify([repoId, branch, workflow, name])).values()) {
-    let stretch: FailedCheck[] = [];
+    const found: FailedCheck[][] = [];
     for (const failure of held.toSorted((a, b) => timeOf(a) - timeOf(b) || (a.id < b.id ? -1 : 1))) {
-      const before = stretch.at(-1);
-      if (before !== undefined && passedBetween(before, failure)) stretch = [];
+      let stretch = found.findLast((each) => each.some((other) => !passedBetween(other, failure) && !passedBetween(failure, other)));
+      if (stretch === undefined) found.push((stretch = []));
       stretch.push(failure);
       stretches.set(failure.id, stretch);
     }

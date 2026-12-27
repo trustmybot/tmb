@@ -344,6 +344,25 @@ describe("failed checks of a base branch and of a merge queue", () => {
     expect(stretch("CR12")).toBeNull();
   });
 
+  test("a failure on an older commit that ends late neither ends the red stretch it falls in nor joins the one after a pass", () => {
+    const s = (store = openTestStore());
+    pullRequest(s, 1);
+    const fail = (commit: number, n: number, lastPass?: CheckPass) => {
+      s.failedChecks.recordBaseFailures(SYNCER, DEV, [of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${commit}`, workflow: "CI" })]);
+      if (lastPass !== undefined) passes(s, `CR${n}`, { lastPass });
+      return held(s, `CR${n}`).id;
+    };
+    const stretch = (id: string) => s.failedChecks.failuresOfStretch(id).map((each) => each.id);
+    const first = fail(3, 6, pass("c1", 1));
+    passes(s, "CR6", { nextPass: pass("c4", 8) });
+    const red = fail(5, 10, pass("c4", 8));
+    const late = fail(2, 11, pass("c1", 1));
+    passes(s, "CR11", { nextPass: pass("c4", 8) });
+    const next = fail(6, 12, pass("c4", 8));
+    expect([first, late].map(stretch)).toEqual([[first, late], [first, late]]);
+    expect([red, next].map(stretch)).toEqual([[red, next], [red, next]]);
+  });
+
   test("a past failure is in its red stretch, but counts neither as its first nor for the names new to it", () => {
     const s = (store = openTestStore());
     pullRequest(s, 1);
