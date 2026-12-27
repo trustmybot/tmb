@@ -794,7 +794,7 @@ flowchart LR
     N --> A{"Who edited it since the record's text?"}
     A -->|"only the user"| T["taken: the row gets it, by an event with the editor and the time"]
     A -->|"somebody else, or not certain"| O["open: noted with the editors, and the user is asked"]
-    A -->|"somebody else, who only ticked or unticked checkboxes"| T
+    A -->|"somebody else, who only ticked or unticked checkboxes, in no posted note or decision"| T
     A -->|"nobody: never edited"| G["gone"]
     A -->|"no answer"| N
     O -->|"the user takes the remote's"| T
@@ -823,7 +823,7 @@ Three edits come in as the user's though somebody else, or an agent, made them:
 
 ### Somebody else's ticks are taken, and an outcome waits for a confirmation
 
-**An edit by somebody else that only ticks or unticks checkboxes is taken unasked, and a required outcome it ticks closes no issue until the user or the planner confirms it.** Whoever may tick on GitHub is trusted for what the record shows, not for the close. It holds for the body of an issue and of a comment: the same lines in the same order, each changed one an item of a list whose `[ ]` or `[x]` alone differs. With any other change of the text, or another attribution line, the whole edit asks as before.
+**An edit by somebody else that only ticks or unticks checkboxes in an issue's body or an ordinary comment is taken unasked, and a required outcome it ticks closes no issue until the user or the planner confirms it.** Whoever may tick on GitHub is trusted for what the record shows, not for the close. Ticks alone means the same lines in the same order, each changed one an item of a list whose `[ ]` or `[x]` alone differs. With any other change of the text, or another attribution line, the whole edit asks as before. So do ticks alone in a posted note or decision: what the user decided changes only by their answer.
 
 The row is `taken`, or `ticked` where somebody else, or nobody known, ticked a [required outcome](ISSUES.md#closing-an-issue) of an issue in it. The text comes in by an event that names the newest editor who is not the user.
 
@@ -835,8 +835,9 @@ The row is `taken`, or `ticked` where somebody else, or nobody known, ticked a [
 
 - **Example 1.** Ann ticks the last outcome of an issue whose work is merged. The record shows it ticked, by her. The issue stays open, and closes once the planner checked the outcome and confirmed it.
 - **Example 2.** Ann ticks an outcome and corrects a word below it. The whole edit is `open`, and the user is asked.
-- **Example 3.** Ann ticks an outcome, unticks it, and the user ticks it. The issue closes with no confirmation.
-- **Example 4.** Between two polls Ann ticks one outcome and the user the other. One row is `ticked`, and only Ann's outcome waits for a confirmation, with her name.
+- **Example 3.** Ann ticks a checkbox in the comment of the user's decision. The decision keeps its text, and the row is `open`.
+- **Example 4.** Ann ticks an outcome, unticks it, and the user ticks it. The issue closes with no confirmation.
+- **Example 5.** Between two polls Ann ticks one outcome and the user the other. One row is `ticked`, and only Ann's outcome waits for a confirmation, with her name.
 - **Edge case.** Ann ticks one outcome and Bob another. The issue waits for both, each with its own name, whether one poll finds them or two.
 - **Edge case.** GitHub does not say who ticked. The ticks are taken and wait for a confirmation, as by somebody else.
 

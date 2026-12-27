@@ -589,12 +589,24 @@ describe("a tick by somebody else", () => {
   });
 
   test("with another attribution line asks, as that line says whose decision the text is", async () => {
-    await tool("issue_note", { issue_id: issueId(), kind: "decision", body: "- [ ] One\n\nPosted by Claude via [Trust My Bot](https://trustmy.bot)" });
+    github.comment(1, "- [ ] One\n\nPosted by Claude via [Trust My Bot](https://trustmy.bot)", "me");
     await syncLater();
     later();
     github.edit(github.comments[1]!, { body: `- [x] One\n\n${LINE}` }, "ann");
     await syncLater();
-    expect(offered()).toMatchObject([{ target: { kind: "decision" }, state: "open" }]);
+    expect(offered()).toMatchObject([{ target: { kind: "comment" }, state: "open" }]);
+  });
+
+  test.each(["note", "decision"])("in a posted %s asks, and leaves the record's text until the user answers", async (kind) => {
+    await tool("issue_note", { issue_id: issueId(), kind, body: "- [ ] One" });
+    await syncLater();
+    later();
+    github.edit(github.comments[1]!, { body: "- [x] One" }, "ann");
+    await syncLater();
+    expect(offered()).toMatchObject([{ target: { kind }, mine: "- [ ] One", theirs: "- [x] One", state: "open", editors: [{ login: "ann", yours: false }] }]);
+    expect(mirrored("comment", "C2").body).toBe("- [ ] One");
+    await answer(offered(), "remote");
+    expect(mirrored("comment", "C2").body).toBe("- [x] One");
   });
 
   test.each(["before", "after"])("of the last outcome %s the work is merged keeps the issue open through later polls and merges, until the planner confirms", async (when) => {

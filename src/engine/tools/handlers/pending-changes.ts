@@ -376,7 +376,7 @@ export function meetEdits(store: Store, actor: Actor, issueId: string, at: Date 
 }
 
 /**
- * Settles an edit as the remote's answer on who made it says: one the user made, or somebody else's of a body's checkboxes alone, comes into its
+ * Settles an edit as the remote's answer on who made it says: one the user made, or somebody else's of the checkboxes alone of an issue's body or an ordinary comment, comes into its
  * row, and any other of theirs meets the change that waits (`meetEdits`). `began` is that of `takeEdit`. Answers the row as it was before it took the text, null where it took none.
  */
 export function settleRemoteEdit(store: Store, edit: RemoteEdit, judgment: RemoteEditJudgment, began: string | null): MirroredRow | null {
@@ -393,10 +393,11 @@ export function settleRemoteEdit(store: Store, edit: RemoteEdit, judgment: Remot
   });
 }
 
-/** An edit of somebody else's as it is settled: one of a body's checkboxes alone is taken unasked, `ticked` where a required outcome was ticked in it, unless the user ticked it. One that has another attribution line says whose decision the text is, so it asks. */
+/** An edit of somebody else's as it is settled: one of a body's checkboxes alone is taken unasked, `ticked` where a required outcome was ticked in it, unless the user ticked it. One of a note or a decision tmb posted asks like any other, and so does one that has another attribution line, which says whose decision the text is. */
 function asTicks(store: Store, { issueId, commentId, field, theirs, attribution }: RemoteEdit, judgment: RemoteEditJudgment): Pick<RemoteEditJudgment, "state"> {
   if (field === "title") return judgment;
   const row = (issueId === null ? store.mirror.rowOf("comment", commentId!) : store.mirror.rowOf("issue", issueId))!;
+  if (issueId === null && row.kind !== "comment") return judgment;
   const body = String(row.body ?? "");
   if (!isTicksAlone(body, theirs) || (row.decided_by ?? null) !== attribution.decided_by || (row.agent_family ?? null) !== attribution.agent_family) return judgment;
   const toConfirm = issueId === null ? [] : newlyMet(body, theirs).filter((outcome) => judgment.tickers?.get(outcome)?.yours !== true);
