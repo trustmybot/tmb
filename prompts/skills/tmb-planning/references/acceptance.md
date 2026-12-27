@@ -79,6 +79,8 @@ An intermediate delivery names the outcomes it leaves open: it claims no goal me
 
 ## After a merge
 
+On a base with a merge queue, a merge only queues the pull request: report it queued, and merged only once GitHub says so. When it leaves unmerged, say why, from its timeline on GitHub, then fix that and queue it again.
+
 Do both steps after each merge of a feature branch into the base branch, whether you or the user merged it.
 
 ### Settle each issue the branch served
