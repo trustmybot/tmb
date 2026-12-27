@@ -1,16 +1,18 @@
-// The Manage drawer over the Issues page: Milestones, Labels and Types as three cards side by side, each scrolling on its own.
+// The Manage drawer over the Issues page: Milestones, Labels, Types and Sync as four cards side by side, each scrolling on its own.
 // It stays in the Issues page while closed, so that it can slide out.
 import { type ReactNode, useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { Drawer, PAGE_NAME, replaceHash, subscribeHash } from '../../shared/index.ts';
 import { MANAGE_BUTTON_ID, MANAGE_LABEL, MANAGED_PAGES, type ManagedPage, manageCloseHref, movedMilestonesHref } from '../issues/index.ts';
 import { LabelsView, UNSAVED_MARK } from '../labels/index.ts';
 import { MilestonesView } from '../milestones/index.ts';
+import { SyncView } from '../sync/index.ts';
 import { TypesView } from '../types/index.ts';
 
 const CARD_CONTENT: Readonly<Record<ManagedPage, () => ReactNode>> = {
   milestones: () => <MilestonesView />,
   labels: () => <LabelsView />,
   types: () => <TypesView />,
+  sync: () => <SyncView />,
 };
 
 const CARD_ATTRIBUTE = 'data-manage-card';
@@ -42,7 +44,7 @@ export function ManageDrawer({ page }: { page: ManagedPage | null }) {
   };
   return (
     <Drawer open={page !== null} label={MANAGE_LABEL} onClose={close} returnFocus={() => document.getElementById(MANAGE_BUTTON_ID)}>
-      <div ref={cards} className="grid h-full auto-cols-[minmax(20rem,1fr)] grid-flow-col gap-4 overflow-x-auto p-4">
+      <div ref={cards} className="grid h-full auto-cols-[minmax(20rem,1fr)] grid-flow-col gap-4 overflow-x-auto scroll-p-4 p-4">
         {MANAGED_PAGES.map(({ page: card, icon: CardIcon }) => (
           <section key={card} {...{ [CARD_ATTRIBUTE]: card }} tabIndex={-1} aria-labelledby={`${id}-${card}`} className={CARD}>
             <h3 id={`${id}-${card}`} className="flex shrink-0 items-center gap-2 border-b border-(--tmb-line) px-4 py-3 text-base font-semibold text-fg">

@@ -43,7 +43,7 @@ The other gates are in [ENGINE.md](../architecture/ENGINE.md#containment).
 |---|---|---|---|---|---|---|
 | **Main folder** | its branch | unchanged | unchanged | unchanged | unchanged | unchanged |
 | **Task worktree** | none | on the task branch, cut from the feature branch's tip | commits advance the task branch | removed with the task branch | none | none |
-| **Feature branch** | cut from the base branch | unchanged | unchanged | moved to the task's commit | base branch merged in, then reviewed | kept; recorded as merged |
+| **Feature branch** | cut from the base branch | unchanged | unchanged | moved to the task's commit | base branch merged in where the review asks for it, then reviewed | kept; recorded as merged |
 | **Origin** | base branch | same | same | feature branch pushed as a backup | reviewed tip pushed; one pull request | base branch advanced |
 
 - **Example 1.** A task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, until a pass or a waiver has covered a commit of it, and the main folder has not moved.
@@ -68,9 +68,9 @@ That repository is origin's. On a fork, where [`issue_remote`](../architecture/C
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
 - **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the user pushes them through a reviewed branch if they are meant to land.
 
-**When the base branch moves later, the feature branch merges it in.**
+**When the base branch moves later, the feature branch merges it in, unless a merge queue on the base lets its review hold without it ([3_WORKFLOW.md](3_WORKFLOW.md#when-the-base-moved)).**
 
-- **Example.** The planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
+- **Example.** The planner merges the base branch into the feature branch before the review, with a merge queue only when tmb asks for it, with any git tool, and never rebases, since the branch is already pushed.
 - **Edge case.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the user.
 
 The code graph follows the branches; it comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package ([its design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
@@ -191,14 +191,17 @@ The health check counts the commits on each base branch that went around tmb. It
 
 ```mermaid
 flowchart TD
-    A["The base moves while a pull request is open"] --> D["Planner merges the base into the local feature branch"]
+    A["The base moves while a pull request is open"] --> Q{"The review holds all the same?"}
+    Q -- yes --> K["The pull request stays as it is"]
+    Q -- no --> D["Planner merges the base into the local feature branch"]
     D -- conflict --> E["Merge aborted; settled in a task, or raised to the user"]
     D --> F["Kept local"]
     F --> G["The new tip is reviewed or waived"]
     G --> H["The planner or the user pushes it to the same pull request"]
 ```
 
-- **Example.** The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
+- **With a merge queue on the base.** The pull request stays as it is while its review holds without the new base ([3_WORKFLOW.md](3_WORKFLOW.md#when-the-base-moved)).
+- **Example.** The review does not hold. The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 

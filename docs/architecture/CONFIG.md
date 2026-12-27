@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The nineteen keys"]
+        S["The twenty-two keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,14 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the nineteen [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the twenty-two [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 - **A session's areas** are no key of the file: they live in the record, on the session's row ([`sessions`](TRAJECTORY.md#sessions)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The nineteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The twenty-two project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ flowchart LR
     F --> R["settings_get, tmb config, session start, hooks"]
 ```
 
-The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file.
+The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file; [`wake_from`](#wake_from) only by the user editing the file.
 
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
@@ -75,6 +75,7 @@ base_branch = "main" # a branch name
 
 # Remote
 account = ["octo"] # your logins on the remote
+wake_from = ["ann"] # logins whose comments may wake a session
 # Ends each issue, comment and pull request body posted to the remote
 # with a line saying whose decision it was.
 # RISK when false: the user and the planner share one remote account,
@@ -193,6 +194,19 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Edge case.** `account` is `ana` and `gh` is signed in as `ana-bot`, an agent's own login. The warning is right and, while `ana-bot` is an OWNER, MEMBER or COLLABORATOR of the repo, nothing needs a change, so a session start does not count it. With any other role the text of the pull requests it opens is [withheld from agents](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it): add it after your own login, `["ana", "ana-bot"]`, as the first one is assigned and asked for the review. Its posts then count as yours.
 - **Older builds:** a tmb from before lists refuses a config file whose `account` is one, and tmb's next write of any setting turns a single login into a list, so update every tmb on the project first.
 
+### `wake_from`
+
+- **Type:** string[]: logins whose comments may wake a session, each a GitHub login of the form [`account`](#account) takes. A single login as a string is refused: write a list
+- **Default:** unset, read as nobody, as `[]` is
+- **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot add a login through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
+- **Effect:** Whose comments on the remote may start a turn in an idle planner session (trustmybot/tmb#1198). A role on the repository, an owner's included, is not enough: only a listed login counts. Case is ignored. One value holds for the workspace, so a repo's policy does not take it. Which comments wake, and whom: [COMMUNICATION.md](COMMUNICATION.md#a-comment-wakes-a-session). While the list names a login, tmb keeps [reading comments as long as a planner session is open](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session)
+- **Example.** `wake_from = ["ann"]`: a comment written in the last 24 hours by `ann` or `Ann` that mentions the project's account or names a session wakes an idle planner session, and one by `bob`, a maintainer of the repo, wakes none.
+- **Edge case 1.** `wake_from = []`, or no such line: nothing on the remote wakes a session.
+- **Edge case 2.** The project's own [`account`](#account) is in the list. It still wakes nobody, and `tmb doctor` names it. With `account` unset tmb cannot tell which login is the project's, so what agents post through a listed login wakes, but for the posts that end with [tmb's attribution line](#attribution), which wake nobody through any login.
+- **Edge case 3.** A wildcard such as `"*"`, a team such as `"octo/core"` or an empty string is no login. Every read of the file is refused, naming the key and its line, until the user fixes it.
+- **Edge case 4.** Someone else with write access to the repository edits a listed login's comment. tmb does not ask GitHub who edited it, so list a login only where you trust those who can edit its comments. What it wakes with is [data all the same](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it), never an approval.
+- **Older builds:** a tmb from before this key refuses a config file that holds it, as an unknown setting, so update every tmb on the project first.
+
 ### `attribution`
 
 - **Type:** boolean: `true` | `false`
@@ -204,7 +218,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** object: `enabled`, `preset` and `mentions_from`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`; in the file [dotted keys](#dotted-keys-or-tables), such as `sync.issues.state`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
-- **Set by:** the user, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-users-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the user's word, which replaces the keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
+- **Set by:** the user, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-users-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the user's word, which replaces the keys and the tables of the kinds it gives and keeps the others; the user, on the Sync card of the dashboard's Manage drawer, which writes `sync.issues.push`, with the `sync.issues.direction` it needs, for the project and no repo's own, and keeps every other key; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
 - **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `enabled = false`, or every kind disabled, is called sync off below; otherwise the syncer runs. The user's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type, assignees or priority is too only while `sync.enabled` is not `false`, with `sync.issues.direction = "bidirectional"` and `fields` in `sync.issues.push`. What is written in tmb is posted only while `sync.issues.push` names its kind.
 
 | Key | Values | Default |
@@ -260,7 +274,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
         - **`issues`:** a new local issue whose repo has a GitHub remote, and an open local issue whose title, body, type, priority, milestone, labels, assignees or state the user changes, on the dashboard. An agent's change goes up only while the issue is still queued, waiting or refused; of any other, also one queued before and dropped, the answer says that it stays in tmb, as its whole text would become public. One closed before it is posted is not posted, nor are the notes and decisions that waited with it.
         - **`notes`, `decisions`:** one written on an issue that is on GitHub, or that is itself still to be posted. On any other issue it stays in tmb, and the answer says so.
         - **An exempt repo posts nothing,** whatever the workspace's setting says. What was queued before the repo was exempt waits, and says why.
-        - **A kind taken out of the setting,** or `direction` set to `pull` again, drops what waits of it or was refused at the next sync, so naming the kind again does not post it. A write to such an issue, or a note on it, drops it at once, so no text written while `issues` is out of the setting is posted later. An issue's notes and decisions are dropped with it. A post being sent is settled first; when that issue is on GitHub, an edit of it that is not there yet waits for the user's answer, and its waiting notes and decisions go up while their own kind is named. So [no text of a new issue goes up without that answer](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) once `issues` left the setting. A dropped issue is queued again only by the user's edit.
+        - **A kind taken out of the setting,** or `direction` set to `pull` again, drops what waits of it or was refused at the next sync, so naming the kind again does not post it. A write to such an issue, or a note on it, drops it at once, so no text written while `issues` is out of the setting is posted later. [A save on the dashboard's Sync card](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) drops at once too. An issue's notes and decisions are dropped with it. A post being sent is settled first; when that issue is on GitHub, an edit of it that is not there yet waits for the user's answer, and its waiting notes and decisions go up while their own kind is named. So [no text of a new issue goes up without that answer](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) once `issues` left the setting. A dropped issue is queued again only by the user's edit.
         - **Sync switched off** (`sync.enabled = false`, or `sync.issues.enabled = false`) drops nothing: what was queued waits, and says why. So it does while the repo is exempt, or while only another repo on the same remote does not name the kind. Once that is lifted it goes up, with what was written to a queued issue meanwhile. A new issue, note or decision written meanwhile is not queued.
         - **The notes and decisions of one issue go up in the order they were written,** also after a send that failed: the later ones wait until it goes up, however often it fails. One GitHub refused for its own text does not hold them back.
         - **One refused post holds back no other issue for good.** Where GitHub refuses access, no other post is tried in that sync, and each says why; the next sync tries the issue of the refused one last. Where only opening issues is refused, notes and decisions still go up.

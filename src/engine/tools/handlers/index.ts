@@ -63,7 +63,7 @@ export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 export { closeIssuesIfDone, isCloseDue, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
 export { followBody } from "./mirrored-issue.ts";
 export { isMovedTo, isSameBody, isTextField, keepsText, loginsOfText, loginsOnIssue, mayBeOthers, mergeOnto, sentBody, userLogins } from "./mirrored-issue.ts";
-export { type PostKind, postsNotSent } from "./fields-sent.ts";
+export { kindLeft, type PostKind, postsNotSent } from "./fields-sent.ts";
 export { askedSinceLeft, dropPostsNotNamed, issuesLeft, OPENED_WITHOUT, postCounts, writtenOut } from "./pending-posts.ts";
 export { MERGED_FIELDS } from "./value-merge.ts";
 export { type AnsweredRemoteEdit, type ConfirmedTicks, issueAnswerEdits, issueConfirmTicks, keptTextBlocked, type ListedRemoteEdit, type ListedTicks, listRemoteEdits, listTicksToConfirm, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, ticksToConfirm } from "./remote-edits.ts";

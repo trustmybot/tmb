@@ -31,7 +31,7 @@ export type OwedReason = Extract<SyncFilter, "mentioned" | "commented" | "team-m
 
 /**
  * An issue or pull request the record does not hold that a comment or a review ties to the project's account, by its number on
- * its remote. `member` says a comment that mentions the account is one `mentions_from = "members"` counts, should the setting
+ * its remote. With no reason, a comment that may wake a session is on it, and the state and filter decide by the item. `member` says a comment that mentions the account is one `mentions_from = "members"` counts, should the setting
  * change before the item is asked for; `teamMember` says so of one that mentions a team of the account.
  */
 export type OwedItem = { kind: "issue" | "pull_request"; number: number; reasons: OwedReason[]; member?: true; teamMember?: true } & Noted;
@@ -324,6 +324,8 @@ export class Folder {
 
   /** The items the record does not hold that a comment this folder read ties to the account, one entry a comment, while their kind's filter takes that reason. */
   readonly itemsOwed: OwedItem[] = [];
+  /** The comments skipped as the record lacks their item, each with what is owed for it: the item itself, and its entries of `itemsOwed`. */
+  readonly skipped: { comment: RemoteComment; owed: OwedItem[] }[] = [];
   /** The items a comment mentions the account on, by remote id: the `mentioned` filter takes them as it takes one whose own text does. */
   private readonly mentionedInComment = new Set<string>();
   /** The items a comment mentions a team of the account on, by remote id: the `team-mentioned` filter takes them. */
@@ -1018,6 +1020,7 @@ export class Folder {
     // A comment sits under its issue or its pull request, never both. One whose parent the record
     // does not hold yet is skipped, and the poll keeps its place in the comment lists, so it comes again.
     const parent = held !== null ? heldParent(held) : this.parentOf(comment);
+    const owed = this.itemsOwed.length;
     if (parent === null) this.noteOwed(comment);
     if (this.neverTaken(comment, parent !== null)) return;
     // A note or a decision tmb posted, or an older tmb published, takes nothing from its comment but an edit of the user's
@@ -1032,6 +1035,7 @@ export class Folder {
     // One that is only its attribution line says nothing either.
     if (parent === null || post.body.trim() === "") {
       this.count.skipped += 1;
+      if (parent === null) this.skipped.push({ comment, owed: [{ ...comment.on, reasons: [], ...this.old.noteFor(comment.on.kind, comment.on.number) }, ...this.itemsOwed.slice(owed)] });
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.

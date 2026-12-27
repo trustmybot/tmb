@@ -1,7 +1,7 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
-import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
+import { type GithubGuardReader, type GithubRepo, hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, CommandPlans, ProjectConnections, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
@@ -71,6 +71,8 @@ export type OperationContext = {
   prTestsTimeoutMs?: number;
   unattended?: boolean;
   feedback?: FeedbackEnv;
+  /** Reads one endpoint of GitHub, for the base branch's rules; without it the user's `gh` does. */
+  githubApi?: GithubGuardReader;
   remoteIssues?: RemoteIssueWriter;
   readRemoteIssue?: RemoteIssueReader;
   /** Reads a repo's lists from its remote, for onboard's question on them; without it only the kept lists are used. */

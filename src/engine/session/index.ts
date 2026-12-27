@@ -15,7 +15,7 @@ export { hasWithheldTitle, type PostRow, postRow, quoted, repoOfPost, reviewWrit
 export { accountBelongs } from "./account-role.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment, unendedRunStillRuns } from "./stalled-runs.ts";
-export { type ChangeFacts, changeFacts, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
+export { type ChangeFacts, changeFacts, commentMayWake, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, ownLogins, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, openRuns, type ProjectConnections, type RunSigns, runSigns, sessionLiveness, type SessionRun } from "./liveness.ts";
 export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
@@ -25,8 +25,8 @@ export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.t
 export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";
 export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages, wokenBy } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
-export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor } from "./wake.ts";
-export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
+export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor, wakeForComments, type WokenFor } from "./wake.ts";
+export { plannerTurnOn, reviewsHere, wokenTurnOn } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";
 export { askedReads, type ListsGiven, listsGiven, type ListsRead, listsReads, remoteListsOf } from "./onboard-lists.ts";
