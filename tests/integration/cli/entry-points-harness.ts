@@ -56,6 +56,7 @@ export const TOOLS = [
   "task_history",
   "run_list",
   "failed_check_list",
+  "failed_review_list",
   "check_dry_run",
   "code_graph_map",
   "code_graph_find",
