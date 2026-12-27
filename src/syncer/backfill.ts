@@ -32,7 +32,8 @@ import { ALL_BUT_LIST_FIELDS, ALL_BUT_TIMELINE, DETAILS_BATCH, type Repo, remote
 import { missedOf } from "./late.ts";
 import { keepJudged, linkByEvidence, linksListed, linkTasks, notJudged, PULL_REQUEST_LINKS_ROW, tasksByEvidence } from "./pull-request-links.ts";
 import { readDetailsInScope } from "./project-scope.ts";
-import { type ReadDetailsOptions, refusalOf } from "./reader.ts";
+import type { ReadDetailsOptions } from "./reader.ts";
+import { askSignIn } from "./signed-in.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 import type { DetailsAnswer } from "./types.ts";
 
@@ -397,16 +398,9 @@ export function declineBackfill(projectDir: string, folder: string, name: string
 
 /** The login `gh` is signed in as on the repo's host, or why it could not be read, with the wait the remote asked for. */
 async function signedInAs(repo: Repo, ask: Ask, now: Date): Promise<{ login: string } | (BackfillRefusal & { waitUntil: string | null })> {
-  const answer = await ask({ host: repo.host, path: "user" });
-  const refusal = refusalOf(answer, repo, now);
-  if (refusal !== null) return { refused: `the signed-in account could not be read: ${refusal.cannot}: ${refusal.why}`, waitUntil: refusal.waitUntil };
-  let login: unknown = null;
-  try {
-    login = answer.sent ? (JSON.parse(answer.body) as { login?: unknown } | null)?.login : null;
-  } catch {
-    // Said below, as for an answer with no login.
-  }
-  return typeof login === "string" && login !== "" ? { login } : { refused: "the remote's answer named no signed-in account; set the account setting", waitUntil: null };
+  const signedIn = await askSignIn(repo, ask, now);
+  if ("refusal" in signedIn) return { refused: `the signed-in account could not be read: ${signedIn.refusal.cannot}: ${signedIn.refusal.why}`, waitUntil: signedIn.refusal.waitUntil };
+  return signedIn.login === null ? { refused: "gh's sign-in has no user; set the account setting", waitUntil: null } : { login: signedIn.login };
 }
 
 /**

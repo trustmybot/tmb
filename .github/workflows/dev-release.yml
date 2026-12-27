@@ -2,8 +2,9 @@ name: dev release
 
 # Publishes every push to dev as the rolling `dev` prerelease of the public
 # trustmybot/tmb-releases repo, so installs need no login. Installs on the dev channel
-# read its VERSION asset to update themselves. The run only builds and publishes: a pull request's
-# own checks gate dev, and the install and update tests run on an rc or stable tag.
+# read its VERSION asset to update themselves. The run only builds and publishes: the checks
+# of a pull request and of its group in the merge queue gate dev, and the install and update tests
+# run on an rc or stable tag.
 
 on:
   push:

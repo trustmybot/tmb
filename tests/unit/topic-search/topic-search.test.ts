@@ -2,6 +2,7 @@
 // share of 611 kept queries that find the entry they want, which may not fall below its floor.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { areaTopic, conceptTopic, distinctWordings, fuseRankings, rankByTopic, SEARCHED_WORDS_MAX, searchedWordsNote, topicWords } from "../../../src/topic-search.ts";
+import { processorMs } from "../../lib/processor-time.ts";
 import kept from "./fixtures/topic-queries.json";
 
 setDefaultTimeout(30_000);
@@ -73,9 +74,12 @@ describe("the words of a topic", () => {
 
   test.each([".", "'", "”"])("a word with a long run of %s inside it is split in time in line with its length", (mark) => {
     const word = `merge${mark.repeat(100_000)}sync`;
-    const started = performance.now();
-    expect(topicWords(word)).toEqual([word]);
-    expect(performance.now() - started).toBeLessThan(500);
+    let words: string[] = [];
+    const took = processorMs(() => {
+      words = topicWords(word);
+    });
+    expect(words).toEqual([word]);
+    expect(took).toBeLessThan(500);
     expect(found(word, [{ name: "Merge" }, { name: "Review" }, { name: "Sync" }])).toEqual(["Merge", "Sync"]);
   });
 

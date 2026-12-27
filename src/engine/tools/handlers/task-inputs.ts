@@ -58,7 +58,7 @@ export const taskStartSchema: InputSchema = {
       description: "In a workspace; the feature branch's.",
       pattern: NOT_BLANK,
     },
-    title: { type: "string", description: "A verb and one change, about 50 characters, 72 at most; left out, intent's first line.", pattern: NOT_BLANK },
+    title: { type: "string", description: "A verb and one change, 3 to 7 words; left out, intent's first line.", pattern: NOT_BLANK },
     intent: { type: "string", description: "What and why, in full.", pattern: NOT_BLANK },
     files: {
       type: "array",

@@ -8,6 +8,7 @@ import { hasKeyShape, withoutCredentials, withoutKeys } from "../../../../src/en
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { configFilePath, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { processorMs } from "../../../lib/processor-time.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -237,6 +238,7 @@ const TAKEN: [SettingName, string, unknown][] = [
   ["pr_tests", "pr_tests.report", { command: "bun test", report: `${KEY}/out.xml` }],
   ["pr_tests", "pr_tests.deep.command", { deep: { command: `KEY='${KEY}' bun test`, report: "out.xml" } }],
   ["account", "account", ["octo", ["gh" + "p", KEYS[10]!.slice(4)].join("_")]],
+  ["wake_from", "wake_from", ["octo", ["gh" + "p", KEYS[10]!.slice(4)].join("_")]],
   ["issue_remote", "issue_remote", `octo/${KEY}`],
   ["types", "types.Bug", { Bug: `Broken ${KEY}` }],
   ["types", "a name in types", { [KEY]: "Broken" }],
@@ -415,6 +417,11 @@ describe("an ordinary value of a setting", () => {
     ["base_branch", "users/sk-add_retry_to_uploader"],
     ["base_branch", "users/sk-add_oauth2_to_uploader"],
     ["checks", ["bun test locales/sk-translations_and_fonts"]],
+    // Plain words after a vendor's word.
+    ["base_branch", "sk-admin-dashboard-redesign"],
+    ["base_branch", "sk-proj-management-dashboard"],
+    ["base_branch", "feat/sk-admin-translations-update"],
+    ["checks", ["bun test locales/sk-admin-translations_and_fonts.test.ts"]],
     // A scan for a private key's header, literal or as a pattern, holds no key.
     ["checks", [`! grep -rn -e '${PRIVATE_HEADER}' src/components/authentication/providers`, `! git grep -e "${PRIVATE_HEADER}"`, PRIVATE_HEADER]],
     ["checks", [`! grep -rPzo '${PRIVATE_HEADER}\\s*[A-Za-z0-9+/=]{20,}' src`, `! grep -rE '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' src`, `! grep -rE '${PRIVATE_HEADER}|${PRIVATE_HEADER.replace("RSA ", "")}' src`]],
@@ -490,6 +497,53 @@ describe("the shape of a key in a setting", () => {
 
   test.each(["sk-add_retry_to_uploader", "sk-translations_and_fonts_for_every_locale", "sk-add_oauth2_to_uploader"])("is not a branch of plain words: %s", (name) => {
     expect(hasKeyShape(`users/${name}`)).toBe(false);
+  });
+});
+
+describe("what follows a vendor's word after sk-", () => {
+  const VENDORS = [["ant"], ["ant", "api03"], ["ant", "admin01"], ["proj"], ["svcacct"], ["admin"], ["or", "v1"]].map((words) => ["sk", ...words, ""].join("-"));
+  const KEY_TAILS = [
+    "Ab1c".repeat(20),
+    "0a1b2c3d".repeat(8),
+    ["Ab1c".repeat(5), "Ab1c".repeat(6), "Ab1c".repeat(5)].join("-"),
+    ["Ab1c".repeat(5), "Ab1c".repeat(6), "Ab1c".repeat(5)].join("_"),
+    // One part alone tells the key: a capital, letters and digits mixed, a long run of letters, a long number, an empty part.
+    "plain-words_and-Then-more-words",
+    "plain-words_and-more-words-a1b",
+    `plain-words-${"abcd".repeat(4)}-and-more`,
+    "plain-words-and-more-123",
+    "plain-words--and-more-words",
+    "plain-words-and-more-words-",
+    // One long run of small letters is no two words.
+    "abcd".repeat(4),
+  ];
+  test.each(VENDORS.flatMap((vendor) => KEY_TAILS.map((tail) => vendor + tail)))("is a key unless all of it is plain words (%#)", (key) => {
+    for (const text of [key, `feat/${key}`, `API_KEY='${key}' bun test`, `a\\n${key}`]) expect(hasKeyShape(text)).toBe(true);
+    expect(withoutKeys(`it is ${key}.`)).toBe("it is <removed>.");
+  });
+
+  test.each(["ant", "proj", "svcacct", "admin", "or-v1"])("is a name when all of it is plain words, which a message still loses: %s", (vendor) => {
+    for (const words of ["dashboard-redesign", "add_oauth_2_to-uploader", `${"a".repeat(15)}-b`]) {
+      const name = `sk-${vendor}-${words}`;
+      for (const text of [name, `feat/${name}`, `mask-${name}`, `${name}.git`, `${name}-sk-admin-${words}`]) expect(hasKeyShape(text)).toBe(false);
+      expect(withoutKeys(`it is ${name}.`)).toBe("it is <removed>.");
+    }
+  });
+
+  test("is a key after a name in the same word, or in the next one", () => {
+    const key = `${VENDORS[3]}${"Ab1c".repeat(10)}`;
+    for (const between of ["-", "_", "/", " "]) expect(hasKeyShape(`sk-admin-dashboard-redesign${between}${key}`)).toBe(true);
+  });
+
+  test("is told however long it is", () => {
+    for (const unit of ["-ab", "-a", "_12", "-sk-admin", `-${"a".repeat(15)}`]) {
+      const name = `sk-admin-dashboard${unit.repeat(Math.ceil(1_000_000 / unit.length))}`;
+      const start = performance.now();
+      expect(hasKeyShape(name)).toBe(false);
+      expect(hasKeyShape(`${name}-Ab1c`)).toBe(true);
+      expect(withoutCredentials(`https://h.example/${name}`) === `https://h.example/${name}`).toBe(true);
+      expect(performance.now() - start).toBeLessThan(5_000);
+    }
   });
 });
 
@@ -737,12 +791,14 @@ describe("a real model name", () => {
 
 describe("the shapes on a long text", () => {
   const LENGTH = 1_000_000;
+  // A test's limit counts clock time, so it leaves room for a machine ten times slower.
+  const TIME_LIMIT_MS = 120_000;
   const filled = (unit: string): string => unit.repeat(Math.ceil(LENGTH / unit.length)).slice(0, LENGTH);
   const BEGIN = "-----BEGIN" + " ";
   const PEM = BEGIN + "PRIVATE" + " KEY-----";
   // Each almost a key, over and over, so that a shape which reads on from every start would take minutes.
   test.each([
-    ...["eyJ-", "-eyJ", "eyJaaaaaaaa-", "eyJaaaaaaaa.", "eyJaaaaaaaa.a.", "-eyJa.bbbbbbbb.bbbbbbbb", "sk-", "sk-a-", "sk-or-v1", "xoxb-", "AIza-", "glpat-", "gsk_", "-", "a"].map((unit) => [unit, filled(unit)]),
+    ...["eyJ-", "-eyJ", "eyJaaaaaaaa-", "eyJaaaaaaaa.", "eyJaaaaaaaa.a.", "-eyJa.bbbbbbbb.bbbbbbbb", "sk-", "sk-a-", "sk-or-v1", "sk-or-v1-", "sk-admin-", "sk-admin-ab-", "xoxb-", "AIza-", "glpat-", "gsk_", "-", "a"].map((unit) => [unit, filled(unit)]),
     ["BEGIN, repeated", filled(BEGIN)],
     ["BEGIN, then letters", BEGIN + filled("A")],
     ["BEGIN, then the words", BEGIN + filled("PRIVATE KEY ")],
@@ -759,29 +815,30 @@ describe("the shapes on a long text", () => {
     ...["://", "?token", "?token=", "&a=", "&token=a&", "a@", "aaaaaaaaaaaaaaaaaaaa@", "ssh://a@"].map((unit) => [`${unit}, repeated`, filled(unit)]),
     ["a private key whose end never closes", PEM + filled("-----END PRIVATE KEY ")],
   ])("are read in linear time (%s)", (_, text) => {
-    const start = performance.now();
-    withoutKeys(text!);
-    hasKeyShape(text!);
-    // About 50 ms on a laptop; the room is for a busy machine.
-    expect(performance.now() - start).toBeLessThan(5_000);
-  });
+    const took = processorMs(() => {
+      withoutKeys(text!);
+      hasKeyShape(text!);
+    });
+    // About 50 ms on a laptop; the room is for a slower machine.
+    expect(took).toBeLessThan(5_000);
+  }, TIME_LIMIT_MS);
 
   test("take under half a second for 100,000 characters of any kind after any shape's start", () => {
     const line = `${PEM}\n${PRIVATE_BODY}`;
     const encrypted = `${PEM}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES`;
-    const starts = [BEGIN, PEM, line, `${line}\nab3`, `${line} ab3`, `${PEM}\nMI`, encrypted, `${encrypted}\nab`, "sk-", "sk-or-v1", "xoxb-", "AIza", "eyJaaaaaaaa.", "https://", "ssh://a:", "https://a?", "https://h?token=", "x&key", `${"a".repeat(20)}@`];
+    const starts = [BEGIN, PEM, line, `${line}\nab3`, `${line} ab3`, `${PEM}\nMI`, encrypted, `${encrypted}\nab`, "sk-", "sk-or-v1", "sk-admin-ab-", "xoxb-", "AIza", "eyJaaaaaaaa.", "https://", "ssh://a:", "https://a?", "https://h?token=", "x&key", `${"a".repeat(20)}@`];
     const units = [" ", "\n", "\r\n", "\t", ">", "\n> ", "\\", "\\n", "a", "A", "1", "-", "=", ".", "@", "?", "&", '"', "'", "a@", "&a="];
     for (const start of starts)
       for (const unit of units) {
         const text = `${start}${filled(unit).slice(0, 100_000)}!`;
-        const began = performance.now();
-        withoutKeys(text);
-        withoutCredentials(text);
-        hasKeyShape(text);
-        const took = performance.now() - began;
+        const took = processorMs(() => {
+          withoutKeys(text);
+          withoutCredentials(text);
+          hasKeyShape(text);
+        });
         if (took >= 500) throw new Error(`${JSON.stringify(unit)} after ${starts.indexOf(start)} took ${took} ms`);
       }
-  });
+  }, TIME_LIMIT_MS);
 
   test("hide no credential from a query's cleaning by their length", () => {
     expect(withoutCredentials(`https://h/r?token=${filled("a")}`)).toBe("https://h/r");
@@ -794,13 +851,12 @@ describe("the shapes on a long text", () => {
   const JWT_START = "ey" + "J";
   const PARTS = [JWT_START, "AI" + "za", ADDRESS, "ssh://a@", "@", "&token=x@", "'", ".aaaaaaaa", PEM, PRIVATE_BODY, BEGIN];
   const UNITS = [...PARTS, ...PARTS.flatMap((one) => PARTS.map((two) => one + two))];
-  const took = (text: string): number => {
-    const began = performance.now();
-    withoutKeys(text);
-    withoutCredentials(text);
-    hasKeyShape(text);
-    return performance.now() - began;
-  };
+  const took = (text: string): number =>
+    processorMs(() => {
+      withoutKeys(text);
+      withoutCredentials(text);
+      hasKeyShape(text);
+    });
   test.each([
     ["nothing", ""],
     ["a private key's header", PEM],
@@ -812,7 +868,7 @@ describe("the shapes on a long text", () => {
         const text = (length: number): string => start + unit.repeat(Math.ceil(length / unit.length)).slice(0, length) + end;
         // What takes half a second at 100,000 characters by growing with the square takes 30 ms at 25,000: only the slow ones are read at both lengths.
         if (took(text(25_000)) < 15) continue;
-        // A busy machine can hold up one reading, so the fastest of up to five counts.
+        // One reading can come out high, as when memory is collected during it, so the fastest of up to five counts.
         let [short, long] = [Infinity, Infinity];
         const grows = (): boolean => {
           short = Math.min(short, took(text(25_000)));
@@ -821,5 +877,5 @@ describe("the shapes on a long text", () => {
         };
         if ([1, 2, 3, 4, 5].every(grows)) throw new Error(`${JSON.stringify(unit)} and ${JSON.stringify(end)} grow ${(long / short).toFixed(1)} times, to ${long.toFixed(0)} ms`);
       }
-  }, 60_000);
+  }, TIME_LIMIT_MS);
 });

@@ -30,11 +30,21 @@ export type Answer =
 /** Asks the remote one thing. Tests pass their own, which answers from recordings. */
 export type Ask = (request: Request) => Promise<Answer>;
 
-/** Lets `gh api` print a log's colour codes. A gh older than the flag refuses the call. */
+/** Whether a call that got no answer for want of a network never reached the remote: the name was not found or no connection was made. A connection lost later may have carried it, whatever the cause named. */
+export const neverLeft = (answer: Extract<Answer, { sent: false }>): boolean =>
+  answer.why === "no_network" && /dial tcp|error connecting|no such host|connection refused|TLS handshake|proxyconnect/i.test(answer.said);
+
+/** Lets `gh api` print a log's colour codes. A gh older than 2.97 refuses the flag, and prints them without it. */
 const LOG_FLAG = "--allow-escape-sequences";
 
-/** Whether an answer is that of a gh too old to know the flag a log's ask needs. */
-export const lacksLogFlag = (answer: Answer): boolean => !answer.sent && answer.said.includes(`unknown flag: ${LOG_FLAG}`);
+/** Whether an answer is that of a gh too old to know the flag, whatever `why` its usage text reads as. */
+const lacksLogFlag = (answer: Answer): boolean => !answer.sent && answer.said.includes(`unknown flag: ${LOG_FLAG}`);
+
+/** What an older gh's refusal of a log is kept with, so that doctor can give the fix. */
+const OLDER_GH = "this gh is older than 2.97; update gh";
+
+/** Whether a kept reason is one that updating gh may fix. */
+export const saysUpdateGh = (reason: string): boolean => reason.includes(OLDER_GH);
 
 const versionArgs = (version: string | undefined): string[] => (version === undefined ? [] : ["-H", `X-GitHub-Api-Version: ${version}`]);
 
@@ -48,9 +58,22 @@ export function ghArgs(request: Request): string[] {
   return args;
 }
 
-/** `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its poll was given up. */
+/**
+ * `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its lookup was given up.
+ * A log is asked for without LOG_FLAG once this gh refused the flag.
+ */
 export function askThroughGh(cwd: string, stop?: AbortSignal): Ask {
-  return (request) => runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop, request.log);
+  let older = false;
+  return async (request) => {
+    if (request.log !== true) return runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop);
+    if (!older) {
+      const answer = await runGh(cwd, ghArgs(request), undefined, stop, true);
+      if (!lacksLogFlag(answer)) return answer;
+      older = true;
+    }
+    const answer = await runGh(cwd, ghArgs({ ...request, log: false }), undefined, stop, true);
+    return !answer.sent && answer.why === "failed" ? { ...answer, said: `${OLDER_GH}: ${answer.said}` } : answer;
+  };
 }
 
 /** One change sent to the remote: the fields of one item, as JSON; a DELETE sends none. */

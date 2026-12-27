@@ -1,5 +1,5 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
-export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
+export { type Answer, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
 export { askAsText, joinedLabels, numbersAsValues, questionnaireText, refusedNumber, type TextLayout, withoutNumbers } from "./questionnaire-text.ts";
 export { APPLY_TOOL, applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanApply, type PlanEffect, type PlanInput, PLANNED_COMMANDS, type PlannedCommand, type PlannedRun, type PlanOutcome } from "./command-plan.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./feedback-question.ts";
@@ -8,13 +8,14 @@ export { frozenLine } from "./freeze-line.ts";
 export { EXCEPTION_CAUSES, type ExceptionCause, type FeatureBaseHeldBy, type FeatureTip, type FeatureTipOf, type FeatureTips, memoisedTipOf, needsAttention, type PendingException, pendingExceptions } from "./needs-attention.ts";
 export { lacking, type RequiredFacts } from "./lacks.ts";
 export { issueLacks, MISSING_REQUIRED_HEADING, MISSING_REQUIRED_MAX, missingRequiredSection } from "./required-gaps.ts";
-export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork } from "./open-work.ts";
-export { oneLineText, projectMapSection } from "./project-map.ts";
-export { hasWithheldTitle, type PostRow, postRow, quoted, reviewWriterOf, strangerOf, TEXT_WITHHELD, titleOf, TITLES_WITHHELD_LINE, type Writer, writerOf } from "./post-author.ts";
+export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork, openWorkAt } from "./open-work.ts";
+export { type IndexLine, type IndexOutcome, type OutdatedEntries, outdatedEntries, type OutdatedEntry } from "./outdated-entries.ts";
+export { oneLineText, projectMapSection, projectMapAt } from "./project-map.ts";
+export { hasWithheldTitle, type PostRow, postRow, quoted, repoOfPost, reviewWriterOf, strangerOf, TEXT_WITHHELD, titleOf, TITLES_WITHHELD_LINE, type Writer, writerOf } from "./post-author.ts";
 export { accountBelongs } from "./account-role.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment } from "./stalled-runs.ts";
-export { type ChangeFacts, changeFacts, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
+export { type ChangeFacts, changeFacts, commentMayWake, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, ownLogins, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, openRuns, type ProjectConnections, type RunSigns, runSigns, sessionLiveness, type SessionRun } from "./liveness.ts";
 export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
@@ -22,9 +23,10 @@ export { ADDRESS_MAX, continueCleared, keepHostName, type ListedSession, listSes
 export { type ActAnswer, type ListAnswer, MESSAGE_TEXT_MAX, messageActs, type Named, type ShownMessage, type ThreadAnswer } from "./message-acts.ts";
 export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.ts";
 export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";
-export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages } from "./message-news.ts";
+export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages, wokenBy } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
-export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
+export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor, wakeForComments, type WokenFor } from "./wake.ts";
+export { plannerTurnOn, reviewsHere, wokenTurnOn } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";
 export { askedReads, type ListsGiven, listsGiven, type ListsRead, listsReads, remoteListsOf } from "./onboard-lists.ts";

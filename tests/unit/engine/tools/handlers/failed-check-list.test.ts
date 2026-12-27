@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
-import { type Actor, pageFailedCheckWork, type PassesAround, type Store } from "../../../../../src/engine/record/index.ts";
+import { keepOutcomes, type TestOutcomes } from "../../../../../src/engine/gates/pr-tests.ts";
+import { type Actor, FAILURE_NAME_CHARS_MAX, pageFailedCheckWork, type PassesAround, type Store } from "../../../../../src/engine/record/index.ts";
 import { type FailedCheckList, HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { TaskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -429,6 +430,73 @@ describe("how it ended, and where else the same check is red", () => {
   });
 });
 
+describe("how the review's tests ended for what failed", () => {
+  const failing = (names: string[] | null, commit = "aaa") => {
+    fail(branch().pullRequest, "CR1", commit);
+    if (names !== null) store.failedChecks.recordFailures(SYNCER, idOf("CR1"), names);
+  };
+  const kept = (outcomes: TestOutcomes, command = "make test", commit = "aaa") => keepOutcomes(store.folder, commit, { command, report: "r.xml" }, { outcomes });
+  const ended = () => only("CR1").reviewTests;
+
+  test("finds a test whose kept name has its file in front, or is the same, and groups the names under their ending, the most common one as rest", () => {
+    failing(["cart > adds", "cart > drops", "top", "cart > pays", "cart > ships"]);
+    kept({ "a.test > cart > adds": "passed", "cart > drops": "passed", "a.test > top": "failed", "a.test > cart > pays": "skipped", "a.test > mycart > ships": "passed" });
+    expect(ended()).toEqual({ rest: "passed", failed: ["top"], skipped: ["cart > pays"], not_in_run: ["cart > ships"] });
+  });
+
+  test("one ending for all is one word, with no list of names", () => {
+    failing(["a", "b"]);
+    kept({ "x.test > a": "passed", "x.test > b": "passed" });
+    expect(ended()).toEqual({ rest: "passed" });
+  });
+
+  test("two tests of one name that ended differently are not known, in one result or in two of the commit; alike they are", () => {
+    failing(["a", "b", "c", "d"]);
+    kept({ "x.test > a": "passed", "y.test > a": "failed", "x.test > b": "passed", "y.test > b": "passed", "x.test > c": "passed", "x.test > d": "passed" });
+    kept({ "x.test > c": "skipped" }, "a command the project no longer sets");
+    expect(ended()).toEqual({ rest: "not_known", passed: ["b", "d"] });
+  });
+
+  test("white space a log puts on one line does not hide a test", () => {
+    failing(["cart > adds two"]);
+    kept({ "x.test > cart > adds\n  two": "passed" });
+    expect(ended()).toEqual({ rest: "passed" });
+  });
+
+  test("a name the syncer cut shows the ending of the test that starts with it, one exactly at the cut too; two tests of one start that ended differently are not known", () => {
+    const long = (start: string, length: number) => `cart > ${start} `.padEnd(length, "é");
+    const cut = (name: string) => Array.from(name).slice(0, FAILURE_NAME_CHARS_MAX).join("");
+    const over = long("over", FAILURE_NAME_CHARS_MAX + 50);
+    const exact = long("exact", FAILURE_NAME_CHARS_MAX);
+    const twins = long("twins", FAILURE_NAME_CHARS_MAX);
+    const inside = long("inside", FAILURE_NAME_CHARS_MAX + 1);
+    const short = long("short", FAILURE_NAME_CHARS_MAX - 1);
+    failing([cut(over), exact, cut(twins), cut(inside), short]);
+    kept({
+      [`a.test > ${over}`]: "passed",
+      [`a.test > ${exact}`]: "failed",
+      [`a.test > ${twins} one`]: "passed",
+      [`a.test > ${twins} two`]: "failed",
+      [`a.test > my${inside}`]: "passed", // Its start is inside a longer name, at no " > ".
+      [`${short}é`]: "passed", // A name under the cut is whole.
+    });
+    expect(ended()).toEqual({ rest: "not_in_run", passed: [cut(over)], failed: [exact], not_known: [twins] });
+  });
+
+  test("says when no result of that commit is kept, another's counting for nothing, and when no names were read or there are none", () => {
+    failing(null);
+    expect(ended()).toBe("no_names");
+    kept({ a: "passed" }, "make test", "bbb");
+    store.failedChecks.recordFailures(SYNCER, idOf("CR1"), ["a"]);
+    expect(ended()).toBe("no_result");
+    kept({ a: "passed" });
+    expect(ended()).toEqual({ rest: "passed" });
+    fail(branch(2).pullRequest, "CR2", "aaa");
+    store.failedChecks.recordFailures(SYNCER, idOf("CR2"), []);
+    expect(only("CR2").reviewTests).toBe("no_names");
+  });
+});
+
 describe("the list", () => {
   test("is newest failure first, by pull request number or address, in pages, and writes nothing", () => {
     const [first, second] = [branch(1).pullRequest, branch(2).pullRequest];
@@ -448,5 +516,22 @@ describe("the list", () => {
     branch(1);
     expect(list({ pull_request: "1" })).toEqual({ failedChecks: [], total: 0 });
     for (const input of [{ pull_request: "9" }, { pull_request: url(9) }, { id: "01KA0000000000000000000000" }, { pull_request: "one" }]) expect(() => list(input)).toThrow(HandlerError);
+  });
+});
+
+describe("the period a check ended in", () => {
+  test("holds its start and not its end, in any offset, and leaves out a check that never ended; it narrows escaped_review and the total too", () => {
+    const { feature, pullRequest } = branch();
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: "aaa", verdict: "pass" });
+    for (const [name, at] of [["before", "2098-12-31T23:59:59Z"], ["start", "2099-01-01T00:00:00Z"], ["last", "2099-01-01T23:59:59.999Z"], ["end", "2099-01-02T00:00:00Z"], ["never", null]] as const) fail(pullRequest, name, name === "start" ? "bbb" : "aaa", at, name);
+    const names = (input: Record<string, unknown>) => list(input).failedChecks.map((each) => each.name);
+    const day = { since: "2099-01-01", until: "2099-01-02" };
+    expect(names(day)).toEqual(["last", "start"]);
+    expect(names({ since: "2099-01-01T02:00:00+02:00", until: "2099-01-01T23:59:59.999" })).toEqual(["start"]);
+    expect(names({ since: "2099-01-02" })).toEqual(["end"]);
+    expect(names({ until: "2099-01-01" })).toEqual(["before"]);
+    expect(names({})).toContain("never");
+    expect(list({ ...day, limit: 1 })).toMatchObject({ total: 2, nextOffset: 1 });
+    expect(names({ ...day, escaped_review: true })).toEqual(["last"]);
   });
 });

@@ -163,7 +163,7 @@ export function draftText(draft: Draft): string {
 export function routeLine(env: FeedbackEnv): { route: "issue" | "form"; line: string } {
   const repo = `${env.repo.owner}/${env.repo.name}`;
   return env.github.signedIn()
-    ? { route: "issue", line: `It becomes a public issue on ${repo}, filed from your GitHub account by the GitHub CLI.` }
+    ? { route: "issue", line: `It becomes a public issue on ${repo}, filed by the GitHub CLI from the account gh is signed in as.` }
     : { route: "form", line: `It opens ${repo}'s bug form on GitHub, filled in; it becomes a public issue when you submit it there.` };
 }
 

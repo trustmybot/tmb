@@ -4,7 +4,7 @@ import { isReviewerHost } from "../team/index.ts";
 import { textSize, type TextUnit } from "./fit.ts";
 import { takeMessages } from "./message-news.ts";
 import type { SessionSigns } from "./open-sessions.ts";
-import { OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
+import { holdsWakingComment, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
 import { takePendingNews } from "./pending-news.ts";
 import { routeOutsideChanges } from "./routing.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -56,6 +56,18 @@ export function plannerTurnOn(store: Store, { host, session, signs }: { host?: s
     if (remaining !== undefined) remaining = Math.max(0, partBudget! - textSize(text, unit));
   }
   return parts.join("\n\n");
+}
+
+/**
+ * What a woken planner's session is told: its untold messages, then, only while a comment that may wake it is among them, the changes outside its
+ * chat, that comment first. Any other news waits for the next turn. Never throws.
+ */
+export function wokenTurnOn(store: Store, session: string, budget?: number, unit: TextUnit = "characters"): string {
+  const messages = orNothing(() => takeMessages(store, session, budget, unit));
+  const left = budget === undefined || messages === "" ? budget : budget - textSize(messages, unit) - 2;
+  if (left !== undefined && left <= 0) return messages;
+  const changes = orNothing(() => (holdsWakingComment(store, session) ? takeOutsideChanges(store, session, OUTSIDE_CHANGES_MAX, left, unit, messages === "") : ""));
+  return [messages, changes].filter((text) => text !== "").join("\n\n");
 }
 
 /** What `take` says; nothing when it fails, so one failure hides no other news. */

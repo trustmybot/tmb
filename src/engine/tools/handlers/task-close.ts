@@ -9,6 +9,7 @@ import type { Actor, Store, Task } from "../../record/index.ts";
 import { type Finding, reviewChange } from "../../rules/index.ts";
 import { IN_PROGRESS, type OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
+import { changesAtClose } from "./changed-files.ts";
 import { HandlerError } from "../errors.ts";
 import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { type PushOutcome, undoRebase } from "./fold.ts";
@@ -183,12 +184,14 @@ function refuseDocFindings(task: Task, store: Store, base: string, head: string,
 
 /**
  * A docs task changes no code: refuses its close, naming each file, when its change from the base
- * commit touches a file whose type is not on the docs list (trustmybot/tmb#185). A type the list
- * does not name counts as code. A code task is never checked this way.
+ * commit touches a file whose type is not on the docs list (trustmybot/tmb#185), or a symlink or a
+ * submodule, on either side of the change, whatever its name. A type the list does not name counts
+ * as code. A code task is never checked this way.
  */
 function refuseNonDocsFiles(task: Task, base: string, head: string): void {
-  const touched = gitIn(task.worktree!, ["diff", "--name-only", "--no-renames", "-z", base, head]).split("\0").filter((file) => file !== "");
-  const refused = touched.filter((file) => !isDocsFile(file));
+  const refused = changesAtClose(task.worktree!, base, head)
+    .filter(({ file, isOrdinary }) => !isOrdinary || !isDocsFile(file))
+    .map(({ file, isOrdinary }) => (isOrdinary ? file : `${file} (a symlink or a submodule, which no docs task may change)`));
   if (refused.length === 0) return;
   const shown = refused.slice(0, DIRTY_LINES_SHOWN).join("\n");
   const more = refused.length > DIRTY_LINES_SHOWN ? `\n…and ${refused.length - DIRTY_LINES_SHOWN} more` : "";
@@ -203,7 +206,7 @@ function refuseNonDocsFiles(task: Task, base: string, head: string): void {
 function filesOutsideSpec(task: Task, base: string, head: string, repoDir: string): string[] {
   const declared = specOf(task).files;
   const prefix = projectPrefix(repoDir);
-  const touched = gitIn(task.worktree!, ["diff", "--name-only", "--no-renames", "-z", base, head]).split("\0").filter((file) => file !== "");
+  const touched = changesAtClose(task.worktree!, base, head).map(({ file }) => file);
   // git names files from the repo's top; a file outside the project folder keeps its way out, with .., and no spec path covers it.
   const ofProject = touched.map((file) => (prefix === "" ? file : path.posix.relative(prefix, file)));
   return ofProject.filter((file) => file.startsWith("../") || !declared.some((mine) => pathsOverlap(file, mine)));

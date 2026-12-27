@@ -15,7 +15,7 @@ import { inlineScript } from "../../unit/dashboard/html-text.ts";
 export type ThemeAction = { pick: string; choice: string } | { account: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true } | { restart: string } | { wrongToken: true };
 export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null; /** What the Live control's popover says of the account and the machine, each after its label; nothing when the control opens none. */ identity: string[]; /** The popover's menu of accounts, when it shows one: what its control says, each choice it lists with whether it is checked, and the address. */ accounts: { selected: string; listed: Array<[login: string, checked: string | null]>; hash: string } | null };
 
-type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void; id: string };
+type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; remove(): void; click(): void; id: string };
 type Dom = { location: { hash: string }; document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
 
 const NAMES = ["color-mode", "background", "font", "docks", "identity"];
@@ -51,7 +51,11 @@ async function main(): Promise<void> {
     identity: Array.from(document.querySelectorAll("[data-live] [data-live-detail]"), (row) => row.querySelector('button[aria-haspopup="menu"]')?.textContent ?? `${row.getAttribute("data-live-detail")}: ${row.querySelector("dd")?.textContent}`),
   });
   const served = await (await fetch(base)).text();
-  document.head.innerHTML = /<head>([\s\S]*?)<\/head>/.exec(served)![1]!.replace(/<(?:link|script)\b[^>]*\b(?:href|src)=[^>]*>/g, "");
+  // A template loads nothing, so what the head links to is taken out there.
+  const head = document.createElement("template") as El & { innerHTML: string; content: El };
+  head.innerHTML = /<head>([\s\S]*?)<\/head>/.exec(served)![1]!;
+  for (const linked of Array.from(head.content.querySelectorAll("link[href], script[src]"))) linked.remove();
+  document.head.innerHTML = head.innerHTML;
   new Function(inlineScript(served))();
   const views = [view()];
   const actions = JSON.parse(actionsJson) as ThemeAction[];

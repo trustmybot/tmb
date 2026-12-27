@@ -1,10 +1,10 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
-import type { HookRun } from "../host-adapter.ts";
-import { isObject, type JsonObject } from "../common/index.ts";
+import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import type { HookReply, HookRun } from "../host-adapter.ts";
+import { calledTool, isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import type { SessionTranscript, SubagentTranscript } from "./usage.ts";
+import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
 import { type HookName, RUN_TOOLS, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
@@ -77,9 +77,10 @@ export function withinHookCap(text: string): string {
   return `${text.slice(0, HOOK_TEXT_CAP - note.length).trimEnd()}${note}`;
 }
 
-/** Claude Code's answer adding one text to the session at `hookEventName`, within its cap; empty when there is no text. */
-function addedText(context: string, hookEventName = "SessionStart"): string {
-  return context === "" ? "" : JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: withinHookCap(context) } });
+/** Claude Code's answer adding one text to the session at `hookEventName`, within its cap, and naming a file for it to watch; empty when there is neither. */
+function addedText(context: string, hookEventName = "SessionStart", watched: string | null = null): string {
+  if (context === "" && watched === null) return "";
+  return JSON.stringify({ hookSpecificOutput: { hookEventName, ...(context === "" ? {} : { additionalContext: withinHookCap(context) }), ...(watched === null ? {} : { watchPaths: [watched] }) } });
 }
 
 /** The engine's deny as Claude Code's PreToolUse deny; an allow says nothing. */
@@ -88,16 +89,16 @@ function denyOutput(answer: Decision): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } });
 }
 
-/** Reads a main session's transcript once for its prompt: its tokens and the provider of its model, each null when it cannot. */
+/** Reads a main session's transcript once for its prompt: its tokens, the provider of its model and its billing, each null when it cannot. */
 export type SessionTranscriptReader = (transcriptFile: string | undefined) => SessionTranscript;
-/** Reads the provider a main session's transcript names, or null when it cannot. */
-export type ProviderReader = (transcriptFile: string | undefined) => string | null;
-/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given. */
+/** Reads the provider and the billing a main session's transcript names, each null when it cannot. */
+export type RouteReader = (transcriptFile: string | undefined) => SessionRoute;
+/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, billing, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given. */
 export type StopTranscriptReader = (transcriptFile: string | undefined, since?: string) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
-  private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string>> = {
+  private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string | HookReply>> = {
     "session-start-role": (input, run) => this.sessionStartRole(input, run),
     "session-start": (input, run) => this.sessionStart(input, run),
     "pre-tool-use": (input, run) => this.preToolUse(input, run),
@@ -106,13 +107,15 @@ export class HookTranslator {
     "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
     stop: (input) => this.stop(input),
     "session-end": (input, run) => this.sessionEnd(input, run),
+    wake: (input) => this.wake(input),
+    "cwd-changed": (input, run) => this.cwdChanged(input, run),
   };
 
   constructor(
     private readonly settings: SettingsFile,
     private readonly readSession: SessionTranscriptReader,
     private readonly readStopTranscript: StopTranscriptReader,
-    private readonly readProvider: ProviderReader,
+    private readonly readRoute: RouteReader,
   ) {}
 
   /**
@@ -125,7 +128,16 @@ export class HookTranslator {
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
-    return addedText(answer.context);
+    return addedText(answer.context, "SessionStart", this.wakeFileOf(input, run));
+  }
+
+  private wakeFileOf(input: JsonObject, run: HookRun): string | null {
+    return sessionWakeFile({ projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start });
+  }
+
+  /** The main session's folder changed, and Claude Code dropped its watch: the session's wake file again, with no text. */
+  private cwdChanged(input: JsonObject, run: HookRun): string {
+    return hostAgentIdOf(input) === undefined ? addedText("", "CwdChanged", this.wakeFileOf(input, run)) : "";
   }
 
   /** The role, its own text. Claude Code runs it beside the state's hook, so it only reads. */
@@ -165,14 +177,14 @@ export class HookTranslator {
 
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
   private preToolUse(input: JsonObject, run: HookRun): string {
-    const toolName = stringField(input, "tool_name");
-    if (toolName !== undefined && (TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
-      return this.workerInFolder(input, toolName, isObject(input.tool_input) ? input.tool_input : {});
+    const given = isObject(input.tool_input) ? input.tool_input : {};
+    const { tool: toolName, input: toolInput } = calledTool(stringField(input, "tool_name") ?? "", given);
+    if ((TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
+      return this.workerInFolder(input, toolName, toolInput);
     }
-    if (toolName !== undefined && RUN_TOOLS.includes(toolName)) return this.runToolCall(input, toolName);
-    const tool = toolName === undefined ? undefined : TOOL_EVENTS[toolName];
+    if (RUN_TOOLS.includes(toolName)) return this.runToolCall(input, toolName);
+    const tool = TOOL_EVENTS[toolName];
     if (!tool) return "";
-    const toolInput = isObject(input.tool_input) ? input.tool_input : {};
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
     const facts = this.startFacts(tool.roleField, role, toolInput, run);
     const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), ...facts };
@@ -220,18 +232,21 @@ export class HookTranslator {
     // The subagent's own transcript holds its usage, effort, tool calls and start prompt; the input's transcript_path is the main session's.
     // Claude Code's stop names no task or feature, so the start prompt is what matches the stop to its run.
     const transcript = stringField(input, "agent_transcript_path");
-    const { usage, effort: readEffort, provider: own, tools, prompt } = this.readStopTranscript(transcript);
+    const { usage, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript);
     const local = run.localSession;
     const cost = usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage;
     const effort = local?.effort ?? readEffort;
-    // Claude Code names the provider in the main session's transcript alone, and a subagent runs in that session.
-    const provider = local !== undefined ? LOCAL_PROVIDER : (own ?? this.readProvider(stringField(input, "transcript_path")));
+    // Claude Code names the provider and the credential in the main session's transcript alone, and a subagent runs in that session.
+    const main = local === undefined ? this.readRoute(stringField(input, "transcript_path")) : null;
+    const provider = main === null ? LOCAL_PROVIDER : (ownProvider ?? main.provider);
+    const billing = main === null ? null : (ownBilling ?? main.billing);
     decide({
       ...subagentEventOf(input, "after-agent-stop", agentType, agentType),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
       ...(provider === null ? {} : { provider }),
+      ...(billing === null ? {} : { detectedBilling: billing }),
       ...(tools ?? {}),
       ...(prompt === null ? {} : { prompt }),
     });
@@ -246,15 +261,15 @@ export class HookTranslator {
   private userPromptSubmit(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
-    const { usage: cost, provider } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
-    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
+    const { usage: cost, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
+    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, billing, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
     return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
-  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider and tool calls. */
+  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */
   readingOf(transcript: string | undefined, since?: string): SessionReading {
-    const { usage: cost, effort, provider, tools } = this.readStopTranscript(transcript, since);
-    return { cost, effort, provider, ...(tools ?? {}) };
+    const { usage: cost, effort, provider, billing, tools } = this.readStopTranscript(transcript, since);
+    return { cost, effort, provider, billing, ...(tools ?? {}) };
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Claude Code takes no answer. */
@@ -273,8 +288,19 @@ export class HookTranslator {
    */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, cleared: input.reason === "clear", read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), start: run.start, localSession: run.localSession, cleared: input.reason === "clear", read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
     return "";
+  }
+
+  /**
+   * The session's wake file changed: the messages and the waking comments it was not told of, on stderr with exit code 2, which
+   * starts a turn in an idle session. Nothing with none untold, so no turn starts, nor when the file was
+   * deleted, as a session's end does.
+   */
+  private wake(input: JsonObject): string | HookReply {
+    if (hostAgentIdOf(input) !== undefined || input.event === "unlink") return "";
+    const { context } = handleEvent({ type: "session-wake", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), budget: HOOK_TEXT_CAP, budgetUnit: "characters" });
+    return context === "" ? "" : { stdout: "", stderr: context, exitCode: 2 };
   }
 
   /** The project a hook's input names; null when the input is no JSON. */
@@ -300,9 +326,9 @@ export class HookTranslator {
   /**
    * Turns Claude Code's hook input into the engine's event and the engine's answer into
    * Claude Code's hook output; `run` is what the command line read about the run. Returns the
-   * stdout text, empty when there is nothing to say, or throws on bad input.
+   * stdout text, empty when there is nothing to say, or the wake hook's reply; throws on bad input.
    */
-  answer(event: string, stdinText: string, run: HookRun): string {
+  answer(event: string, stdinText: string, run: HookRun): string | HookReply {
     const answer = Object.hasOwn(this.answers, event) ? this.answers[event as HookName] : undefined;
     if (!answer) throw new Error(`unknown hook event '${event}'`);
     const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);

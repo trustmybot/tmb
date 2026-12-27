@@ -22,10 +22,10 @@ useTempProject();
 
 describe("hook session-start", () => {
   /** The planner's role as the adapter gives it to a project with no record. */
-  const role = () => JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), ATTENDED)).hookSpecificOutput.additionalContext as string;
+  const role = () => JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), ATTENDED) as string).hookSpecificOutput.additionalContext as string;
 
   test("answers with the planner role alone when the project has no record", () => {
-    const output = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: project }), ATTENDED));
+    const output = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: project }), ATTENDED) as string);
     expect(output).toEqual({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: expect.stringMatching(/^# You are bro, the planner/) } });
   });
 
@@ -42,18 +42,18 @@ describe("hook session-start", () => {
       const sub = path.join(project, "src", "deep");
       mkdirSync(sub, { recursive: true });
 
-      const fromCwd = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: sub }), ATTENDED));
+      const fromCwd = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: sub }), ATTENDED) as string);
       expect(fromCwd.hookSpecificOutput.additionalContext).toContain(OPEN_WORK_HEADING);
       expect(fromCwd.hookSpecificOutput.additionalContext).toContain("Resume me");
 
       process.env.CLAUDE_PROJECT_DIR = sub;
-      const fromEnv = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: tmpdir() }), ATTENDED));
+      const fromEnv = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: tmpdir() }), ATTENDED) as string);
       expect(fromEnv.hookSpecificOutput.additionalContext).toContain("Resume me");
     });
   });
 
   const textOf = (event: string, run = ATTENDED) => {
-    const answer = adapter.answerHook(event, JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), run);
+    const answer = adapter.answerHook(event, JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), run) as string;
     return answer === "" ? "" : (JSON.parse(answer).hookSpecificOutput.additionalContext as string);
   };
 

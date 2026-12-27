@@ -1,19 +1,15 @@
-// Which planner sessions hear of a change made outside their chats (trustmybot/tmb#1146): fixed rules over the record, the first that
-// matches decides, and the choice is kept as one delivery for each session. The rules are in
+// Which planner sessions hear of a change made outside their chats (trustmybot/tmb#1146): fixed rules over the record, whose
+// matches are combined, and the choice is kept as one delivery for each session. The rules are in
 // docs/architecture/COMMUNICATION.md, section 4. outside-changes.ts says what is news, and tells a session what was delivered to it.
-import type { DeliveryRule, NewDelivery, Session, SessionWork, Store, StoredEvent, WorkItem } from "../record/index.ts";
+import { type DeliveryRule, type NewDelivery, placeOfEdit, type Session, type SessionWork, type Store, type StoredEvent, type WorkItem } from "../record/index.ts";
 import { DAY_MS } from "../platform/index.ts";
 import { hearsAtTurns, type LoginsByRepo, type Settings } from "../workspace/index.ts";
-import { oneWordName } from "./addresses.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
-import { BEFORE_ANY_EVENT, type Change, eventWriter, outsideNews } from "./outside-changes.ts";
+import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, mayName, namesTyped, outsideNews } from "./outside-changes.ts";
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { lastActive } from "./stalled-runs.ts";
-
-/** `bro:` and the name after it: letters and digits of any script, with single marks, hyphens or underscores between them. */
-const ADDRESS = /(?<![\p{L}\p{N}_])bro:([\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/giu;
 
 /** The newest of these works; undefined for none. */
 const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
@@ -35,6 +31,10 @@ function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> 
       return ofPullRequest(data.pull_request_id);
     case "pending_change":
       return ofIssue(store.pendingChanges.get(event.recordId)?.issueId);
+    case "remote_edit": {
+      const place = placeOfEdit(store, store.remoteEdits.get(event.recordId)!);
+      return "issueId" in place ? ofIssue(place.issueId) : ofPullRequest(place.pullRequestId);
+    }
     case "failed_check":
       return ofPullRequest(store.getFailedCheck(event.recordId)?.pullRequestId);
     default:
@@ -44,7 +44,7 @@ function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> 
 
 /** The rules over one set of news, with the sessions as they are now. */
 class Router {
-  private readonly open: readonly Session[];
+  readonly open: readonly Session[];
   private readonly closed: readonly Session[];
   private readonly lastEventAt: (session: Session) => string;
   private readonly countedLabels: ReturnType<typeof labelReader>;
@@ -53,7 +53,7 @@ class Router {
 
   constructor(
     private readonly store: Store,
-    asking: string,
+    asking: string | null,
     private readonly signs: SessionSigns,
     settings: Settings,
     private readonly logins: LoginsByRepo,
@@ -74,29 +74,35 @@ class Router {
     return [{ sessionId: this.open.reduce((held, session) => (at.get(session)! >= at.get(held)! ? session : held)).id, rule: "counted" }];
   }
 
-  /** The deliveries of one change, by the first rule that matches. */
+  /** The deliveries of one change: one for each open session that a rule picks, under the first rule in their order that does; with none, for a closed one the change waits for, else for all. */
   pick(change: Change): NewDelivery[] {
     if (this.open.length === 1) return this.each("only_open", this.open);
     const named = this.named(change);
-    if (named !== null) return named;
     const item = itemOf(this.store, change.event, change.data);
-    if (item === null) return this.each("all", this.open);
-    const doing = [...this.store.sessionWork.doing(item), ...this.held.filter((held) => (item.pullRequestId === null ? held.item.pullRequestId === null && held.item.issueIds[0] === item.issueIds[0] : held.item.pullRequestId === item.pullRequestId))];
-    const worked = this.store.sessionWork.worked(item.issueIds);
+    const doing = item === null ? [] : this.doing(item);
+    const worked = item === null ? [] : this.store.sessionWork.worked(item.issueIds);
     const among = (works: readonly SessionWork[], sessions: readonly Session[]) => works.filter(({ sessionId }) => sessions.some(({ id }) => id === sessionId));
 
-    const openDoing = among(doing, this.open);
-    if (openDoing.length > 0) return this.each("doing", this.open.filter(({ id }) => openDoing.some(({ sessionId }) => sessionId === id)));
-    const openWorked = newestOf(among(worked, this.open));
-    if (openWorked !== undefined) return [{ sessionId: openWorked.sessionId, rule: "worked" }];
-    const labeled = this.labeled(item);
-    if (labeled.length > 0) return this.each("label", labeled);
+    const picked = [...this.each("named", named.open), ...this.each("doing", this.open.filter(({ id }) => doing.some(({ sessionId }) => sessionId === id)))];
+    // Past work counts only when nobody open is named or at work on it.
+    const openWorked = picked.length > 0 ? undefined : newestOf(among(worked, this.open));
+    if (openWorked !== undefined) picked.push({ sessionId: openWorked.sessionId, rule: "worked" });
+    if (item !== null) picked.push(...this.each("label", this.labeled(item)));
 
+    const waiting = this.each("named", named.closed);
+    if (picked.length > 0) return [...picked.filter(({ sessionId }, at) => picked.findIndex((other) => other.sessionId === sessionId) === at), ...waiting];
+    if (waiting.length > 0) return [...waiting, ...this.each("waits_for_other", this.open)];
     const closedDoing = newestOf(among(doing, this.closed));
     if (closedDoing !== undefined) return this.waitingFor(closedDoing.sessionId, "doing");
     const closedWorked = newestOf(among(worked, this.closed));
     if (closedWorked !== undefined) return this.waitingFor(closedWorked.sessionId, "worked");
     return this.each("all", this.open);
+  }
+
+  /** The work now under way on the item, with the claims held on it. */
+  private doing(item: WorkItem): SessionWork[] {
+    const isOnItem = ({ item: held }: { item: WorkItem }): boolean => (item.pullRequestId === null ? held.pullRequestId === null && held.issueIds[0] === item.issueIds[0] : held.pullRequestId === item.pullRequestId);
+    return [...this.store.sessionWork.doing(item), ...this.held.filter(isOnItem)];
   }
 
   private each(rule: DeliveryRule, sessions: readonly Session[]): NewDelivery[] {
@@ -108,24 +114,21 @@ class Router {
     return [{ sessionId, rule }, ...this.each("waits_for_other", this.open)];
   }
 
-  /** The sessions the change's own text names, when its writer may name one; null when it names none the record holds. */
-  private named({ event, data }: Change): NewDelivery[] | null {
-    const texts = [event.data.title, event.recordKind === "pull_request_review" ? data.body : event.data.body].filter((text) => typeof text === "string");
-    const typed = texts.flatMap((text) => [...text.normalize("NFC").matchAll(ADDRESS)].map((found) => found[1]!.toLowerCase()));
-    if (typed.length === 0 || !this.mayName(event, data)) return null;
-    const isNamed = ({ name }: Session): boolean => name !== null && typed.includes(name.normalize("NFC").toLowerCase());
-    const words = typed.map(oneWordName);
-    const open = this.open.filter((session) => isNamed(session) || (session.hostName !== null && words.includes(oneWordName(session.hostName))));
-    if (open.length > 0) return this.each("named", open);
-    const closed = this.closed.filter(isNamed);
-    return closed.length === 0 ? null : [...this.each("named", closed), ...this.each("waits_for_other", this.open)];
+  /** The sessions the change's own text names, when its writer may name one: for each name the open ones it fits, else the closed one that has it as its address. */
+  private named({ event, data }: Change): { open: Session[]; closed: Session[] } {
+    const typed = namesTyped([event.data.title, event.recordKind === "pull_request_review" ? data.body : event.data.body]);
+    if (typed.length === 0 || !this.mayName(event, data)) return { open: [], closed: [] };
+    const notOpen = typed.filter((word) => !this.open.some((session) => fitsName(session, word)));
+    return {
+      open: this.open.filter((session) => typed.some((word) => fitsName(session, word))),
+      closed: this.closed.filter((session) => notOpen.some((word) => hasAddress(session, word))),
+    };
   }
 
   /** Whether the text is the user's, the project's account's or a member's: nobody else steers who is told. */
   private mayName(event: StoredEvent, data: Record<string, unknown>): boolean {
     if (event.actor.kind === "human") return true;
-    const writer = event.recordKind === "pull_request_review" ? reviewWriterOf(this.store, data, this.logins) : eventWriter(this.store, event, this.logins);
-    return writer !== null && writer.row <= 3;
+    return mayName(event.recordKind === "pull_request_review" ? reviewWriterOf(this.store, data, this.logins) : eventWriter(this.store, event, this.logins));
   }
 
   /** The open sessions that own a label one of the item's issues carries. */
@@ -157,7 +160,16 @@ export function routeOutsideChanges(store: Store, asking: string | null, signs: 
   offerOn(store, asking, signs);
 }
 
-function routeNew(store: Store, asking: string, signs: SessionSigns): void {
+/**
+ * Routes the news nobody routed yet while no session asks, so that a comment can wake an idle one. With no news, or with no planner
+ * session open, nothing is routed and the position stays, so the news waits for the next that asks; so does all in a record nothing was routed in yet.
+ */
+export function routeUnasked(store: Store, signs: SessionSigns): void {
+  const routed = store.routedThrough();
+  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) > routed) routeNew(store, null, signs);
+}
+
+function routeNew(store: Store, asking: string | null, signs: SessionSigns): void {
   store.transaction(() => {
     const newest = store.newestEventId() ?? BEFORE_ANY_EVENT;
     // Read again inside the transaction: another session may have routed since.
@@ -165,9 +177,11 @@ function routeNew(store: Store, asking: string, signs: SessionSigns): void {
     const { events, old, settings, logins } = outsideNews(store, from ?? store.plannerToldThrough() ?? newest);
     const pending = pendingNewsSince(store, from ?? store.pendingToldThrough() ?? BEFORE_ANY_EVENT);
     const changes = [...events, ...pending.map((event) => ({ event, data: event.data, words: [] }))];
+    if (asking === null && changes.length + old.length === 0) return;
     if (changes.length + old.length > 0) {
       // Which sessions are open is read only here, as it is the slow part.
       const router = new Router(store, asking, signs, settings, logins);
+      if (router.open.length === 0) return;
       for (const change of changes) store.deliveries.add(change.event.id, router.pick(change));
       const counted = old.length === 0 ? [] : router.counted();
       for (const { event } of old) store.deliveries.add(event.id, counted);
@@ -175,6 +189,9 @@ function routeNew(store: Store, asking: string, signs: SessionSigns): void {
     store.setRoutedThrough(newest);
   });
 }
+
+/** Gives a session a change that waits for others, whose line says for whom and to claim it first; one it has a delivery of stays as it is. */
+export const offerTo = (store: Store, sessionId: string, eventId: string): void => store.deliveries.add(eventId, [{ sessionId, rule: "waits_for_other" }]);
 
 /** How long an open session may leave a change untold before the others are offered it. */
 export const OFFER_ON_AFTER_MS = DAY_MS;

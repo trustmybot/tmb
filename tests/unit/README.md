@@ -1,6 +1,6 @@
 # Unit tests
 
-One engine rule at a time, called directly. A pull request runs those of the modules it changes, and a version tag all of them ([when each runs](../README.md#when-each-layer-runs)). A test not listed here says what it proves in its header comment.
+One engine rule at a time, called directly. A review and the merge queue run those of the modules a change touches, and a version tag all of them ([when each runs](../README.md#when-each-layer-runs)). A test not listed here says what it proves in its header comment.
 
 ## Record and setup
 

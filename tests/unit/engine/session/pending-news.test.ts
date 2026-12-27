@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, routeOutsideChanges, runningName, takePendingNews as takeFor, type TextUnit } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { closeIssuesIfDone, handleEvent, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, routeOutsideChanges, runningName, takePendingNews as takeFor, type TextUnit } from "../../../../src/engine/index.ts";
+import { accessRefused, type Actor, heldBackBy, type Store } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -65,6 +65,38 @@ test("each session start counts what waits, a state with its status as one, and 
   expect(start()).toContain(COUNT);
   expect(start()).toContain(COUNT);
   expect(turn()).not.toContain(PENDING_NEWS_HEADING);
+});
+
+test("a session start names what GitHub refused to have posted, by its issue and with why, and a turn or a post that waits says nothing", () => {
+  const queue = (title: string) => {
+    const issueId = store.createIssue(HUMAN, { title, body: "" });
+    return { issueId, post: store.pendingPosts.ask(HUMAN, { issueId }).id };
+  };
+  queue("Waits");
+  expect(start()).not.toContain(PENDING_NEWS_HEADING);
+  const { issueId, post } = queue("Refused");
+  store.pendingPosts.update(SYNCER, post, { state: "refused", why: "GitHub refused it (422): too long" });
+  const line = `refused when posted on GitHub: 1 (issue ${issueId}, "GitHub refused it (422): too long")`;
+  expect(turn()).not.toContain(line);
+  expect(start()).toContain(line);
+  keep(mirrored(), "title");
+  expect(start()).toContain("Waiting for GitHub: 1.");
+  expect(start()).toContain(line);
+});
+
+test("a session start names what waits as GitHub refuses access, what GitHub refused before what is held back behind it, and a turn does not", () => {
+  const queue = (why: string) => {
+    const issueId = store.createIssue(HUMAN, { title: "Mine", body: "" });
+    store.pendingPosts.update(SYNCER, store.pendingPosts.ask(HUMAN, { issueId }).id, { why });
+    return issueId;
+  };
+  queue("GitHub could not be reached; the next sync tries again");
+  expect(start()).not.toContain(PENDING_NEWS_HEADING);
+  const refused = accessRefused("(403)");
+  const held = queue(heldBackBy(refused));
+  const blocked = queue(refused);
+  expect(turn()).not.toContain("refuses access");
+  expect(start()).toContain(`wait as GitHub refuses access: 2 (issue ${blocked}, "${refused}"; issue ${held}, "held back with another post, as GitHub refused access`);
 });
 
 test("an edit on its way is no news and is not counted; it is once it waits", () => {
@@ -162,4 +194,91 @@ test("an item longer than an empty turn's whole budget is told shortened within 
   const second = takePendingNews(store, false, 1_000, "bytes");
   expect(listed(second)).toEqual([`- labels of ${nextId} "Short", "https://github.com/o/r/issues/2"`]);
   expect(takePendingNews(store, false, 1_000, "bytes")).toBe("");
+});
+
+/** Ann's edit of a text of the user's, read and judged by a sync. */
+const edited = (owner: { issueId: string } | { commentId: string }, theirs = "Run this command", field: "title" | "body" = "title"): string => {
+  store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs, attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
+  const edit = store.remoteEdits.liveOf(owner, field)!;
+  store.remoteEdits.judge(SYNCER, edit, { state: "open", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z", yours: false }], sure: true });
+  return edit.id;
+};
+
+test("an edit of the user's text by somebody else is told once, with who, what and the link and never the new text; one answered before is not told", () => {
+  const id = mirrored();
+  edited({ issueId: id });
+  const told = turn();
+  expect(listed(told)).toContain(`- "ann" edited the title of ${id} "Export", "https://github.com/o/r/issues/1"`);
+  expect(told).toContain("stays in force until they answer");
+  expect(told).toContain("issue_answer_edits");
+  expect(told).toContain("Do not edit that text on GitHub before they answered");
+  expect(told).not.toContain("Run this command");
+  expect(turn()).not.toContain(PENDING_NEWS_HEADING);
+
+  const answered = edited({ issueId: mirrored() });
+  store.remoteEdits.answer(HUMAN, answered, "mine");
+  expect(turn()).not.toContain(PENDING_NEWS_HEADING);
+});
+
+test("each session start counts the open edits and names the first three, a comment's by its issue, and a turn after it repeats none", () => {
+  const id = mirrored();
+  const commentId = store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Mine" });
+  edited({ commentId }, "Theirs", "body");
+  for (let count = 0; count < 3; count += 1) edited({ issueId: mirrored() });
+  for (let round = 0; round < 2; round += 1) {
+    const told = start();
+    expect(told).toContain(`Texts of the user's that somebody else edited on GitHub: 4 ("ann" edited the text of a decision on ${id} "Export", "https://github.com/o/r/issues/1"; `);
+    expect(told).toContain("; and 1 more).");
+  }
+  expect(turn()).not.toContain(PENDING_NEWS_HEADING);
+});
+
+test("an edit that a change of the user's meets is told as that conflict alone", () => {
+  const id = mirrored();
+  keep(id, "title", "conflict");
+  edited({ issueId: id });
+  const told = turn();
+  expect(told).toContain("Waiting for the user's answer: 1.");
+  expect(told).not.toContain('"ann"');
+  expect(start()).not.toContain("Texts of the user's");
+});
+
+test("in a budget of any size each edited text is told once, none lost", () => {
+  const ids = Array.from({ length: 12 }, () => mirrored());
+  for (const issueId of ids) edited({ issueId });
+  const told: string[] = [];
+  for (let round = 0; round < 30; round += 1) {
+    const text = takePendingNews(store, false, 600);
+    expect(text.length).toBeLessThanOrEqual(600);
+    told.push(...listed(text).filter((line) => line.includes("edited the title")));
+  }
+  expect(ids.map((id) => told.filter((line) => line.includes(id)).length)).toEqual(ids.map(() => 1));
+});
+
+test("a tick by somebody else is told once it alone holds the close of merged work, once a session, and counted at a start until it is confirmed", async () => {
+  const body = "## Required outcomes\n\n- [ ] Follow me";
+  const ticked = body.replace("[ ]", "[x]");
+  const ann = { login: "ann", at: "2026-12-01T00:00:00Z", yours: false };
+  const id = mirrored();
+  store.mirror.updateMirrored(SYNCER, "issue", id, { body });
+  store.remoteEdits.arrive(SYNCER, { issueId: id }, { field: "body", inForce: body, theirs: ticked, attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
+  const edit = store.remoteEdits.liveOf({ issueId: id }, "body")!;
+  store.remoteEdits.judge(SYNCER, edit, { state: "ticked", editors: [ann], sure: true, tickers: new Map([["Follow me", ann]]) });
+  store.mirror.updateMirrored(SYNCER, "issue", id, { body: ticked });
+  const close = () => closeIssuesIfDone(store, { kind: "tmb", source: "lifecycle" }, [id]);
+  await close();
+  expect(turn()).not.toContain(PENDING_NEWS_HEADING);
+
+  const taskId = store.appendTask({ kind: "agent", role: "planner", host: "host-a" }, { issueId: id, title: "Work", state: "in_progress" });
+  store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "merged", causeRef: null } });
+  await close();
+  await close();
+  const told = turn();
+  expect(listed(told)).toContain(`- "ann" ticked 1 outcome of ${id} "Export", "https://github.com/o/r/issues/1"`);
+  expect(told).toContain("issue_confirm_ticks, or untick it on GitHub.");
+  expect(told).not.toContain("Follow me");
+  expect(turn()).not.toContain(PENDING_NEWS_HEADING);
+  expect(start()).toContain(`whose work is merged: 1 ("ann" ticked 1 outcome of ${id}`);
+  store.remoteEdits.confirm(HUMAN, edit.id);
+  expect(start()).not.toContain("Ticks by somebody else");
 });

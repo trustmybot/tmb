@@ -4,7 +4,7 @@
 // rules covers a linked worktree, a project in a subfolder of its repository and a path with special characters.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { gitFailure, runGit, GIT_ENV } from "./git.ts";
+import { type Git, gitFailure, type GitResult, runGit, GIT_ENV, SYSTEM_GIT } from "./git.ts";
 
 /** Raised when a path cannot be kept out of git: the project is in no git repository, or the path is outside the project. */
 export class ExcludeError extends Error {
@@ -32,6 +32,11 @@ function gitignoreLiteral(text: string): string {
   return text.replace(/[\\*?[]/g, "\\$&").replace(/^[!#]/, "\\$&");
 }
 
+/** Asks git where `projectDir` sits below its repository's top: on success its output is "" at the top, else a path with forward slashes that ends in one. */
+export function readRepoPrefix(projectDir: string, git: Git = SYSTEM_GIT): GitResult {
+  return git.run(projectDir, ["rev-parse", "--show-prefix"], GIT_ENV);
+}
+
 /**
  * The line that keeps `target` out of git: its path from the repository's top level, anchored with a
  * leading slash and, for a folder, closed with one. git reads `info/exclude` from the top level, so a
@@ -41,7 +46,7 @@ function gitignoreLiteral(text: string): string {
 export function excludeLineOf(projectDir: string, target: GitTarget): string {
   const relative = path.relative(projectDir, path.resolve(projectDir, target.path));
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) throw new ExcludeError(`${target.path} is outside the project, so it cannot be kept out of its git`);
-  const prefix = runGit(projectDir, ["rev-parse", "--show-prefix"], GIT_ENV);
+  const prefix = readRepoPrefix(projectDir);
   if (!prefix.ok) throw new ExcludeError(`the project is not in a git repository: ${gitFailure(prefix)}`);
   return `/${gitignoreLiteral(`${prefix.stdout}${relative.split(path.sep).join("/")}`)}${target.folder === true ? "/" : ""}`;
 }

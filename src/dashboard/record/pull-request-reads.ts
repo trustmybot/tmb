@@ -1,7 +1,7 @@
 // The Pull Requests pages' reads, and the pull request each task shows. They mirror the record's
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
 import type { Database } from "bun:sqlite";
-import type { Store } from "../../engine/index.ts";
+import { remoteEditsOfPullRequest, type ShownRemoteEdit, type Store } from "../../engine/index.ts";
 import type { TaskAmountTotal } from "./amounts.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
 import { NUMBERED_ISSUES_SQL } from "./intents.ts";
@@ -94,6 +94,8 @@ export type PullRequestDetail = {
   tasks_usage: TasksUsage;
   /** One entry for each issue it closes that the record holds and each issue of its tasks, oldest issue first. */
   issue_tasks: IssueTaskShare[];
+  /** The edits somebody else made on the remote of the user's comments on it that wait for an answer, or whose answer is not there yet. */
+  remote_edits: ShownRemoteEdit[];
 };
 
 const PULL_REQUEST_SQL = `
@@ -178,6 +180,7 @@ export function pullRequestDetail(
     failed_checks: failedRemoteChecks(store, { pullRequestIds: [id] }),
     issues: closed.map(({ number, ...issue }) => ({ number, url: issueUrl(found.url, number), issue: issue.id === null ? null : issue })),
     ...tasksOf(found, closed.flatMap((issue) => (issue.id === null ? [] : [issue.id]))),
+    remote_edits: remoteEditsOfPullRequest(store, id),
   };
 }
 

@@ -2,9 +2,11 @@
 // the base branch's directories, or in a workspace its repos, and the areas and concepts the index flagged.
 import { existsSync } from "node:fs";
 import { hasNoCommit, runningName } from "../platform/index.ts";
-import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, layerRow, listConcepts, openGraphDb } from "../graph/index.ts";
+import { type AreaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
 import { readSettings, repoDirOf, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
+import { firstLines } from "./first-lines.ts";
+import { knowledgeFlags } from "./knowledge-renewal.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
 export const PROJECT_MAP_MAX_DIRS = 40;
@@ -12,7 +14,7 @@ export const BROKEN_CONCEPTS_MAX = 10;
 const PROJECT_MAP_DEPTH = 2;
 const MAP_SUMMARY_MAX = 120;
 /** A repo with no commit has no graph and takes no work until the user makes its first commit (trustmybot/tmb#464). */
-const NO_COMMIT_TEXT = "no commit yet; work starts after its first commit, which the user makes, and its code graph is built then";
+const NO_COMMIT_TEXT = "no commit yet; work starts after its first commit, which the user makes, and `tmb init` run again then builds its code graph";
 
 /** Text from the project's files on one line, so a path or summary cannot forge a heading of this context. */
 export const oneLineText = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
@@ -24,51 +26,59 @@ const shorten = (text: string): string => (text.length <= MAP_SUMMARY_MAX ? text
  * project has no graph yet or it cannot be read.
  */
 export function projectMapSection(projectDir: string, store: Store, maxDirs: number): string {
+  return projectMapAt(projectDir, store)(maxDirs);
+}
+
+/** projectMapSection at any number of directories, with the graph and each repo's HEAD read once for all of them. */
+export function projectMapAt(projectDir: string, store: Store): (maxDirs: number) => string {
   const repos = workspaceRepos(store);
   const settings = readSettings(store);
-  if (repos !== null) return workspaceSection(projectDir, repos, settings);
-  if (hasNoCommit(projectDir)) return `\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`;
-  if (!existsSync(graphDbPath(projectDir))) return "";
+  if (repos !== null) return whole(workspaceSection(projectDir, repos, settings));
+  if (hasNoCommit(projectDir)) return whole(`\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`);
+  if (!existsSync(graphDbPath(projectDir))) return whole("");
   try {
     const db = openGraphDb(projectDir);
     try {
       const layer = layerRow(db, BASE_LAYER);
-      if (layer === null) return "";
+      if (layer === null) return whole("");
       const dirs = db
-        .query("SELECT path, summary, file_count FROM dirs WHERE layer = ? AND depth <= ? ORDER BY depth, path LIMIT ?")
-        .all(BASE_LAYER, PROJECT_MAP_DEPTH, maxDirs) as { path: string; summary: string; file_count: number }[];
+        .query("SELECT path, summary, file_count FROM dirs WHERE layer = ? AND depth <= ? ORDER BY depth, path")
+        .all(BASE_LAYER, PROJECT_MAP_DEPTH) as { path: string; summary: string; file_count: number }[];
       const total = (db.query("SELECT count(*) AS n FROM dirs WHERE layer = ?").get(BASE_LAYER) as { n: number }).n;
-      const lines = dirs.map((dir) => {
+      const first = firstLines(dirs, (dir) => {
         const summary = dir.summary ? `: ${shorten(oneLineText(dir.summary))}` : "";
         return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
       });
-      if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; code_graph_map shows them.`);
       const areas = graphFlagLine(db);
-      return (
-        `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
-        `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
-      );
+      return (maxDirs) => {
+        const lines = first(maxDirs);
+        if (total > lines.length) lines.push(`- …and ${total - lines.length} more directories; code_graph_map shows them.`);
+        return (
+          `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
+          `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
+        );
+      };
     } finally {
       db.close();
     }
   } catch {
-    return "";
+    return whole("");
   }
 }
 
+/** A section that is the same at every size. */
+const whole = (section: string) => (): string => section;
+
 /** The one line on what the base layer's last index flagged, areas and concepts; null when nothing is. */
 function graphFlagLine(db: ReturnType<typeof openGraphDb>): string | null {
-  const brokenConcepts = listConcepts(db)
-    .filter((concept) => concept.status === "broken")
-    .map((concept) => concept.name);
-  return areaLine(areaFlags(db, BASE_LAYER), brokenConcepts);
+  const { areas, brokenConcepts } = knowledgeFlags(db);
+  return areaLine(areas, brokenConcepts);
 }
 
 /**
  * The one line on the areas the last index flagged: files in no area, and areas marked broken or
  * for review, then the concepts the re-check marked broken; null when every file is placed and
- * nothing is marked. The planner redraws areas itself (trustmybot/tmb#465) and rewrites or
- * removes a broken concept (trustmybot/tmb#310).
+ * nothing is marked. The planner places files (trustmybot/tmb#465) and updates marked entries itself.
  */
 export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | null {
   const parts: string[] = [];
@@ -76,14 +86,16 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | n
   if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
   if (flags.review.length > 0) parts.push(`for review, their size moved by more than a quarter: ${flags.review.map(oneLineText).join(", ")}`);
   const sentences: string[] = [];
-  if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them.`);
+  if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}.`);
+  if (flags.unplaced > 0) sentences.push("Place the files yourself with code_graph_area_set; code_graph_area_list lists them.");
   if (brokenConcepts.length > 0) {
     const named = brokenConcepts.slice(0, BROKEN_CONCEPTS_MAX).map(oneLineText).join(", ");
     const unnamed = brokenConcepts.length - BROKEN_CONCEPTS_MAX;
     const more = unnamed > 0 ? `, and ${unnamed} more, which code_graph_concept_list has` : "";
-    sentences.push(
-      `Concepts broken for review: ${named}${more}. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.`,
-    );
+    sentences.push(`Concepts broken for review: ${named}${more}.`);
+  }
+  if (flags.broken.length + flags.review.length + brokenConcepts.length > 0) {
+    sentences.push("Update the marked ones of your own area yourself, with the tmb-code-graph-knowledge skill; you may do so without asking the user.");
   }
   return sentences.length === 0 ? null : sentences.join(" ");
 }

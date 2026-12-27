@@ -1,6 +1,6 @@
 // The Issues page's Manage button, a gear alone named by its label and tooltip: it opens the Manage drawer, whose cards are the lists that
-// belong to issues only.
-import { GearIcon, type Icon, ListUnorderedIcon, MilestoneIcon, TagIcon } from '@primer/octicons-react';
+// belong to issues only and what tmb sends of them to GitHub.
+import { GearIcon, type Icon, ListUnorderedIcon, MilestoneIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
 import { hashParams, hrefWith, ICON_BUTTON } from '../../shared/index.ts';
 import { ISSUE_TABS } from './IssueList.tsx';
 
@@ -8,13 +8,14 @@ export const MANAGE_LABEL = 'Manage';
 /** Names the Manage button in the page, so the drawer can give it the focus back. */
 export const MANAGE_BUTTON_ID = 'manage-issues-button';
 
-export type ManagedPage = 'milestones' | 'labels' | 'types';
+export type ManagedPage = 'milestones' | 'labels' | 'types' | 'sync';
 
 /** The cards of the Manage drawer, in the order it shows them; each one's address opens the drawer at it. */
 export const MANAGED_PAGES: readonly { page: ManagedPage; icon: Icon }[] = [
   { page: 'milestones', icon: MilestoneIcon },
   { page: 'labels', icon: TagIcon },
   { page: 'types', icon: ListUnorderedIcon },
+  { page: 'sync', icon: SyncIcon },
 ];
 
 /** The card an address opens the Manage drawer at, or null where the address opens none: one milestone's own address is a page. */

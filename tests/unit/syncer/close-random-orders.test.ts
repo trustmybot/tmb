@@ -12,6 +12,7 @@ import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { type Answer, Folder, writeIssue } from "../../../src/syncer/index.ts";
 import { closeIssuesIfDone, issuesNoLongerKeptOpen, runTool, sendPendingChanges } from "../../lib/record.ts";
+import { randomFrom } from "../../lib/random.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
 
@@ -85,17 +86,6 @@ const dbOf = (store: Store): RecordDb => (store as unknown as { log: { db: Recor
 
 /** Whether a state and a status asked for are those of `other`, each one that was named. */
 const isSame = (asked: StateAsk["asked"], other: StateAsk["asked"]): boolean => (["state", "status"] as const).every((part) => asked[part] === undefined || other[part] === undefined || asked[part] === other[part]);
-
-/** Numbers from 0 up to 1, the same for the same seed. */
-function randomFrom(seed: number): () => number {
-  let state = Math.imul(seed, 0x9e3779b1) >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
-  };
-}
 
 class Play {
   world!: World;

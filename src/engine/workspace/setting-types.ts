@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import { BILLINGS, type Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -20,7 +20,7 @@ export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, in the order the file and the refusals name them, with the values each takes; a key in SYNC_LIST_KEYS takes a list of them. */
 export const SYNC_VALUES = {
-  issues: { filter: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields"] },
+  issues: { filter: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields", "issues", "notes", "decisions"] },
   pull_requests: { filter: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"], state: SYNC_STATES, direction: ["pull"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
@@ -50,7 +50,7 @@ export type SyncKindInForce = { enabled: boolean; direction: "pull" };
 export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
 /** `bidirectional` lets `push` name what more is written to the remote; by itself it sends nothing more than `pull`. */
 export type IssueSyncDirection = (typeof SYNC_VALUES)["issues"]["direction"][number];
-/** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type, assignees or priority. */
+/** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type, assignees or priority; `issues`, `notes` and `decisions` post what is written locally, under the account gh is signed in as. */
 export type IssueSyncPush = (typeof SYNC_VALUES)["issues"]["push"][number];
 /** `named_only`: no issue comes in by itself, only one a tool names and the open parents and blockers of a held one, as under `ignore`; no key of the file says it. */
 export type SyncIssuesInForce = Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[]; named_only?: true };
@@ -90,9 +90,12 @@ export const DEFAULT_TMB_FILES: TmbFiles = "private";
 
 /**
  * Tests compared between a feature branch's tip and its base: `command` runs them and writes a JUnit XML report at `report`,
- * a path relative to the checkout. `{base}` and `{tip}` in `command` stand for the two commits compared.
+ * a path relative to the checkout. `{base}` and `{tip}` in `command` stand for the two commits compared. `retry` runs only the
+ * test files put in place of its `{files}`, naming the commits as `command` may, and writes the same report.
  */
-export type TestSuite = { command: string; report: string };
+export type TestSuite = { command: string; report: string; retry?: string };
+/** Where a `retry` command takes the test files. The shell's own `${files}` is none. */
+export const FILES_IN_RETRY = /(?<!\$)\{files\}/;
 /** The parts of `pr_tests` a stricter review strategy adds, each to those before it. */
 export const PR_TESTS_PARTS = ["deep", "panel"] as const;
 export type PrTestsPart = (typeof PR_TESTS_PARTS)[number];
@@ -241,6 +244,8 @@ export type SettingValues = {
   labels: LabelList | FromRemote;
   /** Unset, every issue is the user's. */
   account: Account;
+  /** The logins whose comments may start a turn in an idle planner session; unset or empty, nobody's. Only the user sets it, in the file. */
+  wake_from: string[];
   /** Whether posts on the remote end with an attribution line; unset, true. */
   attribution: boolean;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
@@ -258,7 +263,7 @@ export type SettingValues = {
   /** What a new issue and pull request must carry; unset, nothing. */
   required: RequiredMetadata;
   dashboard: DashboardSettings;
-  /** How each host is billed; a host left out reads as unknown. */
+  /** How the user says each host is billed; a host left out has no answer. */
   host_billing: HostBillings;
 };
 /** Each setting's current value, null while it has never been set. */

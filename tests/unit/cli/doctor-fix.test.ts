@@ -6,7 +6,7 @@ import { findingsJson, runChecks, runDoctorCommand, sessionStartLine } from "../
 import type { Finding } from "../../../src/cli/commands/doctor/types.ts";
 import { git } from "../../lib/git.ts";
 import { wireProject } from "../../lib/wired-project.ts";
-import { answering, env, host, io, newRecord, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, VERSION, withStore } from "./doctor-fixtures.ts";
+import { answering, env, host, io, lineAfterChecks, newRecord, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, VERSION, withStore } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -120,9 +120,30 @@ describe("the planner's session start", () => {
     withStore(project, (store) => store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }));
     mkdirSync(path.join(stateDir, "sessions"));
     writeFileSync(path.join(stateDir, "sessions", "999999.json"), JSON.stringify({ pid: 999999, project }));
-    const line = sessionStartLine(env());
     // The ended session's entry and the run past its role's usual time: two findings, counted, not listed.
-    expect(line).toBe("2 things need a look: `tmb doctor`");
+    expect(lineAfterChecks(env())).toBe("2 things need a look: `tmb doctor` (checked 2026-11-20T10:00:00.000Z)");
+  });
+
+  test("runs no check: with none stored it says nothing, and later the last count with its time, however old", () => {
+    withStore(project, (store) => store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }));
+    expect(sessionStartLine(env())).toBeNull();
+    withStore(project, (store) => store.startChecks.setState({ found: { at: "2025-01-02T03:04:05.000Z", things: 41 } }));
+    expect(sessionStartLine(env())).toBe("41 things need a look: `tmb doctor` (checked 2025-01-02T03:04:05.000Z)");
+  });
+
+  test("a doctor run by hand refreshes the count, after its fixes too, and a plan leaves it as it was", async () => {
+    const session = path.join(stateDir, "sessions", "999999.json");
+    mkdirSync(path.dirname(session));
+    writeFileSync(session, JSON.stringify({ pid: 999999, project }));
+    await runDoctorCommand(["--fix", "--plan"], env(), io(null).io);
+    expect(sessionStartLine(env())).toBeNull();
+    const { io: streams, out } = io(null);
+    await runDoctorCommand([], env({ now: () => new Date("2026-11-20T11:00:00Z") }), streams);
+    expect(out.join("\n")).toContain("gh: ");
+    expect(sessionStartLine(env())).toBe("1 thing needs a look: `tmb doctor` (checked 2026-11-20T11:00:00.000Z)");
+    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    expect(existsSync(session)).toBe(false);
+    expect(sessionStartLine(env())).toBeNull();
   });
 
   // The chain's step 15 (trustmybot/tmb#644): a session started and ended, then the next one starts.
@@ -134,14 +155,16 @@ describe("the planner's session start", () => {
     const cost = [{ model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }];
     withStore(project, (store) => store.endSession("claude-code", "first", cost));
     const next = open("next");
-    expect(sessionStartLine(env(), next)).toBeNull();
+    expect(lineAfterChecks(env(), { startingSession: next })).toBeNull();
     // A session the start did not open, still with no end, is still counted.
     open("other");
-    expect(sessionStartLine(env(), next)).toStartWith("1 thing needs a look");
+    expect(lineAfterChecks(env(), { startingSession: next })).toStartWith("1 thing needs a look");
+    // Unless it too started after the start that the checks follow.
+    expect(lineAfterChecks(env(), { startingSession: next, startedAt: "2020-01-01T00:00:00.000Z" })).toBeNull();
   });
 
   test("says nothing when doctor finds nothing", () => {
-    expect(sessionStartLine(env())).toBeNull();
+    expect(lineAfterChecks(env())).toBeNull();
   });
 });
 
@@ -188,7 +211,7 @@ describe("a folder of repos the record does not name", () => {
   });
 
   test("the planner's session start says the gate is off in its one line", () => {
-    expect(sessionStartLine(env({ cwd: folder }))).toStartWith("the push gate is off: the record names none of the 2 repos in this folder; ");
+    expect(sessionStartLine(env({ cwd: folder }))).toBe("the push gate is off: the record names none of the 2 repos in this folder");
   });
 
   test("a project that is a repo itself is not such a folder", () => {

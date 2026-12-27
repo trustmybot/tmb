@@ -42,6 +42,7 @@ const HUMAN_HOOKS = { mine: { SessionStart: [{ type: "command", command: "echo m
 const hookLine = (name: string) => `"${COMMAND[0]}" hook --host antigravity ${name}`;
 const TMB_HOOKS = {
   SessionStart: [{ type: "command", command: hookLine("session-start") }],
+  PreInvocation: [{ type: "command", command: hookLine("pre-invocation") }],
   PreToolUse: [{ matcher: "invoke_subagent|define_subagent|edit_file|write_file|call_mcp_tool", hooks: [{ type: "command", command: hookLine("pre-tool-use") }] }],
   PostToolUse: [{ matcher: "invoke_subagent", hooks: [{ type: "command", command: hookLine("post-tool-use") }] }],
   Stop: [{ type: "command", command: hookLine("stop") }],
@@ -207,6 +208,10 @@ describe("the tool server", () => {
 });
 
 describe("the hooks", () => {
+  test("a model call and a tool call renew the session listener's lease, and nothing stops it", () => {
+    expect(adapter.sessionListener).toEqual({ start: ["session-start"], renew: ["pre-invocation", "pre-tool-use"], stop: [], leaseMs: 30 * 60_000 });
+  });
+
   test("setup on an empty project writes .agents/hooks.json with tmb's set under tmb, and a second setup changes nothing", () => {
     expect(adapter.setup(dir, COMMAND)).toContain("Created .agents/hooks.json with tmb's hooks.");
     expect(readHooks()).toEqual({ tmb: TMB_HOOKS });

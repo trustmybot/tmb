@@ -13,13 +13,52 @@ const AT_TEAM = /@([a-z0-9][a-z0-9-]*)\/([a-z0-9_][a-z0-9_-]*)/gi;
 /** What may follow a mentioned login or team: the text's end, full stops that end a sentence, or a character no name or domain goes on with. */
 const AFTER_LOGIN = /^(?:$|\.+(?:$|[^a-z0-9_])|[^a-z0-9_./])/i;
 const WORD_CHARACTER = /\w/;
+/** A list item's marker and the spaces up to its content; five spaces or more are one, then indented code. */
+const LIST_MARKER = /^( {0,3}(?:[-*+]|\d{1,9}[.)]))(?: {1,4}(?=[^ ])| |$)/;
+/** A line such as `* * *`, which divides the text although it starts as list items do. */
+const THEMATIC_BREAK = /^ {0,3}([-*_]) *(?:\1 *){2,}$/;
+const TAB_STOP = 4;
 
-/** The text outside fenced code blocks and inline code spans. A fence left open runs to the end, and a span never crosses a blank line. */
+/** The line with each tab as the spaces to its next tab stop, so that an index in it is a column. */
+function withoutTabs(line: string): string {
+  const cells = line.split("\t");
+  const last = cells.pop()!;
+  return cells.map((cell) => cell.padEnd(cell.length + TAB_STOP - (cell.length % TAB_STOP))).join("") + last;
+}
+
+/** The columns at which the content of each list item that opens on `line` starts, outermost first; `from` is where the enclosing item's content starts. */
+function itemsOpenedOn(line: string, from: number): number[] {
+  const columns: number[] = [];
+  if (THEMATIC_BREAK.test(line.slice(from))) return columns;
+  let column = from;
+  for (let marker = LIST_MARKER.exec(line.slice(column)); marker !== null; marker = LIST_MARKER.exec(line.slice(column))) {
+    column += Math.max(marker[0].length, marker[1]!.length + 1);
+    columns.push(column);
+  }
+  return columns;
+}
+
+/**
+ * The text outside fenced code blocks and inline code spans. A fence left open runs to the end of
+ * its list item, or of the text outside a list, and a span never crosses a blank line.
+ */
 function withoutCode(text: string): string {
   const paragraphs: string[][] = [[]];
+  /** The content column of each list item the line is in, outermost first. */
+  const items: number[] = [];
   let fence: { mark: string; length: number } | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const found = CODE_FENCE.exec(line);
+  for (const line of text.split(/\r?\n/).map(withoutTabs)) {
+    if (line.trim() === "") {
+      if (fence === null) paragraphs.push([]);
+      continue;
+    }
+    const indent = line.search(/\S/);
+    while (items.length > 0 && indent < items.at(-1)!) {
+      items.pop();
+      fence = null;
+    }
+    if (fence === null) items.push(...itemsOpenedOn(line, items.at(-1) ?? 0));
+    const found = CODE_FENCE.exec(line.slice(items.at(-1) ?? 0));
     const [run, rest] = [found?.[1] ?? "", found?.[2] ?? ""];
     if (fence !== null) {
       if (run[0] === fence.mark && run.length >= fence.length && rest.trim() === "") fence = null;
@@ -29,8 +68,7 @@ function withoutCode(text: string): string {
     if (found !== null && !(run[0] === "`" && rest.includes("`"))) {
       fence = { mark: run[0]!, length: run.length };
       paragraphs.push([]);
-    } else if (line.trim() === "") paragraphs.push([]);
-    else paragraphs.at(-1)!.push(line);
+    } else paragraphs.at(-1)!.push(line);
   }
   return paragraphs.map((lines) => lines.join("\n").replace(CODE_SPAN, " ")).join("\n\n");
 }
@@ -74,7 +112,8 @@ export function teamsMentioned(post: Post, owner: string, teams: ReadonlySet<str
 
 type Post = { body: string; author: string | null };
 
-function isByAccount(post: Post, logins: ReadonlySet<string> | null): boolean {
+/** Whether one of the logins, in any letter case, is the author; an author not known is none of them. */
+export function isByAccount(post: Pick<Post, "author">, logins: ReadonlySet<string> | null): boolean {
   const author = post.author?.toLowerCase();
   return author !== undefined && [...(logins ?? [])].some((login) => login.toLowerCase() === author);
 }

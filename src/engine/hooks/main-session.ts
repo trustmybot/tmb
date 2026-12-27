@@ -5,10 +5,10 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { type ActivityProbe, keepHostName, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit } from "../session/index.ts";
+import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
-import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse } from "../record/index.ts";
-import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
+import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
+import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
 /** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, `resumes` the question whose answer it goes on with, in the conversation that asked it, and `parent` the record's id of the session it was started from. */
@@ -18,10 +18,10 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
-/** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
-export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
+/** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838), and `billing` is how the file says the session is billed. */
+export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null; billing?: Billing | null };
 
 /** Reads a main session's transcript, from `since` on when it is given: a session that goes on with an answer holds an earlier run's turns before that. */
 export type SessionReader = (since?: string) => SessionReading;
@@ -108,9 +108,9 @@ function roleOfRun(store: Store, run: Run): { prompt: string; skills?: readonly 
   return SUBAGENT_ROLES.find((each) => each.name === run.role);
 }
 
-/** The start line of a claimed run: its task's or its feature branch's for a shipped role, its own name's for a created one. */
+/** The start line of a claimed run: its task's or its feature branch's for the worker and the reviewer, its own name's for any other role. */
 function startLineOfRun(store: Store, run: Run): string {
-  if (!SUBAGENT_ROLES.some((each) => each.name === run.role)) return agentStartLine(run.role);
+  if (run.role !== WORKER && run.role !== REVIEWER) return agentStartLine(run.role);
   return run.taskId !== null ? taskStartLine(run.taskId) : reviewLine(store.getFeature(run.featureId!)!.name);
 }
 
@@ -225,6 +225,23 @@ export function ownSessionRole(session: MainSession): string | null {
   return onRecord(session.projectDir, null, (store) => (ownText(store, session) === null ? null : ""));
 }
 
+/** The file whose change wakes the session, with its folder made; null for any session but a planner's own that is open. Never throws. */
+export function sessionWakeFile(session: MainSession): string | null {
+  return onRecord(session.projectDir, null, (store) => {
+    const held = session.host === undefined || session.hostSessionId === undefined ? null : store.sessionOf(session.host, session.hostSessionId);
+    if (held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) || ownText(store, session) !== null) return null;
+    return openWakeFile(store, session.projectDir, held);
+  });
+}
+
+/** What a woken planner's session was not told of, marked told with the read: its messages, and what changed outside its chat only when a comment that may wake it is among that, as no other news wakes a session. Empty with none, and for an ended session, whose resume tells them. Never throws. */
+export function sessionWake({ projectDir, host, hostSessionId }: MainSession, budget?: number, unit?: TextUnit): string {
+  return onRecord(projectDir, "", (store) => {
+    const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+    return held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) ? "" : wokenTurnOn(store, held.id, budget, unit);
+  });
+}
+
 /** A session that claimed a run has its tokens on the run, never on its row too. Never throws: a later turn or session end can reconcile the next reading. */
 function saveTurnUsage(store: Store, session: MainSession, cost: ModelUsage[] | null | undefined): void {
   const { host, hostSessionId } = session;
@@ -241,6 +258,18 @@ function saveProvider(store: Store, { host, hostSessionId }: MainSession, provid
   if (host === undefined || hostSessionId === undefined) return;
   try {
     store.setSessionProvider(host, hostSessionId, provider);
+  } catch {
+    // As usage accounting, it must never interrupt a host's hook.
+  }
+}
+
+/** Saves how the session's transcript says it is billed, unless tmb's own start of its host says it, or a local model serves it. Never throws. */
+function saveBilling(store: Store, session: MainSession, billing: Billing | null | undefined): void {
+  const { host, hostSessionId, localSession } = session;
+  if (host === undefined || hostSessionId === undefined || localSession !== undefined || billing == null) return;
+  try {
+    const start = ownStart(store, session);
+    if (start?.billing === undefined && start?.local !== true && takesDetectedBilling(store, rowIdOf(store, session))) store.setSessionBilling(host, hostSessionId, billing);
   } catch {
     // As usage accounting, it must never interrupt a host's hook.
   }
@@ -292,6 +321,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
   return onRecord(session.projectDir, "", (store) => {
     const { claimed } = judged(store, session, prompt);
     saveProvider(store, session, localProviderOf(prompt.provider, session.localSession));
+    saveBilling(store, session, prompt.billing);
     if (claimed) return session.start?.resumes !== undefined ? continuedText(store, session) : (ownText(store, session) ?? "");
     saveTurnUsage(store, session, localCostOf(prompt.cost, session.localSession));
     if (ownText(store, session) !== null) return "";
@@ -323,7 +353,7 @@ export function mainAgentStop(session: MainSession, read: SessionReader): void {
   if (host === undefined || hostSessionId === undefined) return;
   const claimed = claimedPart(session);
   if (claimed === null) return;
-  const { cost, effort, toolCalls, tools, provider } = read(claimed.since);
+  const { cost, effort, toolCalls, tools, provider, billing } = read(claimed.since);
   decideClaimed({
     type: "after-agent-stop",
     projectDir,
@@ -337,8 +367,12 @@ export function mainAgentStop(session: MainSession, read: SessionReader): void {
     ...(toolCalls === undefined ? {} : { toolCalls }),
     ...(tools === undefined ? {} : { tools }),
     ...(provider == null ? {} : { provider }),
+    ...(billing == null ? {} : { detectedBilling: billing }),
   });
-  onRecord(projectDir, undefined, (store) => saveProvider(store, session, provider));
+  onRecord(projectDir, undefined, (store) => {
+    saveProvider(store, session, provider);
+    saveBilling(store, session, billing);
+  });
 }
 
 /**
@@ -354,6 +388,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
     // The session stays without an end when this fails, which a later start or resume of it clears.
     if (hostSessionId !== undefined) store.endSession(host, hostSessionId, null, cleared);
   });
+  if (hostSessionId !== undefined) endWakeFile(projectDir, hostSessionId);
   onRecord(projectDir, undefined, (store) => {
     if (runOf(store, session) !== null || !isReviewerHost(store, host)) return;
     const held = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
@@ -365,6 +400,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
   mainAgentStop(session, () => reading);
   onRecord(projectDir, undefined, (store) => {
     saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
+    saveBilling(store, session, reading.billing);
     if (hostSessionId !== undefined && runOf(store, session) === null) store.sessions.recordUsage(host, hostSessionId, localCostOf(reading.cost, session.localSession), "after");
   });
 }

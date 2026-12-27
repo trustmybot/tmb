@@ -12,7 +12,7 @@ import { adapterById } from "../../../../src/adapters/index.ts";
 import type { HookRun } from "../../../../src/adapters/host-adapter.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { messageActs, openRecord, withRecordAt } from "../../../lib/record.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
@@ -485,16 +485,76 @@ describe("the session start's attribution lines", () => {
   });
 });
 
-test("a change for an open Antigravity session is offered at once to one on a host that tells it at its turns", () => {
-  adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
-  const claude = adapterById("claude-code");
-  const input = JSON.stringify({ session_id: "other", cwd: project, prompt: "go on" });
-  claude.answerHook("session-start", input, RUN);
-  withStore((store) => {
-    const actor = { ...PLANNER, session: store.sessionOf("antigravity", ROOT)!.id };
-    const issueId = store.createIssue(actor, { title: "Export" });
-    store.appendTask(actor, { issueId, title: "Work" });
-    store.appendComment({ kind: "human" }, { issueId, kind: "note", body: "Look at this" });
+describe("before a model call", () => {
+  const OTHER = { host: "claude-code", input: () => JSON.stringify({ session_id: "other", cwd: project, prompt: "go on" }) };
+  /** agy 1.6.1's fixtures hold no PreInvocation: this one is the main agent's Stop with the fields Antigravity's docs name. */
+  const preInvocation = (fields: Record<string, unknown> = {}) =>
+    payload("stopMain", { hookEventName: "PreInvocation", invocationNum: 0, initialNumSteps: 1, lastUserInput: "Go on.", ...fields });
+  const answer = (fields?: Record<string, unknown>, run: HookRun = RUN) => adapter.answerHook("pre-invocation", preInvocation(fields), run) as string;
+  const actsOfOther = (store: Store) => messageActs(store, { ...PLANNER, host: OTHER.host, session: store.sessionOf(OTHER.host, "other")!.id }, {});
+  const request = (text: string) => withStore((store) => actsOfOther(store).request(text, store.sessionOf("antigravity", ROOT)!.id).id);
+
+  beforeEach(() => {
+    adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+    adapterById(OTHER.host).answerHook("session-start", OTHER.input(), RUN);
   });
-  expect(claude.answerHook("user-prompt-submit", input, RUN)).toContain("it waits for session");
+
+  test("an unread request is injected as one system message, once, and its sender sees that it was read", () => {
+    const id = request("Run the billing tests");
+    const readers = () => withStore((store) => actsOfOther(store).list().requests.find((each) => each.id === id));
+    expect(readers()).toMatchObject({ unread_by: ["antigravity"] });
+    const told = JSON.parse(answer()) as { injectSteps: { systemMessage: { systemMessage: string } }[] };
+    expect(told).toEqual({ injectSteps: [{ systemMessage: { systemMessage: expect.stringContaining("Run the billing tests") } }] });
+    expect(answer()).toBe("{}");
+    expect(readers()).toMatchObject({ read_by: ["antigravity"] });
+  });
+
+  test("a later call of the same turn tells what arrived meanwhile, and the next one nothing", () => {
+    expect(answer()).toBe("{}");
+    request("Stop the build");
+    expect(answer({ invocationNum: 1 })).toContain("Stop the build");
+    expect(answer({ invocationNum: 2 })).toBe("{}");
+  });
+
+  test("only a turn's first call judges the prompt", () => {
+    const before = decisions().length;
+    const line = { conversationId: "new", rootConversationId: "new", lastUserInput: `task_id=${openTask().id}` };
+    answer({ ...line, invocationNum: 1 });
+    expect(decisions()).toHaveLength(before);
+    answer(line);
+    expect(decisions()).toHaveLength(before + 1);
+  });
+
+  test("a session tmb started for a role is judged at a turn's first call alone", () => {
+    const run: HookRun = { unattended: true, start: { line: `task_id=${openTask().id}`, id: "01KA0000000000000000000000" } };
+    const before = decisions().length;
+    expect(answer({ invocationNum: 1 }, run)).toBe("{}");
+    expect(decisions()).toHaveLength(before);
+  });
+
+  test("with nothing unread, or from a subagent while a request waits, injects nothing", () => {
+    expect(answer()).toBe("{}");
+    request("Run the billing tests");
+    expect(answer({ conversationId: SUBAGENT })).toBe("{}");
+    expect(answer()).toContain("Run the billing tests");
+  });
+
+  test("after an idle Stop leaves the session's row with no end time", () => {
+    const endedAt = () => withStore((store) => store.sessionOf("antigravity", ROOT)!.endedAt);
+    adapter.answerHook("stop", payload("stopMain", { fullyIdle: true }), RUN);
+    expect(endedAt()).not.toBeNull();
+    answer();
+    expect(endedAt()).toBeNull();
+  });
+
+  test("a change for an open Antigravity session waits for its next turn and is offered to no other", () => {
+    withStore((store) => {
+      const actor = { ...PLANNER, session: store.sessionOf("antigravity", ROOT)!.id };
+      const issueId = store.createIssue(actor, { title: "Export" });
+      store.appendTask(actor, { issueId, title: "Work" });
+      store.appendComment({ kind: "human" }, { issueId, kind: "note", body: "Look at this" });
+    });
+    expect(adapterById(OTHER.host).answerHook("user-prompt-submit", OTHER.input(), RUN)).not.toContain("Look at this");
+    expect(answer()).toContain("Look at this");
+  });
 });

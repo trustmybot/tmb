@@ -3,32 +3,22 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName, startsRole } from "../../engine/index.ts";
-import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
+import { hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
+import { briefSyncedAt, FLOOR_MS, LISTS, listsSynced, pollRunsOrIsDue, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, unreadReason } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { lastSynced, sessionStartLine } from "./doctor/index.ts";
+import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
 const SESSION_START_EVENT = "session-start";
 /** The event of a prompt, on the hosts that have one. */
 const PROMPT_EVENT = "user-prompt-submit";
 
-/**
- * The longest a session start waits for a poll of the remote before it briefs from the record as it
- * is. A poll that changed nothing asks the remote once per list, one after the other, so the wait
- * is a few asks long.
- */
-export const SESSION_START_SYNC_WAIT_MS = 5_000;
-
-/** Polls the project's remote for a session start, waiting no longer than the cap. Never throws. */
-export type SessionStartSync = (projectDir: string, waitMs: number) => Promise<BriefSync>;
-
-/** The process seams of the listener controls and the price copy: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
-export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; now?: () => Date };
+/** The process seams of the listener controls, the price copy and what follows a session start: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
+export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; commandOf?: (pid: number) => string | null; now?: () => Date };
 
 type HookOptions = { readonly event: string; readonly host: string | undefined; readonly shared: boolean };
 
@@ -39,7 +29,6 @@ export class HookCommand extends ParsedCommand<HookOptions> {
 
   constructor(
     private readonly runtime: Runtime,
-    private readonly sync: SessionStartSync = syncBriefly,
     private readonly listenerSeams: ListenerSeams = {},
   ) {
     super();
@@ -78,15 +67,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       if (adapter.nothingToSay !== undefined) this.runtime.out(adapter.nothingToSay);
       return 0;
     }
-    // The state's hook brings the remote's changes in first, so the brief is fresh; the role's hook only reads.
-    const opensPlanner = event === SESSION_START_EVENT && !this.startedForRole(adapter, stdinText);
-    const sync = opensPlanner ? await this.syncFirst(adapter, stdinText) : null;
-    try {
-      return this.answer(event, adapter, stdinText, sync, opensPlanner);
-    } finally {
-      // This process ends with its answer, so a poll still running is given up: the session's next read of the issues polls.
-      sync?.giveUp();
-    }
+    return this.answer(event, adapter, stdinText, event === SESSION_START_EVENT && !this.startedForRole(adapter, stdinText));
   }
 
   /** Whether tmb itself started the session's host for a role, whose start brings in, refreshes and starts nothing. Never throws. */
@@ -101,27 +82,21 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     }
   }
 
-  /** The poll a session start waits for, briefly; null when the input names no project or the poll cannot start. Never throws. */
-  private async syncFirst(adapter: HostAdapter, stdinText: string): Promise<BriefSync | null> {
-    try {
-      const projectDir = adapter.sessionProject?.(stdinText) ?? null;
-      return projectDir === null ? null : await this.sync(projectDir, SESSION_START_SYNC_WAIT_MS);
-    } catch {
-      return null;
-    }
-  }
-
-  private answer(event: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null, opensPlanner: boolean): number {
+  private answer(event: string, adapter: HostAdapter, stdinText: string, opensPlanner: boolean): number {
     // Which sessions are open, asked only when there is news to share among them.
     const signs = { activity: activityProbeOf(HOST_ADAPTERS), connections: (projectDir: string) => connectionsOf(this.runtime.updater())(projectDir) };
+    let startedSession: string | null = null;
     const run =
       opensPlanner
         ? {
             ...this.runtime.hookRun(),
             ...signs,
             feedback: this.runtime.feedbackEnvironment([adapter]),
-            refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
-            doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession, adapter),
+            refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText),
+            doctor: (projectDir: string, startingSession: string | null) => {
+              startedSession = startingSession;
+              return this.doctorLine(projectDir, adapter);
+            },
           }
         : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice() };
     const reply = adapter.answerHook(event, stdinText, run);
@@ -135,7 +110,9 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // inherits TMB_HANDED_OVER=1 from a front's engine, so it too never moves the installed file;
     // the spawned process is the listener, whose pid the start's claim names.
     if (event === SESSION_START_EVENT && !opensPlanner) return exitCode;
-    followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
+    // The answer is given, so the remote and doctor's checks are left to a process of their own.
+    if (opensPlanner) followStart(adapter, stdinText, this.runtime.ownCommand(), startedSession, this.listenerSeams);
+    followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams, this.runtime.version);
     // What renews the listener shows the session in use, as the first prompt after a pause; a session's start has its front look.
     if (adapter.sessionListener?.renew.includes(event)) startLookWhenDue(this.runtime.updater(), this.runtime.env);
     if ((event === SESSION_START_EVENT || adapter.endHooks?.includes(event)) && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
@@ -144,10 +121,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   /** What a session start says about this tmb's own state: the host files' refresh, the files of tmb's the Human edited, and old builds; it also names the session. Never throws. */
-  private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): string | null {
+  private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
     // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
-    const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
+    // The refresh's line comes first: the engine knows a start that refreshed host files by how the text opens.
+    const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), briefAgeLine(projectDir, this.listenerSeams.now)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
@@ -188,11 +166,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     }
   }
 
-  /** The planner's one line on what doctor finds, at a session start (trustmybot/tmb#160); a host with no prompt event has the news of a newer build here too. Never throws. */
-  private doctorLine(projectDir: string, startingSession: string | null, adapter: HostAdapter): string | null {
+  /** The planner's one line on what doctor last found, at a session start (trustmybot/tmb#160); a host with no prompt event has the news of a newer build here too. Never throws. */
+  private doctorLine(projectDir: string, adapter: HostAdapter): string | null {
     const notice = adapter.sessionListener?.renew.includes(PROMPT_EVENT) === true ? null : this.updateNotice();
     try {
-      return [sessionStartLine(this.runtime.doctorEnvironment(projectDir), startingSession), notice].filter((line) => line !== null).join(". ") || null;
+      return [sessionStartLine(this.runtime.doctorEnvironment(projectDir)), notice].filter((line) => line !== null).join(". ") || null;
     } catch {
       return notice;
     }
@@ -215,9 +193,9 @@ function inNoProject(adapter: HostAdapter, stdinText: string): boolean {
  * listener; a renew hook renews it, only from a session the record holds as open; a stop hook stops
  * it once no other session of the project is open, after this session's end is recorded. An
  * adapter without the part never runs a listener. `command` is the command of the build running
- * the hook, so the listener runs the same build. Never throws: the hook's answer is already given.
+ * the hook, so the listener runs the same build, and `build` its version, by which it replaces an older build's. Never throws: the hook's answer is already given.
  */
-export function followSession(adapter: HostAdapter, event: string, stdinText: string, command: readonly string[], seams: ListenerSeams = {}): void {
+export function followSession(adapter: HostAdapter, event: string, stdinText: string, command: readonly string[], seams: ListenerSeams = {}, build?: string): void {
   try {
     const hooks = adapter.sessionListener;
     if (hooks === undefined) return;
@@ -225,7 +203,7 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
     if (action === null) return;
     const projectDir = adapter.sessionProject?.(stdinText) ?? null;
     if (projectDir === null) return;
-    const controls = { leaseMs: hooks.leaseMs, command, ...seams };
+    const controls = { leaseMs: hooks.leaseMs, command, build, ...seams };
     if (action === "start") {
       startListener(projectDir, controls);
       return;
@@ -252,6 +230,16 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
     else stopListener(projectDir, seams);
   } catch {
     // The listener is an extra: a failing control never fails or changes the hook's answer.
+  }
+}
+
+/** After the answer to a planner's session start, starts the poll of the remote and doctor's quick checks in one process of their own. Never throws. */
+function followStart(adapter: HostAdapter, stdinText: string, command: readonly string[], startingSession: string | null, { spawn, now }: ListenerSeams): void {
+  try {
+    const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+    if (projectDir !== null) startAfterStart(projectDir, { command, startingSession, spawn, now });
+  } catch {
+    // An input the adapter cannot read never fails the hook.
   }
 }
 
@@ -298,25 +286,41 @@ export function missingSkillsLine(projectDir: string, adapter: HostAdapter, adap
 }
 
 /**
- * The session start's line when its poll ended and could not read a repo's remote, such as with no
- * network: the brief is then from the record, as of its last sync. A poll that read, was held, is
- * off, has no record, met an origin not on GitHub (nothing to sync) or did not end in time says
- * nothing. Never throws.
+ * The session start's one line on how old its brief is, from what the polls kept in the record: when the oldest
+ * list the brief rests on was read, once that is past a finished poll's floor. It says GitHub is being read only
+ * while a poll runs or can start, and why the last poll could not read a repo's remote, such as with no network.
+ * Nothing for a repo whose sync is off, or whose lists come from no GitHub repository. Never throws, a `clock` that does included.
  */
-export function unreadRemoteLine(projectDir: string, sync: BriefSync | null): string | null {
+function briefAgeLine(projectDir: string, clock: () => Date = () => new Date()): string | null {
   try {
-    const unread = (sync?.outcomes() ?? []).filter((outcome): outcome is Extract<SyncOutcome, { ok: false }> => !outcome.ok && outcome.cannot !== "held" && outcome.cannot !== "off" && outcome.cannot !== "no_record" && outcome.cannot !== "not_github");
-    if (unread.length === 0) return null;
+    const now = clock();
     const opened = openProjectStore(projectDir, { create: false });
-    const syncedAt = (remote: string | null): string | null => (remote === null || !opened.ok ? null : lastSynced(opened.store.mirror.syncRows(remote)));
+    if (!opened.ok) return null;
+    const { store } = opened;
     try {
-      const said = unread.map((outcome) => {
-        const synced = syncedAt(outcome.remote);
-        return `${outcome.remote ?? outcome.repo} (${outcome.cannot}: ${outcome.why}; ${synced === null ? "never synced" : `last synced ${synced}`})`;
-      });
-      return `The remote could not be read, so this brief is from the record as it is: ${said.join("; ")}.`;
+      const settings = readSettings(store);
+      const synced = settingsSynced(projectDir, settings);
+      const remotes = new Map<string, { why: string | null; last: string; read: boolean; old: boolean }>();
+      for (const name of settings.repos === null ? [null] : workingRepos(settings.repos)) {
+        const inForce = name === null ? settings : synced(name);
+        if (!syncerRuns(inForce)) continue;
+        const { remote } = listsSource(projectDir, settings, name);
+        if (remote === null || remotes.has(remote)) continue;
+        const rows = store.mirror.syncRows(remote);
+        const lists = listsSynced(inForce, LISTS);
+        if (lists.length === 0) continue;
+        const at = briefSyncedAt(rows, lists);
+        remotes.set(remote, { why: unreadReason(rows, lists), last: at === null ? "never synced" : `last synced ${at}`, read: pollRunsOrIsDue(rows, lists, now), old: at === null || now.getTime() - Date.parse(at) >= FLOOR_MS });
+      }
+      const said = [...remotes].filter(([, { why, read, old }]) => read || old || why !== null);
+      if (said.length === 0) return null;
+      if (said.every(([, { why, read }]) => !read && why !== null)) return `The remote could not be read at the last try, so this brief is from the record as it is: ${said.map(([remote, { why, last }]) => `${remote} (${why}; ${last})`).join("; ")}.`;
+      const reading = said.some(([, { read }]) => read);
+      const unread = (why: string | null, read: boolean): string => (why !== null ? `not read at the last try, ${why}; ` : reading && !read ? "not read again yet; " : "");
+      const each = said.map(([remote, { why, last, read }]) => `${remote} (${unread(why, read)}${last})`);
+      return `${reading ? "GitHub is being read now, so this" : "This"} brief is the record as of the last sync: ${each.join("; ")}. Read an issue again before you act on it.`;
     } finally {
-      if (opened.ok) opened.store.close();
+      store.close();
     }
   } catch {
     return null;

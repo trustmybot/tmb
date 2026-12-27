@@ -1,5 +1,6 @@
 // The tool server tells its record-read listener of the planner's reads of the issues, and how it
 // waits for it: the listener here is a stand-in, so no sync.
+import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
@@ -42,7 +43,7 @@ describe("the record-read listener", () => {
     }
   });
 
-  test("a list or search answered while it still runs says so in one plain line, and only then", async () => {
+  test("a read of the issues answered while it still runs says so in one plain line, and only then", async () => {
     let finish: () => void = () => {};
     const slow = sessionWith(() => new Promise<void>((resolve) => {
       finish = resolve;
@@ -55,14 +56,36 @@ describe("the record-read listener", () => {
         { type: "text", text: SYNC_RUNNING_NOTE },
       ]);
       expect((await slow.call("issue_search", { query: "anything" })).content).toContainEqual({ type: "text", text: SYNC_RUNNING_NOTE });
+      const id = record.store.createIssue({ kind: "human" }, { title: "local" });
+      expect((await slow.call("issue_get", { id })).content.at(-1)).toEqual({ type: "text", text: SYNC_RUNNING_NOTE });
       expect(SYNC_RUNNING_NOTE).not.toContain("\n");
       finish();
       expect((await quick.call("issue_list", {})).content).toHaveLength(1);
       expect((await quick.call("issue_search", { query: "anything" })).content).toHaveLength(1);
+      expect((await quick.call("issue_get", { id })).content).toHaveLength(1);
     } finally {
       finish();
       slow.close();
       quick.close();
+    }
+  });
+
+  test("is told once a call queued a post, which waits for none of its poll", async () => {
+    spawnSync("git", ["init", "-q", dir]);
+    spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+    record.set("sync", { issues: { direction: "bidirectional", push: ["issues"] } });
+    const told: string[] = [];
+    const session = sessionWith((projectDir) => {
+      told.push(projectDir);
+      return new Promise<void>(() => {});
+    });
+    try {
+      const started = Date.now();
+      expect((await session.call("issue_create", { title: "Mine" })).isError).toBeFalsy();
+      expect(Date.now() - started).toBeLessThan(RECORD_READ_WAIT_MS);
+      expect(told).toEqual([dir]);
+    } finally {
+      session.close();
     }
   });
 

@@ -5,10 +5,11 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
-import { isDocsFile, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
+import { isDocsFile, lacksBaseGraph, noGraph, openView, repoOfRow } from "../../workspace/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, notReadNote, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
+import { changesAtClose, CLOSE_READ_MAX_OUTPUT_BYTES } from "./changed-files.ts";
 import { projectPrefix } from "./task-brief.ts";
 
 /** The changelog a repo keeps, at its root; another name or place is not looked for. */
@@ -21,14 +22,9 @@ const MARKDOWN_PATHSPECS = ["*.md", "*.markdown", ":(exclude,glob)**/node_module
 /** A Markdown file at the task's commit that still names a path the commit deleted or renamed, both relative to the repo's top. */
 export type StaleDoc = { doc: string; path: string };
 
-// A task's diff, `diff -U0` above all, can pass spawnSync's default buffer of about 1 MB, and a read
-// over it fails with ENOBUFS and the close skips its reports (trustmybot/tmb#684). 64 MB, as
-// file-issues.ts allows for the files its commits changed.
-const GIT_READ_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
-
 /** Runs a git read in the worktree with room for a large diff. */
 function gitRead(worktree: string, args: readonly string[]) {
-  return runGit(worktree, args, undefined, { maxOutputBytes: GIT_READ_MAX_OUTPUT_BYTES });
+  return runGit(worktree, args, undefined, { maxOutputBytes: CLOSE_READ_MAX_OUTPUT_BYTES });
 }
 
 function gitOut(worktree: string, args: readonly string[]): string {
@@ -43,7 +39,7 @@ function nulSeparated(output: string): string[] {
 
 /** Every path the commit changed, relative to the repo's top, both sides of a rename included. */
 function changedPaths(worktree: string, base: string, head: string): string[] {
-  return nulSeparated(gitOut(worktree, ["diff", "--name-only", "--no-renames", "-z", base, head]));
+  return changesAtClose(worktree, base, head).map(({ file }) => file);
 }
 
 /** The repo whose code graph says which of a close's files are tests: `repo` null for the project folder's own graph. */
@@ -90,16 +86,7 @@ export function changelogUntouched(task: Task, base: string, head: string, repoD
 
 /** The old side of each path the commit deleted or renamed. */
 function deletedOrRenamed(worktree: string, base: string, head: string): string[] {
-  // With -z, a record is "status\0path\0", and a rename or copy "status\0old\0new\0".
-  const fields = nulSeparated(gitOut(worktree, ["diff", "--name-status", "-M", "-z", base, head]));
-  const gone: string[] = [];
-  for (let at = 0; at < fields.length; ) {
-    const status = fields[at]!;
-    const twoPaths = status.startsWith("R") || status.startsWith("C");
-    if (status === "D" || status.startsWith("R")) gone.push(fields[at + 1]!);
-    at += twoPaths ? 3 : 2;
-  }
-  return gone;
+  return changesAtClose(worktree, base, head).filter(({ isDeleted }) => isDeleted).map(({ file }) => file);
 }
 
 /** The Markdown files at `head` holding `text`, relative to the repo's top. */
@@ -201,19 +188,6 @@ function spanTouched(symbol: SpanSymbol, touches: readonly Touch[]): boolean {
   return touches.some((touch) => symbol.startLine! <= touch.to && end >= touch.from);
 }
 
-/** Why the repo's graph cannot answer before any read: it was never indexed; null when it was. */
-function notIndexed(projectDir: string, repo: string | null): string | null {
-  const label = repo === null ? "the code graph" : `the code graph of the repo ${repo}`;
-  const fix = `${label} is not indexed yet; the next lookup of the code graph builds it`;
-  if (!existsSync(graphDbPath(projectDir, repo))) return fix;
-  const db = openGraphDb(projectDir, repo);
-  try {
-    return layerRow(db, BASE_LAYER) === null ? fix : null;
-  } finally {
-    db.close();
-  }
-}
-
 /** The graph a removed symbol is looked up in: the task's live feature branch at its tip, else the base branch. */
 function baseSide(store: Store, task: Task): { feature: string } | null {
   const feature = task.featureId === null ? null : store.getFeature(task.featureId);
@@ -302,8 +276,7 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
   const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
-    const unindexed = notIndexed(projectDir, repo.name);
-    if (unindexed !== null) return { callers: null, why: unindexed, unread: [] };
+    if (lacksBaseGraph(projectDir, repo.name)) return { callers: null, why: noGraph(projectDir, repo.name).message, unread: [] };
     const worktree = task.worktree!;
     const changed = changedPaths(worktree, base, head);
     const touched = touchedLines(worktree, base, head);

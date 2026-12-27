@@ -2,42 +2,50 @@
 // is open"): while a session is open, one process per project waits for the remote's events on the
 // open pull requests of tmb's own feature branches and tasks, and each event makes the syncer ask
 // about that pull request at once. It lives only on a lease an open session's hook renews, and for
-// 24 hours at most. Its state is the `listener` row of the origin remote's sync_state.
-import { spawn } from "node:child_process";
+// 24 hours at most, unless a comment may wake an idle session (`wake_from`): then it stays for as
+// long as a planner session is open. Its state is the `listener` row of the origin remote's sync_state.
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import {
+  type ActivityProbe,
   emptySyncRow,
   githubRepoOf,
   isCompiledEntry,
   NewerRecordError,
   issueRemoteOf,
   issueRepoOf,
+  plannerSessionsNow,
+  type ProjectConnections,
   reposByValue,
   type Settings,
   settingsSynced,
+  signsOf,
   syncerRuns,
   syncOf,
   openProjectStore,
   PROJECT_DIR_NAME,
   readSettings,
   repoDirOf,
+  type SessionWakers,
   type Store,
   type SyncRow,
+  wakeForComments,
+  type WokenFor,
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
 import { type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS } from "./reader.ts";
-import { foldPullRequest, type PullRequestFold, type SyncOutcome, syncProject } from "./sync.ts";
+import { foldPullRequest, listsSynced, type PullRequestFold, type SyncOutcome, syncProject } from "./sync.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 
 /** The sync_state row of the session listener, on the origin remote. */
 export const LISTENER_ROW = "listener";
-/** The longest a listener runs: the remote's subscriptions expire after 24 hours. */
+/** The longest a listener runs on its subscriptions: the remote's expire after 24 hours. */
 export const LISTENER_MAX_MS = 24 * 60 * 60_000;
 /** How often a running listener re-reads its row and the record. */
 export const LISTENER_CHECK_MS = 60_000;
@@ -53,7 +61,7 @@ export const LISTENED_EVENTS = [
 ] as const;
 
 /** Starts `command` detached in `cwd`, its output to `logFile`; returns its pid, or null when it did not start. */
-export type SpawnListener = (command: readonly string[], options: { cwd: string; logFile: string }) => number | null;
+export type SpawnListener = (command: readonly string[], options: { cwd: string; logFile: string; env?: NodeJS.ProcessEnv }) => number | null;
 
 export type ListenerControlOptions = {
   /** How long a start or a renew holds the lease; the host adapter names it. */
@@ -65,6 +73,12 @@ export type ListenerControlOptions = {
   command?: readonly string[];
   /** Whether a process on this machine is alive; the OS's answer unless a test stands in. */
   alive?: (pid: number) => boolean;
+  /** The version of the build running the hook; a listener of an older one is replaced. Without it none is. */
+  build?: string;
+  /** How a replaced listener is asked to stop; SIGTERM unless a test stands in. */
+  kill?: (pid: number) => void;
+  /** A process's command line, which tells whether it is a listener; `ps` unless a test stands in. */
+  commandOf?: (pid: number) => string | null;
 };
 
 /** What a start or a renew did: started a listener, renewed a live one, or why it did neither. */
@@ -95,6 +109,10 @@ export type RunListenerOptions = {
   checkMs?: number;
   /** The listener's own id, as its row's claimed_by names it; this process's unless a test names one. */
   id?: string;
+  /** What tells which sessions are open, read only while `wake_from` may keep the listener or a comment may wake a session; a recent event in the record when left out. */
+  signs?: { activity?: ActivityProbe; connections?: ProjectConnections };
+  /** The commands that wake a host's idle session; without them only a session whose host watches a wake file is woken. */
+  wakers?: SessionWakers;
   /** Ends the listener when it aborts, as a termination signal does. */
   signal?: AbortSignal;
   /** Where the listener says what it did, one line at a time. */
@@ -126,7 +144,7 @@ function processAlive(pid: number): boolean {
  * Whether the row shows a live listener: a claim whose lease has not run out, held by a process
  * that is alive. A process on another machine cannot be looked up, so its lease alone decides.
  */
-function liveListener(row: SyncRow | undefined, now: Date, alive: (pid: number) => boolean): boolean {
+export function listenerRuns(row: SyncRow | undefined, now: Date, alive: (pid: number) => boolean = processAlive): boolean {
   if (row === undefined || row.claimUntil === null || Date.parse(row.claimUntil) <= now.getTime()) return false;
   const holder = parseListenerId(row.claimedBy);
   if (holder === null) return false;
@@ -139,12 +157,12 @@ function ownCommand(): string[] {
   return main === "" || isCompiledEntry(main) ? [process.execPath] : [process.execPath, main];
 }
 
-/** Starts a command of tmb's, the listener or the price copy, detached and unref'd, its stdout and stderr to the log file, so this process holds neither. */
-export const spawnDetached: SpawnListener = (command, { cwd, logFile }) => {
+/** Starts a command of tmb's, such as the listener or the price copy, detached and unref'd, its stdout and stderr to the log file, so this process holds neither. */
+export const spawnDetached: SpawnListener = (command, { cwd, logFile, env }) => {
   mkdirSync(path.dirname(logFile), { recursive: true });
   const out = openSync(logFile, "a");
   try {
-    const child = spawn(command[0]!, command.slice(1), { cwd, detached: true, stdio: ["ignore", out, out] });
+    const child = spawn(command[0]!, command.slice(1), { cwd, env, detached: true, stdio: ["ignore", out, out] });
     // A command that cannot start reports it here; the row's missing pid already says so.
     child.on("error", () => undefined);
     child.unref();
@@ -167,22 +185,57 @@ function withProjectStore<T>(projectDir: string, work: (store: Store) => T): T |
 
 const pullRequestsSynced = (settings: Settings): boolean => syncOf(settings).pull_requests.enabled;
 
+const commentsSynced = (settings: Settings): boolean => listsSynced(settings, LISTENED_COMMENT_LISTS).length > 0;
+
+/** Whether a comment may wake an idle session: `wake_from` names someone, and some repo's comments are read. */
+const commentsMayWake = (settings: Settings): boolean => (settings.wake_from ?? []).length > 0 && reposByValue(settings, commentsSynced).has(true);
+
 /** The origin remote whose sync_state keeps the listener's row, or why the project has no listener. */
 function listenerRemote(store: Store, projectDir: string): { remote: string } | { why: "off" | "not_github"; detail: string } {
   const settings = readSettings(store);
-  // The one listener follows every repo's pull requests, so it is off only when no repo has them on.
+  // The one listener follows every repo's pull requests, so it is off only when no repo has them on and no comment may wake a session.
   if (!reposByValue(settings, syncerRuns).has(true)) return { why: "off", detail: "sync is off" };
-  if (!reposByValue(settings, pullRequestsSynced).has(true)) return { why: "off", detail: "pull requests are not synced" };
+  if (!reposByValue(settings, pullRequestsSynced).has(true) && !commentsMayWake(settings)) return { why: "off", detail: "pull requests are not synced" };
   const origin = githubRepoOf(projectDir);
   if (origin === null) return { why: "not_github", detail: "origin names no GitHub repository" };
   return { remote: remoteName(origin) };
+}
+
+/** The length of the lease the last hook gave, which the listener's row keeps in `resume`; null when it holds none. */
+function leaseLengthOf(row: SyncRow): number | null {
+  const length = Number(row.resume);
+  return length > 0 ? length : null;
+}
+
+/** The build and the listener a row's `tag` names, together: a build from before it names none and keeps the column when it starts its own, which the listener named then tells. */
+const buildTag = (build: string, holder: string): string => `${build} ${holder}`;
+
+/** The version of the build that runs the row's listener; null when the row names none for it, as an older build's. */
+function buildOf(row: SyncRow): string | null {
+  const [build, holder] = row.tag?.split(" ") ?? [];
+  return build !== undefined && holder === row.claimedBy ? build : null;
+}
+
+/**
+ * Whether a hook of `build` replaces the running listener: only when its version is the newer one, by semantic-version
+ * order, so the hooks of two builds, such as a session's from before an update and one's from after, never replace each
+ * other's in turn. A row that names no build is older than any; a version that is none replaces nothing.
+ */
+function replaces(build: string | undefined, row: SyncRow): boolean {
+  if (build === undefined) return false;
+  const running = buildOf(row);
+  try {
+    return running === null || Bun.semver.order(build, running) > 0;
+  } catch {
+    return false;
+  }
 }
 
 const listenerRowOf = (store: Store, remote: string): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === LISTENER_ROW);
 
 /**
  * Starts the project's listener when none is running: when the row shows a live listener, only
- * its lease moves. Otherwise `tmb sync listen` is spawned detached, with the command of the build
+ * its lease moves, unless an older build runs it: that one is stopped and replaced. Otherwise `tmb sync listen` is spawned detached, with the command of the build
  * running the hook and this process's environment, and the row names its pid, its lease and when it started. Nothing starts while sync
  * is off or origin is not on GitHub. Never throws.
  */
@@ -194,10 +247,12 @@ export function startListener(projectDir: string, options: ListenerControlOption
       const now = (options.now ?? (() => new Date()))();
       const lease = iso(new Date(now.getTime() + options.leaseMs));
       const row = listenerRowOf(store, where.remote);
-      if (liveListener(row, now, options.alive ?? processAlive)) {
-        store.mirror.putSyncRow({ ...row!, claimUntil: lease });
+      const running = listenerRuns(row, now, options.alive);
+      if (running && !replaces(options.build, row!)) {
+        store.mirror.putSyncRow({ ...row!, claimUntil: lease, resume: String(options.leaseMs) });
         return { started: false, why: "renewed", detail: `${row!.claimedBy} holds the lease until ${lease}` };
       }
+      if (running) signalHolder(row!, options);
       const command = [...(options.command ?? ownCommand()), "sync", "listen"];
       const logFile = path.join(projectDir, PROJECT_DIR_NAME, LISTENER_LOG);
       let pid: number | null;
@@ -211,10 +266,11 @@ export function startListener(projectDir: string, options: ListenerControlOption
       const base = row ?? emptySyncRow(where.remote, LISTENER_ROW);
       if (pid === null) {
         const failed = `could not start ${command.join(" ")}: ${why}`.slice(0, 1000);
-        store.mirror.putSyncRow({ ...base, claimedBy: null, claimUntil: null, lastError: failed });
+        store.mirror.putSyncRow({ ...base, claimedBy: null, claimUntil: null, syncedAt: iso(now), lastError: failed });
         return { started: false, why: "failed", detail: failed };
       }
-      store.mirror.putSyncRow({ ...base, claimedBy: listenerId(pid), claimUntil: lease, syncedAt: iso(now), waitUntil: null, lastError: null });
+      const holder = listenerId(pid);
+      store.mirror.putSyncRow({ ...base, tag: options.build === undefined ? null : buildTag(options.build, holder), claimedBy: holder, claimUntil: lease, resume: String(options.leaseMs), syncedAt: iso(now), waitUntil: null, lastError: null });
       return { started: true, pid };
     });
     return answer ?? { started: false, why: "no_record", detail: "the project has no record" };
@@ -230,7 +286,8 @@ export function startListener(projectDir: string, options: ListenerControlOption
  * A listener whose last run or start failed (its row has last_error and no live claim) is not
  * restarted by a renew: only a start hook tries again. This is the planner's call on
  * trustmybot/tmb#70, so a missing gh or an account outside the preview does not spawn a process
- * on every tool call.
+ * on every tool call. While a comment may wake a session, a renew restarts it, as it then stays up
+ * for the comments alone; one that failed again waits FLOOR_MS from its last start, for the same reason.
  */
 export function renewListener(projectDir: string, options: ListenerControlOptions): ListenerStart {
   try {
@@ -240,8 +297,10 @@ export function renewListener(projectDir: string, options: ListenerControlOption
       const row = listenerRowOf(store, where.remote);
       if (row?.lastError === null || row?.lastError === undefined) return null;
       const now = (options.now ?? (() => new Date()))();
-      if (liveListener(row, now, options.alive ?? processAlive)) return null;
-      return { started: false, why: "last_failed", detail: `the last listener failed (${row.lastError}); only a session start tries again` };
+      if (listenerRuns(row, now, options.alive)) return null;
+      const mayWake = commentsMayWake(readSettings(store));
+      if (mayWake && (row.syncedAt === null || now.getTime() - Date.parse(row.syncedAt) >= FLOOR_MS)) return null;
+      return { started: false, why: "last_failed", detail: `the last listener failed (${row.lastError}); ${mayWake ? "it was started less than two minutes ago" : "only a session start tries again"}` };
     });
     if (heldBack !== null) return heldBack;
   } catch (error) {
@@ -250,12 +309,41 @@ export function renewListener(projectDir: string, options: ListenerControlOption
   return startListener(projectDir, options);
 }
 
+/** The command line of a process on this machine; null when the OS does not say, as on Windows. */
+function commandLineOf(pid: number): string | null {
+  if (process.platform === "win32") return null;
+  const said = spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 });
+  return said.status === 0 ? said.stdout : null;
+}
+
+/** A command line that runs tmb's listener: tmb's program, or its entry file when run from source, with `sync listen`. */
+const LISTENER_COMMAND = /(?:^|\/)(?:tmb[^/\s]*|src\/cli\/index\.ts) sync listen\s*$/;
+
+type HolderSeams = Pick<ListenerControlOptions, "kill" | "alive" | "commandOf">;
+
 /**
- * Ends the project's listener: SIGTERM to its pid when it is alive on this machine, and its claim
+ * Asks the listener that holds the row to stop, when it is alive on this machine; returns whether it was signalled. A pid whose
+ * process is not known to be a listener gets no signal: the system may have given it to another program, and a listener that lost its row ends by itself.
+ */
+function signalHolder(row: SyncRow, options: HolderSeams): boolean {
+  const holder = parseListenerId(row.claimedBy);
+  if (holder === null || holder.host !== os.hostname() || !(options.alive ?? processAlive)(holder.pid)) return false;
+  if (!LISTENER_COMMAND.test((options.commandOf ?? commandLineOf)(holder.pid) ?? "")) return false;
+  try {
+    (options.kill ?? ((pid) => process.kill(pid, "SIGTERM")))(holder.pid);
+    return true;
+  } catch {
+    // A process that ended meanwhile needs no signal.
+    return false;
+  }
+}
+
+/**
+ * Ends the project's listener: SIGTERM to its pid when that is a listener on this machine, and its claim
  * cleared, so it exits at its next check if the signal did not reach it. The caller decides
  * whether other sessions are still open. Returns whether a live listener was signalled. Never throws.
  */
-export function stopListener(projectDir: string, options: { now?: () => Date; kill?: (pid: number) => void; alive?: (pid: number) => boolean } = {}): boolean {
+export function stopListener(projectDir: string, options: HolderSeams = {}): boolean {
   try {
     return (
       withProjectStore(projectDir, (store) => {
@@ -264,16 +352,7 @@ export function stopListener(projectDir: string, options: { now?: () => Date; ki
         if (origin === null) return false;
         const row = listenerRowOf(store, remoteName(origin));
         if (row === undefined) return false;
-        const holder = parseListenerId(row.claimedBy);
-        let signalled = false;
-        if (holder !== null && holder.host === os.hostname() && (options.alive ?? processAlive)(holder.pid)) {
-          try {
-            (options.kill ?? ((pid) => process.kill(pid, "SIGTERM")))(holder.pid);
-            signalled = true;
-          } catch {
-            // A process that ended meanwhile needs no signal.
-          }
-        }
+        const signalled = signalHolder(row, options);
         store.mirror.putSyncRow({ ...row, claimedBy: null, claimUntil: null });
         return signalled;
       }) ?? false
@@ -360,8 +439,11 @@ function pullRequestsToFollow(store: Store, projectDir: string): Omit<Followed, 
  * its row and the record: it exits when its lease ran out, its claim is no longer its own, issue
  * sync is off, or 24 hours after it started; a pull request opened since gets a child and one
  * closed loses its own. A child that fails or dies leaves why in the row's last_error, and is not
- * started again; when none is left running, it exits. Whenever it exits, it kills its children
- * and clears its claim. Never throws.
+ * started again; when none is left running, it exits. While `wake_from` names a login, sync reads
+ * comments and a planner session is open, three of these do not end it, so a comment can wake an
+ * idle session: it renews its own lease, at 24 hours it subscribes afresh, and with no child left
+ * it reads the comments alone. After each comment read and at each check it wakes the sessions such a comment is for. Whenever it exits, it kills its children and clears its claim.
+ * Never throws.
  */
 export async function runListener(projectDir: string, options: RunListenerOptions = {}): Promise<{ end: ListenerEnd; why: string }> {
   const clock = options.now ?? (() => new Date());
@@ -370,13 +452,19 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const askFor = options.askFor ?? ((dir: string) => askThroughGh(dir));
   const log = options.log ?? (() => undefined);
   const readComments =
-    options.readComments ?? ((dir: string) => syncProject(dir, { lists: LISTENED_COMMENT_LISTS, askFor, now: clock, by: id }));
+    options.readComments ?? ((dir: string) => syncProject(dir, { lists: LISTENED_COMMENT_LISTS, askFor, now: clock, by: id, askedToWake }));
+  const checkMs = options.checkMs ?? LISTENER_CHECK_MS;
   const startedAt = clock().getTime();
-  // The session start has just read the comments, so the first listener read is due a floor after it started.
+  let subscribedAt = startedAt;
+  // The poll that follows a session start reads the comments, so the first listener read is due a floor after it started.
   let commentsReadAt = startedAt;
   let readingComments = false;
   const children = new Map<string, Followed>();
   const failed = new Set<string>();
+  const woken: WokenFor = new Map();
+  const askedToWake = new Set<string>();
+  /** Why the last child ended, while none runs since and only the comment reads go on. */
+  let streamless: string | null = null;
   const asking = new Set<Promise<void>>();
   let remote: string | null = null;
   let ended = false;
@@ -397,6 +485,27 @@ export async function runListener(projectDir: string, options: RunListenerOption
       });
     } catch {
       // A row that cannot be written now is written by the next check, or runs out by itself.
+    }
+  };
+
+  /** Whether a comment may wake a session now, so the listener goes on where it would end; read only there, as the signs cost a look at each session. */
+  const staysToWake = (store: Store): boolean => {
+    try {
+      if (!commentsMayWake(readSettings(store))) return false;
+      return plannerSessionsNow(store, null, signsOf(projectDir, options.signs ?? {})).open.length > 0;
+    } catch (error) {
+      log(`open sessions not read: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  };
+
+  /** Wakes the sessions that comments by a login in `wake_from` are for. An error is logged by its name alone, so that no word of a comment reaches the log. */
+  const wakeSessions = (): void => {
+    if (ended) return;
+    try {
+      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.wakers));
+    } catch (error) {
+      log(`sessions not woken: ${error instanceof Error ? error.name : "unknown error"}`);
     }
   };
 
@@ -454,6 +563,8 @@ export async function runListener(projectDir: string, options: RunListenerOption
     asking.add(run);
   };
 
+  const noChildRuns = (reason: string): string => `no gh event listen child can run (${reason})`;
+
   const childEnded = (child: Followed, why: string): void => {
     // A child the listener killed itself is gone from the map already.
     if (ended || children.get(child.url) !== child) return;
@@ -462,7 +573,16 @@ export async function runListener(projectDir: string, options: RunListenerOption
     const reason = `${child.url}: ${why}`.slice(0, 1000);
     log(`child ended: ${reason}`);
     onRow((row) => ({ ...row, lastError: reason }));
-    if (children.size === 0) end("no_child", `no gh event listen child can run (${reason})`);
+    if (children.size > 0) return;
+    let stays = false;
+    try {
+      stays = withProjectStore(projectDir, staysToWake) ?? false;
+    } catch {
+      // A record that cannot be opened keeps nothing going.
+    }
+    if (!stays) return end("no_child", noChildRuns(reason));
+    streamless = reason;
+    log("no stream is left: reading the comments alone, as wake_from names someone");
   };
 
   const follow = (target: Omit<Followed, "kill" | "asking" | "again">): void => {
@@ -482,11 +602,24 @@ export async function runListener(projectDir: string, options: RunListenerOption
         status: () => askAbout(child),
         exit: (_code, why) => childEnded(child, why),
       });
-      if (children.get(child.url) === child) child.kill = handle.kill;
-      else handle.kill();
+      if (children.get(child.url) === child) {
+        child.kill = handle.kill;
+        streamless = null;
+      } else handle.kill();
     } catch (error) {
       childEnded(child, error instanceof Error ? error.message : String(error));
     }
+  };
+
+  /** Drops every subscription, so the next reconcile makes them anew, as a new listener would: a stream that failed is tried again. */
+  const dropSubscriptions = (): void => {
+    for (const child of children.values()) child.kill();
+    children.clear();
+    failed.clear();
+    streamless = null;
+    subscribedAt = clock().getTime();
+    onRow((row) => ({ ...row, lastError: null }));
+    log("24 hours on the same subscriptions: subscribing afresh");
   };
 
   const reconcile = (store: Store): void => {
@@ -520,6 +653,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
         commentsReadAt = clock().getTime();
         log(`comments not read: ${error instanceof Error ? error.message : String(error)}`);
       }
+      wakeSessions();
     })().finally(() => {
       readingComments = false;
       asking.delete(run);
@@ -532,18 +666,30 @@ export async function runListener(projectDir: string, options: RunListenerOption
     try {
       const verdict = withProjectStore(projectDir, (store): [ListenerEnd, string] | "running" => {
         const now = clock();
-        if (now.getTime() - startedAt >= LISTENER_MAX_MS) return ["max_age", "it started 24 hours ago, when the remote's subscriptions expire"];
+        let stays: boolean | null = null;
+        const staysOn = (): boolean => (stays ??= staysToWake(store));
+        const expired = now.getTime() - subscribedAt >= LISTENER_MAX_MS;
+        if (expired && !staysOn()) return ["max_age", "it subscribed 24 hours ago, when the remote's subscriptions expire"];
         const where = listenerRemote(store, projectDir);
         if (!("remote" in where)) return [where.why, where.detail];
         const row = listenerRowOf(store, where.remote);
         if (row?.claimedBy !== id) return ["claim", row?.claimedBy == null ? "its claim was cleared" : `${row.claimedBy} holds the claim now`];
-        if (row.claimUntil === null || Date.parse(row.claimUntil) <= now.getTime()) return ["lease", `its lease ran out at ${row.claimUntil ?? "no time"}`];
+        const left = row.claimUntil === null ? 0 : Date.parse(row.claimUntil) - now.getTime();
+        const length = leaseLengthOf(row);
+        // Renewed before it runs out, so no hook finds it dead between two checks.
+        if (left <= checkMs && length !== null && staysOn()) onRow((held) => ({ ...held, claimUntil: iso(new Date(now.getTime() + length)) }));
+        else if (left <= 0) return ["lease", `its lease ran out at ${row.claimUntil ?? "no time"}`];
+        if (streamless !== null && !staysOn()) return ["no_child", noChildRuns(streamless)];
+        if (expired) dropSubscriptions();
         reconcile(store);
         return "running";
       });
       if (verdict === null) end("no_record", "the project has no record");
       else if (verdict !== "running") end(verdict[0], verdict[1]);
-      else readCommentsIfDue();
+      else {
+        wakeSessions();
+        readCommentsIfDue();
+      }
     } catch (error) {
       // A newer build reshaped the record under this listener: stop as at an open that finds one, not a check that fails every minute.
       if (error instanceof NewerRecordError) end("no_record", error.message);
@@ -578,7 +724,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
       return () => clearInterval(timer);
     });
   if (!ended) {
-    stopTimer = every(options.checkMs ?? LISTENER_CHECK_MS, check);
+    stopTimer = every(checkMs, check);
     log(`listener ${id} started`);
     try {
       withProjectStore(projectDir, (store) => reconcile(store));

@@ -5,9 +5,9 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, firstBuildFailed, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isBuilding, isLeftToNewerReader, lacksBaseGraph, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, startsFirstBuild, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
-import { LISTENER_ROW, LISTS, listsSynced, REVIEWED_ROW } from "../../../syncer/index.ts";
+import { FAILURES_ROW, LISTENER_ROW, listenerRuns, LISTS, listsSynced, REVIEWED_ROW, saysUpdateGh } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -56,8 +56,8 @@ function gateEventType(event: string): string {
   return event;
 }
 
-/** What unfinished work is read with: the time, the hosts' probe, the session whose start is asking, and whether slow runs are named. */
-export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSession?: string | null; slowRuns?: boolean };
+/** What unfinished work is read with: the time, the hosts' probe, the session whose start is asking and when it did, and whether slow runs are named. */
+export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSession?: string | null; startedAt?: string | null; slowRuns?: boolean };
 
 /**
  * Runs past their role's usual time, host sessions and check runs with a start and no end, open code
@@ -65,9 +65,9 @@ export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSe
  * what may be stuck. A run under its role's threshold is running normally, and a session its host shows
  * active is in use, so neither is here. A docs task has no run, as the planner writes it itself
  * (trustmybot/tmb#460). `startingSession`, the record's id of a session whose start is asking, is left
- * out: it has just started, so it is not stuck.
+ * out, and so is each session started since `startedAt`: they have just started, so they are not stuck.
  */
-export function unfinishedWork(store: Store, { now = new Date(), hosts, startingSession = null, slowRuns = true }: UnfinishedOptions = {}): string[] {
+export function unfinishedWork(store: Store, { now = new Date(), hosts, startingSession = null, startedAt = null, slowRuns = true }: UnfinishedOptions = {}): string[] {
   const withRuns = store.tasksWithRuns();
   const lines = [
     ...stalledRuns(store, now, hosts)
@@ -75,7 +75,7 @@ export function unfinishedWork(store: Store, { now = new Date(), hosts, starting
       .map(stalledRunLine),
     ...store
       .unendedSessions()
-      .filter((session) => session.id !== startingSession && !sessionActive(session, now, hosts))
+      .filter((session) => session.id !== startingSession && !(startedAt !== null && session.startedAt >= startedAt) && !sessionActive(session, now, hosts))
       .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
     ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
     ...store
@@ -89,7 +89,7 @@ export function unfinishedWork(store: Store, { now = new Date(), hosts, starting
   return lines;
 }
 
-export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store, options: Pick<UnfinishedOptions, "startingSession" | "slowRuns"> = {}): Finding {
+export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store, options: Omit<UnfinishedOptions, "now" | "hosts"> = {}): Finding {
   const lines = unfinishedWork(store, { ...options, now: env.now(), hosts: { projectDir, probe: activityProbeOf(env.adapters) } });
   if (lines.length === 0) {
     return finding("unfinished work", { status: "ok", summary: "every open run is within its role's usual time, every session has an end or is active, and every open code task has a run" });
@@ -231,7 +231,7 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings,
     return finding("code graph", { status: "warn", summary: `${stays} it is of an older schema, and was copied into ${target} before`, fix: { say: "the next lookup of the code graph upgrades it and compares it again" } });
   }
   if (graph.lacks === null) {
-    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: "the next lookup of the code graph copies it" } });
+    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: `the ${lacksBaseGraph(projectDir, graph.repo) ? "first build" : "next lookup"} of the code graph copies it` } });
   }
   if (graph.lacks.length > 0) {
     const named = graph.lacks.filter(({ key }) => !key.startsWith("miss:"));
@@ -258,11 +258,22 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
   return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir, settings.repos === null ? null : workingRepos(settings.repos)).map((graph) => oldGraphFinding(env, projectDir, settings, graph))];
 }
 
+/** A repo with no graph: being built by the background process, or what builds it and why its last build failed. */
+function missingGraphFinding(projectDir: string, { name, dir, base }: { name: string | null; dir: string; base: string }, label: string): Finding {
+  if (isBuilding(projectDir, name)) return finding("code graph", { status: "ok", summary: `${label} is being built for the first time, which can take minutes` });
+  const failed = firstBuildFailed(projectDir, name);
+  const build = startsFirstBuild(projectDir);
+  return finding("code graph", {
+    status: "warn",
+    summary: `${label} is not indexed yet${failed === "" ? "" : `. ${failed.slice(0, -1)}`}`,
+    fix: { say: baseCommit(dir, base) === null ? `once ${base} has a commit, ${build}` : build },
+  });
+}
+
 function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   // No lookup can build a graph of a folder that is no repo: init run again names its repos and builds theirs.
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) return [finding("code graph", { status: "warn", summary: unnamedSummary("no code graph can be built here", unnamed), details: unnamed, fix: unnamedFix(env) })];
-  const index = { say: "the next lookup of the code graph builds it" };
   const repos: { name: string | null; dir: string; base: string | null }[] =
     settings.repos === null
       ? [{ name: null, dir: projectDir, base: settings.base_branch ?? detectBaseBranch(projectDir) }]
@@ -276,7 +287,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
     // A newer tmb's graph is nothing broken: it warns.
     if (problem !== null) return unusable(problem, NEWER_GRAPH.test(problem.reason) ? "warn" : "fail");
     const file = graphDbPath(projectDir, name);
-    if (!existsSync(file)) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
+    if (!existsSync(file)) return missingGraphFinding(projectDir, { name, dir, base }, label);
     let db: Database | undefined;
     try {
       db = new Database(file, { readonly: true });
@@ -285,7 +296,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
       if (version < GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: built by an older indexer`, fix: { say: LOOKUP_UPDATES } });
       const layer = db.query("SELECT commit_sha, extractor, files, strategy, actionable_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; strategy: string; actionable_note: string | null } | null;
-      if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
+      if (layer === null) return missingGraphFinding(projectDir, { name, dir, base }, label);
       const head = baseCommit(dir, base);
       // A minified bundle and a file over the size limit are skipped by design; a re-index cannot parse them.
       const unparsed = (
@@ -346,12 +357,12 @@ function syncFix(error: string): Finding["fix"] {
   return { say: "shown only: the next session start, or the planner's next read of the issues, tries again" };
 }
 
-/** How a failed session listener is fixed, by the reason listener.ts kept in its row; it starts again only at a session start. */
-function listenerFix(error: string): Finding["fix"] {
+/** How a failed session listener is fixed, by the reason listener.ts kept in its row; it starts again only at a session start, and one still `running` follows its stream again only as it subscribes afresh. */
+function listenerFix(error: string, running: boolean): Finding["fix"] {
   // listener.ts keeps no reason code: a missing gh reads "<pull request url>: gh is not installed",
   // so that text, or a no_client reason, is the no_client-like one.
   if (error.startsWith("no_client") || error.includes("gh is not installed")) return syncFix("no_client");
-  return { say: "shown only: the next session start tries again" };
+  return { say: running ? "shown only: the listener tries the stream again when it subscribes afresh, after 24 hours, or when a new one starts" : "shown only: the next session start tries again" };
 }
 
 /** The poll's rows: every sync_state row but the session listener's, whose times and error are the listener's own. */
@@ -382,14 +393,16 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
     if (remote === null) return [finding("remote sync", { status: "ok", summary: `${label}: ${issueRemote === null ? "origin" : `issue_remote ${issueRemote}`} names no GitHub repository, so the record is all there is` })];
     const all = store.mirror.syncRows(remote);
     const rows = pollRows(all);
-    const listenerError = all.find((row) => row.list === LISTENER_ROW)?.lastError ?? null;
+    const listenerRow = all.find((row) => row.list === LISTENER_ROW);
+    const listenerError = listenerRow?.lastError ?? null;
+    const running = listenerRuns(listenerRow, env.now());
     // A listener is optional and polling carries on without it, so its failure is ok, only named.
     const listener =
       listenerError === null
         ? []
-        : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
-    // A list turned off is not read again, so its last error says nothing now; the teams of the account have a check of their own, and the search for reviews a finding of its own: the read ran without either.
-    const off: string[] = [TEAMS_ROW, REVIEWED_ROW, ...LISTS.filter((list) => !listsSynced(inForce, LISTS).includes(list))];
+        : [finding("session listener", { status: "ok", summary: `${label}: ${running ? `an event stream of the session listener of ${remote} stopped (${listenerError}); the listener still reads comments, and the issues and pull requests` : `the session listener of ${remote} stopped (${listenerError}); the issues and pull requests`} still come in by polling`, fix: listenerFix(listenerError, running) })];
+    // A list turned off is not read again, so its last error says nothing now; the teams of the account have a check of their own, and the search for reviews and the names of the failed tests a finding each: the read ran without them.
+    const off: string[] = [TEAMS_ROW, REVIEWED_ROW, FAILURES_ROW, ...LISTS.filter((list) => !listsSynced(inForce, LISTS).includes(list))];
     const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
@@ -403,12 +416,16 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
       return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
     })();
-    // A search the remote only asked to wait for is made again by itself.
-    const search = rows.find((row) => row.list === REVIEWED_ROW && row.lastError !== null && row.waitUntil === null)?.lastError ?? null;
+    // What the remote only asked to wait for is asked again by itself.
+    const refusedOn = (list: string): string | null => rows.find((row) => row.list === list && row.waitUntil === null)?.lastError ?? null;
+    const search = refusedOn(REVIEWED_ROW);
     const reviews = search === null ? [] : [finding("remote sync", { status: "warn", summary: `${label}: the search of ${remote} for the pull requests the account reviewed was refused (${search}); the rest of the sync goes on`, fix: { say: "check the logins in the account setting: a search refused for a login GitHub does not know is made again once account changes, or at the weekly whole read, and any other at the next poll" } })];
+    // The names are read only while pull requests are.
+    const unread = listsSynced(inForce, LISTS).includes("pull_requests") ? refusedOn(FAILURES_ROW) : null;
+    const names = unread === null ? [] : [finding("remote sync", { status: "warn", summary: `${label}: only the names of the failed tests of ${remote} could not be read (${unread}); the rest of the sync goes on`, fix: saysUpdateGh(unread) ? { say: "update gh: https://cli.github.com" } : syncFix(unread) })];
     const without = settings.repos === null ? null : noEffectOf(label);
     // The workspace's sync not applying to one repo is no mistake to mend, so only a repo's own is a warning.
     const noEffect = without === null ? [] : [finding("remote sync", { status: without.own ? "warn" : "ok", summary: without.line, ...(without.own ? { fix: { say: `ask the planner to set what is read in the sync of the repo ${without.decider}, or to take it out of the repo ${label}'s; direction and push there still count` } } : {}) })];
-    return [poll, ...reviews, ...noEffect, ...listener];
+    return [poll, ...reviews, ...names, ...noEffect, ...listener];
   });
 }

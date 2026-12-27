@@ -3,12 +3,13 @@
 import type { Database } from "bun:sqlite";
 import { CALL_EDGES, FUNCTION_KINDS, NODE_LABELS } from "../../engine/index.ts";
 import type { CodeAnchor, ConceptLinks, NodeRef } from "./code-graph-types.ts";
+import { codeWord, type DeclaredCode, SYMBOL_LANGUAGE } from "./code-words.ts";
 
 /** The most functions listed on each side, and the most lines of each, as symbolCard caps a function's callers. */
 const REFS_MAX = 50;
 const LINES_MAX = 10;
 
-type StepRow = { id: number; path: string; qualifiedName: string; kind: string };
+type StepRow = DeclaredCode & { id: number; path: string; qualifiedName: string };
 type LinkRow = { src: number; dst: number; line: number | null };
 type EndRow = StepRow & { isTest: number };
 
@@ -22,7 +23,7 @@ function stepRows(db: Database, layer: string, steps: readonly CodeAnchor[]): St
   const named = steps.filter((step) => step.present && step.qualifiedName !== "").map(({ path, qualifiedName }) => ({ path, qualifiedName }));
   return db
     .query(
-      `SELECT DISTINCT s.id, s.path, s.qualified_name AS qualifiedName, s.kind FROM json_each(?) a
+      `SELECT DISTINCT s.id, s.path, s.qualified_name AS qualifiedName, s.kind, s.signature, ${SYMBOL_LANGUAGE} FROM json_each(?) a
          JOIN symbols s ON s.layer = ? AND s.path = json_extract(a.value, '$.path') AND s.qualified_name = json_extract(a.value, '$.qualifiedName')
         WHERE s.unnamed = 0 AND s.kind <> '${NODE_LABELS.file}' ORDER BY s.id`,
     )
@@ -45,7 +46,7 @@ function linkRows(db: Database, ids: readonly number[]): LinkRow[] {
 function endRows(db: Database, ids: readonly number[]): Map<number, EndRow> {
   const rows = db
     .query(
-      `SELECT s.id, s.path, s.qualified_name AS qualifiedName, s.kind, (f.lane = 'test' OR s.marked_test = 1) AS isTest
+      `SELECT s.id, s.path, s.qualified_name AS qualifiedName, s.kind, s.signature, ${SYMBOL_LANGUAGE}, (f.lane = 'test' OR s.marked_test = 1) AS isTest
          FROM json_each(?) a JOIN symbols s ON s.id = a.value JOIN files f ON f.layer = s.layer AND f.path = s.path`,
     )
     .all(JSON.stringify(ids)) as EndRow[];
@@ -86,6 +87,7 @@ class Outside {
         id: end.id,
         qualifiedName: end.qualifiedName,
         kind: end.kind,
+        word: codeWord(end),
         path: end.path,
         lines: lines.slice(0, LINES_MAX),
         moreLines: Math.max(0, lines.length - LINES_MAX),
@@ -124,7 +126,7 @@ export function conceptLinks(db: Database, layer: string, anchors: readonly Code
   return {
     steps: anchors.map((anchor) => {
       const symbol = anchor.present ? firstAt.get(placeOf(anchor)) : undefined;
-      return { ...anchor, id: symbol?.id ?? null, kind: symbol?.kind ?? null };
+      return { ...anchor, id: symbol?.id ?? null, kind: symbol?.kind ?? null, word: symbol === undefined ? null : codeWord(symbol) };
     }),
     calls: [...calls.values()],
     usedBy: callers,

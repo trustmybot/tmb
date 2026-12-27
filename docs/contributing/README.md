@@ -83,12 +83,15 @@ flowchart LR
 
 ## CI
 
-**A pull request runs only the fast Linux checks and the tests of the modules it changes, so CI never slows a parallel session down. Everything else runs at a version tag.**
+**The tests of the modules a change touches run on the developer's machine when its review opens, and once in the merge queue. A pull request runs only the fast Linux checks, so CI never slows a parallel session down. After a merge, the integration and workflow tests it can affect run on `dev`, and nothing waits for them. Everything else runs at a version tag.**
 
 | When | What runs |
 |---|---|
-| A pull request | `test` (typecheck, the component boundary lint, the link lint, the lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs)). It is the one required check. |
-| A push to `dev` | `test` without the unit tests. |
+| A review opens, on the developer's machine | The lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs); a deep review also runs the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form) ([Reviews](#reviews)). |
+| A pull request | `test`: typecheck, the component boundary lint, the link lint and the lint tests. It is the one required check. |
+| Its group in the merge queue | `test` with the unit tests of the modules it changes, on the combined result on Linux. The queue refuses a group that fails, so nothing reaches `dev` untested. |
+| A push to `dev` | `test`, as on a pull request. |
+| A push to `dev` that changes more than docs, prompts, Markdown or images | `after merge`: the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form), picked by what the push changes, on Linux. It blocks nothing; when it fails, the run's summary names the merged commits and the failed tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
 | A push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | The tests that use code-graph, on its newest release ([RELEASE.md](RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)). |
 | Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |
@@ -97,7 +100,7 @@ flowchart LR
 - **Example 1.** A docs pull request runs `test` on Linux, and merges once it is green.
 - **Example 2.** A change breaks macOS or Windows. The break shows up at the rc tag, not on the pull request. That is the trade-off taken for speed. `install-smoke` can also be run by hand from the Actions tab: it installs a published build on macOS, Linux and Windows.
 - **Edge case.** A pull request changes the install smoke test itself. `install-smoke` does not run on it; run it by hand from the Actions tab.
-- **On your machine.** The same limits hold: run `bun run test:changed <base ref>`, not the whole suite, and leave containers and other systems to the version tag. A check that passed on a commit is not run again on it.
+- **On your machine.** The same limits hold: run `bun run test:changed <base ref>`, not the whole suite, and leave containers and other systems to the version tag. A check that passed on a commit is not run again on it. Without tmb no review runs the tests for you: run that command by hand, or read their result in the merge queue.
 - **Before an rc.** An rc is tagged only after the whole chain passes on a maintainer's own machine. [RELEASE.md](RELEASE.md) holds the rule and the steps.
 
 ## Reviews
@@ -106,14 +109,26 @@ flowchart LR
 
 | Review | For | Who picks it |
 |---|---|---|
-| Standard | A bug fix, a docs change, an established pattern | The planner, without asking |
-| Deep | A long-lived feature branch, a risky change, or any change to tmb's workflow or core design, however small. It adds a doc review and a system review. | The planner, without asking |
+| [Doc review alone](../flows/3_WORKFLOW.md#feature-branch-review) | A branch that changes only docs, prompts, skills or images | Nobody: tmb reads it from the diff |
+| Standard | A bug fix, an established pattern | The planner, without asking |
+| Deep | A long-lived feature branch, a risky change, or any change to the code of tmb's workflow or core design, however small. It adds a doc review and a system review. | The planner, without asking |
 | [Panel](../flows/3_WORKFLOW.md#panel-review) | A release candidate only, which a panel cannot judge yet (planned, trustmybot/tmb#902): one reviewer from each model family, each answering the others, then the planner's ruling | Only with the maintainer's approval |
 
 What each review reads, and the risks that call for a deep one, are in [the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md).
 
-- **Example.** A fix to one dashboard page gets a standard review. A reworded rule in a planner's skill gets a deep one, since it changes the workflow.
+- **Example.** A fix to one dashboard page gets a standard review. A change to the close's gate gets a deep one, since it changes the workflow. A reworded rule in a planner's skill, alone on its branch, gets the doc review.
 - **Edge case.** A reviewer reads the test results recorded for the commit and does not run those tests again.
+
+**When a review opens, tmb runs the tests on the developer's machine.** The commands are the maintainer's own [`pr_tests`](../architecture/CONFIG.md#pr_tests) setting, which is not in this repo:
+
+| Review | Command |
+|---|---|
+| Standard and deep | `bun run test:changed <base> <tip> --report <path>`: the lint tests and the unit tests of the modules the branch changes. A changed shared test helper adds [no other module's tests](../../tests/README.md#what-a-change-runs), unless the preload in `bunfig.toml` uses it: then all of `tests/unit` runs |
+| Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: the workflow tests, the integration tests of the command line and those of the modules the branch changes ([what the deep form runs](../../tests/README.md#the-deep-form)), and nothing the first command ran |
+
+At a later tip of the branch, each command runs only the tests that what changed since the last clean run reaches ([Each suite, compared](../flows/3_WORKFLOW.md#feature-branch-review)). The first command then runs only the lint tests and [the unit tests the fix touches directly](../../tests/README.md#a-later-review-round), or, for a changed file that no test touches directly, the tests of the nearest files that import it, and the first round's pick when there are none; the merge queue runs the rest.
+
+A doc review alone runs none of them; the merge queue still runs the first command's tests.
 
 ## Testing a branch on your machine
 

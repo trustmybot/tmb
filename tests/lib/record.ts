@@ -23,7 +23,8 @@ import {
 import { madeOnce } from "./made-once.ts";
 
 /** An agent's tool call, for a test that compares a command with its tool. */
-export { runTool } from "../../src/engine/index.ts";
+export { ticksToConfirm } from "../../src/engine/index.ts";
+export { listRemoteEdits, readSettings, remoteEditsOfIssue, remoteEditsOfPullRequest, runTool } from "../../src/engine/index.ts";
 /** What a sync does with the Human's waiting changes once it read the issues, for a test that plays one step by step. */
 export { sendPendingChanges } from "../../src/engine/index.ts";
 /** tmb's own move of an issue's status, as when a task starts, for a test of what it does to a waiting change. */
@@ -43,7 +44,7 @@ export { recordHostRun } from "../../src/engine/index.ts";
 /** The variables `tmb role start` gives the host it starts, for a test of a hook in such a session. */
 export { roleStartEnvironment } from "../../src/engine/index.ts";
 /** The acts on the messages between planner sessions, for a test of a page or a command that shows them, and what a change they claim did. */
-export { changeFacts, continueCleared, endUserNotice, messageActs, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges } from "../../src/engine/session/index.ts";
+export { changeFacts, continueCleared, endUserNotice, hearingOf, messageActs, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges, takePendingNews, wakeForComments } from "../../src/engine/session/index.ts";
 /** A host that tells its sessions nothing at a turn, for a test of what a page says of one; and the hosts tmb ships, each registered as it is. */
 export { registerNewsAtStartOnly } from "../../src/engine/index.ts";
 export { HOST_ADAPTERS } from "../../src/adapters/index.ts";

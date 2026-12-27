@@ -3,6 +3,7 @@
 // child process of this dashboard's own executable, so the dashboard keeps answering while it runs. A
 // build is of one repo, and builds run one after another; a request for a repo whose build is queued
 // or running joins it. Their state lives in this process only.
+import { stripVTControlCharacters } from "node:util";
 import { baseBranchOf, baseCommit, baseLayerState, HandlerError, isCompiledEntry, type Repo, resolveRepo, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 
@@ -57,9 +58,9 @@ export function indexCommand(repo: string | null, rebuild: boolean, self: readon
   return [...self, "dashboard", "--build-graph", ...(repo === null ? [] : ["--repo", repo]), ...(rebuild ? ["--rebuild"] : [])];
 }
 
-/** The last `count` lines of `output` that hold text. */
+/** The last `count` lines of `output` that hold text, with no terminal escape sequence. */
 export function lastLines(output: string, count: number = REASON_LINES): string {
-  return output
+  return stripVTControlCharacters(output)
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "")
     .slice(-count)
@@ -99,13 +100,20 @@ export function childIndexer(projectDir: string, run: BuildRunner = runChild, se
     if (outcome === undefined) {
       return { ok: false, reason: exitCode === 0 ? `the build gave no result for ${repo ?? "the project's repo"}` : lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing` };
     }
-    if (outcome.error !== undefined) return { ok: false, reason: outcome.error };
-    if (outcome.skipped !== undefined) return { ok: false, reason: `not built: ${outcome.skipped}` };
+    if (outcome.error !== undefined) return { ok: false, reason: stripVTControlCharacters(outcome.error) };
+    if (outcome.skipped !== undefined) return { ok: false, reason: `not built: ${stripVTControlCharacters(outcome.skipped)}` };
     return { ok: true };
   };
 }
 
-const nameOf = (repo: Repo) => repo.name ?? "the project's repo";
+export const nameOf = (repo: Repo) => repo.name ?? "the project's repo";
+
+/** Every repo whose graph the dashboard can build or update: the workspace's working repos, or the project's one. */
+export function graphRepos(store: Store, projectDir: string): Repo[] {
+  const repos = workspaceRepos(store);
+  if (repos === null) return [resolveRepo(store, projectDir, undefined)];
+  return workingRepos(repos).map((name) => resolveRepo(store, projectDir, name));
+}
 
 /** The commit a build of `repo` brings its graph to: its base branch's, or null when that cannot be read. */
 function targetOf(repo: Repo): string | null {
@@ -177,9 +185,7 @@ export class GraphBuilds {
   }
 
   private repos(): Repo[] {
-    const repos = workspaceRepos(this.store);
-    if (repos === null) return [resolveRepo(this.store, this.projectDir, undefined)];
-    return workingRepos(repos).map((name) => resolveRepo(this.store, this.projectDir, name));
+    return graphRepos(this.store, this.projectDir);
   }
 
   /** Starts the build of `repo`, or joins the one queued or running; a repo that cannot be built is answered as it is, with why. */

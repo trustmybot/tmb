@@ -1,8 +1,8 @@
 // `tmb doctor` says when the `account` setting does not include the login the sync signs in as.
 import { beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { formatFindings, runChecks, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
+import { formatFindings, runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { git } from "../../lib/git.ts";
-import { env, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
+import { env, lineAfterChecks, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -23,10 +23,10 @@ test("an account without the signed-in login gives a warning that names both", (
 });
 
 test("the warning is doctor's alone: a session start does not count it", () => {
-  const before = sessionStartLine(env());
+  const before = lineAfterChecks(env());
   record.set("account", "ann");
   signedInAs("Zax");
-  expect(sessionStartLine(env())).toBe(before);
+  expect(lineAfterChecks(env())).toBe(before);
 });
 
 test("nothing is said when account includes the login in any case, is not set, or the login is not known", () => {

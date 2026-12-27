@@ -4,7 +4,7 @@
 // turn: `total_cost_usd` and `modelUsage` are running totals of the whole conversation, with what earlier processes of a
 // resumed one spent, while `model_usage_since_last_result`, the turns and the duration are of the one result.
 import { type HostRunReading, mainModelOf, SYNTHETIC_MODEL } from "../../engine/index.ts";
-import { BUDGET_REACHED } from "./host.ts";
+import { BUDGET_REACHED, TURNS_REACHED } from "./host.ts";
 import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
 
 const ENVELOPE: KnownFields = { type: true, subtype: true, uuid: true, session_id: true, timestamp: true, written_at: true, request_id: true };
@@ -25,10 +25,11 @@ const blocksOf = (event: JsonObject): JsonObject[] => (isObject(event.message) &
 
 /** The error a failed `result` names: its `errors`, else the API's status and the text in the answer's place. */
 function errorOf(result: JsonObject): string | null {
-  if (result.is_error !== true) return null;
+  const outOfTurns = result.subtype === TURNS_REACHED;
+  if (result.is_error !== true && !outOfTurns) return null;
   if (Array.isArray(result.errors) && result.errors.length > 0) return result.errors.map(String).join("; ");
   const status = result.api_error_status == null ? null : `API error ${String(result.api_error_status)}`;
-  return [status, streamText(result.result)].filter((part) => part !== null).join(": ") || null;
+  return [status, streamText(result.result)].filter((part) => part !== null).join(": ") || (outOfTurns ? "the run reached its turn limit" : null);
 }
 
 /** The numbers of a model's usage that describe the model, so they do not add up. */
@@ -154,7 +155,7 @@ export class ClaudeRunReader {
         timeToFirstTokenMs: this.results.map(({ ttft_ms }) => streamNumber(ttft_ms)).find((time) => time !== null) ?? null,
         stopReason: streamText(result.stop_reason),
         status,
-        isError: typeof result.is_error === "boolean" ? result.is_error : null,
+        isError: status === TURNS_REACHED ? true : typeof result.is_error === "boolean" ? result.is_error : null,
         error,
         serviceTier,
         ...(this.keySource === undefined ? {} : { apiKeySource: this.keySource }),
@@ -168,6 +169,7 @@ export class ClaudeRunReader {
       tools: this.first === null ? null : toolCountsOf(calls),
       nestedTools: null,
       ...(status === BUDGET_REACHED ? { stop: { cause: "max_budget" as const, detail: error ?? "the run reached its spending limit" } } : {}),
+      ...(status === TURNS_REACHED ? { stop: { cause: "max_turns" as const, detail: error! } } : {}),
     };
   }
 }

@@ -11,7 +11,7 @@ export type Writer = { row: PostRow; login: string | null; role: string | null; 
 const textOf = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
 /** The repo of a mirrored row: its own, and for a comment that of the issue or the pull request it is on; undefined when the record holds neither. */
-function repoOfPost(store: Store, row: MirroredRow): unknown {
+export function repoOfPost(store: Store, row: MirroredRow): unknown {
   if (row.repo_id !== undefined) return row.repo_id;
   const parent = typeof row.pull_request_id === "string" ? store.mirror.rowOf("pull_request", row.pull_request_id) : typeof row.issue_id === "string" ? store.mirror.rowOf("issue", row.issue_id) : null;
   return parent?.repo_id;

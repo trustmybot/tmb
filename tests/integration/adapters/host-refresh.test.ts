@@ -81,13 +81,14 @@ function wire(dir: string, version: string, program = "tmb"): void {
   });
 }
 
-/** Makes the project's files look as an earlier version wrote them: a changed role, a role since dropped, a hook since moved. */
+/** Makes the project's files look as an earlier version wrote them: a changed role, a role since dropped, a hook since moved, one not wired yet. */
 function ageFiles(dir: string): void {
   const worker = SUBAGENT_ROLES[0]!;
   writeFileSync(roleFiles.filePath(dir, worker.name), roleFileText({ ...worker, prompt: "An older prompt." }));
   writeFileSync(roleFiles.filePath(dir, "dropped-role"), roleFileText({ ...worker, name: "dropped-role" }));
   const settings = JSON.parse(readFileSync(settingsFile.path(dir), "utf8"));
   settings.hooks.Stop = [{ hooks: [{ type: "command", command: hookCommand(COMMAND, "session-end") }] }];
+  delete settings.hooks.CwdChanged;
   writeFileSync(settingsFile.path(dir), JSON.stringify(settings, null, 2));
 }
 
@@ -116,6 +117,7 @@ describe("refreshing a project's host files after an update", () => {
     expect(line).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}`);
     expect(line).toContain("takes effect from the next session");
     expect(wiredFiles(old)).toEqual(wiredFiles(fresh));
+    expect(settingsFile.wiresHook(old, "cwd-changed")).toBe(true);
     expect(existsSync(roleFiles.filePath(old, "dropped-role"))).toBe(false);
 
     const entries = refreshes(old);
@@ -124,6 +126,28 @@ describe("refreshing a project's host files after an update", () => {
     expect(detail).toMatchObject({ program: "tmb", from: A, to: B, hosts: ["claude-code"] });
     expect(detail.changed.join("\n")).toContain("dropped-role");
     expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
+  });
+
+  test("the agent file of the role curator, which tmb no longer has, goes on every host, and one the Human edited is kept", () => {
+    const dir = newProject("curator");
+    wire(dir, A);
+    for (const adapter of HOST_ADAPTERS) adapter.setup(dir, COMMAND);
+    withStore(dir, (store) => writeSetting(store, HUMAN, "host_roles", Object.fromEntries(HOST_ADAPTERS.map(({ id }) => [id, "planner"]))));
+    const files = [".claude/agents/curator.md", ".codex/agents/curator.toml", ".agents/agents/curator.md"].map((file) => path.join(dir, file));
+    const curator = { ...SUBAGENT_ROLES[1]!, name: "curator" };
+    const writeOld = () => {
+      for (const adapter of HOST_ADAPTERS) adapter.writeRoles!(dir, [...SUBAGENT_ROLES, curator]);
+    };
+    writeOld();
+    expect(files.map((file) => existsSync(file))).toEqual([true, true, true]);
+    refresh(dir);
+    expect(files.map((file) => existsSync(file))).toEqual([false, false, false]);
+
+    writeOld();
+    const edited = files.map((file) => `${readFileSync(file, "utf8")}# mine\n`);
+    files.forEach((file, at) => writeFileSync(file, edited[at]!));
+    refresh(dir, "1.2.0");
+    expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(edited);
   });
 
   test("an Antigravity agent file an earlier tmb wrote as no main agent becomes one, and a file the Human edited is kept", () => {

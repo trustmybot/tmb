@@ -22,7 +22,7 @@ type ProtectionBody = {
   restrictions?: unknown;
 };
 
-type Rule = { type: string; parameters?: { required_approving_review_count?: number; required_status_checks?: { context: string }[] } };
+type Rule = { type: string; parameters?: { required_approving_review_count?: number; required_status_checks?: { context: string; integration_id?: number | null }[] } };
 
 function parsed<T>(result: GhResult & { ok: true }): T | null {
   try {
@@ -55,13 +55,32 @@ function contextList(value: unknown): value is { context: string }[] {
   return Array.isArray(value) && value.every((check) => check !== null && typeof check === "object" && typeof check.context === "string");
 }
 
-/** The rules every active ruleset applies to the branch. */
-function rulesOf(result: GhResult, context: string): GuardRead {
+/** The rules every active ruleset applies to the branch `base`, or why they cannot be read. */
+export function readRules(read: GithubGuardReader, dir: string, repo: GithubRepo, base: string): { rules: Rule[] } | { unknown: string } {
+  // GitHub gives 30 rules a page unless asked for its most, 100.
+  const result = read(dir, repo, `repos/${repo.owner}/${repo.name}/rules/branches/${encodeURIComponent(base)}?per_page=100`);
   if (!result.ok) return { unknown: `rulesets: ${result.why}` };
   const rules = parsed<Rule[]>(result);
   if (!Array.isArray(rules)) return { unknown: "rulesets: GitHub's answer was not a list of rules" };
-  if (rules.some((rule) => rule === null || typeof rule !== "object" || typeof rule.type !== "string"
-    || (rule.type === "required_status_checks" && !contextList(rule.parameters?.required_status_checks)))) return { unknown: "rulesets: malformed required status checks" };
+  if (rules.some((rule) => rule === null || typeof rule !== "object" || typeof rule.type !== "string")) return { unknown: "rulesets: malformed rules" };
+  return { rules };
+}
+
+/** Whether a branch has a merge queue, or why GitHub could not say. */
+export type MergeQueueRead = { queue: boolean } | { unknown: string };
+
+/** Whether a ruleset puts a merge queue on the branch `base`. GitHub's REST answers name no queue of a classic branch protection. */
+export function mergeQueueOf(read: GithubGuardReader, dir: string, repo: GithubRepo, base: string): MergeQueueRead {
+  const answer = readRules(read, dir, repo, base);
+  return "unknown" in answer ? answer : { queue: answer.rules.some((rule) => rule.type === "merge_queue") };
+}
+
+/** The guards every active ruleset puts on the branch `base`. */
+function rulesetGuardsOf(read: GithubGuardReader, dir: string, repo: GithubRepo, base: string, context: string): GuardRead {
+  const answer = readRules(read, dir, repo, base);
+  if ("unknown" in answer) return answer;
+  const { rules } = answer;
+  if (rules.some((rule) => rule.type === "required_status_checks" && !contextList(rule.parameters?.required_status_checks))) return { unknown: "rulesets: malformed required status checks" };
   const pullRequests = rules.filter((rule) => rule.type === "pull_request");
   return {
     guards: {
@@ -78,7 +97,7 @@ export function githubGuardsOf(read: GithubGuardReader, dir: string, repo: Githu
   const safely = (readAnswer: () => GuardRead): GuardRead => {
     try { return readAnswer(); } catch { return { unknown: "GitHub returned malformed protection data" }; }
   };
-  const answers = [safely(() => protectionOf(read(dir, repo, `repos/${repo.owner}/${repo.name}/branches/${branch}/protection`), context)), safely(() => rulesOf(read(dir, repo, `repos/${repo.owner}/${repo.name}/rules/branches/${branch}`), context))];
+  const answers = [safely(() => protectionOf(read(dir, repo, `repos/${repo.owner}/${repo.name}/branches/${branch}/protection`), context)), safely(() => rulesetGuardsOf(read, dir, repo, base, context))];
   const known = answers.flatMap((answer) => ("guards" in answer ? [answer.guards] : []));
   if (known.length === 0) return { unknown: answers.map((answer) => ("unknown" in answer ? answer.unknown : "")).join("; ") };
   return {

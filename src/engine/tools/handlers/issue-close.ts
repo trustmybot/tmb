@@ -7,8 +7,9 @@
 // merged, and a task abandoned; so does an edit of its body that settles its outcomes. Merged work
 // alone does not close it (IP-10, record/required-outcomes.ts): its body must list at least one
 // required outcome and none unmet.
-import { type Actor, isAfterMerge, isSending, type Issue, issueWorkDone, mayHaveLanded, type MirroredRow, outcomeState, type PendingChange, REPLACED, reopenedBy, type StateWithStatus, type Store, type StoredEvent, type Task } from "../../record/index.ts";
+import { type Actor, isAfterMerge, isSending, type Issue, issueWorkDone, mayHaveLanded, type MirroredRow, outcomeState, type PendingChange, REPLACED, reopenedBy, type StateWithStatus, type Store, type StoredEvent, SYNCER, type Task, tickedBy, unconfirmedTicks } from "../../record/index.ts";
 import { APPROVED, type BeforeSend, FAILED, IN_PROGRESS, IN_REVIEW, recordableStatus, type RemoteIssueWriter } from "./common.ts";
+import { dropClosedIssue } from "./pending-posts.ts";
 import { followOwnWrite, isSameBody, recordAnswer } from "./mirrored-issue.ts";
 
 export { issueWorkDone };
@@ -97,6 +98,16 @@ export function isKeptOpen(store: Store, issueId: string): boolean {
 
 /** Whether a change asks to close the issue, and the Human did not take it back nor did it give way. */
 const isCloseWish = ({ state, value }: PendingChange): boolean => (value as StateWithStatus).state === "closed" && state !== "superseded" && state !== "discarded";
+
+/**
+ * Whether an issue is to close as its text settles the last outcome now, or as a close tmb tried is due again; `before` is its row as it was.
+ * So does a reopening from before that edit that is read only now; an edit that settles nothing leaves a reopened issue open.
+ */
+export function isCloseDue(store: Store, before: MirroredRow): boolean {
+  const isSettled = (body: unknown): boolean => outcomeState(String(body)).state === "settled";
+  const held = store.mirror.rowOf("issue", before.id)!;
+  return ((!isSettled(before.body) || before.state === "closed") && isSettled(held.body)) || pendingIssueClose(store, held.id);
+}
 
 const CLOSE_INTENT = "tmb automatic issue close pending: ";
 const CLOSE_FINISHED = "tmb automatic issue close intent cleared";
@@ -193,7 +204,10 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
       if (isKeptOpen(store, issueId)) continue;
       const row = store.mirror.rowOf("issue", issueId);
       if (row === null || row.remote_id === null) {
-        store.updateIssue(actor, issueId, { state: "closed" });
+        store.transaction(() => {
+          store.updateIssue(actor, issueId, { state: "closed" });
+          dropClosedIssue(store, actor, issueId);
+        });
         lines.push(`issue ${issueId}: its work is all on the base branch, so it is closed`);
         continue;
       }
@@ -210,14 +224,22 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
 
 /**
  * That an issue whose work is merged stays open for its outcomes; null when they are settled, in the issue's body and in the newest one the
- * Human still asks for, which may wait, be in conflict or be on its way. Every close of tmb's own asks it, when it is decided and right before it is sent.
+ * Human still asks for, which may wait, be in conflict or be on its way, and somebody else ticked none of them that nobody confirmed. Every close of tmb's own asks it, when it is decided and right before it is sent.
  */
 function unsettledLine(store: Store, { id, body }: Pick<Issue, "id" | "body">): string | null {
   const asked = store.pendingChanges.newest(id).find(({ field }) => field === "body")?.value as string | undefined;
   const { state, unmet } = [body, asked ?? body].map(outcomeState).find((each) => each.state !== "settled") ?? { state: "settled", unmet: 0 };
-  if (state === "settled") return null;
+  if (state === "settled") return heldByTicks(store, id);
   const why = state === "none_listed" ? "it lists no required outcomes" : `${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet`;
   return `issue ${id}: its work is merged but ${why}, so it stays open`;
+}
+
+/** That outcomes somebody else ticked keep the issue open until they are confirmed; null with none. */
+function heldByTicks(store: Store, id: string): string | null {
+  const ticks = unconfirmedTicks(store, id);
+  if (ticks.length === 0) return null;
+  const count = ticks.flatMap(({ outcomes }) => outcomes).length;
+  return `issue ${id}: its work is merged but ${tickedBy(ticks)} ticked ${count} of its outcomes on GitHub, so it stays open until the user or the planner confirms ${count === 1 ? "it" : "them"} with issue_confirm_ticks`;
 }
 
 /** Closes the mirrored issue `row`, whose close is due, and answers what came of it; null when nothing did. A row with no update time is read first, and judged anew by what the remote holds. Never rejects. */
@@ -291,6 +313,11 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, up
 
 function recordBlockedClose(store: Store, actor: TmbActor, issueId: string, body: string): void {
   try {
+    // The ticks themselves keep it, and the planner is told of them.
+    if (heldByTicks(store, issueId) === body) {
+      for (const { edit } of unconfirmedTicks(store, issueId)) store.remoteEdits.holdClose(SYNCER, edit.id, body);
+      return;
+    }
     if (store.listComments(issueId).some((comment) => comment.body === body)) return;
     store.appendComment(actor, { issueId, kind: "note", body });
   } catch {

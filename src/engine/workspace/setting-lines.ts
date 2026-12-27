@@ -18,6 +18,7 @@ const LABELS: Record<SettingName, string> = {
   role_models: "role models",
   labels: "labels",
   account: "account",
+  wake_from: "wake from",
   attribution: "attribution",
   issue_remote: "issue remote",
   pr_merger: "pull request merger",
@@ -59,16 +60,20 @@ function listInForceText({ list, default: isDefault, problem, remote }: LabelLis
   return `${labelListText(list)}${why}`;
 }
 
+/** What a `push` that names posts means, said after it; nothing for one of `fields` alone. */
+const postsText = (push: readonly string[] | undefined): string =>
+  push?.some((kind) => kind !== "fields") ? "; what it names is posted under the account gh is signed in as, agents' words included, and a public repo shows it to anyone at once" : "";
+
 /** The keys a repo's own sync sets, by their names in the file: the rest follows the workspace's. */
 function syncSetText(sync: SyncSettings): string {
   const keys = Object.entries(sync).flatMap(([name, value]): [string, unknown][] => (typeof value === "object" ? Object.entries(value).map(([key, inner]) => [`${name}.${key}`, inner]) : [[name, value]]));
-  return keys.map(([key, value]) => `${key} ${Array.isArray(value) ? `[${value.join(", ")}]` : value}`).join(", ") || "(nothing set)";
+  return keys.map(([key, value]) => `${key} ${Array.isArray(value) ? `[${value.join(", ")}]` : value}${key === "issues.push" ? postsText(value as string[]) : ""}`).join(", ") || "(nothing set)";
 }
 
-/** The tests of a review in a line: each command and report, a part's after its name. */
+/** The tests of a review in a line: each command, report and retry, a part's after its name. */
 function prTestsText(tests: PrTests): string {
   const suites = [{ name: "", suite: tests }, ...PR_TESTS_PARTS.map((part) => ({ name: `${part} `, suite: tests[part] }))];
-  return suites.flatMap(({ name, suite }) => (suite?.command === undefined ? [] : [`${name}${JSON.stringify(suite.command)}, report ${suite.report}`])).join(", ");
+  return suites.flatMap(({ name, suite }) => (suite?.command === undefined ? [] : [`${name}${JSON.stringify(suite.command)}, report ${suite.report}${suite.retry === undefined ? "" : `, retry ${JSON.stringify(suite.retry)}`}`])).join(", ");
 }
 
 /** One repo's policy in a line: its base branch and checks, or exempt. */
@@ -123,7 +128,7 @@ function syncText(sync: SyncSettings | null): string {
   const kinds = SYNC_KINDS.map((kind) => {
     const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[]; named_only?: true } = inForce[kind];
     const filter = table.named_only === true ? " (only those tmb is asked to work on)" : table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;
-    const push = table.push === undefined || table.push.length === 0 ? "" : ` (push: ${table.push.join(", ")})`;
+    const push = table.push === undefined || table.push.length === 0 ? "" : ` (push: ${table.push.join(", ")}${postsText(table.push)})`;
     return `${kind.replace("_", " ")} ${table.enabled ? `${table.state ?? "on"}${filter}` : "off"}${push}`;
   });
   return [...own, ...kinds].join(", ");
@@ -159,6 +164,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "account") return `${LABELS[name]}: ${(value as Account).join(", ")}`;
+    if (name === "wake_from") return `${LABELS[name]}: ${((value ?? []) as string[]).join(", ") || "nobody"}${value === null ? " (not set)" : ""}`;
     if (name === "attribution" && value === null) return `${LABELS[name]}: ${DEFAULT_ATTRIBUTION} (not set)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "pr_merger" && value === null) return `${LABELS[name]}: ${DEFAULT_PR_MERGER} (not set)`;

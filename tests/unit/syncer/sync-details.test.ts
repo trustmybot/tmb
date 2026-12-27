@@ -2,10 +2,10 @@
 // changed — who closed or merged one, and a pull request's closes, review decision and checks —
 // asked for in one GraphQL ask, before the fold writes the events. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Answer, type Ask, type Changes, Folder, keptOf, LISTS, readDetails, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, type Changes, Folder, keptOf, LISTS, readDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
 import type { DetailsWanted } from "../../../src/syncer/fold.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, endClaims, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pollGivenUp, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -460,7 +460,7 @@ describe("the details row's wait", () => {
       store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, DETAILS_ROW), waitUntil: "2026-11-30T00:10:00.000Z" });
       const lists = ["issues", "comments", "review_comments", "pull_requests", "milestones"];
       expect(store.mirror.claim(REMOTE, lists, "a", "2026-11-30T00:02:00.000Z", "2026-11-30T00:00:00.000Z", true)).toBeNull();
-      store.mirror.releaseClaims("a");
+      endClaims("a");
       store.mirror.putSyncRow({ ...store.mirror.syncRows(REMOTE).find((row) => row.list === "issues")!, waitUntil: "2026-11-30T00:10:00.000Z", claimUntil: null });
       expect(store.mirror.claim(REMOTE, lists, "b", "2026-11-30T00:02:00.000Z", "2026-11-30T00:00:00.000Z", true)).toMatchObject({ held: "wait" });
     });
@@ -630,14 +630,12 @@ describe("one poll with the batched ask", () => {
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ closes: "[1]", checks: "success" }));
   });
 
-  test("a time-limited sync that runs out during the batched ask keeps the folded lists, and the unasked items are missed for the next poll", async () => {
+  test("a poll given up during the batched ask keeps the folded lists, and the unasked items are missed for the next poll", async () => {
     let release: (answer: Answer) => void = () => {};
     const hanging = new Promise<Answer>((resolve) => void (release = resolve));
     const lists = recordedAsk(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn()));
     const ask: Ask = (request) => (request.path === "graphql" ? hanging : lists.ask(request));
-    const brief = await syncBriefly(dir, 200, { askFor: () => ask, force: true });
-    expect(brief.ended()).toBe(false);
-    expect(brief.giveUp()).toBe(true);
+    await pollGivenUp(200, { askFor: () => ask });
     // Given up mid-ask: the lists are folded and kept, and the new pull request waits as missed.
     withStore((store) => {
       expect(store.mirror.findMirrored("issue", "I1")).not.toBeNull();
@@ -658,7 +656,7 @@ describe("one poll with the batched ask", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     noFloor();
     withStore((store) => expect(store.mirror.claim(REMOTE, LISTS, "next", "2026-12-31T00:00:00.000Z", new Date().toISOString(), false)).toBeNull());
-    withStore((store) => store.mirror.releaseClaims("next"));
+    endClaims("next");
 
     const next = poll([["graphql", graphqlStandIn({ I1: issueNode(null), P2: pullRequestNode({ reviewDecision: "APPROVED" }) })], ...nothingChanged()]);
     expect((await next.done)[0]).toMatchObject({ ok: true });

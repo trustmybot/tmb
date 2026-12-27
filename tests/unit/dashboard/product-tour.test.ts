@@ -171,14 +171,22 @@ describe("the product tours' steps", () => {
     expect(HELP[page]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });
 
-  test("on Issues, one step points at the Manage button and says it opens Milestones, Labels and Types in a drawer", () => {
+  test("on Issues, one step points at the Manage button and says it opens Milestones, Labels, Types and Sync in a drawer", () => {
     const steps = HELP["issues"]!.filter(({ target }) => target === "manage-issues");
     expect(steps).toHaveLength(1);
-    expect(stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text)).toEqual([MANAGE_LABEL, "Milestones", "Labels", "Types"]);
+    expect(stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text)).toEqual([MANAGE_LABEL, "Milestones", "Labels", "Types", "Sync"]);
     expect(steps[0]!.text).toMatch(/drawer/);
     expect(steps[0]!.text).not.toMatch(/menu/);
     expect(tourTargets(sources("views/issues/ManageMenu.tsx"))("manage-issues")).toBe(true);
     expect(HELP["issues"]!.length).toBeLessThanOrEqual(MOST_STEPS);
+  });
+
+  test("the Code Graph's tour explains an area and a concept in the words of the page's legend", async () => {
+    const { AREA_MEANING, CONCEPT_MEANING } = await load("shared", "help-copy.ts");
+    const step = HELP["code"]!.find(({ target }) => target === "code-graph")!.text;
+    const inSentence = (meaning: string) => meaning.replace(/^./, (first) => first.toLowerCase()).slice(0, -1);
+    expect(step).toContain(`areas, each ${inSentence(AREA_MEANING as string)}`);
+    expect(step).toContain(`concepts, each ${inSentence(CONCEPT_MEANING as string)}`);
   });
 
   test("no step explains a common pattern: creating, searching, sorting or clearing filters", () => {
@@ -199,7 +207,7 @@ describe("the product tours' steps", () => {
     }
   });
 
-  test("Milestones, Labels and Types have no tour: their addresses hold the Issues tour under the Manage drawer, and one milestone's page holds none", () => {
+  test("Milestones, Labels, Types and Sync have no tour: their addresses hold the Issues tour under the Manage drawer, and one milestone's page holds none", () => {
     const managed = MANAGED_PAGES.map(({ page }: { page: string }) => page) as string[];
     expect(managed.filter((page) => page in HELP)).toEqual([]);
     for (const page of managed) expect(tourAt(page)).toBe(HELP["issues"]!);
@@ -312,6 +320,10 @@ describe("a product tour in a page", () => {
 
   test("a word's own help on a card still closes on a press elsewhere", () => {
     expect(report.termOpen).toEqual({ onClick: true, afterPressElsewhere: false });
+  });
+
+  test("a word that is its own help shows it on hover, on focus and on a tap, and hides it after each", () => {
+    expect(report.wordOpen).toEqual({ atFirst: false, onHover: true, afterHover: false, onFocus: true, afterEscape: false, onTap: true, afterTapElsewhere: false });
   });
 });
 

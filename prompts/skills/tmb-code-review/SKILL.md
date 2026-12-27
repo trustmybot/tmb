@@ -7,7 +7,7 @@ metadata:
 
 # Reviewing a change
 
-A review answers one question: does this diff break behaviour beyond what it meant to change? Every finding needs a file, a line and a scenario someone can run. The verdict counts only once tmb has recorded it, and tmb records it only while your run is open, so record it before you report and never end your turn with a review half done.
+A review answers one question: does this diff break behaviour beyond what it meant to change? Every finding needs a file, a line and a scenario someone can run. The verdict counts only once tmb has recorded it, and tmb records it only while your run is open, so record it before you report and never end your turn with a review half done, except to report an early read (Step 1).
 
 ## Instructions
 
@@ -19,17 +19,21 @@ The brief's `checklist` (Step 1) is yours. Copy it into your working notes, tick
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
 Wait for: the tip, `review` (standard or deep; your prompt may raise it to deep, never lower it), `panel` when you are part of a panel review, `tests`, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder. When the brief carries `notLinkedStale`, install the dependencies there with the project's own command before you run a test. When `answer_cut` names a `from`, call again with it, then with each `next`, until you have the whole `checklist`.
-`tests` holds the result of each suite tmb ran once when the planner opened the review, or says that the project names none. `noCleanResult` names the strategies whose tests did not run or failed, `noTestsSet` those with none set. A result with `noTest` shows nothing; one with `baseNotRun` skipped the base. Those in `failingOnBoth` fail on the base too, so are not the branch's; judge yourself those in `failingSkippedOnBase`, which the base skipped. When `projectFolder` is null and `tests` says that the review is not opened, stop: judge nothing, record nothing, and tell the planner to open it.
+`tests` holds the result of each suite tmb ran once when the planner opened the review, or says that the project names none. `noCleanResult` names the strategies whose tests did not run or failed, `noTestsSet` those with none set. A result with `buildsOn` ran only what changed since that earlier clean commit reaches, so read the two together; without it, one with `noTest` shows nothing. One with `baseNotRun` skipped the base. Those in `failingOnBoth` fail on the base too, so are not the branch's; judge yourself those in `failingSkippedOnBase`, which the base skipped. `flaky` names tests that failed first and passed when they ran again: a note, unless the diff reaches one. When `projectFolder` is null and `tests` says that the review is not opened, stop: judge nothing, record nothing, and tell the planner to open it. The one exception is a prompt that asks you to read first.
+
+**When your prompt asks you to read first,** the review is not open yet, so the brief has no folder and no checklist. Do Steps 2 to 4 from the commits alone: `git -C <the repo's folder> show <tip>:<file>` and `git -C <the repo's folder> diff <from>..<to>`, never the files that lie in that folder, which may be at another commit. Make no worktree and run no test. Then report each finding that would block, with its scenario, or that you found none, and end your turn with no verdict. The planner resumes you once the tests are clean, or once a fix landed: call `feature_brief` again. At the same tip, go on from Step 5; at a new one, read what changed since the tip you read, then go on.
+
+With `docsOnly`, the branch changes only docs, prompts, skills or images, and its review is the doc review alone: read each task's spec and the range (Steps 2 and 3), then skip to Step 8, load the tmb-doc-review skill and follow its feature-branch phase, then Steps 9 to 11. Look up no callers, run no probe, and leave the Code graph section out of the report unless you made a lookup.
 
 With `panel`, its `part` says which you are:
 
 | `part` | What you do |
 |---|---|
-| `report` | Every step below, as a deep review. Your verdict is stored as a report and settles nothing. Do not look for the other reviewers' work |
+| `report` | Every step below, as a deep review, or with `docsOnly` the doc review alone. Your verdict is stored as a report and settles nothing. Do not look for the other reviewers' work |
 | `answer` | You judge the other hosts' findings in the `checklist`, not the whole range again: skip Steps 2 to 9. Try to refute each, by a scenario you run or, for a contradiction in text, by the lines you quote. Mark it done, with a note that opens with "holds", "does not hold" or "not shown", then what you ran or the lines. "Holds" means against this branch: a defect that was on the base already does not hold, unless the branch widens it or newly reaches it. A finding that holds changes neither your verdict nor `blocking`: a new or wider fault goes in `blocking` or `notes`; the verdict is `fail` only when `blocking` names one. Your answer settles nothing: the planner rules |
 
 #### Step 2: Judge the brief's reviewRange
-The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. The one exception is a panel's `answer`: it judges its `checklist`, and looks things up in the range without reading it all again. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, check that each blocking finding of an earlier fail is fixed, and finish each item the last fail left undone, which the `checklist` carries, over the range it names.
+The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. The one exception is a panel's `answer`: it judges its `checklist`, and looks things up in the range without reading it all again. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict. Go in this order: check that each blocking finding of an earlier fail is fixed, by running its scenario again; judge the new commits, their callers and whatever they call, import or read; finish each item the last fail left undone, which the `checklist` carries, over the range it names. Then stop. Read further only for a reason the new commits give, and name it in the report: the rest was judged before.
 
 Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish and no finding blocks, report what is left to the planner and record no verdict.
 
@@ -41,7 +45,7 @@ Wait for: the intent, the files, the kind (`code` or `docs`) and the task's chec
 ### Phase 2: Find what the change reaches
 
 #### Step 4: Find the callers and tests
-Run the first two lookups on every review, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
+Run the first two lookups on every review but a `docsOnly` one, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
 
 Call MCP tool: `code_graph_diff`
 Parameters: feature (the branch's name); tmb fills in both commits. On a later round, base and candidate instead (`from` and `to` of the brief's `reviewRange`), and repo in a workspace.
@@ -159,7 +163,7 @@ Cause: the review was started mid-way.
 Solution: report it; the planner closes or abandons each task and starts you again.
 
 Error: `the feature branch <name> at <tip> does not hold the tip of its base branch <base> (…), so …`
-Cause: the base moved since the branch last took it in.
+Cause: the base moved since the branch last took it in, and no merge queue on it lets the review hold; with a queue, the refusal ends with why, such as a conflict.
 Solution: report it; the planner merges the base in and starts you again at the new tip.
 
 Error: the refusal names a file in the folder under review as untracked or staged

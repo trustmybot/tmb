@@ -2,20 +2,19 @@
 // job's log, or a code scan's alert titles, from the check run's annotations. Asked for after the failed checks,
 // one at a time, each kept as soon as it is read. A failure that gives no answer stays unread and goes behind the
 // others, so it costs them nothing. A log is read and let go, never stored.
-import type { FailedCheck, Store } from "../engine/index.ts";
+import { type FailedCheck, FAILURE_NAME_CHARS_MAX, type Store } from "../engine/index.ts";
 import { keepPending, pendingOf } from "./failed-checks.ts";
 import { syncerActor } from "./fold.ts";
 import { ANNOTATIONS_QUERY, GRAPHQL_PATH, jobLogPath, type Repo, remoteName } from "./github.ts";
 import { graphqlBody, type Refusal, refusalOf } from "./reader.ts";
-import { type Answer, type Ask, lacksLogFlag } from "./transport.ts";
+import type { Answer, Ask } from "./transport.ts";
 
 /** The sync_state row of this ask: its last error and wait, with the record ids of the failed checks asked for and not read in `resume`, the longest ago first. */
 export const FAILURES_ROW = "failed_check_failures";
 /** The most failed checks one poll asks about. */
 export const FAILURES_ASKS_MAX = 10;
-/** The most names one failed check keeps, the first in its log, and the most characters of each. */
+/** The most names one failed check keeps, the first in its log. */
 export const FAILURE_NAMES_MAX = 100;
-export const FAILURE_NAME_CHARS_MAX = 300;
 
 /** How long after its check ended a log that is not found may still come. */
 const LOG_LATE_MS = 60 * 60_000;
@@ -63,7 +62,6 @@ function refused(answer: Answer, repo: Repo, now: Date): FailuresRead | null {
 }
 
 function readLog(answer: Answer, repo: Repo, now: Date, endedAt: string | null): FailuresRead {
-  if (lacksLogFlag(answer)) return noAnswer("this gh is too old to print a job's log; update gh");
   if (answer.sent && answer.status === 404 && endedAt !== null && now.getTime() - Date.parse(endedAt) < LOG_LATE_MS) return noAnswer("the job's log is not there yet");
   const none = refused(answer, repo, now);
   if (none !== null) return none;
@@ -97,8 +95,7 @@ export type AskFailuresOptions = {
  * Reads what failed inside the failed checks not read yet, the newest first and those an earlier ask gave no
  * answer for last, at most FAILURES_ASKS_MAX. Each goes behind the others before its ask, so one that always errs, or
  * that a poll is given up on, holds none back. A wait on any row of the remote, one asked for here included, ends the
- * asking; so does a remote that cannot be reached. A gh that cannot print a log ends the asking for logs alone. A
- * failed ask is kept on its row and never thrown.
+ * asking; so does a remote that cannot be reached. A failed ask is kept on its row and never thrown.
  */
 export async function askFailures({ store, repo, ask, pullRequest, clock }: AskFailuresOptions): Promise<void> {
   const remote = remoteName(repo);
@@ -111,12 +108,10 @@ export async function askFailures({ store, repo, ask, pullRequest, clock }: AskF
   const order = [...[...unread.keys()].filter((id) => !waiting.has(id)), ...behind].map((id) => unread.get(id)!);
 
   let lastError: string | null = null;
-  let logs = true;
   let asked = 0;
   for (const check of order) {
     if (asked >= FAILURES_ASKS_MAX) return;
     const log = jobLogPath(check.url, repo);
-    if (log !== null && !logs) continue;
     asked += 1;
     keepPending(store, remote, FAILURES_ROW, (ids) => [...ids.filter((id) => id !== check.id), check.id]);
     const { read, answer } = await readOne(check, log, repo, ask, clock);
@@ -124,9 +119,7 @@ export async function askFailures({ store, repo, ask, pullRequest, clock }: AskF
     else lastError ??= `${read.refusal.cannot}: what failed in a check: ${withoutQueries(read.refusal.why)}`.slice(0, 1000);
     const waitUntil = "names" in read ? null : read.refusal.waitUntil;
     keepPending(store, remote, FAILURES_ROW, (ids) => ("names" in read ? ids.filter((id) => id !== check.id) : ids), { waitUntil, lastError });
-    // Looked at first: the usage text an older gh prints can read as one that is not signed in.
-    if (answer !== null && lacksLogFlag(answer)) logs = false;
-    else if (waitUntil !== null || (answer !== null && !answer.sent && answer.why !== "failed")) return;
+    if (waitUntil !== null || (answer !== null && !answer.sent && answer.why !== "failed")) return;
   }
   // Nothing is left to ask, so an older error or wait is over.
   if (order.length === 0 && row !== undefined && pullRequest === undefined) keepPending(store, remote, FAILURES_ROW, () => [], { waitUntil: null, lastError: null });

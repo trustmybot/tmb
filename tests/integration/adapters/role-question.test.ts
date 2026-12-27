@@ -2,7 +2,7 @@
 // the real tool server and a stand-in for `claude` that keeps one transcript per session, as Claude Code does.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import "../../../src/adapters/index.ts";
 import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
@@ -10,6 +10,7 @@ import { writeSetting } from "../../../src/engine/index.ts";
 import { allDone } from "../../lib/checklist.ts";
 import { hostReportOf } from "../../lib/record-rows.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
+import { executableIn, killed, until } from "../../lib/stand-in-process.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
 
@@ -35,14 +36,7 @@ const launches = () => path.join(project, "launches");
 const launched = () => (existsSync(launches()) ? readFileSync(launches(), "utf8").trim().split("\n").map(Number) : []);
 const seen = () => JSON.parse(readFileSync(path.join(project, "seen.json"), "utf8")) as Seen;
 
-function script(name: string, body: string): string {
-  const bin = path.join(project, "bin");
-  mkdirSync(bin, { recursive: true });
-  const file = path.join(bin, name);
-  writeFileSync(file, body);
-  chmodSync(file, 0o755);
-  return file;
-}
+const script = (name: string, body: string): string => executableIn(path.join(project, "bin"), name, body);
 
 function standIn({ calls = [], tokens, cost, exitCode = 0, hangs }: Turn): string {
   const tmb = script("tmb-from-source", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
@@ -102,22 +96,6 @@ function start(args: string[], turn: Turn, over: Record<string, string | undefin
 
 /** The same start, still running when this returns. */
 const startBeside = (args: string[], env: NodeJS.ProcessEnv) => Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", ...args], { cwd: project, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-
-async function until(holds: () => boolean): Promise<void> {
-  for (const stop = Date.now() + 20_000; !holds(); await Bun.sleep(20)) if (Date.now() > stop) throw new Error("waited 20 s in vain");
-}
-
-const isRunning = (pid: number): boolean => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-};
-async function killed(pid: number): Promise<void> {
-  process.kill(pid, "SIGKILL");
-  await until(() => !isRunning(pid));
-}
 
 const started = () => existsSync(path.join(project, "seen.json"));
 const ask = (role: string) => ({ name: "question_ask", args: { role, ...QUESTION } });

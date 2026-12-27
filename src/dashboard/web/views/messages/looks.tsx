@@ -20,15 +20,25 @@ export const threadPath = (id: string): string => `messages/${encodeURIComponent
 
 const YOU = 'You';
 
+/** The Cyrillic and Greek letters, in lower case, that look like each letter of `YOU`. */
+const LOOK_ALIKES = { y: 'уүұυγ', o: 'оο', u: 'υ' } as const;
+const READS_AS_YOU = new RegExp(`^${Object.entries(LOOK_ALIKES).map(([letter, alike]) => `[${letter}${alike}]`).join('')}$`, 'u');
+const NOT_A_SHOWN_LETTER = /[\P{L}\p{Lm}\p{Default_Ignorable_Code_Point}]/gu;
+
+/** A bro's name as the page writes it: one that reads as the user's word is marked as a bro's. */
+const broName = (name: string): string => (READS_AS_YOU.test(name.normalize('NFKD').toLowerCase().replace(NOT_A_SHOWN_LETTER, '')) ? `bro “${name}”` : name);
+
 export const KIND_NAME: Record<MessageThread['kind'], string> = { notice: 'Notice', request: 'Request' };
 
 export const stateLook = (state: MessageThread['state']) => STATUS[STATE_STATUS[state]]!;
 export const stateName = (state: MessageThread['state']): string => capitalized(stateLook(state).word);
 
 /** An address in the form of a shown name: "Code Graph" for `code-graph`. */
-export const addressWords = (address: string): string => address.split('-').map(capitalized).join(' ');
+const addressWords = (address: string): string => address.split('-').map(capitalized).join(' ');
+export const addressName = (address: string): string => broName(addressWords(address));
 
-const shownName = ({ name, address, host }: MessageSession): string => name ?? (address === null ? hostWords(host) : addressWords(address));
+const ownName = ({ name, address, host }: MessageSession): string => name ?? (address === null ? hostWords(host) : addressWords(address));
+const shownName = (session: MessageSession): string => broName(ownName(session));
 const modelOrHost = ({ model, host }: MessageSession): string => model ?? hostWords(host);
 
 const named = (name: string, beside: readonly string[]): string => {
@@ -53,7 +63,7 @@ export function modelAndName(session: MessageParty): string {
 
 /** The first letters of a name's first two words, else its first two letters. */
 export function lettersOf(session: MessageSession): string {
-  const [first = '', second] = shownName(session).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const [first = '', second] = ownName(session).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return (second === undefined ? first.slice(0, 2) : `${first[0]}${second[0]}`).toUpperCase();
 }
 
@@ -78,8 +88,14 @@ export function threadParties({ kind, sender, to, about_change }: MessageThread)
 /** The sessions that wrote in the thread or claimed it, but for those threadParties names. */
 export const othersIn = ({ sessions, sender, to }: MessageThread): MessageSession[] => sessions.filter((session) => !isSame(session, sender) && (to === null || !isSame(session, to)));
 
-const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, string> = { turn: 'at its next turn', start: 'when it starts or lists its messages' };
-export const hearsWords = (moment: NonNullable<UnreadSession['hears_at']>): string => HEARS_WORDS[moment];
+/** How one session that has not read a message will hear of it, and how each of several will. */
+const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, { one: string; each: string }> = {
+  woken: { one: 'tmb wakes it if it is idle', each: 'tmb wakes each if it is idle' },
+  turn: { one: 'reads it at its next turn', each: 'each reads it at its next turn' },
+  start: { one: 'reads it when it starts or lists its messages', each: 'each reads it when it starts or lists its messages' },
+};
+/** What follows the words that `count` sessions have not read a message; nothing for one that no longer waits. */
+export const hearsWords = (way: UnreadSession['hears_at'], count = 1): string => (way === null ? '' : `: ${HEARS_WORDS[way][count === 1 ? 'one' : 'each']}`);
 
 /** How many have read a message of the user's: "Read by 3 of 5" while it is active, and its readers alone once it has ended. */
 export function readersWords({ state, readers: { read, of } }: UserThread): string {

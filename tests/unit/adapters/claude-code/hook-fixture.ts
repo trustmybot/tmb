@@ -58,5 +58,5 @@ export function preToolUse(toolName: string, toolInput: Record<string, unknown>,
     "pre-tool-use",
     JSON.stringify({ hook_event_name: "PreToolUse", cwd: project, tool_name: toolName, tool_input: toolInput, ...extra }),
     ATTENDED,
-  );
+  ) as string;
 }

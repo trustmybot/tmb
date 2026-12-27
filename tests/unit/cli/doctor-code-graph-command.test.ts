@@ -7,7 +7,7 @@ import { installCodeGraph, placeCodeGraph } from "../../../src/cli/code-graph-co
 import { runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
-import { binDir, env, io, of, root, setUpEachTest, stateDir, VERSION } from "./doctor-fixtures.ts";
+import { binDir, env, io, lineAfterChecks, of, root, setUpEachTest, stateDir, VERSION } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -148,16 +148,19 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
     await place(doctor);
     await installCodeGraph({ version: VERSION, target: doctor.installed, stateDir, program: doctor.program }, doctor.codeGraph!, "0.1.2");
     expect(check(doctor)).toMatchObject({ status: "ok", details: ["code-graph 0.1.2 was chosen by name, so the newer 0.1.3 is passed over; `tmb code-graph install` returns to the newest"] });
-    expect(sessionStartLine(doctor)).toBeNull();
+    expect(lineAfterChecks(doctor)).toBeNull();
   });
 
   test("a session start's line names a refused newer one with the reason and counts it", async () => {
     const doctor = installed();
     await place(doctor);
-    expect(sessionStartLine(doctor)).toBeNull();
+    expect(lineAfterChecks(doctor)).toBeNull();
     releases.versions.push("0.1.3");
     await placeCodeGraph({ version: VERSION, target: doctor.installed, stateDir, program: doctor.program }, { ...doctor.codeGraph, check: async () => "it lacks lookupSymbol" }, { newest: true });
-    expect(sessionStartLine(doctor)).toBe(`code-graph 0.1.3 is newer, but does not work with tmb ${VERSION}: it lacks lookupSymbol; 1 thing needs a look: \`tmb doctor\``);
+    const refused = `code-graph 0.1.3 is newer, but does not work with tmb ${VERSION}: it lacks lookupSymbol`;
+    // Said at once, before any check counted it.
+    expect(sessionStartLine(doctor)).toBe(refused);
+    expect(lineAfterChecks(doctor)).toBe(`${refused}; 1 thing needs a look: \`tmb doctor\` (checked 2026-11-20T10:00:00.000Z)`);
     // Another tmb version checks it anew, so the refusal is not its own.
     expect(sessionStartLine({ ...doctor, version: "1.3.0" }) ?? "").not.toContain("0.1.3");
   });
@@ -165,6 +168,6 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
   test("a session start does not count it: that start puts it in place", () => {
     const doctor = installed();
     expect(check(doctor).status).toBe("warn");
-    expect(sessionStartLine(doctor)).toBeNull();
+    expect(lineAfterChecks(doctor)).toBeNull();
   });
 });

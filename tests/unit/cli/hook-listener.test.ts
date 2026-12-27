@@ -15,7 +15,6 @@ import { wireCodexInProject } from "../../lib/real-host.ts";
 import { existingRecord, openRecord, roleStartEnvironment, syncRowOf } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { gateDecisionsOf } from "../../lib/record-rows.ts";
-import { noPoll } from "./session-sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -58,6 +57,8 @@ function putListenerRow(fields: Partial<SyncRow>): void {
   opened.putSyncRow(REMOTE, LISTENER_ROW, fields);
   opened.close();
 }
+/** A listener of the running build, alive and with a minute of its lease left. */
+const putLiveRow = (): void => putListenerRow({ tag: `${new Runtime(process as unknown as ProcessPorts).version} ${listenerId(4000)}`, claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
 const openSession = (hostSessionId: string, host = HOST): string => withStore((store) => store.openSession({ host, hostSessionId, role: "planner" }));
 const endSession = (hostSessionId: string): boolean => withStore((store) => store.endSession(HOST, hostSessionId));
 
@@ -69,10 +70,13 @@ function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
   const seams: ListenerSeams = {
     now: () => T0,
     alive: () => fields.alive ?? true,
+    commandOf: () => "/opt/bun /opt/tmb/src/cli/index.ts sync listen",
     kill: (target) => {
       killed.push(target);
     },
     spawn: (command) => {
+      // What follows a session start is hook-sync.test.ts's.
+      if (command.at(-1) === "after-session-start") return 7;
       if (fields.spawnThrows === true) throw new Error("spawn exploded");
       spawned.push(command);
       return pid++;
@@ -100,7 +104,7 @@ async function hook(event: string, input: Record<string, unknown>, seams: Listen
     once: () => undefined,
     exit: () => undefined,
   } as unknown as ProcessPorts;
-  const code = await new HookCommand(new Runtime(ports), noPoll, seams).run([...hostArgs, event]);
+  const code = await new HookCommand(new Runtime(ports), seams).run([...hostArgs, event]);
   return { code, out, err };
 }
 
@@ -115,7 +119,7 @@ describe("Claude Code's hooks drive the listener", () => {
 
   test("a renew hook from an open session moves the lease of a live listener", async () => {
     openSession("s1");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
     expect(fake.spawned).toHaveLength(0);
@@ -167,7 +171,7 @@ describe("Claude Code's hooks drive the listener", () => {
 
   test("a session's end stops the listener when no other session of the project is open", async () => {
     openSession("s1");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
     expect(withStore((store) => store.sessionOf(HOST, "s1")!.endedAt)).not.toBeNull();
@@ -178,7 +182,7 @@ describe("Claude Code's hooks drive the listener", () => {
   test("a session's end leaves the listener running while another session of the project is open", async () => {
     openSession("s1");
     openSession("s2");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
     expect(fake.killed).toHaveLength(0);
@@ -189,7 +193,7 @@ describe("Claude Code's hooks drive the listener", () => {
     openSession("s1");
     openSession("s2");
     endSession("s2");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
     expect(fake.killed).toEqual([4000]);
@@ -221,7 +225,7 @@ describe("Claude Code's hooks drive the listener", () => {
     const started = await hook("session-start", { hook_event_name: "SessionStart", source: "startup", session_id: "s1" }, throwing);
     expect(started.code).toBe(0);
     expect(JSON.parse(started.out).hookSpecificOutput.hookEventName).toBe("SessionStart");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     expect((await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, throwing)).code).toBe(0);
     expect((await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, throwing)).code).toBe(0);
   });
@@ -268,14 +272,14 @@ describe("a pinned session's hook spawns the listener with its own build (trustm
     expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
   });
 
-  test("a renew from a newer build only moves the lease of a live listener an older build started", async () => {
+  test("a renew stops a live listener an older build started and spawns the running build's, once", async () => {
     openSession("s1");
     putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
     const fake = standIns();
-    await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
-    expect(fake.spawned).toHaveLength(0);
-    expect(fake.killed).toHaveLength(0);
-    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 30 * 60_000).toISOString() });
+    for (let call = 0; call < 2; call++) await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams, handedOver);
+    expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
+    expect(fake.killed).toEqual([4000]);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + 30 * 60_000).toISOString() });
   });
 });
 
@@ -319,7 +323,7 @@ describe("the adapter alone names the listener's hooks", () => {
 describe("the hook all projects share (--shared)", () => {
   test("says nothing and records nothing where the project's own files wire tmb's hooks; the project's own hook answers", async () => {
     wireCodexInProject(project, ["/opt/tmb/bin/tmb"]);
-    const input = { session_id: "c1", transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
+    const input = { session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
     const fake = standIns();
     expect(await hook("session-start", input, fake.seams, undefined, ["--host", "codex", "--shared"])).toEqual({ code: 0, out: "", err: "" });
     expect(fake.spawned).toHaveLength(0);
@@ -328,7 +332,7 @@ describe("the hook all projects share (--shared)", () => {
   });
 
   test("answers and records the session where the project's own files wire none", async () => {
-    const input = { session_id: "c1", transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
+    const input = { session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
     const { code, out, err } = await hook("session-start", input, standIns().seams, undefined, ["--host", "codex", "--shared"]);
     expect({ code, err }).toEqual({ code: 0, err: "" });
     expect(out).toContain("bro");
@@ -341,7 +345,7 @@ describe("the hook all projects share (--shared)", () => {
     mkdirSync(worktree, { recursive: true });
     const planner = { kind: "agent", role: "planner", host: "codex" } as const;
     const task = withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
-    const input = { session_id: "c1", turn_id: "t1", transcript_path: null, hook_event_name: "PreToolUse", model: "gpt-6-luna", permission_mode: "default", tool_name: "collaborationspawn_agent", tool_use_id: "u1", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" } };
+    const input = { session_id: "c1", turn_id: "t1", transcript_path: "/none/rollout.jsonl", hook_event_name: "PreToolUse", model: "gpt-6-luna", permission_mode: "default", tool_name: "collaborationspawn_agent", tool_use_id: "u1", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" } };
     for (const hostArgs of [["--host", "codex", "--shared"], ["--host", "codex"]]) {
       expect(await hook("pre-tool-use", input, standIns().seams, undefined, hostArgs)).toEqual({ code: 0, out: "", err: "" });
     }
@@ -370,7 +374,7 @@ describe("the hook all projects share, for a role tmb started on Codex in a work
     for (const name of Object.keys(started)) delete process.env[name];
   });
 
-  const startOf = (session: string) => ({ session_id: session, cwd: worktree, transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" });
+  const startOf = (session: string) => ({ session_id: session, cwd: worktree, transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" });
   const SILENT = { code: 0, out: "", err: "" };
 
   test("stays silent in the session tmb started, before and after its own hook claims the run, and answers a plain Codex started inside it", async () => {
@@ -401,7 +405,7 @@ describe("the hook all projects share, for a role tmb started on Codex in a work
 
 describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
   const CODEX = ["--host", "codex"];
-  const codexInput = (event: string, fields: Record<string, unknown>) => ({ session_id: "c1", transcript_path: null, hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
+  const codexInput = (event: string, fields: Record<string, unknown>) => ({ session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
 
   test("a session start starts the listener and prints the session start text as plain text", async () => {
     const fake = standIns();
@@ -415,16 +419,16 @@ describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
 
   test("a tool call and a prompt from an open session renew the lease; the session's end stops the listener", async () => {
     openSession("c1", "codex");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     const call = await hook("pre-tool-use", codexInput("PreToolUse", { turn_id: "t1", tool_name: "shell", tool_input: { command: ["ls"] }, tool_use_id: "u1" }), fake.seams, undefined, CODEX);
     expect(call).toEqual({ code: 0, out: "", err: "" });
     expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     await hook("user-prompt-submit", codexInput("UserPromptSubmit", { turn_id: "t2", prompt: "go on" }), fake.seams, undefined, CODEX);
     expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
 
-    await hook("session-end", { session_id: "c1", transcript_path: null, hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" }, fake.seams, undefined, CODEX);
+    await hook("session-end", { session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" }, fake.seams, undefined, CODEX);
     expect(fake.killed).toEqual([4000]);
   });
 

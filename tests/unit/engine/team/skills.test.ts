@@ -29,6 +29,7 @@ const SHIPPED = [
   "tmb-system-review",
   "tmb-paper-review",
   "tmb-code-cleanup",
+  "tmb-self-improving",
   "tmb-codebase-upkeep",
   "tmb-truest",
   "tmb-spec",
@@ -36,7 +37,26 @@ const SHIPPED = [
 
 describe("tmb's own skills", () => {
   test("the list holds each skill once, in the order tmb writes them", () => {
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
+  });
+
+  test("tmb-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
+    const planning = SKILLS.find((skill) => skill.name === "tmb-planning")!;
+    const file = readFileSync(path.join(SKILLS_DIR, "tmb-planning", "references", "titles.md"), "utf8");
+    expect(planning.references).toContainEqual({ path: "references/titles.md", text: file });
+    expect(file).toContain("3 to 7 words, 10 at most");
+    const lines = planning.prompt.split("\n");
+    for (const start of ["Parameters: title (as agreed", "| `title` |", "One pull request per feature branch."]) {
+      expect(lines.find((line) => line.startsWith(start)), start).toContain("`references/titles.md`");
+    }
+    expect(planning.prompt).not.toMatch(/title[^\n]*\d+ characters/);
+  });
+
+  test("tmb-self-improving ships both its reference files, and no subagent role preloads it", () => {
+    const skill = SKILLS.find(({ name }) => name === "tmb-self-improving")!;
+    const text = (file: string) => readFileSync(path.join(SKILLS_DIR, skill.name, file), "utf8");
+    expect(skill.references).toEqual(["references/code-review.md", "references/tests.md"].map((file) => ({ path: file, text: text(file) })));
+    expect(SUBAGENT_ROLES.filter((role) => role.skills?.includes(skill.name))).toEqual([]);
   });
 
   test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {
@@ -51,7 +71,7 @@ describe("tmb's own skills", () => {
     }
   });
 
-  test("each skill the planner's role or a skill names is a listed skill, and the role names every skill no shipped subagent role preloads", () => {
+  test("each skill the planner's role or a skill names is a listed skill, and the role names every skill the planner uses: each but those only the worker or the reviewer preloads", () => {
     const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
     const namedIn = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9-]+(?= skill)/g) ?? [])];
     // The role's Skills section names each skill bare ("- <situation>: tmb-<name>."), so only its tmb- names count: a

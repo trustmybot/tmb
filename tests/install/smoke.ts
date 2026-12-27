@@ -11,6 +11,7 @@ import { type Channel, CHANNELS, programName } from "../../src/engine/platform/p
 import { codexNotInstalledFolder, fakeClaudeFolder } from "../lib/fake-host.ts";
 import { askToolServer } from "../lib/tool-server.ts";
 import { IS_WINDOWS, pathOf, run, runToFile, tempDir, withEnv } from "../lib/driver.ts";
+import { BUILD_GRAPHS } from "../lib/first-graph.ts";
 
 const channel = process.argv[2] || process.env.TMB_CHANNEL || "dev";
 const expectedVersion = process.argv[3] || process.env.TMB_EXPECTED_VERSION || "";
@@ -133,13 +134,14 @@ async function smoke(): Promise<void> {
   else if (state.text.trim() === "") fail("tmb hook session-start: additionalContext is empty");
   else pass("tmb hook session-start answers with the project's state");
 
-  // An agent's lookup: tmb loads its code-graph, builds the project's graph and answers from it.
+  // The first build, as init starts it, then an agent's lookup: tmb loads its code-graph and answers from the project's graph.
   writeFileSync(path.join(project, "smoke.ts"), "export function smokeGreeting(): string {\n  return \"hello\";\n}\n");
   run("git", ["add", "smoke.ts"], { cwd: project, env: homeEnv });
   const committed = run("git", ["-c", "user.name=smoke", "-c", "user.email=smoke@localhost", "commit", "-q", "-m", "smoke"], { cwd: project, env: homeEnv });
+  const built = run(tmb, [...BUILD_GRAPHS], { cwd: project, env: homeEnv });
   const [lookup] = await askToolServer(tmb, project, homeEnv, [{ name: "code_graph_find", args: { query: "smokeGreeting" } }]);
   if (committed.status === 0 && lookup!.ok && lookup!.text.includes("smoke.ts")) pass("a code graph lookup through tmb's tool server finds a function of the project");
-  else fail(`a code graph lookup through tmb's tool server finds a function of the project: ${committed.output.trim()} ${lookup!.text}`);
+  else fail(`a code graph lookup through tmb's tool server finds a function of the project: ${committed.output.trim()} ${built.output.trim()} ${lookup!.text}`);
 }
 
 const SESSION_START_HOOKS = ["session-start-role", "session-start"] as const;

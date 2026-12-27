@@ -146,11 +146,11 @@ describe("the default pairs tmb init writes", () => {
     ["the session's word", { model: "session" }],
     ["a pair with a local server", { model: "qwen3:8b", server: "http://127.0.0.1:11434" }],
   ] as const) {
-    test(`leave ${kind} as it is, and fill the role beside it`, async () => {
+    test(`leave ${kind} as it is, and fill the roles beside it`, async () => {
       writeSetting(store, { kind: "human" }, "host_roles", { "claude-code": "planner" });
       writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: pair } });
       await init(["claude-code"]);
-      expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: pair, reviewer: DEFAULTS["claude-code"]!.reviewer! } });
+      expect(readSettings(store).role_models).toEqual({ "claude-code": { ...DEFAULTS["claude-code"]!, worker: pair } });
     });
   }
 
@@ -208,9 +208,9 @@ describe("a role on its default pair", () => {
   }
 });
 
-describe("the worker's and the reviewer's model at onboarding", () => {
+describe("the subagent roles' models at onboarding", () => {
   for (const id of IDS) {
-    test(`${id}: asks both, the default first, recommended and stored after init, and stores the answer under that host`, async () => {
+    test(`${id}: asks each, the default first, recommended and stored after init, and stores the answer under that host`, async () => {
       await init(IDS);
       const planner: Actor = { kind: "agent", role: "planner", host: id };
       const on = { projectDir: project, modelAdvice: adapterById(id).recommendModels, host: id, questionUi: questionsAsGiven };
@@ -225,7 +225,7 @@ describe("the worker's and the reviewer's model at onboarding", () => {
       const other = questions[0]!.options[2]!;
       onboardAnswer(store, planner, { answers: { "role_model:worker": other.label, "role_model:reviewer": "session" } }, on);
       const { model, effort } = adapterById(id).recommendModels!.choices("worker")[2]!;
-      expect(readSettings(store).role_models).toEqual({ ...DEFAULTS, [id]: { worker: { model, ...(effort === undefined ? {} : { effort }) }, reviewer: { model: "session" } } });
+      expect(readSettings(store).role_models).toEqual({ ...DEFAULTS, [id]: { ...DEFAULTS[id]!, worker: { model, ...(effort === undefined ? {} : { effort }) }, reviewer: { model: "session" } } });
       const again = (await asked())[0]!.options;
       expect(again[0]).toMatchObject({ recommended: true });
       expect(again[0]!.stored).toBeUndefined();

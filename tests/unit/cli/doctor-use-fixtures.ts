@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { keepStartChecks, sessionStartLine } from "../../../src/cli/commands/doctor/start-line.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 import { closeRecords, newRecord, withStore } from "./record-fixtures.ts";
@@ -59,6 +60,12 @@ export function env(cwd: string, overrides: Partial<DoctorEnv> = {}): DoctorEnv 
     now: () => new Date(),
     ...overrides,
   };
+}
+
+/** What the next session start says once the checks that follow a start ran in `env`. */
+export function lineAfterChecks(env: DoctorEnv, justStarted?: Parameters<typeof keepStartChecks>[1]): string | null {
+  keepStartChecks(env, justStarted);
+  return sessionStartLine(env);
 }
 
 /** A day after now, so a commit is surely after every task the test writes. */

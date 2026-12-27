@@ -2,13 +2,14 @@
 // as render-page.ts does, and prints what the page showed after each action as JSON.
 //
 // Usage: bun labels-render.ts <base url> <hash> '<actions as JSON>'
-// An action clicks the button of that name, types into the field of that name, waits for a text, or saves
-// a list as another open page would.
+// An action clicks the button of that name, turns the checkbox of that name on or off, types into the field of that name, waits for a text, or saves
+// a list, of labels or of what is sent, as another open page would.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { contentOf } from "./manage-card.ts";
+import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type LabelsAction = { click: string } | { type: string; text: string } | { wait: string } | { savedElsewhere: { list: unknown; read: unknown } };
+export type LabelsAction = { click: string } | { check: string } | { type: string; text: string } | { wait: string } | { savedElsewhere: { list: unknown; read: unknown } } | { syncElsewhere: { push: string[]; read: string[] } };
 export type LabelsView = { title: string; text: string; dock: string[]; alerts: { row: string | null; text: string }[]; rows: Record<string, string>; areas: string[]; buttons: string[]; disabled: string[]; fields: Record<string, string>; links: Record<string, string>; selects: number };
 
 type El = {
@@ -34,35 +35,42 @@ async function main(): Promise<void> {
   dom.window.location.hash = hash;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
-  createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
+  const settle = settledPage(dom.document.body, client);
+  const turn = newsTurn(client);
 
   const { page, within } = contentOf(hash, dom.document.body, root);
   const all = (selector: string) => Array.from(page().querySelectorAll(within(selector)));
   const text = (el: El) => (el.textContent ?? "").trim();
   const nameOf = (el: El) => el.getAttribute("aria-label") ?? text(el);
   const until = async <T>(what: string, find: () => T | undefined | false): Promise<T> => {
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + DEADLINE_MS;
     for (;;) {
       const found = find();
       if (found) return found;
       if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(page()).slice(0, 1500)}`);
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await turn();
     }
   };
 
+  const saveElsewhere = async (route: string, body: unknown): Promise<void> => {
+    const { token } = (await (await fetch("/api/token")).json()) as { token: string };
+    const res = await fetch(`/api/${route}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`the other page's save answered ${res.status}`);
+  };
   const act = async (action: LabelsAction): Promise<void> => {
     if ("click" in action) (await until(`the button ${action.click}`, () => all("main button").find((b) => nameOf(b) === action.click && !b.disabled))).click();
+    else if ("check" in action) (await until(`the checkbox ${action.check}`, () => all('main input[type="checkbox"]').find((el) => nameOf(el) === action.check && !el.disabled))).click();
     else if ("type" in action) {
       const field = await until(`the field ${action.type}`, () => all("main input").find((el) => nameOf(el) === action.type));
       // React ignores a value set through the element's own setter, which it tracks.
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, action.text);
       field.dispatchEvent(new Event("input", { bubbles: true }));
-    } else if ("savedElsewhere" in action) {
-      const { token } = (await (await fetch("/api/token")).json()) as { token: string };
-      const res = await fetch("/api/labels", { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify(action.savedElsewhere) });
-      if (!res.ok) throw new Error(`the other page's save answered ${res.status}`);
-    } else await until(action.wait, () => text(page()).includes(action.wait));
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    } else if ("savedElsewhere" in action) await saveElsewhere("labels", action.savedElsewhere);
+    else if ("syncElsewhere" in action) await saveElsewhere("sync", action.syncElsewhere);
+    else await until(action.wait, () => text(page()).includes(action.wait));
+    await settle();
   };
 
   const views: LabelsView[] = [];

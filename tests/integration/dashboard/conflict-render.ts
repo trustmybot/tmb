@@ -3,13 +3,14 @@
 //
 // Usage: bun conflict-render.ts <base url> <hash> '<steps as JSON>'
 // A step presses the first element of a selector, or the first with a text, types into one, presses a key where the focus is, waits for a selector to show or to be gone,
-// or for the element of a name to have the focus,
+// or for the element of a name to have the focus, or for every write to be answered; what is typed into a read-only field is not taken,
 // or has the test act on the record by a request to its url, at once or, with `beforeNextSend`, once the page has read the issue and is about to send,
 // or edits the issue as another tab would; `unseen`, the page's poll for a changed record never answers again, so only what it asks for shows it that edit.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { asksTest: string; beforeNextSend?: true } | { otherTabEdits: Record<string, unknown>; unseen?: true };
+export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { answered: true } | { asksTest: string; beforeNextSend?: true } | { otherTabEdits: Record<string, unknown>; unseen?: true };
 export type ConflictView = {
   /** The dialog's fields, with each side's text; null while no dialog is open. */
   dialog: { name: string; fields: Record<string, { text: string; mine: string; theirs: string }>; keepAll: string[]; only: string[]; images: number; agentQuestion: string; help: string } | null;
@@ -19,6 +20,8 @@ export type ConflictView = {
   title: string;
   /** What is typed in the edit form; null while it is closed. */
   form: string[] | null;
+  /** Which of the form's fields are read-only, whether its Save button is disabled, and what its status elements say; null while it is closed. */
+  formHold: { readOnly: boolean[]; saveDisabled: boolean; status: string[] } | null;
   sections: Record<string, string>;
   alerts: string[];
 };
@@ -28,6 +31,7 @@ type El = {
   textContent: string | null;
   value: string;
   disabled: boolean;
+  readOnly: boolean;
   getAttribute(name: string): string | null;
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
@@ -70,18 +74,22 @@ async function main(): Promise<void> {
   const { body } = dom.document;
   const root = dom.document.createElement("div");
   body.appendChild(root);
-  createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
+  const neverAnswered = () => (isPollSilent ? ["__version"] : []);
+  const settle = settledPage(dom.document.body, client, neverAnswered);
+  const turn = newsTurn(client, neverAnswered);
 
   const text = (el: El | null | undefined) => (el?.textContent ?? "").trim();
   const all = (selector: string, within: El = body) => Array.from(within.querySelectorAll(selector));
   const byAttribute = (attribute: string) => Object.fromEntries(all(`[${attribute}]`).map((el) => [el.getAttribute(attribute) ?? "", text(el)]));
   const until = async <T>(what: string, find: () => T | undefined | false | null): Promise<T> => {
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + DEADLINE_MS;
     for (;;) {
       const found = find();
       if (found) return found;
       if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(body).slice(0, 2500)}`);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await turn();
     }
   };
   const focusName = () => dom.document.activeElement?.getAttribute("aria-label") ?? text(dom.document.activeElement);
@@ -89,6 +97,7 @@ async function main(): Promise<void> {
     if ("press" in step) (await until(step.press, () => all(step.press).find((el) => !el.disabled && text(el).includes(step.text ?? "")))).click();
     else if ("type" in step) {
       const field = await until(step.type, () => body.querySelector(step.type));
+      if (field.readOnly) return settle();
       // React ignores a value set through the element's own setter, which it tracks.
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, step.text);
       field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -103,10 +112,13 @@ async function main(): Promise<void> {
       await pageFetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: issue.updated_at, ...step.otherTabEdits }) });
     } else if ("shows" in step) await until(`${step.shows} with ${step.text ?? "any text"}`, () => all(step.shows).some((el) => text(el).includes(step.text ?? "")));
     else if ("focused" in step) await until(`the focus on ${step.focused}`, () => focusName() === step.focused);
+    else if ("answered" in step) await until("the end of its writes", () => client.isMutating() === 0);
     else await until(`the end of ${step.gone}`, () => body.querySelector(step.gone) === null);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await settle();
   };
+  const formFields = () => all("form input, form textarea.h-40");
   const view = (): ConflictView => {
+    const isFormOpen = body.querySelector("form textarea.h-40") !== null;
     const dialog = body.querySelector("[data-dialog]");
     const side = (field: El, name: string) => text(field.querySelector(`[data-value=${name}]`));
     return {
@@ -123,7 +135,8 @@ async function main(): Promise<void> {
       waiting: byAttribute("data-waiting-change"),
       sync: all("[data-sidebar-section=Sync] [data-sync-status]").map(text),
       title: text(body.querySelector("main h2")),
-      form: body.querySelector("form textarea.h-40") === null ? null : all("form input, form textarea.h-40").map((el) => el.value),
+      form: isFormOpen ? formFields().map((el) => el.value) : null,
+      formHold: isFormOpen ? { readOnly: formFields().map((el) => el.readOnly), saveDisabled: body.querySelector("form button[type=submit]")!.disabled, status: all("form [role=status]").map(text) } : null,
       sections: byAttribute("data-sidebar-section"),
       alerts: all("[role=alert]").map(text),
     };

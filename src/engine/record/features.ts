@@ -1,4 +1,5 @@
 // Feature branches: one topic's work, cut from the base branch, that its tasks fold into.
+import { newId } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
@@ -14,6 +15,8 @@ export type Panel = {
   /** The Human's yes, as the planner words it. */
   approval: string;
   at: string;
+  /** The commit of the base branch it is judged against, wherever the base goes meanwhile; absent on one recorded before tmb kept it. */
+  base?: string;
 };
 
 export type NewFeature = {
@@ -67,6 +70,11 @@ export type Feature = {
   createdAt: string;
   updatedAt: string;
 };
+
+/** What one run of a review's suite is: the strategy that adds the suite, and the commit it runs at, the branch's tip or the base it is compared with. */
+export type NewSuiteRun = { strategy: string; commit: string; at: "tip" | "base" };
+/** A recorded run of a review's suite. `endedAt` is null while it runs, or when its process died; `problem` says why it gave no report that counts, null when it gave one. */
+export type RecordedSuiteRun = NewSuiteRun & { id: string; startedAt: string; endedAt: string | null; problem: string | null };
 
 type FeatureRow = {
   id: string;
@@ -148,6 +156,30 @@ export class FeatureRepository {
       const repoId = row.repo_id ?? repoIdOfName(this.log, actor, null);
       recordOpenedPullRequest(this.log, actor, { featureId: id, repoId }, prUrl, changes.prHeadCommit ?? null, changes.prHeadRemote ?? null);
     });
+  }
+
+  /** Records that a run of a review's suite began, before it does any work; returns the run's id, which its end names. */
+  startSuiteRun(actor: Actor, featureId: string, run: NewSuiteRun): string {
+    const id = newId();
+    this.log.update(actor, "feature", featureId, { suite_run: { id, ...run } });
+    return id;
+  }
+
+  /** Records that the run `id` ended: with a report, or with the `problem` that kept it from giving one that counts. */
+  endSuiteRun(actor: Actor, featureId: string, id: string, problem: string | null): void {
+    this.log.update(actor, "feature", featureId, { suite_run: { id, problem } });
+  }
+
+  /** The recorded runs of a branch's review suites, oldest start first, read from its events. */
+  listSuiteRuns(featureId: string): RecordedSuiteRun[] {
+    const runs = new Map<string, RecordedSuiteRun>();
+    for (const { data, at } of this.log.history(featureId)) {
+      const event = data.suite_run as ({ id: string } & (NewSuiteRun | { problem: string | null })) | undefined;
+      if (event === undefined) continue;
+      if ("strategy" in event) runs.set(event.id, { ...event, startedAt: at, endedAt: null, problem: null });
+      else Object.assign(runs.get(event.id) ?? {}, { endedAt: at, problem: event.problem });
+    }
+    return [...runs.values()];
   }
 
   getFeature(id: string): Feature | null {

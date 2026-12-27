@@ -90,7 +90,7 @@ describe("on a fork behind its upstream", () => {
     fork();
     const upstream = advance("upstream", "up.txt");
     start();
-    expect(git(startTask(["a.txt"]).worktree, "rev-parse", "HEAD")).toBe(upstream);
+    expect(git(startTask(["a.ts"]).worktree, "rev-parse", "HEAD")).toBe(upstream);
   });
 });
 

@@ -19,7 +19,19 @@ Each item says what someone can see or run to tell it is met, never the work to 
 - **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
 
 ## The task's checklist
-It is the spec's `criteria`, written at Step 5. Whoever closes the task marks each item done, with one line of proof, or not done, with why.
+It is the spec's `criteria`, written at Step 5. You set the task's scope and its test scope in advance, as only you have the full context: your judgment and the code graph say what the change needs. The worker keeps to both and asks you when they do not fit. The list has two parts, in this order:
+
+| Part | Its items | Its last item |
+|---|---|---|
+| Code | What the change must do, each with its source | "Scope: only <the spec's files that are no tests> changed" |
+| Tests | "Tests: <test file>: <the cases to write or change>", one item per file or module, or "Tests: none", with why | "Test scope: only <test files or folders> written, changed or run" |
+
+- **Draw the test scope from the graph.** Start with the unit tests of the modules the task changes, narrowed to the files `code_graph_scope` and `code_graph_tests_for` name. Add another module's test only when the change alters what that module gets, and say why in the item. A shared test helper is in scope only when tests of several modules need the change, as it reaches the tests of all of them.
+- **A bug fix names its failing test.** The worker writes it first.
+- **The checks are not the test scope.** The project's checks and the task's always run at the close, whatever tests they hold, and never count against it.
+- **What the review runs is not the task's.** Leave the wider tests to the review's own (`pr_tests`).
+
+Whoever closes the task marks each item done, with one line of proof, or not done, with why.
 
 - **All done.** The task is done, and nobody questions its list. Go on to the issue's checklist.
 - **An item not actionable, or not done.** The worker marks either one not done with `task_close`, the first before it codes. Either way nothing was merged and the task stays in progress. Judge the reason:
@@ -28,11 +40,12 @@ It is the spec's `criteria`, written at Step 5. Whoever closes the task marks ea
 |---|---|
 | The item is unclear, or nothing could show it is done | Rewrite it so both are plain |
 | The item is wrong, impossible or not needed | Change or remove it |
+| The code or a test it needs lies outside the scope | Widen that scope, with `files` and `checks` to match, or give the work to another task |
 | The item belongs to other work | Remove it here and give it to another task |
 | Only that it is hard or was left out | Keep it, and write how to do it into the item or the intent: the next worker reads the spec, not the note |
 
 Then Call MCP tool: `task_start`
-Parameters: reopen (the task), criteria (the whole list, corrected), intent (when it changed), note (what changed and why)
+Parameters: reopen (the task), criteria (the whole list, corrected), intent, files and checks (each when it changed), note (what changed and why)
 Wait for: the task's brief, then start a worker again.
 
 What the issue's checklist still needs of a changed or removed item stays owed: another task takes it. Only the user removes it from the issue.
@@ -50,16 +63,53 @@ Tick each in your working notes; the delivery report names one you could not tic
 
 ```markdown
 - [ ] Every task on the branch done or abandoned, its unfinished items settled
-- [ ] The base branch merged in, and a pass or the user's waiver on the pushed tip
-- [ ] The design fit judged; in a deep review, the system review run
+- [ ] The base branch merged in, or the brief's `lacksBase.reviewHolds` true, and a pass or the user's waiver on the pushed tip
+- [ ] The design fit judged; in a deep review of a branch that is not `docsOnly`, the system review run
 - [ ] Each item of the issue's checklist ticked with evidence, or named as left open
 - [ ] The docs say what the branch now does
 ```
 
 ## The delivery report
-At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the user one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.
+At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the user one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why, or "Doc review"; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.
 - **Product acceptance.** The user's original objective; the outcomes shown, with their evidence; the outcomes unmet, untested, blocked or removed by the user; material limitations and risks.
-- **Review.** Standard or deep, with the reason, and a change of the pick with its own. The review's tests: the result in the brief's `tests`, or that none ran because the project sets none for it in `pr_tests`. After a deep one, the system review's status: independent review completed, focused self-assessment completed, existing review reused, or review pending; its material findings, assumptions and limits, and the revision it judged.
+- **Review.** Standard or deep, with the reason, and a change of the pick with its own; for a `docsOnly` branch, "Doc review" alone, and none of the rest. The review's tests: the result in the brief's `tests`, or that none ran because the project sets none for it in `pr_tests`. After a deep one, the system review's status: independent review completed, focused self-assessment completed, existing review reused, or review pending; its material findings, assumptions and limits, and the revision it judged.
 - **Recommendation.** One, explicit: ready for final acceptance, ready for intermediate delivery, further validation required, architecture reassessment recommended, blocked by an external dependency, or stop or redirect.
 
 An intermediate delivery names the outcomes it leaves open: it claims no goal met, and open outcomes do not hold back a valid slice. Specs, docs, issue notes and prompts to agents keep precise terms whatever the user's style.
+
+## After a merge
+
+On a base with a merge queue, a merge only queues the pull request: report it queued, and merged only once GitHub says so. When it leaves unmerged, say why, from its timeline on GitHub, then fix that and queue it again.
+
+Do these steps after each merge of a feature branch into the base branch, whether you or the user merged it.
+
+### Settle each issue the branch served
+
+- Write the issue's checklist if it has none, from its own goal, undone parts included.
+- Tick each item you verified, with its evidence.
+- Move work left to a new issue, or note why it stays open. Strike its outcome only on the user's recorded removal.
+
+tmb closes the issue once every outcome is ticked or struck out. One that somebody else ticked on GitHub also needs a confirmation: check its evidence, then call `issue_confirm_ticks`.
+
+### Look at the base branch's checks
+
+Some projects run more tests on the base branch after a merge, and tmb does not tell you when one fails. When the project has such a run, look at its result for the merge once it ends, at the latest before your next pull request. A failure is a fix task or a revert: `references/review-strategy.md`, "Three scopes, two stages".
+
+### Update the code graph's areas and concepts
+
+A merge that changes, moves or removes code can leave the areas and concepts that name it outdated. No lookup updates them, and no other agent does: you planned the change, so its code is in your context. Do it after your own merge, and after a pull that brings others' commits.
+
+1. Run `git fetch` in the repo: the graph is read at the newest base commit the clone holds. With no remote there is nothing to fetch: skip this.
+2. Run `tmb index`, with the repo's name in a workspace. Do not ask the user first.
+
+| After | Run | Update |
+|---|---|---|
+| Your own merge | `tmb index [<repo>] --commits <merge commit>`; for a merge that landed as several commits, `<base before it>..<its last commit>` | Every entry it lists, those in other areas too: your merge made them outdated |
+| A pull of others' commits | `tmb index [<repo>] --commits <old>..<new> --area <your area>`, from the base commit you last compared to the newest | Every entry it lists. The rest are counted, and are their planners' |
+
+You do not know the last commit you compared, as in a new session: start from the base commit of a week ago, `git log -1 --first-parent --before="1 week ago" --format=%h origin/<base>`; it prints nothing for a base branch younger than that: start from its first commit, `git rev-list --first-parent origin/<base> | tail -1`. An entry updated in between says so in its reason. No area is yours: leave `--area` out, and update the entries in areas no other open session works on, going by the names `session_message` lists; when unsure, update the entry.
+
+3. Update or remove each listed entry with the tmb-code-graph-knowledge skill, from the final diff.
+4. It lists nothing: you are done. It failed: tell the user the reason it gives.
+
+This holds up no other work. tmb never runs the command by itself, and a session start names only the entries the graph marks, whose code is gone or whose area's size moved by more than a quarter: when you skip it, a concept whose code changed in place stays wrong unseen.

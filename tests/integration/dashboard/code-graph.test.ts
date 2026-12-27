@@ -9,6 +9,7 @@ import path from "node:path";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { lookupSymbol } from "../../../src/engine/graph/index.ts";
 import { FUNCTION_KINDS, openProjectStore, openView, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { buildFirstGraph } from "../../lib/first-graph.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 
 setDefaultTimeout(30_000);
@@ -46,6 +47,7 @@ beforeAll(async () => {
   store = opened.store;
   writeSetting(store, { kind: "human" }, "base_branch", "main");
   writeSetting(store, { kind: "human" }, "graph_resolution", "name-based");
+  await buildFirstGraph(project, store);
   ({ db, layer } = await openView(project, store));
 });
 
@@ -76,7 +78,7 @@ test("one function's view shows the same callers and callees as the agents' look
     const { id } = db.query("SELECT id FROM symbols WHERE layer = ? AND qualified_name = ? AND unnamed = 0").get(layer, name) as { id: number };
     const view = new CodeGraphView(db, layer).functionView(id)!;
     expect(view.card).toEqual(card);
-    expect(view.callers.map(({ id: _id, ...ref }) => ref)).toEqual(card.callers);
+    expect(view.callers.map(({ id: _id, word: _word, ...ref }) => ref)).toEqual(card.callers);
     expect(view.callees.map((c) => c.qualifiedName)).toEqual(card.callees.filter((c) => c.target !== null).map((c) => c.target!.qualifiedName));
     for (const ref of [...view.callers, ...view.callees]) if (ref.kind !== "file") expect(ref.id).not.toBeNull();
     if (name === "Cart.total") expect(view.card.callsNote).toContain("Unresolved calls: 2 of 3.");

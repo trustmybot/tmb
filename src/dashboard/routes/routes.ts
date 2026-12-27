@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice } from "../../engine/index.ts";
+import { endUserNotice, hearingOf, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
@@ -15,6 +15,7 @@ import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { fieldsChangedOnRemote } from "./remote-fields.ts";
+import { saveSyncChoice, syncChoice } from "./sync.ts";
 import { saveTheme, themeInForce } from "./theme.ts";
 import { saveTypes, typesInForce } from "./types.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
@@ -78,16 +79,24 @@ function isMergedWhole(body: Json): boolean {
 const NEW_MILESTONE_FIELDS = ["title", "description", "due_on", "repo"];
 const EDITED_MILESTONE_FIELDS = ["title", "description", "due_on"];
 
+/** The body as sent, refused where it holds another field: `said` is the planner's to pass, never a page's. */
+function onlyWith(field: string, body: Json): Json {
+  const others = Object.keys(body).filter((name) => name !== field);
+  if (others.length > 0) throw new HttpError(400, "invalid_input", `send ${field} alone, not ${others.join(", ")}`);
+  return body;
+}
+
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
 /**
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read, which may be
  * an older one where `mayBeOlder` says so of the change; one to a
- * milestone, always that; a pin names the list in its path, not an issue; a code graph build names
- * its repo in the body, a new issue or milestone has no id yet, a setting names no record, and a
- * notice only ends, which the engine refuses once it is over.
+ * milestone, always that; a pin names the list in its path, not an issue; a code graph build or update
+ * names its repo in the body, a new issue or milestone has no id yet, a setting names no record, `answers` name
+ * their records in the body, each with what the engine checks it by, and a notice only ends, which the engine
+ * refuses once it is over.
  */
-type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly notice: true };
+type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly answers: true } | { readonly notice: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -118,7 +127,14 @@ export class DashboardRoutes {
     const q = this.queries;
     const refreshed = <T>(read: () => T) => (this.pullRequests.refresh(), read());
     const limit = (req: Request) => clampLimit(param(req, "limit"));
-    const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context));
+    // A post one of these queues starts a poll that is due, and never waits for it.
+    const issueWrites: OperationContext = { ...this.context, onPostQueued: () => void this.recordRead(false) };
+    const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, issueWrites));
+    const answered = async (operation: "issue_answer_edits" | "issue_confirm_ticks", input: Json) => {
+      const result = await OPERATIONS[operation].run(this.store, this.actor, input, issueWrites);
+      void this.recordRead(false);
+      return result;
+    };
     const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
       "/": page,
@@ -132,7 +148,7 @@ export class DashboardRoutes {
       // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
       "/api/issues/new": {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
-        POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
+        POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), issueWrites), { create: true }),
       },
       "/api/issues/:id": this.read(async (req) => {
         const detail = refreshed(() => q.issueDetail(req.params.id!));
@@ -153,6 +169,11 @@ export class DashboardRoutes {
       "/api/types": {
         GET: this.read((req) => typesInForce(this.store, q, this.repoOf(req))),
         POST: this.write((_, body) => saveTypes(this.store, this.actor, body), { setting: true }),
+      },
+      // What tmb sends to the remote and what waits to go, the same whatever repo is chosen, and the user's edit of it.
+      "/api/sync": {
+        GET: this.read(() => syncChoice(this.store)),
+        POST: this.write((_, body) => saveSyncChoice(this.store, this.actor, body), { setting: true }),
       },
       // The page's Theme settings, the project's own, and the user's change of one.
       "/api/theme": {
@@ -176,11 +197,11 @@ export class DashboardRoutes {
       }),
       // What planner sessions and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
-      "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), req.params.id!), "none"),
+      "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), (session) => hearingOf(this.context.projectDir, session, this.context.sessionWakers), req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
         GET: this.read(() => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
-        POST: this.write((_, body) => sendUserNotice(this.store, this.actor, this.sessionSigns(), body.text, body.replaces), { create: true }),
+        POST: this.write((_, body) => this.sendNotice(body), { create: true }),
       },
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
@@ -236,6 +257,10 @@ export class DashboardRoutes {
       // Each repo's build here, whoever asked for it: queued, running since when, or how it ended.
       "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
       "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
+      // Each repo's `tmb index` that its Update button started: running since when, or how it ended.
+      "/api/graph/updates": (req: RouteRequest) => this.graph.updateList(req),
+      "/api/graph/update": { POST: this.write((_, body) => this.graph.updates.start(body), { build: true }) },
+      "/api/graph/update/stop": { POST: this.write((_, body) => this.graph.updates.stop(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
       // The named parts of the code, which the page's search limits itself to; asks for no build.
       "/api/graph/areas": this.graph.route((graph) => graph.areas(), { asksForBuild: false }),
@@ -258,10 +283,14 @@ export class DashboardRoutes {
         POST: this.write((id, body) => update(id, pick(body, [...EDITED_ISSUE_FIELDS, EDITED_FROM])), { fresh: true, mayBeOlder: isMergedWhole }),
       },
       "/api/issues/:id/comment": {
-        POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }), { fresh: false }),
+        POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }, issueWrites), { fresh: false }),
       },
       "/api/issues/:id/close": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "open" }), { fresh: true }) },
+      // The user's answers to what somebody else did on the remote to their texts: whose text stays, and which ticks count.
+      "/api/remote-edits": this.read((req) => q.editedTitles(this.repoOf(req))),
+      "/api/remote-edits/answer": { POST: this.write((_, body) => answered("issue_answer_edits", onlyWith("answers", body)), { answers: true }) },
+      "/api/ticks/confirm": { POST: this.write((_, body) => answered("issue_confirm_ticks", onlyWith("ids", body)), { answers: true }) },
       "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),
       "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
       "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
@@ -290,6 +319,14 @@ export class DashboardRoutes {
   private sessionSigns(): SessionSigns {
     const { projectDir, activity } = this.context;
     return { ...(activity && { activity: { projectDir, probe: activity } }), ...(this.connections && { connections: this.connections }) };
+  }
+
+  /** Saves the user's notice, then wakes the idle sessions for it: once it is in the record, so that a woken session's hook finds it. */
+  private sendNotice({ text, replaces }: Json) {
+    const signs = this.sessionSigns();
+    const sent = sendUserNotice(this.store, this.actor, signs, text, replaces);
+    wakeAllFor(this.store, this.context.projectDir, sent.id, signs, this.context.sessionWakers);
+    return sent;
   }
 
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `effort` and `intent`, each repeated, `~none` for runs that name none. */
@@ -365,7 +402,7 @@ export class DashboardRoutes {
 
   /**
    * A new issue, milestone or notice, a change to one or a pin, run through the engine's operation, a code
-   * graph build or a setting; a change to an issue or a milestone is refused when it moved on since
+   * graph build or update, or a setting; a change to an issue or a milestone is refused when it moved on since
    * the page read it.
    */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
@@ -375,7 +412,7 @@ export class DashboardRoutes {
         this.guard.checkToken(req);
         const body = await readJson(req);
         if ("pin" in options) return json(await change(req.params.list!, body));
-        if ("build" in options || "create" in options || "setting" in options) return json(await change("", body));
+        if ("build" in options || "create" in options || "setting" in options || "answers" in options) return json(await change("", body));
         const id = req.params.id!;
         if ("notice" in options) return json(await change(id, body));
         const kind = "milestone" in options ? "milestone" : "issue";

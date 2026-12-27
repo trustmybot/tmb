@@ -2,7 +2,7 @@
 // by the table, and the help reads it.
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import type { Command, Runtime } from "../program/index.ts";
-import { CodeGraphCommand, type CommandList, ConfigCommand, connectionsOf, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, HelpCommand, HistoryCommand, HookCommand, InitCommand, IssueCommand, LookForUpdateCommand, McpCommand, PlaceCodeGraphCommand, PrePushCommand, PurgeCommand, RemoveCommand, removedCommands, RoleCommand, SearchCommand, SessionCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UninstallCommand, UpdateCommand } from "../commands/index.ts";
+import { AfterStartCommand, CodeGraphCommand, type CommandList, ConfigCommand, connectionsOf, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, HelpCommand, HistoryCommand, HookCommand, IndexCommand, InitCommand, IssueCommand, LookForUpdateCommand, McpCommand, PlaceCodeGraphCommand, PrePushCommand, PurgeCommand, RemoveCommand, removedCommands, RoleCommand, SearchCommand, SessionCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UninstallCommand, UpdateCommand } from "../commands/index.ts";
 
 export class CommandTable implements CommandList {
   readonly commands: readonly Command[];
@@ -31,6 +31,7 @@ export class CommandTable implements CommandList {
       new SessionCommand(runtime, (projectDir) => connectionsOf(runtime.updater())(projectDir)),
       new SyncCommand(runtime),
       // Code
+      new IndexCommand(runtime),
       ...removedCommands(runtime),
       new ToolsCommand(runtime),
       // Program
@@ -45,6 +46,7 @@ export class CommandTable implements CommandList {
       // Called by a host, git or tmb itself
       new McpCommand(runtime),
       new HookCommand(runtime),
+      new AfterStartCommand(runtime),
       new PrePushCommand(runtime),
       new PlaceCodeGraphCommand(runtime),
       new LookForUpdateCommand(runtime),

@@ -6,7 +6,7 @@ export { type Approved, type Command, GROUP_HEADINGS, HIDDEN, REMOVED, HIDDEN_HE
 export type { DoctorEnv } from "./doctor-env.ts";
 export { actionUsage, asksHelp, colourOn, detailHelpText, type HelpGroup, OTHER_NAMES, Paint, shortHelpText, unknownCommandText } from "./help.ts";
 export { isFolderName, projectAt, projectHome } from "./project-home.ts";
-export { type ProcessPorts, Runtime } from "./runtime.ts";
+export { type ProcessPorts, Runtime, STOP_SIGNALS } from "./runtime.ts";
 export type { Ask } from "./terminal.ts";
 export { writeUsageError } from "./usage-error.ts";
 export { HUMAN } from "../../engine/index.ts";

@@ -157,8 +157,8 @@ What else a session start does:
 | Rule | Detail |
 |---|---|
 | Which record | The nearest record in the session's folder or a folder above it. |
-| The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([COMMUNICATION.md](../architecture/COMMUNICATION.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
-| One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look", after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the user in one line, or to name it in its answer in an unattended run. |
+| The remote afterwards | The start answers from the record at once, asks no remote, and says in one line when the issues and pull requests were last synced, unless a poll read them in the last two minutes. Then one process of its own reads what changed on the remote and fetches the base branches that work waits on. The planner hears of what changed at its next prompt; on Antigravity, which has no prompt hook, before its next model call ([COMMUNICATION.md](../architecture/COMMUNICATION.md#when-the-syncer-runs)). |
+| One line per finding | The engine states, in one line each: a host-file refresh, how many things `tmb doctor`'s quick checks last found, with when they ran ("N things need a look", after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. The start runs no check: the process that reads the remote runs the quick ones after it, with git and not GitHub, and so does `tmb doctor`. It says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the user in one line, or to name it in its answer in an unattended run. |
 | Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
 | Runs that may have stalled | The open work names each run past its role's usual time that is quiet or unknown, at most 5 (fewer when the text still does not fit the host's budget with the other lists at none) and then a count ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). |
 | It tidies | With no task in progress, tmb tries again to remove the worktrees that done and abandoned tasks kept. |
@@ -210,7 +210,7 @@ The mode is one value per machine for each channel's program. The user tells the
 - **Edge case 2.** A look fails, as with no network. No session is disturbed; `tmb doctor` shows the mode and the last look's outcome, reason and time. When looks or installs have failed for a day in which sessions were in use, the planner's session start says so, with the reason.
 - **Edge case 3.** A session's tool server is older than the installed build. It never puts its own newer build in that one's place: what it kept is dropped, and the installed program looks for itself.
 - **Edge case 4.** The process of a look ends half-way. Its claim holds nothing back, and the next look comes an interval later.
-- **Edge case 5.** A host has no event for a prompt, as Antigravity. In mode `notify` its planner tells of the build at the next session start.
+- **Edge case 5.** A host has no event for a prompt, as Antigravity. In mode `notify` its planner tells of the build at the next session start or before the main agent's next model call, whichever comes first.
 - **Edge case 6.** Another tmb installs a build while a look is under way. The look installs nothing and keeps no failure: the other's outcome stands.
 - **Edge case 7.** tmb's state folder cannot be written. No look can claim its interval, so prompts and tool calls start none.
 
@@ -343,13 +343,13 @@ flowchart TD
     S --> D["User reads the whole report and any matches"]
     D --> M{"One question: what to do with this report?"}
     M -- "add it to a match" --> J{"GitHub's CLI signed in?"}
-    J -- yes --> K["tmb comments on the match from the user's account"]
+    J -- yes --> K["tmb comments on the match from the account gh is signed in as"]
     J -- no --> L["The match opens; the user adds to it"]
     K --> I3["The record keeps the choice and the match's link"]
     L --> I3
     M -- "send nothing, or no clear answer" --> Z2["Nothing is sent"]
     M -- "send a new report" --> F{"GitHub's CLI signed in?"}
-    F -- yes --> G["tmb files the issue from the user's account"]
+    F -- yes --> G["tmb files the issue from the account gh is signed in as"]
     F -- no --> H["The bug form opens filled in; the user submits"]
     G --> I["The record keeps the report and its link"]
     H --> I2["The record keeps that a form was opened"]
@@ -358,8 +358,8 @@ flowchart TD
 | Rule | Detail |
 |---|---|
 | Who is offered a report | The feedback program is on by default on dev and rc. On stable tmb asks at the first run, and the question is settled only when the person answers. The setting belongs to the person: it is kept with the machine-wide state of each channel's program. |
-| Where a report goes | A public issue on the source repo, from the user's own GitHub account. |
-| How the user is asked | The engine words one question: send a new report, add it to one of the matches that have a link, or send nothing. tmb recommends none of them. In a session it is the host's card, or numbered text where the host has none; on a terminal `tmb feedback` prints the same text. |
+| Where a report goes | A public issue on the source repo, from the account `gh` is signed in as, or from the user's when they submit the bug form themselves. |
+| How the user is asked | The engine words one question: send a new report, add it to one of the matches that have a link, or send nothing. tmb recommends none of them. In a session it is the host's card, or numbered text where the host has none, never [a form](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way), which could cut the report; on a terminal `tmb feedback` prints the same text. |
 | What a report follows | The repo's bug form as it stands on the default branch, so the version, the labels and the questions are always current ([contributing](../contributing/README.md#issues)). |
 | What a report never holds | Source code, file contents, prompts, agent messages or environment variables. |
 | Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports, and, with GitHub's CLI signed in, in up to 5 open issues on the repo that GitHub's search finds for that line. The search sends only that line, cleaned like the report. The user can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
@@ -371,7 +371,7 @@ flowchart TD
 - **Edge case 2.** For an opened form, the record cannot know whether the user pressed submit.
 - **Example 4.** `task_close` crashes with the same first line of the error as a report filed last week. The draft lists that issue as a match. The user adds to it, and tmb comments the report's details on it instead of filing a second issue. Without GitHub's CLI, the issue opens for the user to add to.
 - **Edge case 3.** A search that fails or cannot run never blocks a new report. With GitHub's CLI missing, signed out or refused, or a report that names no error, the draft says which search was skipped and why. The user can still send a new report.
-- **Edge case 4.** The host's question tool is missing or refused. The planner asks for the same draft's question again as numbered text, and no second draft is written.
+- **Edge case 4.** The host's question tool is missing, refused or cancelled. The planner asks for the same draft's question again as numbered text, and no second draft is written.
 
 ## Debugging
 

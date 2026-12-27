@@ -10,7 +10,7 @@ import { configFilePath, configFileText, normalisedSettings, readConfigFile, res
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
-import { hostBillingsRefusal, keyShapeRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
+import { hostBillingsRefusal, keyShapeRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -86,7 +86,8 @@ export function writeSettings(store: Store, actor: Actor, values: Partial<Record
       if (refusal !== null) throw new SettingError(refusal);
     }
     if (names.includes("role_hosts")) {
-      const refusal = roleHostsRefusal(store, next.role_hosts!, hostsSetUp(next));
+      next.role_hosts = withoutStaleHosts(store, settings.role_hosts, next.role_hosts!);
+      const refusal = roleHostsRefusal(store, next.role_hosts, hostsSetUp(next));
       if (refusal !== null) throw new SettingError(refusal);
     }
     if (names.includes("host_billing")) {
@@ -283,8 +284,8 @@ export function hostsWithNoBilling(settings: Settings): string[] {
 }
 
 /**
- * How a run or a session that starts on `host` now is billed, as the Human answered; null for unknown. It
- * asks nothing else, such as a login or the environment (trustmybot/tmb#838). Settings tmb cannot read give null, as they must not stop a start.
+ * How a run or a session that starts on `host` now is billed, as the Human answered; null for unknown. What the
+ * host's own session file says later replaces it. It asks nothing else, such as a login or the environment (trustmybot/tmb#838). Settings tmb cannot read give null, as they must not stop a start.
  */
 export function billingOf(store: Store, host: string): Billing | null {
   try {

@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
-import { IssueOpenedIcon, NoteIcon } from '@primer/octicons-react';
-import { type IssueTaskShare, type PullRequestDetail, type PullRequestTask, type Row, type TitledState, useApi } from '../../api/index.ts';
+import { type ReactNode, useRef } from 'react';
+import { CommentIcon, IssueOpenedIcon, NoteIcon } from '@primer/octicons-react';
+import { type IssueTaskShare, type PullRequestDetail, type PullRequestTask, type Row, type ShownRemoteEdit, type TitledState, useApi } from '../../api/index.ts';
 import {
   Badge,
   capitalized,
@@ -26,7 +26,7 @@ import {
   time,
 } from '../../shared/index.ts';
 import { DescriptionList, firstLine, Label, Markdown, RelativeTime } from '../../ui/index.ts';
-import { SidebarGroup, SidebarSection } from '../issues/index.ts';
+import { SidebarGroup, SidebarSection, useRemoteEdits } from '../issues/index.ts';
 import { Muted, Section, TasksSection } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
@@ -188,6 +188,31 @@ function Description({ body }: { body: unknown }) {
   );
 }
 
+/** The user's comments that somebody else edited on GitHub: the page shows no others. */
+function EditedComments({ edits, markOn }: { edits: readonly ShownRemoteEdit[]; markOn: (targetId: string) => ReactNode }) {
+  if (edits.length === 0) return null;
+  return (
+    <Section title="Comments" total={`${exactCount(edits.length)} of yours edited on GitHub`}>
+      <ol>
+        {edits.map(({ target: { id }, mine }, i) => (
+          <EntryRow
+            key={id}
+            data-comment
+            entryId={id}
+            oneLine
+            rail={i < edits.length - 1}
+            marker={<MarkerTile icon={CommentIcon} />}
+            summary={<span data-first-line className="min-w-0 flex-1 truncate">{firstLine(mine) || 'Open to read it'}</span>}
+            below={markOn(id)}
+          >
+            <Markdown>{mine}</Markdown>
+          </EntryRow>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
 function sizeText({ additions, deletions, changed_files: files }: Row): string | null {
   if (typeof additions !== 'number' || typeof deletions !== 'number' || typeof files !== 'number') return null;
   return `+${exactCount(additions)} −${exactCount(deletions)} in ${exactCount(files)} ${files === 1 ? 'file' : 'files'}`;
@@ -195,14 +220,17 @@ function sizeText({ additions, deletions, changed_files: files }: Row): string |
 
 export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
   const { pull_request: pull, failed_checks: failed, tasks } = detail;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { markOn, dialog } = useRemoteEdits(String(pull['id']), detail.remote_edits, () => heading.current);
   const url = String(pull['url']);
   const size = sizeText(pull);
   const branches = branchesText(pull);
   const commitCount = pull['commit_count'];
   return (
     <div className="space-y-6">
+      {dialog}
       <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
-        <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{pullRequestTitle(pull)}</h2>
+        <h2 ref={heading} tabIndex={-1} className="text-2xl outline-none leading-tight break-words text-fg md:text-[32px]">{pullRequestTitle(pull)}</h2>
         {pull['title'] ? <p className="text-sm text-fg-muted">{pullRequestName(pull)}</p> : null}
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
           <Badge value={pullRequestStatus(pull)} />
@@ -227,6 +255,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
         <PullRequestSidebar detail={detail} />
         <div className="min-w-0 space-y-8">
           <Description body={pull['body']} />
+          <EditedComments edits={detail.remote_edits} markOn={markOn} />
           <TasksSection tasks={tasks} usage={detail.tasks_usage} workOf={({ issue }) => (issue === null ? null : <TaskIssue issue={issue} />)} none="No task is recorded for this pull request." />
           {failed.length > 0 ? (
             <Section title="Failed Checks" total={`${exactCount(failed.length)} failed`}>

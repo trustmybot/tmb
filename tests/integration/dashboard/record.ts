@@ -1,7 +1,8 @@
 // A prepared record for the dashboard tests: one of each thing the pages show, written
 // through the store the way the engine writes it.
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
-import type { Actor } from "../../../src/engine/record/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { usingStore } from "../../lib/record.ts";
 import { writeGateDecision } from "../../lib/record-rows.ts";
 
 const HUMAN: Actor = { kind: "human" };
@@ -51,6 +52,9 @@ export const SEED = {
 } as const;
 
 export type SeededIds = { sessionId: string; issueId: string; closedIssueId: string; mirroredIssueId: string; taskId: string; featureId: string; decisionId: string; oldDecisionId: string };
+
+/** Runs `work` on the record of the project at `projectDir` and closes it. */
+export const onRecordAt = <T>(projectDir: string, work: (store: Store) => T, create: boolean): T => usingStore(openProjectStore(projectDir, { create }), work);
 
 /** Writes the prepared record into `projectDir/.tmb/trajectory.db` and returns the ids made. */
 export function seedRecord(projectDir: string): SeededIds {

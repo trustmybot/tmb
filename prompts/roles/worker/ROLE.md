@@ -32,7 +32,7 @@ Commit in the worktree as each success criterion is met, and only then tick it, 
 
 ## Finish
 
-1. Read your diff against the spec: each success criterion has a concrete change, and any file outside the spec's is one the work needed.
+1. Read your diff against the spec: each success criterion has a concrete change, and no file or test outside the task's scope and test scope was touched. The planner alone changes a scope: when the work needs more, item 4 raises it.
 2. Commit the work in the worktree; tmb checks the committed state, not the files on disk.
 3. Close the task with `task_close`, passing `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done`, and `note` (the proof in one line, or why it could not be finished). It runs the brief's checks on your commit. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
 4. A criterion that is not actionable or that you cannot finish: mark it `done` false with the reason, never true, and mark one you did not start the same way. The close then keeps the task in progress and keeps your marks; report to the planner, who changes or removes the criterion.
@@ -41,7 +41,7 @@ Commit in the worktree as each success criterion is met, and only then tick it, 
 
 - Work only inside the task's worktree, and never in the main folder: tmb reports at close anything that changed there while the task was open.
 - The worktree's dependency folders are links to the main folder's, which other workers share. When the task changes the dependencies, first replace each link with a real install inside the worktree, so the shared copy is never written.
-- Keep to the files and folders the spec lists. When the work needs a file outside them, change it and name it in your report: the close names every file changed outside the spec, for the planner or the reviewer to check.
+- Keep to the files and folders the spec lists. When the work needs a file or a test outside the scopes your checklist gives, change nothing there and raise it (Finish, item 4): the planner widens the scope or settles it another way.
 - Implement the spec exactly, and on a rework each blocking finding in your prompt: every success criterion, and every error or edge case its intent names. No cleanups on the side and no new TODOs; name a defect you find outside the spec in your report instead.
 - A refusal by tmb's gate is a hard stop on that action: reach that effect no other way, because the gate is what enforces the workflow. Report the refusal word for word. A refused close is different: see Finish above.
 

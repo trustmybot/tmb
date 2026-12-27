@@ -6,7 +6,7 @@ import { hasKeyShape, withoutKeys } from "../platform/index.ts";
 import { renamedHint } from "./setting-renames.ts";
 import { hostTakesApiKey, hostTakesServer, isNamedHost, knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
 import { tomlComments } from "./toml.ts";
 
@@ -112,19 +112,30 @@ function resolutionStrategy(value: unknown): ResolutionStrategy {
   return value as ResolutionStrategy;
 }
 
-/** Checks one GitHub login of the account setting. Throws SettingError. */
-function login(value: unknown): string {
+/** Checks one GitHub login of the named setting. Throws SettingError. */
+function login(name: "account" | "wake_from", value: unknown): string {
   if (typeof value !== "string" || !new RegExp(ACCOUNT_PATTERN).test(value)) {
-    throw new SettingError(`account must be a GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (${ACCOUNT_PATTERN}), got ${JSON.stringify(value)}`);
+    throw new SettingError(`${name} must be a GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (${ACCOUNT_PATTERN}), got ${JSON.stringify(value)}`);
   }
   return value;
 }
 
 /** Checks the account setting: a login, or a list of them, as the list of logins, each kept once whatever its case. Throws SettingError. */
 function account(value: unknown): Account {
-  if (!Array.isArray(value)) return [login(value)];
+  if (!Array.isArray(value)) return [login("account", value)];
   if (value.length === 0) throw new SettingError("account must be a GitHub login or a list of at least one, got []");
-  const logins = value.map(login);
+  return loginList("account", value);
+}
+
+/** Checks the wake_from setting: a list of logins, empty for nobody. Throws SettingError. */
+function wakeFrom(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new SettingError(`wake_from must be a list of GitHub logins, got ${JSON.stringify(value)}`);
+  return loginList("wake_from", value);
+}
+
+/** Checks each login of the named setting's list and keeps each once whatever its case. Throws SettingError. */
+function loginList(name: "account" | "wake_from", value: readonly unknown[]): string[] {
+  const logins = value.map((each) => login(name, each));
   return logins.filter((each, at) => logins.findIndex((other) => other.toLowerCase() === each.toLowerCase()) === at);
 }
 
@@ -203,6 +214,12 @@ function roleHosts(value: unknown): RoleHosts {
 export function roleHostRefusal(role: string, host: string, setUp: readonly string[]): string | null {
   if (setUp.includes(host)) return null;
   return `the role ${role}'s host must be a host set up in the project${setUp.length === 0 ? ", and none is" : `, ${setUp.join(" or ")}`}, got ${JSON.stringify(host)}`;
+}
+
+/** The role hosts without each entry in force (`before`) of a role that no longer exists, as withoutStalePairs does for the models. */
+export function withoutStaleHosts(store: Store, before: RoleHosts | null, hosts: RoleHosts): RoleHosts {
+  const created = new Set(store.listRoles().map((role) => role.name));
+  return Object.fromEntries(Object.entries(hosts).filter(([role, host]) => takesRoleModel(role, created) || before?.[role] !== host));
 }
 
 /** Why `hosts` cannot be stored, or null when it can: each role runs as a subagent, and each host is set up in the project. */
@@ -572,28 +589,28 @@ function requiredMetadata(value: unknown): RequiredMetadata {
 }
 
 /**
- * Checks a pr_tests table: a command and its report, which may be left out when a part is there, and each part, a
- * command and report of its own. `at` is the key it sits at, pr_tests or a repo's repos.<name>.pr_tests, and names it
+ * Checks a pr_tests table: a command, its report and an optional retry, which may be left out when a part is there, and each part, a
+ * command, report and retry of its own. `at` is the key it sits at, pr_tests or a repo's repos.<name>.pr_tests, and names it
  * in each refusal. Throws SettingError.
  */
 function prTests(value: unknown, at: readonly string[] = ["pr_tests"]): PrTests {
   const name = at.length === 1 ? "pr_tests" : `the repo ${at[1]}'s pr_tests`;
   const fields = suiteFields(value, name, at, PR_TESTS_PARTS);
   const parts = PR_TESTS_PARTS.filter((part) => fields[part] !== undefined);
-  const own = parts.length === 0 || fields.command !== undefined || fields.report !== undefined ? testSuite(fields, name, at) : {};
+  const own = parts.length === 0 || fields.command !== undefined || fields.report !== undefined || fields.retry !== undefined ? testSuite(fields, name, at) : {};
   return { ...own, ...Object.fromEntries(parts.map((part) => [part, testSuite(suiteFields(fields[part], `${name}.${part}`, [...at, part]), `${name}.${part}`, [...at, part])])) };
 }
 
-/** The fields of the table at `at`, which takes a command, a report and `parts`, nothing else. */
+/** The fields of the table at `at`, which takes a command, a report, a retry and `parts`, nothing else. */
 function suiteFields(value: unknown, name: string, at: readonly string[], parts: readonly string[] = []): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`${name} must be a table of command and report, got ${JSON.stringify(value)}`, at.length === 1 ? null : at);
-  const takes = ["command", "report", ...parts];
+  const takes = ["command", "report", "retry", ...parts];
   const unknown = Object.keys(value).filter((key) => !takes.includes(key));
   if (unknown.length > 0) throw new SettingError(`${name} takes ${listed(takes, "and")}, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
   return value as Record<string, unknown>;
 }
 
-/** Checks a command, and its report's path, relative to the checkout and inside it. */
+/** Checks a command, its report's path, relative to the checkout and inside it, and a retry when given, which must take the files. */
 function testSuite(fields: Record<string, unknown>, name: string, at: readonly string[]): TestSuite {
   const whose = name.endsWith("s") ? `${name}'` : `${name}'s`;
   const command = atKey([...at, "command"], () => nonEmptyText(`${whose} command`, fields.command));
@@ -602,7 +619,10 @@ function testSuite(fields: Record<string, unknown>, name: string, at: readonly s
   if (report.startsWith("/") || /^[A-Za-z]:/.test(report) || parts.includes("..")) {
     throw new SettingError(`${whose} report is a path relative to the checkout and inside it, such as .tmb-pr-tests.xml; got ${JSON.stringify(report)}`, [...at, "report"]);
   }
-  return { command, report };
+  if (fields.retry === undefined) return { command, report };
+  const retry = atKey([...at, "retry"], () => nonEmptyText(`${whose} retry`, fields.retry));
+  if (!FILES_IN_RETRY.test(retry)) throw new SettingError(`${whose} retry must hold {files}, where tmb puts the failed tests' files, else it would not run them; got ${JSON.stringify(retry)}`, [...at, "retry"]);
+  return { command, report, retry };
 }
 
 /** Checks the dashboard's Theme settings: each key one of them, each value one it takes. Throws SettingError. */
@@ -750,6 +770,8 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
       return orRemote(value, labelList) as SettingValues[N];
     case "account":
       return account(value) as SettingValues[N];
+    case "wake_from":
+      return wakeFrom(value) as SettingValues[N];
     case "issue_remote":
       return issueRemote(value) as SettingValues[N];
     case "attribution":

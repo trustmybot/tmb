@@ -10,6 +10,7 @@ import { FILE_ISSUES_MAX } from "../../../../src/engine/tools/handlers/file-issu
 import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import { TEXT_WITHHELD } from "../../../../src/engine/session/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
 import { mirrorRow } from "../../../lib/mirrored-rows.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -64,7 +65,7 @@ async function issuesOfCharge(name = "chargeCard"): Promise<{ id: string; title:
   return answer.cards[0]!.issues;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   edits = 0;
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-symbol-issues-")));
   gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "# Pay\n" }, "main", OWN_IDENTITY);
@@ -75,6 +76,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
+  await buildFirstGraph(project, store);
 });
 
 afterEach(() => {
@@ -192,7 +194,7 @@ describe("a project folder below its repo's top", () => {
   // unless asked otherwise, so the join must make them comparable (trustmybot/tmb#470).
   let repoTop: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     store.close();
     rmSync(project, { recursive: true, force: true });
     edits = 0;
@@ -210,6 +212,7 @@ describe("a project folder below its repo's top", () => {
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
     writeSetting(store, HUMAN, "checks", ["true"]);
+    await buildFirstGraph(project, store);
   });
 
   afterEach(() => {

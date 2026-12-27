@@ -5,7 +5,7 @@ import { runningName } from "../../platform/index.ts";
 import { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
 import { type Actor, NewerRecordError, type Store } from "../../record/index.ts";
 import { AnswerError, checkAnswer, feedbackQuestionnaire, refusedAnswer, SEND_NEW, SEND_NOTHING } from "../../session/index.ts";
-import { answersById, AS_TEXT_FIELD, askedOf } from "./asked-questions.ts";
+import { answersById, AS_TEXT_FIELD, withQuestions } from "./asked-questions.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -145,7 +145,7 @@ export class FeedbackService {
     return draftReport(env, { summary, whatHappened: what_happened, command: command ?? null, error: error ?? null }, { store: this.store, projectDir: this.context.projectDir });
   }
 
-  private shown(env: FeedbackEnv, draft: Draft, asText: boolean | undefined): FeedbackDraftResult {
+  private async shown(env: FeedbackEnv, draft: Draft, asText: boolean | undefined): Promise<FeedbackDraftResult> {
     const form =
       draft.form.source === "default branch"
         ? `It follows ${env.repo.owner}/${env.repo.name}'s bug form as it stands on the default branch.`
@@ -164,21 +164,31 @@ export class FeedbackService {
         next: `No one can answer in this run, so this draft is only kept as a file and is never sent. Name the file in your answer; the user can send a report later with \`${env.program.name} feedback\`.`,
       };
     }
-    return {
-      draft_id: draft.id,
-      report: draftText(draft),
-      file: draftReportFile(env.stateDir, draft.id),
-      route: routeLine(env).line,
-      form,
-      sendable: true,
-      matches: draft.matches,
-      search_skipped,
-      ask: askedOf(feedbackQuestionnaire(env, draft), this.context, asText),
-      next:
-        "Show the user the whole report first, word for word, in your message, and offer to change the sentence on what happened: on a change, draft again with their words. " +
-        skippedNext(draft) +
-        "Then ask the question in ask as it is written, and pass the user's answer to feedback_send; never answer for them.",
-    };
+    const next =
+      "Show the user the whole report first, word for word, in your message, and offer to change the sentence on what happened: on a change, draft again with their words. " +
+      skippedNext(draft) +
+      "Then ask the question in ask as it is written, and pass the user's answer to feedback_send; never answer for them.";
+    return withQuestions<FeedbackDraftResult>(
+      {
+        questionnaire: feedbackQuestionnaire(env, draft),
+        answer: {
+          draft_id: draft.id,
+          report: draftText(draft),
+          file: draftReportFile(env.stateDir, draft.id),
+          route: routeLine(env).line,
+          form,
+          sendable: true,
+          matches: draft.matches,
+          search_skipped,
+          ask: null,
+          next: "",
+        },
+        step: { field: "next", ui: next, text: next },
+        form: null,
+      },
+      this.context,
+      asText,
+    );
   }
 
   send(input: unknown): FeedbackSendResult {

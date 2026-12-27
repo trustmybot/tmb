@@ -162,7 +162,7 @@ describe("the sections", () => {
   test.each(["SideDock", "SideTabRow"])("%s links every section in order, each with its own icon and its name, the current one marked for a screen reader", (nav) => {
     const tabs = all.map((s) => [s.key, s.title, s.icon]);
     const markup = renderToStaticMarkup(createElement(ui[nav], { label: "Insights sections", tabs, active: "quality", hrefOf: (key: string) => `#/insights/${key}` }));
-    const links = [...markup.matchAll(/<a\b([^>]*)>(.*?)<\/a>/g)].map(([, attrs, inner]) => ({ href: /href="([^"]*)"/.exec(attrs!)![1], current: attrs!.includes('aria-current="page"'), name: inner!.replace(/<[^>]*>/g, ""), icon: /<path[^>]*\bd="([^"]*)"/.exec(inner!)?.[1] }));
+    const links = [...markup.matchAll(/<a\b([^>]*)>(.*?)<\/a>/g)].map(([, attrs, inner]) => ({ href: /href="([^"]*)"/.exec(attrs!)![1], current: attrs!.includes('aria-current="page"'), name: textOf(inner!), icon: /<path[^>]*\bd="([^"]*)"/.exec(inner!)?.[1] }));
     expect(markup).toMatch(/<nav[^>]*aria-label="Insights sections"/);
     expect(links.map((l) => l.href)).toEqual(all.map((s) => `#/insights/${s.key}`));
     expect(links.map((l) => l.name)).toEqual(all.map((s) => s.title));

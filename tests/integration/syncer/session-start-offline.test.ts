@@ -1,6 +1,6 @@
 // A session start with no network (trustmybot/tmb#71): a real `tmb hook session-start` process in a
-// project whose origin is on GitHub, through the GitHub stand-in taken offline. The hook still
-// answers with the brief from the record, names the remote it could not read, and changes no issue.
+// project whose origin is on GitHub, through the GitHub stand-in taken offline. The hook answers with
+// the brief from the record, names the remote the last poll could not read, and changes no issue.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
@@ -35,7 +35,7 @@ describe("a session start with no network", () => {
     writeSettings(project, { account: [REMOTE_ACCOUNT] });
     const number = github.openIssue("Mirrored before the network went");
 
-    // A day ago, so the floor that sync leaves has passed by the session start.
+    // A day ago, so the floor that sync leaves has passed by the next poll.
     const dayAgo = new Date(Date.now() - 24 * 60 * 60_000);
     const [synced] = await syncProject(project, { force: true, now: () => dayAgo });
     expect(synced).toMatchObject({ ok: true, remote: REMOTE });
@@ -43,6 +43,8 @@ describe("a session start with no network", () => {
 
     github.closeIssue(number);
     github.offline(true);
+    // What followed an earlier session start could not reach it; its floor holds the poll that follows this one.
+    expect(await syncProject(project)).toMatchObject([{ ok: false, cannot: "no_network" }]);
     const issuesBefore = withStore(project, (store) => store.listIssues().map((summary) => store.getIssue(summary.id)));
     const historyBefore = withStore(project, (store) => store.history(issueId));
 
@@ -55,7 +57,7 @@ describe("a session start with no network", () => {
     expect(context).toContain(`- ${issueId} Mirrored before the network went`);
     const unread = context.split("\n").filter((line) => line.startsWith("The remote could not be read"));
     expect(unread).toHaveLength(1);
-    expect(unread[0]).toStartWith(`The remote could not be read, so this brief is from the record as it is: ${REMOTE} (no_network: error connecting to api.github.com`);
+    expect(unread[0]).toStartWith(`The remote could not be read at the last try, so this brief is from the record as it is: ${REMOTE} (no_network: error connecting to api.github.com`);
     expect(unread[0]).toContain("last synced ");
 
     withStore(project, (store) => {

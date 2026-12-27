@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import { type Column, DataTable, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { DepGraph } from './DepGraph.tsx';
-import { TOP } from './folders.ts';
+import { folderOf } from './folders.ts';
 import { AreaLink, ConceptsInText } from './PassingConcepts.tsx';
 import { SearchInArea } from './knowledge.tsx';
 import { currentAddress, followed, type GraphAddress, LINK, lines, pathHref, pathOf, placeHref, plural } from './navigation.tsx';
@@ -70,8 +70,6 @@ const COLUMNS: Column[] = [
 
 export const filePath = (data: FileData, at: GraphAddress) => pathOf(at, { file: data.path }, data.areas[0] ?? null);
 
-const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : TOP);
-
 export function FileLevel({ data, at = currentAddress() }: { data: FileData; at?: GraphAddress }) {
   const repo = useHashParam(REPO_PARAM);
   const path = filePath(data, at);
@@ -79,7 +77,7 @@ export function FileLevel({ data, at = currentAddress() }: { data: FileData; at?
     row,
     href: row.symbol === null ? null : pathHref(followed(path, { file: data.path, fn: row.symbol.qualifiedName })),
     name: row.symbol?.name ?? '',
-    kind: row.symbol?.kind ?? '',
+    kind: row.symbol?.word ?? '',
     lines: row.symbol === null ? '' : lines(row.symbol.startLine, row.symbol.endLine),
     callsOut: row.callsOut,
     unresolved: row.unresolved,

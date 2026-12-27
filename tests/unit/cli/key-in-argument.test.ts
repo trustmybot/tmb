@@ -2,7 +2,7 @@
 // prints nor any file it writes, the last error kept for `tmb feedback` included, holds it.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 
@@ -81,17 +81,61 @@ describe("a key typed as an argument of a command that fails on it", () => {
     expect(stderr).toContain("made-up-host-name");
     expect(filesHolding("made-up-host-name")).toEqual([lastError]);
   });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("the search fails on a file it cannot read", () => {
+    const unreadable = path.join(home, "unreadable");
+    writeFileSync(unreadable, "");
+    chmodSync(unreadable, 0o000);
+    try {
+      expect(() => filesHolding("made-up")).toThrow("EACCES");
+    } finally {
+      rmSync(unreadable);
+    }
+  });
 });
 
 describe("a push to an address with credentials", () => {
   const SECRET = "made-up-secret";
 
-  /** Pushes `branch` to `address`, which git reads as a bare repository beside the project, so nothing goes to the network. */
-  function push(address: string, branch: string) {
-    const bare = `${project}-bare.git`;
-    processes.git(processes.scratch, "init", "-q", "--bare", bare);
-    return spawnSync("git", ["-c", `url.${bare}.insteadOf=${address}`, "push", address, branch], { cwd: project, env: processes.env, encoding: "utf8", timeout: 30_000 });
+  let bare: string;
+
+  /** Sets whether a push to the bare repository starts git's maintenance there. */
+  function setMaintenance(on: boolean): void {
+    for (const key of ["receive.autogc", "maintenance.auto"]) processes.git(bare, "config", key, String(on));
   }
+
+  beforeAll(() => {
+    bare = `${project}-bare.git`;
+    processes.git(processes.scratch, "init", "-q", "--bare", bare);
+    // It would write and remove files there after the push has returned, while filesHolding reads them.
+    setMaintenance(false);
+  });
+
+  /** Pushes `branch` to `address`, which git reads as a bare repository beside the project, so nothing goes to the network. */
+  function push(address: string, branch: string, env: Record<string, string> = {}) {
+    return spawnSync("git", ["-c", `url.${bare}.insteadOf=${address}`, "push", address, branch], { cwd: project, env: { ...processes.env, ...env }, encoding: "utf8", timeout: 30_000 });
+  }
+
+  test("starts no maintenance in the bare repository, by git's own trace of the commands it runs", () => {
+    /** Whether a push of the new branch `name` starts maintenance. */
+    function startsMaintenance(name: string): boolean {
+      processes.git(project, "branch", name);
+      const { status, stderr } = push("https://example.com/o/r.git", name, { GIT_TRACE: "1" });
+      expect(status).toBe(0);
+      expect(stderr).toContain("git-receive-pack");
+      return /git maintenance run/.test(stderr);
+    }
+    expect(startsMaintenance("traced-off")).toBe(false);
+
+    // In the foreground, so the maintenance this push does start has ended before the next test.
+    for (const key of ["maintenance.autoDetach", "gc.autoDetach"]) processes.git(bare, "config", key, "false");
+    setMaintenance(true);
+    try {
+      expect(startsMaintenance("traced-on")).toBe(true);
+    } finally {
+      setMaintenance(false);
+    }
+  });
 
   test.each([
     ["a password", `https://ana:${SECRET}@example.com/o/r.git`, "https://example.com/o/r.git"],

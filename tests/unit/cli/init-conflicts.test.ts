@@ -153,6 +153,23 @@ describe("a host set up earlier whose agent files init rewrites for its default 
   });
 });
 
+describe("an entry with no host, as an earlier build's session start wrote it", () => {
+  const managing = (id: string, edited: HostFileConflict[]): HostAdapter => ({
+    ...fakeHost(id, true),
+    conflicts: () => edited,
+    managesFile: (_dir, file) => file.startsWith(`${id}/`),
+  });
+
+  test("is dropped once its file, of a host of the run, is in no conflict, and stays for a host outside the run", async () => {
+    const adapters = [managing("a", [{ file: "a/edited.md", shipped: true }]), managing("b", [])];
+    await init({ adapters });
+    writeFileSync(LOG(), ["a/deleted.md", "a/edited.md", "b/deleted.md"].map((file) => `${file}: this version still ships it; to settle it, delete the file.\n`).join(""));
+
+    expect((await init({ adapters, flags: { host: "a" } })).conflicts.map(({ file }) => file)).toEqual(["b/deleted.md", "a/edited.md"]);
+    expect((await init({ adapters, flags: { host: "b" } })).conflicts.map(({ file }) => file)).toEqual(["a/edited.md"]);
+  });
+});
+
 describe("changing the program on a project with several hosts", () => {
   test("rewires configured hosts, preserves roles and keeps conflicts for hosts not checked", async () => {
     const commands = new Map<string, string[]>();

@@ -14,6 +14,7 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 import type { ToolAnswer } from "../../lib/tmb-processes.ts";
 import type { OperationName } from "../../../src/engine/index.ts";
 import { humanTmb, stdoutOf } from "../../lib/tmb-command.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 const ROOT = REPO_ROOT;
 export const CLI = path.join(ROOT, "src", "cli", "index.ts");
@@ -23,6 +24,8 @@ export const TOOLS = [
   "issue_get",
   "issue_update",
   "issue_note",
+  "issue_answer_edits",
+  "issue_confirm_ticks",
   "issue_search",
   "issue_history",
   "issue_form_list",
@@ -55,6 +58,7 @@ export const TOOLS = [
   "task_history",
   "run_list",
   "failed_check_list",
+  "failed_review_list",
   "check_dry_run",
   "code_graph_map",
   "code_graph_find",
@@ -115,6 +119,8 @@ export function removeScratch(): void {
 
 export function run(args: string[], cwd: string, input?: string) {
   const result = spawnSync(process.execPath, [CLI, ...args], { cwd, input, env, encoding: "utf8", timeout: 30_000 });
+  // The graph is there for the test, and no build of init's outlives it.
+  if (args[0] === "init" && result.status === 0) buildGraphsAt(cwd, env);
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 

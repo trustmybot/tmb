@@ -15,7 +15,7 @@ useStoreFixture(() => {
 
 const TIP = "a".repeat(40);
 const OLD = "b".repeat(40);
-const PANEL = { commit: TIP, hosts: ["claude-code", "codex"], approval: "Yes, run the panel", at: "2026-12-24T10:00:00.000Z" };
+const PANEL = { commit: TIP, hosts: ["claude-code", "codex"], approval: "Yes, run the panel", at: "2026-12-24T10:00:00.000Z", base: OLD };
 const reviewerOn = (host: string): Actor => ({ kind: "agent", role: "reviewer", host });
 const feature = (s: Store, name = "feat/goal") => s.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: OLD });
 function report(s: Store, featureId: string, host: string, model: string, text: string): string {

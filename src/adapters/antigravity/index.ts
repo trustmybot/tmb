@@ -5,8 +5,9 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
+import { askQuestion, inSession } from "./ask-question.ts";
 import { splitsOf, transcriptOf } from "./conversations.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
@@ -33,7 +34,7 @@ import {
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
-import { sessionReadingOf } from "./transcript.ts";
+import { plainPair, sessionReadingOf } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
@@ -66,8 +67,8 @@ export function defaultParts(): AntigravityParts {
 /** The session listener's hooks, typed against tmb's agy hook names. */
 const SESSION_LISTENER = {
   start: ["session-start"],
-  // A tool call shows the session is still in use.
-  renew: ["pre-tool-use"],
+  // A model call or a tool call shows the session is still in use.
+  renew: ["pre-invocation", "pre-tool-use"],
   // agy has no session end event, and its Stop ends a turn, so the lease runs out instead.
   stop: [],
   leaseMs: LISTENER_LEASE_MS,
@@ -86,8 +87,6 @@ export class AntigravityAdapter implements HostAdapter {
     namesAgentOnToolCall: false,
     events: ANTIGRAVITY_EVENTS,
   };
-  /** agy has no prompt hook, and tmb wires none that runs before each model call. */
-  readonly newsAtStartOnly = true;
 
   /** A project skill sits where agy reads tmb's own, .agents/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
   readonly projectSkills: ProjectSkillHost;
@@ -99,7 +98,8 @@ export class AntigravityAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
-  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
+  readonly askHuman: AskHuman = { ...askQuestion, inSession };
+  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS, undefined, plainPair);
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
   readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(transcriptOf(hostSessionId));
@@ -154,6 +154,10 @@ export class AntigravityAdapter implements HostAdapter {
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  managesFile(projectDir: string, file: string): boolean {
+    return this.parts.roleFiles.manages(projectDir, file) || this.parts.skillFiles.manages(projectDir, file);
   }
 
   /** tmb's agent and skill files, the config file when it holds tmb's tool server, and the hooks file when it holds tmb's hooks. */
@@ -227,7 +231,7 @@ export class AntigravityAdapter implements HostAdapter {
     return splitsOf(waiting, split);
   }
 
-  /** SessionStart starts it; PreToolUse renews it; nothing stops it, so its 30-minute lease runs out. */
+  /** SessionStart starts it; PreInvocation and PreToolUse renew it; nothing stops it, so its 30-minute lease runs out. */
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
 
   /** One Stop ends a subagent's run and the main agent's turn, which ends its session's row. */

@@ -33,7 +33,7 @@ import { PullRequestCommitRepository } from "./pull-request-commits.ts";
 import { PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
 import { ReleaseRepository } from "./releases.ts";
-import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
+import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature, type NewSuiteRun, type RecordedSuiteRun } from "./features.ts";
 import {
   type Comment,
   type Issue,
@@ -58,6 +58,8 @@ import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests,
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
+import { PendingPostRepository } from "./pending-posts.ts";
+import { RemoteEditRepository } from "./remote-edits.ts";
 import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
@@ -65,9 +67,10 @@ import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
 import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage, type StartOptions } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import { StartChecksRepository } from "./start-checks.ts";
 import { SessionWorkRepository } from "./session-work.ts";
 import type { ModelUsage } from "./usage.ts";
-import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
+import type { Billing, ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -140,6 +143,10 @@ export class Store {
   readonly accounts: AccountRepository;
   /** The Human's changes to mirrored issues that the remote did not take yet, and how each was settled. */
   readonly pendingChanges: PendingChangeRepository;
+  /** The local issues, notes and decisions to be posted on the remote. */
+  readonly pendingPosts: PendingPostRepository;
+  /** The edits on the remote of the user's own texts, each asked about before the record takes it. */
+  readonly remoteEdits: RemoteEditRepository;
   /** The values of mirrored issues that nothing writes on the remote without the token of the value there. */
   readonly remoteGuards: RemoteGuardRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
@@ -156,6 +163,8 @@ export class Store {
   readonly extensions: ExtensionRepository;
   /** The copied price file: its rows, its exchange days and when it was read. */
   readonly prices: PriceRepository;
+  /** The checks that run after a session start: when they were last started, and what they last found. */
+  readonly startChecks: StartChecksRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
@@ -182,6 +191,8 @@ export class Store {
     this.releases = new ReleaseRepository(this.log);
     this.accounts = new AccountRepository(this.log);
     this.pendingChanges = new PendingChangeRepository(this.log);
+    this.pendingPosts = new PendingPostRepository(this.log);
+    this.remoteEdits = new RemoteEditRepository(this.log);
     this.remoteGuards = new RemoteGuardRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.sessionWork = new SessionWorkRepository(this.log);
@@ -189,6 +200,7 @@ export class Store {
     this.deliveries = new DeliveryRepository(this.log);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
+    this.startChecks = new StartChecksRepository(this.log);
   }
 
   close(): void {
@@ -369,6 +381,7 @@ export class Store {
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
   setSessionProvider(host: string, hostSessionId: string, provider: string | null | undefined): void { this.sessions.setProvider(host, hostSessionId, provider); }
+  setSessionBilling(host: string, hostSessionId: string, billing: Billing | null | undefined): void { this.sessions.setBilling(host, hostSessionId, billing); }
   setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
   sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
   sessionStartedInReview(id: string): string | null { return this.sessions.startedInReview(id); }
@@ -385,6 +398,9 @@ export class Store {
   listClosedTaskCommits(repo: string | null, limit: number): ClosedTaskCommit[] { return this.tasks.listClosedTaskCommits(repo, limit); }
   createFeature(actor: Actor, feature: NewFeature): string { return this.features.createFeature(actor, feature); }
   updateFeature(actor: Actor, id: string, changes: FeatureChanges, detail?: EntryDetail): void { this.features.updateFeature(actor, id, changes, detail); }
+  startSuiteRun(actor: Actor, featureId: string, run: NewSuiteRun): string { return this.features.startSuiteRun(actor, featureId, run); }
+  endSuiteRun(actor: Actor, featureId: string, id: string, problem: string | null): void { this.features.endSuiteRun(actor, featureId, id, problem); }
+  listSuiteRuns(featureId: string): RecordedSuiteRun[] { return this.features.listSuiteRuns(featureId); }
   getFeature(id: string): Feature | null { return this.features.getFeature(id); }
   findFeature(name: string): Feature | null { return this.features.findFeature(name); }
   listFeatures(state?: string): Feature[] { return this.features.listFeatures(state); }
@@ -412,6 +428,7 @@ export class Store {
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId, sessionId, featureId); }
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void { this.runs.setRunProvider(actor, id, provider); }
+  setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void { this.runs.setRunBilling(actor, id, billing); }
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listFeatureRuns(featureId: string): Run[] { return this.runs.listFeatureRuns(featureId); }

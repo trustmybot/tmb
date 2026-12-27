@@ -45,16 +45,16 @@ export function startPlacingAlone(file: string, env: NodeJS.ProcessEnv, options:
   startAlone(file, [PLACE_CODE_GRAPH, ...(options.newest ? ["--newest"] : [])], env);
 }
 
-/** Runs the program at `file` with `args`, in `cwd` or this one's folder, in a process that outlives this one, writes nowhere and that nobody waits for. Returns whether it started. */
-export function startAlone(file: string, args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): boolean {
+/** Runs the program at `file` with `args`, in `cwd` or this one's folder, in a process that outlives this one, writes nowhere and that nobody waits for. Returns its process id, or null when it did not start. */
+export function startAlone(file: string, args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): number | null {
   try {
     const child = spawn(file, args, { cwd, stdio: "ignore", detached: true, env: withoutHandOverVariables(env), windowsHide: true });
     child.once("error", () => {});
     child.unref();
-    return child.pid !== undefined;
+    return child.pid ?? null;
   } catch {
     // Bun throws some of the errors Node emits. Either way, what did not start is tried again: a code-graph by the next call that needs one, a look at the next interval.
-    return false;
+    return null;
   }
 }
 

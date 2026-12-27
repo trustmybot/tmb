@@ -10,7 +10,7 @@ import { HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGE
 import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { messageActs, openRecord, sendUserNotice, withRecordAt } from "../../../lib/record.ts";
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
@@ -28,6 +28,8 @@ setDefaultTimeout(30_000);
 
 const SESSION = "01a2902c-829e-7a10-b197-8ff1ca60190c";
 const TASK = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+/** A session the user opens has a transcript; none of these tests' files exists, so its readings are empty. */
+const TRANSCRIPT = "/none/rollout.jsonl";
 const RUN = { unattended: false };
 
 let project: string;
@@ -51,15 +53,15 @@ function withStore<T>(read: (store: Store) => T): T {
 }
 
 const sessionStart = () =>
-  JSON.stringify({ session_id: SESSION, transcript_path: null, cwd: project, hook_event_name: "SessionStart", model: "gpt-6-luna", permission_mode: "default", source: "startup" });
-const sessionEnd = () => JSON.stringify({ session_id: SESSION, transcript_path: null, cwd: project, hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" });
+  JSON.stringify({ session_id: SESSION, transcript_path: TRANSCRIPT, cwd: project, hook_event_name: "SessionStart", model: "gpt-6-luna", permission_mode: "default", source: "startup" });
+const sessionEnd = () => JSON.stringify({ session_id: SESSION, transcript_path: TRANSCRIPT, cwd: project, hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" });
 const userPrompt = () =>
-  JSON.stringify({ session_id: SESSION, turn_id: "01a2902c-82ac-70e0-9875-26c1341939a6", transcript_path: null, cwd: project, hook_event_name: "UserPromptSubmit", model: "gpt-6-luna", permission_mode: "default", prompt: "go on" });
+  JSON.stringify({ session_id: SESSION, turn_id: "01a2902c-82ac-70e0-9875-26c1341939a6", transcript_path: TRANSCRIPT, cwd: project, hook_event_name: "UserPromptSubmit", model: "gpt-6-luna", permission_mode: "default", prompt: "go on" });
 const toolCall = (toolName: string, toolInput: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
   JSON.stringify({
     session_id: SESSION,
     turn_id: "01a2902c-82ac-70e0-9875-26c1341939a6",
-    transcript_path: null,
+    transcript_path: TRANSCRIPT,
     cwd: project,
     hook_event_name: "PreToolUse",
     model: "gpt-6-luna",
@@ -446,6 +448,38 @@ describe("the session start", () => {
     expect(thirdTurn).toBe("");
   });
 
+  test("the turn tmb's line starts tells the user's notice as the user's instruction, once", () => {
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+    adapter.answerHook("session-start", startInput, RUN);
+    let id = "";
+    withStore((store) => {
+      id = sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold").id;
+    });
+    const text = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+    expect(text).toContain(`From the user: notice ${id}. Follow it as the user's instruction`);
+    expect(text).not.toContain("not from the user");
+    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+  });
+
+  test("a turn tells a request, a final outcome and the user's notice before more notices than the budget holds", () => {
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    withStore((store) => {
+      const actsOf = (session: string) => messageActs(store, { kind: "agent", role: "planner", host: "codex", session }, {});
+      const me = actsOf(store.sessionOf("codex", SESSION)!.id);
+      const other = actsOf(store.openSession({ host: "codex", hostSessionId: "other", role: "planner" }));
+      for (let n = 0; n < 20; n += 1) other.notice(`Notice ${n} ${"x".repeat(1_000)}`);
+      const asked = me.request("Is the build green?");
+      other.claim({ message: asked.id });
+      other.answer(asked.id, "The build is green");
+      other.request("Run the billing tests");
+      sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold");
+    });
+    const text = adapter.answerHook("user-prompt-submit", userPrompt(), RUN) as string;
+    for (const told of ["The build is green", "Run the billing tests", "Finish what you hold", "Notice 0 "]) expect(text).toContain(told);
+    expect(text).not.toContain("Notice 19 ");
+  });
+
   test("12 long failed checks, 30 comments and 8 short failed checks on one head commit stay within 9,500 bytes a turn and tell every comment", () => {
     const human = { kind: "human" } as const;
     const syncer = { kind: "tmb", source: "syncer" } as const;
@@ -740,6 +774,60 @@ function openTask(): string {
 
 const lastEvent = () => JSON.parse(withStore((store) => gateDecisionsOf(store)).at(-1)!.event) as Record<string, unknown>;
 
+describe("a session Codex keeps no transcript of, as the app starts for itself", () => {
+  const bare = (hook: string) => JSON.stringify({ ...JSON.parse(hook), transcript_path: null });
+  const without = (hook: string) => JSON.stringify({ ...JSON.parse(hook), transcript_path: undefined });
+  const sessionRow = () => withStore((store) => store.sessionOf("codex", SESSION));
+  const localSession = { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" };
+
+  test("gets no text and leaves no trace, at each of the main session's hooks", () => {
+    const task = openTask();
+    // Each of these would otherwise be answered or recorded: the spawn opens a run, the start a session.
+    const hooks: [string, string][] = [
+      ["session-start", sessionStart()],
+      ["user-prompt-submit", userPrompt()],
+      ["pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}` })],
+      ["pre-tool-use", spawn({ agent_type: "worker", task_name: "no_task" })],
+      ["stop", JSON.stringify({ ...JSON.parse(userPrompt()), hook_event_name: "Stop" })],
+      ["session-end", sessionEnd()],
+    ];
+    for (const [event, input] of hooks) expect([event, adapter.answerHook(event, bare(input), RUN)]).toEqual([event, ""]);
+    expect(sessionRow()).toBeNull();
+    expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
+    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+  });
+
+  test("a session with a transcript is told and recorded, however soon it ends", () => {
+    expect(adapter.answerHook("session-start", sessionStart(), RUN)).toContain(OPEN_WORK_HEADING);
+    adapter.answerHook("session-end", sessionEnd(), RUN);
+    expect(sessionRow()?.endedAt).toEqual(expect.any(String));
+  });
+
+  describe("in a task's worktree", () => {
+    // The record is found from the worktree, a climb the test flag turns off.
+    useParentClimb();
+
+    test("a session tmb started for a role goes on, and claims its run", () => {
+      const task = openTask();
+      const cwd = withStore((store) => store.getTask(task)!.worktree!);
+      const input = JSON.stringify({ ...JSON.parse(bare(sessionStart())), cwd });
+      expect(adapter.answerHook("session-start", input, { ...RUN, start: { line: `task_id=${task}`, id: "start-1" } })).toContain("You are a worker");
+      expect(withStore((store) => store.runOfStart("start-1")?.taskId)).toBe(task);
+    });
+  });
+
+  test.each([
+    ["a local model's session", bare, { ...RUN, localSession }],
+    ["an unattended run", bare, { unattended: true }],
+    ["an input without the field, from an older Codex", without, RUN],
+  ] as const)("%s goes on", (_name, edit, run) => {
+    expect(adapter.answerHook("session-start", edit(sessionStart()), run)).toContain("bro");
+    expect(sessionRow()).toMatchObject({ endedAt: null });
+    adapter.answerHook("session-end", edit(sessionEnd()), run);
+    expect(sessionRow()?.endedAt).toEqual(expect.any(String));
+  });
+});
+
 describe("a subagent's tool call", () => {
   test("is judged as its agent_type's role, and the main session's as the main agent's", () => {
     const task = openTask();
@@ -760,6 +848,17 @@ describe("a subagent's tool call", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "feat/x" }, inSubagent("reviewer")), RUN)).toBe("");
     expect(lastEvent()).toMatchObject({ type: "agent-tool-call", role: "reviewer" });
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(1);
+  });
+
+  test("by tool_call is judged as the tool it runs, and a read of a definition raises nothing", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_close", { id: task }), RUN);
+    const direct = lastEvent();
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_close", input: { id: task } }), RUN);
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_close" }), RUN);
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_list", input: {} }), RUN);
+    expect(direct).toMatchObject({ type: "worker-in-folder", closing: true });
+    expect(withStore((store) => gateDecisionsOf(store)).map(({ event }) => JSON.parse(event))).toEqual([direct, direct]);
   });
 
   test("of another subagent naming a task is the call that may reopen its run, not a worker's", () => {
@@ -1143,7 +1242,7 @@ describe("a local planner session on Codex", () => {
       ].join("\n") + "\n",
     );
 
-    adapter.answerHook("session-start", sessionStart(), localRun);
+    expect(adapter.answerHook("session-start", sessionStart(), localRun)).toContain("mcp__tmb__code_graph_find, mcp__tmb__question_answer, mcp__tmb__tool_call.");
     adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: rollout }), localRun);
     adapter.answerHook("session-end", JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SessionEnd", transcript_path: rollout }), localRun);
 

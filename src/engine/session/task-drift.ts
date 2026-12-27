@@ -3,7 +3,7 @@
 // branch are still there (trustmybot/tmb#69). The session start and tmb doctor tell the planner, who
 // decides. It reads the record and git only, never GitHub, and changes no task.
 import { existsSync } from "node:fs";
-import { resolveCommit, runGit, version as runningVersion } from "../platform/index.ts";
+import { RepoRefs, version as runningVersion } from "../platform/index.ts";
 import { clip, sessionOfActor, type Store, type Task } from "../record/index.ts";
 import { repoOfRow } from "../workspace/index.ts";
 
@@ -22,13 +22,6 @@ export type DriftChange = { what: string; suggestion: string; act: boolean };
 /** One task with at least one change, and its line as the session start and tmb doctor give it. */
 export type TaskDrift = { task: Task; changes: DriftChange[]; line: string };
 
-/** A git branch's state in a repo: there, gone, or unreadable when git could not tell. */
-function branchState(repoDir: string, branch: string): "there" | "gone" | "unreadable" {
-  const shown = runGit(repoDir, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
-  if (shown.ok) return "there";
-  return shown.status === 1 ? "gone" : "unreadable";
-}
-
 /** The tmb version the task last ran under: its newest run's, else the version of the session that started it; null when the record has neither. */
 function lastVersion(store: Store, task: Task): { version: string; since: string } | null {
   const runs = store.listTaskRuns(task.id);
@@ -40,16 +33,16 @@ function lastVersion(store: Store, task: Task): { version: string; since: string
 }
 
 /** The tip of the feature branch the task's close rebases onto, or why it cannot be read. */
-function currentBase(store: Store, projectDir: string, task: Task): { name: string; commit: string } | { problem: string } {
+function currentBase(store: Store, projectDir: string, task: Task, refs: RepoRefs): { name: string; commit: string } | { problem: string } {
   const repo = repoOfRow(store, projectDir, task);
   const feature = task.featureId === null ? null : store.getFeature(task.featureId);
   if (feature === null) return { problem: "it is on no feature branch the record knows" };
-  const commit = resolveCommit(repo.dir, `refs/heads/${feature.name}`);
+  const commit = refs.commitOf(repo.dir, `refs/heads/${feature.name}`);
   return commit === null ? { problem: `git in ${repo.dir} has no feature branch ${feature.name}` } : { name: `the feature branch ${feature.name}`, commit };
 }
 
 /** Each change under one task; empty when nothing changed. Never throws: a step that fails is a change naming why. */
-function changesOf(store: Store, projectDir: string, task: Task, running: string): DriftChange[] {
+function changesOf(store: Store, projectDir: string, task: Task, running: string, refs: RepoRefs): DriftChange[] {
   const changes: DriftChange[] = [];
   const last = lastVersion(store, task);
   if (last !== null && last.version !== running) changes.push({ what: `tmb's version is ${running}, ${last.version} at ${last.since}`, suggestion: INFORMATION, act: false });
@@ -57,7 +50,7 @@ function changesOf(store: Store, projectDir: string, task: Task, running: string
   if (task.reviewMode !== "truest" || task.featureId !== null) {
     let base: ReturnType<typeof currentBase>;
     try {
-      base = currentBase(store, projectDir, task);
+      base = currentBase(store, projectDir, task, refs);
     } catch (error) {
       base = { problem: error instanceof Error ? error.message : String(error) };
     }
@@ -69,7 +62,7 @@ function changesOf(store: Store, projectDir: string, task: Task, running: string
   // An approved task's worktree is removed on purpose; a task goes approved only in a repo with no remote.
   const worktreeExpected = task.state !== "approved";
   if (worktreeExpected && task.worktree !== null && !existsSync(task.worktree)) changes.push({ what: `its worktree ${task.worktree} is gone`, suggestion: REOPEN_OR_DROP, act: true });
-  if (task.branch !== null && branchState(repoOfRow(store, projectDir, task).dir, task.branch) === "gone") {
+  if (task.branch !== null && refs.has(repoOfRow(store, projectDir, task).dir, `refs/heads/${task.branch}`) === false) {
     changes.push({ what: `its branch ${task.branch} is gone`, suggestion: REOPEN_OR_DROP, act: true });
   }
   return changes;
@@ -84,15 +77,15 @@ function driftLine(task: Task, changes: readonly DriftChange[]): string {
 /**
  * One finding per task open, in review, ready or failed with at least one change since its newest
  * run, oldest task first; empty when nothing changed. Reads only; a task whose base cannot be read
- * is a finding naming why, never an error.
+ * is a finding naming why, never an error. `refs` is the caller's own reading of the branches, when it has one.
  */
-export function taskDrift(store: Store, projectDir: string, running: string = runningVersion): TaskDrift[] {
+export function taskDrift(store: Store, projectDir: string, running: string = runningVersion, refs: RepoRefs = new RepoRefs()): TaskDrift[] {
   const findings: TaskDrift[] = [];
   for (const state of DRIFT_STATES) {
     for (const task of store.listTasks(state)) {
       let changes: DriftChange[];
       try {
-        changes = changesOf(store, projectDir, task, running);
+        changes = changesOf(store, projectDir, task, running, refs);
       } catch (error) {
         changes = [{ what: `tmb could not check it: ${error instanceof Error ? error.message : String(error)}`, suggestion: "run tmb doctor", act: true }];
       }
@@ -110,9 +103,9 @@ export function taskDriftLines(findings: readonly TaskDrift[], max: number = TAS
 }
 
 /** The session start's section of what changed under unfinished tasks; empty when nothing did. Never throws. */
-export function taskDriftSection(store: Store, projectDir: string, program = "tmb"): string {
+export function taskDriftSection(store: Store, projectDir: string, program = "tmb", refs?: RepoRefs): string {
   try {
-    const lines = taskDriftLines(taskDrift(store, projectDir), TASK_DRIFT_MAX, program);
+    const lines = taskDriftLines(taskDrift(store, projectDir, undefined, refs), TASK_DRIFT_MAX, program);
     return lines.length === 0 ? "" : `${TASK_DRIFT_HEADING}\n\n${lines.join("\n")}`;
   } catch {
     return "";

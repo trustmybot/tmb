@@ -15,7 +15,16 @@ function openedOn({ issue, pending }: IssueDetail) {
 
 const namesOf = (fields: readonly string[]) => fields.map((field) => fieldName(field).toLowerCase()).join(', ');
 
-export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; detail: IssueDetail; onRefused: (error: Error, write: IssueWrite) => void; onDone: () => void }) {
+interface IssueEditorProps {
+  id: string;
+  detail: IssueDetail;
+  /** An answer in the conflict dialog is sending this form's save again. */
+  isAnswering: boolean;
+  onRefused: (error: Error, write: IssueWrite) => void;
+  onDone: () => void;
+}
+
+export function IssueEditor({ id, detail, isAnswering, onRefused, onDone }: IssueEditorProps) {
   const [{ over, opened, waiting }] = useState(() => openedOn(detail));
   const title0 = String(opened['title'] ?? '');
   const body0 = String(opened['body'] ?? '');
@@ -24,8 +33,11 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
   const [body, setBody] = useState(body0);
   const [milestone, setMilestone] = useState(milestone0);
   const write = useIssueWrite(id, 'edit', onRefused);
+  // The form closes once its save is made, and would take with it what was typed meanwhile.
+  const isSaving = write.isPending || isAnswering;
 
   const save = () => {
+    if (isSaving) return;
     const change: Row = {};
     if (title !== title0) change['title'] = title;
     if (body !== body0) Object.assign(change, { body, base: { body: body0 } });
@@ -58,23 +70,24 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
       )}
       <label className="block space-y-1 text-sm font-semibold">
         <span>Title</span>
-        <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className={FIELD} readOnly={isSaving} value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="block space-y-1 text-sm font-semibold">
         <span>Body</span>
-        <textarea data-edit-body="" className={`${FIELD} h-40 font-mono`} value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea data-edit-body="" className={`${FIELD} h-40 font-mono`} readOnly={isSaving} value={body} onChange={(e) => setBody(e.target.value)} />
       </label>
       <label className="block space-y-1 text-sm font-semibold md:w-1/3">
         <span>Milestone</span>
-        <input className={FIELD} list="tmb-milestones" value={milestone} onChange={(e) => setMilestone(e.target.value)} />
+        <input className={FIELD} readOnly={isSaving} list="tmb-milestones" value={milestone} onChange={(e) => setMilestone(e.target.value)} />
         <datalist id="tmb-milestones">
           {detail.milestones.map((m) => <option key={m} value={m} />)}
         </datalist>
       </label>
-      <WriteError error={write.error} />
-      <div className="flex gap-2">
-        <Button type="submit" variant="primary" size="small" disabled={write.isPending}>Save</Button>
+      {!isSaving && <WriteError error={write.error} />}
+      <div className="flex items-center gap-2">
+        <Button type="submit" variant="primary" size="small" disabled={isSaving}>Save</Button>
         <Button size="small" onClick={onDone}>Cancel</Button>
+        {isSaving && <span role="status" className="text-sm text-fg-muted">Saving…</span>}
       </div>
     </form>
   );

@@ -8,18 +8,15 @@ import { Dialog } from '../../shared/index.ts';
 import { Button, CopyButton, Flash, Label, RelativeTime } from '../../ui/index.ts';
 import { fieldName, itemsOf, valueWords } from './changeWords.ts';
 import { agentQuestion, answer, type Asked, askAgain, askedNow, isSavedHere, type Question } from './conflicts.ts';
+import { EditorsLine } from './EditorsLine.tsx';
 import { diffLines, type DiffLine } from './lineDiff.ts';
-
-type Side = 'mine' | 'theirs';
+import { ONLY_ON_GITHUB, type Side, SideBySide, type SideWords, TextLines } from './SideBySide.tsx';
 
 /** What the dialog calls each side, by where the other value is. */
-interface Words {
+interface Words extends SideWords {
   intro: string;
-  owner: Record<Side, string>;
   keep: Record<Side, string>;
   keepAll: Record<Side, string>;
-  /** How a line that only one side has is marked: a sign, and what it says. */
-  only: Record<Side, { sign: string; words: string }>;
   changed: string;
   changedAgain: string;
   /** What "Keep mine" does to a text, and where to look first. */
@@ -34,7 +31,7 @@ const ON_GITHUB: Words = {
   owner: { mine: 'Your value', theirs: "GitHub's value" },
   keep: { mine: 'Keep mine', theirs: "Keep GitHub's" },
   keepAll: { mine: 'Keep all mine', theirs: "Keep all GitHub's" },
-  only: { mine: { sign: '+', words: 'only in yours' }, theirs: { sign: '−', words: "only in GitHub's" } },
+  only: ONLY_ON_GITHUB,
   changed: 'Changed on GitHub',
   changedAgain: "GitHub's value changed again",
   replaces: "Keep mine replaces GitHub's whole text with this one.",
@@ -58,31 +55,6 @@ const SAVED_HERE: Words = {
 const wordsFor = (question: Question): Words => (isSavedHere(question) ? SAVED_HERE : ON_GITHUB);
 
 const FIRST_CHOICE = '[data-keep="theirs"][data-open-question]';
-const PANE = 'min-w-0 flex-1 text-sm wrap-anywhere';
-
-function TextLines({ side, lines, said }: { side: Side; lines: DiffLine[]; said: Words }) {
-  const { sign, words } = said.only[side];
-  const count = lines.filter(({ only }) => only).length;
-  return (
-    <>
-      <p className="mb-1 text-xs text-fg-muted">
-        {count === 0 ? 'No line is only here' : `${count} ${count === 1 ? 'line' : 'lines'} ${words}, marked ${sign}`}
-      </p>
-      <div tabIndex={0} role="region" aria-label={`${said.owner[side]}, the whole text`} className="max-h-60 overflow-auto rounded-inner border border-(--tmb-line) bg-(--tmb-field) py-1 font-mono text-xs focus-visible:outline-2 focus-visible:outline-(--tmb-teal)">
-        {lines.length === 0 && <p className="px-2 text-fg-muted">Empty</p>}
-        {lines.map(({ text, only }, at) => (
-          <div key={at} data-only={only || undefined} className={`flex gap-2 px-2 whitespace-pre-wrap ${only ? 'bg-(--tmb-surface-hover) font-semibold' : ''}`}>
-            <span aria-hidden="true" className="w-2 shrink-0 select-none">
-              {only ? sign : ''}
-            </span>
-            {only && <span className="sr-only">{words}: </span>}
-            <span className="min-w-0 wrap-anywhere">{text || '\u00a0'}</span>
-          </div>
-        ))}
-      </div>
-    </>
-  );
-}
 
 /** What "Keep mine" does to a text, said without claiming that yours holds the other side's edits: the page cannot tell whether the two were merged. */
 function ReplacesWholeText({ theirs, said }: { theirs: DiffLine[]; said: Words }) {
@@ -146,23 +118,27 @@ function useValues({ field, mine, theirs, base }: Question, said: Words) {
 }
 
 function QuestionBlock({ question, busy, onKeep }: { question: Question; busy: boolean; onKeep: (side: Side) => void }) {
-  const { field, changedAt, changedBy, keepsMine, asksAgain, mineChanged } = question;
+  const { field, changedAt, changedBy, editors, sure, keepsMine, asksAgain, mineChanged } = question;
   const said = wordsFor(question);
   const values = useValues(question, said);
   const name = fieldName(field);
   return (
     <section data-conflict={field} aria-label={name} className="border-b border-(--tmb-line) py-4 first:pt-0 last:border-b-0 last:pb-0">
       <h3 className="text-base font-semibold">{name}</h3>
-      <p className="text-xs text-fg-muted">
-        {said.changed}
-        {changedAt && (
-          <>
-            {' '}
-            <RelativeTime value={changedAt} />
-          </>
-        )}
-        {changedBy && ` by ${changedBy}`}
-      </p>
+      {editors === undefined ? (
+        <p className="text-xs text-fg-muted">
+          {said.changed}
+          {changedAt && (
+            <>
+              {' '}
+              <RelativeTime value={changedAt} />
+            </>
+          )}
+          {changedBy && ` by ${changedBy}`}
+        </p>
+      ) : (
+        <EditorsLine editors={editors} sure={sure === true} changedAt={changedAt} />
+      )}
       {mineChanged && (
         <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold">
           <AlertIcon size={16} aria-hidden="true" className="shrink-0" />
@@ -181,19 +157,15 @@ function QuestionBlock({ question, busy, onKeep }: { question: Question; busy: b
           You chose to keep yours. It goes out with your next answer here.
         </p>
       )}
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
-        {(['mine', 'theirs'] as const).map((side) => (
-          <div key={side} data-value={side} className="flex min-w-0 flex-col gap-3 rounded-control border border-(--tmb-line) p-3">
-            <div className={PANE}>
-              <h4 className="mb-1.5 text-xs font-semibold text-fg-muted">{said.owner[side]}</h4>
-              {values[side]}
-            </div>
-            <Button size="small" className="self-start" data-keep={side} data-open-question={keepsMine ? undefined : ''} aria-label={`${said.keep[side]}: ${name}`} disabled={busy} onClick={() => onKeep(side)}>
-              {said.keep[side]}
-            </Button>
-          </div>
-        ))}
-      </div>
+      <SideBySide
+        owner={said.owner}
+        values={values}
+        action={(side) => (
+          <Button size="small" className="self-start" data-keep={side} data-open-question={keepsMine ? undefined : ''} aria-label={`${said.keep[side]}: ${name}`} disabled={busy} onClick={() => onKeep(side)}>
+            {said.keep[side]}
+          </Button>
+        )}
+      />
     </section>
   );
 }
@@ -218,13 +190,17 @@ interface ConflictDialogProps {
   detail: IssueDetail;
   asked: Asked;
   onClose: () => void;
-  /** Closes it once every question was answered, or left nothing to send. */
+  /** Told when an answer goes out, and once it has ended, after what became of it; told also after the dialog was closed. */
+  onSending: (isSending: boolean) => void;
+  /** Closes it once every question was answered, or left nothing to send; told also when the dialog was closed before the answer came. */
   onAnswered: () => void;
+  /** Told when an answer that asks again was kept, though nothing of the save it opened on was: that save now waits on the issue. Told also after the dialog was closed. */
+  onKept: () => void;
   /** What takes the focus after the dialog; `dismissed` when it was closed with a question left open. */
   returnFocus: (dismissed: boolean) => HTMLElement | null;
 }
 
-export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, returnFocus }: ConflictDialogProps) {
+export function ConflictDialog({ id, detail, asked: first, onClose, onSending, onAnswered, onKept, returnFocus }: ConflictDialogProps) {
   const [asked, setAsked] = useState(first);
   const [readAtOpen] = useState(detail);
   const write = useIssueWrite(id, 'edit');
@@ -255,13 +231,16 @@ export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, 
     // While the answer is on its way the dialog shows what it answers.
     setAsked({ ...asked, questions });
     if (Object.keys(sent.change).length === 0) return goOn();
-    write.mutate(sent, {
-      onSuccess: goOn,
-      onError: (error) => {
-        if (conflictsIn(error).length > 0) setAsked({ ...askAgain(chosen, asked.beside, error), unwritten: keptIn(error).length > 0 ? undefined : asked.unwritten });
-        else if (keptIn(error).length > 0) goOn();
-      },
-    });
+    const onRefused = (error: unknown) => {
+      const isKept = keptIn(error).length > 0;
+      if (conflictsIn(error).length > 0) {
+        setAsked({ ...askAgain(chosen, asked.beside, error), unwritten: isKept ? undefined : asked.unwritten });
+        if (isKept && asked.unwritten) onKept();
+      } else if (isKept) goOn();
+    };
+    // The callbacks of `mutate` would not run once the dialog is closed, and the page must still learn what became of the save.
+    onSending(true);
+    void write.mutateAsync(sent).then(goOn, onRefused).finally(() => onSending(false));
   };
   const all = questions.map(({ field }) => field);
   const namesOf = (isNamed: (question: Question) => boolean) => questions.filter(isNamed).map(({ field }) => fieldName(field)).join(', ');

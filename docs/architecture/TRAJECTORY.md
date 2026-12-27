@@ -51,15 +51,15 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 | | Local | Local with a remote |
 |---|---|---|
-| Issues | Made in the record | Mirrored from the remote, beside the local ones |
-| Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
+| Issues | Made in the record | Mirrored from the remote, beside the local ones; a local one is posted there [when a setting says so](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) |
+| Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote; a note or decision is posted there [when a setting says so](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) |
 | Tasks, runs, check runs, reviews, gate decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
-| What tmb sends to the remote | Nothing | A branch pushed as a backup, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state |
+| What tmb sends to the remote | Nothing | A branch pushed as a backup, a review mark on a commit, a change to a mirrored issue's title, body, milestone or state, and what [`sync.issues.push`](CONFIG.md#sync) names |
 
-- **A poll only reads.** It never writes to the remote, and it never changes a local issue.
-- **A row with no remote id is local, and stays local.** To put a local issue on GitHub, an agent or the user creates it there with any GitHub tool, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
-- **Teammates see only what is on the remote.** A note or a decision stays in the record. To say it on GitHub, comment there, and the syncer brings the comment into the record. A note or a decision an older tmb published as a comment keeps its kind and its remote id, and the record's text stands: the syncer finds the comment by its id and folds in no edit made on the remote.
+- **By default a poll changes nothing on the remote but what waits.** It sends the user's own [changes that wait](#a-change-the-remote-did-not-take-yet-is-kept), and changes no local issue. Only `sync.issues.push` lets it [post a local one](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).
+- **A row with no remote id is local, and stays local unless [`sync.issues.push` names its kind](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).** Without that, an agent or the user puts a local issue on GitHub by creating it there with any GitHub tool, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
+- **Teammates see only what is on the remote.** A note or a decision stays in the record unless the same setting names it. To say it on GitHub otherwise, comment there, and the syncer brings the comment into the record. A note or a decision posted as a comment, by this tmb or an older one, keeps its kind and its remote id, and the syncer finds the comment by its id. Its text changes only by [the user's own edit of it](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it) on the remote.
 
 ### A list of issues is one page of the open ones
 
@@ -166,11 +166,11 @@ flowchart LR
 - **What it costs.** One query for each pull request, and one more for each list that goes on, such as a check suite with more than 20 finished runs, passed ones included: about 21 rate-limit points for 100 commits. The query asks for no more commits than the pull request holds, so one of 10 commits costs 2 points. A pull request with a failure that has no ending yet costs one query more ([below](#how-a-failed-check-ended)). A poll asks about at most 10 pull requests and leaves the rest to the next poll.
 - **Open ones are read again.** A check that finishes does not mark its pull request as changed on GitHub. So each poll asks again about the open pull requests whose overall result is pending, failed or not read, whoever opened them. One batched ask brings the overall result of up to 100, with their other details, for about 1 point for each 3 of them. Then their failures are read in turns, within the same 10. A turn ends early once the pull requests it read hold 100 commits in all: about 42 points a poll with one failed check name, more when the last one read is large or has more names. The `failed_checks_open` row of `sync_state` keeps whose turn comes next. One that passed and did not change is not asked, nor are the failures of one whose head commit has no check at all.
 - **Who goes first.** The new and changed ones, then the open ones read again, then the past. Two places of the 10 are kept for each of the last two while they have any. A row whose last ask failed goes after the others, so a pull request the remote always refuses holds none of them back.
-- **When it fails or is given up.** The ask runs after the lists and the details are kept, so it never costs either. The new and changed pull requests are kept in the `failed_checks` row of `sync_state` in the same transaction as the fold that wrote them, and each leaves it once read to its end. So a poll given up at any point after the fold, as a session start gives one up after 5 seconds, leaves them to the next poll. What was read is recorded. When the remote gives no answer at all, the asking stops there, so a server that does not know the query costs one request a poll.
+- **When it fails or is given up.** The ask runs after the lists and the details are kept, so it never costs either. The new and changed pull requests are kept in the `failed_checks` row of `sync_state` in the same transaction as the fold that wrote them, and each leaves it once read to its end. So a poll whose process ends at any point after the fold leaves them to the next poll. What was read is recorded. When the remote gives no answer at all, the asking stops there, so a server that does not know the query costs one request a poll.
 - **A server that lacks a field.** An older GitHub Enterprise Server refuses the whole query for one field it does not have. A check run's start, its workflow run's attempt number and its workflow's name are each left out alone: the syncer asks again without the refused one, so the checks are still read and only that value stays NULL. The `failed_checks_fields` row of `sync_state` remembers it for the remote, and no later poll asks for that field, also after the server is upgraded. A server that lacks the workflow run altogether gives neither of its values, and `workflow` then names the app.
 - **A first sync leaves the past of others alone.** A pull request that had ended before the first poll, and that tmb linked to no feature branch or task, is not read, whichever poll brings it in. One that changes after that is read, whoever opened it.
 - **The past is read once.** The first poll lists the pull requests tmb linked to a feature branch or a task, of any age and not those [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), and polls ask about them newest first, after what each poll itself needs and within the same 10. The `failed_checks_past` row of `sync_state` keeps the ones still to ask. Once it is empty, nothing more is asked. A failure that ended before the first poll is marked `past` in its event, and the planner is not told of it.
-- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, and says how to list them with [`failed_check_list`](../reference/README.md#tools). In a cut text, when that line would name a failed check whose own event is still after the cut, it gives the head commit's count of failed checks instead (unless that would be longer) and keeps the `failed_check_list` end, so each failure after the cut is told by its own line. Any other new failure on an open pull request that tmb linked to a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on an ended one or on abandoned work is kept and not told.
+- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, whether [a failure came back](#each-failure-is-settled-once-per-cause), and says how to list them with [`failed_check_list`](../reference/README.md#tools). In a cut text, when that line would name a failed check whose own event is still after the cut, it gives the head commit's count of failed checks instead (unless that would be longer) and keeps the `failed_check_list` end, so each failure after the cut is told by its own line. Any other new failure on an open pull request that tmb linked to a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on an ended one or on abandoned work is kept and not told.
 
 - **Example 1.** `test` fails on a commit, and a fix is pushed before the next poll. That poll reads the older commit too, and records the failure.
 - **Example 2.** A contributor's pull request is open and its checks are pending. `test` fails and nothing else changes. The next poll records the failure. It is not tied to local work, so the planner is not told.
@@ -207,7 +207,7 @@ flowchart LR
 
 - **Example.** `test` fails on a pull request. The next poll reads the job's log, and the planner's line names the failed test.
 - **Edge case 1.** `gh api` holds back a log that has colour codes unless it is told to print them: it prints the 200 and its headers and exits 1. That is no answer, never an empty list.
-- **Edge case 2.** An older `gh` does not know the flag that prints them. The asking for logs stops for that poll, the names stay null, and annotations are still read. `tmb doctor` says to update `gh`.
+- **Edge case 2.** An older `gh` does not know the flag that prints them. The log is asked for again without the flag, as such a `gh` prints the codes unasked, and the names are read as usual. Only when that is refused too do the names stay null, and `tmb doctor` says to update `gh`.
 - **Edge case 3.** Bun calls a failure outside any test, such as in a hook at the top of a file, `(unnamed)`. It names nothing, so it is left out.
 - **Edge case 4.** The planner is told of a failure before its names are read. The line then names none, and `failed_check_list` shows them later.
 
@@ -226,6 +226,39 @@ flowchart LR
 - **Edge case 1.** A pull request merges and its last read fails. The ending is null until a later poll reads it.
 - **Edge case 2.** Two workflows each have a check named `test`. GitHub's name does not tell them apart, so a pass of one counts for the other.
 - **Edge case 3.** A commit status that failed on a commit and passed there later shows its pass only while it is the latest state.
+
+### What the review's tests said of a failure
+
+**`failed_check_list` says in `reviewTests` how the review's own tests ([`pr_tests`](CONFIG.md#pr_tests)) ended, at the failed commit, for each name in `failures`. It is worked out on each read from the results tmb keeps on this machine, and never stored.**
+
+- **The endings.** `passed`, `failed`, `skipped`, `not_in_run`, or `not_known` when two tests of that name ended differently. `rest` is the ending most names share; the other names are listed under theirs.
+- **When nothing is known.** `no_result`: no result of that commit is kept, as when no review's tests ran there or a test newly failed. `no_names`: the names were not read, or there are none.
+- **Which results.** Any kept for that commit, also one made with a command the project no longer sets. A test that did not run at that commit is looked up at the earlier commit its result builds on, and so on back.
+- **How a name is matched.** The remote's log often names a test without its file. So a test matches when its kept name is the same or ends with the log's name after a ` > `. A name of 300 characters, the most the record keeps, may be cut, so it also matches a longer name that goes on from there.
+- **What it does not say.** Whether a task's own checks ran the test: the record holds their commands, not the tests in them.
+
+- **Example.** Three tests fail on the remote. Two passed in the review's tests and one was not in them: `{"rest": "passed", "not_in_run": ["cart > pays"]}`.
+
+### Each failure is settled once per cause
+
+**Once the fix of a failed check is started, the planner settles why it was not caught before the push, and records the answer as a note on the issue the fix serves.**
+
+The cheapest answer comes first, as most failures have no kept result:
+
+1. What only the remote can run is settled by its link, whatever `reviewTests` says of it.
+2. Then counts what the fix's worker found when it reproduced the failure, or how the failed test ended in [`reviewTests`](#what-the-reviews-tests-said-of-a-failure).
+3. `no_result`, `no_names` and `not_known` settle nothing. Only then is the failed test run at that commit, in the fix task's worktree. With no names, the failure's link says what failed.
+
+| What the failure was | What changes |
+|---|---|
+| Only the remote can run it: another system, a secret, a code scan | Nothing |
+| It can run locally and did not: `not_in_run`, or a check nobody runs here | A quick check, one of seconds, joins the project's [`checks`](CONFIG.md#checks). A slower one is proposed for [`pr_tests`](CONFIG.md#pr_tests), which takes the user's yes |
+| `skipped`: something here kept it from running | Find out what, then as the row above |
+| `failed`: the review's tests saw it fail and let it pass, as it fails or is skipped on the base too | The base is broken, so its fix goes first, and no new check |
+| It passed locally (`passed`), or passes when the same commit runs again: a flaky test, or a difference between the machines | It gets a fix task of its own, and no new check |
+
+- **When it comes back.** The planner's line on a failed check says so, with on how many other pull requests of the repo the same check failed with a failure in common ([repeats](#how-a-failed-check-ended)). The check's name alone in common is none. After such a note it means the lesson did not hold, so the planner says so and settles it again. A code scan's failure is named by the title of its rule, so there it means only that the rule was broken again, at this place or another.
+- **tmb changes no setting by itself.** It gives the facts; the planner and the user decide.
 
 ### A failed check leads to the work it may come from
 
@@ -254,7 +287,7 @@ flowchart LR
 
 ### Prices are copied once a day
 
-**tmb copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record once a day, and early when a model was used for the first time, in a process of its own that nothing waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. A model whose host spells its id in another way than the price list brings the rows of [the id that fits it](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
+**tmb copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record once a day, and early when a model was used for the first time, in a process of its own that nothing waits for.** Only the models that the record's runs and sessions used with their usage split into parts, or that a start with a limit needs, are copied, with every day's exchange rates. A model whose host spells its id in another way than the price list brings the rows of [the id that fits it](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
 
 - **What it does first.** It [looks for the split](#an-amount-is-at-list-prices-not-the-bill) of older usage stored as totals only, so that the prices of those models are copied too.
 - **When it starts.** A copy may start after the answer to a session start or to a host event that ends a run or a session, and after `tmb role start` has stored its host's report. The try is noted first, with the models that made it due, so those that come together start one copy. It is due in either case:
@@ -262,11 +295,12 @@ flowchart LR
   - **Early.** A model was used with its usage split that no good copy yet looked for at [the vendor its provider stands for](#whose-prices-make-an-amount). A provider that is no vendor of the price list, such as a local model's, makes no copy due. A model looked for with no provider named is not new once its vendor is named, but at OpenRouter, which spells ids its own way. After a try that failed or has not ended, it waits until that try is over 1 hour old.
 - **What stops it.** `TMB_NO_UPDATE=1` ([CONFIG.md](CONFIG.md#environment-variables)), or a tmb run from source. Turning sync off does not: the copy reads no issue and sends nothing about the user.
 - **By hand.** `tmb sync prices` copies at once, whatever the time of the last copy and whatever the switch says.
-- **Where it is kept.** The tables [`prices`](#prices) and [`exchange_rates`](#exchange_rates), and in [`meta`](#meta) when the file was last read and last tried, what failed in the last try, which models good copies looked for, by vendor, and which made the last started copy due.
+- **For a limit.** A role on Codex [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key) starts only once its model's prices are held, so `tmb role start` copies them itself and waits. Each copy looks for that model, though nothing used it yet, until its prices are held.
+- **Where it is kept.** The tables [`prices`](#prices) and [`exchange_rates`](#exchange_rates), and in [`meta`](#meta) when the file was last read and last tried, what failed in the last try, which models good copies looked for, by vendor, which made the last started copy due, and which a start needs.
 
 - **Example 1.** A vendor lowers a price. The next copy adds one row, and the row before it stays.
 - **Example 2.** A run uses a model for the first time, minutes after a copy. When the run ends, a copy starts and adds that model's whole price history, and the run gets its amount at the prices in force when it ran.
-- **Edge case 1.** The file cannot be read, such as with no network. No price changes, and the reason is noted. Once the last good read is over 7 days old, or when none ever worked, `tmb doctor` says the prices are old and why.
+- **Edge case 1.** The file cannot be read, such as with no network. After a server error (5xx) or a lost connection the same copy asks again, up to four asks in all with waits of 2, 4 and 8 seconds between them. A timeout, any other status or a file that cannot be used is not asked for again. When the copy still fails, no price changes, and the last reason is noted. Once the last good read is over 7 days old, or when none ever worked, `tmb doctor` says the prices are old and why.
 - **Edge case 2.** The search for the split fails. The prices are copied all the same and the next copy is due a day later, which searches again. The reason is noted with the good read, and `tmb sync prices` adds it to its line and exits 0. When the file cannot be read either, that reason is the one noted.
 - **Edge case 3.** A used model has no published price. It causes one early copy at its vendor, which notes that it looked for it, and is looked for again with each daily copy. So does a local model whose host names a vendor, or no provider, at the run's stop.
 - **Edge case 4.** A model is used for the first time while a copy runs, too late for that copy to look for it. The next session start or end of a run or a session starts a copy for it.
@@ -281,7 +315,7 @@ flowchart LR
 | Kind off | Not read | What stays |
 |---|---|---|
 | `issues` | The issues list, and an issue a tool names that the record lacks | Held issues, unchanged |
-| `pull_requests` | The pull requests, their review comments and failed checks; no listener starts | Held pull requests, unchanged. tmb settles its own merges from git, as with sync off |
+| `pull_requests` | The pull requests, their review comments and failed checks; no listener starts, unless [a comment may wake a session](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session) | Held pull requests, unchanged. tmb settles its own merges from git, as with sync off |
 | `labels` | The repo's list of labels | The labels last read. Issue types, issue fields and the open milestone count are still read, and an item's own labels come in with it |
 | `milestones` | The milestones list | Held milestones, and a held item's milestone that the record cannot name |
 | `releases`, off by default | The releases and the tags | Held releases and tags, which still trace a pull request |
@@ -339,7 +373,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 - **Two clones under an old and a new name** count as two remotes until the names their issues come from agree, so the one that takes its issues from the issue's name decides.
 
 - **What is said.** When a following repo's `sync` would read the remote otherwise, `tmb sync` and `tmb doctor` say in one line that it has no effect on what is read, and why. When it reads the same, nothing is said. A `direction` or `push` that differs is not named there, as it counts.
-- **The account.** Whose post an item is still goes by the `account` of the repo the item belongs to. A filter takes the items of the deciding repo's `account`.
+- **The account.** Whose post an item is still goes by the `account` of the repo the item belongs to, and so does [whose edit of the user's text](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it) one on the remote is, whichever repo's poll finds it. A filter takes the items of the deciding repo's `account`.
 - **A repo whose sync is off** decides nothing and is not polled, and the next by path decides. The remote's items still come in for the others.
 - **Example.** `api` and `web` both have `github.com/octo/shop` as origin, `api` with no `sync` of its own and `web` with `sync.issues.state = "all"`. The open issues alone come in, by the default in force for `api`, and `tmb doctor` names `web`. Once `api` has `sync.enabled = false`, `web` decides, and the next poll brings the closed issues in by one whole read.
 - **Example of sending.** `api` is `bidirectional` with `push = ["fields"]`, and `web` is `pull`. The user relabels an issue of `web`, such as one that came in while `api`'s sync was off: it is refused, naming `web`'s direction. An issue of `api` is relabelled on the remote. With the two the other way round, both changes are refused, naming `api`'s direction. Once `api` has `sync.enabled = false`, `web` decides for itself, and its own settings alone say whether its change is sent.
@@ -353,7 +387,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 - **Where it is looked for.** The text of an issue, of a pull request, and of a comment, a review comment included. A title, a commit message and a review's summary are not read for it.
 - **Once set, it stays.** An edit that removes the mention leaves the mark, since the account was called. An edit that adds one sets it.
 - **Old text is not scanned.** A row held from before version 59, or from before `account` was set or changed, is marked when its item is next read. Such a late mark is not told to the planner, since only a mention that comes with the text that makes it is news. Edge case: when that first read is itself an edit of the body that still mentions the account, the edit carries the text and the mention is told. Once the row is marked, by any read, a later edit tells no mention.
-- **Under a filter with `mentioned`,** as `participating` has, an item whose own text mentions the account is taken, as `state` allows. A comment that mentions it, read from the repo's comment lists, on an item of that kind the record does not hold, brings the item in: one request for the item, at most 20 items a poll, then its comments as for [any item taken late](#state-and-filter). The `mentions` row of [`sync_state`](#sync_state) keeps the items still to ask for, each with why, what is new before what waited already, so a failed ask is made again at the next poll and a wait the remote asks for is kept. A read of the comment lists alone, as the [listener](COMMUNICATION.md#the-listener-lives-only-while-a-session-is-open) makes, asks for no item: the next poll reads the comment again and does.
+- **Under a filter with `mentioned`,** as `participating` has, an item whose own text mentions the account is taken, as `state` allows. A comment that mentions it, read from the repo's comment lists, on an item of that kind the record does not hold, brings the item in: one request for the item, at most 20 items a poll, then its comments as for [any item taken late](#state-and-filter). The `mentions` row of [`sync_state`](#sync_state) keeps the items still to ask for, each with why, what is new before what waited already, so a failed ask is made again at the next poll and a wait the remote asks for is kept. A read of the comment lists alone, as the [listener](COMMUNICATION.md#the-listener-lives-only-while-a-session-is-open) makes, asks for no item but [that of a comment that may wake a session](COMMUNICATION.md#the-listener-lives-only-while-a-session-is-open): the next poll reads the comment again and does.
 - **Under `mentions_from = "members"`** only a mention by [a member](CONFIG.md#the-presets) brings an item in, or asks for one. The mark is set whoever wrote the mention. An item still to ask for is kept with whether a member mentioned it, so it is judged by the setting at the time of the ask.
 - **Under any other filter** nothing more is asked for, and with no filter every item comes in already: only the column is set.
 - **Example.** `account` is `ann` and `sync.issues.filter` is `["assigned", "mentioned"]`. `bo` comments "@ann can you look?" on an issue assigned to no one. The next poll reads the comment, asks for that issue and its comments, and the planner is told of a comment that mentions the project's account, by `bo`, with his role and the link.
@@ -405,7 +439,7 @@ flowchart LR
 
 - **Example 1.** The user closes a mirrored issue on the dashboard. It is closed on the remote, then in the record by an event that names the user. The next poll finds the record already says what the remote says and writes no event.
 - **Example 2.** The planner retitles a mirrored issue. The call is refused and nothing is written; a title changed on the remote comes in with the next sync.
-- **Example 3.** The user closes a local issue. It is recorded only; nothing is sent.
+- **Example 3.** The user closes a local issue. It is recorded only; nothing is sent, also when the issue [waited to be posted](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).
 - **Edge case 1.** The account has no write access, or the issue is gone. The close is refused and says which, and the issue stays open in the record. When the network is down, `gh` is missing or not signed in, or the remote's rate limit is reached, the issue stays open too, but the close is kept and answered as `pending`.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first. Under `sync.enabled = false` a change to its labels, type, assignees or priority is refused, naming that key, and the issue's repo when the repo sets it.
@@ -428,11 +462,12 @@ flowchart LR
 | The field | What is merged | A conflict |
 |---|---|---|
 | Labels, assignees | GitHub's list, with the names the user added and without those they took off, whatever the letter case | Never by itself |
-| Body | Line by line, as `git merge-file` does, without its attribution line and whatever its line endings | Where both changed one block of lines differently, as said of neighbouring lines below |
+| Body | Line by line, as `git merge-file` does, without its attribution line and whatever its line endings. In an issue of the user's, only with GitHub's text that [the user made](#an-edit-that-meets-a-change-of-the-users-own), or that only ticks checkboxes | Where both changed one block of lines differently, as said of neighbouring lines below |
 | Title, state with its status, type, priority, milestone | One value, so nothing | Where both changed it to different values |
 
 - **Neighbouring lines.** Git calls two edits that touch each other one conflict. Where each side only ticked or unticked checkboxes in such a block, tmb merges it line by line, so two neighbouring ticks both stand. Any other such block is in conflict as a whole, also where each side reworded another line of it.
-- **What a body in conflict asks.** The user's side is the merged text: their own version of each block in conflict, and GitHub's edits everywhere else. That one text is shown, kept, and sent when they keep theirs.
+- **What a body in conflict asks.** The user's side is the merged text: their own version of each block in conflict, and GitHub's edits everywhere else. That one text is shown, kept, and sent when they keep theirs. In an issue of the user's that somebody else edited, it is their own text alone, with none of the other's words.
+- **Whose issue the examples are on.** Those here in which `ann` rewords a body are on an issue somebody else opened. On the user's own, her edit is [asked about whole](#an-edit-that-meets-a-change-of-the-users-own).
 - **No side wins by time.** An edit made before or after GitHub's change is merged or asked about all the same.
 - **Example, different labels.** Over `bug`, the user adds `ui` and `ann` adds `api` on GitHub. `bug, api, ui` is sent.
 - **Example, assignees.** Over `ann, bob`, the user adds `cy` and GitHub's list loses `ann`. `bob, cy` is sent.
@@ -480,6 +515,7 @@ flowchart LR
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
 - **Limit.** A name somebody sets, or a whole body, that is just what the user's own older edit asked for, whose send got no answer, cannot be told from that edit and may be replaced.
 - **Limit.** Where both sides inserted or deleted beside the same lines, or GitHub already holds the edit from a send that got no answer, the merged text a question shows can hold a line twice, or lack a removal. The question shows it before anything is sent.
+- **Limit.** A paragraph one side adds right after one the other side replaced or deleted is no conflict: both edits stand, and nothing is asked. Where the other side also added one there, neither side chose the order. Example: the user adds a paragraph on tests after the last step, and `ann` deletes that step and adds one on release. The body then holds hers first and the user's after it. Two paragraphs added at one place with nothing else changed there are a conflict, and the user is asked.
 - **Limit.** Git reads lines moved within a body as removed in one place and added in another. Where the user deletes a paragraph that somebody moved, it stays at its new place, and nothing is asked.
 - **Limit.** GitHub takes a body whole. A person or a tool that writes back a whole body read earlier undoes what landed in between, the user's edit too. tmb reads that as their change, and asks nothing.
 - **A label group's `at_most`, where each side adds another label of a group that allows one,** is checked before anything is sent, on the labels as the record knows them. An edit with a `base` is merged with the record's labels first and checked after.
@@ -503,7 +539,7 @@ flowchart LR
 - **Example, one's own kept.** The user repeats that change with the token of "Export as CSV", and GitHub's title becomes "CSV export". Had `ann` changed the title again in between, the user would be shown her newer title instead.
 - **What can still be lost.** GitHub offers no conditional write for an issue, so a change made there in the moment between tmb's read and its write is replaced unseen. tmb's own close of a done issue has the same moment: it sends nothing for an issue GitHub shows closed, so the reason the user closed it with stays, but a close as not planned that lands after that read is followed by tmb's, which sends the state and no reason. No request of tmb's comes between the two.
 
-- **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, comment on the remote; the syncer brings the comment into the record.
+- **A comment.** A note or a decision stays local on every issue, unless [`sync.issues.push` names its kind](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind). To comment on a mirrored issue otherwise, comment on the remote; the syncer brings the comment into the record.
 
 #### The priority is a write of its own
 
@@ -539,8 +575,8 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 
 **The user is shown what waits in three places outside the issue itself.**
 
-- **`tmb sync pending`** lists every one of them across issues, and on a terminal asks the user about each ([README](../reference/README.md)). An answer is the issue_update described here, with the tokens of the values shown. With no terminal, or with `--json`, it changes nothing.
-- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. Both reach the sessions [the rules](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears) pick by the change's issue, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
+- **`tmb sync pending`** lists every one of them across issues, and on a terminal asks the user about each ([README](../reference/README.md)). An answer is the issue_update described here, with the tokens of the values shown. With no terminal, or with `--json`, it changes nothing. It asks about [others' edits of the user's texts](#the-user-answers-somebody-elses-edit) first.
+- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. So is [an edit of the user's text by somebody else](#the-user-answers-somebody-elses-edit) that opened, by who edited which text of what and its link, never by the new text, which is data, and so is [a tick](#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation) once it alone holds a close back; a session start counts those that wait and names the first three of each. For example, `"ann" edited the title of <issue>`. An edit in conflict with a change of the user's is told as that conflict only. All of them reach the sessions [the rules](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it) pick by the issue or pull request, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
 - **`tmb doctor`** warns of a change that waited more than a day, or whose issue is gone.
 
 **On the dashboard, an edit, a close or a reopen that was kept answers 409**, not 200: the message says that the change is kept, not made, and why, and what else of the same call was done, and `pending` holds the kept rows.
@@ -607,7 +643,7 @@ stateDiagram-v2
     discarded --> applied: replaced while its own send was on its way, which landed
     discarded --> applied_in_part: the same, and the remote took only a part
     waiting --> applied: the remote took it, or holds it already
-    waiting --> conflict: both sides changed the same, the value is guarded, or the remote refuses it for good
+    waiting --> conflict: both sides changed the same, the value is guarded, the remote refuses it for good, or a new issue owes it and issues left the setting
     waiting --> discarded: the user takes it back, or a newer edit takes its place
     conflict --> discarded: the user keeps the remote's value, or their answer takes its place
 ```
@@ -693,6 +729,178 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Edge case.** GitHub lists only issues that changed. A guard whose change was taken back stays until the issue is read again, so a later edit of that value may be asked about once more than needed.
 - **tmb's own moves** of an issue's status, and its closes, are no edit of the user's and set no guard. A waiting change [replaces the value they set](#a-change-the-remote-did-not-take-yet-is-kept).
 
+### A local issue, note or decision is posted when a setting names its kind
+
+**While `sync.issues.push` names `issues`, `notes` or `decisions`, each one the user or an agent writes in tmb is posted on GitHub by the next sync, once, under the account gh is signed in as.** The setting is empty by default, so nothing written in tmb leaves the machine unasked ([CONFIG.md](CONFIG.md#sync) says what each value posts). A public repo shows a post to anyone at once, an agent's words included, and an `@name` in it notifies that person.
+
+- **It is queued with the write.** The same transaction writes the issue or note and its row in [`pending_posts`](#pending_posts), so no ended process loses it, and the answer of `issue_create`, `issue_update` or `issue_note` says that it goes up at the next sync. Nothing looks through the record for more, so what was written before the setting named its kind stays local. When a caller could expect a post and none is queued, the answer says why. A queued post starts the background sync, by its usual shortest interval.
+- **An issue that is not queued goes up only when the user edits it.** The user's own edit, on the dashboard, queues any open local issue, which goes up whole as it then stands, without its older notes. An agent's edit goes up only while the issue is still queued, waiting or refused. It queues no other, also not one that was queued before and was dropped, and its answer says why: agents assign issues and add checklists as a matter of routine, and that must not make a text public that was written while nothing was to be posted.
+- **A sync posts after it read.** Only a poll that read the remote's lists whole, and is not asked to wait, posts: the issues first, then the notes and decisions of issues that are on GitHub. The settings are asked again for each one. The notes and decisions of one issue go up in the order they were written, so one whose send keeps failing holds back the later ones of its issue until it goes up. Between issues, those of which nothing was tried go first, then the one tried longest ago. Before the first post of a poll, tmb asks GitHub which login gh is signed in as; when GitHub does not answer that, nothing is posted, and the post says why it waits.
+- **A kind taken out of the setting is dropped.** At the next sync, each post of that kind that waits or was refused is dropped, with why, and an issue takes its waiting notes and decisions with it. A write to such an issue, or a note on it, drops them at once, in its own transaction, so no text written while `issues` is out of the setting waits to be posted. A save on the dashboard's Sync card drops at once, in its own transaction, first what the setting already left out and then what the save takes out. For example, `notes` is taken out in `config.toml` by hand and turned on again on the card before a sync: the notes that waited are dropped, not posted. So nothing goes up months later because the kind is named again. The same holds when the direction is `pull` again.
+- **Once issues leave the setting, no text of a new issue that is not on GitHub yet goes up without the user's answer.** Issues leave it when `issues` is taken out of `push`, `push` is emptied or the direction is `pull`. An issue being sent then, or whose answer was lost, may be on GitHub already. When it is, an edit made since the send, and what GitHub left out of the new issue, wait as [pending changes](#a-change-the-remote-did-not-take-yet-is-kept) for the user's answer, and say that issues left the setting. The same holds for such a change that already waited to be sent. Naming `issues` again does not send one that waits for the answer. The issue's waiting notes and decisions follow their own kind: once the issue is found on GitHub, they go up while `notes` or `decisions` is still named.
+- **What only holds posts back drops nothing.** Sync switched off, for the project or for issues, an exempt repo, and another repo on the same remote that does not name the kind each hold the posts back, and each post says why. Once that is lifted, the next sync posts what was queued. That includes text written meanwhile to an issue that was already queued, as an issue goes up as it then stands. A new issue, note or decision written meanwhile is not queued: it stays in tmb, and such an issue goes up only when the user edits it.
+- **An exempt repo posts nothing,** whatever the workspace's setting says, and takes no new issue.
+- **An earlier note or decision that did not go up holds back the later ones of its issue.** After a send that failed, was refused access or lost its answer, the later ones wait, and say why. The earlier one goes first at the next try, or is found on GitHub first. Two do not hold back the later ones: one GitHub refused for its own text, which is not sent again by itself, and one whose kind another repo on the remote does not name.
+- **Refused access is no word on the text.** When GitHub answers that the account may not post, that the repo is not found, or that posts came too quickly, the post waits with GitHub's words, and no other is tried in that poll; only where GitHub refuses access to open an issue are notes and decisions still tried. Each post held back this way says so, and the issue of the refused one is tried last from then on, so it holds back no other issue for good. A comment whose issue is locked holds back only that issue's comments. Only a refusal of the text or a field makes a post `refused`.
+- **A local issue becomes the mirrored one.** It keeps its record id, its tasks, notes and links, and gets the remote's id and address. From then on it follows the [rules of a mirrored issue](#a-change-to-a-mirrored-issue-goes-to-the-remote-first), so an agent changes it on GitHub. Its links stay in the record alone.
+- **What GitHub did not take waits.** A priority, a milestone GitHub does not have, a label it left out, and an edit made while the issue was being posted are kept as [pending changes](#a-change-the-remote-did-not-take-yet-is-kept), in the name of whoever asked for them.
+- **A posted issue counts as tmb's own, whichever login sent it.** Its attribution line is no part of its text in the record, in a read and in an edit alike, also once the issue is transferred to another repository tmb reads.
+- **A note or a decision becomes a comment** of its text and its attribution line; nothing marks a decision as one. Its row keeps its text, kind and writer, and takes the comment's id, address and times from GitHub, so the issue shows it where it was posted. Of the edits of the comment on GitHub, the record takes only [the user's own edit of it](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it), since others who may edit there could change what a decision of the user says.
+
+- **Example, an issue.** Under `push = ["issues", "decisions"]` the planner files an issue, a note and a decision on it, and starts a task. The next sync opens the issue on GitHub and posts the decision under it. The note stays in tmb, and the task is still on the same issue.
+- **Example, an older issue.** `issues` is added to the setting while the project has 800 local issues. None goes up. An agent assigns one, and its answer says that it stays in tmb. The user edits its title on the dashboard, and the next sync posts it.
+- **Example, access lost.** The token may not write to the repo, and five notes wait with GitHub's words. The access is given back, and the next sync posts all five.
+- **Example, one post refused.** GitHub answers the first of three issues with "User is blocked" at every try. The first sync ends there, and the other two say what holds them back. The next sync opens those two, then tries the first again. The session start names the first until GitHub takes it.
+- **Example, two notes.** GitHub answers the first of two notes on an issue with a server error. The second waits. A sync at least two minutes on does not find the first on GitHub, sends it again, and then posts the second.
+- **Example, a note.** Under `push = ["notes"]` an agent writes a note on a mirrored issue. It is a comment there after the next sync. A note on a local issue stays local, as nothing puts that issue on GitHub.
+- **Edge case, closed first.** A local issue closed before it is posted is not posted, nor are the notes and decisions that waited with it. When the user opens it again, the issue is queued, not those. When an agent does, it stays local, and the answer says why.
+- **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one whose text GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so a refused one stays local and is written again.
+- **Edge case, the issue is gone from GitHub.** A note or decision that waits for it is refused.
+- **The planner is not told of tmb's own posts** as changes made outside the chat. A close made on GitHub before tmb recorded the post is told.
+- **Edge case, a repo gains a remote.** Its older local issues stay local until the user edits one.
+- **Edge case, named again before a sync.** A kind taken out and named again, with no sync and no write to the issue between, drops nothing, and its posts go up.
+- **Edge case, written to after a lost send.** The answer to an issue's send never came, and the issue is written to while `issues` is out of the setting. When the issue turns out not to be on GitHub, it is dropped. When it is there, what was written since waits as a pending change for the user's answer. The user's own edit, once `issues` is named again and before the issue is found, lets all of it go up.
+- **Edge case, the setting left after an edit.** The answer to an issue's send never came, the user edits its body, and then `push` is emptied. The next sync finds the issue on GitHub. The edit waits for the user's answer, and GitHub keeps the body that was sent. Whether issues left the setting is asked when the issue is found: when `issues` is named again by then, the edit goes up.
+- **Limit.** An edit the new issue still owes GitHub is held back by a setting issues left, not by an exempt repo or by another repo on the remote that does not name `issues`: its title, body, milestone and state are then sent as [any change to a mirrored issue](#a-change-to-a-mirrored-issue-goes-to-the-remote-first).
+- **Edge case, a renamed repo.** While tmb still reads the repo's old name, its posts wait and say so, until tmb is pointed at the new one.
+- **What waits is told.** `tmb sync` counts the posts that wait or were refused, and `tmb sync pending` lists each with why. `tmb doctor` warns of a refused one and of one that waited more than a day, and the session start names the refused ones and those that wait as GitHub refuses access.
+
+**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. Each whole read that began after the send was over looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. It is sent again only when a whole read that began at least two minutes after the send was over holds none. GitHub's list shows a new issue some seconds late, so an earlier read may find the post but never tells that it is missing. So that a later change to another issue does not hide it, each read takes in every issue changed since the send began, until one that began at least those two minutes after the send was over was read whole. Later reads start from the newest change seen again, also when the post stays `sending` for good. A read that goes on from one cut short starts from its own place instead.
+
+- **Example.** GitHub opens the issue and the connection is lost. The next sync reads the new issue, knows its text and ties the local issue to it.
+- **Example, listed late.** The answer is lost, and a sync 3 seconds later does not see the new issue. The post stays `sending`. The sync two minutes on sees it and ties the local issue to it. Had GitHub still not shown it, that sync would have opened the issue again.
+- **Edge case, the issue's address no longer answers.** A lost note on it stays `sending` and says so, since sending it again could make a second comment.
+- **Limit.** After a lost answer, a second one can appear when, before a read finds it:
+    - somebody changes the text on GitHub or deletes the post;
+    - the issue is moved to another repository;
+    - the login is renamed;
+    - GitHub's list still does not show the post two minutes after the send was over;
+    - or a read is cut short after about 10,000 changed items and had passed the time of the send before the list showed the post.
+
+  Nothing GitHub offers tells tmb that a request is a repeat.
+- **Limit.** A comment on an issue that moved can end as one comment on GitHub and two in the record, when tmb reads the new repository before it learns of the move.
+- **Limit.** A label removed on GitHub between a lost send and its first read is asked for again.
+- **Limit.** A sign-in with no user, such as an app's token, has no login: the text and the time alone tell a lost post.
+
+### An edit of the user's text is taken only when the user made it
+
+**A text of the user's that changed on the remote comes into the record once GitHub says that only the user edited it; an edit of anybody else's is noted beside the record's text.** Who may edit an issue or a comment on GitHub is not only its author, and the issue itself does not say who did. The record's text is what agents work from, so another's words must not stand there as the user's.
+
+The user's texts are the title and body of an issue by [the project's account](#a-mention-of-the-projects-account), the body of a comment by it, on an issue or a pull request, and the body of a note or a decision tmb posted. With no `account` set, the login `gh` is signed in as counts, where the sync knows it. With neither known, every edit is taken, and so are the edits of a pull request's own title and description. An item the record does not hold yet comes in with the text it has.
+
+```mermaid
+flowchart LR
+    D["A text of the user's differs on the remote"] --> N["Noted as checking; the record keeps its text"]
+    N --> A{"Who edited it since the record's text?"}
+    A -->|"only the user"| T["taken: the row gets it, by an event with the editor and the time"]
+    A -->|"somebody else, or not certain"| O["open: noted with the editors, and the user is asked"]
+    A -->|"somebody else, who only ticked or unticked checkboxes, in no posted note or decision"| T
+    A -->|"nobody: never edited"| G["gone"]
+    A -->|"no answer"| N
+    O -->|"the user takes the remote's"| T
+    O -->|"the user keeps their own"| K["kept: due to be put back on the remote"]
+    K -->|"the remote shows the user's text"| G
+    K -->|"the remote shows yet another text"| N
+```
+
+It holds for every way in: a poll, a listener's event, an item read late and GitHub's answer to a change tmb sent. Of that answer, only the very text the user's change asked for is taken at once; any other in it is noted. One more GraphQL request asks for the versions, up to 100 items in each, and only in a poll that has such an edit, or in a change of the user's own whose read finds one. The states are in [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users), the rows in [`remote_edits`](#remote_edits).
+
+- **Example 1: the user's own edit.** The user fixes a typo in their issue on GitHub. The next poll takes the text, by an event that names their login and carries GitHub's time.
+- **Example 2: somebody else's.** Ann rewrites the user's issue on GitHub. The record keeps the user's text and its attribution, and one `open` row holds Ann's text, her login and the time. The issue's other fields, such as its labels, come in as ever.
+- **Example 3: an edit under a later one by the user.** Ann adds a line, then the user fixes a typo below it before a poll ran. The text now on GitHub is the user's newest, but holds Ann's line too: the row is `open` and names both, the user last. Each place that asks says that the newest edit is the user's own, which keeping the record's text replaces too: "ann edited it at 10:02, then you at 10:15. The newest edit is your own: keeping yours replaces it too, with the text from before both".
+- **Example 4: a posted decision.** The user edits the comment of a decision on GitHub, and the decision in the record gets the new text. When Ann edits it, or blanks it, the decision stands as the user made it, and a row is `open`. The record holds no comment without a text, so a blank can only be answered with `mine`, and one the user made themselves leaves the record's text as it is, until GitHub's time of the comment moves: a comment blank then is a new edit, and GitHub is asked again who made it.
+- **Example 5: GitHub does not answer.** The request for the versions fails. The record keeps its text, the row stays `checking`, and the next poll asks again.
+- **Edge case.** GitHub answers but does not say who, as when a version names no account, the versions left out hold the record's text, or an older server lacks the fields. Nobody else is proven and neither is the user: the row is `open`.
+- **Edge case.** The text changes on GitHub again. The one row takes the newer text with a new token and is asked about again; an `open` one stays open meanwhile. When GitHub shows the record's text again, the row is `gone`.
+- **Edge case.** The user changes a text in tmb that has such a row. Nothing is sent over the other's edit before the user answered it ([below](#an-edit-that-meets-a-change-of-the-users-own)), and changes to other fields go out.
+- **Edge case.** The text settles [the last outcome](ISSUES.md#closing-an-issue). Only a text the record took closes the issue.
+
+Three edits come in as the user's though somebody else, or an agent, made them:
+
+- **One made before tmb first read the text.** The record had no text of the user's to keep. Example: Ann rewrites the user's issue, and only then is the project set up for sync. The issue comes in with Ann's text.
+- **One an agent makes on the remote under one of the user's logins.** GitHub names the login alone, so it cannot tell the two apart. Example: the planner edits the issue's body with `gh`, signed in as the user. The next poll takes the text as the user's own. So the planner is told not to edit a text there while an edit of it is `open`.
+- **One of the attribution line alone.** The text itself is the same, so it is taken unasked and no row is made. Example: Ann changes the line below a comment of the user's from "Posted by Claude" to "Posted by Codex". The record then names Codex too. A note or a decision tmb posted keeps what the record says of it.
+
+### Somebody else's ticks are taken, and an outcome waits for a confirmation
+
+**An edit by somebody else that only ticks or unticks checkboxes in an issue's body or an ordinary comment is taken unasked, and a required outcome it ticks closes no issue until the user or the planner confirms it.** Whoever may tick on GitHub is trusted for what the record shows, not for the close. Ticks alone means the same lines in the same order, each changed one an item of a list whose `[ ]` or `[x]` alone differs. With any other change of the text, or another attribution line, the whole edit asks as before. So do ticks alone in a posted note or decision: what the user decided changes only by their answer.
+
+The row is `taken`, or `ticked` where somebody else, or nobody known, ticked a [required outcome](ISSUES.md#closing-an-issue) of an issue in it. The text comes in by an event that names the newest editor who is not the user.
+
+**A tick is its ticker's.** The versions' texts say who ticked which outcome: the first version that shows it met since it was last unmet. One that the user ticked needs no confirmation, whoever else edited the text. Where the versions do not say, the outcome waits and names nobody.
+
+- **What it holds back.** While the body shows an outcome as met whose newest tick is a `ticked` row's, no close of tmb's own goes out. Once the issue's work is merged and its outcomes are settled, the row's `why` says who ticked it and what it waits for, the planner is told, and the issue is under [Needs attention](ROLES.md#parallel-sessions).
+- **The confirmation.** issue_get shows such ticks in `ticks_to_confirm`: the row's id and each outcome with who ticked it when. `issue_confirm_ticks` confirms them by that id, by the user, or by the planner once it checked the evidence itself, as ticking an outcome is the planner's work. An outcome that is not met is unticked on GitHub, as `issue_update` refuses an agent the body of a mirrored issue. `tmb sync pending` asks the user on a terminal. The row is then `taken`, and an issue nothing else keeps open closes.
+- **None is needed** for an outcome that was unticked again, that a later text ticked, or that was reworded, nor for a comment's ticks, as they close nothing.
+
+- **Example 1.** Ann ticks the last outcome of an issue whose work is merged. The record shows it ticked, by her. The issue stays open, and closes once the planner checked the outcome and confirmed it.
+- **Example 2.** Ann ticks an outcome and corrects a word below it. The whole edit is `open`, and the user is asked.
+- **Example 3.** Ann ticks a checkbox in the comment of the user's decision. The decision keeps its text, and the row is `open`.
+- **Example 4.** Ann ticks an outcome, unticks it, and the user ticks it. The issue closes with no confirmation.
+- **Example 5.** Between two polls Ann ticks one outcome and the user the other. One row is `ticked`, and only Ann's outcome waits for a confirmation, with her name.
+- **Edge case.** Ann ticks one outcome and Bob another. The issue waits for both, each with its own name, whether one poll finds them or two.
+- **Edge case.** GitHub does not say who ticked. The ticks are taken and wait for a confirmation, as by somebody else.
+
+### The user answers somebody else's edit
+
+**Each `open` row is a question to the user: GitHub's text, or their own.** issue_get shows it in `remote_edits`, with both texts, every edit since the text in force and when, those by the user's logins as `yours`, beside the rows that are answered and not on GitHub yet. `tmb sync pending` lists them across issues and asks on a terminal. The answer names the row, its token and whose text to keep, `remote` or `mine`, for many rows in one call of issue_answer_edits.
+
+- **Where the user answers.** On the dashboard, the page of the issue or the pull request marks the text itself, "Edited by ann on GitHub", and its Compare button shows both texts with every editor and says what "Keep mine" does before it is pressed. A `kept` text is marked "GitHub shows another text". The issue's page also confirms [somebody else's ticks](#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation). With two or more edited issue titles open, the Issues page answers them together in one dialog. On a terminal it is `tmb sync pending`, and in chat the planner.
+- **How it is asked.** The planner is [told of each edit that opened](#a-change-the-remote-did-not-take-yet-is-kept), shows the user both texts and asks. `tmb doctor` warns of one that waited more than a day.
+- **Who works by the text meanwhile.** The answers of `task_start`, `task_brief` and `feature_brief` hold `openEdits`, one line for each issue they serve that has such an edit, also one that [meets a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own). It says how many texts were edited and by whom, never the new text. Example: "Issue 01K…: 1 text was edited on GitHub by ann. The text in force stands until the user answers; issue_get shows both."
+- **`remote`.** The record takes GitHub's text with its attribution, by an event that names the editor, as it takes an edit of the user's own. The row is `taken`. A text that settles [the last outcome](ISSUES.md#closing-an-issue) closes the issue.
+- **`mine`.** The row is `kept`. Nobody is asked again until GitHub shows another text.
+- **Each answer is settled by itself.** One refused holds back none of the others, and the result says what came of each. An answer is refused with the row as it stands when its token is for an older text, while GitHub is still to be asked who edited the newer one, and when [a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own) waits on the same text, and while the user's text [is being put back](#a-text-the-user-kept-is-put-back-on-the-remote).
+- **Only the user answers.** The planner may pass on an answer the user gave in chat, with the user's words in `said`, which the event keeps. Any other agent is refused, and so is the planner without `said`.
+
+- **Example 1.** Ann retitled two of the user's issues. The user takes one title and keeps the other in one call: the first row is `taken`, the second `kept`.
+- **Example 2.** Ann edits the text again after it was shown to the user. The answer with the old token does nothing, and its result holds the newer text and its token.
+- **Edge case.** The user answers a `kept` row again. The answer counts anew: `remote` takes GitHub's text after all, and `mine` has a text that GitHub refused sent once more.
+
+### A text the user kept is put back on the remote
+
+**Where the sync direction is `bidirectional`, for the item's own repo and for the one that [decides for its remote](#repos-on-one-remote), the next poll puts a `kept` text back on GitHub, over the very text the user answered and no other.** It covers an issue's title and body, a comment on an issue or a pull request, a review comment, and a posted note or decision. The direction alone decides, not `sync.issues.push`: the user asked for this very text. After it took what is new and sent [the waiting changes](#a-change-the-remote-did-not-take-yet-is-kept), the poll reads the item right before the write:
+
+| GitHub holds | What tmb does |
+|---|---|
+| The record's text | Sends nothing. The row is `gone` |
+| The text the user answered, by its token | Sends the title or the body, with its attribution line. The row is `gone` once GitHub's answer shows the text |
+| Another text | Sends nothing. The text is noted like any new edit, and the user is asked anew |
+
+Where nothing is sent, the row stays `kept`, and its `why` says the reason, which every place that shows the row gives. No text goes out for a row the user did not answer.
+
+- **Example 1.** Ann rewrote the user's comment and the user kept their own. The next poll reads Ann's text, replaces it and ends the row.
+- **Example 2: the answer to the write is lost.** The row stays `kept`. The next poll reads the user's text on GitHub and ends the row, with no second write.
+- **Example 3: under `pull`.** GitHub goes on showing Ann's text and the record the user's. Once the direction is `bidirectional`, the next poll sends it.
+- **Example 4: GitHub refuses the write,** as the account may not edit there. It is not tried again until the user answers the row again or the direction was changed.
+- **Edge case.** No network, a rate limit or a 5xx: the next poll that may ask tries again.
+- **Edge case.** The user changes the title or body in tmb before the poll. That newer text replaces the one they answered, with no second question, and the row ends.
+- **Edge case: the user changes it while the kept text is on its way.** The older text could land after the newer one, so the newer one waits as a [pending change](#a-change-the-remote-did-not-take-yet-is-kept) until that send is over, and a later sync sends it. `sending_until` on the row marks the send, and goes once GitHub answered or the send never left. A poll that died, or an answer that was lost, holds the text back only until that time, two minutes after the send began.
+
+### An edit that meets a change of the user's own
+
+**When a change of the user's own waits on a text that somebody else edited, the user is asked one question.** While GitHub is still to say who edited it, the change waits. Once the row is `open`, the change is in [`conflict`](#a-change-the-remote-did-not-take-yet-is-kept) with GitHub's text and every edit of it beside it, the user's own among them, and it takes the answers of any conflict; `remote_edits` leaves the row out. The two texts are never [merged](#both-sides-changes-are-merged), since a merge would send Ann's words as the user's.
+
+**An edit no poll has seen is held to the same rule.** Each send of a title or a body reads the issue first. Where GitHub shows a text that is neither the record's nor the one asked for, tmb notes it and asks GitHub who made it, before anything is merged or sent:
+
+| Who made it | What becomes of the change |
+|---|---|
+| Only the user | The record takes the text, and the change is merged with it and sent, with no question. A title is one value, so the user is asked where both changed it |
+| Somebody else, who only ticked or unticked checkboxes | The same, and a required outcome they ticked [waits for a confirmation](#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation) |
+| Somebody else, or not certain | The change is in conflict with the whole of GitHub's text, and nothing is sent |
+| GitHub does not answer | The change waits, its `why` says so, and the next poll asks again |
+
+- **Keeping their own** sends the change over the text shown, and the row is `gone`.
+- **Keeping GitHub's** drops the change and takes GitHub's text at once. The row is `taken`.
+
+- **Example.** Offline, the user retitles an issue in tmb, and Ann retitles it on GitHub. The next poll finds both: one conflict shows the user's title and Ann's, and names her. No title is sent before the answer.
+- **Example, an unseen edit.** Ann adds a sentence to the last paragraph of the user's issue. Before a poll ran, the user rewords the first one on the dashboard. The two would merge cleanly, and yet nothing is sent: the user is asked, their side holds their own words alone, and GitHub's side is Ann's whole text with her name.
+- **Example, an unseen tick.** Ann ticks the last outcome, and the user rewords the introduction before a poll ran. Both stand on GitHub, and the issue stays open until the tick is confirmed.
+- **Edge case.** The user asks for the very text Ann's edit left. It is then their own, and there is nothing to send or to ask.
+- **Limit.** GitHub takes no conditional write. An edit made between that read and the write is replaced unseen.
+- **Edge case.** GitHub's text changes again while the user is asked. The conflict shows the newer text, and its editor once GitHub said who, and an answer to the older one replaces nothing.
+- **Edge case.** GitHub shows the text the change was made over again. Nothing is in the way any more, and the change is sent.
+
 ### Every kind of repo
 
 **The record keeps what happened, a setting keeps the choice, and the remote's own id ties a row to its item on the remote.**
@@ -717,7 +925,7 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 | A second clone of the same repo on one machine | A second project with its own record. A task's worktree is not a clone: it shares its project's record | |
 | The same repo on a second machine | The record is per machine and out of git. Mirrored issues come back with the first full pass. Local issues, tasks and runs stay on the first machine | |
 
-- **Edge case 3.** A repo gains a remote later. Its local issues stay local; one that belongs on the remote is created there.
+- **Edge case 3.** A repo gains a remote later. Its local issues stay local; one that belongs on the remote is created there, or [posted by the user's edit](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) under `sync.issues.push`.
 - **Edge case 4.** A repo loses its remote, or the user loses access. The mirrored rows are kept and marked gone from the remote; nothing is deleted.
 
 ## 1. Outcomes are recorded at gates
@@ -747,7 +955,7 @@ flowchart TD
 | Comment | Notes and decisions on an issue. A decision stays in force until a later one says it replaces it, within its scope; one that conflicts with an earlier decision without saying so is settled by the user, never by date |
 | Feature branch | A branch tasks are fast-forward merged into, its base, its state and its repo |
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
-| Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |
+| Run | One start of a worker, the reviewer or a created agent, on a task, a review or the work its start names: start, end, how it ended, its cost |
 | Check run | The checks run on a commit, each command and its result: start and end |
 | Review | A verdict on a commit or a feature branch, a reviewer's or the planner's ruling on a panel review, or a panel reviewer's report or answer; its findings, and the run that wrote it, if any |
 | Gate decision | Each allow and deny the engine gave at a gate, and why |
@@ -762,16 +970,16 @@ flowchart TD
 **Work worth keeping is an issue with its tasks. Ad hoc work in the chat leaves no record.** A task always belongs to one issue; there is no task without one.
 
 - **Example 1, synced.** A teammate assigns the user an issue on the remote. The syncer brings it into the record, the planner cuts tasks under it, and its state and comments follow the remote.
-- **Example 2, local only.** The user tries an exploratory fix. The planner opens an issue in the record only, and cuts tasks under it. Nothing reaches the remote.
+- **Example 2, local only.** The user tries an exploratory fix. The planner opens an issue in the record only, and cuts tasks under it. Nothing reaches the remote, as `sync.issues.push` does not name `issues`.
 - **Example 3, no record.** The user asks the planner for a throwaway review page and updates to it. That is conversation: no issue, no task, no run.
-- **Edge case 1.** The exploratory fix proves worth sharing. The planner creates it on the remote, and the syncer brings it into the record as a mirrored issue, which is synced. The local issue and its tasks stay as they are.
+- **Edge case 1.** The exploratory fix proves worth sharing. With `issues` in `sync.issues.push`, the user's edit of the issue [posts it](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), and it keeps its tasks. Otherwise the planner creates it on the remote, and the syncer brings it into the record as a mirrored issue, which is synced. The local issue and its tasks stay as they are.
 - **Edge case 2.** The planner is unsure whether a request is worth a record. It asks the user; it never opens an issue to cover a chat.
 - **Edge case 3.** Ad hoc work still costs tokens. The session's own cost counts them; no task does.
 
 | Work | In the record | On the remote |
 |---|---|---|
 | A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone, state or status is written to the remote first; one to its labels, type, assignees or priority too under `sync.issues.direction = "bidirectional"` with `sync.issues.push = ["fields"]` |
-| A local issue | Issue and tasks | Nothing |
+| A local issue | Issue and tasks | Nothing, or the issue once [posted](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) under `sync.issues.push` |
 | Ad hoc work in the chat | Nothing | Nothing |
 
 ## 2. A start and an end are two events
@@ -780,6 +988,12 @@ A run and a check run each write their start before any work. The end is a secon
 
 - **Example.** A check run starts at close and writes its start. When the checks end, a second event adds the result. The start is never edited into an end: the record only adds events, and the current state is derived from them.
 - **Edge case.** A start without an end is a finding: the work is still running, or it stopped without saying so.
+
+**A run of a review's tests is two events of its feature branch, and no table holds it.** Each time tmb starts a [`pr_tests`](CONFIG.md#pr_tests) command for a review, at one commit, it writes an `updated` event of the `feature` with `suite_run` in its data: an id, the strategy that adds the suite, the commit, and `at`, whether that is the `tip` or the `base`. The end is a second event with the same id and `problem`: null when the run gave a report, else why it gave none that counts. The events' own times are the start and the end, and their actor is tmb's `lifecycle`. The fold changes no row for them. `feature_brief` reads them to say [how long the review took](../flows/3_WORKFLOW.md#how-long-a-review-took).
+
+- **Example.** A review opens, and a test fails at the tip. tmb runs the suite at the tip, then at the base: two starts and two ends. The pass reuses the kept results, so it records nothing, and so does a call that waits for a run another call has going.
+- **Edge case.** The server dies while the suite runs. Its start stands alone, and the next opening records a run of its own.
+- **Edge case: the record is locked.** A start or an end that cannot be written is left out, and neither fails nor repeats the run. A run whose start was not saved writes no end.
 
 ## 3. Every record names what it belongs to and who made it
 
@@ -822,6 +1036,7 @@ stateDiagram-v2
     [*] --> running: the gate allows the start
     running --> finished: a worker's task left in progress
     running --> finished: a reviewer recorded a verdict, a panel report or an answer
+    running --> finished: the agent of a run on no task and no branch ended by itself
     running --> stopped: any other end
     running --> stopped: the host failed to make the agent
     finished --> [*]
@@ -830,7 +1045,7 @@ stateDiagram-v2
 
 | A run ends as | When |
 |---|---|
-| Finished | A worker's task left in progress, or a reviewer recorded a verdict, or its report or answer in a [panel](../flows/3_WORKFLOW.md#panel-review) |
+| Finished | A worker's task left in progress, or a reviewer recorded a verdict, or its report or answer in a [panel](../flows/3_WORKFLOW.md#panel-review), or the agent of a run on no task and no feature branch, such as a created role's, ended by itself |
 | Stopped | Any other end, or the host failed to make the agent |
 
 - **Example.** A reviewer gives neither a verdict nor a panel report or answer. Its run is stopped.
@@ -857,7 +1072,7 @@ stateDiagram-v2
 
 **A run names its host and its effort, and says where the effort came from.** The effort is the one the host's transcript says the run ran at. Until the stop brings it, it is the one the start asked for: the start's own, else its role's on that host. One tmb filled in later is marked `backfilled`, and an unknown one stays empty. A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
-**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`, `max_budget`, `input_required`. An abandoned task's runs are `canceled`, with the abandonment's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. One that reached [the most it may spend](ADAPTERS.md#a-role-on-the-users-own-api-key) is `max_budget`, with the limit in the detail. A run that ended after [its role asked a question](ADAPTERS.md#a-role-that-asks-a-question) is `input_required`, with the question as the detail. A run its host resumes loses its cause, except when a later prompt follows a run that ended `input_required`: that prompt starts a run of its own. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
+**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`, `max_budget`, `input_required`. An abandoned task's runs are `canceled`, with the abandonment's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. One that reached [its turn limit](ADAPTERS.md#a-worker-or-reviewer-on-another-host) on Claude Code is `max_turns`. One that reached [the most it may spend](ADAPTERS.md#a-role-on-the-users-own-api-key) is `max_budget`, with the limit in the detail. A run that ended after [its role asked a question](ADAPTERS.md#a-role-that-asks-a-question) is `input_required`, with the question as the detail. A run its host resumes loses its cause, except when a later prompt follows a run that ended `input_required`: that prompt starts a run of its own. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
@@ -875,7 +1090,7 @@ stateDiagram-v2
 
 - **`computed` is still not the bill.** It is the tokens at list prices, as an `estimate` is; tmb does not know a discount or a contract rate.
 - **`vendor_reported` says whose figure it is, not that it was charged.** Claude Code's documentation calls its own cost figure an estimate too.
-- **It is worked out when it is read, not stored.** `billing` never changes after the start, so a column would hold the same fact twice. A run's and a session's record give it as `amountSource`, which is null when nothing was priced. An amount computed again keeps its source.
+- **It is worked out when it is read, not stored.** It follows from `billing` alone, so a column would hold the same fact twice, and would go stale when [the host's own word](#how-a-run-was-billed-and-by-whom-its-model-was-served) replaces the billing. A run's and a session's record give it as `amountSource`, which is null when nothing was priced. An amount computed again keeps its source.
 - **tmb's figure and the host's stand side by side.** A run gives the host's as `vendorReportedCost`, `{source, amount, currency}`. Neither replaces the other, and no sum adds them. `run_list` gives `amount`, `amountSource` and `vendorReportedCost` of each run.
 - **Example.** A task has a run on Codex, billed as `api`, and one on Claude Code, on a subscription. Each used 1,000,000 input tokens of a model at $3 per million. The first is `computed`, $3, and the second `estimate`, $3. The host of the second reported $2.90, which stands beside its amount as `vendor_reported`.
 
@@ -1033,7 +1248,7 @@ flowchart TD
   - **Edge case 1.** A role has fewer than 20 finished runs in the 30 days. Its threshold is 15 minutes for the worker, 5 for the reviewer and 30 for any other role.
   - **Edge case 2.** A worker waits an hour on a long build and writes nothing. It is `quiet` and it is working: a judgment is not a fact, so tmb never ends a run for it.
   - **Edge case 3.** The host cannot tell, or the record names no subagent for the run. It is `unknown`, and the planner reads the task's trail instead.
-- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
+- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)). A reviewer's run has no task: a new reviewer takes over the branch ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#feature-branch-review)).
 - **Last activity needs no heartbeat.** The host is asked when a list is read; nothing polls.
 - **Nothing is ended for the agent.** tmb lists what has no end and deletes nothing.
 
@@ -1083,14 +1298,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 72` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 74` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file and append-only. A rebuild leaves them alone.
 
@@ -1113,7 +1328,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK, but for two of [`messages`](#messages): which states a message may have depends on its kind, and only the user's notice names no session.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `pending_changes`, `remote_guards`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `pending_changes`, `remote_edits`, `remote_guards`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -1157,6 +1372,10 @@ erDiagram
     issues ||--o{ issue_links : "to"
     issues ||--o{ pending_changes : "changed by"
     issues ||--o{ remote_guards : "guarded by"
+    issues |o--o{ pending_posts : "posted by"
+    comments |o--o{ pending_posts : "posted by"
+    issues |o--o{ remote_edits : "edited in"
+    comments |o--o{ remote_edits : "edited in"
     pull_requests |o--o{ comments : "has"
     pull_requests ||--o{ failed_checks : "failed"
     pull_requests ||--o{ passed_checks : "passed"
@@ -1201,12 +1420,12 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, `pending_post`, `remote_edit`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
 | `actor_kind` | TEXT | NOT NULL | `human`, `agent`, or `tmb` for a write no person or agent made |  |
-| `actor_role` | TEXT | nullable | `planner`, `worker`, `reviewer` or a role the project created, checked by the engine |  |
+| `actor_role` | TEXT | nullable | `planner`, `worker`, `reviewer` or a role the project created, checked by the engine; rows of earlier versions may hold `curator` |  |
 | `actor_host` | TEXT | nullable |  |  |
 | `actor_source` | TEXT | nullable | Which part of tmb wrote it: `syncer`, `upgrade` or `lifecycle`. Set only for a `tmb` actor |  |
 | `actor_session` | TEXT | nullable | The `sessions.id` of the session the agent acted in. NULL for the user at a terminal and for tmb, for an agent whose host gave no session id, and on every event from before version 23. CHECK: set only for an `agent` actor |  |
@@ -1303,6 +1522,44 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `token` | TEXT | nullable | Stands for `theirs`, for the user's answer |
 | `sending_until` | TEXT | nullable | Set with a `sending` row and right before each send: until then the run that set it may still send the change, so no other does. It stays with the row, settled or replaced too, as the time the send ended where the remote took the value or its answer never came, and is NULL where no send may have reached the remote, or the remote took nothing. A body the remote was read to hold already is marked with the time that read began. Of a body that settles the outcomes the mark goes once the issue, read after that time, [holds one unticked](ISSUES.md#closing-an-issue). A time further ahead than a send can last, as after a clock was put back, holds nothing up |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is the user who asked for it |
+
+#### `pending_posts`
+
+**One row per local issue, note or decision to be posted on the remote, written in the transaction of the write that asks for it.** Only a write of the user or an agent asks, while [`sync.issues.push`](CONFIG.md#sync) names its kind; for an issue with no live row, [only the user's](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind). An issue and a comment each have at most one live row, `waiting`, `sending` or `refused`; a settled row stays and never changes. Record kind `pending_post`.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `issue_id` | TEXT | nullable | FK → `issues.id`. The local issue to post. CHECK exactly one of it and `comment_id` is set |
+| `comment_id` | TEXT | nullable | FK → `comments.id`. The note or decision to post |
+| `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#pending_postsstate--a-local-issue-or-comment-to-be-posted) |
+| `why` | TEXT | nullable | Why it waits, was refused or was dropped, in plain words |
+| `asked_at` | TEXT | NOT NULL | When it was asked for |
+| `sending_until` | TEXT | nullable | Until when a send of it may run |
+| `sent` | TEXT | nullable | CHECK valid JSON when set. What was sent and by which login, `sender`, so a later read recognises it on the remote. `writtenOut` in it says why issues had left the setting when the issue was written to during its send |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is who asked for it |
+
+#### `remote_edits`
+
+**One row per edit found on the remote of a text of the user's that the record did not take before it was known who made it.** [When one is written, and how it ends](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it). A text has at most one live row, `checking`, `open` or `kept`; one that ended stays and never changes. Record kind `remote_edit`.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `issue_id` | TEXT | nullable | FK → `issues.id`. The issue whose text it is. CHECK exactly one of it and `comment_id` is set |
+| `comment_id` | TEXT | nullable | FK → `comments.id`. The comment, note or decision whose text it is |
+| `field` | TEXT | NOT NULL | `title` or `body`; a comment has only a `body` |
+| `theirs` | TEXT | NOT NULL | The remote's text, a body without its attribution line |
+| `decided_by`, `agent_family` | TEXT | nullable | What that line says, for the row to take with the text ([ENUMS.md](../contributing/ENUMS.md#issuesdecided_by--whose-decision-a-post-carries)) |
+| `editors` | TEXT | nullable | CHECK valid JSON when set. The edits it was judged by, newest first: every one since the text in force, the user's own among them, or on a `taken` row the one the user alone made. Each has the `login`, `null` for an account the remote no longer names, the time, `at`, and `yours`, whether it is one of the user's logins; without `yours` it is somebody else's. On a `ticked` row each has `ticked` too, the required outcomes it ticked. NULL while the remote is still to be asked about this text |
+| `sure` | INTEGER | nullable | CHECK 0 or 1, and NULL with `editors`. 1 when `editors` are all there were |
+| `token` | TEXT | NOT NULL | Stands for `theirs`, for the user's answer; another text has another |
+| `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users) |
+| `why` | TEXT | nullable | On a `kept` row, why the user's text was not put back on the remote; NULL before it was tried. On a `ticked` row, that its outcomes alone keep the issue open; NULL before a close was due |
+| `refused` | INTEGER | nullable | CHECK 0 or 1. 1 when the remote refused the text for good, so that it is [not tried again](#a-text-the-user-kept-is-put-back-on-the-remote) until the user answers anew or the setting changes |
+| `sending_until` | TEXT | nullable | Set right before each send of a `kept` text: until then it may still reach the remote, so [no newer text of the user's is sent](#a-text-the-user-kept-is-put-back-on-the-remote). NULL with no send on its way |
+| `remote_updated_at` | TEXT | nullable | The remote's update time of the item when it showed this text |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 #### `remote_guards`
 
@@ -1428,9 +1685,9 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note's and a decision's body never changes; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
 | `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). With the login it decides what the planner is told of a post ([ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)); NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
-| `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one an older tmb published |  |
-| `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
-| `url` | TEXT | nullable | A comment's page on the remote. NULL for a note and a decision |  |
+| `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one [posted](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), by this tmb or an older one |  |
+| `remote_created_at` | TEXT | nullable | When a comment was written on the remote, or a note or a decision posted there. NULL for any other note and decision |  |
+| `url` | TEXT | nullable | A comment's page on the remote, a posted note's or decision's too. NULL for any other note and decision |  |
 | `review_comment` | INTEGER | nullable | 1 for a review comment, written on a pull request's change, and 0 for any other comment. NULL for a note and a decision |  |
 | `path` | TEXT | nullable | The file a review comment is on. NULL for any other row |  |
 | `line`, `start_line` | INTEGER | nullable | The line a review comment is on; when it is on several, the last and the first. NULL for any other row, and where the remote names none, as on a whole file |  |
@@ -1454,8 +1711,8 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `updated_at` | TEXT | nullable | When a comment last changed |  |
 
 - **Example.** A comment is edited on the remote. The row's body follows it, and each version stays in `events`.
-- **Edge case.** A decision is local even on a mirrored issue. The syncer never sends it, and never changes it.
-- **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table keeps an address only for a comment, in `url`, so `issue_history` shows it. The syncer then meets it as a held row and skips it, so the record's text stands.
+- **Edge case.** A decision is local even on a mirrored issue, unless `sync.issues.push` names `decisions`. The syncer then [posts it](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), which fills its remote columns and its `url` by one `updated` event, and changes nothing else of it.
+- **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table keeps an address only for a comment, in `url`, so `issue_history` shows it. The syncer then meets it as a held row, whose text changes only by [the user's own edit of it](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it). Its comment may hold the text in another form: where GitHub says that it was never edited, nothing is taken and nothing is asked.
 
 #### `pull_requests`
 
@@ -1488,7 +1745,7 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 | `lock_reason` | TEXT | nullable | As [`issues.lock_reason`](#issues) |
 | `commit_count`, `additions`, `deletions`, `changed_files` | INTEGER | nullable | How many commits it holds, how many lines it adds and removes, and how many files it changes. From the [batched ask](#the-remote-columns), as are the columns from `mergeable` to `commits_cut` below: NULL until it next asks for the pull request or a [backfill](#a-backfill-runs-only-on-the-users-yes) reads it, or when the remote does not give the field |
 | `mergeable`, `merge_state` | TEXT | nullable | Whether it can merge, and how it stands, in the remote's words in lowercase ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)). A snapshot of the last ask, not kept fresh between asks: GitHub works them out late and says `unknown` until then |
-| `in_merge_queue` | INTEGER | nullable | 1 while it waits in the merge queue, else 0 |
+| `in_merge_queue` | INTEGER | nullable | 1 while it waits in the merge queue, else 0, also once it ended. The queue is read only of an open one, so one that had ended before its first read keeps NULL |
 | `merge_queue_position` | INTEGER | nullable | Its place in the merge queue. NULL when it is in none |
 | `reactions` | TEXT | nullable | CHECK valid JSON when set. As [`issues.reactions`](#issues) |
 | `reviews_cut` | INTEGER | nullable | 1 when it has more reviews than the 50 newest, which are all one ask reads; else 0 |
@@ -1668,7 +1925,7 @@ One row per check that passed on a pull request linked to local work (trustmybot
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.`. The upgrade to version 39 gives each row that named none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the row's own last change |  |
 | `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
 | `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start records it when given, also on a reopen of a branch that had none; else NULL. Information only ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-feature-branch)) |  |
-| `panel` | TEXT | nullable | The panel review the user approved, as JSON: `commit`, the tip it judges; `hosts`, the host ids in order; `approval`, the user's yes as the planner words it; and `at`. It holds at its own commit only. NULL with no panel, and on a row from before version 66 |  |
+| `panel` | TEXT | nullable | The panel review the user approved, as JSON: `commit`, the tip it judges; `hosts`, the host ids in order; `approval`, the user's yes as the planner words it; `at`; and `base`, the commit of the base branch it is judged against, absent on a panel recorded before tmb kept it. It holds at its own commit only. NULL with no panel, and on a row from before version 66 |  |
 | `opened_review` | TEXT | nullable | The ordinary review the planner last asked to open, `standard` or `deep` ([ENUMS.md](../contributing/ENUMS.md)), stored before its tests run. It holds at every later tip until the planner asks for the other ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#feature-branch-review)). NULL before the first, and on a row from before version 68 until the next |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
@@ -1720,7 +1977,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `launch_folder` | TEXT | nullable | The folder the host session was launched in, as its session start gave it: relative to the project root, with forward slashes, `.` for the root itself (trustmybot/tmb#1021). Written with the row and never changed after. NULL when it is not known or lies outside the project |
 | `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
-| `billing` | TEXT | nullable | How the host was billed when the session started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing), or `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |
+| `billing` | TEXT | nullable | As [`runs.billing`](#runs), for the session itself |
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
 | `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Made once, when the session is first listed, named or sends a message, from the host's name or its id, and changed by the user alone |
 | `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
@@ -1747,7 +2004,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped; for a run that continues a conversation with [an answer](#questions), the run that asked. NULL on a run from before version 25 |  |
-| `role` | TEXT | NOT NULL | `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
+| `role` | TEXT | NOT NULL | `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine; rows of earlier versions may hold `curator`; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` holds only what the host reported the run ran on, exactly as reported: no list of models is consulted and no id is rewritten. It is NULL when the run opens, whatever the start asked for, and set at the run's stop to the model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. A stop with no transcript evidence (no cost, a usage source other than `transcript`, or no models) sets nothing, so a run that ended without a transcript keeps it NULL, unless its `host_report` names one; a later stop of a reopened run applies the same rule. A message Claude Code marks `<synthetic>` names no model. Before this rule a start wrote the name it asked for here. The upgrade to version 48 corrected each ended run that held `opus`, `sonnet`, `haiku` or `fable`: `model` became the one its `cost` shows did most of the work, by the same rule whatever its usage source, or NULL when the cost names no exact model. A run still open then was left for its own stop. Both NULL on a run from before version 28 |  |
 | `requested_model` | TEXT | nullable | The model the run's start asked for, such as the Agent call's `model`, often an alias such as `sonnet`. Set when the run opens and never changed; until `model` is set it alone says which model was meant, and the dashboard shows it as "asked: sonnet". NULL where the start named none, and on a run from before version 41, unless the upgrade to version 48 moved the short name its `model` held here, by an `updated` event |  |
@@ -1765,7 +2022,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-at-list-prices-not-the-bill) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44 until the [price copy](#prices-are-copied-once-a-day) has looked for its split. CHECK `amount IS NULL OR json_valid(amount)` |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `host_report` | TEXT | nullable | JSON: what the host reported of the run on its own output, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended. NULL on every other run, and on one from before version 61. See below. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
-| `billing` | TEXT | nullable | How the run's `host` was billed when the run started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing), or `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |  |
+| `billing` | TEXT | nullable | How the run was billed: `subscription` or `api`, checked by the engine. Written with the row from the user's answer in [`host_billing`](CONFIG.md#host_billing), or as `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key), which nothing changes. Else set again once the host's session file says it ([which host does](ADAPTERS.md#how-a-run-was-billed)), and a later reading that does not say keeps it. NULL is unknown: the host did not say and the user gave no answer or "Not sure", or a row from before version 65 whose host said nothing since |  |
 | `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -1789,11 +2046,25 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 ##### How a run was billed and by whom its model was served
 
-**`billing` is the user's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+**`billing` is what the host's own session file says, else the user's answer, and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key.** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+
+What decides `billing`, the first that says it:
+
+| Order | Source | When it is stored |
+|---|---|---|
+| 1 | tmb's own start [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `api` for the run, its session and the subagents in it | At the start, and nothing changes it |
+| 2 | [The host's session file](ADAPTERS.md#how-a-run-was-billed), but for a run or a session on [a local model](ADAPTERS.md#a-role-on-a-local-model) | With `provider`: at the session's next prompt and its end, at the end of a turn that ends a claimed run, and at a subagent's stop |
+| 3 | The user's answer in [`host_billing`](CONFIG.md#host_billing) | At the start |
+
+- **Example.** The user answered nothing, and signed in to Claude Code with a plan. The planner's session starts with `billing` NULL and holds `subscription` from its next prompt on.
+- **Example.** The user answered `subscription` for Codex, then moved it to an API key. The next run starts with `subscription` and holds `api` once its session file is read.
+
+Where the host's file does not say:
 
 - **Example.** The user answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
 - **Example.** The user changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
 - **Example.** The worker's pair in `role_models` has `billing = "api"`, and the user answered `subscription` for its host. The worker's run and session hold `api`; the planner's session holds `subscription`. A subagent that this worker starts inside its session is paid by the same key, so its run holds `api` too.
+- **Edge case.** A later reading of the file does not say. The run keeps what it holds.
 - **Edge case.** The settings cannot be read when a run starts. It starts, with `billing` NULL.
 
 ##### Examples and edge cases of a run
@@ -2013,7 +2284,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 - **Example.** A notice goes to three sessions, and later its sender lifts it. Each session has two rows, one for the event that made the notice and one for the event that lifted it.
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
-- **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
+- **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
 #### `sync_state`
 
@@ -2022,7 +2293,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests, milestones, releases or tags; or `listener`, the [session listener](COMMUNICATION.md#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `mentions`, whose `resume` holds the issues and pull requests the record lacks that a comment mentions [the project's account](#a-mention-of-the-projects-account) or [a team it is in](#a-team-of-the-projects-account) on, or that the account [commented on or reviewed](#a-comment-or-a-review-by-the-projects-account), still to ask for, by kind and number, with the `reasons` and whether a member of the project mentioned the account, or its team, an entry with no `reasons` being a mention; or `reviewed`, the search for the pull requests the account reviewed, whose `resume` holds the logins still to search for, each with the time to go on from, NULL for the start, inside one second also the time opened, and why the remote refused the search for good, if it did; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests tmb linked to a feature branch or a task before the first such ask, whose `full_pass_at` says when they were listed; or `failed_checks_fields`, whose `resume` holds the [fields of a check the remote refused](#failed-checks-are-read-attempt-by-attempt), made at the first refusal; or `failed_check_failures`, the ask for [what failed inside them](#what-failed-inside-a-failed-check), whose `resume` holds the failed checks asked for and not read, the longest ago first; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new; or `teams`, the [teams of the project's account](#a-team-of-the-projects-account), whose `resume` holds each login's slugs, when the remote was last asked and for which logins, and whether the planner was told that they cannot be read; or `backfills`, what each [backfill](#a-backfill-runs-only-on-the-users-yes) owes, its cost and the user's no, in `resume`; or `backfill_github_fields`, whose `resume` holds the items that backfill has still to read, `full_pass_at` when they were listed and `wait_until` the wait a backfill was asked for; or `backfill_pull_request_links`, the same for the pull requests with no link not judged yet, by their record ids; or `backfill_change_accounts`, the same as `backfill_github_fields` for the items whose timeline that backfill has still to read; or `backfill_list_fields`, the same for the items that backfill has still to read; or `project_scope`, whose `resume` names the token scope that [GitHub Projects](GITHUB_FIELDS.md#github-projects) need while the sign-in lacks it, NULL once it is granted |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests, milestones, releases or tags; or `listener`, the [session listener](COMMUNICATION.md#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it last started or was tried, `tag` the version of the build that started it and that process again, `resume` the length of its lease in milliseconds and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `mentions`, whose `resume` holds the issues and pull requests the record lacks that a comment mentions [the project's account](#a-mention-of-the-projects-account) or [a team it is in](#a-team-of-the-projects-account) on, or that the account [commented on or reviewed](#a-comment-or-a-review-by-the-projects-account), still to ask for, by kind and number, with the `reasons` and whether a member of the project mentioned the account, or its team, an entry with no `reasons` being a mention, and one whose `reasons` list is empty an item with a comment that may wake a session, whose ask failed; or `reviewed`, the search for the pull requests the account reviewed, whose `resume` holds the logins still to search for, each with the time to go on from, NULL for the start, inside one second also the time opened, and why the remote refused the search for good, if it did; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests tmb linked to a feature branch or a task before the first such ask, whose `full_pass_at` says when they were listed; or `failed_checks_fields`, whose `resume` holds the [fields of a check the remote refused](#failed-checks-are-read-attempt-by-attempt), made at the first refusal; or `failed_check_failures`, the ask for [what failed inside them](#what-failed-inside-a-failed-check), whose `resume` holds the failed checks asked for and not read, the longest ago first; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new; or `teams`, the [teams of the project's account](#a-team-of-the-projects-account), whose `resume` holds each login's slugs, when the remote was last asked and for which logins, and whether the planner was told that they cannot be read; or `backfills`, what each [backfill](#a-backfill-runs-only-on-the-users-yes) owes, its cost and the user's no, in `resume`; or `backfill_github_fields`, whose `resume` holds the items that backfill has still to read, `full_pass_at` when they were listed and `wait_until` the wait a backfill was asked for; or `backfill_pull_request_links`, the same for the pull requests with no link not judged yet, by their record ids; or `backfill_change_accounts`, the same as `backfill_github_fields` for the items whose timeline that backfill has still to read; or `backfill_list_fields`, the same for the items that backfill has still to read; or `project_scope`, whose `resume` names the token scope that [GitHub Projects](GITHUB_FIELDS.md#github-projects) need while the sign-in lacks it, NULL once it is granted |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" On the `backfill_list_fields` row, what the list made last covers beside the first version's fields: `own-author`, the authors of tmb's own pull requests |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from. On the three rows of failed checks, when their last ask failed; NULL after a good one. On the `reviewed` row, when the last search was owed. On the `settings` row, when the last poll that read the lists to their end began. On the `releases` and `tags` rows, when the last read from the first page began, which says when the weekly whole read is due |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
@@ -2043,7 +2314,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `key` | TEXT | PK |  |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)` |
 
-- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats and the user's changes that GitHub did not take were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
+- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats and the user's changes that GitHub did not take were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, when the [checks after a session start](COMMUNICATION.md#when-the-syncer-runs) were last started and how many things they last found (`start_checks`), and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
 - **Edge case.** A record from an older tmb has no `routed_through` and up to two positions of its own: `planner_told_through`, the newest outside change it told any planner of, and `pending_told_through`, the same for the user's changes that GitHub did not take. The first routing starts each kind where its own position stopped. In the write that keeps the deliveries it sets `routed_through` and removes both old keys, so nothing is told twice and nothing untold is lost. Where the older tmb never told any of the user's changes that GitHub did not take, all of them are routed.
 
 #### `prices`
@@ -2173,6 +2444,10 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_deliveries_untold` | `deliveries` | `session_id` | no |
 | `idx_deliveries_event` | `deliveries` | `event_id, told_at` | no |
 | `idx_deliveries_message` | `deliveries` | `message_id` | no |
+| `idx_pending_posts_issue` | `pending_posts` | `issue_id` | yes |
+| `idx_pending_posts_comment` | `pending_posts` | `comment_id` | yes |
+| `idx_remote_edits_issue` | `remote_edits` | `issue_id, field` | yes |
+| `idx_remote_edits_comment` | `remote_edits` | `comment_id, field` | yes |
 | `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
 | `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |
@@ -2236,7 +2511,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision an older tmb published, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
+- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change, and a `feature` one key that only its events hold, [`suite_run`](#2-a-start-and-an-end-are-two-events); `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision posted on the remote, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
 - **Every write has an actor.** The user, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for the user or for its own status moves and closes ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.

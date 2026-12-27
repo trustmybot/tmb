@@ -35,7 +35,7 @@ export type AttentionWorkKind = 'task' | 'feature' | 'issue';
 export type AttentionEntry = {
   work_id: string;
   work_name: string;
-  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'decision_waits';
+  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'text_edited' | 'ticks_unconfirmed' | 'decision_waits';
   /** The commit sha or event id the condition rests on; the label, for a decision that waits. */
   revision: string;
   /** What resolves it: a tool, or an edit of the work. */
@@ -120,6 +120,65 @@ export interface IssuePullRequest {
 /** A field's value; an issue's state goes with its status, under the field `state`. */
 export type PendingValue = string | string[] | { state?: string; status?: string | null } | null;
 
+/** One edit of a text on GitHub: the login, null for an account GitHub no longer names, when, and whether it is the user's own. */
+export interface TextEditor {
+  login: string | null;
+  at: string;
+  yours: boolean;
+}
+
+/** An edit somebody else made on GitHub of a text of the user's: `open` waits for their answer, `kept` is answered and not on GitHub yet, and `checking`, only in a refused answer, waits until GitHub said who edited it. */
+export interface ShownRemoteEdit {
+  id: string;
+  target: { kind: 'issue' | 'comment' | 'note' | 'decision'; id: string };
+  field: 'title' | 'body';
+  mine: string;
+  theirs: string;
+  /** Newest first; empty where GitHub does not say. */
+  editors: readonly TextEditor[];
+  /** Whether `editors` are all there were. */
+  sure: boolean;
+  /** Stands for `theirs` in an answer. */
+  token: string;
+  state: 'open' | 'kept' | 'checking';
+  /** Why the user's text, once kept, stays in tmb alone; null where a sync puts it back on GitHub. */
+  why: string | null;
+  /** Said where the user's own edit is the newest. */
+  note?: string;
+}
+
+/** One of GET /api/remote-edits: an edited issue title that waits for the user, with its issue. */
+export interface EditedTitle {
+  on: { id: string; url: string | null; repo: string | null };
+  edit: ShownRemoteEdit;
+}
+
+export interface RemoteEditAnswer {
+  id: string;
+  token: string;
+  keep: 'mine' | 'remote';
+}
+
+/** What came of one answer; a refused one has `why`, and the edit as it stands unless it is settled. */
+export interface AnsweredRemoteEdit {
+  id: string;
+  result: 'taken' | 'kept' | 'refused';
+  why?: string;
+  edit?: ShownRemoteEdit;
+}
+
+/** An edit by somebody else that ticked required outcomes nobody confirmed; `tickedBy` is null where GitHub does not say. */
+export interface ShownTicks {
+  id: string;
+  outcomes: { outcome: string; tickedBy: TextEditor | null }[];
+}
+
+export interface ConfirmedTicks {
+  id: string;
+  result: 'confirmed' | 'refused';
+  why?: string;
+}
+
 /** One field's change that waits for GitHub, or, in `conflict`, for the user: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
 export interface PendingChange {
   id: string;
@@ -132,6 +191,9 @@ export interface PendingChange {
   theirs?: PendingValue;
   theirsChangedAt?: string;
   theirsChangedBy?: string | null;
+  /** Who edited `theirs`, newest first, where GitHub was asked; `theirsSure` says whether that is everyone. */
+  theirsEditors?: readonly TextEditor[];
+  theirsSure?: boolean;
   /** Replaces GitHub's value when sent back as `replace_remote`. */
   token?: string;
   /** The answer to a send of it never came, so GitHub may already hold it. */
@@ -146,6 +208,9 @@ export interface FieldConflict {
   changedAt?: string;
   changedBy?: string | null;
   token?: string;
+  /** Who edited `theirs`, newest first, where GitHub was asked; `sure` says whether that is everyone. */
+  editors?: readonly TextEditor[];
+  sure?: boolean;
 }
 
 /** The top-level parent issue: why the issues below it are done. */
@@ -172,6 +237,9 @@ export interface IssueDetail {
   milestones: string[];
   /** The user's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
   pending: PendingChange[];
+  /** The edits somebody else made on GitHub of its texts, those left out that a change in `pending` waits on. */
+  remote_edits: ShownRemoteEdit[];
+  ticks_to_confirm: ShownTicks[];
   /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
   changed_on_remote: string[];
 }
@@ -187,6 +255,8 @@ export interface PullRequestDetail {
   tasks_usage: TasksUsage;
   /** One entry for each issue it closes that the record holds and each issue of its tasks. */
   issue_tasks: IssueTaskShare[];
+  /** The edits somebody else made on GitHub of the user's comments on it. */
+  remote_edits: ShownRemoteEdit[];
 }
 
 /** A pull request as the tasks bound to it name it; `number` is null when its url ends in none. */
@@ -423,8 +493,8 @@ export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withd
 /** `place` orders the thread's messages and events together, by when each was recorded. */
 export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
 
-/** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = MessageSession & { hears_at: 'turn' | 'start' | null };
+/** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
+export type UnreadSession = MessageSession & { hears_at: 'woken' | 'turn' | 'start' | null };
 
 export type ReadSession = MessageSession & { read_at: string };
 
@@ -445,14 +515,23 @@ export type ThreadMessage = {
 };
 
 /** GET /api/messages/:id. */
-export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
+export type MessageThreadDetail = {
+  thread: MessageThread;
+  messages: ThreadMessage[];
+  /** Of a message of the user's, the newest active one the user sent after it. */
+  newer_active: { id: string; text: string } | null;
+};
+
+/** How many threads the search leaves hold these values, for the menus to count; `sessions` has the value the session filter takes for each session in them. */
+export type OfferedThreads = Pick<MessageThread, 'kind' | 'state'> & { sessions: string[]; count: number };
 
 /**
- * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `from_user` every message of the user's
- * that the filters keep, the active ones first, then the newest. `total` counts both, and `offered` has the values of each that the search
- * and the issue leave, for the menus to count.
+ * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `total` counts these and the user's
+ * messages before the search and the menus' filters. The first page alone has `from_user`, every message of the user's that the filters keep,
+ * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
+ * whose page has none of these, they are empty, and only the threads about it are read and counted.
  */
-export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, 'kind' | 'state' | 'to' | 'sessions'>> };
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: MessageSession[] };
 
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {
@@ -1450,6 +1529,60 @@ export function useGraphBuild() {
   });
 }
 
+type OutdatedEntry = { name: string; reason: string; files: string[] };
+
+/** How an update ended, as `tmb index` tells it. An update compares no commits, so `outdatedBefore` counts every entry the graph marks; `reason` says why it failed. */
+export type UpdateOutcome = {
+  state: 'done' | 'failed' | 'stopped';
+  compared: { from: string | null; to: string } | null;
+  areas: OutdatedEntry[];
+  concepts: OutdatedEntry[];
+  inOtherAreas: number;
+  outdatedBefore: number;
+  reason: string | null;
+};
+
+/** What GET /api/graph/updates answers for one repo: its last update here, `idle` when none; `repo` null in a project of one repo. */
+export type GraphUpdate =
+  | { repo: string | null; state: 'idle' }
+  | { repo: string | null; state: 'running'; since: string; stopping: boolean }
+  | { repo: string | null; state: 'ended'; endedAt: string; outcome: UpdateOutcome };
+
+const GRAPH_UPDATES = 'graph/updates';
+
+/** When the update of `repo` last ended; null while it runs or when none was. */
+const updateEnd = (updates: readonly GraphUpdate[], repo: string | null) => {
+  const update = updates.find((u) => u.repo === repo);
+  return update?.state === 'ended' ? update.endedAt : null;
+};
+
+/** Polls the updates and refetches the graph reads when one ends; each repo's update by name. */
+export function useGraphUpdates(): GraphUpdate[] | undefined {
+  const client = useQueryClient();
+  const seen = useRef<GraphUpdate[] | null>(null);
+  const { data } = useQuery({ queryKey: [GRAPH_UPDATES], queryFn: () => getJson<{ updates: GraphUpdate[] }>(GRAPH_UPDATES), refetchInterval: POLL_MS });
+  useEffect(() => {
+    if (!data) return;
+    const before = seen.current;
+    seen.current = data.updates;
+    if (before !== null && data.updates.some((u) => u.state === 'ended' && u.endedAt !== updateEnd(before, u.repo))) void refetchGraphReads(client);
+  }, [data, client]);
+  return data?.updates;
+}
+
+function useUpdateWrite(path: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (repo: string | null) => postJson(path, repo === null ? {} : { repo }),
+    onSettled: () => client.invalidateQueries({ queryKey: [GRAPH_UPDATES] }),
+  });
+}
+
+/** Starts the update of a repo's code graph, null in a project of one repo. */
+export const useGraphUpdateStart = () => useUpdateWrite('graph/update');
+/** Stops the running update of a repo. */
+export const useGraphUpdateStop = () => useUpdateWrite('graph/update/stop');
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -1620,7 +1753,7 @@ async function readIssue(client: QueryClient, id: string): Promise<IssueDetail> 
 }
 
 /** Ends once the record is read again after a write. Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it. */
-const readAfterWrite = (client: QueryClient, id: string) => Promise.all([refetchRecordReads(client), client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' })]);
+const readAfterWrite = (client: QueryClient, ...ids: string[]) => Promise.all([refetchRecordReads(client), ...ids.map((id) => client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' }))]);
 
 /** Refuses an answer to a kept change that is no longer the one the person was shown, by a read made right before the answer is sent. */
 async function refuseUnseenEdits(client: QueryClient, id: string, answers: NonNullable<IssueWrite['answers']>): Promise<void> {
@@ -1733,6 +1866,38 @@ export function useIssueWrite(id: string, action: IssueAction, onRefused?: (erro
     mutationFn: (write: IssueWrite) => issueWrites(id).run(() => sendIssueChange(client, id, action, write)),
     onError: (error, write) => onRefused?.(error, write),
   });
+}
+
+/** Sends `body` in the line of writes `line`, a page's issue or pull request, and ends once the page, and the reads kept of `issueIds`, read the record again. */
+async function postInLine<T>(client: QueryClient, line: string, path: string, body: Row, result: string, issueIds: readonly string[] = [line]): Promise<T> {
+  return issueWrites(line).run(async () => {
+    try {
+      return (await postJson(path, body))[result] as T;
+    } finally {
+      await readAfterWrite(client, ...issueIds);
+    }
+  });
+}
+
+/** Answers edits somebody else made on GitHub, each by itself, in the line of the page of `id`. */
+export function useRemoteEditAnswers(id: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (answers: readonly RemoteEditAnswer[]) => postInLine<AnsweredRemoteEdit[]>(client, id, 'remote-edits/answer', { answers }, 'answers') });
+}
+
+/** Answers edited titles of several issues in one call. */
+export function useEditedTitleAnswers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (answered: readonly { issueId: string; answer: RemoteEditAnswer }[]) =>
+      postInLine<AnsweredRemoteEdit[]>(client, 'edited-titles', 'remote-edits/answer', { answers: answered.map(({ answer }) => answer) }, 'answers', answered.map(({ issueId }) => issueId)),
+  });
+}
+
+/** Confirms the outcomes somebody else ticked on issue `id`, by the ids of its `ticks_to_confirm`. */
+export function useTicksConfirm(id: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (ids: readonly string[]) => postInLine<ConfirmedTicks[]>(client, id, 'ticks/confirm', { ids }, 'confirmed') });
 }
 
 export interface IssueChoices {
@@ -1901,6 +2066,56 @@ export function useTypesSave() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: { list: ProjectTypes['list'] | null; read: ProjectTypes['list'] }) => postJson('types', body),
+    onSuccess: () => refetchRecordReads(client),
+  });
+}
+
+/** A kind of what tmb sends to GitHub, as the `sync.issues.push` setting names it. */
+export type SyncPush = 'fields' | 'issues' | 'notes' | 'decisions';
+
+/** What a `sync` setting sends, and whether sync, or its issues, is off, which holds it back. */
+interface SyncSends {
+  push: SyncPush[];
+  sync_off: boolean;
+  issues_off: boolean;
+}
+
+/** A repo whose own `sync` setting changes what it sends. */
+export interface RepoSync extends SyncSends {
+  repo: string;
+  /** Whether the project's list is the one in force there, so that only what is on or off differs. */
+  follows_project: boolean;
+}
+
+/** A local issue, note or decision queued for GitHub. */
+export interface QueuedPost {
+  kind: Exclude<SyncPush, 'fields'>;
+  state: 'refused' | 'waiting' | 'sending';
+  why: string | null;
+  asked_at: string;
+  issue_id: string;
+  issue_title: string;
+  /** Whether the project's choice decides for its repo, so that turning its kind off drops it. */
+  follows_project: boolean;
+  /** Whether the settings in force for its repo no longer send its kind, so that the next sync or save drops it unless it is being sent. */
+  left: boolean;
+  /** What is off in its repo and keeps it waiting; null when nothing is, or when its kind has left. */
+  held_by: 'sync' | 'issues' | null;
+}
+
+/** GET /api/sync: what the project sends to GitHub, each repo whose own settings change that, and what is queued, the refused first. */
+export interface ProjectSync extends SyncSends {
+  /** Every kind there is to choose, in the engine's order. */
+  kinds: SyncPush[];
+  own_repos: RepoSync[];
+  posts: QueuedPost[];
+}
+
+/** Saves the whole list of what tmb sends; `read` is the list the page read, as for the labels. */
+export function useSyncSave() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { push: SyncPush[]; read: SyncPush[] }) => postJson('sync', body),
     onSuccess: () => refetchRecordReads(client),
   });
 }

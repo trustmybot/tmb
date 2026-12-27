@@ -37,6 +37,7 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   checks: "commands run at each task's close",
   shared_folders: "folders inside the repo",
   account: "your logins on the remote",
+  wake_from: "logins whose comments may wake a session",
   attribution: ON_OR_OFF,
   tmb_files: oneOf(TMB_FILES_VALUES),
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
@@ -60,19 +61,23 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
 
 /** The same for the keys of `pr_tests`, by their path in it. */
 const REPORT_COMMENT = "the path of the JUnit XML report it writes";
+const RETRY_COMMENT = "the command that runs only the failed tests' files again";
 export const PR_TESTS_COMMENTS: Readonly<Record<keyof TestSuite | `${PrTestsPart}.${keyof TestSuite}`, string>> = {
   command: "the command that runs the tests of every review",
   report: REPORT_COMMENT,
+  retry: RETRY_COMMENT,
   "deep.command": "the command that runs the tests a deep review adds",
   "deep.report": REPORT_COMMENT,
+  "deep.retry": RETRY_COMMENT,
   "panel.command": "the command that runs the tests a panel adds",
   "panel.report": REPORT_COMMENT,
+  "panel.retry": RETRY_COMMENT,
 };
 
-/** `pr_tests` as dotted keys: its own command and report, then each part's. */
+/** `pr_tests` as dotted keys: its own command, report and retry, then each part's. */
 function prTestsLines(tests: PrTests): string[] {
   const suiteLines = (suite: Partial<TestSuite> | undefined, part?: PrTestsPart): string[] =>
-    (["command", "report"] as const).flatMap((key) => {
+    (["command", "report", "retry"] as const).flatMap((key) => {
       const text = suite?.[key];
       if (text === undefined) return [];
       const table = { [key]: text };
@@ -87,6 +92,16 @@ const ATTRIBUTION_RISK = [
   "# with a line saying whose decision it was.",
   "# RISK when false: the user and the planner share one remote account,",
   "# so a reader cannot tell which of them a post speaks for.",
+];
+
+/** What stands above `sync.issues.push`: what its values send, and the risk of the ones that post. */
+const PUSH_RISK = [
+  "# fields: your change to a remote issue's labels, type, assignees or priority.",
+  "# issues, notes, decisions: each one written in tmb from then on, by you or",
+  "# by an agent in its own words, is posted under the account gh is signed",
+  "# in as. An issue not queued, as an older one, only when you edit it, whole.",
+  "# RISK: a public repo shows them to anyone at once, and an @name in one",
+  "# notifies that person.",
 ];
 
 /** What stands above each group of sync keys: whether a preset sets them. */
@@ -104,7 +119,7 @@ function commented(comment: string | null, lines: readonly string[]): string[] {
 /** The settings by group, in the file's order; a group with no key set is left out. */
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
-  { heading: "Remote", names: ["account", "attribution", "sync"] },
+  { heading: "Remote", names: ["account", "wake_from", "attribution", "sync"] },
   { heading: "Hosts", names: ["tmb_files", "host_roles", "host_billing", "role_hosts", "role_models"] },
 ];
 
@@ -130,7 +145,7 @@ function syncLines(sync: SyncSettings): string[] {
       for (const [key, values] of Object.entries<readonly string[]>(SYNC_VALUES[kind])) comments[key] = oneOf(values);
       const set = Object.keys(comments).filter((key) => isSet(table![key]));
       if (set.length === 0) return presetCovers(kind, "enabled") === covered ? commented(`its keys: ${Object.keys(comments).join(", ")}`, tomlLines({ sync: { [kind]: {} } })) : [];
-      return set.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } })));
+      return set.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => [...(key === "push" ? PUSH_RISK : []), ...commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } }))]);
     });
   const headed = (heading: readonly string[], lines: readonly string[]): string[] => (lines.length === 0 ? [] : [...heading, ...lines]);
   const parts = [own("enabled"), headed(PRESET_SETS, [...own("preset"), ...kinds(true)]), headed(PRESET_NEVER_SETS, [...own("mentions_from"), ...kinds(false)])].filter((part) => part.length > 0);

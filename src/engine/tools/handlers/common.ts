@@ -1,12 +1,12 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
-import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../../session/index.ts";
+import { type GithubGuardReader, type GithubRepo, hasNoCommit } from "../../platform/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
-import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type RemoteEdit, type RemoteEditJudgment, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task, type TextEditor } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
@@ -18,12 +18,39 @@ export type LocalRoleStart = { readonly id: string; readonly model: string };
  */
 export type ShownQuestions = Map<string, { asText: boolean; numbered: Map<string, readonly string[]> }>;
 
+/**
+ * A tool's answer that asks the user something, before it is known how the questions reach them. It is
+ * plain JSON, so a form's answers can complete it in a later call.
+ */
+export type Asking = {
+  questionnaire: Questionnaire;
+  /** The answer, with `ask` and the step's field in their places, still empty. */
+  answer: Record<string, unknown>;
+  /** What the planner does next, under `field`: with the host's question UI, or with the numbered text. */
+  step: { field: string; ui: string; text: string };
+  /**
+   * For a form, which shows before the planner can say anything: what the user must read whole `before` the
+   * questions, and what the planner does next once they are `answered`. Null where no form may ask, as
+   * the user must read the whole of a text of any length first.
+   */
+  form: { before: string; answered: string } | null;
+  /** Where the answer stands inside another: under `field`, beside the rest. */
+  within?: { field: string; beside: Record<string, unknown> };
+};
+
+/** Questions a form may ask. */
+export type FormAsking = Asking & { form: NonNullable<Asking["form"]> };
+
+/** Asks in the host's forms and returns the tool's completed answer; the tool server gives it. */
+export type AskInForms = (asking: FormAsking) => Promise<unknown>;
+
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
 /** `feedback` is the feedback program's environment, given by the entry point that runs the planner's tools. */
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
 /** `readRemoteIssue` brings one issue the record lacks in from its remote; given by the entry point, which wires the syncer. */
 /** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
+/** `askInForms` asks in the host's forms, given by the tool server when the adapter has them, the connected client shows them and someone can answer; without it `questionUi` or the text is used. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
 /** `host` is the id of the host the call comes from: onboarding records the models it offered under it. */
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
@@ -33,6 +60,7 @@ export type ShownQuestions = Map<string, { asText: boolean; numbered: Map<string
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `connections` names the sessions whose tool servers run, given by the entry point; without it recent activity tells which are open. */
 /** `sessionNames` gives the names a host's sessions show, from the adapters; without it no session has one from there. */
+/** `sessionWakers` gives a host's command that wakes an idle session, from the adapters; without it only a session whose host watches a wake file is woken. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostFamily` is the family of the host's own models, such as Claude, given by the entry point from the host's adapter; without it an entry whose agent's model is not known names no family. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
@@ -43,6 +71,8 @@ export type OperationContext = {
   prTestsTimeoutMs?: number;
   unattended?: boolean;
   feedback?: FeedbackEnv;
+  /** Reads one endpoint of GitHub, for the base branch's rules; without it the user's `gh` does. */
+  githubApi?: GithubGuardReader;
   remoteIssues?: RemoteIssueWriter;
   readRemoteIssue?: RemoteIssueReader;
   /** Reads a repo's lists from its remote, for onboard's question on them; without it only the kept lists are used. */
@@ -52,6 +82,7 @@ export type OperationContext = {
   /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
   localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
+  askInForms?: AskInForms;
   /** What the numbers in an answer stand for, kept for the session; without it, no number is read. */
   shownQuestions?: ShownQuestions;
   /** The plans of the commands that ask, given by the entry point; without it the command_ tools refuse. */
@@ -71,7 +102,10 @@ export type OperationContext = {
   activity?: ActivityProbe;
   connections?: ProjectConnections;
   sessionNames?: SessionNames;
+  sessionWakers?: SessionWakers;
   toolCatalog?: ToolCatalog;
+  /** Told that a call queued a post for the remote, once it is recorded, so a sync can start by itself; it must not wait for one. */
+  onPostQueued?: () => void;
 };
 
 /** What a host that names a subagent's start by a plain `task_name` starts: a worker on a task, a reviewer on a task or on a feature branch. */
@@ -146,10 +180,15 @@ export type HumanEditTarget = RemoteIssueAddress & {
   isStatusRead: boolean;
 };
 
+/** An edit of a text of the user's still to be judged: the record's text `inForce` that it is judged over, and the `logins` whose edits are the user's own. */
+export type ArrivedEdit = { edit: RemoteEdit; inForce: string; logins: ReadonlySet<string> };
+/** Asks the remote who made these edits, all on the one issue: a judgment of each, null where it does not say. */
+export type JudgeEdits = (arrived: readonly ArrivedEdit[]) => Promise<(RemoteEditJudgment | null)[]>;
+
 /** What the remote holds of the edited fields that are merged, each with the token that stands for it; a body without the account's attribution line. */
 export type HeldValues = Partial<Record<RemoteIssueField, { value: FieldValue; token: string }>>;
-/** Merges the edit with what the remote holds: the values to send and what they are compared by in place of the earlier ones, the fields both sides changed in ways that do not merge, and those another write of tmb's is about to replace. */
-export type Rebase = (held: HeldValues) => { edit: RemoteIssueEdit; base: RemoteIssueBase; shown: HumanEditTarget["shown"]; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] };
+/** Merges the edit with what the remote holds: the values to send and what they are compared by in place of the earlier ones, the fields both sides changed in ways that do not merge, and those another write of tmb's is about to replace. A title or a body of the user's in `issue` that the record does not hold is first judged by `judge`, and merged only where it is their own. */
+export type Rebase = (held: HeldValues, issue: RemoteIssueState, judge: JudgeEdits) => Promise<{ edit: RemoteIssueEdit; base: RemoteIssueBase; shown: HumanEditTarget["shown"]; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] }>;
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
 export type OwnMoveTarget = RemoteIssueAddress & { [key in Exclude<keyof HumanEditTarget, keyof RemoteIssueAddress>]?: undefined };
@@ -162,7 +201,7 @@ export type RemoteIssueTarget = HumanEditTarget | OwnMoveTarget;
  * `changedBy` the login that set it, null when the remote names none; `token` stands for the value, to replace it once shown. `asRead`: it
  * is the value the record read, so only a guard on it makes it a conflict.
  */
-export type RemoteIssueConflict = { field: RemoteIssueField; theirs: FieldValue; changedAt: string; changedBy: string | null; token: string; asRead?: true };
+export type RemoteIssueConflict = { field: RemoteIssueField; theirs: FieldValue; changedAt: string; changedBy: string | null; token: string; asRead?: true; editors?: readonly TextEditor[]; sure?: boolean };
 
 /** A list of label names or logins as one text, whatever its order and letter case, as GitHub reads a label's name and a login. */
 export const namesKey = (names: readonly string[]): string => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());
@@ -256,7 +295,7 @@ export type SendCheck = { remote: string; differing: readonly { field: RemoteIss
 export type BeforeSend = (check: SendCheck) => readonly RemoteIssueField[] | false;
 
 /**
- * Writes a change to a mirrored issue on its remote, through the user's own login. The engine
+ * Writes a change to a mirrored issue on its remote, under the account gh is signed in as. The engine
  * names no remote: the command line hands it the syncer's writer.
  */
 export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit, beforeSend?: BeforeSend) => Promise<RemoteIssueAnswer>;

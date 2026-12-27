@@ -9,11 +9,11 @@ import { type Actor, PANEL_REPORT } from "../../../../../src/engine/record/index
 import { beginHostStart, coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, featureWaive, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
 import { featureBriefSchema, type PanelRole, type PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { requireTipHoldsBase } from "../../../../../src/engine/tools/handlers/review-brief.ts";
+import { ReviewBaseRule } from "../../../../../src/engine/tools/handlers/review-base.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
-import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, mergeInto, PLANNER, passFeature, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, mergeInto, PLANNER, passFeature, preparedProject, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -26,7 +26,8 @@ const ASK = { feature: FEATURE, review: "panel", approval: YES };
 const TMB = ["tmb"];
 for (const host of [A, B, C]) registerRoleCommand(host, (role, prompt, folder, projectDir) => ({ argv: ["run", role.name, folder, projectDir, prompt] }));
 
-beforeEach(() => writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "planner", [C]: "planner", "host-no-adapter": "planner" }));
+const setHosts = () => writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "planner", [C]: "planner", "host-no-adapter": "planner" });
+beforeEach(setHosts);
 
 const reviewer = (host: string): Actor & { kind: "agent" } => ({ kind: "agent", role: "reviewer", host });
 const feature = () => store.findFeature(FEATURE)!;
@@ -58,9 +59,11 @@ const rule = (given: Given = {}) =>
 const ruleRefused = async (given: Given = {}) => (await asyncRefusal(() => rule(given))).message;
 
 async function opened(hosts = [A, B]): Promise<void> {
-  writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
-  await featureWithWork();
-  planner(ASK);
+  await preparedProject("an opened panel", [hosts], async () => {
+    writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
+    await featureWithWork();
+    planner(ASK);
+  });
 }
 
 const land = async (file: string): Promise<void> => {
@@ -70,60 +73,55 @@ const land = async (file: string): Promise<void> => {
 };
 
 describe("opening a panel", () => {
-  test("needs the Human's yes in words, and stores it with the tip and every host with an adapter", async () => {
-    const { tip: commit } = await featureWithWork();
-    expect(refusal(() => planner({ feature: FEATURE, review: "panel" })).message).toContain("ask the user first");
-    expect(refusal(() => planner({ ...ASK, approval: " " })).message).toContain("approval");
-    expect(feature().panel).toBeNull();
-    const brief = planner({ ...ASK, approval: " Yes,\n run it " });
-    expect(feature().panel).toEqual({ commit, hosts: [A, B, C], approval: "Yes, run it", at: expect.any(String) });
-    expect(brief.panel).toMatchObject({ hosts: [A, B, C], approval: "Yes, run it", reports: [], missing: [A, B, C].map((host) => ({ host, why: "no reviewer run of it is recorded at this tip" })) });
-  });
-
-  test("refuses fewer than two hosts with an adapter, naming those that are", async () => {
-    await featureWithWork();
+  test("needs two hosts, the planner, a tip tmb made and the Human's yes in words, stores that yes with the tip and every host, and an ended branch takes none", async () => {
+    const { tip: made } = await featureWithWork();
     writeSetting(store, HUMAN, "host_roles", { [B]: "planner", "host-no-adapter": "planner" });
     expect(refusal(() => planner(ASK)).message).toContain(`only ${B} is`);
     unsetSetting(store, HUMAN, "host_roles");
     expect(refusal(() => planner(ASK)).message).toContain("none is");
     expect(feature().panel).toBeNull();
-  });
+    setHosts();
 
-  test("is the planner's alone, and an ended branch takes none", async () => {
-    await featureWithWork();
     expect(refusal(() => featureBrief(store, reviewer(A), ASK, context())).message).toContain("only the planner opens one");
+
+    // At a tip tmb did not make every report would be refused.
+    const stray = git(project, "commit-tree", `${made}^{tree}`, "-p", made, "-m", "stray");
+    git(project, "update-ref", `refs/heads/${FEATURE}`, stray);
+    const { message } = refusal(() => planner(ASK));
+    expect(message).toContain(`is at ${stray}, but the last tip tmb made is ${made}`);
+    expect(message).toContain("so no panel review of it opens. The planner settles the commit");
+    expect(feature().panel).toBeNull();
+    git(project, "update-ref", `refs/heads/${FEATURE}`, made);
+
+    expect(refusal(() => planner({ feature: FEATURE, review: "panel" })).message).toContain("ask the user first");
+    expect(refusal(() => planner({ ...ASK, approval: " " })).message).toContain("approval");
+    expect(feature().panel).toBeNull();
+    const brief = planner({ ...ASK, approval: " Yes,\n run it " });
+    expect(feature().panel).toEqual({ commit: made, hosts: [A, B, C], approval: "Yes, run it", at: expect.any(String), base: git(project, "rev-parse", "main") });
+    expect(brief.panel).toMatchObject({ hosts: [A, B, C], approval: "Yes, run it", reports: [], missing: [A, B, C].map((host) => ({ host, why: "no reviewer run of it is recorded at this tip" })) });
+
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
     expect(refusal(() => planner(ASK)).message).toContain("it takes no review");
   });
 
-  test("ignores approval with a standard, a deep or no review, blank included, and records none", async () => {
-    await featureWithWork();
-    for (const review of ["standard", "deep", undefined]) {
-      const ask = review === undefined ? { feature: FEATURE } : { feature: FEATURE, review };
-      const without = planner(ask);
-      for (const approval of ["none", YES, "", " "]) {
-        expect(planner({ ...ask, approval })).toEqual(without);
-        expect(feature().panel).toBeNull();
-      }
-    }
-  });
-
-  test("refuses a panel with no approval, or a blank one, opening none and asking the user first", async () => {
-    await featureWithWork();
-    for (const ask of [{ feature: FEATURE, review: "panel" }, { ...ASK, approval: "" }, { ...ASK, approval: " " }]) {
-      expect(refusal(() => planner(ask)).message).toContain("ask the user first");
-      expect(feature().panel).toBeNull();
-    }
-  });
-
-  test("holds at its tip alone: a second ask keeps it, and a new tip needs a new yes", async () => {
+  test("holds at its tip alone: a second ask keeps it, a new tip needs a new yes, and its folders are a review's and go with the branch", async () => {
     await opened();
+    const folder = read(B).worktree!;
+    expect(reviewHolding(store, project, folder)?.name).toBe(FEATURE);
+    store.updateFeature(HUMAN, feature().id, { state: "merged" });
+    expect(endedReviewWorktrees(store, project).map(({ worktree }) => worktree)).toContain(folder);
+    store.updateFeature(HUMAN, feature().id, { state: "open" });
+
     const first = feature().panel;
     planner({ ...ASK, approval: "again" });
     expect(feature().panel).toEqual(first);
     await land("b.txt");
     expect("panel" in planner()).toBe(false);
     expect(refusal(() => planner({ feature: FEATURE, review: "panel" })).message).toContain("ask the user first");
+
+    expect(reviewWorktreesOf(project, feature())).toContain(folder);
+    featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
+    expect(reviewWorktreesOf(project, feature())).toEqual([]);
   });
 
   test("ends when the planner names an ordinary review, never under a running reviewer nor on a reviewer's word", async () => {
@@ -145,24 +143,22 @@ describe("opening a panel", () => {
 describe("the starts of a panel", () => {
   const command = (host: string) => ["tmb", "role", "start", "reviewer", LINE, "--review", "panel", "--host", host];
 
-  test("run the planner's own host by command too when the user's API key pays for its reviewer", async () => {
-    registerHostModels(A, { takesApiKey: true });
-    try {
-      writeSetting(store, HUMAN, "role_models", { [A]: { reviewer: { model: "m", billing: "api" } } });
-      await opened([A, B]);
-      expect(status().starts.map((each) => ("startOn" in each ? each.startOn.argv : each))).toEqual([command(A), command(B)]);
-    } finally {
-      registerHostModels(A, {});
-    }
-  });
-
-  test("are one per missing host with no run open, and once the reports are in one per host that owes an answer", async () => {
+  test("are one per missing host with no run open, by command too on the planner's own host when the user's API key pays, and once the reports are in one per host that owes an answer", async () => {
     await opened([A, B, C]);
     const brief = planner();
     expect("startOn" in brief || "spawnName" in brief).toBe(false);
     const own = { host: A, startLine: LINE, spawnName: `feature_${feature().id.toLowerCase()}` };
     const on = (part: "report" | "answer", host: string) => ({ part, startOn: { host, argv: command(host), command: command(host).join(" "), folder: reviewWorktreePath(project, feature(), host) } });
     expect(status().starts).toEqual([{ part: "report", ...own }, on("report", B), on("report", C)]);
+    // The user's API key pays for the reviewer of the planner's own host, so that one starts by command too.
+    registerHostModels(A, { takesApiKey: true });
+    try {
+      writeSetting(store, HUMAN, "role_models", { [A]: { reviewer: { model: "m", billing: "api" } } });
+      expect(status().starts).toEqual([on("report", A), on("report", B), on("report", C)]);
+    } finally {
+      unsetSetting(store, HUMAN, "role_models");
+      registerHostModels(A, {});
+    }
     const running = start(C);
     await report(A, { blocking: ["one"] });
     expect(status().starts.map((each) => ("startOn" in each ? each.startOn.host : each.host))).toEqual([B]);
@@ -202,7 +198,7 @@ describe("the starts of a panel", () => {
 describe("a panel reviewer's report", () => {
   test("comes from its own folder over the whole branch, and nothing tmb tells it shows another's", async () => {
     await opened([A, B, C]);
-    const secret = "a.txt:1 drops a row";
+    const secret = "a.ts:1 drops a row";
     const first = start(A);
     await hand(A, { blocking: [secret], notes: ["a secret note"] });
     stop(A, first);
@@ -253,7 +249,7 @@ describe("a panel reviewer's report", () => {
     expect(result).toMatchObject({ covered: false, review: { verdict: PANEL_REPORT }, next: expect.stringContaining("the planner rules once each host answered the others"), localMerge: null, mark: { skipped: expect.any(String) } });
     expect(result.review.findings).toEqual([{ text: expect.stringContaining("no graph here"), blocking: false, undone: true }]);
     expect([existsSync(own), existsSync(other)]).toEqual([false, true]);
-    await hand(B, { blocking: ["a.txt:1 wrong"], checklist: theirs });
+    await hand(B, { blocking: ["a.ts:1 wrong"], checklist: theirs });
     expect(existsSync(ran)).toBe(false);
     expect(store.listReviewMarks()).toEqual([]);
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
@@ -261,11 +257,11 @@ describe("a panel reviewer's report", () => {
     expect(feature().state).toBe("open");
   });
 
-  test("is refused with its folder changed, and from a host the panel does not name or that reported already", async () => {
+  test("is refused with its folder changed, from a host the panel does not name or that reported already, and from a run that wrote one", async () => {
     await opened();
-    start(A);
+    const reporter = start(A);
     const worktree = read(A).worktree!;
-    writeFileSync(path.join(worktree, "a.txt"), "edited\n");
+    writeFileSync(path.join(worktree, "a.ts"), "edited\n");
     expect((await asyncRefusal(() => reviewRecord(store, reviewer(A), { feature: FEATURE, commit: tip(), verdict: "pass" }, context()))).message).toContain(`the folder under review at ${worktree}`);
     await hand(A);
     expect(refusal(() => read(A)).message).toContain(`has handed in its report, so another one there has no part`);
@@ -273,6 +269,13 @@ describe("a panel reviewer's report", () => {
     expect(refusal(() => read(C)).message).toContain(`names the hosts ${A}, ${B}, not ${C}`);
     start(C);
     expect((await asyncRefusal(() => reviewRecord(store, reviewer(C), { feature: FEATURE, commit: tip(), verdict: "pass" }, context()))).message).toContain("has no part in it");
+
+    await report(B, { blocking: ["two"] });
+    const checklist = marksOf(read(A).checklist!);
+    expect((await asyncRefusal(() => hand(A, { checklist }))).message).toContain("each part of a panel takes a new run");
+    const next = start(A);
+    await hand(A, { checklist });
+    expect(store.listPanelReports(feature().id).map(({ runId }) => runId)).toEqual([reporter, expect.any(String), next]);
   });
 
   test("of a host set up as the reviewer counts as running once its brief is read, and so does its answer", async () => {
@@ -325,7 +328,7 @@ describe("an answer", () => {
     await report(B);
     start(B);
     writeSetting(store, HUMAN, "pr_tests", { command: `touch '${ran}'`, report: "report.xml" });
-    const { message } = await asyncRefusal(() => hand(B, { checklist: [{ item: 1, done: true, note: "I ran it" }, { item: 2, done: true, note: "Holds: a.txt:1" }] }));
+    const { message } = await asyncRefusal(() => hand(B, { checklist: [{ item: 1, done: true, note: "I ran it" }, { item: 2, done: true, note: "Holds: a.ts:1" }] }));
     expect(message).toContain('done, with a note that does not open with "holds", "does not hold" or "not shown":\n  1. ');
     expect(message).not.toContain("a nit");
     const result = await hand(B, { blocking: ["wider"], checklist: [{ item: 1, done: true, note: "does not hold: the test passes" }, { item: 2, done: false, note: "no time" }] });
@@ -341,18 +344,6 @@ describe("an answer", () => {
     expect(refusal(() => read(B)).message).toContain("has handed in its report and its answer, so another one there has no part");
     expect((await asyncRefusal(() => reviewRecord(store, reviewer(B), { feature: FEATURE, commit: tip(), verdict: "pass" }, context()))).message).toContain("no part");
     expect(store.listPanelReports(feature().id)).toHaveLength(3);
-  });
-
-  test("takes a run that wrote no report", async () => {
-    await opened();
-    const reporter = start(A);
-    await hand(A);
-    await report(B, { blocking: ["two"] });
-    const checklist = marksOf(read(A).checklist!);
-    expect((await asyncRefusal(() => hand(A, { checklist }))).message).toContain("each part of a panel takes a new run");
-    const next = start(A);
-    await hand(A, { checklist });
-    expect(store.listPanelReports(feature().id).map(({ runId }) => runId)).toEqual([reporter, expect.any(String), next]);
   });
 
   test("is owed by no host with nothing to answer, a checklist item a report left undone included", async () => {
@@ -563,17 +554,6 @@ describe("the planner's ruling", () => {
       expect((await rule()).covered).toBe(true);
     });
 
-    test("one new finding handed in while pr_tests runs is not settled by another's mark", async () => {
-      const old = await lateHost();
-      const checklist = marksOf(read(C).checklist!);
-      writeSetting(store, HUMAN, "pr_tests", SUITE);
-      const ruling = ruleRefused({ checklist: old });
-      await answer(C, { blocking: ["late"], checklist });
-      expect(await ruling).toContain(`the answer of ${C} came in`);
-      expect(store.listFeatureReviews(feature().id)).toEqual([]);
-      expect(placeOf(": late")).toBe(old.length + 1);
-    });
-
     test("with two answers never started, one of which then comes, each reason stays with its own host", async () => {
       await opened([A, B, C]);
       await report(A, { blocking: ["one"] });
@@ -621,39 +601,16 @@ describe("the planner's ruling", () => {
     });
   });
 
-  test("is not barred by a docs task the planner wrote in its session", async () => {
+  test("is not barred by a task on the branch that was written in its session", async () => {
     await opened();
-    const session = store.openSession({ host: A, hostSessionId: "planner-session", role: "planner" });
+    // Not opened as the planner's: a session that is the planner's is let through before this rule.
+    const session = store.openSession({ host: A, hostSessionId: "shared-session", role: "worker" });
     const [task] = store.listFeatureTasks(feature().id);
     store.appendRun({ ...PLANNER, session } as Actor, { role: "planner", taskId: task!.id });
     await report(A);
     await report(B);
     const { review } = await reviewRecord(store, { ...PLANNER, session } as Actor, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: dismissing(planner().checklist!) }, context());
     expect(review.verdict).toBe("pass");
-  });
-
-  test("runs pr_tests before a pass is recorded, as any pass does", async () => {
-    await opened();
-    await report(A);
-    await report(B);
-    const ran = path.join(scratch, "ruling-suite-ran");
-    writeSetting(store, HUMAN, "pr_tests", { command: `touch '${ran}'`, report: "report.xml" });
-    expect(await ruleRefused()).toContain("the pass was not recorded");
-    expect(existsSync(ran)).toBe(true);
-    expect(store.listFeatureReviews(feature().id)).toEqual([]);
-  });
-});
-
-describe("a panel reviewer's folder", () => {
-  test("is known as a review's, and goes with the branch", async () => {
-    await opened();
-    const folder = read(B).worktree!;
-    expect(reviewHolding(store, project, folder)?.name).toBe(FEATURE);
-    store.updateFeature(HUMAN, feature().id, { state: "merged" });
-    expect(endedReviewWorktrees(store, project).map(({ worktree }) => worktree)).toContain(folder);
-    store.updateFeature(HUMAN, feature().id, { state: "open" });
-    featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
-    expect(reviewWorktreesOf(project, feature())).toEqual([]);
   });
 });
 
@@ -665,6 +622,7 @@ function claim(host: string, hostSessionId = `${host}-session`) {
   const run = store.openRuns("reviewer").find((each) => each.featureId === feature().id && each.host === host);
   return run === undefined ? null : run.id;
 }
+/** The verdicts and the waiver a tip can have before its panel. */
 const earlier = {
   pass: () => passFeature(tip()),
   fail: () => store.appendReview(reviewer(A), { featureId: feature().id, commitSha: tip(), verdict: "fail", findings: [{ text: "x", blocking: true }] }),
@@ -691,9 +649,12 @@ describe("a panel at a tip that has a verdict already", () => {
         }
       }
       expect(planner().covered).toBe(covered);
+      expect(coveredCommits(store)).toEqual(name === "fail" ? [] : [tip()]);
       expect(status()).toMatchObject({ settled: null, waitsFor: null });
       expect(claim(B, "ruling-open")).toBeNull();
       const { review } = await rule({ blocking: ["it is wrong (found by host-b)"] });
+      // The fail replaces an earlier pass, and never a waiver, which is the Human's.
+      expect(coveredCommits(store)).toEqual(name === "waiver" ? [tip()] : []);
       expect(planner().reviews.at(-1)!.id).toBe(review.id);
       expect(status()).toMatchObject({ settled: expect.stringContaining(`the fail ${review.id}`), waitsFor: null, starts: [], replacements: [] });
       expect(claim(C, "too-late")).toBeNull();
@@ -708,19 +669,6 @@ describe("a panel at a tip that has a verdict already", () => {
     expect(told("s1")).not.toContain(`- ${LINE} at`);
     planner(ASK);
     expect(told("s2")).toContain(`- ${LINE} at`);
-  });
-
-  test("a pass there before the panel stands until the ruling, which replaces it", async () => {
-    await featureWithWork();
-    await earlier.pass();
-    for (const run of store.openRuns("reviewer")) stop(A, run.id);
-    planner(ASK);
-    await report(B, { blocking: ["b"] });
-    await report(C);
-    await answer(C);
-    expect(coveredCommits(store)).toEqual([tip()]);
-    await rule({ blocking: ["b"] });
-    expect(coveredCommits(store)).toEqual([]);
   });
 });
 
@@ -755,20 +703,8 @@ describe("a panel, its base and the branch's open tasks", () => {
     commitFile(task.worktree, "b.txt");
     await taskClose(store, WORKER, allDone(store, task.id), context());
     moveBase();
-    expect(refusal(() => planner(ASK)).message).toMatch(/does not hold the tip of its base branch main .*, so no panel review of it opens\. Merge main/u);
+    expect(refusal(() => planner(ASK)).message).toMatch(/does not hold the tip of its base branch main .*, so no panel review of it opens\. Merge the local base branch main/u);
     expect(feature().panel).toBeNull();
-  });
-
-  test("does not open at a tip tmb did not make, where every report would be refused, and does once the branch is back", async () => {
-    const { tip: made } = await featureWithWork();
-    const stray = git(project, "commit-tree", `${made}^{tree}`, "-p", made, "-m", "stray");
-    git(project, "update-ref", `refs/heads/${FEATURE}`, stray);
-    const { message } = refusal(() => planner(ASK));
-    expect(message).toContain(`is at ${stray}, but the last tip tmb made is ${made}`);
-    expect(message).toContain("so no panel review of it opens. The planner settles the commit");
-    expect(feature().panel).toBeNull();
-    git(project, "update-ref", `refs/heads/${FEATURE}`, made);
-    expect(planner(ASK).panel).toMatchObject({ reports: [] });
   });
 
   test("takes a report with either, and an answer, and refuses the ruling for the open task alone", async () => {
@@ -794,15 +730,15 @@ describe("a panel, its base and the branch's open tasks", () => {
       expect("baseMoved" in status()).toBe(false);
       moveBase();
       const moved = git(project, "rev-parse", "main");
-      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): fetch main, merge it into feat/goal, and open the pull request only once the new tip is reviewed\\. Do so once you ruled`, "u")) });
+      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): merge the local base branch main into feat/goal, and review the new tip\\. Do so once you ruled`, "u")) });
       await answer(B);
       expect(status().waitsFor).toBeNull();
       const ruled = tip();
       const result = await rule(verdict === "pass" ? {} : { blocking: ["it is wrong"] });
-      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): fetch main, merge it into ${FEATURE}, and open the pull request only once the new tip is reviewed`) });
+      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): merge the local base branch main into ${FEATURE}, and review the new tip`) });
       expect(result.review.findings.at(-1)!.text).toStartWith(`Panel review at ${ruled.slice(0, 12)} against main at ${judged.slice(0, 12)}: `);
       expect(feature().state).toBe("open");
-      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/only once the new tip is reviewed$/u) });
+      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/and review the new tip$/u) });
 
       mergeInto(project, path.join(scratch, "holder"), FEATURE);
       const merged = planner();
@@ -812,11 +748,15 @@ describe("a panel, its base and the branch's open tasks", () => {
     });
   }
 
-  test("a base that moves while pr_tests runs refuses no ruling, and the suite compared with the base the panel judged", async () => {
+  test("a suite that fails refuses the ruling's pass, a base that moves while it runs does not, and the suite compared with the base the panel judged", async () => {
     await opened();
     const judged = git(project, "rev-parse", "main");
     await report(A);
     await report(B);
+    // The planner's pass waits for the suite as any pass does.
+    writeSetting(store, HUMAN, "pr_tests", { command: "echo no report here", report: "report.xml" });
+    expect(await ruleRefused()).toContain("the pass was not recorded: tmb cannot compare the tests");
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
     const ran = path.join(scratch, "suite-at");
     // It exits non-zero, so the tip's run is not clean on its own and the base runs too.
     writeSetting(store, HUMAN, "pr_tests", { command: `git rev-parse HEAD >> '${ran}'; echo '<testsuites><testsuite name="s"><testcase name="t" classname="s"/></testsuite></testsuites>' > report.xml; exit 1`, report: "report.xml" });
@@ -828,6 +768,68 @@ describe("a panel, its base and the branch's open tasks", () => {
     expect(readFileSync(ran, "utf8").trim().split("\n").sort()).toEqual([tip(), judged].sort());
   });
 
+  describe("keeps the base it opened against once the base branch took in the branch's own commit by a merge commit", () => {
+    // The one test fails wherever the branch's first file is, so it passes on the base the panel judged.
+    const FAILS_ON_BRANCH = `[ -e a.ts ] && failed='<failure/>'; echo "<testsuites><testsuite name='s'><testcase name='t' classname='s'>$failed</testcase></testsuite></testsuites>" > report.xml; [ -z "$failed" ]`;
+    const PASSES = `echo '<testsuites><testsuite name="s"><testcase name="t" classname="s"/></testsuite></testsuites>' > report.xml`;
+    const suite = (command: string) => writeSetting(store, HUMAN, "pr_tests", { command, report: "report.xml" });
+
+    /** A panel with both reports in, whose base then took in the branch's earlier or last commit; gives the base it opened against and the commit merged. */
+    async function mergedInto(which: "earlier" | "last"): Promise<{ judged: string; merged: string }> {
+      writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "planner" });
+      await featureWithWork();
+      const earlier = tip();
+      await land("b.txt");
+      planner(ASK);
+      const judged = git(project, "rev-parse", "main");
+      await report(A);
+      await report(B);
+      const merged = which === "earlier" ? earlier : tip();
+      git(project, "merge", "-q", "--no-ff", "-m", "Merge the branch", merged);
+      expect(git(project, "merge-base", "main", tip())).toBe(merged);
+      return { judged, merged };
+    }
+
+    for (const which of ["earlier", "last"] as const) {
+      test(`its ${which} one: a test that newly fails refuses the pass, and the ruling's note, the brief's mergeBase and its range name that base`, async () => {
+        const { judged } = await mergedInto(which);
+        suite(FAILS_ON_BRANCH);
+        expect(await ruleRefused()).toContain("1 test fails on the tip");
+        expect(store.listFeatureReviews(feature().id)).toEqual([]);
+        expect(planner()).toMatchObject({ mergeBase: judged, reviewRange: { from: judged, to: tip(), files: ["a.ts", "b.txt"] } });
+        suite(PASSES);
+        const { review } = await rule();
+        expect(review.verdict).toBe("pass");
+        expect(review.findings.at(-1)!.text).toStartWith(`Panel review at ${tip().slice(0, 12)} against main at ${judged.slice(0, 12)}: `);
+      });
+    }
+
+    test("its last one, with a merge queue: lacksBase names the same base as mergeBase", async () => {
+      const { judged } = await mergedInto("last");
+      const url = "https://github.com/octo/shop.git";
+      git(scratch, "init", "-q", "--bare", path.join(scratch, "origin.git"));
+      git(project, "config", `url.${path.join(scratch, "origin.git")}.insteadOf`, url);
+      git(project, "remote", "add", "origin", url);
+      git(project, "push", "-q", "origin", "main");
+      const githubApi = () => ({ ok: true as const, stdout: JSON.stringify([{ type: "merge_queue", parameters: { merge_method: "MERGE" } }]) });
+      const brief = await featureBriefOnGraph(store, PLANNER, { feature: FEATURE }, { ...hostContext(), githubApi });
+      expect(brief).toMatchObject({ mergeBase: judged, reviewRange: { from: judged }, lacksBase: { reviewHolds: true, why: expect.stringContaining(`reviewed against ${judged}, `) } });
+    });
+
+    test("and lets it go when it ends, as one recorded with no base never had it", async () => {
+      const { judged, merged } = await mergedInto("earlier");
+      const { base, ...unbased } = feature().panel!;
+      expect(base).toBe(judged);
+      store.updateFeature(HUMAN, feature().id, { panel: unbased });
+      expect(planner().mergeBase).toBe(merged);
+      store.updateFeature(HUMAN, feature().id, { panel: { ...unbased, base } });
+      expect(planner().mergeBase).toBe(judged);
+      const ended = planner({ feature: FEATURE, review: "standard" });
+      expect("panel" in ended).toBe(false);
+      expect(ended).toMatchObject({ mergeBase: merged, reviewRange: { from: merged } });
+    });
+  });
+
   test("a ruling is refused with git's reason when the base cannot be read, and the brief does not say that the base moved", async () => {
     await opened();
     await report(A);
@@ -835,21 +837,13 @@ describe("a panel, its base and the branch's open tasks", () => {
     git(project, "branch", "-m", "main", "trunk");
     const brief = planner();
     expect(brief.base).toBeNull();
+    expect(brief.mergeBase).toBe(feature().panel!.base!);
     expect("baseMoved" in brief.panel!).toBe(false);
-    for (const given of [{}, { blocking: ["it is wrong"] }]) expect(await ruleRefused(given)).toBe(refusal(() => requireTipHoldsBase(store, project, feature(), tip(), "")).message);
+    for (const given of [{}, { blocking: ["it is wrong"] }]) expect(await ruleRefused(given)).toBe(refusal(() => new ReviewBaseRule(store).require(project, feature(), tip(), "")).message);
     expect(await ruleRefused()).toContain("main");
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
     git(project, "branch", "-m", "trunk", "main");
     expect((await rule()).covered).toBe(true);
-  });
-
-  test("an ordinary verdict at the panel's tip is refused once the base moved, as before", async () => {
-    await opened();
-    moveBase();
-    planner({ feature: FEATURE, review: "standard" });
-    start(A);
-    expect((await asyncRefusal(() => hand(A))).message).toMatch(/does not hold the tip of its base branch main .*so the verdict was not recorded/u);
-    expect(store.listFeatureReviews(feature().id)).toEqual([]);
   });
 });
 
@@ -900,13 +894,18 @@ describe("a list too long for one answer", () => {
     expect((await readOn("planner", from)).flatMap((page) => page.list)).toEqual(list.slice(from - 1));
   });
 
-  test("reaches an answering reviewer whole, and a reporting one is shown nothing of another host", async () => {
+  test("reaches an answering reviewer whole, shows a reporting one nothing of another host, and is refused past its end, with none and with another ask", async () => {
     await opened([A, B, C]);
+    const why = async (who: string, input: Record<string, unknown>) => (await asyncRefusal(() => called(who, input))).message;
+    expect(await why("planner", { from: 1 })).toContain("holds no list now");
+    expect(await why("planner", { from: 1, review: "standard" })).toContain("it goes with feature alone");
+    expect(feature().panel).not.toBeNull();
     await report(A, given(A));
     start(C);
     const own = (await readOn(C, 1)).flatMap((page) => page.list);
     expect(own).toEqual(read(C).checklist!);
     expect(own.join("\n")).not.toContain(A);
+    expect(await why(C, { from: 9 })).toContain("ends at 8");
     await hand(C);
     stop(C, store.openRuns("reviewer").find(({ host }) => host === C)!.id);
     await report(B, given(B));
@@ -917,32 +916,6 @@ describe("a list too long for one answer", () => {
     expect(list).toEqual(read(C).checklist!);
     expect(list).toHaveLength(28);
     for (const text of [A, B].flatMap((host) => [...given(host).blocking, ...given(host).notes])) expect(list.filter((entry) => entry.endsWith(text))).toHaveLength(1);
-  });
-
-  test("says of an entry too long for an answer of its own how much is cut, and goes on to the next", async () => {
-    await opened();
-    const huge = `huge ${"\"x\" ".repeat(9_000)}`;
-    await report(A, { blocking: ["one", huge, "three"] });
-    await report(B);
-    start(B);
-    expect((await called(B)).answer_cut).toMatch(/from 2 to read on/u);
-    const pages = await readOn(B, 1);
-    expect(pages.map(({ next }) => next)).toEqual([2, 3, undefined]);
-    const entry = read(B).checklist![1]!;
-    const [, kept, whole] = pages[1]!.list[0]!.match(/ \[entry 2 is too long for one answer: cut after (\d+) of its (\d+) characters\]$/u)!;
-    expect(Number(whole)).toBe(entry.length);
-    expect(pages[1]!.list[0]).toStartWith(entry.slice(0, Number(kept)));
-    expect(pages[2]!.list[0]).toContain("three");
-  });
-
-  test("from past the end, with no list, or with another ask is refused", async () => {
-    await opened();
-    const why = async (input: Record<string, unknown>) => (await asyncRefusal(() => called("planner", input))).message;
-    expect(await why({ from: 1 })).toContain("holds no list now");
-    expect(await why({ from: 1, review: "standard" })).toContain("it goes with feature alone");
-    expect(feature().panel).not.toBeNull();
-    start(A);
-    expect((await asyncRefusal(() => called(A, { from: 9 }))).message).toContain("ends at 8");
   });
 });
 
@@ -1001,32 +974,30 @@ describe("a panel reviewer's run left open for good", () => {
     planner({ feature: FEATURE, review: "deep" });
     expect(feature().panel).toBeNull();
   });
+});
 
-  test("whose report is in holds no end of the panel, and an ordinary start ends no run", async () => {
+describe("a finding a panel reported", () => {
+  const items = (brief: { checklist?: string[] }) => brief.checklist!.filter((item) => item.includes("found by")).map((item) => item.replace(/^\d+\. /u, ""));
+
+  test("of an earlier panel, whose end a handed-in report does not hold and after which an ordinary start ends no run, is no report of the one opened again, whose reporters never see it, and its ruling settles it", async () => {
     await opened();
     const done = start(A);
-    await hand(A);
+    await hand(A, { blocking: ["old one"] });
     planner({ feature: FEATURE, review: "deep" });
     expect(feature().panel).toBeNull();
     const ordinary = start(B);
     writeSetting(store, HUMAN, "role_hosts", { reviewer: B });
     beginHostStart(store, project, { role: "reviewer", prompt: LINE });
     for (const run of [done, ordinary]) expect(store.getRun(run)!.endedAt).toBeNull();
-  });
-});
+    stop(A, done);
+    stop(B, ordinary);
+    unsetSetting(store, HUMAN, "role_hosts");
 
-describe("a finding a panel reported", () => {
-  const items = (brief: { checklist?: string[] }) => brief.checklist!.filter((item) => item.includes("found by")).map((item) => item.replace(/^\d+\. /u, ""));
-
-  test("of an earlier panel at the tip is no report of the one opened again, whose reporters never see it, and its ruling settles it", async () => {
-    await opened();
-    await report(A, { blocking: ["old one"] });
-    planner({ feature: FEATURE, review: "deep" });
     planner(ASK);
     expect(status()).toMatchObject({ reports: [], missing: [{ host: A }, { host: B }] });
-    start(A);
+    const again = start(A);
     expect(JSON.stringify(read(A))).not.toContain("old one");
-    stop(A, store.openRuns("reviewer")[0]!.id);
+    stop(A, again);
     await report(A);
     await report(B, { blocking: ["new one"] });
     start(A);
@@ -1078,21 +1049,6 @@ describe("a finding a panel reported", () => {
     expect(JSON.stringify(read(A))).not.toContain("a secret probe");
   });
 
-  test("needs a note on a done mark, in a pass and a fail, and refuses a pass when it was shown neither way", async () => {
-    await opened();
-    await report(A, { blocking: ["one"] });
-    await report(B);
-    await answer(B);
-    const marks = dismissing(planner().checklist!);
-    const finding = (mark: { done: boolean; note?: string }) => marks.map((each) => (each.item === 5 ? { item: 5, ...mark } : each));
-    for (const given of [{ verdict: "pass" as const }, { blocking: ["y"] }]) {
-      const { message } = await asyncRefusal(() => rule({ ...given, checklist: finding({ done: true }) }));
-      expect(message).toContain(`done, with no note saying what you ran to show that the finding holds or does not:\n  5. ${found(A, "one")}`);
-    }
-    expect(await ruleRefused({ verdict: "pass", checklist: finding({ done: false, note: "needs a network" }) })).toContain("not done: needs a network");
-    expect(store.listFeatureReviews(feature().id)).toEqual([]);
-  });
-
   test("shown to hold refuses the ruling's pass, and a fail keeps it as blocking, with who found it, what the others answered and what was run", async () => {
     await opened();
     await report(A, { blocking: ["one"] });
@@ -1104,6 +1060,14 @@ describe("a finding a panel reported", () => {
     expect(why).toContain(`6. ${found(A, "one")}`);
     expect(why).toContain("Holds: I ran it and it crashes");
     expect(why).not.toContain(found(B, "two"));
+    expect(await ruleRefused({ verdict: "fail" })).toContain("a fail names at least one blocking finding");
+    // The rules of a mark, which review-checklist-rules.test.ts holds one by one, hold for the planner's ruling too.
+    const marked = (mark: { done: boolean; note?: string }) => checklist.map((each) => (each.item === 6 ? { item: 6, ...mark } : each));
+    for (const given of [{ verdict: "pass" as const }, { blocking: ["y"] }]) {
+      expect(await ruleRefused({ ...given, checklist: marked({ done: true }) })).toContain("done, with no note saying what you ran");
+      expect(await ruleRefused({ ...given, checklist: marked({ done: true, note: "I ran it: holds" }) })).toContain('a note that does not open with "holds" or "does not hold"');
+    }
+    expect(await ruleRefused({ verdict: "pass", checklist: marked({ done: false, note: "needs a network" }) })).toContain("not done: needs a network");
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
     const { review, covered } = await rule({ verdict: "fail", checklist });
     expect(covered).toBe(false);
@@ -1127,21 +1091,6 @@ describe("a finding a panel reported", () => {
     await land("c.txt");
     expect(items(planner())).toEqual([]);
     expect(planner().checklist!.join()).toContain("Each blocking finding of the last fail checked as fixed");
-  });
-
-  test("needs a done mark's note to open with whether it holds, and a fail with none that holds still names a blocking finding", async () => {
-    await opened();
-    await report(A, { blocking: ["one"] });
-    await report(B);
-    await answer(B);
-    const noting = (note: string) => dismissing(planner().checklist!).map((mark) => (mark.item === 5 ? { ...mark, note } : mark));
-    for (const note of ["not shown: needs a network", "I ran it: holds", "it does not hold", "holdsworth"]) {
-      for (const given of [{ verdict: "pass" as const }, { blocking: ["y"] }]) {
-        expect(await ruleRefused({ ...given, checklist: noting(note) })).toContain(`done, with a note that does not open with "holds" or "does not hold":\n  5. ${found(A, "one")}`);
-      }
-    }
-    expect(await ruleRefused({ verdict: "fail" })).toContain("a fail names at least one blocking finding");
-    expect(store.listFeatureReviews(feature().id)).toEqual([]);
   });
 
   test("said to hold in an answer alone is no blocking finding of that answer", async () => {

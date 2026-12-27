@@ -46,7 +46,7 @@ function pullRequest() {
 describe("a base merge made with plain git", () => {
   test("a pass on it, then a task folded: only that task may have broken the check", async () => {
     const pr = pullRequest();
-    await land("a.txt");
+    await land("a.ts");
     await land("b.txt");
     const merge = handMerge();
     pr.passed(merge);
@@ -56,14 +56,14 @@ describe("a base merge made with plain git", () => {
 
   test("a failure on it after a pass: no task, and what passed", async () => {
     const pr = pullRequest();
-    const a = await land("a.txt");
+    const a = await land("a.ts");
     pr.passed(a.commit);
     expect(pr.fails(handMerge())).toEqual({ tasks: [], passedAt: a.commit });
   });
 
   test("a pass on a merge that does not hold B, first shown after B, does not leave B out", async () => {
     const pr = pullRequest();
-    const a = await land("a.txt");
+    const a = await land("a.ts");
     commitFile(project, "base.txt");
     // A merge of the base into the branch as it was, kept off the branch.
     const aside = git(project, "commit-tree", `${FEATURE}^{tree}`, "-p", FEATURE, "-p", "main", "-m", "aside");

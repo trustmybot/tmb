@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
-import { type Actor, type Billing, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -52,6 +52,8 @@ export type TmbEvent = {
   effort?: string | null;
   /** For an agent stopping: the provider that served its model, in its host's own word, when the host names one (trustmybot/tmb#838). */
   provider?: string;
+  /** For an agent stopping: how its host's own session file says it was billed, when it says so. */
+  detectedBilling?: Billing;
   /** For an agent starting, or a prompt of the main agent: the model its host was asked to run it on, when the event names one (trustmybot/tmb#834). */
   requestedModel?: string;
   /**
@@ -212,6 +214,14 @@ function ownBillingOf(store: Store, session: string | null): Billing | undefined
   return claimed === null ? undefined : store.runs.startOptions(claimed.id)?.billing;
 }
 
+/** Whether how a host says it was billed counts for the row of `session` and the runs in it: not when tmb started the host with a billing of its own, nor on a local model. */
+export function takesDetectedBilling(store: Store, session: string | null): boolean {
+  if (session === null) return true;
+  const claimed = store.claimedRun(session);
+  const options = claimed === null ? null : store.runs.startOptions(claimed.id);
+  return options?.billing === undefined && options?.server === undefined && store.getSession(session)?.provider !== LOCAL_PROVIDER;
+}
+
 /** What the start of an agent says of the run it opens in `session`; for a main session's claim, what its host does not say comes from tmb's own command. */
 function runStart(store: Store, event: TmbEvent, session: string | null): RunStart {
   const command: RunStart = event.type === "main-agent-prompt" ? askedByCommand(store, event) : {};
@@ -243,9 +253,9 @@ function keepsRuns(store: Store, role: string): boolean {
   return role === WORKER || role === REVIEWER || isCreatedRole(store, role);
 }
 
-/** True for a role the project created and has not deleted (trustmybot/tmb#437); a shipped role is never one. */
+/** True for a role the project created and has not deleted (trustmybot/tmb#437): its start line names it alone, and its start is ungated. */
 function isCreatedRole(store: Store, role: string): boolean {
-  return !(ROLES as readonly string[]).includes(role) && store.listRoles().some((created) => created.name === role);
+  return store.listRoles().some((created) => created.name === role);
 }
 
 function reopenableRun(store: Store, event: TmbEvent): Run | null {
@@ -630,7 +640,7 @@ class EventRules {
         this.store.setRunCost(this.actor, known.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
         this.run = known.id;
       }
-      if (known.stopCause !== "not_started") this.store.setRunProvider(this.actor, known.id, event.provider);
+      if (known.stopCause !== "not_started") this.saveServedBy(known.id);
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
     }
     const own = event.hostAgentId === undefined ? null : this.store.boundAgentRun(role, event.host, event.hostAgentId);
@@ -701,9 +711,16 @@ class EventRules {
       ...(event.effort === undefined ? {} : { effort: event.effort }),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
     });
-    this.store.setRunProvider(this.actor, run.id, event.provider);
+    this.saveServedBy(run.id);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
+  }
+
+  /** Stores who served the model of a stopped agent's run and how the run was billed, each as far as its host says it. */
+  private saveServedBy(runId: string): void {
+    this.store.setRunProvider(this.actor, runId, this.event.provider);
+    const run = this.store.getRun(runId);
+    if (run?.provider !== LOCAL_PROVIDER && takesDetectedBilling(this.store, run?.sessionId ?? this.session)) this.store.setRunBilling(this.actor, runId, this.event.detectedBilling);
   }
 
   /**
@@ -738,7 +755,7 @@ class EventRules {
     }
     const run = candidates[0]!;
     this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
-    this.store.setRunProvider(this.actor, run.id, event.provider);
+    this.saveServedBy(run.id);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }

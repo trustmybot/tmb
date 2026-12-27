@@ -19,7 +19,9 @@ const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const OPUS = "claude-opus-5-5";
 const HOUR_MS = 3_600_000;
 const DAY_HOURS = 24;
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS).toISOString();
+/** The clock is read once, so a run lasts exactly the hours between its start and its end. */
+const NOW = Date.now();
+const hoursAgo = (hours: number) => new Date(NOW - hours * HOUR_MS).toISOString();
 /** Period 1 as the 90 days that hold the older runs too, Period 2 the default 30. */
 const BASELINE = "p1_days=90";
 

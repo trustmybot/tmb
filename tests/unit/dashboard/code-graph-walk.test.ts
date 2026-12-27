@@ -28,8 +28,8 @@ describe("a walk through the Code Graph", () => {
   });
 
   test("adds each caller followed after the function it came from, with the line of the call", () => {
-    expect(report.dock.callers).toEqual(["PageNav:104"]);
-    expect(report.nav).toMatchObject({ path: [...TOP, "web", "Dock", "PageDock", "PageNav"], heading: "PageNav", callers: ["App:76"] });
+    expect(report.dock.callers).toEqual(["Function: PageNav:104"]);
+    expect(report.nav).toMatchObject({ path: [...TOP, "web", "Dock", "PageDock", "PageNav"], heading: "PageNav", callers: ["Function: App:76"] });
     expect(report.app).toMatchObject({ path: [...TOP, "web", "Dock", "PageDock", "PageNav", "App"], heading: "App" });
   });
 

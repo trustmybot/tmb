@@ -221,6 +221,11 @@ function asksForRerun(answer: Message): boolean {
   return answer.result?.isError === true && (answer.result._meta as Record<string, unknown> | undefined)?.[RERUN_KEY] === true;
 }
 
+/** Whether an answer only asks the host for the user's input: the host calls again, and the agent never reads this one. */
+function asksForInput(answer: Message): boolean {
+  return answer.result?.resultType === "input_required";
+}
+
 /** Whether a `subscriptions/listen` request asks to be told that the tool list changed. */
 function wantsToolChanges(listen: Message): boolean {
   return (listen.params?.notifications as SubscriptionFilter | undefined)?.toolsListChanged === true;
@@ -326,7 +331,9 @@ export async function runFront(options: FrontOptions): Promise<number> {
     requests.delete(request.message.id!);
     const { note } = request;
     const texts: string[] = [];
-    if (message.result) {
+    if (asksForInput(message)) {
+      if (note !== null && !note.onlyOnError) owed.unshift({ text: note.text, call: request });
+    } else if (message.result) {
       let own = note !== null && (!note.onlyOnError || message.result.isError === true) ? note.text : null;
       if (request.message.method === "tools/call") {
         // What is owed for a call the host still waits for goes out on that call's answer.

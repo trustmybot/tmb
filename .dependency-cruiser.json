@@ -697,7 +697,7 @@
     },
     {
       "name": "unit-tests-of-adapters",
-      "comment": "The unit tests of adapters import src/adapters only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "comment": "The unit tests of adapters import src/adapters only, type imports aside: a review and the merge queue run only the unit tests of the modules a change touches. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
       "severity": "error",
       "from": {
         "path": "^tests/unit/adapters/",
@@ -713,7 +713,7 @@
     },
     {
       "name": "unit-tests-of-cli",
-      "comment": "The unit tests of cli import src/cli only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "comment": "The unit tests of cli import src/cli only, type imports aside: a review and the merge queue run only the unit tests of the modules a change touches. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
       "severity": "error",
       "from": {
         "path": "^tests/unit/cli/",
@@ -729,7 +729,7 @@
     },
     {
       "name": "unit-tests-of-dashboard",
-      "comment": "The unit tests of dashboard import src/dashboard only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib.",
+      "comment": "The unit tests of dashboard import src/dashboard only, type imports aside: a review and the merge queue run only the unit tests of the modules a change touches. Move a test to the module it tests, or take its setup from tests/lib.",
       "severity": "error",
       "from": {
         "path": "^tests/unit/dashboard/"
@@ -744,7 +744,7 @@
     },
     {
       "name": "unit-tests-of-engine",
-      "comment": "The unit tests of engine import src/engine only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "comment": "The unit tests of engine import src/engine only, type imports aside: a review and the merge queue run only the unit tests of the modules a change touches. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
       "severity": "error",
       "from": {
         "path": "^tests/unit/engine/",
@@ -760,7 +760,7 @@
     },
     {
       "name": "unit-tests-of-syncer",
-      "comment": "The unit tests of syncer import src/syncer only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib.",
+      "comment": "The unit tests of syncer import src/syncer only, type imports aside: a review and the merge queue run only the unit tests of the modules a change touches. Move a test to the module it tests, or take its setup from tests/lib.",
       "severity": "error",
       "from": {
         "path": "^tests/unit/syncer/"

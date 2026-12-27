@@ -7,6 +7,11 @@ export const NOTHING_NEEDS_ATTENTION = 'Nothing Needs Attention';
 
 const KIND_WORD = { task: 'Task', feature: 'Delivery', issue: 'Issue' } as const;
 
+const USER_ACTION: Partial<Record<AttentionEntry['cause'], string>> = {
+  text_edited: 'open the issue to compare the texts and choose one',
+  ticks_unconfirmed: 'open the issue to confirm the ticked outcomes, or untick them on GitHub',
+};
+
 const NAME_LINK = 'break-words font-semibold text-fg hover:text-accent hover:underline';
 
 function AttentionRow({ entry }: { entry: AttentionEntry }) {
@@ -21,7 +26,7 @@ function AttentionRow({ entry }: { entry: AttentionEntry }) {
         </span>
         <span className="block text-xs text-fg-muted">
           {KIND_WORD[entry.work_kind]}
-          {entry.delivery?.pull_request === null ? ` · ${NOT_IN_PULL_REQUEST}` : null} · resolve with {entry.resolved_by}
+          {entry.delivery?.pull_request === null ? ` · ${NOT_IN_PULL_REQUEST}` : null} · {USER_ACTION[entry.cause] ?? `resolve with ${entry.resolved_by}`}
         </span>
       </span>
       <span className="col-start-2 text-xs text-fg-muted sm:col-start-auto sm:mt-0.5">
@@ -48,7 +53,7 @@ export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Err
           <Loading q={q}>{() => null}</Loading>
         </div>
       ) : q.data.length === 0 ? (
-        <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task or review, stale review, unmet or missing outcome, missed close, or decision that waits for the user." />
+        <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task or review, stale review, unmet or missing outcome, missed close, unanswered edit or tick by somebody else, or decision that waits for the user." />
       ) : (
         <div>
           {q.data.map((entry) => (

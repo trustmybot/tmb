@@ -7,7 +7,7 @@ metadata:
 
 # Onboarding the project
 
-The base branch, the checks and the shared folders are yours to recommend and apply; you tell the user what you applied and why, and ask nothing about them. The account card says which GitHub login is theirs, issue sync decides how much of the GitHub repo the record brings in, under participating a second card decides whose mentions count, and the issue lists decide which labels, types and fields the project files its issues with, and how each host is billed is a fact only they know, so all are the user's choice: tmb writes their cards, you show them.
+The base branch, the checks and the shared folders are yours to recommend and apply; you tell the user what you applied and why, and ask nothing about them. The account card says which GitHub login is theirs, issue sync decides how much of the GitHub repo the record brings in, under participating a second card decides whose mentions count, and the issue lists decide which labels, types and fields the project files its issues with, and how each host is billed is their answer for runs whose host's session file does not say, so all are the user's choice: tmb writes their cards, you show them.
 
 ## Instructions
 
@@ -40,12 +40,12 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 
 | The run | What you do |
 |---|---|
-| Attended | Show every card through your host's question tool, exactly as `settings_questions` laid it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the user's answers, in one call). Never answer for them. When that question tool is missing or refused, call `settings_questions` again with `as_text` true and show its text as it is; word no question yourself. When its answer holds `next`, call `settings_questions` again and ask the question it now adds. |
+| Attended | Where `settings_questions` gave `answers`, the user has answered in a form: pass them on as they are, and show only what `ask` still holds. Else show every card through your host's question tool, exactly as `settings_questions` laid it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the user's answers, in one call). Never answer for them. When that question tool is missing, refused or cancelled, call `settings_questions` again with `as_text` true and show its text as it is; word no question yourself. When its answer holds `next`, call `settings_questions` again and ask the question it now adds. |
 | Attended, the user picks participating with no `account` set, and no account card | Before `settings_answer`: Call MCP tool: `settings_get`, offer the login under `detected.account`, or ask for theirs when it is null. Set `account` with `settings_set` on the user's word, then store the answers. |
 | Attended, with an account card | Pass its answer with the others; never `settings_set` it first, or the card is no longer asked. |
 | Attended, and the user wants nothing from GitHub | Ignore still brings in the least: their own and tmb's pull requests, and the issues tmb is asked to work on. For nothing at all, Call MCP tool: `settings_set` with sync `{"enabled": false}` on the user's word, and leave the issue sync card out of `settings_answer`: any answer to it turns sync on. |
 | Attended, and the user offers an API key | Take none: tmb needs only how the host is billed. Say a key belongs in the operating system's credential store or an environment variable. |
-| Unattended | Ask nothing and store no answer. Say in your answer that an unset account counts every issue as theirs, that issue sync, the issue lists and the models read as their defaults, and how each host is billed as unknown, until the user answers. |
+| Unattended | Ask nothing and store no answer. Say in your answer that an unset account counts every issue as theirs, that issue sync, the issue lists and the models read as their defaults until the user answers, and that a run's billing is unknown until then unless its host's session file says it. |
 
 ### Step 5: Report
 Where Step 1 gave `unread_lists`, pass it on: those repos are asked about once their lists can be read.

@@ -11,6 +11,7 @@ import { writeSettings } from "../lib/config.ts";
 import { git, pathOf, tempDir } from "../lib/driver.ts";
 import { WorldProcesses } from "./hot-update-processes.ts";
 import { script, scriptedModel, type ToolCall } from "./hot-update-model.ts";
+import { BUILD_GRAPHS } from "../lib/first-graph.ts";
 
 /** Longer than any step of a scenario takes on a busy machine; a step that takes longer hangs. */
 const STEP_TIMEOUT_MS = 60_000;
@@ -112,6 +113,7 @@ export async function world(name: string, bin: string, claude: string): Promise<
   git(project, "add", ".");
   git(project, "commit", "-q", "-m", "Add a");
   await typed(installed, "init", "--host", "claude-code");
+  await typed(installed, ...BUILD_GRAPHS);
   writeSettings(project, { base_branch: "main" });
 
   const mcpConfig = at("mcp.json");

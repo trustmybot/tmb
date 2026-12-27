@@ -4,7 +4,7 @@
 import type { Feature, Review, Store } from "../../record/index.ts";
 import { TOOL_ANSWER_CAP } from "../answer-cap.ts";
 import { HandlerError } from "../errors.ts";
-import { lastReviewBefore, mergeBaseOf } from "./review-brief.ts";
+import { docsOnlyAt, lastReviewBefore, mergeBaseOf } from "./review-brief.ts";
 import { type BriefList, type FeatureBrief, type Finding, findingsOf, type ReportedFinding, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
 import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.ts";
 
@@ -25,21 +25,21 @@ const HOLDS = /^holds\b/iu;
 /** What the other hosts of a panel answered to a finding, to follow its text; empty with none. */
 export const answeredBy = (answers: readonly string[]): string => (answers.length === 0 ? "" : ` (answered by ${answers.join("; by ")})`);
 
-/** The items of a review with no earlier round behind it. */
-export function firstReviewItems(): ReviewItem[] {
-  return itemsAfter(undefined);
+/** The items of a review with no earlier round behind it; `docsOnly` is whether the branch changes only docs. */
+export function firstReviewItems(docsOnly: boolean): ReviewItem[] {
+  return itemsAfter(undefined, docsOnly);
 }
 
 /**
  * The items of an ordinary review of `feature` at `tip`, in order; `dir` is its repo's folder. They follow from
- * the recorded reviews alone, never from the tasks, which can change while the tip stands still.
+ * the recorded reviews and the files the branch changes alone, never from the tasks, which can change while the tip stands still.
  */
 export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: string): ReviewItem[] {
-  return itemsAfter(lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip));
+  return itemsAfter(lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip), docsOnlyAt(store, dir, feature, tip));
 }
 
-/** The items of a review whose last earlier round is `last`; with none, a first review's. */
-function itemsAfter(last: Review | undefined): ReviewItem[] {
+/** The items of a review whose last earlier round is `last`; with none, a first review's. With `docsOnly`, only those a doc review can do. */
+function itemsAfter(last: Review | undefined, docsOnly: boolean): ReviewItem[] {
   const own = (...texts: string[]): ReviewItem[] => texts.map((text) => ({ text }));
   const leftUndone = last === undefined ? [] : findingsOf(last).filter((finding) => finding.undone === true && finding.reported === undefined);
   return [
@@ -47,15 +47,17 @@ function itemsAfter(last: Review | undefined): ReviewItem[] {
     ...(last === undefined ? [] : own("Each blocking finding of the last fail checked as fixed")),
     // This round's range starts at the last verdict, so only these items reach what that round did not judge.
     ...leftUndone.map(({ text }) => ({ text: `Left undone by the last fail, to finish over the range it names: ${text}`, carried: text })),
-    ...own(
+    ...(docsOnly ? [] : own(
       "The callers and tests of each changed symbol found through the code graph and read",
       "In a deep review: how the branch's tasks meet looked at, as a shape, a rule or a state one changed and another relies on",
       "Each risk looked for where the diff reaches it: security, performance, tests, special-casing, changed expectations, edge cases, files outside the spec",
-      "The doc findings judged, and each changed doc, prompt or skill page checked for a contradiction, a gap or drift",
+    )),
+    ...own("The doc findings judged, and each changed doc, prompt or skill page checked for a contradiction, a gap or drift"),
+    ...(docsOnly ? [] : own(
       "Each open question probed, or reported as open",
       "Each wrong graph answer recorded",
-      "Each finding given a file, a line, a scenario and a class",
-    ),
+    )),
+    ...own("Each finding given a file, a line, a scenario and a class"),
   ];
 }
 

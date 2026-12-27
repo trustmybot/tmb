@@ -5,7 +5,7 @@
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { BASE_LAYER, GraphSession, graphDbPath, type JsonValue, PROGRAM_NAME, type Tool, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
-import type { GraphView } from "../../workspace/index.ts";
+import { type GraphView, resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
@@ -108,6 +108,17 @@ export const NO_GRAPH_LISTING: CodeGraphListing = { repoDir: "", db: "\0no graph
 /** The listing's source for a project whose repo is unknown, such as one with no record yet: its own folder and graph. */
 export function projectListing(projectDir: string): CodeGraphListing {
   return { repoDir: projectDir, db: graphDbPath(projectDir) };
+}
+
+/** The listing's source for a project: its default repo's graph, or projectListing with no record or no such repo. */
+export function codeGraphListingOf(store: Store | null, projectDir: string): CodeGraphListing {
+  if (store === null) return projectListing(projectDir);
+  try {
+    const repo = resolveRepo(store, projectDir, undefined);
+    return { repoDir: repo.dir, db: graphDbPath(projectDir, repo.name) };
+  } catch {
+    return projectListing(projectDir);
+  }
 }
 
 /**

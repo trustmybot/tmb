@@ -71,7 +71,7 @@ type Dom = {
 
 const BASE = { commit: "abc", baseBranch: "main" };
 const none = { first: [], mayHaveMore: false };
-const hit = (id: number, name: string, kind = "function") => ({ id, name, qualifiedName: name, kind, path: "src/a.ts", line: id });
+const hit = (id: number, name: string, word = "Function") => ({ id, name, qualifiedName: name, kind: "function", word, path: "src/a.ts", line: id });
 const code = (...hits: unknown[]) => ({ ...BASE, concepts: none, areas: none, hits });
 const outside = (area: string, name: string) => ({ ...code(), note: `No concept or area in the area ${area} matches.`, outside: [{ kind: "concept", name }] });
 

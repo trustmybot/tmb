@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'messages';
+export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'sync' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'messages';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -10,6 +10,12 @@ export interface HelpStep {
   /** A sentence or two. A name in square brackets is a control's, in the words the page shows on it. */
   text: string;
 }
+
+/** What an area and a concept are, as the Code Graph's legend and its tour both say it. */
+export const AREA_MEANING = 'A part of the project and its files.';
+export const CONCEPT_MEANING = 'One thing the code does: a flow (steps in order) or a rule (what always holds).';
+/** A meaning in the middle of a sentence. */
+const meaning = (sentence: string) => `${sentence[0]!.toLowerCase()}${sentence.slice(1, -1)}`;
 
 export type StepPart = { text: string; control: boolean };
 
@@ -44,8 +50,8 @@ const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
 
 const TASK_USE = 'the work on a task and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used.';
 
-/** The pages with no product tour of their own: the lists the Manage drawer shows over the Issues page, and one milestone's page. */
-type UntouredPage = 'milestones' | 'labels' | 'types';
+/** The pages with no product tour of their own: the cards the Manage drawer shows over the Issues page, and one milestone's page. */
+type UntouredPage = 'milestones' | 'labels' | 'types' | 'sync';
 
 /** Each page's product tour, in the order its steps are shown. */
 export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> = {
@@ -64,7 +70,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
     pinStep('an issue'),
-    { target: 'manage-issues', title: 'Milestones, labels and types', text: '[Manage] opens [Milestones], [Labels] and [Types] side by side in a drawer, the lists an issue takes its milestone, labels and type from.' },
+    { target: 'manage-issues', title: 'Issue lists and sync', text: '[Manage] opens four cards in a drawer: [Milestones], [Labels] and [Types], the lists an issue takes its own from, and [Sync], which says what tmb sends to GitHub.' },
     trajectoryStep('issues'),
   ],
   issue: [
@@ -128,7 +134,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     },
   ],
   code: [
-    { target: 'code-graph', title: 'Go from areas to functions', text: 'The page opens on the areas, the named parts of the code. Open one: the areas it is [Used by] stand above it, those it [Uses] below, and its concepts to the right, each with its functions.' },
+    { target: 'code-graph', title: 'Go from areas to functions', text: `The page opens on the areas, each ${meaning(AREA_MEANING)}. Open one to see the areas it is [Used by], those it [Uses], and its concepts, each ${meaning(CONCEPT_MEANING)}.` },
     { target: 'graph-path', title: 'See where you are', text: 'Each step you take is added to the path after [Code Graph]. Press a part of it to go back there.' },
     { target: 'search-Search for an area, concept, or function', title: 'Search by topic', text: 'Type a topic, such as sync, to find the [Concepts] and [Areas] about it, then the [Code] named by it.' },
     { target: 'part-Files', title: 'Browse files and databases', text: '[Files] lists the folders and finds a directory or a file by its name, and [Treemap] shows a folder as tiles, where a bigger tile holds more functions. [Databases] draws the tables of each database as a diagram.' },
@@ -146,6 +152,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   milestones: 'Milestones',
   labels: 'Labels',
   types: 'Types',
+  sync: 'Sync',
   insights: 'Insights',
   code: 'Code Graph',
   ...DETAIL_PAGE,

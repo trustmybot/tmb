@@ -1,6 +1,6 @@
 // How a run and a session were billed and which provider served their model, from each host's own hooks
-// (trustmybot/tmb#838): the billing is the Human's answer for the host the row ran on, when the row was made; the
-// provider is the host's own word, and NULL where it gives none.
+// (trustmybot/tmb#838): the billing is the Human's answer for the host the row ran on, when the row was made,
+// where the host's file says nothing of it (detected-billing.test.ts has what it says); the provider is the host's own word, and NULL where it gives none.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -113,19 +113,19 @@ describe("the provider on Codex", () => {
       startWorker(codex, task);
       stopWorker(codex, file);
     }
-    raise(codex, "session-end", "SessionEnd", { transcript_path: null });
+    raise(codex, "session-end", "SessionEnd", { transcript_path: "/none/rollout.jsonl" });
     expect([none, blank, absent].map((task) => runOf(task).provider)).toEqual([null, null, null]);
     expect(sessionOf(codex).provider).toBeNull();
   });
 
   test("is set when the rollout names it only after the row was made, and kept when a later reading names none", () => {
     raise(codex, "session-start", "SessionStart");
-    raise(codex, "user-prompt-submit", "UserPromptSubmit", { prompt: "go on", transcript_path: null });
+    raise(codex, "user-prompt-submit", "UserPromptSubmit", { prompt: "go on", transcript_path: "/none/rollout.jsonl" });
     expect(sessionOf(codex).provider).toBeNull();
     // A rollout with no usage yet names the provider all the same.
     raise(codex, "user-prompt-submit", "UserPromptSubmit", { prompt: "go on", transcript_path: transcript(meta({ model_provider: "openai" })) });
     expect(sessionOf(codex).provider).toBe("openai");
-    raise(codex, "session-end", "SessionEnd", { transcript_path: null });
+    raise(codex, "session-end", "SessionEnd", { transcript_path: "/none/rollout.jsonl" });
     expect(sessionOf(codex).provider).toBe("openai");
   });
 

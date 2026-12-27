@@ -1,0 +1,102 @@
+{
+  "data": {
+    "nodes": [
+      {
+        "__typename": "Issue",
+        "id": "I_kwDOV_DAls8AAAABsu9tvw",
+        "lastEditedAt": "2026-12-26T20:00:35Z",
+        "editor": {
+          "login": "ZaxShen"
+        },
+        "includesCreatedEdit": true,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "ZaxShen"
+              },
+              "editedAt": "2026-12-26T20:00:35Z",
+              "deletedAt": null,
+              "diff": "Body EDITED on GitHub."
+            },
+            {
+              "editor": {
+                "login": "ZaxShen"
+              },
+              "editedAt": "2026-12-26T20:00:15Z",
+              "deletedAt": null,
+              "diff": "A test issue posted by tmb. **Bold**, `code`, a [link](https://example.com), 中文 and a list:\n\n- one\n- two"
+            }
+          ]
+        },
+        "author": {
+          "login": "ZaxShen"
+        },
+        "createdAt": "2026-12-26T20:00:15Z",
+        "renames": {
+          "pageInfo": {
+            "hasPreviousPage": false
+          },
+          "nodes": [
+            {
+              "actor": {
+                "login": "ZaxShen"
+              },
+              "createdAt": "2026-12-26T20:00:35Z",
+              "previousTitle": "🔬 Posting test from tmb",
+              "currentTitle": "🔬 Posting test, renamed on GitHub"
+            }
+          ]
+        }
+      },
+      {
+        "__typename": "IssueComment",
+        "id": "IC_kwDOV_DAls8AAAAB4uqxIQ",
+        "lastEditedAt": "2026-12-26T20:00:35Z",
+        "editor": {
+          "login": "ZaxShen"
+        },
+        "includesCreatedEdit": true,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "ZaxShen"
+              },
+              "editedAt": "2026-12-26T20:00:35Z",
+              "deletedAt": null,
+              "diff": "First note, EDITED on GitHub."
+            },
+            {
+              "editor": {
+                "login": "ZaxShen"
+              },
+              "editedAt": "2026-12-26T20:00:15Z",
+              "deletedAt": null,
+              "diff": "First note, written before the issue was posted."
+            }
+          ]
+        }
+      },
+      {
+        "__typename": "IssueComment",
+        "id": "IC_kwDOV_DAls8AAAAB4uqyDA",
+        "lastEditedAt": null,
+        "editor": null,
+        "includesCreatedEdit": false,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": []
+        }
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 // The unit tests of a module import that module's source only (.dependency-cruiser.json, the
-// unit-tests-of-<module> rules), as a pull request runs the unit tests of the modules it changes
-// alone. The files that broke a rule when it came are listed in it as exceptions; this test fails
+// unit-tests-of-<module> rules), as a review and the merge queue run the unit tests of the modules
+// a change touches alone. The files that broke a rule when it came are listed in it as exceptions; this test fails
 // on a listed file that no longer needs its exception, so each list only shrinks.
 // dependency-cruiser sees imports only, so this test also reads each unit test for a path built
 // into another module's source, to read, import or start it (unit-paths.ts, which says what it

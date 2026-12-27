@@ -5,7 +5,7 @@ import { freshHref, hrefWith, Loading, REPO_PARAM, Subhead, useHashParam, useLis
 import { FILTER_PARAM, graphAddress } from './address.ts';
 import { DATABASES_PATH, DatabasesView } from './DatabasesView.tsx';
 import { FilesView } from './FilesView.tsx';
-import { BuildFailure, buildOf, BuildState, PartBuild } from './GraphBuild.tsx';
+import { BuildFailure, ofRepo, BuildState, PartBuild } from './GraphBuild.tsx';
 import { GraphPage } from './GraphPage.tsx';
 import { FILES_PATH, GRAPH_PATH, graphQuery } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
@@ -102,7 +102,7 @@ function PartNav({ current: open, repo }: { current: Part; repo: string | null }
  */
 function GraphPart({ repo, children }: { repo: string | null; children: ReactNode }) {
   const status = useGraphStatus(graphQuery({}, repo));
-  const build = buildOf(useGraphBuilds(), repo);
+  const build = ofRepo(useGraphBuilds(), repo);
   const running = build?.state === 'running' ? build : status?.rebuilding === true ? status : null;
   const queued = running === null && build?.state === 'queued';
   return (

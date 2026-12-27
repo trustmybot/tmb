@@ -39,6 +39,8 @@ export type FileGraphResult = { files: { path: string; purpose: string; concepts
 export type FileSymbol = {
   id: number;
   kind: string;
+  /** Its kind in the words of its own language (code-words.ts), as in every type below. */
+  word: string;
   name: string;
   qualifiedName: string;
   unnamed: boolean;
@@ -70,7 +72,7 @@ export type FileResult = {
 };
 
 /** One caller or callee, listed once with its lines (the first few, and a count of the rest), and the id to open it by. */
-export type NodeRef = { id: number | null; qualifiedName: string; kind: string; path: string; lines: number[]; moreLines: number };
+export type NodeRef = { id: number | null; qualifiedName: string; kind: string; word: string; path: string; lines: number[]; moreLines: number };
 
 export type FunctionResult = {
   id: number;
@@ -79,6 +81,7 @@ export type FunctionResult = {
   parent: number | null;
   /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
   parentName: string | null;
+  word: string;
   card: SymbolCard;
   concepts: PassingConcept[];
   /** The concepts that pass through its file. */
@@ -93,7 +96,7 @@ export type FunctionResult = {
   unresolved: number;
 };
 
-export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null };
+export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; word: string; path: string; line: number | null };
 
 /** What a topic finds of one kind: the first few, the best match first; the search counts no more, so `mayHaveMore` is set when the few are as many as it lists. */
 export type Found<T> = { first: T[]; mayHaveMore: boolean };
@@ -161,9 +164,9 @@ export type AreaNode = { name: string; purpose: string; files: number; status: s
 /**
  * The top areas and the proven edges between them, product files only: an edge counts from one area to
  * another when each holds its own end of it and not the other. `testFiles` counts the test files left
- * out, `unplaced` the product files in no area, and `toUpdate` the areas that are not ok and the broken concepts.
+ * out, `unplaced` the product files in no area, and `toUpdate` names the areas that are not ok and the broken concepts.
  */
-export type AreaMapResult = { areas: AreaNode[]; links: TreeEdge[]; testFiles: number; unplaced: number; toUpdate: { areas: number; concepts: number } };
+export type AreaMapResult = { areas: AreaNode[]; links: TreeEdge[]; testFiles: number; unplaced: number; toUpdate: { areas: string[]; concepts: string[] } };
 
 /** The proven edges between an area and the files outside it that count under `area`; null for those in no area. `files` are the area's own files at the inner end, as places in its `files`. */
 export type AreaLink = { area: string | null; calls: number; imports: number; files: number[] };
@@ -187,8 +190,8 @@ export type AreaResult = {
   uses: AreaLink[];
 };
 
-/** A step with its symbol; both are null for a whole file and for code that is gone, which have no links. */
-export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null };
+/** A step with its symbol; all three are null for a whole file and for code that is gone, which have no links. */
+export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null; word: string | null };
 
 /**
  * A concept's links. `calls` joins its steps by symbol id. `usedBy` and `uses` are the product functions,
@@ -206,4 +209,4 @@ export type ConceptLinks = {
   testCallers: number;
 };
 
-export type ConceptResult = ConceptEntry & ConceptLinks;
+export type ConceptResult = Omit<ConceptEntry, "steps"> & ConceptLinks;

@@ -1,8 +1,8 @@
 // `tmb doctor` says how to grant the scope the issues' GitHub Projects need, once the sync learnt it is lacking.
 import { beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { formatFindings, runChecks, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
+import { formatFindings, runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { git } from "../../lib/git.ts";
-import { env, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
+import { env, lineAfterChecks, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -15,11 +15,11 @@ const findings = () => of(runChecks(env()), "github projects");
 beforeEach(() => void git(project, "remote", "add", "origin", "https://github.com/octo/shop.git"));
 
 test("a remote remembered as lacking the scope gives one warning with the command, and no session start counts it", () => {
-  const before = sessionStartLine(env());
+  const before = lineAfterChecks(env());
   lacks("read:project");
   expect(findings().map((finding) => finding.status)).toEqual(["warn"]);
   expect(formatFindings(findings())).toContain("`gh auth refresh -s read:project`");
-  expect(sessionStartLine(env())).toBe(before);
+  expect(lineAfterChecks(env())).toBe(before);
 });
 
 test("on another host the command names it", () => {

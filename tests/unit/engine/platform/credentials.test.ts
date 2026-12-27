@@ -39,6 +39,12 @@ describe("withoutCredentials", () => {
     expect(gitFailure({ ok: false, stdout: "", stderr: text })).toBe(clean);
   });
 
+  test("keeps a repo's name of plain words after a vendor's word, and takes out a key there", () => {
+    const start = ["sk", "admin", ""].join("-");
+    for (const name of ["dashboard-redesign", "translations_update-2"]) expect(withoutCredentials(`https://example.com/o/${start}${name}.git`)).toBe(`https://example.com/o/${start}${name}.git`);
+    for (const key of ["Ab1c".repeat(9), `dashboard-redesign-${"Ab1c".repeat(5)}`]) expect(withoutCredentials(`https://example.com/o/${start}${key}.git`)).toBe("https://example.com/o/<removed>.git");
+  });
+
   // Each character that may end an address's host, in a password typed as it is.
   const MARKS = ["#", "?", '"', "<", ">", "\\n", "\\\\", '\\"'];
 

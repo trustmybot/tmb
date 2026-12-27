@@ -175,7 +175,7 @@ async function main(): Promise<void> {
     firstNode.dispatchEvent(new dom.MouseEvent("mouseover", { bubbles: true }));
   });
   await act(() => settle());
-  const tip = root.querySelector('[role="tooltip"]');
+  const tip = Array.from(root.querySelectorAll('[role="tooltip"]')).find((one) => one.closest("header") === null) ?? null;
   const skin = fs.readFileSync(path.join(web, "theme", "skin.css"), "utf8");
   const named = (el: El): Named => ({
     text: el.textContent ?? "",

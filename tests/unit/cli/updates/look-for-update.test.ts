@@ -20,7 +20,6 @@ import { isRunning } from "../../../../src/cli/updates/update-state.ts";
 import { Updater } from "../../../../src/cli/updates/updater.ts";
 import { CodeGraphReleases } from "../../../lib/code-graph-release.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
-import { noPoll } from "../session-sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -187,7 +186,7 @@ describe("failures the planner hears of at a session start", () => {
     expect(line() ?? "").not.toContain("updates have failed");
     fail(24, "the disk is full");
     expect(updateFindings()[0]!.status).toBe("warn");
-    expect(line()).toContain("updates have failed since 2026-12-20T08:00:00.000Z: the disk is full; ");
+    expect(line()).toContain("updates have failed since 2026-12-20T08:00:00.000Z: the disk is full");
     setUpdateMode(stateDir, "off");
     expect(line() ?? "").not.toContain("updates have failed");
     setUpdateMode(stateDir, "auto");
@@ -509,7 +508,7 @@ describe.skipIf(process.platform === "win32")("a prompt", () => {
   async function hook(event: string, name: string, options: { env?: Record<string, string>; host?: string; input?: Record<string, unknown> } = {}): Promise<string> {
     const said: string[] = [];
     const stdin = JSON.stringify({ hook_event_name: name, cwd: record.dir, prompt: "go on", session_id: "s1", source: "startup", ...options.input });
-    const command = new HookCommand(runtime({ env: options.env, stdin, printed: said }), noPoll, { spawn: () => 4242, alive: () => true, kill: () => {} });
+    const command = new HookCommand(runtime({ env: options.env, stdin, printed: said }), { spawn: () => 4242, alive: () => true, kill: () => {} });
     expect(await command.run([event, "--host", options.host ?? "claude-code"])).toBe(0);
     return said.join("");
   }

@@ -2,8 +2,10 @@
 // requests only through tmb, no `--no-verify`, no direct push. Local is at least as strict as
 // online, so this check only reports: GitHub refusing or unreachable is a note, a missing guard a
 // warning, never a failure, and it never changes GitHub's settings. It reads both branch
-// protection and the rulesets, since either can hold the guards.
-import { githubGuardsOf, type GithubGuards, type GithubRepo, githubRepoOf, MARK_CONTEXT, repoDirOf, type Settings, workingRepos } from "../../../engine/index.ts";
+// protection and the rulesets, since either can hold the guards. On a base with a merge queue it also
+// says which required check never reports there (trustmybot/tmb#1241), and whether the repo's
+// auto-merge setting keeps `gh pr merge` from queueing.
+import { githubGuardsOf, type GithubGuards, type GithubRepo, githubRepoOf, MARK_CONTEXT, type MergeQueueGap, mergeQueueGapsOf, repoDirOf, type Settings, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
@@ -47,6 +49,48 @@ function guardFindings(label: string, repo: GithubRepo, base: string, guards: Gi
   return [finding(GITHUB_GUARD_CHECK, { status: "ok", summary: `${label}: ${base} on ${repo.owner}/${repo.name} requires a pull request and ${MARK_CONTEXT}, and takes no direct push` })];
 }
 
+/** The workflow that reports tmb's mark on the queue's own commit; docs/flows/3_GIT.md holds the same one and why it is safe. */
+const MARK_WORKFLOW = `name: ${MARK_CONTEXT} in the merge queue
+on: merge_group
+jobs:
+  tmb-review:
+    name: ${MARK_CONTEXT}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The pull request had its ${MARK_CONTEXT} before it entered the queue"`;
+
+/** One warning per thing that would stop a pull request in the base's merge queue, or let an unreviewed one through it. */
+function queueFinding(label: string, repo: GithubRepo, base: string, gap: MergeQueueGap): Finding {
+  const warn = (summary: string, say: string) => finding(GITHUB_GUARD_CHECK, { status: "warn", summary: `${label}: ${summary}`, fix: { say } });
+  switch (gap.kind) {
+    case "check_not_run":
+      return warn(
+        `${base} has a merge queue and requires ${gap.check}, but no workflow runs that job on merge_group, so it never reports in the queue and no queued pull request merges`,
+        `in ${gap.files.join(" or ")}, add merge_group to the events under on:`,
+      );
+    case "mark_not_run":
+      return warn(
+        `${base} has a merge queue and requires ${MARK_CONTEXT}, which tmb sets on the pull request's commit and not on the queue's own, so no queued pull request merges`,
+        `add this workflow to ${base}, as .github/workflows/tmb-review.yml, with merge_group as its only event; tmb never adds it:\n${MARK_WORKFLOW.replace(/^/gm, "        ")}`,
+      );
+    case "mark_runs_elsewhere":
+      return warn(
+        `the job ${MARK_CONTEXT} in ${gap.file} also runs on ${gap.events.join(", ")}, where it can pass a pull request nobody reviewed`,
+        `keep that job in a workflow whose only event is merge_group, and take it out of ${gap.file} or its other events off`,
+      );
+    case "mark_pinned":
+      return warn(
+        `${base} has a merge queue and takes ${MARK_CONTEXT} from one app only, but tmb sets it on the pull request and GitHub Actions in the queue`,
+        `${SETTINGS_PAGE(repo, base)}, set the source of ${MARK_CONTEXT} to any source; tmb never changes this setting`,
+      );
+    case "auto_merge_off":
+      return warn(
+        `${base} has a merge queue, but ${repo.owner}/${repo.name} does not allow auto-merge, so \`gh pr merge\` cannot queue a pull request there`,
+        `on GitHub, in ${repo.owner}/${repo.name}'s Settings > General > Pull Requests, turn on 'Allow auto-merge'; tmb never changes this setting`,
+      );
+  }
+}
+
 const couldNot = (label: string, why: string) => finding(GITHUB_GUARD_CHECK, { status: "ok", summary: `${label}: could not check GitHub's guards: ${why}; the check only reports and blocks nothing` });
 
 /** The GitHub guards of each working repo's base; only reads GitHub. */
@@ -62,6 +106,8 @@ export function githubGuardCheck(env: DoctorEnv, projectDir: string, settings: S
     if (!gh.installed) return [couldNot(label, "GitHub's CLI, gh, is not installed")];
     if (repo.host === "github.com" && !gh.signedIn) return [couldNot(label, "gh is not signed in to github.com (`gh auth login`)")];
     const read = githubGuardsOf(env.githubApi, dir, repo, base, MARK_CONTEXT);
-    return "unknown" in read ? [couldNot(label, read.unknown)] : guardFindings(label, repo, base, read.guards);
+    if ("unknown" in read) return [couldNot(label, read.unknown)];
+    const queue = mergeQueueGapsOf(env.githubApi, dir, repo, base, MARK_CONTEXT);
+    return [...guardFindings(label, repo, base, read.guards), ...queue.gaps.map((gap) => queueFinding(label, repo, base, gap)), ...queue.unknown.map((why) => couldNot(label, why))];
   });
 }

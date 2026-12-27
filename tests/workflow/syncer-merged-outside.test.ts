@@ -1,10 +1,11 @@
 // Workflow simulation: a pull request merged outside tmb (trustmybot/tmb#71). A feature branch
 // for an issue that came in from GitHub is pushed with plain git and its pull request opened on
-// GitHub; then, there too, the pull request merges and the issue closes. The next session start's
-// sync brings it all in: the pull request is linked, the feature branch is merged, the issue is closed, and history credits the
+// GitHub; then, there too, the pull request merges and the issue closes. The sync that follows the next
+// session start, in a process of its own, brings it all in: the pull request is linked, the feature branch is merged, the issue is closed, and history credits the
 // syncer with each. A stand-in for GitHub on PATH answers every `gh` call, so no network is reached.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { openProjectStore } from "../../src/engine/index.ts";
+import { afterStartDone } from "../lib/after-start.ts";
 import { githubStandIn, REMOTE } from "../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
 import { closing } from "../lib/checklist.ts";
@@ -19,16 +20,23 @@ const SYNCER = { kind: "tmb", source: "syncer" };
 
 /**
  * Lets the two-minute floor between polls pass, as it has by the time a new session starts: each
- * poll keeps the floor in the record, and the session start's own poll waits for it.
+ * poll keeps the floor in the record, and so does each start of the process that polls.
  */
 function floorPassed(project: string): void {
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   try {
     for (const row of opened.store.mirror.syncRows(REMOTE)) opened.store.mirror.putSyncRow({ ...row, claimedBy: null, claimUntil: null });
+    opened.store.startChecks.setState({ startedAt: null });
   } finally {
     opened.store.close();
   }
+}
+
+/** A session start, and the poll that follows it. */
+async function startAndPoll(project: string): Promise<void> {
+  sessionStart(project);
+  await afterStartDone(project);
 }
 
 /** The `gh api` reads the stand-in has answered so far. */
@@ -40,7 +48,8 @@ describe("a pull request merged outside tmb", () => {
     github.point(project);
     const number = github.openIssue("Greet the user", "Say hello.");
 
-    // 1. A session start brings the issue in from GitHub.
+    // 1. The poll that follows a session start brings the issue in from GitHub, and the next start says it.
+    await startAndPoll(project);
     expect(sessionStart(project)).toContain("Greet the user");
     const issue = tmbJson<{ issues: { id: string; title: string }[] }>(["issue", "list"], project).issues.find((one) => one.title === "Greet the user")!;
     expect(issue).toBeDefined();
@@ -59,7 +68,7 @@ describe("a pull request merged outside tmb", () => {
     }
     expect(github.openPullRequest("Greet the user", "feat/greet")).toBe(number + 1);
     floorPassed(project);
-    sessionStart(project);
+    await startAndPoll(project);
     const feature = () => tmbJson<{ id: string; name: string; state: string }[]>(["feature", "list"], project).find((one) => one.name === "feat/greet")!;
     expect(feature().state).toBe("pr_open");
 
@@ -67,10 +76,10 @@ describe("a pull request merged outside tmb", () => {
     github.mergePullRequest(number + 1);
     github.closeIssue(number);
 
-    // 4. The next session start's sync reads GitHub and brings both in.
+    // 4. The sync that follows the next session start reads GitHub and brings both in.
     floorPassed(project);
     const before = reads();
-    sessionStart(project);
+    await startAndPoll(project);
     expect(reads()).toBeGreaterThan(before);
 
     expect(feature().state).toBe("merged");

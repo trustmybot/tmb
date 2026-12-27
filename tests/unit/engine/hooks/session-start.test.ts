@@ -263,6 +263,7 @@ describe("session start", () => {
 });
 
 describe("the session start's area line", () => {
+  const UPDATE_YOURSELF = "Update the marked ones of your own area yourself, with the tmb-code-graph-knowledge skill; you may do so without asking the user.";
   const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as Actor;
 
   function write(files: Record<string, string>): void {
@@ -304,6 +305,7 @@ describe("the session start's area line", () => {
     expect(line).toContain("4 files are in no area");
     expect(line).toContain("code_graph_area_set");
     expect(line).not.toContain("broken");
+    expect(line).not.toContain("tmb-code-graph-knowledge");
   });
 
   test("names an area that matches no file as broken and one whose size moved by more than a quarter as for review", async () => {
@@ -323,6 +325,8 @@ describe("the session start's area line", () => {
     expect(line).not.toContain("in no area");
     expect(line).toContain("broken, matching no file: billing");
     expect(line).toContain("for review, their size moved by more than a quarter: login");
+    expect(line).toEndWith(UPDATE_YOURSELF);
+    expect(line).not.toContain("code_graph_area_");
   });
 
   test("has no area line once every file is placed and no area is marked; writing an area again resets its baseline and clears its mark", async () => {
@@ -368,26 +372,25 @@ describe("the session start's area line", () => {
     });
   }
 
-  test("names a concept marked broken for review, on the same one line, with the tools to rewrite it (trustmybot/tmb#310)", async () => {
+  test("names a concept marked broken for review, on the same one line, for the planner to update itself (trustmybot/tmb#310)", async () => {
     await placeEveryFile();
     await breakConcept("invoice\nrule");
     const text = context();
     const line = flagLineOf(text);
     expect(line).toContain("Concepts broken for review: invoice rule.");
-    expect(line).toContain("code_graph_concept_set");
-    expect(line).toContain("code_graph_concept_list");
+    expect(line).toEndWith(UPDATE_YOURSELF);
     expect(line).not.toContain("Areas: ");
     expect(text.split("\n").filter((l) => l.includes("broken for review"))).toHaveLength(1);
   });
 
-  test("names flagged areas and broken concepts together on one line, the area wording unchanged", async () => {
+  test("names flagged areas and broken concepts together on one line, each with what to do", async () => {
     await breakConcept("invoice rule");
     const lines = context()
       .split("\n")
       .filter((l) => l.includes("in no area") || l.includes("Concepts broken for review"));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them. ");
-    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.");
+    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Place the files yourself with code_graph_area_set; code_graph_area_list lists them. ");
+    expect(lines[0]).toEndWith(`Concepts broken for review: invoice rule. ${UPDATE_YOURSELF}`);
   });
 
   test(`names at most ${BROKEN_CONCEPTS_MAX} broken concepts and counts the rest`, () => {
@@ -395,8 +398,8 @@ describe("the session start's area line", () => {
     const line = (count: number) => areaLine({ unplaced: 0, broken: [], review: [] }, names.slice(0, count));
     const ten = names.slice(0, BROKEN_CONCEPTS_MAX).join(", ");
     expect(BROKEN_CONCEPTS_MAX).toBe(10);
-    expect(line(BROKEN_CONCEPTS_MAX)).toStartWith(`Concepts broken for review: ${ten}. Rewrite`);
-    expect(line(BROKEN_CONCEPTS_MAX + 2)).toStartWith(`Concepts broken for review: ${ten}, and 2 more, which code_graph_concept_list has. Rewrite`);
+    expect(line(BROKEN_CONCEPTS_MAX)).toStartWith(`Concepts broken for review: ${ten}. ${UPDATE_YOURSELF}`);
+    expect(line(BROKEN_CONCEPTS_MAX + 2)).toStartWith(`Concepts broken for review: ${ten}, and 2 more, which code_graph_concept_list has. ${UPDATE_YOURSELF}`);
   });
 
   test("has no line when no area is flagged and every concept is verified", async () => {

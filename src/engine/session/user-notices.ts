@@ -30,14 +30,14 @@ export function sendUserNotice(store: Store, actor: Actor, signs: SessionSigns, 
   });
 }
 
-/** Ends the user's notice, and delivers its end to the sessions that know of it. */
+/** Ends the user's notice, and delivers its end to the sessions that know of it. The Messages page shows a refusal as it is, so none names a record id. */
 export function endUserNotice(store: Store, actor: Actor, id: string): UserNotice {
   requireUser(actor);
   return store.transaction(() => {
     const message = store.messages.get(id.toUpperCase());
-    if (message === null) throw new HandlerError("not_found", `no notice ${id} in the record`);
-    if (!isFromUser(message)) throw new HandlerError("refused", `${message.kind} ${message.id} is a session's, not the user's, so only a session ends it`);
-    if (isEnded(message)) throw new HandlerError("refused", `notice ${message.id} is over already`);
+    if (message === null) throw new HandlerError("not_found", "that message is not in the record, so nothing changed");
+    if (!isFromUser(message)) throw new HandlerError("refused", "that message is a bro's, not yours, so only a bro can end it");
+    if (isEnded(message)) throw new HandlerError("refused", "that message ended already, so nothing changed");
     endMessage(store, actor, message, "lifted");
     return { id: message.id, state: "lifted" };
   });

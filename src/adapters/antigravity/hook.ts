@@ -14,7 +14,7 @@ import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT
 /**
  * The tmb events agy's hooks raise: the session start, a subagent's start and stop, and the calls of tmb's
  * tools a worker names its task with and those that need a run open. agy gives PostToolUse no failed start
- * tmb has seen, so no start failure. It has no prompt hook either: the main agent's first prompt comes with its session start.
+ * tmb has seen, so no start failure. The main agent's prompt comes with its session start and with a turn's first model call.
  */
 export const ANTIGRAVITY_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"];
 
@@ -107,6 +107,11 @@ function toolArguments(args: JsonObject): JsonObject {
   }
 }
 
+/** The answer that puts `text` in the conversation, where it stays, as one system message; the one that changes nothing when it is empty. */
+function injected(text: string): string {
+  return text === "" ? NOTHING : JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] });
+}
+
 function parsed(stdinText: string): JsonObject {
   const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
   return isObject(input) ? input : {};
@@ -122,6 +127,7 @@ function hostNoteOf(run: HookRun): string {
 export class AntigravityHookTranslator {
   private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string>> = {
     "session-start": (input, run) => this.sessionStart(input, run),
+    "pre-invocation": (input, run) => this.preInvocation(input, run),
     "pre-tool-use": (input) => this.preToolUse(input),
     "post-tool-use": (input) => this.postToolUse(input),
     stop: (input) => this.stop(input),
@@ -178,7 +184,33 @@ export class AntigravityHookTranslator {
       requestedModel: stringField(input, "modelName"),
       start: run.start,
     });
-    return answer.context === "" ? NOTHING : JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: answer.context } }] });
+    return injected(answer.context);
+  }
+
+  /**
+   * Before each model call of the main agent, as agy has no prompt hook: what waits for the planner, which the
+   * engine tells once. The prompt goes with a turn's first call alone, so no later call judges it again. A session
+   * tmb started for a role hears no news, so its later calls ask for none. A subagent's call raises nothing.
+   */
+  private preInvocation(input: JsonObject, run: HookRun): string {
+    if (subagentIdOf(input) !== undefined) return NOTHING;
+    const session = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) };
+    handleEvent({ type: "session-in-use", ...session });
+    const opensTurn = input.invocationNum === 0;
+    if (!opensTurn && run.start !== undefined) return NOTHING;
+    return injected(
+      handleEvent({
+        type: "planner-turn",
+        ...session,
+        folder: agentFolderOf(input),
+        ...(opensTurn ? { prompt: stringField(input, "lastUserInput") } : {}),
+        requestedModel: stringField(input, "modelName"),
+        start: run.start,
+        activity: run.activity,
+        connections: run.connections,
+        updateNotice: run.updateNotice,
+      }).context,
+    );
   }
 
   /**

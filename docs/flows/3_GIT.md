@@ -43,7 +43,7 @@ The other gates are in [ENGINE.md](../architecture/ENGINE.md#containment).
 |---|---|---|---|---|---|---|
 | **Main folder** | its branch | unchanged | unchanged | unchanged | unchanged | unchanged |
 | **Task worktree** | none | on the task branch, cut from the feature branch's tip | commits advance the task branch | removed with the task branch | none | none |
-| **Feature branch** | cut from the base branch | unchanged | unchanged | moved to the task's commit | base branch merged in, then reviewed | kept; recorded as merged |
+| **Feature branch** | cut from the base branch | unchanged | unchanged | moved to the task's commit | base branch merged in where the review asks for it, then reviewed | kept; recorded as merged |
 | **Origin** | base branch | same | same | feature branch pushed as a backup | reviewed tip pushed; one pull request | base branch advanced |
 
 - **Example 1.** A task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, until a pass or a waiver has covered a commit of it, and the main folder has not moved.
@@ -68,9 +68,9 @@ That repository is origin's. On a fork, where [`issue_remote`](../architecture/C
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
 - **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the user pushes them through a reviewed branch if they are meant to land.
 
-**When the base branch moves later, the feature branch merges it in.**
+**When the base branch moves later, the feature branch merges it in, unless a merge queue on the base lets its review hold without it ([3_WORKFLOW.md](3_WORKFLOW.md#when-the-base-moved)).**
 
-- **Example.** The planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
+- **Example.** The planner merges the base branch into the feature branch before the review, with a merge queue only when tmb asks for it, with any git tool, and never rebases, since the branch is already pushed.
 - **Edge case.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the user.
 
 The code graph follows the branches; it comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package ([its design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
@@ -181,9 +181,41 @@ flowchart TD
 - **Example 2.** The protection settings are the user's. tmb says whether the base branch requires the mark and how to turn that on, and never changes the settings. The remote host is the last line of defence: tmb's hook does not replace the branch rules the user sets there.
 - **Example 3.** tmb does not control what the user does by hand. A pull request the user opens, and the merge button, are the user's own. The mark stops such a merge only when it is a required check.
 - **Example 4.** tmb sends the mark with the user's own GitHub command line, and only when origin is a GitHub repo. The mark is a convention among people who can write to the repo, not proof.
-- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review or waiver, or once the syncer reads a pull request whose head is that commit, or, with pull requests off in [`sync`](../architecture/CONFIG.md#sync), when `feature_list` runs after its push. It never fails the review.
+- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review or waiver, or [with the push that brings the commit](#a-push-sends-the-mark-that-waited), or once the syncer reads a pull request whose head is that commit, or, with pull requests off in [`sync`](../architecture/CONFIG.md#sync), when `feature_list` runs after its push. It never fails the review.
 
 The health check counts the commits on each base branch that went around tmb. It also finds a gate that was skipped from what the sync with the remote recorded (trustmybot/tmb#70): a pull request merged into a repo's base branch whose head commit holds no passing review and no waiver in the record. The health check names each one with its address and head commit, and the session start names it once, among the pull requests that ended since the last session. It reads the record only: no new row and no call to the remote.
+
+#### A push sends the mark that waited
+
+**When the push gate allows a push and a pushed tip's newest mark is not sent, the hook starts a process of its own that sends it, and the push goes on at once.** It works in every repo whose pre-push hook asks tmb, in a workspace too, with or without an open session. It covers only the pushed tips, because GitHub judges a pull request by its tip.
+
+- **It waits for the push.** GitHub has the commit only once the push ends. While GitHub lacks it or cannot be reached (no network, a server error, a rate limit), the process tries again with growing pauses, for about two minutes. The two minutes start with the hook: when the push, or the rest of another tool's hook, takes longer, the mark is left unsent. A refusal, such as no permission, ends it at once. A mark it leaves waits for the other occasions.
+- **The newest verdict lands last.** The process reads the commit's newest mark before each send and after it. When a newer one was recorded meanwhile, it sends that one too.
+- **It never costs a push.** The process neither refuses, delays nor fails a push, and prints nothing on it. It writes what became of each mark to `.tmb/review-marks.log`.
+- **Edge case.** No pushed tip has a waiting mark, the push is refused, or origin is not on GitHub: no process starts, and nobody asks GitHub. A push to another remote starts one all the same: it asks origin's repo, and leaves the mark when that lacks the commit.
+
+#### With a merge queue
+
+**On a base with a [merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue), GitHub tests a commit of its own, which holds the pull request on top of the base, and merges only once each required check passed there too.** tmb sets tmb/review on the pull request's commit, never on the queue's. So a repo that requires it needs a GitHub Actions job of that name for the queue:
+
+```yaml
+name: tmb/review in the merge queue
+on: merge_group
+jobs:
+  tmb-review:
+    name: tmb/review
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The pull request had its tmb/review before it entered the queue"
+```
+
+- **Why it is safe.** A pull request [enters the queue only once its own required checks passed](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-merge-queue), tmb/review among them. The job judges nothing again: it only reports that name on the queue's commit.
+- **`merge_group` is its only event.** On any other, such as `pull_request`, the job would pass a pull request nobody reviewed.
+- **Any source.** The rule that requires tmb/review must take it from any source: tmb sets it with the user's GitHub command line, and the job through GitHub Actions.
+- **The project's own checks.** A required check that a GitHub Actions job reports needs [`merge_group` among its workflow's events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group). Without it the check never reports, and the pull request cannot merge.
+- **Allow auto-merge.** The repo needs "Allow auto-merge" on, in its Settings, General, Pull Requests. `gh pr merge` queues a pull request through auto-merge, so with the setting off GitHub refuses it, even when every check passed.
+- **What tmb does.** The health check reads the base's rules and workflow files and the repo's auto-merge setting on GitHub, warns of each of these with its fix, and changes neither. It sees a queue that a ruleset sets; GitHub's answer on classic branch protection does not name one.
+- **Edge case.** No workflow file holds a required check, or the job's name comes from an expression, a matrix or a reusable workflow. The check may come from another app, or tmb cannot tell its name, so the health check says nothing of it. A workflow that only others call reports under its caller's name, so its job counts as no check of its own.
 
 ## When the base moves after the pull request is open
 
@@ -191,14 +223,17 @@ The health check counts the commits on each base branch that went around tmb. It
 
 ```mermaid
 flowchart TD
-    A["The base moves while a pull request is open"] --> D["Planner merges the base into the local feature branch"]
+    A["The base moves while a pull request is open"] --> Q{"The review holds all the same?"}
+    Q -- yes --> K["The pull request stays as it is"]
+    Q -- no --> D["Planner merges the base into the local feature branch"]
     D -- conflict --> E["Merge aborted; settled in a task, or raised to the user"]
     D --> F["Kept local"]
     F --> G["The new tip is reviewed or waived"]
     G --> H["The planner or the user pushes it to the same pull request"]
 ```
 
-- **Example.** The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
+- **With a merge queue on the base.** The pull request stays as it is while its review holds without the new base ([3_WORKFLOW.md](3_WORKFLOW.md#when-the-base-moved)).
+- **Example.** The review does not hold. The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 

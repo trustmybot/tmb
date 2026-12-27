@@ -46,16 +46,18 @@ describe("Needs attention", () => {
 
   test("each row is a badge with its icon and word and a link to its task, pull request or issue page", () => {
     const html = renderToStaticMarkup(
-      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), { ...entry("feature", "review_stale", "F1"), delivery: { pull_request: { id: "P1", title: "Round 21", url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 2 } }, entry("issue", "outcomes_unmet", "I1"), entry("issue", "outcomes_missing", "I2"), entry("issue", "close_missed", "I3")], error: null } }),
+      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), { ...entry("feature", "review_stale", "F1"), delivery: { pull_request: { id: "P1", title: "Round 21", url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 2 } }, entry("issue", "outcomes_unmet", "I1"), entry("issue", "outcomes_missing", "I2"), entry("issue", "close_missed", "I3"), entry("issue", "text_edited", "I4"), entry("issue", "ticks_unconfirmed", "I5")], error: null } }),
     );
     expect(html).toContain('href="#/tasks/T1"');
     expect(html).toContain("outcomes missing");
     expect(html).toContain("close missed");
+    expect(html).toContain("text edited");
+    expect(html).toContain("ticks unconfirmed");
     expect(html).toContain('href="#/pulls/P1"');
     expect(html).toContain('href="#/issues/I1"');
     for (const word of ["task failed", "review stale", "outcomes unmet", "resolve with the tool"]) expect(textOf(html)).toContain(word);
-    expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(5);
-    expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(5);
+    expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(7);
+    expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(7);
     expect(html).toContain("<time");
   });
 
@@ -79,6 +81,17 @@ describe("Needs attention", () => {
     expect(row).toContain("issue I9");
     expect(row).toContain("<svg");
     expect(textOf(html)).toMatch(/Needs Attention\s*2/);
+  });
+
+  test("an edit or a tick by somebody else tells the user to open the issue, and names no tool; another cause keeps the engine's words", () => {
+    const resolvedBy = "show both versions from issue_get, then issue_answer_edits with the user's words";
+    const lineOf = (cause: string) => textOf(renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("issue", cause, "I1"), resolved_by: resolvedBy }], error: null } })));
+    const edited = lineOf("text_edited");
+    const ticked = lineOf("ticks_unconfirmed");
+    expect(edited).toContain("Issue · open the issue to compare the texts and choose one");
+    expect(ticked).toContain("Issue · open the issue to confirm the ticked outcomes, or untick them on GitHub");
+    for (const line of [edited, ticked]) expect(line).not.toMatch(/issue_get|issue_answer_edits|resolve with/);
+    expect(lineOf("outcomes_unmet")).toContain("Issue · resolve with show both versions from issue_get, then issue_answer_edits");
   });
 
   test("says in words that nothing needs attention, rather than disappearing", () => {

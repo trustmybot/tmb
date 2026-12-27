@@ -33,7 +33,7 @@ function WhoHasRead({ message: { read_by, unread_by }, isActive }: { message: Th
           <CircleIcon size={16} aria-hidden="true" className={READER_ICON} />
           <span className="min-w-0 break-words">
             {`${modelAndName(session)} `}
-            <span className="text-fg-muted">{`Not read yet${session.hears_at === null ? '' : `: reads it ${hearsWords(session.hears_at)}`}`}</span>
+            <span className="text-fg-muted">{`Not read yet${hearsWords(session.hears_at)}`}</span>
           </span>
         </li>
       ))}
@@ -47,7 +47,7 @@ export function UserMessage({ thread, message, onCompose }: { thread: MessageThr
   const actions = useRef<HTMLDivElement>(null);
   const isActive = thread.state === 'active';
   const ended = message.events.find(({ kind }) => kind === 'lifted');
-  const compose = () => onCompose({ id: thread.id, text: message.text });
+  const compose = () => onCompose({ id: thread.id, text: message.text, isToReplace: isActive });
   return (
     <article aria-label={threadTitle(thread)} className="space-y-4" data-user-message="">
       <MessageFrame sender={message.sender} to="@all" at={message.at}>

@@ -488,6 +488,50 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  describe("the merge queue", () => {
+    /** A pull request the last read found in the queue, linked to tmb's own work unless `link_source` says otherwise. */
+    function inQueue(link_source = "tmb"): string {
+      const { pull } = rows(true);
+      update("pull_request", pull, { link_source, in_merge_queue: true, merge_queue_position: 1 });
+      expect(takeOutsideChanges(store)).toBe("");
+      return pull;
+    }
+    const LEFT = { in_merge_queue: false, merge_queue_position: null };
+
+    test("an open pull request of tmb's work that left the queue is told once, and again when it leaves it again", () => {
+      const pull = inQueue();
+      for (const _round of [1, 2]) {
+        update("pull_request", pull, LEFT);
+        expect(told()).toEqual([expect.stringContaining("/pull/2 (no feature branch is open for it): left the merge queue without merging, by the remote")]);
+        expect(takeOutsideChanges(store)).toBe("");
+        update("pull_request", pull, { in_merge_queue: true, merge_queue_position: 3 });
+        expect(takeOutsideChanges(store)).toBe("");
+      }
+    });
+
+    test.each([
+      ["moves in the queue", [{ merge_queue_position: 2 }]],
+      ["merges in the same change", [{ ...LEFT, state: "merged" }]],
+      ["is closed in the same change", [{ ...LEFT, state: "closed" }]],
+      ["merged in an earlier change", [{ state: "merged" }, LEFT]],
+    ])("one that %s is not told", (_what, changes) => {
+      const pull = inQueue();
+      for (const change of changes) update("pull_request", pull, change);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("a first read that finds it out of the queue is not told", () => {
+      const { pull } = rows(false);
+      update("pull_request", pull, { ...LEFT, link_source: "tmb" });
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("one linked by evidence is not told", () => {
+      update("pull_request", inQueue("commit"), LEFT);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+  });
+
   test("a milestone's counts are not told", () => {
     const id = store.mirror.createMirrored(SYNCER, "milestone", { title: "v1", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), open_issues: 1, closed_issues: 0, ...on("M1") });
     takeOutsideChanges(store);
@@ -669,6 +713,28 @@ describe("finished checks on tmb's pull requests", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain(`(failed check ${newer} "test": "failure" in "one", no link)`);
     expect(lines[1]).toContain(`failed check ${older} "test": "failure" in "one - forged \\"line\\"", "${"x".repeat(79)}…", "three" and 2 more on commit "aaa1111", no link, read by`);
+  });
+
+  test("a failure seen on other pull requests is said to have come back, with how many, in both its lines; a new one, or a check's name alone in common, is not", () => {
+    const failOn = (id: string, remoteId: string, headCommit: string, names: string[]) => {
+      store.recordFailedChecks(SYNCER, id, [{ remoteId, name: "test", headCommit, conclusion: "failure", endedAt: null, url: null }]);
+      store.failedChecks.recordFailures(SYNCER, store.listFailedChecks(id, headCommit)[0]!.id, names);
+    };
+    failOn(featurePullRequest(51, "feat/a"), "CR1", "c51", ["one", "two"]);
+    failOn(featurePullRequest(52, "feat/b"), "CR2", "c52", ["one"]);
+    failOn(featurePullRequest(53, "feat/c"), "CR3", "c53", []);
+    const id = featurePullRequest(54, "feat/d");
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    failOn(id, "CR4", "aaa1111", ["two"]);
+    failOn(id, "CR5", "bbb2222", ["one", "new"]);
+    failOn(id, "CR6", "ccc3333", ["new too"]);
+    failOn(id, "CR7", "ddd4444", []);
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toContain(`"test": "failure" in "one", "new", no link, came back: a failure of it was seen on 2 other pull requests), read by`);
+    expect(lines[1]).toContain(`on commit "aaa1111", no link, came back: a failure of it was seen on 1 other pull request, read by`);
+    for (const line of lines.slice(2)) expect(line).not.toContain("came back");
   });
 
   test("a failure is not told when it is a past one, or when its pull request has ended, is not tmb's or is of an abandoned feature branch", () => {
@@ -1737,6 +1803,28 @@ describe("cutting outside changes to a budget", () => {
     const all = `${start}\n${takeOutsideChanges(store)}`;
     for (const tag of tags) expect(all.split(tag)).toHaveLength(2);
     expect(all.split('"late-check"')).toHaveLength(2);
+  });
+
+  test("the comments that may wake come first at every budget, which each text keeps, and every change is told once", () => {
+    writeSetting(store, HUMAN, "account", "zax");
+    writeSetting(store, HUMAN, "wake_from", ["octo"]);
+    const at = new Date().toISOString();
+    const waking = ["W0", "W1"];
+    for (let budget = 1_700; budget < 4_500; budget += 150) {
+      const issue = store.createIssue(PLANNER, { title: "Synced" });
+      takeOutsideChanges(store);
+      const all = ["N0", "N1", "W0", "N2", "W1", "N3"];
+      for (const name of all) {
+        store.mirror.createMirrored(SYNCER, "comment", { issue_id: issue, kind: "comment", body: `${name} words`, ...(waking.includes(name) ? { mentioned: true } : {}), url: `https://github.com/o/r/issues/1#${budget}${name}`, remote: "github.com/o/r", remote_id: `${budget}${name}`, remote_author: "octo", author_association: "MEMBER", remote_created_at: at, remote_updated_at: at });
+      }
+      const told: string[] = [];
+      for (let turns = 0; turns < 10; turns += 1) {
+        const text = takeOutsideChanges(store, undefined, budget, "characters", true);
+        expect(text.length).toBeLessThanOrEqual(budget);
+        told.push(...[...text.matchAll(/([NW]\d) words/g)].map((found) => found[1]!));
+      }
+      expect({ budget, told }).toEqual({ budget, told: ["W0", "W1", "N0", "N1", "N2", "N3"] });
+    }
   });
 
   test("seeded property test: every cut text stays within budget, tells every change once, and always ends", () => {

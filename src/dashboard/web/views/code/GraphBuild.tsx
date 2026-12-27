@@ -19,8 +19,8 @@ export const INDEX_ALL_LABEL = 'Index all repos';
 export const RETRY_LABEL = 'Retry';
 const MENU_LABEL = 'More index options';
 
-/** The build of `repo` in the builds' answer; null names the only repo, which a workspace of one repo gives by its name. */
-export const buildOf = (builds: readonly GraphBuild[] | undefined, repo: string | null) => (repo === null && builds?.length === 1 ? builds[0] : builds?.find((b) => b.repo === repo));
+/** What the builds' or the updates' answer holds of `repo`; null names the only repo, which a workspace of one repo gives by its name. */
+export const ofRepo = <T extends { repo: string | null }>(rows: readonly T[] | undefined, repo: string | null) => (repo === null && rows?.length === 1 ? rows[0] : rows?.find((row) => row.repo === repo));
 
 /**
  * A button that starts a build: of `repo`, of every repo with `all`. Disabled while that build is

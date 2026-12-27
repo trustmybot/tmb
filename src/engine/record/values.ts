@@ -185,7 +185,7 @@ export const TASK_MOVE_CAUSES = [
 export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
 /** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
 export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "abandoned"];
-/** How a run or a session was billed, as the Human answered for its host (trustmybot/tmb#838). One with none is unknown. */
+/** How a run or a session was billed, as its host's own session file says, else as the Human answered for the host (trustmybot/tmb#838). One with none is unknown. */
 export const BILLINGS = ["subscription", "api"] as const;
 export type Billing = (typeof BILLINGS)[number];
 /** A pending change whose field is still to be sent or answered: on its way in the call that asks for it, waiting for the remote, or in conflict and waiting for the Human. */
@@ -205,6 +205,16 @@ export type MessageState = (typeof MESSAGE_STATES)[number];
 /** Why news was delivered to a session. */
 export const DELIVERY_RULES = ["only_open", "named", "doing", "worked", "label", "all", "handed_over", "waits_for_other", "counted"] as const;
 export type DeliveryRule = (typeof DELIVERY_RULES)[number];
+/** A local issue or comment still to be posted: waiting for the next sync, on its way, or refused by the remote until it is edited. */
+export const LIVE_PENDING_POST_STATES = ["waiting", "sending", "refused"] as const;
+/** The states of a post: the live ones, then how it was settled. */
+export const PENDING_POST_STATES = [...LIVE_PENDING_POST_STATES, "sent", "dropped"] as const;
+export type PendingPostState = (typeof PENDING_POST_STATES)[number];
+/** An edit on the remote of a text of the user's that still stands there: who made it is being asked, it waits for the user's answer, or they kept their own text. */
+export const LIVE_REMOTE_EDIT_STATES = ["checking", "open", "kept"] as const;
+/** The states of such an edit: the live ones, then how it ended. A `ticked` one is taken too, and ticked a required outcome nobody confirmed. */
+export const REMOTE_EDIT_STATES = [...LIVE_REMOTE_EDIT_STATES, "ticked", "taken", "gone"] as const;
+export type RemoteEditState = (typeof REMOTE_EDIT_STATES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;
 export type AmountSource = (typeof AMOUNT_SOURCES)[number];

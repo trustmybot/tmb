@@ -9,7 +9,7 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 | # | Layer | What it is for | What it guarantees |
 |---|---|---|---|
 | 1 | **Engine** (behind the tool server and the command line) | Role-bound tool access, input validation, server-side defaults for omitted args, and atomic composite tools that run a multi-step workflow as one call. | Wire-level rejection (`is_error: true`) regardless of prompt content; a composite's steps land together or not at all. |
-| 2 | **Gates** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds, and ties a worker's brief or close to its worktree; SubagentStop records the run's end; PostToolUseFailure ends the run of an agent start that failed; SessionStart and UserPromptSubmit inject context; SessionEnd ends the session's row. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
+| 2 | **Gates** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds, and ties a worker's brief or close to its worktree; SubagentStop records the run's end; PostToolUseFailure ends the run of an agent start that failed; SessionStart and UserPromptSubmit inject context; SessionEnd ends the session's row; FileChanged wakes an idle session for a request, its final outcome, the user's message to every session or a comment by a login in `wake_from`, and CwdChanged keeps the session's wake file watched after its folder changes. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
 | 3 | **Role file** | The tool list in each role file, written by the host's adapter from what the role may do. | The host withholds the listed tools at spawn. Claude Code does. |
 | 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the record's database. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
 | 5 | **Skill `paths:`** | Skill auto-loads when matching files are in the active context. | Soft — reduces prompt noise; the model can still ignore loaded content. tmb's own skills set no `paths:`; each loads on its description. |
@@ -79,19 +79,19 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Session start: the planner's role, the open work and the empty settings injected | 2 (injection) |
 | A docs task changes only docs file types; any other file refuses its close | 1 (close) |
 | Every code change goes to a worker | 6 only |
-| The planner's docs task commits pass the same checks and merge gate as code; the reviewer sees them in the same review | 1 (close) + 2 (push) |
+| The planner's docs task commits pass the same checks and merge gate as code; how they are reviewed is in [3_TASKS.md](../flows/3_TASKS.md#docs-task) | 1 (close) + 2 (push) |
 | The main folder never switches onto a branch an open task owns | 6 only; the close reports what changed in the main folder |
 | A skill installs only after the user approves that candidate: `tmb skill install` runs only on a terminal after a typed yes | 1 (command line); the registry is Planned (trustmybot/tmb#112) |
 | The planner's open work restored from the record at each session start | 2 (injection) |
 | The repo's `.git/info/exclude` keeps tmb's project folder and files out of git, and `.gitignore` is not edited | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
 | Feature branch cut from the fetched base branch | 1 |
-| Base branch brought into a feature branch before its review | 1: the verdict, except a panel's ruling, and with tests of its own to run, the opening of a review and the waiver, are refused on a tip that lacks the base |
+| Base branch brought into a feature branch before its review | 1: the verdict, except a panel's ruling, and with tests of its own to run, the opening of a review and the waiver, are refused on a tip that lacks the base, unless a merge queue on the base lets the review hold without it ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#when-the-base-moved)) |
 | Worktree cleanup on task close | 1 (close) |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | A project skill's files change only with the user's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
-| A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
+| A tool call's `role` is one of the three agent roles or one the project created, and defaults to the role the host was set up in | 1 |
 | Feature branch, task start and abandon, settings and areas are the planner's tools by default: the user shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
 | The planner opens a pull request only once a pass or the user's waiver covers the tip | 6 |
 | Sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
@@ -112,7 +112,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Writes only under its task's worktree | 3 (Claude Code); the close reports what changed in the main folder |
 | Lint and other project checks | 1 (close), not on each edit |
 | Planner-only tools refused | 1 |
-| Tool calls name the caller's role | 1 (a name outside the three roles is refused); passing its own role is 6 only |
+| Tool calls name the caller's role | 1 (`human` or a malformed role name is refused); passing its own role is 6 only |
 | Never records its own verdict | 1 |
 | Close runs the project's and the task's checks on the committed work; refuses on any failure | 1 (close) |
 | Close refuses a commit that writes a doc line with an automated check finding of the rules scan | 1 (close) |

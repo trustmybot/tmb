@@ -33,12 +33,11 @@ function EventLine({ event }: { event: MessageEvent }) {
   );
 }
 
-/** The sessions that have not read a message, by when each will. */
+/** The sessions that have not read a message, by how each will hear of it. */
 function NotRead({ sessions }: { sessions: readonly UnreadSession[] }) {
-  return ([null, 'turn', 'start'] as const).map((moment) => {
-    const hearing = sessions.filter(({ hears_at }) => hears_at === moment);
-    const promise = moment === null ? '' : `: ${hearing.length > 1 ? 'each ' : ''}reads it ${hearsWords(moment)}`;
-    return <Readers key={moment ?? 'none'} icon={CircleIcon} words="Not read by" sessions={hearing} then={promise} />;
+  return ([null, 'woken', 'turn', 'start'] as const).map((way) => {
+    const hearing = sessions.filter(({ hears_at }) => hears_at === way);
+    return <Readers key={way ?? 'none'} icon={CircleIcon} words="Not read by" sessions={hearing} then={hearsWords(way, hearing.length)} />;
   });
 }
 

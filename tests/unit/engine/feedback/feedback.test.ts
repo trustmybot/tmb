@@ -142,13 +142,35 @@ describe("the first run", () => {
     expect(start()).not.toContain(FEEDBACK_HEADING);
   });
 
-  test("a session that refreshed host files shows the notice but does not mark it, so the next session start shows it again", () => {
-    const start = (refreshed: string | null) => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv(), refreshed }).context;
-    expect(start("tmb refreshed the host files.")).toContain(FEEDBACK_HEADING);
+  const startSaying = (refreshed: string | null) => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv(), refreshed }).context;
+  const AGE = "This brief is the record as of the last sync: github.com/o/r (last synced 2026-11-20T09:00:00.000Z). Read an issue again before you act on it.";
+  const REFRESHED = "tmb refreshed this project's host files from tmb 1.0.0 to 1.1.0: 2 changes, kept in the record.";
+
+  test.each([
+    ["alone", REFRESHED],
+    ["followed by the brief's age", `${REFRESHED}\n${AGE}`],
+    ["that did not finish", "tmb could not finish refreshing this project's host files from tmb 1.0.0 to 1.1.0: the hook was not written."],
+    ["that failed on the way", "tmb could not refresh this project's host files from tmb 1.0.0 to 1.1.0: disk full."],
+  ])("a host-file refresh %s shows the notice but does not mark it, so the next session start shows it again", (_name, refreshed) => {
+    expect(startSaying(refreshed)).toContain(FEEDBACK_HEADING);
     expect(readFeedbackState(stateDir).firstRun).toBeNull();
-    expect(start(null)).toContain(FEEDBACK_HEADING);
+    expect(startSaying(null)).toContain(FEEDBACK_HEADING);
     expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
-    expect(start(null)).not.toContain(FEEDBACK_HEADING);
+    expect(startSaying(null)).not.toContain(FEEDBACK_HEADING);
+  });
+
+  test.each([
+    ["the brief's age while GitHub is read", "GitHub is being read now, so this brief is the record as of the last sync: github.com/o/r (never synced)."],
+    ["the brief's age alone", AGE],
+    ["a remote that could not be read", "The remote could not be read at the last try, so this brief is from the record as it is: github.com/o/r (no_network: offline; never synced)."],
+    ["the push gate", "The push gate is off in /p (its hook /p/.git/hooks/pre-push is another tool's)."],
+    ["edited files", "tmb kept a file of its own the user edited: a.md; ask the user which way."],
+    ["edited files and the brief's age", `tmb kept a file of its own the user edited: a.md; ask the user which way.\n${AGE}`],
+    ["a check of the host files that failed", "tmb could not check whether this project's host files match tmb 1.1.0: disk full."],
+  ])("a start that says only %s refreshed no host file, so the notice is marked told", (_name, refreshed) => {
+    expect(startSaying(refreshed)).toContain(FEEDBACK_HEADING);
+    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
+    expect(startSaying(refreshed)).not.toContain(FEEDBACK_HEADING);
   });
 
   test("what the planner does with the first-run section is the feedback skill's", () => {

@@ -16,6 +16,7 @@ import { writeSetting } from "../../../../src/engine/index.ts";
 import { resolutionStrategyOf } from "../../../../src/engine/workspace/settings.ts";
 import { validateSetting } from "../../../../src/engine/workspace/setting-validation.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -114,7 +115,7 @@ describe("the setting", () => {
 
   // The default itself, with nothing set, is in "the default strategy" below (trustmybot/tmb#337).
   test("a repo's own graph_resolution wins over the workspace's, which wins over the default", () => {
-    const none = { account: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
     expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based" }, "web")).toBe("type-based");
     expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, sync: null }, "web")).toBe("name-based");
     expect(resolutionStrategyOf({ ...none, repos: { web: { base_branch: "main", graph_resolution: "type-based" } } }, "web")).toBe("type-based");
@@ -127,7 +128,7 @@ describe("the setting", () => {
 // repo that sets name-based keeps it, and the repo's own setting wins. A layer built by name-based
 // resolution before this default is rebuilt type-based, as any change of strategy is.
 describe("the default strategy", () => {
-  const NONE = { account: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+  const NONE = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
 
   function opened(dir: string): Store {
     const result = openCopiedProjectStore(dir);
@@ -167,6 +168,7 @@ describe("the default strategy", () => {
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
     writeSetting(s, HUMAN, "graph_resolution", "name-based");
+    await buildFirstGraph(project, s);
     const view = await openView(project, s);
     expect(view.freshness.resolution).toEqual({ strategy: "name-based", note: null });
     expect(new Set(edges(view.db, view.layer).map((r) => r.strategy))).toEqual(new Set(["name-based"]));
@@ -186,6 +188,7 @@ describe("the default strategy", () => {
     git(web, "commit", "-q", "-m", "first");
     const s = opened(project);
     writeSetting(s, HUMAN, "repos", { web: { base_branch: "main", graph_resolution: "name-based" } });
+    await buildFirstGraph(project, s, "web");
     const view = await openView(project, s, { repo: "web" });
     expect(view.freshness.resolution).toEqual({ strategy: "name-based", note: null });
     expect(new Set(edges(view.db, view.layer).map((r) => r.strategy))).toEqual(new Set(["name-based"]));

@@ -838,6 +838,7 @@ describe("roleCommand", () => {
       expect(appended).toContain('pass role "planner"');
       expect(appended).toContain("Start a worker or a reviewer only by running the startOn command of its brief with Bash in the background, then read task_brief or feature_brief when it ends.");
       expect(appended).not.toMatch(/without asking/i);
+      expect(appended).toMatch(/other tools of tmb's with mcp__tmb__tool_call: (\w+, )+\w+\./);
 
       expect(env).toEqual({
         ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
@@ -871,7 +872,7 @@ describe("roleCommand", () => {
       });
 
       const disallowed = new Set(flagValue(argv, "--disallowedTools")!.split(","));
-      for (const kept of ["issue_create", "task_start", "task_brief", "feature_brief", "code_graph_scope", "code_graph_find", "settings_get"]) {
+      for (const kept of ["tool_call", "issue_create", "task_start", "task_brief", "feature_brief", "code_graph_scope", "code_graph_find", "settings_get"]) {
         expect(disallowed.has(`mcp__tmb__${kept}`)).toBe(false);
       }
       for (const hidden of ["settings_set", "settings_questions", "doc", "rules_scan", "paper_scan", "skill_eval", "feedback_draft", "code_graph_map"]) {

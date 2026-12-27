@@ -2,14 +2,14 @@
 // Read from what the graph stores (its layer's notes and its files table), so a session start and a
 // graph read start no language tool's process; `tmb doctor`, which may, also gives the tools found now.
 import type { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { runningName } from "../platform/index.ts";
-import { BASE_LAYER, type CopyPlaces, graphDbPath, isLeftToNewerReader, languageNamed, hasJsRuntime, layerNoteParts, installsOff, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, type CopyPlaces, isLeftToNewerReader, languageNamed, hasJsRuntime, layerNoteParts, installsOff, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
 import { graphProblem, readFault } from "./graph-unusable.ts";
 import type { Store } from "../record/index.ts";
-import { failureOf, isBuilding, RETRY_AFTER_MS } from "./graph-tools-state.ts";
-import { workingRepos, workspaceRepos } from "./repos.ts";
+import { failureOf, isBuilding, minute, RETRY_AFTER_MS } from "./graph-tools-state.ts";
+import { baseBranchHasCommit, lacksBaseGraph, missingGraphLine } from "./missing-graph.ts";
+import { repoOfRow, workingRepos, workspaceRepos } from "./repos.ts";
 
 /** A language is warned about only when it holds at least this share of its repo's code files. */
 export const TOOL_WARNING_SHARE = 0.05;
@@ -200,8 +200,6 @@ export function gapText(gap: JoinedGap): string {
 /** The repo's name in a warning: the workspace's name for it, else the project folder's. */
 export const repoLabel = (projectDir: string, repo: string | null): string => repo ?? path.basename(path.resolve(projectDir));
 
-const minute = (time: number): string => `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-
 /**
  * Where the background install (graph-tools.ts) stands with a gap: `said`, a sentence on its last failure,
  * "" when there is none, and `fix`, what the reader does, which is nothing while a server works on it.
@@ -233,13 +231,16 @@ export function gapWarning(projectDir: string, repo: string | null, db: Database
   return gaps.counted.length === 0 ? null : `WARNING, the code graph is incomplete. ${joinGaps(gaps.counted).map((gap) => gapLine(projectDir, repo, gap, gaps.newer)).join(" ")}`;
 }
 
-/** One line per gap of every repo tmb works in, from the graphs as last indexed; a graph that cannot be used gives its refusal. */
+/**
+ * One line per gap of every repo tmb works in, from the graphs as last indexed; a graph that cannot be
+ * used gives its refusal, and a repo with a commit to build from but no graph says so.
+ */
 export function projectGapLines(projectDir: string, store: Store): string[] {
   const repos = workspaceRepos(store);
   return (repos === null ? [null] : workingRepos(repos)).flatMap((repo) => {
     const problem = graphProblem(projectDir, repo);
     if (problem !== null) return [problem.message];
-    if (!existsSync(graphDbPath(projectDir, repo))) return [];
+    if (lacksBaseGraph(projectDir, repo)) return baseBranchHasCommit(repoOfRow(store, projectDir, { repo })) ? [`${repoLabel(projectDir, repo)}: ${missingGraphLine(projectDir, repo)}`] : [];
     try {
       const db = openGraphDbReadOnly(projectDir, repo);
       try {

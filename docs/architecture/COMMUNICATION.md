@@ -2,7 +2,7 @@
 
 How news reaches the right planner session, and how planner sessions on one computer talk to each other. Read it before you change the syncer's edge, who is told of a change, or a message between sessions.
 
-The syncer is built, and so are bro2bro's routing, notices, requests, claims and addresses. **Planned (trustmybot/tmb#1146):** waking an idle session and the A2A service, each marked where it stands below. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
+The syncer is built, and so are bro2bro's routing, notices, requests, claims and addresses, and waking an idle session on Claude Code and Codex. **Planned (trustmybot/tmb#1146):** waking one on Antigravity, and the A2A service, each marked where it stands below. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
 
 ```mermaid
 flowchart LR
@@ -64,7 +64,7 @@ flowchart LR
 | One | It goes there | It goes there |
 | Several | Refused, with their addresses | Each of them gets one line |
 | None, but a closed session has that address | It waits for that session | It waits for that session |
-| None at all | Refused, with the open sessions | The next rule in [section 4](#4-the-first-rule-that-matches-picks-who-hears) |
+| None at all | Refused, with the open sessions | Nobody is named, so the other rules of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) decide |
 
 - **Example 1.** The host shows "Code Graph". Its address is `code-graph`, and `bro:code-graph` in a comment reaches it.
 - **Example 2.** A second session called "Billing" opens, long after the first one closed. Its address is `billing-2`, and what waits for `billing` is not given to it.
@@ -83,9 +83,11 @@ flowchart LR
 | Codex | Its local server lists each session with its id, its title and its status, by the server's own schema. **Not tried,** so tmb names the session for now | **Unconfirmed** |
 | Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
-## 4. The first rule that matches picks who hears
+## 4. Every open session a change concerns hears of it
 
-**bro2bro picks the session by fixed rules over the record. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
+**bro2bro picks the sessions by fixed rules over the record, and combines what the rules pick. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
+
+**With several sessions open, rules 2, 3 and 5 each add the open sessions they fit.** Rule 4 adds one only when rules 2 and 3 fit no open session. A session that several rules fit gets one delivery, under the first of them in the table's order. Rule 6 holds when no rule picked a session, open or closed.
 
 | Order | Rule | Rests on |
 |---|---|---|
@@ -94,26 +96,28 @@ flowchart LR
 | 3 | A session is doing that work now: a task or a feature branch it started, that branch's pull request, or a claim it still holds on that item | The record |
 | 4 | A session worked on it before: it started a task on that issue, its parent or a sub-issue, or wrote a note or a decision there. The latest one wins | The record |
 | 5 | The issue carries a label that the user gave to a session | The project's own labels, whatever they are called. Optional |
-| 6 | None of these, or several sessions fit equally: each of them gets one line, and the first to claim it acts | Nothing |
+| 6 | None of these: every open session gets one line, and the first to claim it acts | Nothing |
 
-- **Example 1.** A check fails on a pull request. The session whose feature branch it is hears of it, and the others do not.
+- **Example 1.** A check fails on a pull request. The session whose feature branch it is hears of it. The others do not, unless one owns a label of the branch's issues.
 - **Example 2.** A comment mentions the account on an issue nobody has touched, in a project with no labels. Every open session gets one line, and the first to claim it answers.
 - **Example 3.** The user gave a session the project's `backend` label. A new issue with that label goes to that session.
-- **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it: rules 3 to 5 are read among the open sessions first.
-- **Edge case 2.** No open session fits rules 3 to 5, and a closed one did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
+- **Example 4.** One session works on an issue, and another owns its `frontend` label. Both hear of a comment there, each told to claim it first. A third session hears nothing.
+- **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it, and the closed one nothing: rules 3 to 5 are read among the open sessions first.
+- **Edge case 2.** No open session fits rules 2 to 5, and a closed one is named or did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
 - **Edge case 3.** The sessions picked for a change are told nothing of it: each one closed, had it unread for 24 hours, or is on a host that raises no turn. The change is offered on: each other open session gets the line of edge case 2. When those sessions leave it untold in the same ways, it is offered again, to each open session that has not had it, until one session is told of it or a request holds it.
 - **Edge case 4.** A picked session returns to a change that others were offered. Its line says to claim the change first, as theirs do, so one session acts.
 - **Edge case 5.** No session is open. The change waits for the next one that opens, and the rules are read then.
 - **Edge case 6.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
 - **Edge case 7.** A comment says "the Billing page is broken", and a session's address is `billing`. The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
 - **Edge case 8.** A session changed the label of forty issues. That is not work on them, so rule 4 does not count it.
+- **Edge case 9.** The text names a closed session, and an open one is doing the work. The open one is told, the change also waits for the closed one, and the other open sessions hear nothing.
 
-**The choice is made once, and kept as one delivery for each session it picked.** A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
+**The choice is made once, and kept as one delivery for each session it picked.** A session's turn makes it, or [the listener](#the-listener-lives-only-while-a-session-is-open) while [`wake_from`](CONFIG.md#wake_from) names a login and a planner session is open, so that a comment can [wake an idle session](#a-comment-wakes-a-session). A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
 
 - **Example.** A change went to one session, which hands it to another a day later. The second has a new unread delivery, however much it was told in between.
-- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-the-first-rule-that-matches-picks-who-hears), and active notices.
+- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-every-open-session-a-change-concerns-hears-of-it), and active notices.
 - **Edge case 2.** A whole read of the remote brings in hundreds of old items. They are told as [one line that counts them](ENGINE.md#tmbs-own-events), to the open session that was active last.
-- **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue.
+- **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue, and so for somebody else's edit of the user's text there.
 - **Edge case 4.** A session's own changes are not news and are told to nobody, as today. A claim, a handover and a takeover are told to the sessions they concern.
 
 What a change's line holds, and what the planner may do with a post, depend on who wrote it. bro2bro changes neither: [ENGINE.md](ENGINE.md#tmbs-own-events) and [ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it) hold those rules.
@@ -125,29 +129,32 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Example 1.** "Hold merges into dev." Each session reads it at its next turn. When the sender lifts it, each session is told that too.
 - **Example 2.** A session opens while the hold is active. It gets the notice at its session start.
 - **Edge case 1.** The sender's session ended and the notice is still active. Any planner session may lift it when the user says so.
-- **Edge case 2.** A session is idle. The notice does not wake it. It reads the notice before it does anything else.
+- **Edge case 2.** A session is idle. A session's notice does not wake it. It reads the notice before it does anything else.
 - **Edge case 3.** A session was closed when the notice was sent, and is resumed while it holds. It gets the notice at its next turn: at every turn tmb looks for active notices, and for requests to everyone that nobody claimed, that the session was not told of.
 - **Edge case 4.** The user clears a session that was told of the notice. The new session is told once more, because its conversation is empty.
 
 **The user's own notice goes through the dashboard's server, and only the user ends it.** On the Messages page, **Message all bros** sends one, with no choice of receivers. An active one can be ended there, or replaced: the old one ends and the new one is sent in one write, so neither happens alone. An ended one can be sent again as a new one. `POST /api/broadcasts` with `{"text": "..."}` sends one, and with `"replaces": "<id>"` too it replaces that one; `POST /api/broadcasts/<id>/end` with `{}` ends one. Each answers with the notice's `id` and `state`, and takes the token the dashboard's page is given, as every change there does. `GET /api/broadcasts` answers the most characters a notice may have. No tool an agent has sends, replaces or ends one.
 
-- **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it at its next turn as the user's instruction, and so does one opened the next day, until the user ends it.
+- **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it as the user's instruction: an idle one [is woken](#7-a-message-is-saved-first-then-delivered) for it where its host has a way, and any other reads it at its next turn. So does one opened the next day, until the user ends it.
 - **Edge case 1.** A session tries to end or answer it. It is refused, and told that the user ends it on the dashboard.
 - **Edge case 2.** The user tries to end a session's notice there. It is refused: a session ends it.
-- **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the end first, and one that did not is told of the new one alone.
-- **Edge case 4.** The user replaces a notice that is over already. It is refused and nothing is sent; the page keeps the text, to send as a new one.
-- **Edge case 5.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
+- **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the new one first, and one that did not is told of the new one alone.
+- **Edge case 4.** The user ends a notice. That wakes nobody: a session that read it is told at its next turn.
+- **Edge case 5.** The user replaces a notice that is over already. It is refused and nothing is sent, and the page keeps the text. When a newer notice of the user's is active, as when another tab replaced the first, the page says so and shows it, and the text then replaces that one. When none is, the text goes out as a new one.
+- **Edge case 6.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id. The Messages page writes "You" for the user, so a session whose name reads as that word, also in letters that only look like its own, is shown there as bro “You”.
 
 ## 6. A request is claimed by one session
 
 **A request asks for work. It goes to one named session or to all of them, and exactly one session claims it.** The others see who has it, so no work is done twice. A session claims a change on GitHub in the same way, by the id its line gives, when several sessions were told of it.
+
+**The session that claims a change others were told of too leads it.** The rules cannot know every part a change touches. So the leader sends a request to each open session whose part the work touches and that was not told of the change. The claim's answer says so, with the names of the sessions the change went to.
 
 - **Example 1.** "Please review the schema draft", to the session "Trajectory". It claims the request, does it and answers in the same thread.
 - **Example 2.** "Who can fix this check?", to everyone. The first claim wins, and a later one is refused with the winner's name.
 - **Example 3.** A session that claimed something it should not have hands it to another by name. The record keeps who passed what to whom.
 - **Edge case 1.** Two sessions claim at the same moment. The record accepts one.
 - **Edge case 2.** The session that claimed it is no longer open. The claim stays under its name, and the others see that its holder is gone. One of them may take it over, and the record keeps the takeover. Being quiet is not being gone: a claim never ends by itself.
-- **Edge case 3.** The named session declines. The sender is told, with the reason.
+- **Edge case 3.** The named session declines. The sender is told, with the reason, and [is woken](#7-a-message-is-saved-first-then-delivered) if it is idle, as when the request is completed or fails.
 - **Edge case 4.** What was claimed is a change on GitHub. The request points to the change and copies none of its text, so the rules on who wrote it still hold, and an edit there shows. If the request is withdrawn, declined or fails, the change can be claimed again.
 
 Messages about one subject form a thread.
@@ -161,23 +168,85 @@ A session gets its messages at two moments:
 | Moment | How |
 |---|---|
 | At work, or at its next turn | The host's hook adds the message to the turn |
-| Idle | It waits for the next turn. **Planned (trustmybot/tmb#1146):** a request may wake the session, where the host has a supported way. A notice, and news, never do |
+| Idle | It waits for the next turn, but for four things that wake the session, where the host has a supported way: a request for it, the final outcome of a request it sent, the user's own message to every session, and [a comment on GitHub by a login in `wake_from`](#a-comment-wakes-a-session). No other message or change does. |
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|
-| Claude Code | The prompt hook tmb already uses. The session's own inbox also takes a message between two tool calls: tried | The same inbox, which its docs open to scripts and hooks: they say an idle session starts a turn. **Not tried idle** |
-| Codex | The prompt hook tmb already uses | `codex queue`: tried, and answered in about a second while the host's local server had the session loaded. With no server running, the message is kept and wakes nothing |
-| Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, so a session is told at its start. What comes later is offered to the open sessions on other hosts at once, and `session_message` with `list` shows it to this one. The first turn after the app opens may have no tmb tools | **Not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
+| Claude Code | The prompt hook tmb already uses | **Built:** Claude Code watches one file of the session's own, and a change to it runs tmb's `wake` hook, which starts a turn with what woke it. Tried in throwaway sessions that another program drives, and in the desktop app. **Not tried yet:** the interactive terminal, and in the desktop app a session whose folder changed, since tmb names the file again |
+| Codex | The prompt hook tmb already uses | **Built:** tmb runs `codex queue`, which gives the session one fixed line and so starts a turn. Tried with the session open in the desktop app: the turn started within about 2 seconds. **Not tried yet:** a session in the terminal program, and one with every Codex program closed, where the line waits |
+| Antigravity's app | **Built, not tried live:** it raises no prompt event, so tmb uses the `PreInvocation` hook, which runs before each model call, and adds what is new as one system message. A message that arrives during a turn is told at that turn's next model call. This follows Antigravity's documentation; no live run in the app or in `agy` has confirmed it yet. The first turn after the app opens may have no tmb tools | **Planned (trustmybot/tmb#1146), not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
 | Antigravity's command line | As in the app | No supported way is known: the message waits |
 
-- **Example, Planned (trustmybot/tmb#1146).** A request to a named session wakes it. A request to everyone wakes none while any open session is at work; when all are idle, it wakes the one that was active last.
+**How a message wakes a session on Claude Code.** Nothing runs and no token is spent while the session waits.
+
+1. The session's start makes the folder `.tmb/wake/<the host's session id>/` and names the file `tmb-wake` in it for Claude Code to watch. Only a planner's session gets one. Claude Code drops that watch when the session's working folder changes, so the `cwd-changed` hook then names the same file again, whatever folder the session is in now, and adds no text to the chat. A subagent's `cd` raises no such hook and leaves the watch in place.
+2. tmb writes the time to that file, never any text, once the act or the comment is in the record.
+3. Claude Code runs the `wake` hook. It hands over the messages between sessions that this session was not told of, marks them told, and exits with code 2, which starts the turn. The messages that wake a session come first, oldest first, then the others, oldest first. While the session was not told of a comment that may wake it, the hook adds what changed outside its chat, as at a prompt, that comment first. With nothing left to tell it says nothing, so no turn starts and nothing can loop. It also says nothing, and marks nothing told, when the file was deleted or the record holds the session as ended: a resume tells what waits.
+4. The folder goes when the session ends. A later session start removes one that was left behind, once the record holds its session as ended.
+
+**How a message wakes a session on Codex.** Nothing runs here either while the session waits.
+
+1. Once the act or the comment is in the record, tmb looks whether the session was told of it meanwhile. If so, it stops here.
+2. It starts `codex queue --thread <the host's session id> --message <line>` in a process of its own and does not wait for it.
+3. The line starts a turn, and the prompt hook adds the messages and the changes to it. The line shows in the chat like a typed prompt, so it says that tmb sent it, holds nothing of the message or the comment, and tells the session to end the turn if nothing new came with it.
+
+| Act | Whom it wakes |
+|---|---|
+| A request to a named session, a hand-over | That session, if it is open |
+| A request to everyone | One: of the other open sessions that can be woken, the one active last, whether it is idle or at work |
+| A request's final outcome: its holder completes it with an answer or gives it up, or the named session declines it | The session that sent it, once, if it is open |
+| The user's own message to every session, sent from the dashboard | Every open session that can be woken and was not told of it |
+| A new comment on GitHub by a login in `wake_from` that mentions the project's account or names a session | [The open sessions it is for](#a-comment-wakes-a-session) |
+| A session's notice, the end of any notice, a claim, any other answer, a withdrawal, any other news | Nobody |
+
+**The Messages page says how each session that has not read a waiting message will hear of it:** tmb wakes it if it is idle, or it reads the message at its next turn, or only when it starts or lists its messages. Of a request to everyone it names no session as woken, as the record does not say which one was.
+
+- **Example 1.** A planner asks the idle session "Schema" for a review. "Schema" starts a turn, reads the request and claims it.
+- **Example 2.** A request goes to everyone. "Schema" was active a minute ago, the others hours ago. "Schema" alone is woken, and each other session reads the request at its next turn.
+- **Example 3.** "Schema" answers the request, which completes it. The planner that asked has gone idle, and starts a turn with the answer. Its "thanks" in the thread wakes nobody.
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
-- **Edge case 2.** A message does not fit in the host's text budget. It stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
-- **Edge case 3.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and only waking has to wait.
-- **Edge case 4.** Claude Code runs a session that skips permission prompts. By its docs it holds a message from outside until its user approves it. tmb names no permission mode to get past that.
+- **Edge case 2.** A message does not fit in the host's text budget. The messages that wake a session are told first, on each host and at each read, so notices and claims that piled up do not hide a request. What does not fit stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
+- **Edge case 3.** The session that a request to everyone wakes is in the middle of a turn. It finishes that turn first, then hears the request.
+- **Edge case 4.** The file cannot be written, or is written in the instant between a folder change and the hook's answer, the session started before tmb had this hook, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn.
+- **Edge case 5.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and waking needs no service.
+- **Edge case 6.** The user sends a prompt to a Codex session just after tmb queued its line. The prompt's turn gets the messages, and the line then costs one empty turn, which is accepted. Two requests in a row may queue two lines, with the same cost.
+- **Edge case 7.** The user's message and a comment both wait for a woken session. It gets the messages first, then the changes, the comment first among them.
 - **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.
 
-Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0. Antigravity 1.6.4 was only read about. A line marked not tried or unconfirmed is tried before waking is built on that host.
+Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Codex with 0.180.0. On 2026-12-26, Claude Code 2.1.328 also ran a `FileChanged` hook that the session's own start had written to the settings, and it started a turn. In the desktop app that day, one idle session was woken in under a second, and two whose folder had changed were not, as tmb did not name the file again yet. With the `cwd-changed` hook, throwaway sessions on Claude Code 2.1.358 were woken after a `cd` inside and outside the project; without it they were not. Antigravity 1.6.4 was only read about. A line marked not tried is tried before waking is built on that host; on Claude Code and Codex, before waking is relied on there.
+
+### A comment wakes a session
+
+**Only a comment by a login the user listed in [`wake_from`](CONFIG.md#wake_from) wakes a session, and it reaches the session as data, by the same rules as any comment.** A comment on an issue, on a pull request or on a line of its change wakes when all of these hold:
+
+| What | The rule |
+|---|---|
+| It is new | It was written within the last 24 hours, by the time GitHub gives, and the record holds it as created, by a read that did not mark it old. With no such time it wakes nobody, and neither does an edit. An older one stays news. So does a review comment drafted more than 24 hours before its review was submitted, as GitHub gives the time it was drafted |
+| Its author is listed | The author is the one GitHub names, as the record mirrors it, never a name in the text. With none named, nobody is woken |
+| Its author is not the project | A login of [`account`](CONFIG.md#account), in any repo, wakes nobody, also when it is listed |
+| It is for the project | It mentions the account, or names a session as `bro:Name` by rule 2 of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) |
+| No agent posted it | It does not end with [tmb's attribution line](CONFIG.md#attribution), the user's or a planner's, whoever's login posted it, so two projects that list each other never wake each other in turn. It is still told as news |
+| It is free | No session claimed it, and it was handed to none |
+
+**It wakes each open session it names or that is doing the work, by rules 2 and 3.** When none of those can be woken, and while no session was told of it, it wakes one other: of the open sessions that can be woken, the one active last. That session's line says for whom the comment waits, and to claim it first.
+
+**A comment left untold for 10 minutes wakes the next session.** It is again the one active last, of the open sessions that can be woken and were not woken yet, and so on every 10 minutes until one session was told. A session is woken at most once for a comment. Once the 10 minutes passed, a comment that came after its wake may wake it again, so a lost wake does not silence it. However many comments come, they wake one session more at a time, besides the ones they name or that do the work.
+
+**The listener wakes, after each read of the comments and at each check.** It first routes the news that no session's turn routed yet. A session it woke holds the comment it was woken for until it is told of it, or until that comment may no longer wake: a session claimed it, or it is more than 24 hours old. For the first 10 minutes of that hold it stands for the other comments too, and nothing wakes it again. After them, only a comment that came after its wake does. The wake carries no word of a comment, and neither does the listener's log.
+
+- **Example 1.** `wake_from = ["ann"]`, and every session is idle. `ann` writes "@bob-bot please look at the failing import" on an issue nobody works on. Within about 2 minutes the session active last starts a turn, with the comment as the first change it is told of.
+- **Example 2.** `ann` writes "bro:schema, is this right?" on a pull request of the session "Billing". Both are woken.
+- **Example 3.** `ann` writes three such comments in ten minutes, and the woken session has not started its turn. It is woken once, and reads all three. Had it still not started after 10 minutes, one more session would be woken for all three.
+- **Example 4.** The session at work on the issue runs on a host tmb cannot wake. `ann` comments there, and the idle session active last is woken in its place.
+- **Edge case 1.** `ann` writes "looks good" and mentions nobody. It is news, told at the next turn.
+- **Edge case 2.** `ann` names a session that is closed. The comment waits for that session, and one open session is woken, whose line says for whom it waits.
+- **Edge case 3.** `ann` is a stranger to the repository. A mention of the account still wakes, and the session is given who, role and link without the text. `bro:Name` in it names nobody.
+- **Edge case 4.** `ann` changes a comment on an issue or in a pull request's conversation before tmb first reads it. It wakes nobody, as the read of the comments does not say who made the edit. Nor does [somebody else's edit of the user's own text](TRAJECTORY.md#the-user-answers-somebody-elses-edit) wake anybody: the sessions it concerns are told of it as a question for the user. A review comment is not checked so: its times also differ when its review is submitted after it was written.
+- **Edge case 5.** Someone with write access to the repository edits a comment `ann` wrote. GitHub still names `ann` as its author, and tmb cannot see who edited it. The edit itself wakes nobody, but an edited review comment that tmb had not read yet may.
+- **Edge case 6.** The listener starts again while a comment is still unread. It keeps no memory of whom it woke, so it may wake a session once more, and the 10 minutes start again.
+- **Edge case 7.** A review's own text, a new issue or a finished check wakes nobody.
+- **Edge case 8.** A stranger comments on an old issue that the `sync` setting had left out, reopens a pull request, or an issue is assigned. The next read takes the item in with its old comments, and a comment `ann` wrote there seven weeks ago arrives as new. It wakes nobody.
+- **Edge case 9.** One session is open, and its host lost the wake. Nothing wakes it again for that comment. `ann` writes another one an hour later, and that one wakes it. With nobody reading, one open session is woken at most once in 10 minutes, and only when a new comment came.
 
 ## 8. Sessions speak A2A, and the record keeps the messages
 
@@ -212,11 +281,11 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 ## When the syncer runs
 
-**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The user's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).
+**The syncer reads the remote after a session starts, when the planner reads the issues, when the dashboard reads a page's data and when a write [queues a post](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), at most once in two minutes, and never holds the work up for it. The user's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).
 
 ```mermaid
 flowchart LR
-    T["A session starts, the planner lists, reads or searches issues, or the dashboard reads a page's data"] --> C{"No other poll, past two minutes, past the remote's wait?"}
+    T["A session starts, the planner lists, reads or searches issues, the dashboard reads a page's data, or a post is queued"] --> C{"No other poll, past two minutes, past the remote's wait?"}
     C -->|no| N["The record answers as it is"]
     C -->|yes| R["Read what changed since the tags it kept"]
     S["The user runs tmb sync"] --> H{"No other poll, past the remote's wait?"}
@@ -230,33 +299,60 @@ flowchart LR
 - **Example 2.** Nothing changed on the remote. The remote answers "not modified" to the tags kept, and no event is written.
 - **Example 3.** Once a week a poll reads the issues, pull requests and milestones whole, to find what was deleted.
 - **Example 4.** The user opens the dashboard after a day away. Its first read of the issues starts a read of the remote and waits the same moment for it. While the page stays open, its own check for new data starts each read that is due, and the page shows the changes once they are in.
-- **Example 5.** The user runs `tmb sync` a minute after a session start polled. It reads the remote at once and prints one line per repo with what changed. Had another session held the claim, it would print until when, and leave the claim alone.
-- **Edge case 1.** The network is slow. The planner's read waits a moment at most, then answers from the record while the poll goes on.
-- **Edge case 2.** A new project's first import takes longer than that moment. The planner's list or search answers from the record and adds one line: a sync with the remote is still running, so ask again shortly. An empty list then does not read as "no issues".
-- **Edge case 3.** The remote is slow at a session start. The start waits a few seconds at most, then briefs from the record as it is. The read is given up with its claim, as nothing runs on after the start, so the planner's next read of the issues reads the remote at once.
-- **Edge case 4.** Two sessions start at once. One takes the short claim and the other reads nothing. A claim left by a session that died runs out by itself.
-- **Edge case 5.** A session starts inside another session's two minutes. Its first read is held; its next read after those two minutes polls, without waiting two minutes of its own.
-- **Edge case 6.** A first import's lists are read, but its batched ask is still running when the session start's few seconds run out. The lists are folded and kept before that ask, and the items it is for are kept as missed before it starts, so the start briefs from the folded record and the next poll asks for those items.
+- **Example 5.** The user runs `tmb sync` a minute after a session start's poll. It reads the remote at once and prints one line per repo with what changed. Had another session held the claim, it would print until when, and leave the claim alone.
+- **Edge case 1.** The network is slow. The planner's read waits a moment at most, then answers from the record while the poll goes on. It waits the same moment for a poll another process runs, such as the one a session start left, and not at all in the two minutes after a finished poll.
+- **Edge case 2.** A new project's first import takes longer than that moment. The planner's list, search or read of one issue answers from the record and adds one line: a sync with the remote is still running, so ask again shortly. An empty list then does not read as "no issues".
+- **Edge case 3.** The remote is slow at a session start. The start waits for none of it, by GitHub or by git: it briefs from the record and the branches as last fetched, then starts one process of its own. That process reads the remote, fetches each base branch that work waiting for its merge goes onto, then runs `tmb doctor`'s quick checks. The brief says in one line when the record was last synced (or that it never was), and to read an issue again before acting on it. That time is the older of the last reads of the issues and of the pull requests, or the oldest of the other synced lists when neither is synced. The line says that GitHub is being read only when a poll runs or can start, not while the listener's read of the comments, the two minutes after it or the remote's wait holds the next poll back. What the read brings reaches the planner at its next prompt, as any [change made outside its chat](ENGINE.md#tmbs-own-events) does. Antigravity has no prompt hook, so there it is told before the next model call. A merge that only the fetch shows is recorded, and told, when the record [next refreshes](../flows/3_WORKFLOW.md#merge-gate).
+- **Edge case 4.** Two sessions start at once. The first starts the process that reads the remote, and the other starts none, as does any start in the two minutes after it. A claim left by a process that died runs out by itself.
+- **Edge case 5.** A session starts inside another session's two minutes. Its first read of the issues is held; its next read after those two minutes polls, without waiting two minutes of its own.
+- **Edge case 6.** A first import's lists are read, but the process that reads them ends during its batched ask, as when the computer shuts down. The lists are folded and kept before that ask, and the items it is for are kept as missed before it starts, so the next poll asks for those items.
 - **Edge case 7.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
 - **Edge case 8.** The user turns sync off, by [`sync.enabled = false`](CONFIG.md#sync). The syncer reads nothing. In a workspace a repo's own value [wins](CONFIG.md#which-value-wins): with sync off for `web` alone, the other repos are read as before, and a poll starts while any repo syncs.
-- **Edge case 9.** A session start's poll cannot reach the remote, such as with no network. The brief from the record adds one line naming the reason and when the record was last synced. A poll that read, was held, met sync off or met an origin not on GitHub (`not_github`, nothing to sync) adds none.
-- **Edge case 10.** A poll records a merge into the base branch, and the syncer fetches that branch from origin so the code graph follows it. The fetch never holds a session start up: it runs beside the poll and is stopped after 15 seconds. A failed or stopped fetch is kept, with when it failed, for `tmb doctor` until a later fetch works. On a fork whose issues come from the upstream, the upstream's merges never moved origin's base branch, so no fetch runs.
+- **Edge case 9.** The last poll before a session start could not reach the remote, such as with no network. The brief from the record adds one line naming the reason that poll kept and when the record was last synced. When the start leaves a new poll to its process, this and the line of edge case 3 are one. Inside the two minutes after a poll that read the remote there is no line (a read of the comments alone is no poll), nor with sync off or for an origin not on GitHub, where there is nothing to sync.
+- **Edge case 10.** A poll records a merge into the base branch, and the syncer fetches that branch from origin so the code graph follows it. No session start waits for the fetch: it is part of the poll, and is stopped after 15 seconds. A failed or stopped fetch is kept, with when it failed, for `tmb doctor` until a later fetch works. On a fork whose issues come from the upstream, the upstream's merges never moved origin's base branch, so no fetch runs.
 
 ### The listener lives only while a session is open
 
 **While a session is open in the project, one listener waits for the remote's events on the open pull requests of tmb's own feature branches and tasks. Each event makes the syncer ask about that pull request at once. Polling still covers issues, and the listener also reads comments every 2 minutes.** GitHub's Event Streams (`gh event listen`, a preview) send events only for pull requests: a merge or a close, a review, a finished check suite. They send none for comments and do not replay missed events. So the listener makes tmb's own pull requests quicker, and reads the comment lists itself (below). The polls above stay the source for everything else. The session start's full pass catches whatever happened while no session was open.
 
-- **Its lifetime.** Only an open session's hook starts it, and only when none is running in the project yet. Each session hook renews its lease, and a renew from an open session also restarts a listener that has exited. The one exception is a listener whose stream failed, such as with no gh: then only a start hook tries again, so a missing gh does not start a process on every tool call. It exits when its lease runs out, when the project's last open session ends, or 24 hours after it started, when the remote's subscription expires. The host adapter names the hooks and the lease ([ADAPTERS.md](ADAPTERS.md#the-session-listener-follows-the-hosts-session)). The engine holds no default of its own.
+- **Its lifetime.** Only an open session's hook starts it, and only when none is running in the project yet. Each session hook renews its lease, and a renew from an open session also restarts a listener that has exited. The one exception is a listener whose stream failed, such as with no gh: then only a start hook tries again, so a missing gh does not start a process on every tool call, unless [a comment may wake a session](#the-listener-stays-while-a-comment-may-wake-a-session). A hook of a newer build [replaces a listener of an older one](#a-newer-build-replaces-the-listener). It exits when its lease runs out, when the project's last open session ends, when another listener holds its claim, or 24 hours after it started, when the remote's subscription expires. It also exits once no stream is left because each failed. While a comment may wake an idle session, it [stays for longer](#the-listener-stays-while-a-comment-may-wake-a-session). The host adapter names the hooks and the lease ([ADAPTERS.md](ADAPTERS.md#the-session-listener-follows-the-hosts-session)). The engine holds no default of its own.
 - **What it listens to.** One subscription for each open pull request of a feature branch or task in the record, for its merge or close, its reviews and its check suites. Other pull requests the record mirrors stay on polling, because an account may hold only a limited number of subscriptions. Every 60 seconds it reads the record again, so a pull request opened during the session gets its subscription within a minute.
 - **What an event does.** The listener runs the batched ask for that one pull request and folds the answer in as tmb's syncer, as a poll does. It skips the two-minute floor, because an event is new news, but obeys any wait the remote asked for. Once a subscription is listening, the listener asks about its pull request once, because events from before then are never sent.
-- **What it also reads.** While it runs, the listener also reads the new and edited issue and pull request comments every 2 minutes, from the two comment lists' kept places, and folds them as a poll does. It reads no other list on that tick. It takes the same claim on those lists as a poll, so a read another poll holds, or one that ran less than 2 minutes ago, is skipped quietly. A failed read goes to the listener's log and never ends the listener. The planner sees the comments in its next turn's outside changes.
-- **Where it is kept.** The `listener` row in the origin remote's `sync_state`: which process runs it, until when its lease holds, when it started, and why its stream last failed.
+- **What it also reads.** While it runs, the listener also reads the new and edited issue and pull request comments every 2 minutes, from the two comment lists' kept places, and folds them as a poll does. It reads no other list on that tick. For a comment on an issue or a pull request the record lacks, it asks for that item only when the comment may [wake a session](#a-comment-wakes-a-session) by what the remote says of it: its author is in `wake_from` and is no account of the project, it was written within the last 24 hours, no agent posted it, and it mentions the account or holds a `bro:` name. It asks until the remote answers, once a read, and then no more for that comment, also when `sync` leaves the item out or it is gone. So one passing error loses no wake, and the comment is in by its next read, if `sync` takes the item. Any other comment on such an item waits for the next poll, so nobody outside `wake_from` can make the listener ask. It takes the same claim on those lists as a poll, so a read another poll holds, or one that ran less than 2 minutes ago, is skipped quietly. Each gives back only the claims of the lists it took, so the listener keeps its own. A failed read goes to the listener's log and never ends the listener. The planner sees the comments in its next turn's outside changes, and [some wake it](#a-comment-wakes-a-session).
+- **Where it is kept.** The `listener` row in the origin remote's `sync_state`: which process runs it, until when its lease holds, when it started, how long a lease the last hook gave, which build runs it, and why its stream last failed.
 
 - **Example 1.** The reviewer passes a feature branch, and the planner opens its pull request. Within a minute the listener reads the record again and subscribes to the new pull request. CI finishes, the event arrives, and the record shows the checks before the planner asks.
 - **Example 2.** The user merges the pull request in the browser. The event makes the syncer read it, and the feature branch is merged in the record within seconds instead of at the next poll.
-- **Edge case 1.** The account is not in the preview, the remote is GitHub Enterprise Server, or `gh` is missing. The listener keeps the reason in its row's `last_error` and exits. `tmb doctor` names the reason, and the syncer polls only, as before.
+- **Edge case 1.** The account is not in the preview, the remote is GitHub Enterprise Server, or `gh` is missing. The listener keeps the reason in its row's `last_error` and exits, unless [a comment may wake a session](#the-listener-stays-while-a-comment-may-wake-a-session). `tmb doctor` names the reason, and the syncer polls only, as before.
 - **Edge case 2.** The host is killed, so the session's end hook never runs. The lease runs out and the listener exits by itself. Nothing restarts it until a session's hook runs again.
-- **Edge case 3.** The user turns pull requests off in `sync`. No listener starts. In a workspace one starts while any repo has them on, and it follows the pull requests of those repos alone.
+- **Edge case 3.** The user turns pull requests off in `sync`. No listener starts, unless [a comment may wake a session](#the-listener-stays-while-a-comment-may-wake-a-session): then one starts, subscribes to nothing and reads the comments. In a workspace one starts while any repo has them on, and it follows the pull requests of those repos alone.
+
+#### The listener stays while a comment may wake a session
+
+**While [`wake_from`](CONFIG.md#wake_from) names at least one login, sync reads comments and a planner session is open, the listener keeps reading comments, also while every session is idle.** An idle session runs no hook but the one that wakes it, which renews no lease, so nothing else would renew it. A session counts as open by the signs used everywhere else: a live connection of its tool server, or recent activity. The listener reads them only when it would otherwise end, at its check every 60 seconds or when its last stream fails.
+
+| What would end it | What it does instead |
+|---|---|
+| Its lease would run out before the next check | It renews its own claim by the length of the lease the last hook gave |
+| Its subscriptions are 24 hours old | It drops them, subscribes afresh, also to a pull request whose stream had failed, and goes on in the same process |
+| Each stream failed | It goes on with the comment reads alone. The reason stays in its row for `tmb doctor` |
+
+A listener that ended all the same, such as one that died after its stream failed, is started again by the next hook of an open session, at the earliest 2 minutes after its last start. So one that cannot run does not start a process on every tool call.
+
+It ends as before when `wake_from` is unset or empty, when no planner session is open, when another listener holds its claim, or when it is stopped. A lease it renewed itself holds to its end, so with no end hook it may outlive the last session by one lease.
+
+- **Example.** `wake_from = ["ann"]`, and the only session is left idle overnight. The listener renews its lease through the night, and a comment by `ann` at 03:00 that mentions the account is in the record about 2 minutes later, and [wakes the session](#a-comment-wakes-a-session).
+- **Edge case 1.** The host is killed in that night. Its tool server's connection is gone, so the listener renews no more and exits when its lease runs out.
+- **Edge case 2.** The user empties `wake_from` while the listener runs with no stream left. It exits at its next check.
+- **Edge case 3.** Updates are off (`TMB_NO_UPDATE=1`), or tmb runs from source. tmb then has no connections to read, so only activity in the last 30 minutes shows a session as open. Once every session has been idle for longer, the listener ends when its lease runs out.
+- **Edge case 4.** Each stream failed and the listener runs on. `tmb doctor` says that its event stream stopped, with the reason, and that it still reads comments. Once the listener has ended, `tmb doctor` says that the listener stopped.
+
+#### A newer build replaces the listener
+
+**When a start or renew hook of a newer build finds a listener of an older one, it stops that listener and starts its own.** It signals the old process only when its command line shows that it is tmb's listener, and so does the hook that ends the last session. A process id the system gave to another program is left alone, and one whose command line cannot be read too: a listener that lost its row ends at its next check. So an update reaches a listener that runs for as long as a session is open. The `listener` row names the version of the build that runs it. A row that names none is an older build's. The versions compare by semantic-version order, and only the higher one replaces: a hook of the same or an older build only renews the lease.
+
+- **Example.** tmb updates from `0.1.0-dev.640` to `0.1.0-dev.642` while a session is open. The next hook runs the new build, stops the old listener and starts its own. Every later hook only renews it.
+- **Edge case.** An older session's hooks still run the old build beside a new session's. They renew the new build's listener and never replace it, so the two do not take turns.
 
 ## What tmb leaves out
 

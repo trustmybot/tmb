@@ -2,7 +2,7 @@
 // session-start refresh both leave one log in the project's .tmb folder naming each such file and the two
 // ways to settle it; init exits 1 while it holds any, and the session start names them for the planner,
 // who asks the Human. A run with none deletes the log. The file on disk is the truth: the record keeps nothing.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "../../engine/index.ts";
 import type { HostFileConflict } from "../host-adapter.ts";
@@ -54,20 +54,9 @@ export function readConflictLog(projectDir: string): HostFileConflict[] {
   }
 }
 
-/** The files the log names, in its order; none when there is no log or it cannot be read. */
+/** The files the log names, each once though two hosts share it, in its order; none when there is no log or it cannot be read. */
 export function conflictLogFiles(projectDir: string): string[] {
-  const file = conflictLogPath(projectDir);
-  if (!existsSync(file)) return [];
-  try {
-    return readFileSync(file, "utf8")
-      .split("\n")
-      .flatMap((line) => {
-        const match = LINE.exec(line);
-        return match ? [match[1]!] : [];
-      });
-  } catch {
-    return [];
-  }
+  return [...new Set(readConflictLog(projectDir).map(({ file }) => file))];
 }
 
 /** The session start's line while the log names any file, for the planner to ask the Human; null when it names none. Never throws. */

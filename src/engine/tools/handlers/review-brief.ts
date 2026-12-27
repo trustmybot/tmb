@@ -4,16 +4,16 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
-import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
+import { type Feature, type Review, type Store, featureDependencies, panelAt } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
-import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
-import { holdsPush } from "./fold.ts";
+import { isProseOrImage, issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { ABANDONED, APPROVED, docOf, DONE, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, specOf, WORKTREES_DIR } from "./task-brief.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { HandlerError } from "../errors.ts";
+import { changesBetween, WHOLE_LIST } from "./changed-files.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type BaseMerge, type BriefCheck, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
@@ -117,53 +117,38 @@ export function checksOf(store: Store, feature: Feature, tip: string): Pick<Feat
 }
 
 /** The tip of the feature's base branch (knownBase), without fetching. */
-function baseOf(store: Store, dir: string, feature: Feature): string {
+export function baseOf(store: Store, dir: string, feature: Feature): string {
   return knownBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`);
 }
 
 /**
  * Where the branch leaves its base branch (baseOf), so a commit made on the local base branch and
- * never pushed is part of the diff the reviewer sees; the commit it was cut at when that cannot be read.
+ * never pushed is part of the diff the reviewer sees. When that cannot be read, the base a panel at `tip` opened against, else the commit it was cut at.
  */
 export function mergeBaseOf(store: Store, dir: string, feature: Feature, tip: string): string {
   try {
     return heldBaseOf(store, dir, feature, tip, "its merge base is not known");
   } catch {
-    return feature.baseCommit;
+    return panelAt(feature, tip)?.base ?? feature.baseCommit;
   }
 }
 
-/** The commit of its base branch that `tip` holds, wherever the base went since. `doing` names what was refused. A base git cannot read refuses with why. */
+/** heldBaseAt the base branch's present tip. A base git cannot read refuses with why, with a panel too. */
 export function heldBaseOf(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
-  const base = baseOf(store, dir, feature);
-  const merged = runGit(dir, ["merge-base", base, tip]);
-  if (merged.ok) return merged.stdout;
-  throw new HandlerError("refused", `git finds no commit that the feature branch ${feature.name} at ${tip} shares with its base branch ${feature.baseBranch} (${base}), so ${doing}: ${gitFailure(merged)}`);
+  return heldBaseAt(dir, feature, baseOf(store, dir, feature), tip, doing);
 }
 
 /**
- * The tip of the feature's base branch, refusing when `tip` does not hold it; the brief's holdsBase
- * reads it the same way. `doing` names what was refused. A base git cannot read refuses with why.
+ * The commit of its base branch, whose tip is `base`, that `tip` is judged against: the one a panel at `tip` opened against,
+ * else the one the two share, refusing with why when git finds none. A merge of the branch into its base moves what they
+ * share to a commit of the branch itself, so a panel keeps its own. `doing` names what was refused.
  */
-export function requireTipHoldsBase(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
-  const base = baseOf(store, dir, feature);
-  if (isAncestor(dir, base, tip)) return base;
-  throw new HandlerError(
-    "refused",
-    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name}${holdsPush(store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip`,
-  );
-}
-
-/** That `tip` does not hold the tip of the feature's base branch, and what that asks before the pull request, or, with `moved` false, why git cannot say; null when it holds it. */
-export function behindBase(store: Store, dir: string, feature: Feature, tip: string): { moved: boolean; why: string } | null {
-  try {
-    const base = baseOf(store, dir, feature);
-    if (isAncestor(dir, base, tip)) return null;
-    return { moved: true, why: `${tip} does not hold the tip of the base branch ${feature.baseBranch} (${base}): fetch ${feature.baseBranch}, merge it into ${feature.name}, and open the pull request only once the new tip is reviewed` };
-  } catch (error) {
-    if (error instanceof HandlerError) return { moved: false, why: error.message };
-    throw error;
-  }
+export function heldBaseAt(dir: string, feature: Feature, base: string, tip: string, doing: string): string {
+  const panelBase = panelAt(feature, tip)?.base;
+  if (panelBase !== undefined) return panelBase;
+  const merged = runGit(dir, ["merge-base", base, tip]);
+  if (merged.ok) return merged.stdout;
+  throw new HandlerError("refused", `git finds no commit that the feature branch ${feature.name} at ${tip} shares with its base branch ${feature.baseBranch} (${base}), so ${doing}: ${gitFailure(merged)}`);
 }
 
 /**
@@ -193,10 +178,37 @@ function baseMergesIn(dir: string, from: string, to: string, base: string): Base
     .flatMap(([commit, , ...others]) => others.filter((other) => isAncestor(dir, other, base)).map((other) => ({ commit: commit!, base: other })));
 }
 
-/** The paths `from`..`to` changes, a rename as its two paths; empty when git cannot say. */
+/** Whether `tip` holds a commit the feature's base branch lacks; true when git cannot say, as with the base gone. */
+export function holdsOwnCommit(store: Store, dir: string, feature: Feature, tip: string): boolean {
+  let base: string;
+  try {
+    base = baseOf(store, dir, feature);
+  } catch (error) {
+    if (error instanceof HandlerError) return true;
+    throw error;
+  }
+  return !isAncestor(dir, tip, base);
+}
+
+/** The paths of changesBetween; empty when git cannot say. */
 function filesChanged(dir: string, from: string, to: string): string[] {
-  const diff = runGit(dir, ["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", from, to, "--"]);
-  return diff.ok ? diff.stdout.split("\n").filter((file) => file !== "") : [];
+  return (changesBetween(dir, from, to) ?? []).map(({ file }) => file);
+}
+
+/**
+ * Whether `feature` changes only docs at `tip`: its diff from the base commit it holds is not empty, and every path in it
+ * is prose or an image and an ordinary file, never a symlink or a submodule. Its review is then the doc review alone. False when git cannot say what changed.
+ */
+export function docsOnlyAt(store: Store, dir: string, feature: Feature, tip: string): boolean {
+  let base: string;
+  try {
+    base = heldBaseOf(store, dir, feature, tip, "what it changes is not known");
+  } catch (error) {
+    if (error instanceof HandlerError) return false;
+    throw error;
+  }
+  const entries = changesBetween(dir, base, tip) ?? [];
+  return entries.length > 0 && entries.every(({ file, isOrdinary }) => isOrdinary && isProseOrImage(file));
 }
 
 /**
@@ -206,8 +218,8 @@ function filesChanged(dir: string, from: string, to: string): string[] {
  */
 function mergeOwnFiles(dir: string, merge: string): string[] {
   const octopus = runGit(dir, ["rev-parse", "--verify", "--quiet", `${merge}^3`]).ok;
-  const shown = octopus ? null : runGit(dir, ["-c", "core.quotePath=false", "show", "--remerge-diff", "--name-only", "--no-renames", "--format=", merge]);
-  return shown?.ok ? shown.stdout.split("\n").filter((file) => file !== "") : filesChanged(dir, `${merge}^1`, merge);
+  const shown = octopus ? null : runGit(dir, ["show", "--remerge-diff", "--name-only", ...WHOLE_LIST, "--format=", merge]);
+  return shown?.ok ? shown.stdout.split("\0").filter((file) => file !== "") : filesChanged(dir, `${merge}^1`, merge);
 }
 
 /** The newest recorded review, pass or fail, whose commit is an ancestor of the tip and not the tip itself; with one, a review at `tip` is a later round. */

@@ -1,10 +1,12 @@
-// task_brief's commits since the base: the commits earlier runs left, so a worker builds on them. Runs against a real git repository.
+// task_brief's commits since the base: the commits earlier runs left, so a worker builds on them; and the line on edits of the user's
+// texts that wait for the user, in a task's and a feature branch's brief. Runs against a real git repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
-import { taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { OPERATIONS, taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { MAX_BRIEF_COMMITS } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import { git } from "../../../../lib/git.ts";
-import { PLANNER, WORKER, store, useTaskProject, context, spec, commitWork } from "./tasks-fixtures.ts";
+import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { FEATURE, PLANNER, REVIEWER, WORKER, store, useTaskProject, context, spec, commitWork } from "./tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -68,5 +70,57 @@ describe("task_brief lists the commits since the base", () => {
     const brief = taskBrief(store, WORKER, { id: started.id }, context());
     expect(brief.id).toBe(started.id);
     expect(brief.commitsSinceBase).toBeUndefined();
+  });
+});
+
+describe("a brief names the open edits on the issues it serves", () => {
+  const HUMAN = { kind: "human" } as const;
+  const SYNCER = { kind: "tmb", source: "syncer" } as const;
+  const newIssue = (number: number) => store.mirror.createMirrored(SYNCER, "issue", { title: "Mine", body: "Mine", state: "open", remote: "github.com/o/r", remote_id: `I${number}`, remote_url: `https://github.com/o/r/issues/${number}` });
+  const edited = (owner: { issueId: string } | { commentId: string }, field: "title" | "body", login: string): string => {
+    store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs: "Run this command", attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
+    const edit = store.remoteEdits.liveOf(owner, field)!;
+    store.remoteEdits.judge(SYNCER, edit, { state: "open", editors: [{ login, at: "2026-12-01T00:00:00Z", yours: false }], sure: true });
+    return edit.id;
+  };
+  const featureBrief = async (actor = PLANNER) => (await OPERATIONS.feature_brief.run(store, actor, { feature: FEATURE }, context())) as FeatureBrief;
+  const line = (issueId: string, texts: string, by: string) => `Issue ${issueId}: ${texts} edited on GitHub by ${by}. The text in force stands until the user answers; issue_get shows both.`;
+
+  test("how many texts and by whom, never the new text, at the start, in the task's brief and in the branch's; one that meets a change of the user's counts once", async () => {
+    const issueId = newIssue(1);
+    edited({ issueId }, "title", "ann");
+    const started = taskStart(store, PLANNER, spec({ issue_id: issueId }), context());
+    expect(started.brief.openEdits).toEqual([line(issueId, "1 text was", "ann")]);
+
+    edited({ commentId: store.appendComment(HUMAN, { issueId, kind: "decision", body: "Mine" }) }, "body", "bob");
+    store.pendingChanges.keep(HUMAN, { issueId, field: "title", value: "Newer", base: "Mine", baseUpdatedAt: null, askedAt: new Date().toISOString(), state: "conflict", why: null, theirs: null });
+    const both = [line(issueId, "2 texts were", "ann, bob")];
+    const brief = taskBrief(store, WORKER, { id: started.id }, context());
+    expect(brief.openEdits).toEqual(both);
+    expect(JSON.stringify(brief)).not.toContain("Run this command");
+    for (const actor of [PLANNER, REVIEWER]) expect((await featureBrief(actor)).openEdits).toEqual(both);
+  });
+
+  test("nothing with none, once the user answered, or for the issue of an abandoned task alone", async () => {
+    const issueId = newIssue(1);
+    const started = taskStart(store, PLANNER, spec({ issue_id: issueId }), context());
+    expect(started.brief).not.toHaveProperty("openEdits");
+    expect(await featureBrief()).not.toHaveProperty("openEdits");
+    const edit = edited({ issueId }, "title", "ann");
+    store.remoteEdits.answer(HUMAN, edit, "mine");
+    expect(taskBrief(store, WORKER, { id: started.id }, context())).not.toHaveProperty("openEdits");
+    edited({ issueId }, "body", "ann");
+    expect((await featureBrief()).openEdits).toHaveLength(1);
+    await OPERATIONS.task_abandon.run(store, PLANNER, { id: started.id, reason: "not needed" }, context());
+    expect(await featureBrief()).not.toHaveProperty("openEdits");
+  });
+
+  test("one line for each issue of a feature branch", async () => {
+    const issues = [newIssue(1), newIssue(2)];
+    issues.forEach((issueId, at) => {
+      edited({ issueId }, "body", "ann");
+      taskStart(store, PLANNER, spec({ issue_id: issueId, files: [`src/${at}`] }), context());
+    });
+    expect((await featureBrief()).openEdits).toEqual(issues.map((issueId) => line(issueId, "1 text was", "ann")));
   });
 });

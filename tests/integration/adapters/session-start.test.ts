@@ -7,7 +7,9 @@ import path from "node:path";
 import { openProjectStore, plannerRole, UNATTENDED_SECTION } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
+import { afterStartDone, startChecksOf } from "../../lib/after-start.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -87,7 +89,35 @@ describe("tmb hook session-start", () => {
     expect(context).toContain(workFlow);
   });
 
-  test("starts with the unattended instruction only when TMB_UNATTENDED is 1", () => {
+  test("ends, its output pipes closed, once it has answered, while the process that follows it still polls", async () => {
+    const project = path.join(scratch, "polled");
+    makeRecord(project);
+    expect(run("git", ["init", "-q"], project).status).toBe(0);
+    expect(run("git", ["remote", "add", "origin", "https://github.com/example/project.git"], project).status).toBe(0);
+    // A gh that answers no call until the test lets it, so the poll outlives the start; it gives up after a minute.
+    const bin = path.join(scratch, "held-gh");
+    const [asked, letGo] = [path.join(bin, "asked"), path.join(bin, "let-go")];
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "gh"), `#!/bin/sh\n: > "${asked}"\ni=0\nwhile [ ! -e "${letGo}" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\nexit 1\n`, { mode: 0o755 });
+    const event = JSON.stringify({ session_id: "polled", hook_event_name: "SessionStart", source: "startup", cwd: project });
+    try {
+      // Returns once the hook has ended and both its pipes are closed, or at run's own limit of 30 s: a held pipe shows as the time, not in the status.
+      const began = Date.now();
+      const result = run(process.execPath, [CLI, "hook", "session-start"], project, event, { PATH: `${bin}${path.delimiter}${testEnv().PATH}` });
+      expect(result.status).toBe(0);
+      expect(Date.now() - began).toBeLessThan(30_000);
+      expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).not.toBe("");
+      const limit = Date.now() + 30_000;
+      while (!existsSync(asked) && Date.now() < limit) await Bun.sleep(50);
+      expect(existsSync(asked)).toBe(true);
+      expect(startChecksOf(project)).toMatchObject({ startedAt: expect.any(String), found: null });
+    } finally {
+      writeFileSync(letGo, "");
+    }
+    await afterStartDone(project);
+  }, 90_000);
+
+  test("starts with the unattended instruction only when TMB_UNATTENDED is 1", async () => {
     // With the role's hook wired, as init does, this text is the project's state alone, short enough that nothing is cut.
     const project = path.join(scratch, "wired");
     makeRecord(project);
@@ -102,13 +132,17 @@ describe("tmb hook session-start", () => {
       return (JSON.parse(result.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
     };
 
+    // The first start's process keeps doctor's count, which every later start says: compared from there on, the starts differ in the variable alone.
+    contextWith({});
+    await afterStartDone(project);
     const attended = contextWith({});
     expect(attended).not.toContain(UNATTENDED_SECTION);
     expect(contextWith({ TMB_UNATTENDED: "1" })).toBe(`${UNATTENDED_SECTION}\n\n${attended}`);
     expect(contextWith({ TMB_UNATTENDED: "0" })).toBe(attended);
     expect(contextWith({ TMB_UNATTENDED: "" })).toBe(attended);
     for (const value of ["true", "yes", " 1", "1 "]) expect(contextWith({ TMB_UNATTENDED: value })).toBe(attended);
-  });
+    // Ten starts, one after another: on a busy machine they can take longer than one test's usual 30 s.
+  }, 90_000);
 });
 
 describe("tmb init and remove", () => {
@@ -125,12 +159,14 @@ describe("tmb init and remove", () => {
     // From source, init wires Bun running src/cli/index.ts, and remove must recognise that hook.
     const init = run(process.execPath, [CLI, "init"], project);
     expect(init.status).toBe(0);
+    // No build of init's outlives the test.
+    buildGraphsAt(project, testEnv());
     const afterInit = readSettings();
     expect(afterInit.permissions).toEqual(original.permissions);
     const hookCommand = (name: string) => `"${process.execPath}" "${CLI}" hook ${name}`;
     expect(afterInit.hooks.PreToolUse).toEqual([
       otherHook,
-      { matcher: "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] },
+      { matcher: "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__tool_call", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] },
     ]);
     expect(afterInit.hooks.SessionStart).toEqual([hookCommand("session-start-role"), hookCommand("session-start")].map((command) => ({ hooks: [{ type: "command", command }] })));
     expect(afterInit.hooks.PostToolUseFailure).toEqual([{ matcher: "Agent|Task", hooks: [{ type: "command", command: hookCommand("post-tool-use-failure") }] }]);

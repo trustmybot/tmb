@@ -6,7 +6,7 @@ import { ASKED_REVIEWS, type AskedReview, type LocalMerge, PR_OPEN, type ReviewP
 import type { MarkResult } from "./marks.ts";
 import type { QuestionView, TaskAnswers } from "./questions.ts";
 import type { StartOn } from "./start-on.ts";
-import type { CheckCommandResult } from "../../gates/index.ts";
+import type { BuildsOn, CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
 
 /** What a reviewer settles a branch with, and all feature_review takes; a review row may also hold PANEL_REPORT, one panel reviewer's report or answer. */
@@ -80,7 +80,7 @@ export type PanelReplacement = PanelStart & { runs: string[]; when: string };
  * `waitsFor` what that ruling waits for, null once it waits for nothing and in a settled panel.
  * With only answers never started left, it says both ways on, and the ruling is open: the brief's checklist asks why each is missing.
  * `missingAnswers` is empty until the reports are in, and `notes` until the ruling is open. `baseMoved` says that the tip no longer
- * holds the base and what that asks before the pull request; it holds nothing in the panel up, and is absent when the tip holds it or git cannot read the base.
+ * holds the base and what that asks before the pull request; it holds nothing in the panel up, and is absent when the tip holds it, when the review holds without it, or when git cannot read the base.
  */
 export type PanelStatus = {
   hosts: string[];
@@ -106,14 +106,26 @@ export type PanelRole = { part: PanelPart; means: string };
  * fail on both, so are not the branch's; `failingSkippedOnBase`, when there are any, those that fail at the tip and were
  * skipped on the base. `noTest` when the report at the tip held no test, so the result shows nothing. `baseNotRun` when the
  * tests did not run on the base, because every test that ran at the tip passed and the command exited 0.
+ * `buildsOn` when the run started from an earlier clean commit of the branch, not from the base: that commit, and how many tests passed in its own run,
+ * with the same of the run the chain started with, from the base, as `start` when that is another commit. `flaky` names the tests that failed
+ * first and passed when their files ran again at the tip.
  */
-export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
+export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; buildsOn?: BuildsOn; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number; flaky?: string[]; flakyLeftOut?: number };
 /**
  * The review's tests at the tip: each suite with a clean result there, whichever review ran it; in `noCleanResult` the
  * strategies whose own suite has none, since it did not run or failed; and in `noTestsSet` those up to the branch's
- * strategy that the setting gives no tests of their own. `means` says what that asks.
+ * strategy that the setting gives no tests of their own. All three are empty on a branch that changes only docs. `means` says what that asks.
  */
 export type ReviewTests = { results: SuiteResult[]; noCleanResult: AskedReview[]; noTestsSet: AskedReview[]; means: string };
+
+/**
+ * How long a branch's newest review took, in whole minutes, from when its code was finished, or from the verdict before when that
+ * is later, to its verdict, or to now while it has none. `tests` is the time a run of the review's suites was going, in `runs` runs,
+ * `reviewer` the time a reviewer ran outside of them, and `other` the rest, which is waiting: the three add up to `total`.
+ * They are absent when the record lacks the run that gave the kept outcomes, and `note` says so. `note` also names the largest part of a
+ * review over an hour, and the runs, of the tests or the reviewer, with no recorded end.
+ */
+export type ReviewTook = { total: number; tests?: number; runs?: number; reviewer?: number; other?: number; note?: string };
 
 export type FeatureBrief = {
   name: string;
@@ -128,6 +140,11 @@ export type FeatureBrief = {
   /** The base branch's commit as tmb last fetched it (the local one when that is ahead), and whether the tip holds it; a merge of the base branch brings it in. */
   base: string | null;
   holdsBase: boolean;
+  /**
+   * On a branch that takes a review and whose tip lacks the base's: whether a review of the tip holds all the same,
+   * as with a merge queue on the base, or the base must be merged in first, and why. Absent otherwise.
+   */
+  lacksBase?: { reviewHolds: boolean; why: string };
   /**
    * The branch's review strategy: the stricter of `opened`, the ordinary review the planner last opened, absent before
    * the first, and the strictest picked for any task of the branch that is not abandoned; standard when there is
@@ -151,10 +168,16 @@ export type FeatureBrief = {
   covered: boolean;
   coveredBy: "review" | "waiver" | null;
   prUrl: string | null;
+  /** How long the newest review took and where the time went; absent before the branch has one, and in the brief of a panel's reviewer. */
+  took?: ReviewTook;
   /** Why no review of this branch can start: its repo's code graph cannot be built. Absent otherwise. */
   blockedBy?: string;
   /** The line a reviewer's start prompt carries; absent while the review's tests have no clean result at the tip. */
   reviewLine?: string;
+  /** Whether the branch changes only docs, prompts, skills or images at the tip, so its review is the doc review alone; absent otherwise. */
+  docsOnly?: true;
+  /** What such a review is, in one line; absent without docsOnly. */
+  docsOnlyMeans?: string;
   /** The review's tests at the tip; absent where no feature_brief made the brief, and on a branch that takes no review. */
   tests?: ReviewTests;
   /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */
@@ -163,6 +186,8 @@ export type FeatureBrief = {
   startOn?: StartOn;
   /** The question that waits on the branch's review, or an answered one the newest run never saw; absent when there is none. */
   question?: QuestionView;
+  /** One line for each issue its tasks serve, the abandoned ones left out, with texts of the user's that somebody else edited and that wait for the user's answer; absent when there is none. */
+  openEdits?: string[];
   /**
    * The panel review open at the tip; absent when none is. A reviewer reads its own part of it; anyone else the
    * whole panel with the starts to make, in place of startOn and spawnName.
@@ -218,6 +243,8 @@ export type ReviewRecordResult = {
   covered: boolean;
   next: string;
   mark: MarkResult;
+  /** The brief's `took`, for this verdict; absent on a panel reviewer's report or answer, which is no verdict. */
+  took?: ReviewTook;
   /** Why the review worktree could not be removed once the verdict was recorded; absent when it was. */
   cleanupProblem?: string;
   /** The local merge the Human makes, once a pass approved the branch of a repo with no remote. */

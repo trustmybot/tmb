@@ -76,7 +76,7 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-describe("the rules, first match first", () => {
+describe("the rules, combined", () => {
   test("only_open: the one open session gets it, whatever a closed one did", () => {
     const id = issue();
     task(b, id);
@@ -95,7 +95,6 @@ describe("the rules, first match first", () => {
     store.sessions.setName(PLANNER, b, "Billing", "user");
     store.sessions.setHostName(PLANNER, c, "Code Review");
     const id = issue();
-    task(a, id);
     note(id, "bro:billing, please look");
     expect(routedTo()).toEqual({ b: "named" });
     note(id, "ask BRO:code-review.");
@@ -107,6 +106,7 @@ describe("the rules, first match first", () => {
     writeSetting(store, HUMAN, "account", "zax");
     comment(id, "bro:billing as the account", "NONE", "zax");
     expect(routedTo()).toEqual({ b: "named" });
+    task(a, id);
     comment(id, "bro:billing as a stranger", "NONE");
     expect(routedTo()).toEqual({ a: "doing" });
     note(id, "bro:nobody and embro:billing");
@@ -126,6 +126,36 @@ describe("the rules, first match first", () => {
     expect(routedTo()).toEqual({ a: "waits_for_other", b: "named", d: "waits_for_other" });
     note(id, "bro:code-review");
     expect(routedTo()).toEqual({ a: "all", d: "all" });
+  });
+
+  test("combined: named, doing and label each add their sessions, once each under the first rule, and past work adds none beside a named or doing one", () => {
+    store.sessions.setName(PLANNER, a, "alpha", "user");
+    store.setSessionAreas(PLANNER, a, ["area/dashboard"]);
+    store.setSessionAreas(PLANNER, b, ["area/dashboard"]);
+    session("d");
+    connected.push("d");
+    const id = issue("Both", ["area/dashboard"]);
+    store.appendComment(by(c), { issueId: id, kind: "note", body: "Seen" });
+    note(id);
+    expect(routedTo()).toEqual({ c: "worked", a: "label", b: "label" });
+    task(a, id);
+    note(id);
+    expect(routedTo()).toEqual({ a: "doing", b: "label" });
+    note(id, "bro:alpha");
+    expect(routedTo()).toEqual({ a: "named", b: "label" });
+  });
+
+  test("combined: a closed session the text names has it waiting beside the open ones picked, unless an open one goes by that name", () => {
+    store.sessions.setName(PLANNER, b, "billing", "user");
+    session("d");
+    connected = ["a", "c", "d"];
+    const id = issue();
+    task(a, id);
+    note(id, "bro:billing");
+    expect(routedTo()).toEqual({ a: "doing", b: "named" });
+    store.sessions.setHostName(PLANNER, c, "Billing");
+    note(id, "bro:billing");
+    expect(routedTo()).toEqual({ a: "doing", c: "named" });
   });
 
   test("the one-word form keeps letters and digits of any script and joins the rest with one hyphen", () => {
@@ -218,6 +248,16 @@ describe("telling", () => {
       expect(told.get(c)).toBe("");
       expect(order.map((each) => ask(each))).toEqual(["", "", ""]);
     }
+  });
+
+  test("a change on an issue one session works on and another owns the label of reaches both, each told to claim it first, and no third", () => {
+    store.setSessionAreas(PLANNER, b, ["area/dashboard"]);
+    const id = issue("Shared", ["area/dashboard"]);
+    task(a, id);
+    [a, b, c].forEach((each) => ask(each));
+    note(id, "for both");
+    for (const each of [a, b]) expect(lines(ask(each))).toEqual([expect.stringMatching(/"for both".*; claim it before you act on it: session_message claim with change \w+; also told to 1 other session$/)]);
+    expect([a, b, c].map((each) => ask(each))).toEqual(["", "", ""]);
   });
 
   test("two sessions asking at once route a change once", () => {
@@ -335,10 +375,13 @@ describe("who asks, and from where", () => {
 });
 
 describe("the user's changes that GitHub did not take", () => {
+  const mirroredIssue = (): { issueId: string } => {
+    const remoteId = `I${store.newestEventId()}`;
+    return { issueId: store.mirror.createMirrored(SYNCER, "issue", { title: "Export", state: "open", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${remoteId}` }) };
+  };
   /** A mirrored issue with a change of its title. */
   const edit = (state: "waiting" | "sending" = "waiting"): { issueId: string; id: string } => {
-    const remoteId = `I${store.newestEventId()}`;
-    const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Export", state: "open", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${remoteId}` });
+    const { issueId } = mirroredIssue();
     const sendingUntil = state === "sending" ? new Date(Date.now() + 60_000).toISOString() : undefined;
     return { issueId, id: store.pendingChanges.keep(HUMAN, { issueId, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state, why: null, theirs: null, sendingUntil }).id };
   };
@@ -369,6 +412,20 @@ describe("the user's changes that GitHub did not take", () => {
     expect(lines(askPending(b))).toEqual([expect.stringContaining(`title of ${issueId}`)]);
     expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
     expect(store.deliveries.ofEvents(store.history(id).map((event) => event.id)).map(({ sessionId, rule }) => [sessionId, rule])).toEqual([[b, "doing"], [b, "doing"]]);
+  });
+
+  test("somebody else's edit of a title or of a comment is told once to the session the rules pick by its issue, and to no other", () => {
+    const { issueId } = mirroredIssue();
+    task(b, issueId);
+    const commentId = store.appendComment(HUMAN, { issueId, kind: "note", body: "Mine" });
+    for (const [owner, field] of [[{ issueId }, "title"], [{ commentId }, "body"]] as const) {
+      store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs: "Theirs", attribution: { decided_by: null, agent_family: null }, address: "a", remoteUpdatedAt: null });
+      expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
+      store.remoteEdits.judge(SYNCER, store.remoteEdits.liveOf(owner, field)!, { state: "open", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z", yours: false }], sure: true });
+      expect([a, c].map(askPending)).toEqual(["", ""]);
+      expect(lines(askPending(b))).toEqual([expect.stringContaining('"ann" edited the')]);
+      expect(askPending(b)).toBe("");
+    }
   });
 
   test("one that no rule gives to fewer sessions is told once to each open one; one GitHub took gets no delivery", () => {

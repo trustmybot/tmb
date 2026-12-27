@@ -51,15 +51,19 @@ export function askedBy(error: unknown, write?: IssueWrite): Asked | null {
 }
 
 /** What a waiting conflict asks; null when there is no value of GitHub's to choose, as when GitHub refused the change for good. */
-export function askedOf({ id, field, value, base, theirs, theirsChangedAt, theirsChangedBy, token }: PendingChange): Asked | null {
+export function askedOf({ id, field, value, base, theirs, theirsChangedAt, theirsChangedBy, theirsEditors, theirsSure, token }: PendingChange): Asked | null {
   if (token === undefined || theirs === undefined) return null;
-  return { questions: [{ changeId: id, field, mine: value, theirs, base, changedAt: theirsChangedAt, changedBy: theirsChangedBy, token, keepsMine: false, asksAgain: false, mineChanged: false }], beside: [] };
+  return { questions: [{ changeId: id, field, mine: value, theirs, base, changedAt: theirsChangedAt, changedBy: theirsChangedBy, ...(theirsEditors === undefined ? {} : { editors: theirsEditors, sure: theirsSure === true }), token, keepsMine: false, asksAgain: false, mineChanged: false }], beside: [] };
 }
 
 /** A value as the edit route takes it: a state with its status as its own fields, and none as an empty text. */
 const asInput = (field: string, value: PendingValue): Row => (field === 'state' ? { ...(value as Row) } : { [field]: value ?? '' });
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+
+/** The question with who edited its value on GitHub, once a newer read says so. */
+const withEditors = (question: Question, { token, theirsEditors, theirsSure }: PendingChange): Question =>
+  theirsEditors === undefined || token !== question.token ? question : { ...question, editors: theirsEditors, sure: theirsSure === true };
 
 /**
  * The questions about the changes that wait now. One whose change a newer edit replaced asks about that edit instead, or nothing when it
@@ -71,7 +75,7 @@ export function askedNow(questions: readonly Question[], pending: readonly Pendi
     if (isSavedHere(question)) return [question];
     const now = pending.find(({ field }) => field === question.field);
     if (now === undefined) return isNewer ? [] : [question];
-    if (question.changeId === undefined || now.id <= question.changeId) return [question];
+    if (question.changeId === undefined || now.id <= question.changeId) return [withEditors(question, now)];
     return (askedOf(now)?.questions ?? []).map((newer) => {
       const [mineChanged, asksAgain] = [!sameValue(newer.mine, question.mine), newer.token !== question.token];
       return mineChanged || asksAgain ? { ...newer, mineChanged, asksAgain } : { ...question, changeId: now.id };

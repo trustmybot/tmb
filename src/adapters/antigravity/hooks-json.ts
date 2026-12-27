@@ -9,10 +9,11 @@ import { FILES, HOOK_SET_KEY, HOST_ID, PRE_TOOL_MATCHER, SPAWN_TOOL } from "./ho
 
 /**
  * Each agy hook tmb wires: the hook event, the `tmb hook` name it runs, and for a tool event the tools it
- * runs for. SessionStart and Stop take a flat list of handlers; a tool event takes groups with a matcher.
+ * runs for. SessionStart, PreInvocation and Stop take a flat list of handlers; a tool event takes groups with a matcher.
  */
 export const TMB_HOOKS = [
   { hookEvent: "SessionStart", name: "session-start" },
+  { hookEvent: "PreInvocation", name: "pre-invocation" },
   { hookEvent: "PreToolUse", name: "pre-tool-use", matcher: PRE_TOOL_MATCHER },
   // Names the new subagent's conversation in the start's result, which binds its run.
   { hookEvent: "PostToolUse", name: "post-tool-use", matcher: SPAWN_TOOL },

@@ -1,13 +1,13 @@
 // The engine's subagent roles: what each may do, in host-neutral terms, and the prompt it is written with.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { roleCreate, roleDelete } from "../../../../src/engine/tools/handlers/roles.ts";
-import { CAPABILITIES, createdSubagentRole, effectivePermissions, parseRoleFolder, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../../src/engine/index.ts";
-import { type Actor, openStore, ROLES } from "../../../../src/engine/record/index.ts";
+import { changesInForce, roleCreate, roleDelete, roleList } from "../../../../src/engine/tools/handlers/roles.ts";
+import { CAPABILITIES, createdSubagentRole, decide, effectivePermissions, parseRoleFolder, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../../src/engine/index.ts";
+import { type Actor, openStore, ROLES, type Store } from "../../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
-import { copyEmptyRecord } from "../../../lib/record.ts";
+import { copyEmptyRecord, openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -139,7 +139,7 @@ describe("each role's own model", () => {
       expect(subagentRolesOf(opened.store, "host-a").map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
         ["worker", role("worker").model, role("worker").effort],
         ["reviewer", "model-b", "low"],
-        ["designer", "model-c", undefined],
+          ["designer", "model-c", undefined],
       ]);
     } finally {
       opened.store.close();
@@ -209,5 +209,65 @@ describe("each role's own model", () => {
       opened.store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a project's role named curator, as tmb once shipped one", () => {
+  const HUMAN: Actor = { kind: "human" };
+  const OWN = { name: "curator", purpose: "Hangs paintings.", prompt: "You hang paintings." };
+  let project: string;
+  let store: Store;
+
+  beforeEach(() => {
+    project = mkdtempSync(path.join(tmpdir(), "tmb-role-curator-"));
+    const opened = openCopiedProjectStore(project);
+    if (!opened.ok) throw opened.error;
+    store = opened.store;
+  });
+  afterEach(() => {
+    store.close();
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  const start = () => decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: "curator", action: "agent=curator" });
+  const held = () => [...effectivePermissions("curator", changesInForce(store))].sort();
+
+  test("made before tmb shipped its own, is the project's again: it starts on its own prompt with its own grants, and is deleted as any other", () => {
+    store.createRole(HUMAN, OWN);
+    store.recordRoleChange(HUMAN, { role: "curator", permission: "task.start", change: "grant" });
+
+    const [written, ...others] = subagentRolesOf(store, "host-a").filter(({ name }) => name === "curator");
+    expect(others).toEqual([]);
+    expect(written!.prompt).toContain("You hang paintings.");
+    expect(written!.permissions).toContain("task.start");
+    expect(roleList(store, HUMAN, {}).filter(({ role }) => role === "curator")).toMatchObject([{ purpose: "Hangs paintings.", granted: ["task.start"] }]);
+    expect(start()).toMatchObject({ decision: "allow", reason: expect.stringContaining("started") });
+    expect(store.openRuns("curator")).toHaveLength(1);
+    expect(roleDelete(store, HUMAN, { name: "curator" })).toMatchObject({ revoked: ["task.start"] });
+    expect(store.listRoles()).toEqual([]);
+  });
+
+  test("made now, holds none of the grants the user gave to tmb's", () => {
+    store.recordRoleChange(HUMAN, { role: "curator", permission: "issue.create", change: "grant" });
+    store.recordRoleChange(HUMAN, { role: "curator", permission: "issue.note", change: "grant" });
+    expect(roleCreate(store, HUMAN, { ...OWN, permissions: ["issue.note"] }).role.granted).toEqual(["issue.note"]);
+    expect(held()).toContain("issue.note");
+    expect(held()).not.toContain("issue.create");
+  });
+
+  test("without one, tmb's old runs and sessions of the role are still listed, one left open included, and a start opens no run", () => {
+    const actor: Actor = { kind: "agent", role: "curator", host: "host-a" };
+    store.createRole(HUMAN, OWN);
+    const ended = store.appendRun(actor, { role: "curator" });
+    store.endRun(actor, ended, { outcome: "finished", cost: null });
+    const open = store.appendRun(actor, { role: "curator" });
+    store.openSession({ host: "host-a", hostSessionId: "s1", role: "curator" });
+    store.deleteRole(HUMAN, store.listRoles()[0]!.id);
+
+    expect(start()).toEqual({ decision: "allow" });
+    expect(decide({ type: "after-agent-stop", projectDir: project, host: "host-a", role: "curator", action: "" })).toMatchObject({ decision: "allow" });
+    expect(store.pageRuns({ role: "curator", limit: 10, offset: 0 }).runs.map(({ id }) => id).sort()).toEqual([ended, open].sort());
+    expect(store.openRuns("curator").map(({ id }) => id)).toEqual([open]);
+    expect(store.sessionOf("host-a", "s1")).toMatchObject({ role: "curator" });
   });
 });

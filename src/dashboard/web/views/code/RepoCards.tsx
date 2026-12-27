@@ -5,7 +5,7 @@ import { useId, type ReactNode } from 'react';
 import { buildActive, type GraphBuild, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { HelpToggletip, Loading, Subhead } from '../../shared/index.ts';
 import { CountUp, RelativeTime, HoverHighlight } from '../../ui/index.ts';
-import { buildOf, BuildButton, BuildState, INDEX_ALL_LABEL, INDEX_LABEL, IndexMenu, REINDEX_LABEL, RETRY_LABEL } from './GraphBuild.tsx';
+import { ofRepo, BuildButton, BuildState, INDEX_ALL_LABEL, INDEX_LABEL, IndexMenu, REINDEX_LABEL, RETRY_LABEL } from './GraphBuild.tsx';
 import { graphQuery, plural } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
 import type { LanguageCount, RepoCard } from './types.ts';
@@ -51,7 +51,7 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
             <ul aria-label="Repos" className="grid grid-cols-1 gap-4 min-[768px]:grid-cols-2 min-[1800px]:grid-cols-3">
               {repos.map((card) => (
                 <li key={card.repo} className="flex min-w-0">
-                  <RepoCardLink card={card} href={hrefOf(card.repo)} build={buildOf(builds, card.repo)} />
+                  <RepoCardLink card={card} href={hrefOf(card.repo)} build={ofRepo(builds, card.repo)} />
                 </li>
               ))}
             </ul>

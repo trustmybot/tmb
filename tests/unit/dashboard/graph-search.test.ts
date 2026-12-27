@@ -2,7 +2,7 @@
 // results as the answer to another.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import { NODE_LABELS } from "@trustmybot/code-graph";
+import { KebabHorizontalIcon, PackageIcon, PlugIcon } from "@primer/octicons-react";
 import type { GraphSearchReport } from "./graph-search-render.ts";
 
 setDefaultTimeout(30_000);
@@ -113,21 +113,11 @@ describe("closing the search", () => {
 
 describe("the Code group", () => {
   const none = { first: [], mayHaveMore: false };
-  const kindWords = (kinds: string[]) => {
-    const hits = kinds.map((kind, id) => ({ id, name: "x", qualifiedName: "x", kind, path: "src/a.ts", line: 1 }));
-    const [group] = groupsOf({ concepts: none, areas: none, hits }) as { label: string; entries: { kind: string }[] }[];
-    return { label: group!.label, words: group!.entries.map((entry) => entry.kind) };
-  };
 
-  test("says each kind the engine has in a word", () => {
-    const { file: _file, ...symbolKinds } = NODE_LABELS;
-    expect(kindWords(Object.values(symbolKinds))).toEqual({
-      label: "Code",
-      words: ["Type", "Function", "Method", "Field", "Constant", "Data source", "Setting", "CSS selector"],
-    });
-  });
-
-  test("keeps the engine's own word for a kind it does not know", () => {
-    expect(kindWords(["macro", "constructor"]).words).toEqual(["macro", "constructor"]);
+  test("says of each entry what its language calls it, with the icon of that word", () => {
+    const hits = ["Class", "Trait", "Macro"].map((word, id) => ({ id, name: "x", qualifiedName: "x", kind: "type", word, path: "src/a.ts", line: 1 }));
+    const [group] = groupsOf({ concepts: none, areas: none, hits }) as { label: string; entries: { kind: string; icon: unknown }[] }[];
+    expect(group!.label).toBe("Code");
+    expect(group!.entries.map(({ kind, icon }) => ({ word: kind, icon }))).toEqual([{ word: "Class", icon: PackageIcon }, { word: "Trait", icon: PlugIcon }, { word: "Macro", icon: KebabHorizontalIcon }]);
   });
 });

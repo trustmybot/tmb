@@ -76,9 +76,9 @@ test("a press on an area, a smaller area, a concept, then its step goes one leve
   expect(map!.found["[data-map-note]"]![0]).toContain("0 test files are left out.");
   expect(map!.found['[aria-label="Code page"] a']).toEqual(["Code Graph", "Files", "Databases"]);
   expect([area, smaller, concept, step].map((shown) => shown!.hash)).toEqual(["#/code?area=shop", "#/code?area=shop&open=payments", OPEN, STEP]);
-  expect(area!.found[BOXES]).toEqual(["paymentsArea · 2 concepts"]);
-  expect(smaller!.found[BOXES]).toEqual(["paymentsArea · 2 conceptsOpen", "Flow: Checkout", "Rule: One charge"]);
-  expect(concept!.found['[data-column="2"] [data-box]']).toEqual(["1checkoutFunction · cart.ts", "2chargeFunction · card.ts"]);
+  expect(area!.found[BOXES]).toEqual(["Area: payments2 concepts"]);
+  expect(smaller!.found[BOXES]).toEqual(["Area: payments2 conceptsOpen", "Flow: Checkout", "Rule: One charge"]);
+  expect(concept!.found['[data-column="2"] [data-box]']).toEqual(["1Function: checkout in src/cart.ts", "2Function: charge in src/pay/card.ts"]);
   expect(caller!.hash).toBe(`${OPEN}&file=src%2Fcart.ts&fn=checkout&walk=src%2Fpay%2Fcard.ts%09charge`);
   expect([area, smaller, concept, step, caller, back].map((shown) => shown!.found[PATH]![0])).toEqual([
     "Code Graph/shop",
@@ -170,7 +170,7 @@ test("the search opened from an open area searches inside it, and its label goes
 test("the area label of a file and of a function searches in the area with the code still open", () => {
   const [file, fn] = renderSteps(base, [
     { hash: "#/code?file=src%2Fcart.ts", texts: ["Functions and types"], press: ['[data-file-summary] [data-search-in="shop"]'], selectors: [SCOPE] },
-    { hash: "#/code?file=src%2Fpay%2Fcard.ts&fn=charge", texts: ["What calls it is on the left"], press: ['[data-areas] [data-search-in="payments"]'], selectors: [SCOPE] },
+    { hash: "#/code?file=src%2Fpay%2Fcard.ts&fn=charge", texts: ["Callers"], press: ['[data-areas] [data-search-in="payments"]'], selectors: [SCOPE] },
   ]);
   expect(file!.hash).toBe("#/code?file=src%2Fcart.ts&in=shop");
   expect(file!.found[SCOPE]).toEqual(["in shop"]);

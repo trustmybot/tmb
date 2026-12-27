@@ -153,7 +153,7 @@ async function main(): Promise<void> {
 
   const pullRequest = { id: "p1", url: "https://github.com/o/r/pull/1", state: "open", closes: null, body: "One line.", opened_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:00:00Z" };
   const { task_groups, tasks_usage } = queries.issueDetail(seeded.issue)! as { task_groups: Array<{ tasks: unknown[] }>; tasks_usage: unknown };
-  const onePage = await draw("#/pulls/p1", PullRequestPage as never, { detail: { pull_request: pullRequest, failed_checks: [], issues: [], issue_tasks: [], tasks: task_groups[0]!.tasks.slice(0, 1), tasks_usage } });
+  const onePage = await draw("#/pulls/p1", PullRequestPage as never, { detail: { pull_request: pullRequest, failed_checks: [], issues: [], issue_tasks: [], tasks: task_groups[0]!.tasks.slice(0, 1), tasks_usage, remote_edits: [] } });
   const taskPage = await draw(`#/tasks/${seeded.done[0]}`, TaskPage as never, { detail: queries.taskDetail(seeded.done[0]!) });
 
   const commentIn = (root: El, id: string) => root.querySelector(`a[href*="entry=${id}"]`)!.closest("li")!;

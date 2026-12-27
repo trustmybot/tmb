@@ -83,7 +83,7 @@ describe("the side dock", () => {
 
   test("draws the page dock's own tiles on the same glass bar", () => {
     const page = navs.dock("trajectory");
-    const named = (html: string) => links(html).map(({ href, current, html: tile }) => ({ href, current, name: tile.replace(/<[^>]*>/g, ""), icon: /<path[^>]*\bd="([^"]*)"/.exec(tile)?.[1] }));
+    const named = (html: string) => links(html).map(({ href, current, html: tile }) => ({ href, current, name: textOf(tile), icon: /<path[^>]*\bd="([^"]*)"/.exec(tile)?.[1] }));
     expect(named(side)).toEqual(named(page));
     const classes = (html: string) => /<nav[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
     expect(classes(side)).toEqual([...classes(page), "tmb-side-dock"]);

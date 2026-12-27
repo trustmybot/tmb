@@ -1,6 +1,6 @@
 // Fixed values the tests share, kept in one place so no test spells its own copy.
 
-import type { SyncSettings } from "../../src/engine/workspace/setting-types.ts";
+import type { HostRoleModels, SyncSettings } from "../../src/engine/workspace/setting-types.ts";
 
 /** The author of every commit a test makes. */
 export const TEST_AUTHOR = { name: "t", email: "t@example.com" } as const;
@@ -16,3 +16,11 @@ export const SYNC_OFF = {
   milestones: { enabled: false },
   releases: { enabled: false },
 } satisfies Required<Omit<SyncSettings, "enabled" | "preset" | "mentions_from">>;
+
+/** The `role_models` setting `tmb init` writes on Claude Code: a default for the worker and the reviewer. */
+export const CLAUDE_CODE_DEFAULT_MODELS = {
+  "claude-code": {
+    worker: { model: "claude-opus-5-6", effort: "medium" },
+    reviewer: { model: "claude-opus-5-6", effort: "medium" },
+  },
+} satisfies HostRoleModels;

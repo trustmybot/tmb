@@ -6,8 +6,8 @@
 // may change: anything unreadable gives no cost and no count, never an error. Its first user line
 // gives the prompt the subagent started with, which its stop is matched to its run by.
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
-import type { ModelUsage } from "../../engine/index.ts";
-import { isObject, type ModelRequest, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
+import type { Billing, ModelUsage } from "../../engine/index.ts";
+import { calledTool, isObject, type ModelRequest, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
 import { SYNTHETIC_MODEL } from "../../engine/index.ts";
 
 /** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
@@ -120,30 +120,40 @@ export function effortOfTranscript(text: string): string | null {
 const UNRECORDED_ROUTE = "unrecorded";
 /** The type of a route line, as its JSON holds it. */
 const ROUTE_TYPE = '"api-request-route"';
+/** How a session is billed by the kind of credential its route line names. Claude Code's other words, such as `token`, `cloud` and `gateway`, do not say. */
+const BILLING_OF_CREDENTIAL: ReadonlyMap<unknown, Billing> = new Map([["login", "subscription"], ["key", "api"]]);
+
+/** What a main session's last route line that names a provider says: who served the model, in Claude Code's own word (trustmybot/tmb#838), and how the session is billed, null when its credential does not say. Both are null when no line names a provider. */
+export type SessionRoute = { provider: string | null; billing: Billing | null };
+const NO_ROUTE: SessionRoute = { provider: null, billing: null };
 
 /**
- * Who served the model, in Claude Code's own word: the last route line of a main session's transcript that
- * names one, null when none does (trustmybot/tmb#838). The line also names a kind of credential, which is
- * never taken from it. Claude Code writes such a line for each request, so the search starts at the end,
- * and only a line that holds the type is parsed: a long transcript is megabytes.
+ * The provider and the billing of a main session's transcript, both from the last route line that names a provider.
+ * Claude Code writes such a line for each request, so the search starts at the end, and only a line
+ * that holds the type is parsed: a long transcript is megabytes. It ends at that line even when the
+ * credential does not say the billing, as in a session on a gateway or a token no line does.
  */
-export function providerOfTranscript(text: string): string | null {
+export function routeOfTranscript(text: string): SessionRoute {
   const lines = text.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!;
-    const provider = line.includes(ROUTE_TYPE) ? providerOfLine(line) : null;
-    if (provider !== null) return provider;
+    if (!line.includes(ROUTE_TYPE)) continue;
+    const route = routeOfLine(line);
+    if (route.provider !== null) return route;
   }
-  return null;
+  return NO_ROUTE;
 }
 
-/** The provider one transcript line names; null when it is no route line, or names none. */
-function providerOfLine(line: string): string | null {
+/** What one transcript line says of the route; nothing when it is no route line or names no provider. The credential's own word goes no further than here. */
+function routeOfLine(line: string): SessionRoute {
   try {
     const entry: unknown = JSON.parse(line);
-    return isObject(entry) && entry.type === "api-request-route" && entry.provider !== UNRECORDED_ROUTE ? named(entry.provider) : null;
+    if (!isObject(entry) || entry.type !== "api-request-route") return NO_ROUTE;
+    const provider = named(entry.provider);
+    if (provider === null || provider === UNRECORDED_ROUTE) return NO_ROUTE;
+    return { provider, billing: BILLING_OF_CREDENTIAL.get(entry.credential) ?? null };
   } catch {
-    return null;
+    return NO_ROUTE;
   }
 }
 
@@ -158,7 +168,7 @@ export function toolsOfTranscript(text: string): ToolCounts | null {
   const blocks = messages.flatMap((message) => (Array.isArray(message.content) ? message.content.filter(isObject) : []));
   const nameOfCall = new Map<string, string>();
   for (const block of blocks) {
-    if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") nameOfCall.set(block.id, block.name);
+    if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") nameOfCall.set(block.id, calledTool(block.name, isObject(block.input) ? block.input : {}).tool);
   }
   const resultOfCall = new Map<string, unknown>();
   for (const block of blocks) {
@@ -177,17 +187,17 @@ export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | 
   }
 }
 
-/** What a main session's transcript says before its next prompt: its tokens per model and the provider of its model, each null when it does not. */
-export type SessionTranscript = { usage: ModelUsage[] | null; provider: string | null };
+/** What a main session's transcript says before its next prompt: its tokens per model, the provider of its model and how it is billed, each null when it does not. */
+export type SessionTranscript = { usage: ModelUsage[] | null } & SessionRoute;
 
-/** The tokens and the provider in the main session's transcript at `file`, from one read of it. */
+/** The tokens, the provider and the billing in the main session's transcript at `file`, from one read of it. */
 export function sessionTranscriptFile(file: string | undefined): SessionTranscript {
-  if (file === undefined) return { usage: null, provider: null };
+  if (file === undefined) return { usage: null, ...NO_ROUTE };
   try {
     const text = readFileSync(file, "utf8");
-    return { usage: usageOfTranscript(text), provider: providerOfTranscript(text) };
+    return { usage: usageOfTranscript(text), ...routeOfTranscript(text) };
   } catch {
-    return { usage: null, provider: null };
+    return { usage: null, ...NO_ROUTE };
   }
 }
 
@@ -195,12 +205,12 @@ export function sessionTranscriptFile(file: string | undefined): SessionTranscri
 const TAIL_BYTES = 1_048_576;
 
 /**
- * The provider the main session's transcript at `file` names, or null when it cannot be read. A subagent's
- * stop needs nothing else of that file, which is megabytes in a long session, so it is read from its end,
- * no further than the last line that names one.
+ * The provider and the billing the main session's transcript at `file` names, each null when it cannot be read.
+ * A subagent's stop needs nothing else of that file, which is megabytes in a long session, so it is read from its
+ * end, no further than the last route line that names a provider.
  */
-export function providerOfTranscriptFile(file: string | undefined): string | null {
-  if (file === undefined) return null;
+export function routeOfTranscriptFile(file: string | undefined): SessionRoute {
+  if (file === undefined) return NO_ROUTE;
   let fd: number | undefined;
   try {
     fd = openSync(file, "r");
@@ -218,13 +228,13 @@ export function providerOfTranscriptFile(file: string | undefined): string | nul
         continue;
       }
       const lines = part.subarray(firstLine);
-      const provider = lines.includes(ROUTE_TYPE) ? providerOfTranscript(lines.toString("utf8")) : null;
-      if (provider !== null) return provider;
+      const route = lines.includes(ROUTE_TYPE) ? routeOfTranscript(lines.toString("utf8")) : NO_ROUTE;
+      if (route.provider !== null) return route;
       rest = part.subarray(0, firstLine);
     }
-    return null;
+    return NO_ROUTE;
   } catch {
-    return null;
+    return NO_ROUTE;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -261,8 +271,8 @@ export function firstPromptOfTranscript(text: string): string | null {
   return null;
 }
 
-/** What a subagent's stop reads from its transcript: its tokens per model, its effort, the provider of its model, its tool calls and the prompt it started with. */
-export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; provider: string | null; tools: ToolCounts | null; prompt: string | null };
+/** What a subagent's stop reads from its transcript: its tokens per model, its effort, the provider of its model, its billing, its tool calls and the prompt it started with. */
+export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; tools: ToolCounts | null; prompt: string | null } & SessionRoute;
 
 /** The time a transcript line was written; null for a line that names none or is no JSON. */
 function writtenAt(line: string): string | null {
@@ -288,12 +298,12 @@ function textSince(text: string, since: string): string {
 }
 
 /**
- * The tokens, effort, provider, tool calls and first prompt of the transcript at `file`, from one read of the file:
+ * The tokens, effort, provider, billing, tool calls and first prompt of the transcript at `file`, from one read of the file:
  * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path. With `since`, only of what
  * was written then or later. Each is null when the file cannot be read.
  */
 export function subagentTranscriptFile(file: string | undefined, since?: string): SubagentTranscript {
-  const unread = { usage: null, effort: null, provider: null, tools: null, prompt: null };
+  const unread = { usage: null, effort: null, ...NO_ROUTE, tools: null, prompt: null };
   if (file === undefined) return unread;
   let text: string;
   try {
@@ -302,5 +312,5 @@ export function subagentTranscriptFile(file: string | undefined, since?: string)
     return unread;
   }
   if (since !== undefined) text = textSince(text, since);
-  return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), provider: providerOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
+  return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), ...routeOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }

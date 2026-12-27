@@ -13,6 +13,7 @@ import { graphAreas, graphAreaUpsert } from "../../../../../src/engine/tools/han
 import { runTool, servedCodeGraphToolNames } from "../../../../../src/engine/tools/handlers/index.ts";
 import { IssueService } from "../../../../../src/engine/tools/handlers/operations.ts";
 import { ToolSession } from "../../../../../src/engine/tools/server.ts";
+import { buildFirstGraph } from "../../../../lib/first-graph.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFiles, gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -40,13 +41,14 @@ async function refusal(input: object): Promise<string> {
   throw new Error("expected a refusal");
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-area-words-")));
   gitRepo(project, { ".gitignore": ".tmb/\n.code-graph/\n", "src/billing/invoice.ts": "export function total() { return round(); }\nexport function round() { return 1; }\n", "src/login.ts": "export const a = 1;\n" }, "main", OWN_IDENTITY);
   const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
+  await buildFirstGraph(project, store);
 });
 
 afterAll(() => {

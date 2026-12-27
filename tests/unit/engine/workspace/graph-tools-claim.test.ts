@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { processStartedAt } from "../../../../src/engine/platform/index.ts";
 import { type Claim, claim } from "../../../../src/engine/workspace/graph-tools-state.ts";
 
 setDefaultTimeout(30_000);
@@ -21,6 +22,33 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
+});
+
+describe("a claim whose process id another process has now", () => {
+  const writtenAt = (pid: number, at: number, extra = {}) => writeFileSync(claimFile(), JSON.stringify({ pid, at: new Date(at).toISOString(), ...extra }));
+
+  test("is taken over, with nothing of its queue, when that process started after it was written", () => {
+    writtenAt(process.pid, performance.timeOrigin - 60_000, { queued: ["old"], handed: true });
+    const mine = claim(folder, Date.now);
+    expect(mine).not.toBeNull();
+    expect(readFileSync(claimFile(), "utf8")).not.toContain("old");
+    mine!.release();
+  });
+
+  test("holds when the process started before it was written, or within the second the system rounds away", () => {
+    for (const at of [Date.now(), performance.timeOrigin - 500]) {
+      writtenAt(process.pid, at);
+      expect(claim(folder, Date.now)).toBeNull();
+    }
+  });
+
+  // The system tells when another process started through ps, which a sandbox may refuse.
+  test.skipIf(processStartedAt(process.ppid) === null)("is taken over from another running process", () => {
+    writtenAt(process.ppid, processStartedAt(process.ppid)! - 60_000);
+    const mine = claim(folder, Date.now);
+    expect(mine).not.toBeNull();
+    mine!.release();
+  });
 });
 
 describe("the takeover of a stale claim", () => {

@@ -102,6 +102,8 @@ describe("events", () => {
     s.pullRequestTasks.recordTasks(synced, pullRequestId, [{ task: taskId, linkSource: "commit" }]);
     s.passedChecks.recordPassedChecks(synced, pullRequestId, [{ remoteId: "CR2", name: "test", workflow: "CI", headCommit: "abc1234", conclusion: "success", suiteAttempt: 2, startedAt: null, endedAt: "2026-11-18T01:00:00Z", url: null }]);
     const waiting = s.pendingChanges.keep(HUMAN, { issueId: mirrored, field: "title", value: "Mine", base: "From the remote", baseUpdatedAt: remote.remote_updated_at, askedAt: "2026-11-18T00:00:04.000Z", state: "waiting", why: "no network", theirs: null });
+    s.pendingPosts.ask(PLANNER, { issueId: issueId });
+    s.remoteEdits.arrive(synced, { issueId: mirrored }, { field: "body", inForce: "Mine", theirs: "Theirs", attribution: { decided_by: null, agent_family: null }, address: "https://github.com/acme/app/issues/7", remoteUpdatedAt: null });
     s.pendingChanges.update(synced, waiting.id, { state: "superseded", why: null, theirs: { value: "Theirs", changedAt: "2026-11-18T00:00:05Z", changedBy: "ann", token: null } });
     const question = s.questions.ask(WORKER, { runId: s.appendRun(WORKER, { taskId, role: "worker" }), question: "A or B?", options: ["A", "B"] });
     s.questions.answer(PLANNER, question.id, "A", "planner");

@@ -1,5 +1,5 @@
 // The Issues page's Manage button: a gear alone, named Manage by its label and tooltip, that opens the Manage
-// drawer at the address of its first card; and the cards of that drawer, Milestones, Labels and Types.
+// drawer at the address of its first card; and the cards of that drawer, Milestones, Labels, Types and Sync.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -104,7 +104,7 @@ describe("the Issues list behind the Manage drawer", () => {
   });
 
   test("keeps its tab while the Milestones card changes its own, in each card's address", () => {
-    for (const card of ["milestones", "labels", "types"]) {
+    for (const card of ["milestones", "labels", "types", "sync"]) {
       at(`#/${card}?q=crash&state=active`);
       expect(milestoneTabParams("closed")).toEqual({ milestone_state: "closed" });
       at(`#/${card}?q=crash&state=active&milestone_state=closed`);
@@ -138,12 +138,12 @@ describe("the Issues list behind the Manage drawer", () => {
 });
 
 describe("the Manage drawer's cards", () => {
-  test("are Milestones, Labels and Types, in that order", () => {
-    expect(MANAGED_PAGES.map(({ page }: { page: string }) => page)).toEqual(["milestones", "labels", "types"]);
+  test("are Milestones, Labels, Types and Sync, in that order", () => {
+    expect(MANAGED_PAGES.map(({ page }: { page: string }) => page)).toEqual(["milestones", "labels", "types", "sync"]);
   });
 
   test("each address of an old page opens its card, and one milestone's own address stays a page", () => {
-    expect(["milestones", "labels", "types"].map((tab) => managedPageOf(tab))).toEqual(["milestones", "labels", "types"]);
+    expect(["milestones", "labels", "types", "sync"].map((tab) => managedPageOf(tab))).toEqual(["milestones", "labels", "types", "sync"]);
     expect(managedPageOf("milestones", "01ABC")).toBeNull();
     expect(["issues", "pulls", "overview", ""].map((tab) => managedPageOf(tab))).toEqual([null, null, null, null]);
   });
@@ -151,11 +151,11 @@ describe("the Manage drawer's cards", () => {
   test("the app draws the Issues page with the drawer over it at those addresses, and no page of their own", () => {
     const app = read("App.tsx");
     expect(app).toMatch(/managed !== null \|\| tab === 'issues'\) return <TrajectoryArea page="issues"><IssuesView managing=\{managed !== null\} \/><ManageDrawer page=\{managed\} \/><\/TrajectoryArea>/);
-    expect(app).not.toMatch(/<(?:MilestonesView|LabelsView|TypesView)\b/);
+    expect(app).not.toMatch(/<(?:MilestonesView|LabelsView|TypesView|SyncView)\b/);
     expect(app).toMatch(/case 'milestones': return <TrajectoryArea page="issues"><MilestoneView id=\{id!\} \/>/);
   });
 
-  test("each card is headed by an icon beside its name from PAGE_NAME and scrolls on its own, three side by side", () => {
+  test("each card is headed by an icon beside its name from PAGE_NAME and scrolls on its own, four side by side", () => {
     const drawer = read("views", "manage", "ManageDrawer.tsx");
     expect(drawer).toMatch(/<CardIcon size=\{16\} aria-hidden="true"[^>]*\/>\s*\{PAGE_NAME\[card\]\}/);
     expect(drawer).toMatch(/CARD_BODY = '[^']*\boverflow-y-auto\b/);
@@ -163,8 +163,8 @@ describe("the Manage drawer's cards", () => {
     expect(drawer).toContain("MANAGED_PAGES.map(");
   });
 
-  test("the three views no longer hold a page title or a Back button", () => {
-    for (const file of [["views", "milestones", "MilestonesView.tsx"], ["views", "labels", "LabelsView.tsx"], ["views", "types", "TypesView.tsx"]]) {
+  test("the four views hold no page title or Back button", () => {
+    for (const file of [["views", "milestones", "MilestonesView.tsx"], ["views", "labels", "LabelsView.tsx"], ["views", "types", "TypesView.tsx"], ["views", "sync", "SyncView.tsx"]]) {
       const source = read(...file);
       expect({ file, back: source.includes("BackButton"), title: /<h2\b/.test(source) }).toEqual({ file, back: false, title: false });
     }

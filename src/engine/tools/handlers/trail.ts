@@ -5,9 +5,10 @@ import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import type { CheckCommandResult } from "../../gates/index.ts";
+import { type CheckCommandResult, keptOutcomesAt, type NamedOutcome, outcomesOfNames, type TestOutcomes } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireShownTo, runsHiddenFrom } from "./panel-review.ts";
+import { periodFields, type PeriodInput, periodOf } from "./period.ts";
 import { questionText, type QuestionText, questionView, type QuestionView, shownTexts } from "./questions.ts";
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
@@ -76,7 +77,7 @@ export type RunView = {
   requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
-  /** How its host was billed when it started, by the Human's own answer; `unknown` with none (trustmybot/tmb#838). */
+  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; `unknown` with none (trustmybot/tmb#838). */
   billing: HostBilling;
   /** Who served its model, in the host's own word; `unknown` when the host names none. */
   provider: string;
@@ -172,6 +173,7 @@ export const failedCheckListSchema: InputSchema = {
     pull_request: { type: "string", description: "Only this pull request's: its number, or its address.", pattern: "^(#?[0-9]+|https?://\\S+)$" },
     id: { type: "string", description: "Only this failed check.", pattern: RECORD_ID },
     escaped_review: { type: "boolean", description: "true: only those whose commit the branch's latest review of it before the failure had passed, with or without a task in fixedBy." },
+    ...periodFields("those that ended"),
     limit: { type: "integer", description: `At most this many; ${FAILED_CHECKS_PAGE} when left out.`, minimum: 1, maximum: FAILED_CHECKS_PAGE_MAX },
     offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
@@ -182,6 +184,21 @@ export const failedCheckListSchema: InputSchema = {
 type RunRef = { id: string; outcome: string | null };
 /** `kind` tells a docs task, which the planner writes with no worker run, from a code task. */
 type TaskRef = { task: string; kind: string | null; title: string; workerRuns: RunRef[] };
+
+/**
+ * How the review's own tests (`pr_tests`) ended, at the failed commit, for each name in `failures`: the ending most of them share as
+ * `rest`, the other names under theirs. `no_result`: no result of that commit is kept; `no_names`: `failures` holds none.
+ */
+export type ReviewTestsOfFailures = "no_result" | "no_names" | ({ rest: NamedOutcome } & { [ending in NamedOutcome]?: string[] });
+
+function reviewTestsOf(failures: readonly string[] | null, keptResults: () => readonly TestOutcomes[]): ReviewTestsOfFailures {
+  if (failures === null || failures.length === 0) return "no_names";
+  const results = keptResults();
+  if (results.length === 0) return "no_result";
+  const byEnding = [...Map.groupBy(outcomesOfNames(results, failures), ([, ending]) => ending)].sort(([, a], [, b]) => b.length - a.length);
+  const others = byEnding.slice(1).map(([ending, tests]) => [ending, tests.map(([name]) => name)]);
+  return { rest: byEnding[0]![0], ...Object.fromEntries(others) };
+}
 
 /** One failed check with the local work it belongs to; its candidates are where it may come from, never who is to blame. */
 export type FailedCheckView = {
@@ -198,6 +215,7 @@ export type FailedCheckView = {
   url: string | null;
   /** What failed inside it: its failed tests, or a code scan's alert titles. Null: not read yet; empty: it names none, or can no longer be read. */
   failures: string[] | null;
+  reviewTests: ReviewTestsOfFailures;
   /** Whether the pull request is linked to a feature branch or a task, or the project's `account` opened it; null when that is not known. Apart from `linked`. */
   ours: boolean | null;
   linked: boolean;
@@ -223,7 +241,7 @@ function isOurs(linked: boolean, author: string | null, logins: ReadonlySet<stri
   return logins === null || author === null ? null : logins.has(author.toLowerCase());
 }
 
-function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder): FailedCheckView {
+function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder, keptResults: () => readonly TestOutcomes[]): FailedCheckView {
   const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
@@ -239,6 +257,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     commit: check.headCommit,
     endedAt: check.endedAt,
     url: check.url,
+    reviewTests: reviewTestsOf(names.failures, keptResults),
     ours: isOurs(linked, author, logins),
     linked,
     mayComeFrom: mayComeFrom.map(taskRef),
@@ -265,13 +284,20 @@ function pullRequestsNamed(store: Store, named: string): string[] {
 }
 
 export function failedCheckList(store: Store, _actor: Actor, input: unknown): FailedCheckList {
-  const { pull_request, id, escaped_review, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<{ pull_request?: string; id?: string; escaped_review?: boolean; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
+  const { pull_request, id, escaped_review, since, until, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<PeriodInput & { pull_request?: string; id?: string; escaped_review?: boolean; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
   if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
-  const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
+  const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, ...periodOf({ since, until }), pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
   const logins = loginsByRepo(store);
   const loginsOfPull = (id: string) => logins(store.mirror.rowOf("pull_request", id)?.repo_id);
   const withholder = new TextWithholder(store);
-  const failedChecks = page.checks.map((work) => failedCheckView(work, loginsOfPull(work.check.pullRequestId), withholder));
+  // Several failures share a commit, and a result can be large, so each commit's are read once.
+  const results = new Map<string, TestOutcomes[]>();
+  const resultsAt = (commit: string): TestOutcomes[] => {
+    const read = results.get(commit) ?? keptOutcomesAt(store.folder, commit);
+    results.set(commit, read);
+    return read;
+  };
+  const failedChecks = page.checks.map((work) => failedCheckView(work, loginsOfPull(work.check.pullRequestId), withholder, () => resultsAt(work.check.headCommit)));
   const next = offset + failedChecks.length;
   if (next >= page.total) return { failedChecks, total: page.total };
   return { failedChecks, total: page.total, more: `${page.total - next} more failed checks are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };

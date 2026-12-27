@@ -3,11 +3,12 @@
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
 // change, in plain words. No note or decision is sent from here.
 import { isDeepStrictEqual } from "node:util";
-import { type BeforeSend, type FieldValue, MERGED_FIELDS, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState, type WrittenValue } from "../engine/index.ts";
-import { numberInUrl } from "./fold.ts";
+import { type BeforeSend, type FieldValue, type JudgeEdits, MERGED_FIELDS, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState, type WrittenValue } from "../engine/index.ts";
 import { ALL_BUT_TIMELINE, githubStatusName, type Repo, remoteName, toIssue } from "./github.ts";
 import { readDetails } from "./reader.ts";
-import { COLUMN_OF, isStatusUnsaid, keyOf, textOf, theirsIn, tokenOf, valueIn } from "./remote-values.ts";
+import { judgeEdit } from "./remote-edits.ts";
+import { COLUMN_OF, isStatusUnsaid, keyOf, numberInUrl, textOf, theirsIn, tokenOf, valueIn } from "./remote-values.ts";
+import { readTextEdits } from "./text-edits.ts";
 import { type Answer, type Ask, askThroughGh, nextPage, type Send, sendThroughGh, waitAsked } from "./transport.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 
@@ -30,7 +31,7 @@ const messageOf = (body: string): string => {
 };
 
 /** Why the remote did not take the change, in plain words; null when it did. */
-export function refusalOf(answer: Answer, repo: Repo, now: Date): string | null {
+export function refusalOf(answer: Answer, repo: Repo, now: Date, item: "issue" | "comment" = "issue"): string | null {
   if (!answer.sent) {
     switch (answer.why) {
       case "no_client":
@@ -49,16 +50,16 @@ export function refusalOf(answer: Answer, repo: Repo, now: Date): string | null 
   const wait = waitAsked(answer, now);
   if (wait !== null) return `GitHub's rate limit is reached; try again after ${wait}`;
   if (status === 401) return "GitHub refused gh's sign-in; run `gh auth login` again";
-  if (status === 403) return `your GitHub account may not change issues in ${repo.owner}/${repo.name}: it has no write access there`;
-  if (status === 404) return "GitHub does not show this issue to your account: it was deleted, or your account cannot see it";
-  if (status === 410) return "the issue was deleted on GitHub";
-  if (status === 301 || status === 307) return "the issue moved on GitHub; the next sync finds where it is now, then try again";
+  if (status === 403) return `your GitHub account may not change ${item}s in ${repo.owner}/${repo.name}: it has no write access there`;
+  if (status === 404) return `GitHub does not show this ${item} to your account: it was deleted, or your account cannot see it`;
+  if (status === 410) return `the ${item} was deleted on GitHub`;
+  if (status === 301 || status === 307) return `the ${item} moved on GitHub; the next sync finds where it is now, then try again`;
   if (status === 422) return `GitHub refused the change${said === "" ? "" : `: ${said}`}`;
   return `GitHub answered ${status}${said === "" ? "" : `: ${said}`}`;
 }
 
 /** What the answer of a call that was refused with `why` says: whether the cause can pass, whether it holds for every issue, and until when the remote asks to wait. The words of `why` are never read for it. */
-function refused(why: string, answer: Answer, now: Date): Refused {
+export function refused(why: string, answer: Answer, now: Date): Refused {
   if (!answer.sent) return { ok: false, why, temporary: true, ...(answer.why === "failed" ? {} : { everyIssue: true }) };
   const waitUntil = waitAsked(answer, now);
   if (waitUntil !== null) return { ok: false, why, temporary: true, everyIssue: true, waitUntil };
@@ -208,7 +209,7 @@ type Differing = SendCheck["differing"][number];
  * any other it is a conflict, as is a field of `inConflict`, whose merge left one. One of `underWay`, which another write of tmb's is about to
  * replace, is never held already. `beforeSend` has the last word, by the guards.
  */
-function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue, { inConflict, underWay }: Pick<ReturnType<typeof rebased>, "inConflict" | "underWay">): Differing[] {
+function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue, { inConflict, underWay }: Pick<Awaited<ReturnType<typeof rebased>>, "inConflict" | "underWay">): Differing[] {
   const logins = target.logins ?? null;
   const { title, body, type, labels, assignees, priority } = edit;
   const milestone = edit.milestone === null ? null : edit.milestone?.remoteId;
@@ -233,12 +234,19 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
   });
 }
 
+/** Asks who made edits of this issue's texts (`JudgeEdits`). */
+const judgeOn = (ask: Ask, repo: Repo, remoteId: string, now: Date): JudgeEdits => async (arrived) => {
+  const said = remoteId === "" ? undefined : (await readTextEdits({ repo, ask, ids: [remoteId], now })).edits.get(remoteId);
+  return arrived.map(({ edit, inForce, logins }) => judgeEdit(edit, inForce, said?.[edit.field], logins));
+};
+
 /** The target and the edit once each list and body of it is merged with what the remote holds (`HumanEditTarget.rebase`), and the fields that merge left in conflict. */
-function rebased(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue): { target: RemoteIssueTarget; edit: RemoteIssueEdit; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] } {
+async function rebased(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue, judge: JudgeEdits): Promise<{ target: RemoteIssueTarget; edit: RemoteIssueEdit; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] }> {
   const fields = MERGED_FIELDS.filter((field) => edit[field] !== undefined);
-  if (target.rebase === undefined || fields.length === 0) return { target, edit, inConflict: [], underWay: [] };
+  if (target.rebase === undefined || (fields.length === 0 && edit.title === undefined)) return { target, edit, inConflict: [], underWay: [] };
   const valueOf = (field: RemoteIssueField) => (field === "body" ? textOf(held, held.body, target.logins) : valueIn(held, field));
-  const merged = target.rebase(Object.fromEntries(fields.map((field) => [field, { value: valueOf(field), token: tokenOf(target.url, field, valueOf(field)) }])));
+  const values = Object.fromEntries(fields.map((field) => [field, { value: valueOf(field), token: tokenOf(target.url, field, valueOf(field)) }]));
+  const merged = await target.rebase(values, stateOf(held), judge);
   return { target: { ...target, base: { ...target.base, ...merged.base }, shown: merged.shown }, edit: { ...edit, ...merged.edit }, inConflict: merged.inConflict, underWay: merged.underWay };
 }
 
@@ -290,7 +298,7 @@ const unheardOf = (answer: Answer): { unheard?: true } => ((answer.sent ? answer
 
 /**
  * Writes one change to a mirrored issue on its remote: the fields GitHub's "Update an issue" takes in one request, and then the priority, an
- * issue field, in one of its own. A list or a body is merged with what the remote holds first (`rebased`). Every field is compared before the first of the two; when only the second is not taken, the answer says so in `left`. With the target's `base` each edited field is compared with the remote, and one
+ * issue field, in one of its own. A list or a body is merged with what the remote holds first (`rebased`), a text of the user's once it is known who made it (`judgeOn`). Every field is compared before the first of the two; when only the second is not taken, the answer says so in `left`. With the target's `base` each edited field is compared with the remote, and one
  * in conflict holds the whole change back; a target with no base, no update time and no `onlyFrom` has nothing to compare, so every field
  * that differs is a conflict. With `onlyFrom` it writes nothing for an issue that is closed or shows another status, and answers what the
  * remote holds. GitHub takes no conditional write of an issue, so a change made there between the read and the write is not seen. `beforeSend` is asked after
@@ -340,7 +348,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   }
   if (target.base !== undefined || (target.remoteUpdatedAt === null && edit.onlyFrom === undefined)) {
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
-    const merged = rebased(target, edit, held);
+    const merged = await rebased(target, edit, held, judgeOn(ask, repo, held.remoteId, now));
     ({ target, edit } = merged);
     differing = compareFields(target, edit, held, merged);
     if (differing.length === 0) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite, wrote: [] };

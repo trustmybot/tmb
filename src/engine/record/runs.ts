@@ -84,7 +84,7 @@ export type Run = {
   runner: string | null;
   /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
   extensionId: string | null;
-  /** How its host was billed when it started, as the Human had answered; null for unknown (trustmybot/tmb#838). */
+  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that served its model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;
@@ -140,6 +140,11 @@ const UNENDED = "runs.ended_at IS NULL";
 /** The SQL expression for when the record last gained anything on the run under `alias`: its start, an event of it or a decision of a gate on it. */
 export const runLastEventAt = (alias: string): string =>
   `max(${alias}.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = ${alias}.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = ${alias}.id), ''))`;
+/**
+ * One stretch of a run's work: from its start or a reopening to its next end, or null when none was recorded. `lastSeenAt` is the
+ * run's last event in it, or for the run's last stretch with no end a later gate decision.
+ */
+export type RunStretch = { from: string; to: string | null; lastSeenAt: string };
 export type NewRun = {
   id?: string;
   taskId?: string | null;
@@ -347,7 +352,7 @@ function addedTools(counted: HostToolCounts, more: HostToolCounts): HostToolCoun
 }
 
 /** Why the host's run failed, in words; null when its process and its report name no failure. */
-function failureOf(report: HostReport, { exitCode, signal }: HostProcess): string | null {
+export function hostFailureOf(report: HostReport, { exitCode, signal }: HostProcess): string | null {
   if (exitCode === 0 && report.isError !== true) return null;
   const ended = signal === null ? `the host exited with code ${exitCode}` : `the host was ended by ${signal}`;
   return report.error === null ? ended : `${ended}: ${report.error}`;
@@ -626,7 +631,7 @@ export class RunRepository {
       const model = isLocal ? localModel : (run.model ?? reading.model ?? (reported === null ? null : mainModelOf(reported)));
       const provider = isLocal ? LOCAL_PROVIDER : (run.provider ?? reading.provider);
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
-      const failure = failureOf(reading.report, process);
+      const failure = hostFailureOf(reading.report, process);
       const report: HostReport & HostProcess = { ...process, ...reading.report, ...(isLocal ? { vendorReportedCost: null } : {}) };
       const cutShort = reading.stop !== undefined && run.taskId === null && run.featureId === null;
       const stop = reading.stop !== undefined ? { stop_cause: reading.stop.cause, stop_detail: reading.stop.detail } : failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
@@ -649,6 +654,14 @@ export class RunRepository {
     this.log.transaction(() => {
       const run = this.getRun(id);
       if (run?.provider !== provider) this.log.update(actor, "run", id, this.prices.providerData(provider, run?.cost ?? null));
+    });
+  }
+
+  /** Stores how a run's host says it was billed, in place of the billing it started with; writes nothing when it does not say, or says the one the run has. */
+  setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void {
+    if (billing == null) return;
+    this.log.transaction(() => {
+      if (this.getRun(id)?.billing !== billing) this.log.update(actor, "run", id, { billing });
     });
   }
 
@@ -768,6 +781,27 @@ export class RunRepository {
   /** When the record last gained anything on the run. */
   lastEventAt(id: string): string {
     return (this.log.db.query(`SELECT ${runLastEventAt("runs")} AS at FROM runs WHERE id = ?`).get(id) as { at: string }).at;
+  }
+
+  /** The stretches the run worked, oldest first: one from its start and one from each reopening. */
+  runStretches(run: Run): RunStretch[] {
+    let last: RunStretch = { from: run.startedAt, to: null, lastSeenAt: run.startedAt };
+    const stretches = [last];
+    for (const { at, data } of this.log.history(run.id)) {
+      if (data[REOPENED_FOR] != null) {
+        last = { from: at, to: null, lastSeenAt: at };
+        stretches.push(last);
+        continue;
+      }
+      if (at > last.lastSeenAt) last.lastSeenAt = at;
+      // A later end with no reopening between moves the end, as endAfterUsage does.
+      if (typeof data.ended_at === "string") last.to = data.ended_at;
+    }
+    if (last.to === null) {
+      const { at } = this.log.db.query("SELECT max(created_at) AS at FROM gate_decisions WHERE run_id = ?").get(run.id) as { at: string | null };
+      if (at !== null && at > last.lastSeenAt) last.lastSeenAt = at;
+    }
+    return stretches;
   }
 
   /** When an open run last began: its reopening, when its host resumed the subagent whose stop had ended it, else its start. */

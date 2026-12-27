@@ -14,7 +14,12 @@ export type Scenario = {
   details: Record<string, MessageThreadDetail>;
   /** The user's active message `id` as it reads once it has `ended`, and the message a send that is taken makes. */
   dialog?: { id: string; ended: MessageThreadDetail; sentAs: string; textMax: number };
+  /** The dialog that `press` opens on the user's message `id`, and what the message reads as at each refresh after a refused Send. */
+  lost?: { id: string; press: "Replace" | "Send again"; reads: MessageThreadDetail[]; sentAs: string };
 };
+
+type LostView = DialogView & { newer: string | null; reach: string | null | undefined };
+export type LostReport = { views: LostView[]; sent: unknown[] };
 
 type DialogView = { label: string | undefined; text: string; isTextFocused: boolean; alert: string | null; dialogs: number };
 export type DialogReport = {
@@ -73,7 +78,7 @@ async function refresh(root: El, client: Client, showNewer: () => void): Promise
   return { before, after: shown() };
 }
 
-async function throughDialog(root: El, client: Client, { details, dialog }: Required<Scenario>, showNewer: () => void, posts: Posts): Promise<DialogReport> {
+function dialogOn(root: El) {
   const all = () => dom.document.body.querySelectorAll("[data-dialog]");
   const panel = () => dom.document.body.querySelector("[data-dialog]");
   const field = () => panel()!.querySelector("textarea")!;
@@ -92,12 +97,44 @@ async function throughDialog(root: El, client: Client, { details, dialog }: Requ
   const alert = () => panel()?.querySelector('[role="alert"]')?.textContent ?? null;
   const view = (): DialogView => ({ label: label(), text: field().value, isTextFocused: dom.document.activeElement === field(), alert: alert(), dialogs: all().length });
   const reachLine = () => panel()?.querySelector('p[id$="-reach"]')?.textContent;
-  const draft = "Finish what you hold";
+  // The dialog takes and gives back the focus in an effect, which React may run a while after it has drawn the page.
+  const focused = (what: string, holds: () => boolean) => until(`the focus on ${what}`, holds);
+  const isPageFocused = () => dom.document.activeElement !== dom.document.body && dom.document.activeElement!.contains(root.querySelector("article"));
+  return { all, panel, field, named, press, type, label, alert, view, reachLine, focused, isPageFocused };
+}
 
+const DRAFT = "Finish what you hold";
+
+async function throughLost(root: El, client: Client, { details, lost }: Pick<Scenario, "details"> & Required<Pick<Scenario, "lost">>, posts: Posts): Promise<LostReport> {
+  const { all, panel, field, press, type, alert, view, reachLine, focused } = dialogOn(root);
+  const newer = () => panel()!.querySelector('[role="status"] [aria-label="Newer message"]')?.textContent?.trim() ?? null;
+  await press(() => root, lost.press);
+  await until("the dialog", panel);
+  await focused("the text", () => dom.document.activeElement === field());
+  await type(DRAFT);
+  await press(panel, "Send");
+  await until("the refusal", alert);
+  field().focus();
+  const views: LostView[] = [];
+  for (const read of lost.reads) {
+    details[lost.id] = read;
+    await client.refetchQueries();
+    await until("the read drawn", () => lost.press === "Send again" || newer() === (read.newer_active?.text ?? null));
+    views.push({ ...view(), newer: newer(), reach: reachLine() });
+  }
+  posts.isTaken = true;
+  await press(panel, "Send");
+  await until("the dialog closed", () => all().length === 0);
+  return { views, sent: posts.sent };
+}
+
+async function throughDialog(root: El, client: Client, { details, dialog }: Pick<Scenario, "details"> & Required<Pick<Scenario, "dialog">>, showNewer: () => void, posts: Posts): Promise<DialogReport> {
+  const { all, panel, field, named, press, type, label, alert, view, reachLine, focused, isPageFocused } = dialogOn(root);
   await press(() => root, "Replace");
   await until("the dialog", panel);
+  await focused("the text", () => dom.document.activeElement === field());
   const opened = view();
-  await type(draft);
+  await type(DRAFT);
   await press(panel, "Send");
   await until("the refusal", alert);
   const refused = view();
@@ -113,7 +150,8 @@ async function throughDialog(root: El, client: Client, { details, dialog }: Requ
   posts.isTaken = true;
   await press(panel, "Send");
   await until("the new message", () => all().length === 0 && root.querySelector("article"));
-  const after = { dialogs: all().length, hash: dom.location.hash, isPageFocused: dom.document.activeElement !== dom.document.body && dom.document.activeElement!.contains(root.querySelector("article")) };
+  await focused("the page", isPageFocused);
+  const after = { dialogs: all().length, hash: dom.location.hash, isPageFocused: isPageFocused() };
 
   await press(() => root, "Message all bros");
   await until("the empty dialog", reachLine);
@@ -128,6 +166,7 @@ async function throughDialog(root: El, client: Client, { details, dialog }: Requ
   }
   dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await until("the dialog closed", () => all().length === 0);
+  await focused("the button that opened it", () => dom.document.activeElement?.textContent === "Message all bros");
   const escaped = { dialogs: all().length, focused: dom.document.activeElement?.textContent };
   await press(() => root, "End");
   await until("the end sent", () => posts.ended.length > 0);
@@ -138,8 +177,9 @@ type Posts = { isTaken: boolean; sent: unknown[]; ended: string[] };
 
 async function main(): Promise<void> {
   const scenario = (await Bun.stdin.json()) as Scenario;
-  const { lists, details, dialog } = scenario;
-  GlobalRegistrator.register({ url: `http://127.0.0.1/#/messages${dialog === undefined ? "" : `/${dialog.id}`}` });
+  const { lists, details, dialog, lost } = scenario;
+  const opened = dialog ?? lost;
+  GlobalRegistrator.register({ url: `http://127.0.0.1/#/messages${opened === undefined ? "" : `/${opened.id}`}` });
   let list = lists[0];
   const posts: Posts = { isTaken: false, sent: [], ended: [] };
   globalThis.fetch = (async (input: unknown, init?: { method?: string; body?: string }) => {
@@ -151,9 +191,9 @@ async function main(): Promise<void> {
     }
     if (init?.method === "POST") {
       posts.sent.push(JSON.parse(init.body!));
-      return posts.isTaken ? Response.json({ id: dialog!.sentAs, state: "active" }) : Response.json({ error: "refused", message: "notice X could not be ended" }, { status: 409 });
+      return posts.isTaken ? Response.json({ id: opened!.sentAs, state: "active" }) : Response.json({ error: "refused", message: "notice X could not be ended" }, { status: 409 });
     }
-    if (pathname === "/api/broadcasts") return Response.json({ text_max: dialog!.textMax });
+    if (pathname === "/api/broadcasts") return Response.json({ text_max: dialog?.textMax ?? 4_000 });
     const id = /\/messages\/(\w+)$/.exec(pathname)?.[1];
     return Response.json(id === undefined ? list : details[id]);
   }) as unknown as typeof fetch;
@@ -169,7 +209,12 @@ async function main(): Promise<void> {
   const client = new QueryClient();
   createRoot(root as never).render(createElement(QueryClientProvider, { client }, createElement(Routed)));
   const showNewer = () => void (list = lists[1]);
-  const report = dialog === undefined ? await refresh(root, client, showNewer) : await throughDialog(root, client, { lists, details, dialog }, showNewer, posts);
+  const report =
+    dialog !== undefined
+      ? await throughDialog(root, client, { details, dialog }, showNewer, posts)
+      : lost !== undefined
+        ? await throughLost(root, client, { details, lost }, posts)
+        : await refresh(root, client, showNewer);
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }

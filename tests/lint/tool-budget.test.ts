@@ -6,9 +6,10 @@
 // (docs/architecture/MEMORY.md §4).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Tool } from "@modelcontextprotocol/server";
-import { defaultPermissions, localRoleInstruction, localRoleTools, plannerRole, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
+import { defaultPermissions, localRoleInstruction, localRoleTools, plannerRole, type RoleName, TOOL_CALL, toolsByToolCall, toolsOutOfReach } from "../../src/engine/index.ts";
 import { isOperationName } from "../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";
+import { toolCallDefinition } from "../../src/engine/tools/tool-call.ts";
 
 setDefaultTimeout(30_000);
 
@@ -51,6 +52,8 @@ function sessionStartOf(role: RoleName): { tools: number; pinned: number; charac
 
 /** The most characters a local planner's tool definitions, role text and instruction may hold (trustmybot/tmb#1117). */
 const LOCAL_PLANNER_BUDGET = 45_000;
+/** The most of them that tool_call and the names it reaches may take (trustmybot/tmb#1123). */
+const TOOL_CALL_GROWTH_BUDGET = 4_000;
 
 describe("tool budget", () => {
   test("the check sees every tool", () => {
@@ -80,19 +83,26 @@ describe("tool budget", () => {
     });
   }
 
-  test(`the local planner's tool definitions, role text and instruction are under ${LOCAL_PLANNER_BUDGET} characters`, () => {
-    const keep = new Set(localRoleTools("planner", true)!);
-    const plannerTools = tools.filter((tool) => keep.has(tool.name));
-    expect(plannerTools).toHaveLength(keep.size);
-    const definitions = plannerTools.reduce(
-      (sum, tool) => sum + JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema, _meta: tool._meta }).length,
-      0,
-    );
-    const instruction = localRoleInstruction("planner", (name) => `mcp__tmb__${name}`, undefined, true);
-    const total = definitions + plannerRole.length + instruction.length;
-    if (total >= LOCAL_PLANNER_BUDGET) {
-      throw new Error(`local planner first-request size is ${total} characters (tools ${definitions}, role ${plannerRole.length}, instruction ${instruction.length}), not under ${LOCAL_PLANNER_BUDGET}`);
-    }
-    expect(total).toBeLessThan(LOCAL_PLANNER_BUDGET);
-  });
+  // A host names the tools tool_call reaches either in the planner's instruction or in tool_call's description.
+  for (const namesInToolCall of [false, true]) {
+    test(`the local planner's first request, the names in tool_call's ${namesInToolCall ? "description" : "instruction"}, is under ${LOCAL_PLANNER_BUDGET} characters, at most ${TOOL_CALL_GROWTH_BUDGET} of them for tool_call`, () => {
+      const keep = new Set(localRoleTools("planner", true)!.filter((name) => name !== TOOL_CALL));
+      const plannerTools = tools.filter((tool) => keep.has(tool.name));
+      expect(plannerTools).toHaveLength(keep.size);
+      const names = toolsByToolCall();
+      expect(names.length).toBeGreaterThan(0);
+      const sizeOf = (listed: readonly Tool[]) =>
+        listed.reduce((sum, tool) => sum + JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema, _meta: tool._meta }).length, 0);
+      const hostName = (name: string) => `mcp__tmb__${name}`;
+      const instruction = localRoleInstruction("planner", hostName, undefined, true, namesInToolCall ? [] : names);
+      const toolCall = toolCallDefinition({ type: "string", description: "Your role; left out, the session's." }, namesInToolCall ? names : []);
+      const fixed = localRoleInstruction("planner", hostName, undefined, true).replace(`, ${hostName(TOOL_CALL)}`, "");
+      const growth = sizeOf([toolCall]) + instruction.length - fixed.length;
+      const definitions = sizeOf([...plannerTools, toolCall]);
+      const total = definitions + plannerRole.length + instruction.length;
+      if (total >= LOCAL_PLANNER_BUDGET || growth > TOOL_CALL_GROWTH_BUDGET) {
+        throw new Error(`local planner first-request size is ${total} characters (tools ${definitions}, role ${plannerRole.length}, instruction ${instruction.length}), ${growth} of them for tool_call; the budgets are ${LOCAL_PLANNER_BUDGET} and ${TOOL_CALL_GROWTH_BUDGET}`);
+      }
+    });
+  }
 });

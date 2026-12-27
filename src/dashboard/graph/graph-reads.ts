@@ -25,6 +25,7 @@ import {
 } from "../../engine/index.ts";
 import { CodeGraphView } from "./code-graph.ts";
 import { type GraphBuild, GraphBuilds, repoKey } from "./graph-builds.ts";
+import { GraphUpdates } from "./graph-updates.ts";
 import { fail, failure, HttpError, type Json, json, param, type RouteRequest, type RequestGuard } from "../http/index.ts";
 
 /**
@@ -70,6 +71,7 @@ export class GraphReads {
     readonly builds: GraphBuilds = new GraphBuilds(projectDir, store),
     /** The clock the status cache runs on; a test hands one it moves itself. */
     private readonly now: () => number = Date.now,
+    readonly updates: GraphUpdates = new GraphUpdates(projectDir, store),
   ) {}
 
   /**
@@ -161,9 +163,18 @@ export class GraphReads {
 
   /** GET /api/graph/builds: each repo's last build here, whoever asked for it, `idle` when none was. */
   buildList(req: RouteRequest): Response {
+    return this.listed(req, () => ({ builds: this.builds.list() }));
+  }
+
+  /** GET /api/graph/updates: each repo's last update of its graph here, `idle` when none was. */
+  updateList(req: RouteRequest): Response {
+    return this.listed(req, () => ({ updates: this.updates.list() }));
+  }
+
+  private listed(req: RouteRequest, list: () => Json): Response {
     try {
       this.guard.checkHost(req);
-      return json({ builds: this.builds.list() });
+      return json(list());
     } catch (error) {
       return failure(error);
     }

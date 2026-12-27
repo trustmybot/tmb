@@ -1,5 +1,5 @@
 // `tmb tools`: list each language's tool and whose copy the code graph would use, or install one.
-import { cleanMessageOf, installsTool, installTool, type InstallOptions, lackingRuntime, languageList, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { cleanMessageOf, installsTool, installTool, type InstallOptions, isBuilding, lackingRuntime, languageList, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import { graphLanguages, projectLanguages } from "./code-languages.ts";
 import type { ProjectContext } from "./config.ts";
@@ -76,7 +76,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     for (const { repo, tools, problem } of all) {
       const head = repo === null ? "" : `${repo}: `;
       if (problem !== null) output.err(`tmb tools: ${problem.message}`);
-      else if (tools === null) output.out(`${head}not indexed yet; the next lookup of the code graph builds it`);
+      else if (tools === null) output.out(`${head}not indexed yet; ${isBuilding(projectDir, repo) ? "its code graph is being built now" : `\`${runningName()} init\` builds its code graph`}`);
       else if (tools.length === 0) output.out(`${head}no language tmb reads`);
       else for (const line of toolLines(tools)) output.out(`${head}${line}`);
     }

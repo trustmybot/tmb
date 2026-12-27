@@ -102,6 +102,8 @@ describe("an upgrade from v31 to the adopted table names", () => {
         "idx_comments_remote",
         "idx_gate_decisions_run",
         "idx_gate_decisions_session",
+        "idx_pending_posts_comment",
+        "idx_remote_edits_comment",
         "sqlite_autoindex_comments_1",
         "sqlite_autoindex_gate_decisions_1",
       ]);

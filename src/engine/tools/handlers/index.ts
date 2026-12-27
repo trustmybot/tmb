@@ -1,17 +1,18 @@
 // The entry point to the record's operations: the operation table and every handler's exports. A file
 // outside tools/handlers imports this folder only through this file.
 export { inputFieldsOf, isOperationName, isToolName, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, repeatsOutsideOf, runTool, type ToolAnnotations, toolCatalog, toolsOutOfReach } from "./operation-table.ts";
-export { CODE_GRAPH_TITLES, type CodeGraphListing, codeGraphTools, EXCLUDED_CODE_GRAPH_TOOLS, NO_GRAPH_LISTING, isServedCodeGraphTool, projectListing, servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph-passthrough.ts";
+export { CODE_GRAPH_TITLES, type CodeGraphListing, codeGraphListingOf, codeGraphTools, EXCLUDED_CODE_GRAPH_TOOLS, NO_GRAPH_LISTING, isServedCodeGraphTool, projectListing, servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph-passthrough.ts";
 export { adoptWorktree } from "./adopt.ts";
-export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type LocalRoleStart, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./common.ts";
-export { type ShownQuestions, type SpawnNameKind, type SpawnNamer } from "./common.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type JudgeEdits, type LocalRoleStart, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./common.ts";
+export { type AskInForms, type FormAsking, type ShownQuestions, type SpawnNameKind, type SpawnNamer } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
+export { withFormAnswers, withText } from "./asked-questions.ts";
 export * from "./command-plans.ts";
 export * from "./skill-eval.ts";
 export { type CheckoutBlocker, keptCheckouts, removeTaskCheckout, retryKeptCheckouts, sweepMarkerOnlyFolders, taskCheckoutBlocker, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
 export { moveIssues } from "./issue-status.ts";
-export { trySendPendingMarks } from "./marks.ts";
-export { closedUnmergedTasks, featureStateAfterPullRequest, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
+export { commitsWithUnsentMark, type PushedMarksOptions, sendPushedMarks, trySendPendingMarks, type WaitingMarks } from "./marks.ts";
+export { closedUnmergedTasks, featureStateAfterPullRequest, fetchDeliveryBases, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";
@@ -54,13 +55,17 @@ export * from "./task-brief.ts";
 export * from "./task-close.ts";
 export * from "./task-inputs.ts";
 export * from "./trail.ts";
+export * from "./failed-reviews.ts";
 export * from "./withhold.ts";
 export * from "./dry-run.ts";
 export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
-export { closeIssuesIfDone, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
+export { closeIssuesIfDone, isCloseDue, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
 export { followBody } from "./mirrored-issue.ts";
-export { mergeOnto } from "./mirrored-issue.ts";
+export { isMovedTo, isSameBody, isTextField, keepsText, loginsOfText, loginsOnIssue, mayBeOthers, mergeOnto, sentBody, userLogins } from "./mirrored-issue.ts";
+export { kindLeft, type PostKind, postsNotSent } from "./fields-sent.ts";
+export { askedSinceLeft, dropPostsNotNamed, issuesLeft, OPENED_WITHOUT, postCounts, writtenOut } from "./pending-posts.ts";
 export { MERGED_FIELDS } from "./value-merge.ts";
-export { sendPendingChanges, shownPending } from "./pending-changes.ts";
-export { type ListedPendingChange, listPending, type PendingItem } from "./pending-list.ts";
+export { type AnsweredRemoteEdit, type ConfirmedTicks, issueAnswerEdits, issueConfirmTicks, keptTextBlocked, type ListedRemoteEdit, type ListedTicks, listRemoteEdits, listTicksToConfirm, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, ticksToConfirm } from "./remote-edits.ts";
+export { sendPendingChanges, settleRemoteEdit, shownPending } from "./pending-changes.ts";
+export { type ListedPendingChange, listPending, listPosts, type PendingItem, type PendingPostItem } from "./pending-list.ts";

@@ -117,6 +117,7 @@ export const ROLE_RUN = {
   model: "--model",
   effort: "--effort",
   maxBudget: "--max-budget-usd",
+  maxTurns: "--max-turns",
   resume: "--resume",
   addFolder: "--add-dir",
   settings: "--settings",
@@ -223,6 +224,7 @@ export const LOCAL_RUN = {
 export const API_KEY = {
   variable: "TMB_ANTHROPIC_API_KEY",
   hostVariable: "ANTHROPIC_API_KEY",
+  vendorVariable: "ANTHROPIC_API_KEY",
   source: "ANTHROPIC_API_KEY",
 } as const;
 
@@ -248,6 +250,8 @@ export const API_RUN = {
 
 /** The end of a run that reached `--max-budget-usd`, as its `result` event names it. */
 export const BUDGET_REACHED = "error_max_budget_usd";
+/** The end of a run that reached `--max-turns`, as its `result` event names it. */
+export const TURNS_REACHED = "error_max_turns";
 
 /**
  * The prompt cache lifetimes an agent file's `experimental.cacheTtl` takes (code.claude.com/docs/en/sub-agents).

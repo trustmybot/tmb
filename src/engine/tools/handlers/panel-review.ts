@@ -10,7 +10,8 @@ import { hostsSetUp, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type AskedReview, type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
-import { behindBase, openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
+import type { ReviewBaseRule } from "./review-base.ts";
+import { docsOnlyAt, openReviewWorktree, refuseReviewWithOpenTasks, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
 import { answeredBy, firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
 import { type Finding, findingsOf, type MissingReport, type PanelNote, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus, type ReportedFinding } from "./review-inputs.ts";
 import { requireTipTmbMade, type TipRefusal } from "./review-tree.ts";
@@ -244,9 +245,9 @@ function rulingWaitsFor(state: PanelState): string | null {
 /** Whether the planner may rule now, giving the reason for each answer never started. */
 export const rulingOpen = (state: PanelState): boolean => state.settled === null && rulingHeldBy(state) === null;
 
-/** That the base moved since the panel opened, and what that asks once it is ruled on; null when its tip holds the base, or git cannot read it, which refuses the ruling with why. A panel judges its own commit, so nothing in it waits for this. */
-function baseMovedOf(store: Store, dir: string, { feature, panel, settled }: PanelState): string | null {
-  const behind = behindBase(store, dir, feature, panel.commit);
+/** That the base moved since the panel opened, and what that asks once it is ruled on; null when the review of its tip holds all the same (review-base.ts), or git cannot read it, which refuses the ruling with why. A panel judges its own commit, so nothing in it waits for this. */
+function baseMovedOf(baseRule: ReviewBaseRule, dir: string, { feature, panel, settled }: PanelState): string | null {
+  const behind = baseRule.behind(dir, feature, panel.commit);
   if (behind === null || !behind.moved) return null;
   return settled !== null ? behind.why : `${behind.why}. Do so once you ruled: until then the panel goes on at this commit, and a new tip would end it`;
 }
@@ -287,9 +288,9 @@ export function panelRunOf(store: Store, feature: Feature, host: string): Run | 
   return open.findLast((run) => run.featureId === feature.id) ?? open.findLast((run) => run.featureId === null && run.taskId === null);
 }
 
-/** The checklist of one part: a first review's for a report, which carries nothing of an earlier round, and for an answer what the other hosts reported. */
-export function panelItemsOf(store: Store, state: PanelState, part: PanelPart, host: string): ReviewItem[] {
-  if (part === "report") return firstReviewItems();
+/** The checklist of one part, `dir` being its repo's folder: a first review's for a report, which carries nothing of an earlier round, and for an answer what the other hosts reported. */
+export function panelItemsOf(store: Store, dir: string, state: PanelState, part: PanelPart, host: string): ReviewItem[] {
+  if (part === "report") return firstReviewItems(docsOnlyAt(store, dir, state.feature, state.panel.commit));
   const others = state.reports.filter((report) => report.host !== host);
   return [true, false].flatMap((blocking) =>
     others.flatMap(({ review }) => panelFindingsOf(store, review, (finding) => finding.blocking === blocking && answerable(finding))).map(({ reported, review }) => ({
@@ -363,10 +364,10 @@ export function panelNote({ feature, panel, reports, answers, missing, missingAn
 type PanelStarts = Pick<PanelStatus, "starts" | "replacements">;
 
 /** The panel as the planner reads it, with what it may start now: nothing, for a reader that starts none; `dir` is its repo's folder. */
-export function panelStatusOf(store: Store, dir: string, state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }): PanelStatus {
+export function panelStatusOf(store: Store, baseRule: ReviewBaseRule, dir: string, state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }): PanelStatus {
   const { panel, reports, answers, missing, missingAnswers, settled } = state;
   const waitsFor = settled !== null ? null : rulingWaitsFor(state);
-  const baseMoved = baseMovedOf(store, dir, state);
+  const baseMoved = baseMovedOf(baseRule, dir, state);
   const notes = !rulingOpen(state) ? [] : [...reports, ...answers].flatMap(({ review }) => panelFindingsOf(store, review, isNote)).map((note): PanelNote => ({ ...note.reported, answers: answersTo(state, note) }));
   return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, answers: answers.map(countOf), missingAnswers, notes, settled: settledOf(state), waitsFor, ...(baseMoved === null ? {} : { baseMoved }), starts, replacements };
 }
@@ -429,14 +430,14 @@ export const opensReviews = (actor: Actor): boolean => actor.kind !== "agent" ||
  * change. A reviewer that names a review changes nothing at a tip that holds a panel. `closed` is why the branch takes
  * no review now, when it takes none. Refuses what cannot be done, and writes nothing.
  */
-export function panelChangeOf(store: Store, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Panel | null | undefined {
+export function panelChangeOf(store: Store, baseRule: ReviewBaseRule, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Panel | null | undefined {
   const holds = takesReview(feature) && panelAt(feature, tip) !== null;
   if (review === undefined || (review === PANEL_REVIEW) === holds) return undefined;
   const settles = opensReviews(actor);
   if (!settles && holds) return undefined;
   if (!holds) {
     if (!settles) throw refused(`no panel review of ${feature.name} is open at ${tip}, and only the planner opens one, with the user's yes`);
-    return newPanel(store, projectDir, feature, tip, approval, closed);
+    return newPanel(store, baseRule, projectDir, feature, tip, approval, closed);
   }
   const startable = panelHosts(store);
   const running = runsAtWork(store, feature).filter((run) => holdsPanel(startable, hostOfRun(run)));
@@ -451,13 +452,13 @@ const PANEL_NOT_OPENED: TipRefusal = {
   remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then asks for the panel again",
 };
 
-function newPanel(store: Store, projectDir: string, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined): Panel {
+function newPanel(store: Store, baseRule: ReviewBaseRule, projectDir: string, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined): Panel {
   if (closed !== undefined) throw refused(`no panel review of ${feature.name} opens: ${closed}`);
   const dir = featureDir(store, projectDir, feature);
-  // An open task would refuse its ruling, and a tip tmb did not make every report, once each reviewer had done its work; one behind its base would need another review from the start.
+  // An open task would refuse its ruling, and a tip tmb did not make every report, once each reviewer had done its work; one whose base must be merged in first would need another review from the start.
   refuseReviewWithOpenTasks(store, feature, PANEL_NOT_OPENED.notDone, "asks for the panel again");
   requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED);
-  requireTipHoldsBase(store, dir, feature, tip, PANEL_NOT_OPENED.notDone);
+  const base = baseRule.require(dir, feature, tip, PANEL_NOT_OPENED.notDone);
   if (approval === undefined || approval.trim() === "") {
     throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up, and again to answer what the others found, so it opens only once the user said yes to it: ask the user first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
   }
@@ -465,7 +466,7 @@ function newPanel(store: Store, projectDir: string, feature: Feature, tip: strin
   if (hosts.length < MIN_HOSTS) {
     throw refused(`a panel review needs at least ${MIN_HOSTS} hosts set up in the project that tmb has an adapter for, and ${hosts.length === 0 ? "none is" : `only ${hosts.join(", ")} is`}; the user sets up another with init, or the branch takes a standard or deep review`);
   }
-  return { commit: tip, hosts, approval: approval.replace(/\s+/gu, " ").trim(), at: new Date().toISOString() };
+  return { commit: tip, hosts, approval: approval.replace(/\s+/gu, " ").trim(), at: new Date().toISOString(), base };
 }
 
 /**
@@ -492,10 +493,16 @@ export function runsHiddenFrom(store: Store, actor: Actor): string[] {
   return panelFeatures(store).flatMap((feature) => reviewerRunsOf(store, feature).filter((run) => hostOfRun(run) !== actor.host).map((run) => run.id));
 }
 
-/** Refuses a reviewer the history of another host's run or review on a branch with a panel: a report, an answer, or a verdict that names the hosts that reported, as the planner's ruling does. */
+/** Tells which reviews a reviewer must not see: another's on a branch with a panel, be it a report, an answer, or a verdict that names the hosts that reported, as the planner's ruling does. None for any other caller. */
+export function isReviewHiddenFrom(store: Store, actor: Actor): (review: Review) => boolean {
+  if (actor.kind !== "agent" || actor.role !== REVIEWER) return () => false;
+  const features = new Set<string | null>(panelFeatures(store).map((feature) => feature.id));
+  return ({ createdBy, featureId }) => features.has(featureId) && !(createdBy.kind === "agent" && createdBy.role === REVIEWER && createdBy.host === actor.host);
+}
+
+/** Refuses a reviewer the history of another host's run or review on a branch with a panel. */
 export function requireShownTo(store: Store, actor: Actor, recordId: string): void {
-  if (actor.kind !== "agent" || actor.role !== REVIEWER) return;
   const review = store.getReview(recordId);
-  const theirs = review !== null && !(review.createdBy.kind === "agent" && review.createdBy.role === REVIEWER && review.createdBy.host === actor.host) && panelFeatures(store).some((feature) => feature.id === review.featureId);
+  const theirs = review !== null && isReviewHiddenFrom(store, actor)(review);
   if (theirs || runsHiddenFrom(store, actor).includes(recordId)) throw refused(`${recordId} is another reviewer's work on a branch with a panel review, which its reviewers do not see; feature_brief shows each reviewer what its part takes`);
 }

@@ -3,12 +3,12 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { exitCode, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
+import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { settingsCheck, unfinishedWork } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { Settings } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { wireProject } from "../../lib/wired-project.ts";
-import { answering, env, host, HUMAN, io, newRecord, notOk, of, PLANNER, project, record as healthy, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
+import { answering, env, host, HUMAN, io, lineAfterChecks, newRecord, notOk, of, PLANNER, project, record as healthy, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -255,9 +255,9 @@ describe("the project", () => {
     host.active.set("s1", new Date("2026-11-20T09:59:00Z"));
     host.active.set("a1", new Date("2026-11-20T09:50:00Z"));
     expect(of(runChecks(env()), "unfinished work")[0]!.details).toEqual([expect.stringContaining("slow, last active 2026-11-20T09:50:00.000Z")]);
-    const line = sessionStartLine(env());
+    const line = lineAfterChecks(env());
     host.active.set("a1", new Date("2026-11-20T09:00:00Z"));
-    expect(sessionStartLine(env())).not.toBe(line);
+    expect(lineAfterChecks(env())).not.toBe(line);
   });
 
   test("an open docs task with no run is not listed: the planner writes it (trustmybot/tmb#460)", () => {

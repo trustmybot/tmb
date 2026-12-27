@@ -5,10 +5,10 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
-import { featureBrief, featureStart, reviewRecord, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureBrief, reviewRecord, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, PLANNER, project, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -29,8 +29,7 @@ async function land(file: string, fields: Record<string, unknown> = {}): Promise
 
 /** A feature branch with one task landed and a reviewer run open; returns its checklist. */
 async function underReview(): Promise<string[]> {
-  featureStart(store, HUMAN, { name: FEATURE }, context());
-  await land("a.txt");
+  await featureWithWork();
   store.appendRun(REVIEWER, { role: "reviewer" });
   return checklist();
 }
@@ -38,7 +37,7 @@ async function underReview(): Promise<string[]> {
 const checklist = () => featureBrief(store, REVIEWER, { feature: FEATURE }, context()).checklist!;
 const reviews = () => store.listFeatureReviews(store.findFeature(FEATURE)!.id);
 const record = (verdict: "pass" | "fail", marks: Mark[] | undefined, notes?: string[]) =>
-  reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict, ...(verdict === "fail" ? { blocking: ["a.txt:1 wrong"] } : {}), ...(notes ? { notes } : {}), ...(marks === undefined ? {} : { checklist: marks }) }, context());
+  reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict, ...(verdict === "fail" ? { blocking: ["a.ts:1 wrong"] } : {}), ...(notes ? { notes } : {}), ...(marks === undefined ? {} : { checklist: marks }) }, context());
 
 describe("feature_brief's checklist", () => {
   test("is numbered from 1, and a first review has no later-round item", async () => {
@@ -174,7 +173,7 @@ describe("a verdict with an item not done", () => {
     const items = await underReview();
     const { review } = await record("fail", without(items, 5), ["a note"]);
     expect(review.findings).toEqual([
-      { text: "a.txt:1 wrong", blocking: true },
+      { text: "a.ts:1 wrong", blocking: true },
       { text: "a note", blocking: false },
       { text: `Checklist item not done: ${items[4]!.slice(3)}. Why: ${WHY}, and there is none. Range: ${git(project, "rev-parse", "main").slice(0, 12)}..${tip().slice(0, 12)}`, blocking: false, undone: true },
     ]);

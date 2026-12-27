@@ -9,6 +9,7 @@
 // read the remote as its text, host/owner/name: this file finds or makes the row on a write and
 // reads its text back through a join.
 import { type Actor, SYNCER } from "./actor.ts";
+import type { AttributionColumns } from "./attribution.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
@@ -378,15 +379,33 @@ export class MirrorRepository {
    * Records a change the remote holds on a mirrored row: one the syncer read, or one tmb wrote to
    * the remote first. A local row, or a note or a decision, never changes this way, except the
    * pull request row an older tmb made when it opened one, and a local milestone
-   * with the remote's title: the syncer's first read of it gives its remote id.
+   * with the remote's title: the syncer's first read of it gives its remote id. So does a local
+   * issue, note or decision tmb is posting, once what that made on the remote is known.
    */
   updateMirrored(actor: Actor, kind: MirrorKind, id: string, data: Record<string, unknown>): void {
     const row = this.rowOf(kind, id);
     if (row === null) throw new Error(`no ${kind} ${id}`);
-    const adopted = (kind === "pull_request" || kind === "milestone") && typeof data.remote_id === "string";
+    const adopted = typeof data.remote_id === "string" && (kind === "pull_request" || kind === "milestone" || this.isBeingPosted(kind, id));
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
-    if (kind === "comment" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
+    if (kind === "comment" && row.kind !== "comment" && row.remote_id !== null) throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  /**
+   * Takes an edit made on the remote of a text of the user's into its row, once it is known that they made it: the one change of a note's
+   * or a decision's text that comes from its comment on the remote.
+   */
+  takeEditedText(actor: Actor, kind: "issue" | "comment", id: string, data: { title: string } | ({ body: string } & AttributionColumns), at: string | null): void {
+    const row = this.rowOf(kind, id);
+    if (row === null || row.remote_id === null) throw new Error(`no ${kind} ${id} on a remote`);
+    // An issue's time is the one its last whole read kept: a later one here would hide from the next read what else changed.
+    const isLater = kind === "comment" && at !== null && !(typeof row.remote_updated_at === "string" && row.remote_updated_at > at);
+    const time = isLater ? at : row.remote_updated_at;
+    this.log.transaction(() => this.log.update(actor, kind, id, { ...data, ...(kind === "comment" && at !== null ? { updated_at: at } : {}), ...(time === null ? {} : { remote_updated_at: time }) }));
+  }
+
+  private isBeingPosted(kind: "issue" | "comment", id: string): boolean {
+    return this.log.db.query(`SELECT 1 FROM pending_posts WHERE ${kind}_id = ? AND state = 'sending' AND sent IS NOT NULL`).get(id) !== null;
   }
 
   /** Names, as tmb's syncer, the remote account that made each of these earlier events of a row, by the event's id. */
@@ -466,14 +485,6 @@ export class MirrorRepository {
       }
       return null;
     });
-  }
-
-  /**
-   * Gives back the claims `by` still holds, for a poll given up before it ended: with no claim and
-   * no floor left from it, the next trigger polls at once.
-   */
-  releaseClaims(by: string): void {
-    this.log.write(() => this.log.db.query("UPDATE sync_state SET claimed_by = NULL, claim_until = NULL WHERE claimed_by = ?").run(by));
   }
 }
 

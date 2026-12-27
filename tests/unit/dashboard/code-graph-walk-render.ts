@@ -25,9 +25,10 @@ type El = { textContent: string | null; getAttribute(name: string): string | nul
 type Dom = { IS_REACT_ACT_ENVIRONMENT?: boolean; document: { body: El; createElement(tag: string): El }; location: { hash: string } };
 
 const BASE = { commit: "abcdefg", baseBranch: "main" };
-const ref = (id: number, qualifiedName: string, file: string, line: number) => ({ id, qualifiedName, kind: "function", path: file, lines: [line], moreLines: 0 });
+const ref = (id: number, qualifiedName: string, file: string, line: number) => ({ id, qualifiedName, kind: "function", word: "Function", path: file, lines: [line], moreLines: 0 });
 const fn = (id: number, name: string, file: string, callers: unknown[]) => ({
   ...BASE, id, name, unnamed: false, parent: null, parentName: null, concepts: [], fileConcepts: [], callers, callees: [], more: { callers: 0, callees: 0 }, unresolved: 0,
+  word: "Function",
   card: { symbol: { kind: "function", qualifiedName: name, path: file, startLine: 1, endLine: 9, signature: "", doc: "" }, calls: { resolved: 0, external: 0, unresolved: 0 }, areas: ["web"] },
 });
 const NAV = "src/PageNav.tsx";
@@ -45,16 +46,17 @@ const ANSWERS: Record<string, unknown> = {
   "graph/repos": { repos: [] },
   "graph/status": { commit: "abcdefg", target: "abcdefg", due: false, rebuilding: false, since: null },
   "graph/builds": { builds: [] },
-  "graph/area-map": { ...BASE, areas: [{ name: "web", purpose: "The page", files: 2, status: "ok", concepts: 1 }], links: [], testFiles: 3, unplaced: 0, toUpdate: { areas: 0, concepts: 0 } },
+  "graph/updates": { updates: [{ repo: null, state: "idle" }] },
+  "graph/area-map": { ...BASE, areas: [{ name: "web", purpose: "The page", files: 2, status: "ok", concepts: 1 }], links: [], testFiles: 3, unplaced: 0, toUpdate: { areas: [], concepts: [] } },
   "graph/area?name=web": { ...BASE, name: "web", purpose: "The page", parent: null, status: "ok", statusReason: null, concepts: [{ name: "Dock", kind: "flow", body: "A dock.", status: "verified", files: [0] }], areas: [], files: [{ path: NAV, areas: [] }], usedBy: [], uses: [] },
-  "graph/concept?name=Dock": { ...BASE, name: "Dock", kind: "flow", body: "A dock.", designPage: null, status: "verified", statusReason: null, steps: [{ path: NAV, qualifiedName: "PageDock", present: true, id: 1, kind: "function" }], areas: ["web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
+  "graph/concept?name=Dock": { ...BASE, name: "Dock", kind: "flow", body: "A dock.", designPage: null, status: "verified", statusReason: null, steps: [{ path: NAV, qualifiedName: "PageDock", present: true, id: 1, kind: "function", word: "Function" }], areas: ["web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
   [`graph/function?path=${NAV}&name=PageDock`]: fn(1, "PageDock", NAV, [ref(2, "PageNav", NAV, 104)]),
   [`graph/function?path=${NAV}&name=PageNav`]: fn(2, "PageNav", NAV, [ref(3, "App", "src/App.tsx", 76)]),
   "graph/function?path=src/App.tsx&name=App": fn(3, "App", "src/App.tsx", []),
   "graph/area?name=dashboard": area("dashboard", [["web/app.ts", ["dashboard-web"]], [UI_NAV, ["dashboard-web"]], ["server/index.ts", []]], [conceptIn("Paging", 1, 2), conceptIn("Serving", 2)], ["dashboard-web"]),
   "graph/area?name=dashboard-web": area("dashboard-web", [["web/app.ts", []], [UI_NAV, []]], [conceptIn("Paging", 1)]),
   "graph/area?name=core": area("core", [["core/a.ts", []]], Array.from({ length: 40 }, (_, i) => conceptIn(`Part ${10 + i}`, 0))),
-  "graph/concept?name=Paging": { ...BASE, name: "Paging", kind: "flow", body: "How Paging works.", designPage: null, status: "verified", statusReason: null, steps: [{ path: "server/index.ts", qualifiedName: "serve", present: true, id: 8, kind: "function" }, { path: UI_NAV, qualifiedName: "PageDock", present: true, id: 9, kind: "function" }], areas: ["dashboard-web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
+  "graph/concept?name=Paging": { ...BASE, name: "Paging", kind: "flow", body: "How Paging works.", designPage: null, status: "verified", statusReason: null, steps: [{ path: "server/index.ts", qualifiedName: "serve", present: true, id: 8, kind: "function", word: "Function" }, { path: UI_NAV, qualifiedName: "PageDock", present: true, id: 9, kind: "function", word: "Function" }], areas: ["dashboard-web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
   [`graph/function?path=${UI_NAV}&name=PageDock`]: fn(9, "PageDock", UI_NAV, []),
   "graph/tree?path=src": { ...BASE, path: "src", functions: 2, children: [], edges: [], areas: [], languages: [] },
   "graph/tree?path=.": { ...BASE, path: ".", functions: 2, children: [], edges: [], areas: [], languages: [] },
@@ -69,9 +71,11 @@ async function main(): Promise<void> {
   const insideReads: string[] = [];
   let started = 0;
   let answered = 0;
+  let held = Promise.resolve();
   globalThis.fetch = (async (input: string) => {
     started += 1;
     await new Promise((done) => setTimeout(done, 15));
+    await held;
     answered += 1;
     const read = readOf(input);
     if (/^graph\/(area|concept)\?/.test(read)) insideReads.push(read.split("=")[1]!);
@@ -91,9 +95,8 @@ async function main(): Promise<void> {
   let page: El;
   let unmount = () => {};
   const pause = (ms: number) => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
-  /** Waits `ms`, or until a whole pause has passed in which no read was started, answered or awaited. */
-  const settle = async (ms?: number) => {
-    if (ms !== undefined) return pause(ms);
+  /** Waits until a whole pause has passed in which no read was started, answered or awaited. */
+  const settle = async () => {
     for (let before = -1; before !== started + answered || answered !== started; ) {
       before = started + answered;
       await pause(80);
@@ -113,20 +116,34 @@ async function main(): Promise<void> {
     await act(async () => draw());
     await settle();
   };
-  const goTo = async (hash: string, ms?: number) => {
+  const moveTo = async (hash: string) => {
     await act(async () => {
       const before = dom.location.hash;
       const moved = new Promise((done) => addEventListener("hashchange", done, { once: true }));
       dom.location.hash = hash;
       if (dom.location.hash !== before) await moved;
     });
-    await settle(ms);
+  };
+  const goTo = async (hash: string) => {
+    await moveTo(hash);
+    await settle();
   };
   const texts = (selector: string) => Array.from(page.querySelectorAll(selector), (el) => el.textContent ?? "");
-  const press = async (selector: string, ms?: number) => {
+  const linkOf = (selector: string) => {
     const link = page.querySelector(selector);
     if (link === null) throw new Error(`no ${selector} at ${dom.location.hash}`);
-    await goTo(link.getAttribute("href")!, ms);
+    return link.getAttribute("href")!;
+  };
+  const press = (selector: string) => goTo(linkOf(selector));
+  /** What `read` finds after a press while every answer is held back; the answers then come and settle. */
+  const whileHeld = async <T>(selector: string, read: () => T): Promise<T> => {
+    let release = () => {};
+    held = new Promise((done) => (release = done));
+    await moveTo(linkOf(selector));
+    const shown = read();
+    release();
+    await settle();
+    return shown;
   };
   const state = (): Shown => ({
     hash: decodeURIComponent(dom.location.hash),
@@ -143,9 +160,7 @@ async function main(): Promise<void> {
   report.area = state();
   await press('[data-box="concept"]');
   report.concept = state();
-  await press('[data-box="step"]', 1);
-  report.whileLoading = state();
-  await settle();
+  report.whileLoading = await whileHeld('[data-box="step"]', state);
   report.dock = state();
   const atDock = dom.location.hash;
   await press('[aria-label="Used by"] a');
@@ -187,9 +202,7 @@ async function main(): Promise<void> {
   report.inside = { closed: inside() } as WalkReport["inside"];
   report.insideReads = { closed: [...insideReads] } as WalkReport["insideReads"];
   scrolledTo = null;
-  await press('[data-column="0"] [data-box="area"]', 1);
-  report.inside.reading = inside();
-  await settle();
+  report.inside.reading = await whileHeld('[data-column="0"] [data-box="area"]', inside);
   report.inside.area = inside();
   report.insideReads.area = [...insideReads];
   const atArea = dom.location.hash;
@@ -206,7 +219,7 @@ async function main(): Promise<void> {
   await goTo(atArea);
   report.inside.backTwice = inside();
   await goTo(atConcept);
-  await press('[data-column="2"] [data-connections]');
+  await press('aside [data-connections]');
   report.inside.connections = inside();
   await press('nav[aria-label="Path"] a[title="Concept: Paging"]');
   report.inside.byPath = inside();

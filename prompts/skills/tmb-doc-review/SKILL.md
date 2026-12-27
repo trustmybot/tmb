@@ -7,11 +7,11 @@ metadata:
 
 # Reviewing docs, prompts and skills
 
-The design docs are where the user and the planner agree, and code follows them, but nothing derives them: they drift from what the user means, from the code and from themselves. This skill finds that drift. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it; a claim two agents judge is paid for twice.
+The design docs are where the user and the planner agree, and code follows them, but they drift from what the user means, from the code and from themselves. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it.
 
-Most of that reading needs no model: tmb's scan reports the automated check findings, and `task_close` runs it on each change. So pick the smallest scope that answers the question; only a full audit starts agents.
+Most of that reading needs no model: tmb's scan reports the automated check findings, at each `task_close`. Pick the smallest scope that answers the question; only an audit starts agents.
 
-This skill judges the written contract: whether it is accurate against the code, consistent with itself and the user's decisions, and complete. Dead paths, retired names, wrong counts, stale examples, missing definitions, undocumented transitions, contradictory obligations, and whether a page describes a command, interface or benchmark as it really is. Whether the design would meet the user's goal, its failure modes, feasibility, alternatives, cost, or whether a benchmark measures the right thing belong to tmb-system-review. When a finding raises such a concern, report it with the lines it rests on and recommend a system review; never widen this review into one.
+This skill judges the written contract: whether it is accurate against the code, consistent with itself and the user's decisions, and complete. Dead paths, retired names, wrong counts, stale examples, missing definitions, undocumented transitions, contradictory obligations, and whether a page describes a command, interface or benchmark as it really is. Whether the design would meet the user's goal, its failure modes, feasibility, alternatives, cost, or whether a benchmark measures the right thing belong to tmb-system-review. When a finding raises one, report it with the lines it rests on and recommend a system review; never widen this review into one.
 
 ## Instructions
 
@@ -39,7 +39,8 @@ Take the first row that fits:
 |---|---|---|
 | `task_close` was refused with "the doc review finds defects" | The change: Phase 2 | None |
 | The user asks about one rule, lifecycle or page ("model the review states") | Focused: Phases 4 and 5 | None |
-| A deep review, before its reviewer starts | The rules the branch changed, by the planner: Step 3 on every page that states one, changed or not; no model checker | None |
+| A review of a branch that changes only docs (`docsOnly` in its brief) | Phase 3, by the reviewer: the whole review | None |
+| A deep review of any other branch, before its reviewer starts | The rules the branch changed, by the planner: Step 3 on every page that states one, changed or not; no model checker | None |
 | The user asks for the docs as a whole ("audit the docs", "are the docs consistent") | Audit: Phases 4 and 6 | Up to 4 |
 
 Never start an audit on your own: it reads every page with agents, and the close and the review's brief already cover each change as it lands (Phase 3).
@@ -48,7 +49,7 @@ A focused check or an audit is **report-only** when the user asks for a report, 
 ### Phase 2: A refused close
 
 #### Step 2: Fix each line the refusal names
-`task_close` reviews only the doc lines the task added or changed, before it runs the checks. The refusal lists each finding as `type: subject at page:line`. Whoever owns the task fixes it: the worker for a code task, you for a docs task.
+`task_close` reviews only the doc lines the task added or changed, before it runs the checks. The refusal lists each finding as `type: subject at page:line`. Its owner fixes it: the worker for a code task, you for a docs task.
 
 | Type | It means | Fix |
 |---|---|---|
@@ -64,7 +65,7 @@ Commit, then call `task_close` again.
 
 ### Phase 3: A feature branch's review
 
-The reviewer runs this phase when the review range changes a doc, prompt or skill page; in a deep review the planner runs it first, on the rules the branch changed. The brief already carries the scan's findings for the range, so run no scan, model checker or agent.
+The reviewer runs this phase when the review range changes a doc, prompt or skill page; in a deep review the planner runs it first, on the rules the branch changed. With `docsOnly`, it is the whole review. The brief carries the scan's findings, so run no scan, model checker or agent.
 
 #### Step 3: Judge each changed claim
 For each claim a changed line makes:

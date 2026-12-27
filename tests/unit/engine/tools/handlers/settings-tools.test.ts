@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { keepBackfillAccount, readSettings, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
+import { configFilePath, keepBackfillAccount, readSettings, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -138,6 +138,31 @@ describe("settings_set: account and issue_remote (trustmybot/tmb#411)", () => {
   });
 });
 
+describe("wake_from, which only the user sets, in the file (trustmybot/tmb#1198)", () => {
+  const LINE = 'wake_from = ["octo", "Ann"] # logins whose comments may wake a session';
+  const file = () => readFileSync(configFilePath(store.folder), "utf8");
+
+  test("settings_get shows it, and a settings_set of another key leaves its line as it is", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.wake_from).toBeNull();
+    writeFileSync(configFilePath(store.folder), `${LINE}\n`);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.wake_from).toEqual(["octo", "Ann"]);
+    expect(settingsSet(store, PLANNER, { base_branch: "main", account: "bob" }, context()).changed).toEqual(["base_branch", "account"]);
+    expect(file().split("\n")).toContain(LINE);
+  });
+
+  test("settings_set refuses it, for the workspace and for a repo, and writes nothing", () => {
+    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
+    writeFileSync(configFilePath(store.folder), `${LINE}\n${file()}`);
+    const before = file();
+    for (const input of [{ wake_from: ["eve"] }, { wake_from: [] }, { base_branch: "main", wake_from: ["eve"] }, { repos: { web: { base_branch: "main", wake_from: ["eve"] } } }]) {
+      const error = refusal(() => settingsSet(store, PLANNER, input, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain("wake_from");
+    }
+    expect(file()).toBe(before);
+  });
+});
+
 describe("settings_set: pr_merger (trustmybot/tmb#570)", () => {
   test("unset, it reads as null; settings_set changes it and settings_get shows it", () => {
     expect(settingsGet(store, PLANNER, {}, context()).settings.pr_merger).toBeNull();
@@ -191,6 +216,18 @@ describe("settings_set: pr_tests", () => {
     expect(readSettings(store).pr_tests).toEqual({ panel: parts.panel });
   });
 
+  test("a retry is written with its comment beside the command and in a part, and one without {files} is refused with the reason", () => {
+    const given = { ...PR_TESTS, retry: "bun test {files}", deep: { command: "deep", report: "deep.xml", retry: "deep {base} {files}" } };
+    settingsSet(store, PLANNER, { pr_tests: given }, context());
+    expect(readSettings(store).pr_tests).toEqual(given);
+    const file = readFileSync(path.join(project, ".tmb", "config.toml"), "utf8");
+    for (const line of ['pr_tests.retry = "bun test {files}"', 'pr_tests.deep.retry = "deep {base} {files}"', "the command that runs only the failed tests' files again"]) expect(file).toContain(line);
+    const error = refusal(() => settingsSet(store, PLANNER, { pr_tests: { ...PR_TESTS, retry: "bun test" } }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("pr_tests' retry must hold {files}, where tmb puts the failed tests' files");
+    expect(readSettings(store).pr_tests).toEqual(given);
+  });
+
   test("the tool says that pr_tests is replaced whole, the project's and a repo's alike", () => {
     const { pr_tests, repos } = settingsSetSchema.properties as Record<string, { description: string }>;
     expect(pr_tests!.description).toContain("Replaces the whole setting: pass each part that stays");
@@ -200,7 +237,7 @@ describe("settings_set: pr_tests", () => {
   test("refuses a table without its report, with another key, or with a report outside the checkout, writing nothing", () => {
     for (const [given, says] of [
       [{ command: "bun test" }, "pr_tests' report must be a non-empty text"],
-      [{ ...PR_TESTS, format: "junit" }, "pr_tests takes command, report, deep and panel, not format"],
+      [{ ...PR_TESTS, format: "junit" }, "pr_tests takes command, report, retry, deep and panel, not format"],
       [{ ...PR_TESTS, report: "../out.xml" }, "relative to the checkout and inside it"],
       [{ ...PR_TESTS, report: "/tmp/out.xml" }, "relative to the checkout and inside it"],
     ] as const) {
@@ -232,7 +269,7 @@ describe("settings_set: per-repo pr_tests", () => {
     for (const [given, says] of [
       [{ ...PR_TESTS, report: "../out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
       [{ ...PR_TESTS, report: "/tmp/out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
-      [{ ...PR_TESTS, format: "junit" }, "the repo tmb's pr_tests takes command, report, deep and panel, not format"],
+      [{ ...PR_TESTS, format: "junit" }, "the repo tmb's pr_tests takes command, report, retry, deep and panel, not format"],
       [{ command: "bun test" }, "the repo tmb's pr_tests' report must be a non-empty text"],
     ] as const) {
       const error = refusal(() => settingsSet(store, PLANNER, { repos: { tmb: { base_branch: "main", pr_tests: given } } }, context()));
@@ -336,6 +373,7 @@ describe("settings_set sync", () => {
     const issues = { direction: "bidirectional", push: ["fields"] };
     expect(settingsSet(store, PLANNER, { sync: { issues } }, context()).settings.sync).toEqual({ issues } as never);
     expect(JSON.stringify(settingsSetSchema)).toContain("issues also push (a list, empty by default, refused unless direction is bidirectional");
+    expect(JSON.stringify(settingsSetSchema)).toContain("agents' words included, and an issue not queued, such as an older one, only when the user edits it, with its whole text, under the account gh is signed in as; taking a kind out drops what waits of it; a public repo shows all of it to anyone at once");
     // The table given replaces the stored one, so its direction is left out and reads pull.
     expect(refusal(() => settingsSet(store, PLANNER, { sync: { issues: { push: ["fields"] } } }, context())).message).toContain("sync.issues.push needs sync.issues.direction");
     expect(readSettings(store).sync).toEqual({ issues } as never);
@@ -351,7 +389,7 @@ describe("settings_set sync", () => {
       [{ issues: { direction: "push" } }, "sync.issues.direction must be pull or bidirectional"],
       [{ issues: { push: ["fields"] } }, 'sync.issues.push needs sync.issues.direction = "bidirectional"'],
       [{ issues: { direction: "pull", push: ["fields"] } }, 'sync.issues.push needs sync.issues.direction = "bidirectional"'],
-      ...["issues", "notes", "decisions"].map((entry) => [{ issues: { direction: "bidirectional", push: [entry] } }, "sync.issues.push takes a list whose only value is fields"] as const),
+      [{ issues: { direction: "bidirectional", push: ["labels"] } }, "sync.issues.push takes a list of fields, issues, notes and decisions"],
       [{ pull_requests: { direction: "bidirectional" } }, "sync.pull_requests.direction must be pull"],
       [{ issues: { filter: ["assigned"] } }, "needs the account setting"],
     ] as const) {

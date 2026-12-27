@@ -1,6 +1,6 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes what a search for a topic finds in the code graph - the areas, the named parts of the project such as login or billing, and the concepts, the things the code does, each with its files and the everyday words people search by. Also marks which code is test code and names the SQL databases, so each gets its own entity-relationship diagram. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when a search does not find code that exists, when you learn while scoping what a piece of code does and no concept says it, and when the user says "split billing out", "add an area for the admin pages", "fill the code graph", "the qa folder is tests too" or "the shop and audit schemas are two databases". Do NOT use for scoping one task from the graph (use tmb-planning instead).
+description: Writes what a search for a topic finds in the code graph - the areas, the named parts of the project such as login or billing, and the concepts, the things the code does, each with its files and the everyday words people search by. Also marks which code is test code and names the SQL databases, so each gets its own entity-relationship diagram. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area, when `tmb index` lists entries that commits made outdated, when an entry is marked broken or for review, when a search does not find code that exists, when you learn while scoping what a piece of code does and no concept says it, and when the user says "split billing out", "add an area for the admin pages", "fill the code graph", "the qa folder is tests too" or "the shop and audit schemas are two databases". Do NOT use for scoping one task from the graph (use tmb-planning instead).
 metadata:
   mcp-server: tmb
 ---
@@ -13,7 +13,8 @@ Someone who does not know this code types a few words, a question or a symptom, 
 |---|---|
 | A graph with no areas or concepts yet, or a part with none | Steps 1 to 5, one area at a time |
 | Something you learned about the code that no concept says | Steps 3 to 5, for that one thing |
-| An entry marked broken or for review, or files in no area | Step 6, then Step 5 for each concept written again |
+| Files in no area | Step 6, for those files |
+| Entries `tmb index` lists, or a request names | Step 6, for those entries alone |
 | Test code the graph takes for product code, or several SQL databases | `references/tests-and-databases.md` |
 
 ## Instructions
@@ -75,6 +76,7 @@ Then write the corrections (Step 3). Of each pair keep the one anchored where th
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
+`tmb index --commits <range>` names what a merge or a pull made outdated (tmb-planning, "After a merge"). Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. With entries to update and no list, take the marked ones of your own area from the two calls below.
 Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and the areas marked broken or for review.
@@ -83,6 +85,7 @@ Parameters: limit 200, and offset for each next page
 Wait for: the concepts, those marked broken among them.
 - Files in no area: add them to the area that fits, or write a new one (Step 1).
 - An area marked broken: fix its patterns. One marked for review has grown or shrunk by more than a quarter: check that its patterns and purpose still fit, then write it again. One that no longer fits: `code_graph_area_remove`.
+- A concept whose code changed in place: hold its text, search words and questions against the diff, also when the list says it was written again since: its writer may not have seen this change. Still true: leave it. Else read its anchored code as it stands now, as another merge may have changed it too, and write it again (Step 3).
 - A concept marked broken: read the code again and rewrite its body and anchors (Step 3), or remove it when the code no longer does it.
 - An area or a concept with no search_terms: write it again with one.
 

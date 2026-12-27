@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, published extensions, created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions (trustmybot/tmb#112): registry search, tool servers and host plugins.
+tmb ships three agent roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions: registry search, tool servers and host plugins.
 
 ```mermaid
 flowchart LR
@@ -238,7 +238,7 @@ This part ships. A published skill is a folder holding a `SKILL.md` in a git rep
 
 At each session start and in `tmb doctor`, the `extensions` rows are checked against what is on disk. A session start marks an installed project or published skill broken only when no set-up host's folder holds its `SKILL.md`; when only some lack it (such as after adding a host), it marks nothing and names the skills with `tmb skill restore`. A folder that is there without its `SKILL.md` gets the same step from the session start, `tmb doctor` and `tmb skill restore`: move it away and restore it, or, with no other approved copy, make the draft again or put the file back. `tmb doctor`, and so the session start's doctor line, names every broken row with its detail, each missing copy with `tmb skill restore`, each copy whose files are not the approved ones with the `tmb skill install` by which the user approves the edit (or, for a published copy, the restore or the draft command that puts the approved files back), each folder of an installed skill the record does not hold with the move and the restore, and each file the record does not hold, with what settles it. Unlike the rest of this section, this check ships for project skills, published skills and agent files; it reads host plugins and tool servers once those ship (trustmybot/tmb#112).
 
-- **Example 1.** An install left an entry recorded as broken. The next session start's doctor line and `tmb doctor` report it.
+- **Example 1.** An install left an entry recorded as broken. `tmb doctor` names it, and a session start counts it once the checks after an earlier one found it.
 - **Example 2.** The project already has a capability tmb does not track yet: a local skill with no tmb mark, or an agent file tmb did not write and no created role names. `tmb doctor` names it, and no work is routed to it until the user installs it ([the rule](#nothing-is-written-without-the-users-approval)). A published skill's folder is one the record holds, so it is not named; nor is a draft, which waits in `.tmb/skills`. A folder named as a skill tmb ships is named under `host files` instead, with how to take tmb's version or keep yours. Planned (trustmybot/tmb#112): an enabled host plugin or a configured tool server.
 
 ### Teardown

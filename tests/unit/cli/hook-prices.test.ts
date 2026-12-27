@@ -10,7 +10,6 @@ import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts"
 import { SyncCommand } from "../../../src/cli/commands/sync.ts";
 import { openSplitSession, price, priceFetch, splitUsage } from "../../lib/prices.ts";
 import { handleEvent, openRecord, registerRoleCommand, type TestRecord } from "../../lib/record.ts";
-import { noPoll } from "./session-sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -60,13 +59,15 @@ async function hook({ event = "session-start", main = INSTALLED, env = {}, host 
   } as unknown as ProcessPorts;
   const seams = {
     spawn: (command: readonly string[]) => {
+      // What follows a session start is hook-sync.test.ts's.
+      if (command.at(-1) === "after-session-start") return 7;
       answeredAtSpawn ??= out;
       spawned.push(command);
       if (spawnThrows) throw new Error("spawn exploded");
       return 7;
     },
   };
-  const code = await new HookCommand(new Runtime(ports), noPoll, seams).run(["--host", host, event]);
+  const code = await new HookCommand(new Runtime(ports), seams).run(["--host", host, event]);
   return { code, out, spawned, answeredAtSpawn };
 }
 

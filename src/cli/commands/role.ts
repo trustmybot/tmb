@@ -153,12 +153,13 @@ export class RoleCommand extends RecordCommand {
                             prompt. Every role started from it runs on the session's server unless
                             its own role_models pair names another local server, with no
                             credentials sent. Leaves out other MCP servers where the host allows
-                            it, built-in tools outside the host's core set, and tmb's tools outside
-                            the planner's short list (settings, onboarding, doc, rules, paper,
-                            skill_eval, feedback and most code-graph tools). On Codex, runs with
-                            approval_policy="on-request" in the workspace-write sandbox, so
-                            starting a role asks once to escalate past the sandbox, which blocks
-                            the network and cannot hold a second Codex
+                            it, and built-in tools outside the host's core set. Of tmb's own tools
+                            outside the planner's short list (such as doc, rules, paper, skill_eval,
+                            feedback and most code-graph tools) it leaves out only the definitions:
+                            the planner reaches each one its role may use by name with tool_call.
+                            On Codex, runs with approval_policy="on-request" in the workspace-write
+                            sandbox, so starting a role asks once to escalate past the sandbox,
+                            which blocks the network and cannot hold a second Codex
 ${JSON_NOTE}`;
   }
 

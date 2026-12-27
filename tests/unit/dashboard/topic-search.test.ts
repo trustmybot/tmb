@@ -328,7 +328,7 @@ describe("what a group says of matches it does not list", () => {
   const found = (listed: number, mayHaveMore: boolean) => ({
     concepts: { first: Array.from({ length: listed }, (_, i) => ({ name: `c${i}`, kind: "flow", body: "It polls." })), mayHaveMore },
     areas: { first: Array.from({ length: listed }, (_, i) => ({ name: `a${i}`, purpose: "It polls." })), mayHaveMore },
-    hits: [{ id: 1, name: "poll", qualifiedName: "poll", kind: "function", path: "src/a.ts", line: 1 }],
+    hits: [{ id: 1, name: "poll", qualifiedName: "poll", kind: "function", word: "Function", path: "src/a.ts", line: 1 }],
   });
   const saidOf = (listed: number, mayHaveMore: boolean) => groupsOf(found(listed, mayHaveMore)).map((group: { first: number; more?: string }) => [group.first, group.more]);
 

@@ -30,6 +30,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | tool:task_list | list the tasks, task list |  |
 | tool:run_list |  |  |
 | tool:failed_check_list | list the failed checks |  |
+| tool:failed_review_list | list the failed reviews |  |
 | tool:task_history | a task's whole trail |  |
 | tool:check_dry_run | dry-run the checks, dry run of the checks |  |
 | tool:settings_get | read the settings |  |
@@ -307,6 +308,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | skill:tmb-planning | tmb-planning | tmb-truest |
 | skill:tmb-programming | tmb-programming |  |
 | skill:tmb-recovery | tmb-recovery |  |
+| skill:tmb-self-improving | tmb-self-improving |  |
 | skill:tmb-skill-creator | tmb-skill-creator |  |
 | term:feature-branch | feature branch, feature branches | branching_strategy, github-flow, trunk-based, agile, truest |
 | term:worktree | worktree, worktrees |  |

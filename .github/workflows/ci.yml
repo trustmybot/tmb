@@ -1,12 +1,17 @@
 name: ci
 
-# A pull request runs the static checks, tests/lint and the unit tests of the modules it changes; a push
-# to dev runs the static checks and tests/lint. `chain` and `update-scenario` run on version tags
-# (rc and stable), where release.yml runs the whole `bun test` on macOS and Linux, so CI never
-# slows a lane down (trustmybot/tmb#164). Needs no secret.
+# A pull request and a push to dev run the static checks and tests/lint. The unit tests of the modules
+# a change touches run on the developer's machine, and once here: in the merge queue, on the group's
+# combined result, against the commit the group is built on. A required check that does not run on
+# merge_group never reports, and the queue stalls (trustmybot/tmb#1241). The integration and workflow
+# tests a merge can affect run after it, in after-merge.yml, which nothing waits for. `chain` and
+# `update-scenario` run on version tags (rc and stable), where release.yml runs the whole `bun test` on
+# macOS and Linux, so CI never slows a lane down (trustmybot/tmb#164). Needs no secret.
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [dev]
     tags: ["v*.*.*"]
@@ -18,10 +23,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # The whole history, for the merge base of a pull request and its base.
+      # The whole history (0) only for a merge group, whose test:changed needs the merge base with its base.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4"
@@ -32,11 +37,12 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint:boundaries
       - run: bun tests/lint/links.ts
-      - if: github.event_name == 'pull_request'
+      # Runs tests/lint too. github.base_ref is empty here.
+      - if: github.event_name == 'merge_group'
         env:
-          BASE_REF: ${{ github.base_ref }}
-        run: bun run test:changed "origin/$BASE_REF"
-      - if: github.event_name == 'push'
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: bun run test:changed "$BASE_SHA"
+      - if: github.event_name != 'merge_group'
         run: bun test ./tests/lint
 
   # The chained test's steps that use no model, in one empty Linux container: tmb installed by

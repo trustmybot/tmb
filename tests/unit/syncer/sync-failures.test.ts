@@ -1,16 +1,16 @@
 // What failed inside a failed check (trustmybot/tmb#897): the names in a job's log or a code scan's
 // annotations, and the asks for them, which lose no failure and cost no other part of a poll. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NewFailedCheck } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, foldPullRequest, keepRemoteLists, keptRemoteLists, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, foldPullRequest, keepRemoteLists, keptRemoteLists, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
-import { askFailures, failedTestsIn, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
+import { askFailures, failedTestsIn, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
 import { jobLogPath } from "../../../src/syncer/github.ts";
-import { askThroughGh, ghArgs } from "../../../src/syncer/transport.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { askThroughGh, ghArgs, saysUpdateGh } from "../../../src/syncer/transport.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pollGivenUp, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -85,7 +85,7 @@ describe("the names in a log", () => {
     const many = failedTestsIn(Array.from({ length: FAILURE_NAMES_MAX + 1 }, (_, index) => `(fail) ${index} ${"é".repeat(400)} [1.00ms]`).join("\n"));
     expect(many).toHaveLength(FAILURE_NAMES_MAX);
     expect(many[0]).toStartWith("0 é");
-    expect(Array.from(many[0]!)).toHaveLength(FAILURE_NAME_CHARS_MAX);
+    expect(Array.from(many[0]!)).toHaveLength(300);
   });
 });
 
@@ -197,15 +197,6 @@ describe("an ask that gives no names", () => {
     expect(names()).toEqual({ CR1: null, CR2: null });
   });
 
-  test("a gh without the flag ends the asking for logs, not for annotations, whatever its usage text reads as", async () => {
-    failed([...jobs(1, 2), { remoteId: "SCAN" }, ...jobs(3)]);
-    const old = (why: "failed" | "no_sign_in") => (request: Request): Answer => (jobOf(request) === undefined ? annotationsAnswer(["SQL injection", "FAILURE"]) : { sent: false, why, said: "unknown flag: --allow-escape-sequences Usage: gh api" });
-    expect(await run(old("no_sign_in"))).toEqual(["1", "SCAN"]);
-    expect(names()).toEqual({ CR1: null, CR2: null, CR3: null, SCAN: ["SQL injection"] });
-    expect(row()!.lastError).toContain("update gh");
-    expect(await run(old("failed"))).toEqual(["2"]);
-  });
-
   test("an error that names the log's signed address keeps none of its query", async () => {
     failed(jobs(1));
     await run(() => ({ sent: false, why: "failed", said: 'Get "https://logs.example/job-logs.txt?sig=secret&se=1": refused' }));
@@ -215,20 +206,28 @@ describe("an ask that gives no names", () => {
 });
 
 describe("a log through gh", () => {
-  /** Answers a log's ask by a stand-in gh, this shell. */
-  async function through(script: string, request: Request = { host: "github.com", path: "repos/a/b/actions/jobs/1/logs", log: true }): Promise<Answer> {
+  const LOG: Request = { host: "github.com", path: "repos/a/b/actions/jobs/1/logs", log: true };
+  /** Runs `use` with a stand-in gh, this shell, and its folder, where the script can write. */
+  async function withGh<T>(script: string, use: (bin: string) => Promise<T>): Promise<T> {
     const bin = mkdtempSync(join(tmpdir(), "tmb-gh-"));
     writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`);
     chmodSync(join(bin, "gh"), 0o755);
     const path = process.env.PATH;
     process.env.PATH = `${bin}:${path}`;
     try {
-      return await askThroughGh(bin)(request);
+      return await use(bin);
     } finally {
       process.env.PATH = path;
       rmSync(bin, { recursive: true, force: true });
     }
   }
+  const through = (script: string, request = LOG): Promise<Answer> => withGh(script, (bin) => askThroughGh(bin)(request));
+  /** A gh that notes each call in `calls`, then goes on with `script`. */
+  const noting = (script: string): string => `echo "$*" >> "$(dirname "$0")/calls"\n${script}`;
+  /** A gh older than 2.97: it refuses the flag in gh's words, usage text included, and answers with `script` without it. */
+  const olderGh = (script: string): string =>
+    noting(`case "$*" in *--allow-escape-sequences*)\nprintf 'unknown flag: --allow-escape-sequences\\n\\nUsage:  gh api <endpoint> [flags]\\n\\nFlags:\\n  -H, --header key:value   Add a HTTP request header, such as one with GH_TOKEN\\n' >&2\nexit 1;;\nesac\n${script}`);
+  const flagsAsked = (bin: string): boolean[] => readFileSync(join(bin, "calls"), "utf8").trim().split("\n").map((call) => call.includes("--allow-escape-sequences"));
   const HEADERS = "printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\n\\r\\n'";
 
   test("only a log's ask passes the flag", () => {
@@ -244,6 +243,57 @@ describe("a log through gh", () => {
     expect(await through("printf 'HTTP/2.0 404 Not Found\\r\\n\\r\\n{}'\nexit 1")).toMatchObject({ sent: true, status: 404 });
     // GraphQL's errors exit 1 as well, with a whole body.
     expect(await through(`${HEADERS}\necho '{}'\nexit 1`, { host: "github.com", path: "graphql", graphql: { query: "", variables: {} } })).toMatchObject({ sent: true, status: 200 });
+  });
+
+  test("a gh that knows the flag is asked once, with it, whatever it answers", async () => {
+    for (const script of [`${HEADERS}\necho '(fail) a [1.00ms]'`, `${HEADERS}\necho 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway' >&2\nexit 1`, "echo 'some refusal' >&2\nexit 1"])
+      expect(await withGh(noting(script), async (bin) => (await askThroughGh(bin)(LOG), flagsAsked(bin)))).toEqual([true]);
+  });
+
+  test("an older gh is asked again without the flag, and every failed test's name is read; the flag is tried once", async () => {
+    failed(jobs(1, 2, 3));
+    const coloured = `${HEADERS}\nprintf '\\033[31m(fail)\\033[0m a name \\033[2m[1.50s]\\033[0m\\n'`;
+    await withGh(olderGh(coloured), async (bin) => {
+      const ask = askThroughGh(bin);
+      expect(await run(ask)).toEqual(["1", "2", "3"]);
+      expect(flagsAsked(bin)).toEqual([true, false, false, false]);
+      expect(await ask(LOG)).toMatchObject({ sent: true, status: 200, body: "\u001B[31m(fail)\u001B[0m a name \u001B[2m[1.50s]\u001B[0m\n" });
+    });
+    expect(names()).toEqual({ CR1: ["a name"], CR2: ["a name"], CR3: ["a name"] });
+    expect(row()!.lastError).toBeNull();
+  });
+
+  test("an older gh that refuses the ask without the flag too gives its own words and says to update gh, at every log", async () => {
+    failed(jobs(1, 2));
+    await withGh(olderGh("echo 'some other refusal' >&2\nexit 1"), async (bin) => {
+      const ask = askThroughGh(bin);
+      for (const _ of [1, 2]) {
+        const answer = await ask(LOG);
+        expect(answer).toEqual({ sent: false, why: "failed", said: expect.stringContaining("some other refusal") });
+        expect(saysUpdateGh((answer as { said: string }).said)).toBe(true);
+      }
+      await run(ask);
+    });
+    expect(row()!.lastError).toContain("some other refusal");
+    expect(row()!.lastError).toContain("older than 2.97; update gh");
+  });
+
+  test("an older gh with no network or no sign-in is reported as that, with no word of its age", async () => {
+    expect(await through(olderGh("echo 'dial tcp: no such host' >&2\nexit 1"))).toEqual({ sent: false, why: "no_network", said: "dial tcp: no such host" });
+    expect(await through(olderGh("echo 'please run: gh auth login' >&2\nexit 4"))).toEqual({ sent: false, why: "no_sign_in", said: "please run: gh auth login" });
+    expect(await through(olderGh(`${HEADERS}\necho '(fail) a'\necho 'unexpected EOF' >&2\nexit 1`))).toMatchObject({ sent: false, why: "no_network" });
+  });
+
+  test("the abort signal ends the ask without the flag too, which then never answers", async () => {
+    await withGh(olderGh('touch "$(dirname "$0")/waiting"\nexec sleep 20'), async (bin) => {
+      const stop = new AbortController();
+      let settled = false;
+      void askThroughGh(bin, stop.signal)(LOG).finally(() => (settled = true));
+      while (!existsSync(join(bin, "waiting"))) await Bun.sleep(10);
+      stop.abort();
+      await Bun.sleep(200);
+      expect(settled).toBe(false);
+    });
   });
 
   test("a held-back body leaves the names unread", async () => {
@@ -298,8 +348,7 @@ describe("in a poll", () => {
   test("a poll given up during a log keeps what was read by then, and the next asks for the rest", async () => {
     let asked = 0;
     const slow = remote(() => (++asked === 1 ? log(BUN_LOG) : new Promise<Answer>(() => {})));
-    const brief = await syncBriefly(dir, 500, { askFor: () => slow, force: true, now: () => NOW, by: "hook" });
-    expect(brief.giveUp()).toBe(true);
+    await pollGivenUp(500, { askFor: () => slow, now: () => NOW });
     expect(asked).toBe(2);
     expect(Object.values(names()).filter((each) => each === null)).toHaveLength(1);
     const left = Object.entries(names()).find(([, each]) => each === null)![0];
@@ -323,8 +372,7 @@ describe("in a poll", () => {
       keepOldLists();
       let asked = 0;
       const slow = withLists(() => (asked++, new Promise<Answer>(() => {})), listsAnswer);
-      const brief = await syncBriefly(dir, 500, { askFor: () => slow, force: true, now: () => NOW, by: "hook" });
-      expect(brief.giveUp()).toBe(true);
+      await pollGivenUp(500, { askFor: () => slow, now: () => NOW });
       expect(asked).toBe(1);
       expect(labels()).toEqual(["area/api"]);
     });

@@ -55,6 +55,8 @@ A vocabulary is owned in one of three places:
 | `pending_change` | `pending_changes` |
 | `message` | `messages` |
 | `question` | `questions` |
+| `pending_post` | `pending_posts` |
+| `remote_edit` | `remote_edits` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -63,7 +65,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost, its name and, once, the session it continues. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost, its name and, once, the session it continues. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when a note or a decision is posted ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 | `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
@@ -184,7 +186,7 @@ The engine checks it.
 |---|---|
 | `sending` | On its way in the user's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
 | `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
-| `conflict` | The user and the remote [changed the same](../architecture/TRAJECTORY.md#both-sides-changes-are-merged), or the remote refused the change on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
+| `conflict` | The user and the remote [changed the same](../architecture/TRAJECTORY.md#both-sides-changes-are-merged), or the remote refused the change on a later try, or a new issue still owes it to the remote and [issues left the setting](../architecture/TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind). Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
 | `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named [while tmb may still close the issue](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) |
 | `applied_in_part` | The remote took only a part of it, in the call that asked for it: the state without its status, or some names of a list |
 | `refused` | The remote took none of it, or did not say, in the call that asked for it, and trying again would not change that |
@@ -192,6 +194,31 @@ The engine checks it.
 | `discarded` | The user kept the remote's value, took the change back or asked for another value later |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
+
+### `pending_posts.state` — a local issue or comment to be posted
+
+| Value | Meaning |
+|---|---|
+| `waiting` | The next sync posts it, or a setting, a refusal of access by the remote, to it or to a post tried before it, an earlier note or decision on its issue that may still be on its way, or an issue in a repository no sync reads holds it back; `why` says which |
+| `sending` | A sync is posting it, or no answer came, so it may be on the remote already. After its `sending_until`, a whole read of the issues, or of its issue's comments, finds it there; one that began at least two minutes later and does not find it sets it waiting again. Where no read can tell, it stays, and `why` says so |
+| `refused` | The remote refused its text or a field, its text holds a bare record id, or a comment's issue is gone from the remote. An edit of the issue makes its row wait again; a note or a decision has no edit |
+| `sent` | It is on the remote |
+| `dropped` | It is not posted: its issue was closed first, or `sync.issues.push` no longer names its kind or the direction is `pull`, at the next sync, or at once with a write to the issue or a save on the dashboard's Sync card. Only the user's edit queues the issue again, in a new row |
+
+Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay.
+
+### `remote_edits.state` — an edit on the remote of a text of the user's
+
+| Value | Meaning |
+|---|---|
+| `checking` | The remote shows another text than the record, and is still to be asked who edited it. The next poll asks again where it gave no answer |
+| `open` | Somebody else edited it, or nobody can say for sure that they did not. The record keeps its own text, and the user is to answer. It stays `open` while a later text is asked about, with `editors` NULL until then |
+| `kept` | The user [kept their own text](../architecture/TRAJECTORY.md#a-text-the-user-kept-is-put-back-on-the-remote), which the remote does not hold yet |
+| `ticked` | The edit of an issue's body [only ticked or unticked checkboxes](../architecture/TRAJECTORY.md#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation), and somebody other than the user, or nobody known, ticked a required outcome in it. The record holds the remote's text, and nobody confirmed the outcome |
+| `taken` | Only the user edited it, somebody else ticked no required outcome or one that was then confirmed, or the user [took the edit](../architecture/TRAJECTORY.md#the-user-answers-somebody-elses-edit), and the record holds the remote's text |
+| `gone` | There is nothing to answer: the remote shows the record's text again, or says that its own was never edited |
+
+Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are ends and stay. [How an edit comes to each](../architecture/TRAJECTORY.md#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it).
 
 ### `pull_requests.state` — a pull request on the remote
 
@@ -472,7 +499,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 | `subscription` | The host is signed in with a plan |
 | `api` | The host is billed by use, through an API key |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: the user gave no answer, or answered `unknown` in the setting [`host_billing`](../architecture/CONFIG.md#host_billing); so is a row from before version 65 (trustmybot/tmb#838).
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: [the host's own session file did not say](../architecture/ADAPTERS.md#how-a-run-was-billed), and the user gave no answer, or answered `unknown`, in the setting [`host_billing`](../architecture/CONFIG.md#host_billing). So is a row from before version 65 whose host said nothing since (trustmybot/tmb#838).
 
 ### `sessions.name_source` — where a session's name came from
 
@@ -511,6 +538,8 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks the value, 
 
 ### `deliveries.rule` — why news was delivered to a session
 
+A session that several rules fit has the first of them in the order of the table in COMMUNICATION.md.
+
 | Value | Meaning |
 |---|---|
 | `only_open` | It was the only planner session open |
@@ -518,12 +547,12 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks the value, 
 | `doing` | It does that work now |
 | `worked` | It worked on that issue before |
 | `label` | The issue carries a label the user gave to it |
-| `all` | No other rule picked one session, so each one that fits is told |
+| `all` | No other rule picked a session, so each open one is told |
 | `handed_over` | Another session handed it over |
 | `waits_for_other` | The sessions picked for the change are closed or were not told of it, and this open one is told so |
 | `counted` | One of many old items, told as one line that counts them |
 
-Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
+Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
 ### An amount's source — whose figure an amount of money is
 

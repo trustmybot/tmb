@@ -50,7 +50,11 @@ import {
   SYNTHETIC_MODEL,
   TRIAGE_LABEL,
   WORKER,
+  type ListedRemoteEdit,
+  listRemoteEdits,
+  remoteEditsOfIssue,
   shownPending,
+  ticksToConfirm,
 } from "../../engine/index.ts";
 import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type PriceReader, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
@@ -165,7 +169,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork } from "./live-work.ts";
-import { type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
+import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
@@ -1100,7 +1104,7 @@ export type AttentionEntry = {
 const WORK_TABLES: Record<AttentionWorkKind, string> = { task: "tasks", feature: "features", issue: "issues" };
 
 /** The work each cause is on, as the engine derives it: a failed task, a feature branch's review, an open issue. */
-const WORK_OF_CAUSE: Record<ExceptionCause, AttentionWorkKind> = { task_failed: "task", review_failed: "feature", review_stale: "feature", outcomes_unmet: "issue", outcomes_missing: "issue", close_missed: "issue" };
+const WORK_OF_CAUSE: Record<ExceptionCause, AttentionWorkKind> = { task_failed: "task", review_failed: "feature", review_stale: "feature", outcomes_unmet: "issue", outcomes_missing: "issue", close_missed: "issue", text_edited: "issue", ticks_unconfirmed: "issue" };
 
 /** Whether a piece of work, by its id, is in the chosen repo. */
 const WORK_IN_REPO: Record<AttentionWorkKind, string> = {
@@ -1276,6 +1280,11 @@ export class RecordQueries {
     return { milestone: milestoneRow(milestone), issues: issues.map((r) => shape(r, { labels: [], assignees: [] })).map(this.withPendingChange()) };
   }
 
+  /** GET /api/remote-edits: somebody else's edits of issue titles that wait for the user, the oldest first, each with its issue. */
+  editedTitles(repo?: string): ListedRemoteEdit[] {
+    return listRemoteEdits(this.store, "open", { withhold: false }).filter(({ on, edit }) => on.kind === "issue" && edit.field === "title" && (repo === undefined || on.repo === repo));
+  }
+
   issueDetail(id: string): Row | null {
     const issue = this.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;
@@ -1284,6 +1293,8 @@ export class RecordQueries {
     return {
       issue: this.withPendingChange()(shape(issue, { labels: [], assignees: [], linked_branches: [] })),
       pending: shownPending(this.store, id),
+      remote_edits: remoteEditsOfIssue(this.store, id),
+      ticks_to_confirm: ticksToConfirm(this.store, id),
       repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
       relationships: this.relationships(id),
       intent: workIntents(this.db).of({ issue: id }).find((intent) => intent.id !== id) ?? null,
@@ -3469,8 +3480,8 @@ export class RecordQueries {
     return messageThreads(this.db, this.store, signs, filters, offset);
   }
 
-  messageThread(signs: SessionSigns, id: string): MessageThreadDetail | null {
-    return messageThread(this.db, this.store, signs, id);
+  messageThread(signs: SessionSigns, hearing: HearingReader, id: string): MessageThreadDetail | null {
+    return messageThread(this.db, this.store, signs, hearing, id);
   }
 
   /** The tasks in progress or in review, last changed first. */

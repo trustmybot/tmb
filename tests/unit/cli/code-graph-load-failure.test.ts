@@ -45,14 +45,15 @@ describe("tmb when code-graph does not load", () => {
     expectOneShortMessage(result.stderr);
   });
 
-  test("the removed graph and index still say their one line", () => {
+  test("the removed graph still says its one line, and index, which reads the graph, gives the message", () => {
     const project = processes.newProject();
-    for (const command of ["graph", "index"]) {
-      const result = processes.run([command, "find", "anything"], project);
-      expect(result.status).toBe(1);
-      expect(result.stderr).toStartWith(`tmb ${command} is gone: `);
-      expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
-    }
+    const graph = processes.run(["graph", "find", "anything"], project);
+    expect(graph.status).toBe(1);
+    expect(graph.stderr).toStartWith("tmb graph is gone: ");
+    expect(graph.stderr.trimEnd().split("\n")).toHaveLength(1);
+    const index = processes.run(["index"], project);
+    expect(index.status).toBe(1);
+    expectOneShortMessage(index.stderr);
   });
 
   test("--version, --help and the help of update and uninstall still run", () => {

@@ -1,14 +1,15 @@
-// A session start's hook with the real brief poll, syncBriefly, on recorded answers from a GitHub origin:
-// what the poll folds into the record, or fails to, before the session start answers. No network.
+// What follows a session start, with the real poll on recorded answers from a GitHub origin: what the
+// poll folds into the record, or fails to, and what the next session start says of it. No network.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HookCommand, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
+import { AfterStartCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { HookCommand } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { type Ask, LISTENER_ROW, syncBriefly } from "../../../src/syncer/index.ts";
+import { type Ask, FLOOR_MS, LISTENER_ROW, syncProject } from "../../../src/syncer/index.ts";
 import { everyList, onePage, recorded, type Recording, recordedAsk } from "../../unit/syncer/sync-fixtures.ts";
 import { usingStore } from "../../lib/record.ts";
 import { wireRoleHook } from "../../lib/wired-project.ts";
@@ -35,8 +36,8 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-/** Runs `tmb hook <event>` in this process with the given poll; returns its exit code and the context it answered. */
-async function hook(event: string, sync: SessionStartSync) {
+/** Runs a session start, then what it leaves to a process of its own, with the real poll asking through `ask`; returns the start's exit code and context. */
+async function start(ask: Ask) {
   let out = "";
   const ports = {
     env: process.env,
@@ -53,9 +54,11 @@ async function hook(event: string, sync: SessionStartSync) {
     once: () => undefined,
     exit: () => undefined,
   } as unknown as ProcessPorts;
-  // A session start on GitHub starts the session listener too; a stand-in spawns it, so no real process runs.
-  const code = await new HookCommand(new Runtime(ports), sync, { spawn: () => 4242, alive: () => true }).run([event]);
-  return { code, context: out === "" ? "" : (JSON.parse(out).hookSpecificOutput.additionalContext as string) };
+  const runtime = new Runtime(ports);
+  // Stand-ins for the listener and the process that follows, so no real process runs; the latter runs below.
+  const code = await new HookCommand(runtime, { spawn: () => 4242, alive: () => true }).run(["session-start"]);
+  expect(await new AfterStartCommand(runtime, (projectDir) => syncProject(projectDir, { askFor: () => ask })).run([])).toBe(0);
+  return { code, context: JSON.parse(out).hookSpecificOutput.additionalContext as string };
 }
 
 function createIssue(title: string): void {
@@ -79,17 +82,11 @@ function onGithub(): () => void {
   return () => void (process.env.PATH = pathBefore);
 }
 
-/** The real brief poll, asking through `ask`, waited for `waitMs` rather than the hook's own wait. */
-const realPoll =
-  (ask: Ask, waitMs?: number): SessionStartSync =>
-  (projectDir, hookWaitMs) =>
-    syncBriefly(projectDir, waitMs ?? hookWaitMs, { askFor: () => ask });
-
 function withRecord<T>(work: (store: Store) => T): T {
   return usingStore(openProjectStore(project, { create: false }), work);
 }
 
-test("a session start whose poll folds a merged pull request moves its feature branch to merged, and still briefs", async () => {
+test("the poll after a session start folds a merged pull request and moves its feature branch to merged", async () => {
   const restore = onGithub();
   try {
     const featureId = withRecord((store) => {
@@ -102,7 +99,7 @@ test("a session start whose poll folds a merged pull request moves its feature b
     expect(merged).toContain('"merged_at": "2026-11-28T00:00:00Z"');
     const answers = everyList().map(([key, raw]): [string, Recording] => [key, key === "/pulls?" ? merged : raw]);
 
-    const { code, context } = await hook("session-start", realPoll(recordedAsk(answers).ask));
+    const { code, context } = await start(recordedAsk(answers).ask);
     expect(code).toBe(0);
     expect(context).toContain("Already in the record");
     withRecord((store) => {
@@ -114,46 +111,31 @@ test("a session start whose poll folds a merged pull request moves its feature b
   }
 });
 
-test("a session start whose poll fails briefs anyway, and the failure is kept in the record, never thrown", async () => {
+test("a poll that fails is kept in the record, never thrown: the next session start names it, and a poll inside the floor asks nothing", async () => {
   const restore = onGithub();
   try {
     createIssue("Already in the record");
+    let asked = 0;
     const failing: Ask = async () => {
+      asked += 1;
       throw new Error("the remote answered nonsense");
     };
-    const { code, context } = await hook("session-start", realPoll(failing));
-    expect(code).toBe(0);
-    expect(context).toContain("Already in the record");
-    expect(context).toContain(`${UNREAD}, so this brief is from the record as it is: ${ORIGIN_REMOTE} (failed: the remote answered nonsense; never synced).`);
+    const first = await start(failing);
+    expect(first.code).toBe(0);
+    expect(first.context).toContain("Already in the record");
+    expect(first.context).not.toContain(UNREAD);
+    const said = `${UNREAD} at the last try, so this brief is from the record as it is: ${ORIGIN_REMOTE} (failed: the remote answered nonsense; never synced).`;
     withRecord((store) => {
       // The listener's row is the session listener's, not the poll's.
       const rows = store.mirror.syncRows(ORIGIN_REMOTE).filter((row) => row.list !== LISTENER_ROW);
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row).toMatchObject({ lastError: "failed: the remote answered nonsense", syncedAt: null, claimedBy: null });
+      for (const row of rows) expect(Date.parse(row.claimUntil!)).toBeLessThanOrEqual(Date.now() + FLOOR_MS);
     });
-  } finally {
-    restore();
-  }
-});
-
-test("a session start whose poll times out briefs anyway, and gives the poll's claim back so the next one runs at once", async () => {
-  const restore = onGithub();
-  try {
-    createIssue("Already in the record");
-    let asked = false;
-    // An ask that never answers, as a remote that hangs: the poll is still running at the wait.
-    const hanging: Ask = () => new Promise(() => void (asked = true));
-    const { code, context } = await hook("session-start", realPoll(hanging, 50));
-    expect(code).toBe(0);
-    expect(asked).toBe(true);
-    expect(context).toContain("Already in the record");
-    expect(context).not.toContain(UNREAD);
-    withRecord((store) => {
-      // The listener's row is the session listener's, not the poll's.
-      const rows = store.mirror.syncRows(ORIGIN_REMOTE).filter((row) => row.list !== LISTENER_ROW);
-      expect(rows.length).toBeGreaterThan(0);
-      for (const row of rows) expect(row).toMatchObject({ claimedBy: null, claimUntil: null, syncedAt: null });
-    });
+    const before = asked;
+    expect((await start(failing)).context).toContain(said);
+    // The ordinary floor holds: this poll is not forced.
+    expect(asked).toBe(before);
   } finally {
     restore();
   }

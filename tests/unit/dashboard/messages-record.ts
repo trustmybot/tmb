@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { type MessageFilters, type MessageThread, type MessageThreadDetail, type MessageThreads, parseMessageFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
-import { continueCleared, endUserNotice, messageActs, openRecord, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges } from "../../lib/record.ts";
+import { continueCleared, endUserNotice, hearingOf, messageActs, openRecord, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges } from "../../lib/record.ts";
 
 const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as const;
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -18,6 +18,8 @@ export class MessagesRecord {
   private readonly signs = {
     connections: () => ({ sessions: [...this.connected].map((hostSessionId) => ({ host: this.hostOf(hostSessionId), hostSessionId })), unnamed: false, namingHosts: ["claude-code", "codex"] }),
   };
+  /** The hosts whose sessions a command wakes. */
+  readonly wakeHosts = new Set<string>();
   private changes = 0;
 
   get store(): Store {
@@ -48,6 +50,16 @@ export class MessagesRecord {
     this.connected.delete(session);
   }
 
+  /** Damages the record's file with `sql`, as no act of the engine does, so a read that needs what is gone fails. */
+  damage(sql: string): void {
+    const db = new Database(this.record.path);
+    try {
+      db.run(sql);
+    } finally {
+      db.close();
+    }
+  }
+
   /** The user clears `session`, and `next` carries it on. */
   clear(session: string, next: string): void {
     const host = this.hostOf(session);
@@ -63,7 +75,7 @@ export class MessagesRecord {
 
   /** The user's own notice to every session, and its end. */
   readonly user = {
-    notice: (text: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text),
+    notice: (text: string, replaces?: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text, replaces),
     end: (id: string) => endUserNotice(this.store, { kind: "human" }, id),
   };
 
@@ -134,7 +146,7 @@ export class MessagesRecord {
   }
 
   detail(id: string): MessageThreadDetail | null {
-    return this.queries.messageThread(this.signs, id);
+    return this.queries.messageThread(this.signs, (session) => hearingOf(this.record.dir, session, (host) => (this.wakeHosts.has(host) ? () => {} : undefined)), id);
   }
 
   thread(id: string): MessageThread {

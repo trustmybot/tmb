@@ -4,7 +4,7 @@ import { type Permission, effectivePermissions } from "../gates/index.ts";
 import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { type HostRoleModels, hostTakesEffort, readSettings } from "../workspace/index.ts";
-import type { ProjectRole, Store } from "../record/index.ts";
+import { type ProjectRole, type RoleChange, SHIPPED_ROLES, type Store } from "../record/index.ts";
 import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
@@ -141,9 +141,18 @@ export function roleEffort(store: Store, host: string, role: string): string | u
   return withRoleModels(own, readSettings(store).role_models, host)[0]?.effort;
 }
 
+/**
+ * The grants and revokes in force: those of the roles tmb ships and of the roles the project created.
+ * Any other role holds only what every role may do.
+ */
+export function roleChangesInForce(store: Store): RoleChange[] {
+  const known = new Set<string>([...SHIPPED_ROLES, ...store.listRoles().map((role) => role.name)]);
+  return store.listRoleChanges().filter((change) => known.has(change.role));
+}
+
 /** Every subagent role in a project, each on the model the project set for it on `host` and with its permissions there: the ones tmb ships, then the ones the project created. */
 export function subagentRolesOf(store: Store, host: string): SubagentRole[] {
-  const changes = store.listRoleChanges();
+  const changes = roleChangesInForce(store);
   // Spread reads the prompt getter, so the prompt names the program running now.
   const withPermissions = rolesOf(store).map((role) => ({ ...role, prompt: role.prompt, permissions: [...effectivePermissions(role.name, changes)], ...skillsOf(store, role) }));
   return withRoleModels(withPermissions, readSettings(store).role_models, host);
