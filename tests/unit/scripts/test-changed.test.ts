@@ -753,6 +753,54 @@ process.exit(status ?? 1);
       });
     });
 
+    describe("--deep, in a repo with integration tests of several modules", () => {
+      const ALWAYS = ["cli", "integration", "workflow"];
+      const EVERY_DEEP = ["a-deep", "b-deep", ...ALWAYS];
+      function layers(): void {
+        write("scripts/part.ts", "export const part = 1;\n");
+        write("scripts/bundle.ts", `import { part } from "./part.ts";\nexport const bundle = part;\n`);
+        write("scripts/seed.sql", "SELECT 1;\n");
+        write("bunfig.toml", `[test]\npreload = ["./tests/lib/preload.ts"]\n`);
+        write("tests/lib/preload.ts", "export {};\n");
+        write("tests/integration/a/setup.ts", "export const setup = 1;\n");
+        write("tests/integration/shared.ts", "export const shared = 1;\n");
+        stub("tests/integration/a/a.test.ts", "a-deep");
+        stub("tests/integration/b/b.test.ts", "b-deep", `import { helper } from "../../lib/helper.ts";\nimport { shared } from "../shared.ts";`, `helper; shared; String("scripts/seed.sql");`);
+        stub("tests/integration/cli/c.test.ts", "cli", `import { bundle } from "../../../scripts/bundle.ts";`, "bundle;");
+      }
+      /** The names of the tests that ran at the tip, and the line on the folders left out. */
+      function deep(change: () => void) {
+        const { tip, base } = compared(change, layers, { flags: ["--deep"] });
+        expect(base.tests).toEqual(tip.tests);
+        return { code: tip.code, ran: tip.tests!.map((key) => key.split(" > ")[1]!).sort(), leftOut: /^test:changed: left out (.*): .* They run at a version tag\.$/m.exec(tip.output)?.[1], output: tip.output };
+      }
+      const [A_FOLDER, B_FOLDER] = ["tests/integration/a", "tests/integration/b"];
+
+      test.each<[string, () => void, string[], string]>([
+        ["a module", () => write("src/a/a.ts", "export const a = 2;\n"), ["a-deep"], B_FOLDER],
+        ["a helper in a module's own folder", () => write("tests/integration/a/setup.ts", "export const setup = 2;\n"), ["a-deep"], B_FOLDER],
+        ["a module with no integration tests", () => write("src/dashboard/page.ts", "export const page = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
+        ["no module", () => write("docs/page.md", "text\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
+        ["a script no deep test uses", () => write("scripts/tool.ts", "export const tool = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
+        ["a shared helper that another module's test uses", () => write("tests/lib/helper.ts", "export const helper = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
+        ["a helper directly under tests/integration and module b", () => (write("tests/integration/shared.ts", "export const shared = 2;\n"), write("src/b/b.ts", "export const b = 2;\n")), ["b-deep"], A_FOLDER],
+      ])("runs the changed modules' folders and those that always run, and names the others: %s changed", (_, change, own, leftOut) => {
+        expect(deep(change)).toMatchObject({ code: 0, ran: [...own, ...ALWAYS].sort(), leftOut });
+      });
+
+      test.each<[string, () => void, string]>([
+        ["package.json", () => write("package.json", "{}\n\n"), "package.json changed"],
+        ["a file directly under src", () => write("src/loose.ts", "export const loose = 1;\n"), "src/loose.ts changed"],
+        ["a helper the preload loads", () => write("tests/lib/preload.ts", "export {};\n\n"), "tests/lib/preload.ts changed"],
+        ["a script a deep test imports through another", () => write("scripts/part.ts", "export const part = 2;\n"), "tests/integration/cli/c.test.ts uses"],
+        ["a script a deep test names by path", () => write("scripts/seed.sql", "SELECT 2;\n"), "tests/integration/b/b.test.ts uses"],
+      ])("runs all of them and says why: %s changed", (_, change, why) => {
+        const run = deep(change);
+        expect(run).toMatchObject({ code: 0, ran: [...EVERY_DEEP].sort(), leftOut: undefined });
+        expect(run.output).toContain(`running all of tests/integration and tests/workflow: ${why}`);
+      });
+    });
+
     test("a report takes both commits, and an unknown option or tip is an error", () => {
       const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: "utf8" });
       for (const [args, says] of [

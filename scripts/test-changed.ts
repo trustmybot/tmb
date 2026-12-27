@@ -27,9 +27,12 @@
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
 // where a test file that did not load stands as a failing test, named the same way whatever bun's version.
 //
-// --deep, which takes both commits, runs all of tests/integration and tests/workflow and nothing else.
-// They start a built tmb, so no import narrows them. A deep review runs the command without --deep
-// first, then this one, so the two share no test file.
+// --deep, which takes both commits, runs integration and workflow tests and nothing else. They start the
+// whole program, so no import narrows them: tests/integration/<module> runs when src/<module> or a file of
+// its own changed, and DEEP_ALWAYS and the test files directly under tests/integration always run. A line
+// names the folders left out. All run when every unit test would, and for a changed file under scripts/ that
+// one of them uses. A deep review runs the command without --deep first, then this one, so the two share
+// no test file.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,8 +43,11 @@ import { JunitParseError, parseJunit } from "../src/engine/gates/pr-tests.ts";
 const UNIT = "tests/unit";
 /** Its tests build the paths they import as they run, so `--changed` cannot narrow them. */
 const DASHBOARD = `${UNIT}/dashboard`;
-/** Run whole, and only with --deep. */
-const DEEP_LAYERS = ["tests/integration", "tests/workflow"];
+const INTEGRATION = "tests/integration";
+/** Run only with --deep. */
+const DEEP_LAYERS = [INTEGRATION, "tests/workflow"];
+/** The folders of DEEP_LAYERS that every --deep run holds: the user's own flows through the command line. */
+const DEEP_ALWAYS = [`${INTEGRATION}/cli`, "tests/workflow"];
 const TEST_FILE = /\.test\.tsx?$/;
 /** Every unit test can depend on these: all of them run. */
 const REACHES_EVERY_TEST = /^(package\.json|bun\.lock|bunfig\.toml|(src\/.*\/)?tsconfig[^/]*\.json)$/;
@@ -319,17 +325,21 @@ function testsThatName(changes: Change[], root: string): string[] {
   const values = valuesBuiltFrom(files, root);
   if (inFolders.length === 0 && values.size === 0) return [];
   const named = inFolders.length > 0 ? namePattern(inFolders) : undefined;
-  const names = (code: string) => named?.test(code) || (code.match(/[\w$]+/g) ?? []).some((word) => values.has(word));
-  const read = new Map<string, { uses: string[]; names: boolean }>();
+  const users = testsWhoseCode((code) => named?.test(code) || (code.match(/[\w$]+/g) ?? []).some((word) => values.has(word)), testFiles(UNIT, root), root);
+  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code, or a value built from it.`);
+  return users;
+}
+
+/** Those of `among` whose code, or that of a file under tests/ they use, `names` accepts. */
+function testsWhoseCode(names: (code: string) => boolean | undefined, among: string[], root: string): string[] {
+  const read = new Map<string, { uses: string[]; names: boolean | undefined }>();
   const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: names(codeOf(file)) }).get(file)!;
   const tests = path.join(root, "tests") + path.sep;
-  const users = testFiles(UNIT, root).filter((test) => {
+  return among.filter((test) => {
     const start = path.join(root, test);
     if (reading(start).names) return true;
     return reachedFrom(start, root, (file) => reading(file).uses).some((file) => file.startsWith(tests) && reading(file).names);
   });
-  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code, or a value built from it.`);
-  return users;
 }
 
 /**
@@ -437,7 +447,40 @@ function testsReached(changes: Change[], tree: string): string[] {
   return [...new Set([...always, ...[...near, ...all].filter(isIn)])];
 }
 
-/** The tests that the change from `base` to `tip` reaches or, when `deep`, those of the deep layers, picked from the files of `tip` whatever is checked out. */
+/** Why every test of the deep layers must run, or undefined when the changed folders say which do. `tests` are all of them. */
+function reasonForAllDeep(changes: Change[], tests: string[], tree: string): string | undefined {
+  const reason = reasonForAll(changes, tree);
+  if (reason) return reason;
+  const scripts = changes.map(({ file }) => file).filter((file) => file.startsWith("scripts/"));
+  if (scripts.length === 0) return undefined;
+  const changed = new Set(scripts.map((file) => path.join(tree, file)));
+  const read = new Map<string, string[]>();
+  const imports = (file: string) => read.get(file) ?? read.set(file, importsOf(file)).get(file)!;
+  const named = namePattern(scripts);
+  const user = tests.find((test) => reachesChange(path.join(tree, test), changed, imports)) ?? testsWhoseCode((code) => named.test(code), tests, tree)[0];
+  return user && `${user} uses a changed file under scripts/`;
+}
+
+/**
+ * The deep tests that `changes` select, by folder, and a line that names the folders left out. A changed helper outside a
+ * module's folder adds none: its users in the changed modules and in the folders that always run are in already.
+ */
+function deepTests(changes: Change[], tree: string): string[] {
+  const tests = DEEP_LAYERS.flatMap((folder) => testFiles(folder, tree));
+  const reason = reasonForAllDeep(changes, tests, tree);
+  if (reason) {
+    console.log(`test:changed: running all of ${DEEP_LAYERS.join(" and ")}: ${reason}.`);
+    return tests;
+  }
+  const modules = changes.flatMap(({ file }) => /^(?:src|tests\/integration)\/([^/]+)\//.exec(file)?.[1] ?? []);
+  const folders = [...DEEP_ALWAYS, ...modules.map((name) => `${INTEGRATION}/${name}`)];
+  const run = tests.filter((test) => path.posix.dirname(test) === INTEGRATION || inside(test, folders));
+  const leftOut = new Set(tests.filter((test) => !run.includes(test)).map((test) => test.split("/").slice(0, 3).join("/")));
+  if (leftOut.size > 0) console.log(`test:changed: left out ${[...leftOut].sort().join(", ")}: no file of theirs or of the modules they test changed. They run at a version tag.`);
+  return run;
+}
+
+/** The tests that the change from `base` to `tip` reaches or, when `deep`, those it selects of the deep layers, picked from the files of `tip` whatever is checked out. */
 function testsBetween(base: string, tip: string, root: string, deep: boolean): string[] {
   // The real path, as imports resolve to it.
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-test-changed-tip-")));
@@ -447,8 +490,8 @@ function testsBetween(base: string, tip: string, root: string, deep: boolean): s
     const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, "index") };
     git(["read-tree", tip], root, env);
     git(["checkout-index", "--all", `--prefix=${tree}/`], root, env);
-    const files = deep ? DEEP_LAYERS.flatMap((folder) => testFiles(folder, tree)) : testsReached(changesBetween([base, tip], root), tree);
-    return files.sort();
+    const changes = changesBetween([base, tip], root);
+    return (deep ? deepTests(changes, tree) : testsReached(changes, tree)).sort();
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -523,7 +566,7 @@ if (tip) {
   requireCommit(tip, "tip", root);
   const reached = testsBetween(git(["merge-base", base, tip], root).trim(), tip, root, deep);
   const there = reached.filter((file) => existsSync(path.join(root, file)));
-  console.log(`test:changed: ${deep ? `${DEEP_LAYERS.join(" and ")} hold` : `the change from ${base} to ${tip} reaches`} ${reached.length} test files, and ${there.length} of them are in this checkout.`);
+  console.log(`test:changed: the change from ${base} to ${tip} ${deep ? "selects" : "reaches"} ${reached.length} ${deep ? "integration and workflow " : ""}test files, and ${there.length} of them are in this checkout.`);
   const target = report && path.resolve(root, report);
   if (target) {
     mkdirSync(path.dirname(target), { recursive: true });
