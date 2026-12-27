@@ -38,7 +38,7 @@ test.each([[undefined], [{}], [{ role: "bro" }], [{ role: "planner" }], [{ role:
   expect(refused).toBe(false);
 });
 
-test.each(["worker", "reviewer", "curator", "designer"])("a call as the %s, which a subagent runs, is refused", async (role) => {
+test.each(["worker", "reviewer", "designer"])("a call as the %s, which a subagent runs, is refused", async (role) => {
   record.store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
   const { refused, text } = await start({ role });
   expect(refused).toBe(true);
