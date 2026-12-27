@@ -9,7 +9,7 @@ metadata:
 
 A design can be accurate, consistent and well built, and still not solve the problem the user has. Doc review asks whether the written contract is true; code review asks whether a change breaks what works. This skill asks the question neither owns: given the user's goal, does this design, as built, reach it, under which assumptions, and at what cost. It is requirements validation and empirical validation, never text consistency.
 
-It is part of every deep review, which the planner picks (tmb-planning's review strategy), except of a branch that changes only docs, and runs when the user asks. This skill decides how. Outside a deep review, routine fixes and well-understood extensions skip it.
+It is part of every deep review, which the planner picks (tmb-software-planning's review strategy), except of a branch that changes only docs, and runs when the user asks. This skill decides how. Outside a deep review, routine fixes and well-understood extensions skip it.
 
 ## Instructions
 
@@ -105,7 +105,7 @@ A clean result is allowed: say what you tested and why nothing material turned u
 ### Phase 4: Report
 
 #### Step 9: Tell the user, outcome first
-Open with the verdict: whether the design meets the goal, at what cost, and under which assumptions. Then the findings, most consequential first, then what you did not test, and the revision or evidence you judged. Label the mode: a Focused review is a self-assessment; an Independent one names the fresh context that ran it. The planner carries this status and the material findings into tmb-planning's delivery report, then returns to the step the review interrupted.
+Open with the verdict: whether the design meets the goal, at what cost, and under which assumptions. Then the findings, most consequential first, then what you did not test, and the revision or evidence you judged. Label the mode: a Focused review is a self-assessment; an Independent one names the fresh context that ran it. The planner carries this status and the material findings into tmb-software-planning's delivery report, then returns to the step the review interrupted.
 
 #### Step 10: Record what changes scope
 Call MCP tool: `issue_note`

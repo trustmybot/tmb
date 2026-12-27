@@ -1,6 +1,6 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes what a search for a topic finds in the code graph - the areas, the named parts of the project such as login or billing, and the concepts, the things the code does, each with its files and the everyday words people search by. Also marks which code is test code and names the SQL databases, so each gets its own entity-relationship diagram. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area, when `tmb index` lists entries that commits made outdated, when an entry is marked broken or for review, when a search does not find code that exists, when you learn while scoping what a piece of code does and no concept says it, and when the user says "split billing out", "add an area for the admin pages", "fill the code graph", "the qa folder is tests too" or "the shop and audit schemas are two databases". Do NOT use for scoping one task from the graph (use tmb-planning instead).
+description: Writes what a search for a topic finds in the code graph - the areas, the named parts of the project such as login or billing, and the concepts, the things the code does, each with its files and the everyday words people search by. Also marks which code is test code and names the SQL databases, so each gets its own entity-relationship diagram. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area, when `tmb index` lists entries that commits made outdated, when an entry is marked broken or for review, when a search does not find code that exists, when you learn while scoping what a piece of code does and no concept says it, and when the user says "split billing out", "add an area for the admin pages", "fill the code graph", "the qa folder is tests too" or "the shop and audit schemas are two databases". Do NOT use for scoping one task from the graph (use tmb-software-planning instead).
 metadata:
   mcp-server: tmb
 ---
@@ -76,7 +76,7 @@ Then write the corrections (Step 3). Of each pair keep the one anchored where th
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
-`tmb index --commits <range>` names what a merge or a pull made outdated (tmb-planning, "After a merge"). Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. With entries to update and no list, take the marked ones of your own area from the two calls below.
+`tmb index --commits <range>` names what a merge or a pull made outdated (tmb-software-planning, "After a merge"). Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. With entries to update and no list, take the marked ones of your own area from the two calls below.
 Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and the areas marked broken or for review.

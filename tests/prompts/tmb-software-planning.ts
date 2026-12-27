@@ -1,10 +1,10 @@
-// The tmb-planning skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-software-planning skill's cases. The messages are Human-approved: never edit one to make a case pass.
 import type { SkillCases } from "./cases.ts";
 
 type Brief = { spec: { intent: string; criteria: string[] } };
 
 export default {
-  skill: "tmb-planning",
+  skill: "tmb-software-planning",
   setup: "set",
   load: [
     { message: "@bro can we make the loyalty discount 15% instead of 10%?" },
@@ -13,6 +13,7 @@ export default {
     { message: "@bro I'd like to list the products by category" },
   ],
   skip: [
+    { message: "Help me plan a neighborhood book swap for 20 people in a room for two hours.", neighbour: "general advice" },
     { message: "@bro the worker can't close its task, it says a check fails. what now?", neighbour: "tmb-recovery" },
     { message: "@bro our main branch is called trunk now, please switch to it", neighbour: "tmb-onboarding" },
     { message: "@bro can you group the code into areas so it's easier to find things?", neighbour: "tmb-code-graph-knowledge" },

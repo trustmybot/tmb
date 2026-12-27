@@ -1,6 +1,6 @@
 ---
 name: tmb-parallel-sessions
-description: Proposes how to split several issues into parallel sessions, from each issue's likely files in the code graph, so issues that touch the same files stay in one session, and asks the user to approve the split. Use when the user says "run these issues at once", "work on these in parallel", "split this into separate sessions" or gives a list of independent streams of work. Covers reading each issue, scoping its files from the code graph, grouping by shared files, naming the overlaps left and recording the approved split. Do NOT use for planning one task (use tmb-planning instead) or for a conflict between tasks that already happened (use tmb-recovery instead).
+description: Proposes how to split several issues into parallel sessions, from each issue's likely files in the code graph, so issues that touch the same files stay in one session, and asks the user to approve the split. Use when the user says "run these issues at once", "work on these in parallel", "split this into separate sessions" or gives a list of independent streams of work. Covers reading each issue, scoping its files from the code graph, grouping by shared files, naming the overlaps left and recording the approved split. Do NOT use for planning one task (use tmb-software-planning instead) or for a conflict between tasks that already happened (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -61,7 +61,7 @@ For each issue:
 Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (its session, the other issues in it, and the overlaps that touch it)
 Wait for: the decision on the issue, so every session reads the split from the record.
-The user starts the sessions. In each, the planner plans its issues with the tmb-planning skill.
+The user starts the sessions. In each, the planner plans its issues with the tmb-software-planning skill.
 When the user gives a session an area ("you own Dashboard"), record it there with `settings_set` and `session_areas`, such as `["area/dashboard"]`. Start from that area's open issues, and file what belongs elsewhere under that area's label instead of doing it.
 
 ## Examples

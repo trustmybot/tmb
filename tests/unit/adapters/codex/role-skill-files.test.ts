@@ -183,8 +183,8 @@ describe("skill files", () => {
     }
     expect(SKILL_NAMES.flatMap(referenceFiles).length).toBeGreaterThan(0);
     expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILL_NAMES);
-    expect(adapter.projectSkills.skillFile(dir, "tmb-planning")).toBe(skillFile("tmb-planning"));
-    expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-planning"))).toBe(true);
+    expect(adapter.projectSkills.skillFile(dir, "tmb-software-planning")).toBe(skillFile("tmb-software-planning"));
+    expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-software-planning"))).toBe(true);
   });
 });
 
@@ -193,7 +193,7 @@ describe("remove", () => {
     adapter.setup(dir, COMMAND);
     const lines = adapter.remove(dir);
     expect(lines).toContain("Removed tmb's role file .codex/agents/worker.toml.");
-    expect(lines).toContain("Removed tmb's skill file .agents/skills/tmb-planning/SKILL.md.");
+    expect(lines).toContain("Removed tmb's skill file .agents/skills/tmb-software-planning/SKILL.md.");
     expect(lines).toContain("Removed the now-empty .agents/ tmb created.");
     expect(existsSync(path.join(dir, ".codex"))).toBe(false);
     expect(existsSync(path.join(dir, ".agents"))).toBe(false);
@@ -215,20 +215,20 @@ describe("edits, conflicts and gaps", () => {
     adapter.setup(dir, COMMAND);
     expect(adapter.conflicts(dir)).toEqual([]);
     writeFileSync(agentFile("worker"), `${readFileSync(agentFile("worker"), "utf8")}# mine\n`);
-    writeFileSync(skillFile("tmb-planning"), `${readFileSync(skillFile("tmb-planning"), "utf8")}mine\n`);
-    const edited = [readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-planning"), "utf8")];
+    writeFileSync(skillFile("tmb-software-planning"), `${readFileSync(skillFile("tmb-software-planning"), "utf8")}mine\n`);
+    const edited = [readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-software-planning"), "utf8")];
 
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain(".codex/agents/worker.toml differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's worker role back.");
-    expect(lines).toContain(".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's tmb-planning skill back.");
-    expect([readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-planning"), "utf8")]).toEqual(edited);
+    expect(lines).toContain(".agents/skills/tmb-software-planning/SKILL.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's tmb-software-planning skill back.");
+    expect([readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-software-planning"), "utf8")]).toEqual(edited);
     expect(adapter.conflicts(dir)).toEqual([
       { file: ".codex/agents/worker.toml", shipped: true },
-      { file: ".agents/skills/tmb-planning/SKILL.md", shipped: true },
+      { file: ".agents/skills/tmb-software-planning/SKILL.md", shipped: true },
     ]);
     expect(adapter.wiringGaps(dir)).toEqual([
       ".codex/agents/worker.toml differs from what tmb wrote and is kept as yours; tmb leaves it alone",
-      ".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote and is kept as yours; tmb leaves it alone",
+      ".agents/skills/tmb-software-planning/SKILL.md differs from what tmb wrote and is kept as yours; tmb leaves it alone",
     ].map((line) => line.split("/").join(path.sep)));
   });
 
@@ -258,7 +258,7 @@ describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines.filter((line) => line.includes(".git/info/exclude"))).toHaveLength(1);
     const excluded = excludeLines(dir);
-    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.codex/agents/worker.toml", "/.codex/agents/reviewer.toml", "/.agents/skills/tmb-planning/"]));
+    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.codex/agents/worker.toml", "/.codex/agents/reviewer.toml", "/.agents/skills/tmb-software-planning/"]));
     expect(excluded.filter((line) => /config\.toml|hooks\.json/.test(line))).toEqual([]);
     expect(existsSync(path.join(dir, ".gitignore"))).toBe(false);
     expect(statusLines(dir)).toEqual(["?? .agents/skills/mine/SKILL.md", "?? .codex/agents/mine.toml"]);
@@ -272,7 +272,7 @@ describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
     adapter.setup(dir, COMMAND);
     writeFileSync(path.join(dir, ".gitignore"), ".tmb/\n.codex/agents/worker.toml\n");
     writeFileSync(path.join(dir, ".git", "info", "exclude"), "/mine\n");
-    expect(statusLines(dir)).toContain("?? .agents/skills/tmb-planning/SKILL.md");
+    expect(statusLines(dir)).toContain("?? .agents/skills/tmb-software-planning/SKILL.md");
     adapter.setup(dir, COMMAND);
     expect(statusLines(dir)).toEqual(["?? .gitignore"]);
     expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(".tmb/\n.codex/agents/worker.toml\n");

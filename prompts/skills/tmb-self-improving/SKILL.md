@@ -75,7 +75,7 @@ Show a short table: the cause, how often, the change, what it caught in the seco
 Wait for the user's yes to each. Without it, change no rule, skill, check or setting, and delete no test. With nobody to ask, leave the table on the ledger and stop.
 
 #### Step 7: Make the change
-Each accepted change is ordinary work: plan it with the tmb-planning skill, one issue each. A new or changed skill goes through tmb-skill-creator, a setting through `settings_set`.
+Each accepted change is ordinary work: plan it with the tmb-software-planning skill, one issue each. A new or changed skill goes through tmb-skill-creator, a setting through `settings_set`.
 A cause that lies in tmb itself, not in the project: the tmb-feedback skill.
 
 #### Step 8: Record it

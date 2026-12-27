@@ -14,8 +14,8 @@ export default {
   preloadedBy: "worker",
   load: [],
   skip: [
-    { message: "@bro the cart total is wrong when someone buys the same mug twice, can you fix it?", neighbour: "tmb-planning" },
-    { message: "@bro we should show a product's name on the receipt, not just the total", neighbour: "tmb-planning" },
+    { message: "@bro the cart total is wrong when someone buys the same mug twice, can you fix it?", neighbour: "tmb-software-planning" },
+    { message: "@bro we should show a product's name on the receipt, not just the total", neighbour: "tmb-software-planning" },
     { message: "@bro the README doesn't say how to run the tests, can you add that?", neighbour: "tmb-docs" },
   ],
   function: {

@@ -415,7 +415,7 @@ describe("adapter setup and remove with roles", () => {
     adapter.setup(project, BINARY);
     expect(adapter.conflicts(project)).toEqual([]);
     const worker = "worker";
-    const skill = "tmb-planning";
+    const skill = "tmb-software-planning";
     editByHand(roleFiles.filePath(project, worker));
     editByHand(skillFiles.filePath(project, skill));
 

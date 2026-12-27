@@ -176,12 +176,12 @@ Write each story as Given / When / Then in the docs' own words, never the checke
 Ask with options only about an issue Step 14 recorded; open points a focused check named without recording stay named in its answer, not asked. Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `decision`, body (the user's answer in clean prose, and the date)
-Wait for: the decision recorded. The fix is then a docs task: tmb-planning, then tmb-docs.
+Wait for: the decision recorded. The fix is then a docs task: tmb-software-planning, then tmb-docs.
 
 ### Phase 8: Keep them checked
 
 #### Step 16: Commit the models as checks
-A model the user has settled goes under `docs/models/` with the doc fix it proves, in a `code` task (tmb-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
+A model the user has settled goes under `docs/models/` with the doc fix it proves, in a `code` task (tmb-software-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
 Call MCP tool: `settings_get`
 Wait for: the current checks.
 Call MCP tool: `settings_set`

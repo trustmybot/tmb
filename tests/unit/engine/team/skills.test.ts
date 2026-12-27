@@ -15,7 +15,7 @@ const SKILLS_DIR = path.join(REPO_ROOT, "prompts", "skills");
  * added; none is taken out. A name that is no skill any more goes in FORMER_SKILLS, with the skill to load instead.
  */
 const SHIPPED = [
-  "tmb-planning",
+  "tmb-software-planning",
   "tmb-docs",
   "tmb-recovery",
   "tmb-code-graph-knowledge",
@@ -37,12 +37,12 @@ const SHIPPED = [
 
 describe("tmb's own skills", () => {
   test("the list holds each skill once, in the order tmb writes them", () => {
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
   });
 
-  test("tmb-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
-    const planning = SKILLS.find((skill) => skill.name === "tmb-planning")!;
-    const file = readFileSync(path.join(SKILLS_DIR, "tmb-planning", "references", "titles.md"), "utf8");
+  test("tmb-software-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
+    const planning = SKILLS.find((skill) => skill.name === "tmb-software-planning")!;
+    const file = readFileSync(path.join(SKILLS_DIR, "tmb-software-planning", "references", "titles.md"), "utf8");
     expect(planning.references).toContainEqual({ path: "references/titles.md", text: file });
     expect(file).toContain("3 to 7 words, 10 at most");
     const lines = planning.prompt.split("\n");

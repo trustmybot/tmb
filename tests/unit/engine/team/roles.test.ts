@@ -63,7 +63,7 @@ describe("subagent roles", () => {
       ].join("\n");
       opened.store.createRole({ kind: "human" }, { name: "janitor", purpose: "Tidies code.", prompt: storedPrompt });
       const written = subagentRolesOf(opened.store, "host-a").find((entry) => entry.name === "janitor")!;
-      expect(written.prompt).toContain("Load `tmb-code-cleanup` (or tmb-code-cleanup/SKILL.md), `tmb-planning`, `tmb-planning`, and call `team_role_permission_set` or team_role_permission_set.");
+      expect(written.prompt).toContain("Load `tmb-code-cleanup` (or tmb-code-cleanup/SKILL.md), `tmb-software-planning`, `tmb-software-planning`, and call `team_role_permission_set` or team_role_permission_set.");
       expect(written.prompt).toContain("Leave my-tmb-codebase-upkeep, tmb-codebase-upkeep-extra, tmb-codebase-upkeep2, my-tmb-truest, tmb-spec-v2, my_team_role_change, team_role_change_log, team_role_changes and team_role_change-v2 alone.");
       expect(opened.store.listRoles().find((entry) => entry.name === "janitor")!.prompt).toBe(storedPrompt);
     } finally {

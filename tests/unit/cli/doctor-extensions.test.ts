@@ -87,7 +87,7 @@ describe("tmb doctor's extensions check", () => {
   test("leaves out an agent file a created role names, and a skill folder with tmb's mark", () => {
     withStore(project, (store) => store.createRole(PLANNER, { name: "helper", purpose: "Helps.", prompt: "Help." }));
     writeAgent("helper");
-    const shipped = writeSkill("tmb-planning");
+    const shipped = writeSkill("tmb-software-planning");
     writeFileSync(shipped, "# tmb's mark\n");
     expect(extensions()[0]!.status).toBe("ok");
   });

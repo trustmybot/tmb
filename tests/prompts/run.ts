@@ -1,9 +1,9 @@
 // Prompt cases: runs each skill's cases (tests/prompts/<skill>.ts) in a fresh prepared project with a
 // real Claude Code session, and prints one PASS or FAIL line per case.
 //   bun run test:prompts                           every case of every skill
-//   bun run test:prompts tmb-planning              one skill's cases
-//   bun run test:prompts tmb-planning/load-2       one case: load-<n>, skip-<n> or function
-//   bun run test:prompts --baseline tmb-planning   also run each function case with the skill off
+//   bun run test:prompts tmb-software-planning              one skill's cases
+//   bun run test:prompts tmb-software-planning/load-2       one case: load-<n>, skip-<n> or function
+//   bun run test:prompts --baseline tmb-software-planning   also run each function case with the skill off
 // TMB_BIN               the tmb to set up with (default: tmb on PATH)
 // TMB_AGENT_MODEL       the model claude runs (default: haiku)
 // TMB_PROMPT_MAX_TURNS  the turns a triggering case may take before it is cut off (default: 8)
@@ -27,7 +27,7 @@ import docs from "./tmb-docs.ts";
 import feedback from "./tmb-feedback.ts";
 import onboarding from "./tmb-onboarding.ts";
 import parallelSessions from "./tmb-parallel-sessions.ts";
-import planning from "./tmb-planning.ts";
+import planning from "./tmb-software-planning.ts";
 import programming from "./tmb-programming.ts";
 import recovery from "./tmb-recovery.ts";
 
