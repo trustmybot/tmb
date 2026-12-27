@@ -415,6 +415,11 @@ describe("an ordinary value of a setting", () => {
     ["base_branch", "users/sk-add_retry_to_uploader"],
     ["base_branch", "users/sk-add_oauth2_to_uploader"],
     ["checks", ["bun test locales/sk-translations_and_fonts"]],
+    // Plain words after a vendor's word.
+    ["base_branch", "sk-admin-dashboard-redesign"],
+    ["base_branch", "sk-proj-management-dashboard"],
+    ["base_branch", "feat/sk-admin-translations-update"],
+    ["checks", ["bun test locales/sk-admin-translations_and_fonts.test.ts"]],
     // A scan for a private key's header, literal or as a pattern, holds no key.
     ["checks", [`! grep -rn -e '${PRIVATE_HEADER}' src/components/authentication/providers`, `! git grep -e "${PRIVATE_HEADER}"`, PRIVATE_HEADER]],
     ["checks", [`! grep -rPzo '${PRIVATE_HEADER}\\s*[A-Za-z0-9+/=]{20,}' src`, `! grep -rE '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' src`, `! grep -rE '${PRIVATE_HEADER}|${PRIVATE_HEADER.replace("RSA ", "")}' src`]],
@@ -490,6 +495,53 @@ describe("the shape of a key in a setting", () => {
 
   test.each(["sk-add_retry_to_uploader", "sk-translations_and_fonts_for_every_locale", "sk-add_oauth2_to_uploader"])("is not a branch of plain words: %s", (name) => {
     expect(hasKeyShape(`users/${name}`)).toBe(false);
+  });
+});
+
+describe("what follows a vendor's word after sk-", () => {
+  const VENDORS = [["ant"], ["ant", "api03"], ["ant", "admin01"], ["proj"], ["svcacct"], ["admin"], ["or", "v1"]].map((words) => ["sk", ...words, ""].join("-"));
+  const KEY_TAILS = [
+    "Ab1c".repeat(20),
+    "0a1b2c3d".repeat(8),
+    ["Ab1c".repeat(5), "Ab1c".repeat(6), "Ab1c".repeat(5)].join("-"),
+    ["Ab1c".repeat(5), "Ab1c".repeat(6), "Ab1c".repeat(5)].join("_"),
+    // One part alone tells the key: a capital, letters and digits mixed, a long run of letters, a long number, an empty part.
+    "plain-words_and-Then-more-words",
+    "plain-words_and-more-words-a1b",
+    `plain-words-${"abcd".repeat(4)}-and-more`,
+    "plain-words-and-more-123",
+    "plain-words--and-more-words",
+    "plain-words-and-more-words-",
+    // One long run of small letters is no two words.
+    "abcd".repeat(4),
+  ];
+  test.each(VENDORS.flatMap((vendor) => KEY_TAILS.map((tail) => vendor + tail)))("is a key unless all of it is plain words (%#)", (key) => {
+    for (const text of [key, `feat/${key}`, `API_KEY='${key}' bun test`, `a\\n${key}`]) expect(hasKeyShape(text)).toBe(true);
+    expect(withoutKeys(`it is ${key}.`)).toBe("it is <removed>.");
+  });
+
+  test.each(["ant", "proj", "svcacct", "admin", "or-v1"])("is a name when all of it is plain words, which a message still loses: %s", (vendor) => {
+    for (const words of ["dashboard-redesign", "add_oauth_2_to-uploader", `${"a".repeat(15)}-b`]) {
+      const name = `sk-${vendor}-${words}`;
+      for (const text of [name, `feat/${name}`, `mask-${name}`, `${name}.git`, `${name}-sk-admin-${words}`]) expect(hasKeyShape(text)).toBe(false);
+      expect(withoutKeys(`it is ${name}.`)).toBe("it is <removed>.");
+    }
+  });
+
+  test("is a key after a name in the same word, or in the next one", () => {
+    const key = `${VENDORS[3]}${"Ab1c".repeat(10)}`;
+    for (const between of ["-", "_", "/", " "]) expect(hasKeyShape(`sk-admin-dashboard-redesign${between}${key}`)).toBe(true);
+  });
+
+  test("is told however long it is", () => {
+    for (const unit of ["-ab", "-a", "_12", "-sk-admin", `-${"a".repeat(15)}`]) {
+      const name = `sk-admin-dashboard${unit.repeat(Math.ceil(1_000_000 / unit.length))}`;
+      const start = performance.now();
+      expect(hasKeyShape(name)).toBe(false);
+      expect(hasKeyShape(`${name}-Ab1c`)).toBe(true);
+      expect(withoutCredentials(`https://h.example/${name}`) === `https://h.example/${name}`).toBe(true);
+      expect(performance.now() - start).toBeLessThan(5_000);
+    }
   });
 });
 
@@ -742,7 +794,7 @@ describe("the shapes on a long text", () => {
   const PEM = BEGIN + "PRIVATE" + " KEY-----";
   // Each almost a key, over and over, so that a shape which reads on from every start would take minutes.
   test.each([
-    ...["eyJ-", "-eyJ", "eyJaaaaaaaa-", "eyJaaaaaaaa.", "eyJaaaaaaaa.a.", "-eyJa.bbbbbbbb.bbbbbbbb", "sk-", "sk-a-", "sk-or-v1", "xoxb-", "AIza-", "glpat-", "gsk_", "-", "a"].map((unit) => [unit, filled(unit)]),
+    ...["eyJ-", "-eyJ", "eyJaaaaaaaa-", "eyJaaaaaaaa.", "eyJaaaaaaaa.a.", "-eyJa.bbbbbbbb.bbbbbbbb", "sk-", "sk-a-", "sk-or-v1", "sk-or-v1-", "sk-admin-", "sk-admin-ab-", "xoxb-", "AIza-", "glpat-", "gsk_", "-", "a"].map((unit) => [unit, filled(unit)]),
     ["BEGIN, repeated", filled(BEGIN)],
     ["BEGIN, then letters", BEGIN + filled("A")],
     ["BEGIN, then the words", BEGIN + filled("PRIVATE KEY ")],
@@ -769,7 +821,7 @@ describe("the shapes on a long text", () => {
   test("take under half a second for 100,000 characters of any kind after any shape's start", () => {
     const line = `${PEM}\n${PRIVATE_BODY}`;
     const encrypted = `${PEM}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES`;
-    const starts = [BEGIN, PEM, line, `${line}\nab3`, `${line} ab3`, `${PEM}\nMI`, encrypted, `${encrypted}\nab`, "sk-", "sk-or-v1", "xoxb-", "AIza", "eyJaaaaaaaa.", "https://", "ssh://a:", "https://a?", "https://h?token=", "x&key", `${"a".repeat(20)}@`];
+    const starts = [BEGIN, PEM, line, `${line}\nab3`, `${line} ab3`, `${PEM}\nMI`, encrypted, `${encrypted}\nab`, "sk-", "sk-or-v1", "sk-admin-ab-", "xoxb-", "AIza", "eyJaaaaaaaa.", "https://", "ssh://a:", "https://a?", "https://h?token=", "x&key", `${"a".repeat(20)}@`];
     const units = [" ", "\n", "\r\n", "\t", ">", "\n> ", "\\", "\\n", "a", "A", "1", "-", "=", ".", "@", "?", "&", '"', "'", "a@", "&a="];
     for (const start of starts)
       for (const unit of units) {
