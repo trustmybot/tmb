@@ -161,7 +161,7 @@ Cause: the review was started mid-way.
 Solution: report it; the planner closes or abandons each task and starts you again.
 
 Error: `the feature branch <name> at <tip> does not hold the tip of its base branch <base> (…), so …`
-Cause: the base moved since the branch last took it in.
+Cause: the base moved since the branch last took it in, and no merge queue on it lets the review hold; with a queue, the refusal ends with why: a conflict, or files both changed.
 Solution: report it; the planner merges the base in and starts you again at the new tip.
 
 Error: the refusal names a file in the folder under review as untracked or staged
