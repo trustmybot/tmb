@@ -128,6 +128,9 @@ export const ACCOUNT_ROLES = ["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", 
 export const COMMENT_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */
 export const MILESTONE_STATES = ["open", "closed"] as const;
+/** Where a failed check ran: on a commit of a pull request, on the combined commit of a merge queue, or on a base branch after a merge. */
+export const FAILED_CHECK_PLACES = ["pull_request", "merge_queue", "base_branch"] as const;
+export type FailedCheckPlace = (typeof FAILED_CHECK_PLACES)[number];
 /** How a failed check ended: the same check passed on another commit, or on the same one, or its pull request ended without a pass, or neither yet. */
 export const FAILED_CHECK_ENDINGS = ["fixed", "rerun", "merged_red", "closed", "open"] as const;
 export type FailedCheckEnding = (typeof FAILED_CHECK_ENDINGS)[number];

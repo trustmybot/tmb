@@ -379,7 +379,7 @@ function newFailedCheck(store: Store, event: StoredEvent, named: ReadonlySet<str
 
 /** That a failure inside a check was seen on other pull requests of the repo, and on how many; empty when none was. The check's name alone in common is none. */
 function cameBack(store: Store, check: FailedCheck): string {
-  const seen = store.failedChecks.repeatsOf(check).filter((each) => each.sharedFailures.length > 0).length;
+  const seen = store.failedChecks.repeatsOf(check).filter((each) => each.pullRequestUrl !== null && each.sharedFailures.length > 0).length;
   return seen === 0 ? "" : `, came back: a failure of it was seen on ${seen} other pull ${seen === 1 ? "request" : "requests"}`;
 }
 
@@ -395,7 +395,8 @@ function failedCheckNamed({ id, name, conclusion, failures }: FailedCheck): stri
 function failedCheckLine(store: Store, event: StoredEvent): string {
   const check = store.getFailedCheck(event.recordId)!;
   const passed = check.nextPass === null ? "" : `, passed since on commit ${quoted(check.nextPass.commit)}`;
-  return `- ${pullRequestNamed(store, check.pullRequestId)}: ${failedCheckNamed(check)} on commit ${quoted(check.headCommit)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${passed}${cameBack(store, check)}, read by tmb's syncer at ${event.at}`;
+  const place = check.pullRequestId === null ? `branch ${quoted(check.branch)}` : pullRequestNamed(store, check.pullRequestId);
+  return `- ${place}: ${failedCheckNamed(check)} on commit ${quoted(check.headCommit)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${passed}${cameBack(store, check)}, read by tmb's syncer at ${event.at}`;
 }
 
 /** The failed checks the record holds on the event's head commit, which its line names or counts. */

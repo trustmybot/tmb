@@ -490,7 +490,7 @@ describe("the past", () => {
 const at = (time: string) => `2026-12-22T${time}Z`;
 const failing = (...runs: Run[]) => () => failedChecksAnswer([commit("aaa1111", [suite("S1", runs)])]);
 /** What the record holds of how each failed check ended: its pull request's state, the commit of a later pass, and whether the last read found none. */
-const endings = () => withStore((store) => allChecks().map((check) => ({ state: store.mirror.rowOf("pull_request", check.pullRequestId)!.state, passedOn: check.nextPass?.commit ?? null, noPass: check.noPass })));
+const endings = () => withStore((store) => allChecks().map((check) => ({ state: store.mirror.rowOf("pull_request", check.pullRequestId!)!.state, passedOn: check.nextPass?.commit ?? null, noPass: check.noPass })));
 const STILL_OPEN = { state: "open", passedOn: null, noPass: false };
 const LAST_READ_TO_COME = { state: "merged", passedOn: null, noPass: false };
 const MERGED_RED = { state: "merged", passedOn: null, noPass: true };

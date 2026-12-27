@@ -14,16 +14,19 @@ const RESTS_ON: Record<ReworkCause, string> = {
 /** The work a task belongs to; `taskId` is null for a new task, `featureId` for an old task with a branch of its own. */
 export type ReworkOwner = { taskId: string | null; featureId: string | null; issueId: string };
 
-/** What a reference names: the one cause it goes with, and the pull request or the issue it is on. */
-type Evidence = { what: string; cause: ReworkCause; on: { pullRequest: string } | { issue: string } };
+/** What a reference names: the one cause it goes with, and the pull requests or the issue it is on, or the base branch, whose failure any task may fix. */
+type Evidence = { what: string; cause: ReworkCause; on: { pullRequests: readonly string[] } | { issue: string } | { baseBranch: string | null } };
 
 function evidenceAt(store: Store, ref: string): Evidence | null {
   const check = store.getFailedCheck(ref);
-  if (check !== null) return { what: "a failed check", cause: "failed_check", on: { pullRequest: check.pullRequestId } };
+  if (check !== null) {
+    const pullRequests = check.pullRequestId === null ? store.failedChecks.pullRequestsTiedTo(check.id) : [check.pullRequestId];
+    return { what: "a failed check", cause: "failed_check", on: check.ranOn === "base_branch" ? { baseBranch: check.branch } : { pullRequests } };
+  }
   const comment = store.mirror.rowOf("comment", ref);
-  if (typeof comment?.pull_request_id === "string") return { what: "a comment on a pull request", cause: "review_comment", on: { pullRequest: comment.pull_request_id } };
+  if (typeof comment?.pull_request_id === "string") return { what: "a comment on a pull request", cause: "review_comment", on: { pullRequests: [comment.pull_request_id] } };
   if (typeof comment?.issue_id === "string") return { what: `a ${String(comment.kind)} on an issue`, cause: "human_feedback", on: { issue: comment.issue_id } };
-  if (store.mirror.rowOf("pull_request", ref) !== null) return { what: "a pull request", cause: "human_feedback", on: { pullRequest: ref } };
+  if (store.mirror.rowOf("pull_request", ref) !== null) return { what: "a pull request", cause: "human_feedback", on: { pullRequests: [ref] } };
   return null;
 }
 
@@ -47,8 +50,8 @@ export function reworkMove(store: Store, given: { cause?: ReworkCause; cause_ref
   }
   if ("issue" in evidence.on) {
     if (evidence.on.issue !== owner.issueId) throw new HandlerError("refused", `cause_ref ${ref} is ${evidence.what}, ${evidence.on.issue}, and the task is on issue ${owner.issueId}; pass a comment or note of the task's own issue, or leave cause and cause_ref out`);
-  } else if (!isOwnPullRequest(store, evidence.on.pullRequest, owner)) {
-    const url = String(store.mirror.rowOf("pull_request", evidence.on.pullRequest)!.url);
+  } else if ("pullRequests" in evidence.on && !evidence.on.pullRequests.some((id) => isOwnPullRequest(store, id, owner))) {
+    const url = evidence.on.pullRequests.map((id) => String(store.mirror.rowOf("pull_request", id)!.url)).join(", ");
     const own = owner.featureId !== null ? `the feature branch ${store.getFeature(owner.featureId)?.name ?? owner.featureId}` : `task ${owner.taskId}`;
     const elsewhere = owner.featureId !== null && owner.taskId === null ? ", start the task on the feature branch that pull request is of," : "";
     throw new HandlerError("refused", `cause_ref ${ref} belongs to the pull request ${url}, which was not opened for ${own}; pass a reference on its own pull request${elsewhere} or leave cause and cause_ref out`);

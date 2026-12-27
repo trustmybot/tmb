@@ -1,6 +1,14 @@
 import type { FailedRemoteCheck, LinkedTask } from '../../api/index.ts';
-import { Badge, endingStatus, MayComeFrom, PullRequestLink, RemoteLink, TaskLinks } from '../../shared/index.ts';
+import { Badge, endingStatus, MayComeFrom, PullRequestLink, RanOn, RemoteLink, TaskLinks } from '../../shared/index.ts';
 import { DescriptionList, RelativeTime } from '../../ui/index.ts';
+
+const PullRequestLinks = ({ pullRequests }: { pullRequests: FailedRemoteCheck['pull_requests'] }) => (
+  <span className="flex flex-wrap gap-x-2">
+    {pullRequests.map(({ id, url }) => (
+      <PullRequestLink key={id} id={id} url={url} />
+    ))}
+  </span>
+);
 
 /** What a failed remote check's timeline entry opens to; `others` are the tasks it may come from besides the page's own. */
 export function RemoteCheckDetails({ check, others }: { check: FailedRemoteCheck; others: LinkedTask[] }) {
@@ -8,7 +16,8 @@ export function RemoteCheckDetails({ check, others }: { check: FailedRemoteCheck
     <DescriptionList
       items={[
         { term: 'Remote Check', detail: <RemoteLink href={check.url}>{check.name}</RemoteLink> },
-        { term: 'Pull Request', detail: <PullRequestLink id={check.pull_request_id} url={check.pull_request_url} /> },
+        { term: check.pull_request_id === null ? 'Ran On' : 'Pull Request', detail: <RanOn check={check} /> },
+        ...(check.pull_request_id !== null || check.pull_requests.length === 0 ? [] : [{ term: check.ran_on === 'merge_queue' ? 'Pull Requests in It' : 'Merged Since It Passed', detail: <PullRequestLinks pullRequests={check.pull_requests} /> }]),
         ...(check.ended_at === null ? [] : [{ term: 'Ended', detail: <RelativeTime value={check.ended_at} /> }]),
         ...(others.length === 0 ? [] : [{ term: 'May Also Come From', detail: <TaskLinks tasks={others} /> }]),
       ]}
@@ -26,7 +35,7 @@ export function FixesRemoteChecks({ checks }: { checks: FailedRemoteCheck[] }) {
           <div className="flex flex-wrap items-center gap-2">
             <span>This task fixes a failed remote check:</span>
             <span className="font-semibold"><RemoteLink href={check.url}>{check.name}</RemoteLink></span>
-            <span>on <PullRequestLink id={check.pull_request_id} url={check.pull_request_url} /></span>
+            <span>on <RanOn check={check} /></span>
             <Badge value={endingStatus(check.ending)} />
           </div>
           <MayComeFrom tasks={check.may_come_from} />

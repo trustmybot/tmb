@@ -2,8 +2,9 @@
 // the review that had passed its commit. Worked out from the record on each read and never stored. The
 // tasks are candidates, not blame: the remote does not say which task of a branch broke a check. The tasks
 // a branch review covers are worked out here too, by the same order of the branch's commits.
-import { endOf, fixTasks, passBefore } from "./ci-rework.ts";
+import { endOf, fixTasks, passesBefore, pullRequestsOf } from "./ci-rework.ts";
 import { endingOf, type FailedCheck, type FailedCheckFilter, type RepeatedFailure } from "./failed-checks.ts";
+import type { MirroredRow } from "./mirror.ts";
 import type { Review } from "./reviews.ts";
 import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
@@ -15,25 +16,31 @@ import { WORKER } from "./actor.ts";
 export const CHECKS_PASSED = "success";
 
 export type CandidateTask = { task: Task; workerRuns: Run[] };
-/** A passing review of the failing commit; `run` is the reviewer's, through the review a rebase carried, or null when the record names none. */
-export type PassedReview = { id: string; at: string; run: Run | null };
+/** A passing review of the failing commit, or of the head commit of a pull request tied to the failure; `run` is the reviewer's, through the review a rebase carried, or null when the record names none. */
+export type PassedReview = { id: string; at: string; pullRequestId: string; commit: string; run: Run | null };
+/** A pull request a failed check is of; `author` is the remote account that opened it, `headCommit` the commit the failure is judged by (pullRequestsOf), each null when the record names none. */
+export type PullRequestOfCheck = { id: string; url: string; author: string | null; headCommit: string | null };
 
 export type FailedCheckWork = {
   check: FailedCheck;
-  pullRequestUrl: string;
-  /** How it ended; null when its pull request ended and was not read since. */
+  /** The pull request it ran on; null for one on a base branch or a merge queue. */
+  pullRequestUrl: string | null;
+  /** The pull request it ran on, or those tied to it, the last merged first. */
+  pullRequests: PullRequestOfCheck[];
+  /** How it ended; null when its pull requests ended and were not read since. */
   ending: FailedCheckEnding | null;
-  /** The other pull requests of its repo on which the same check failed the same way (repeatsOf), newest first. */
+  /** The other pull requests, and red stretches of base branches, of its repo on which the same check failed the same way (repeatsOf), newest first. */
   repeats: RepeatedFailure[];
-  /** The remote account that opened its pull request; null when the record names none. */
-  author: string | null;
-  /** False when its pull request has no feature branch or task and holds no task's commit: it is not tied to local work. */
+  /** False when none of its pull requests has a feature branch or task or holds a task's commit: it is not tied to local work. */
   linked: boolean;
-  /** The tasks folded after `passedAt`, up to the failing commit, oldest fold first; a task's own pull request gives that task, and one linked to no single work each task it holds a commit of. */
+  /**
+   * The tasks folded after `passedAt`, up to the failing commit, oldest fold first; a task's own pull request gives that task, and one linked to no single work each task it holds a commit of.
+   * Of one on a base branch or a merge queue, all the tasks of its pull requests, the first merged first: of a feature branch's, those folded in the round its head commit is of.
+   */
   mayComeFrom: CandidateTask[];
-  /** The last tip up to the failing one on which this check is known to have passed, else the last before it on which all checks were; null when none is. */
+  /** The last tip up to the failing one on which this check is known to have passed, else the last before it on which all checks were; null when none is, and for one on a base branch or a merge queue, whose `lastPass` says it. */
   passedAt: string | null;
-  /** The review that had passed the failing commit (passBefore); empty when none had. */
+  /** The reviews that had passed the failing commit, or the head commit of each pull request tied to it (passesBefore); empty when none had. */
   passedReviews: PassedReview[];
   /** The tasks started or reopened to fix it, by their recorded cause: certain, unlike `mayComeFrom`. */
   fixedBy: CandidateTask[];
@@ -137,15 +144,15 @@ export function tasksOfBranchReviews(store: Store): BranchReviewTasks[] {
 }
 
 function passedReviewsOf(store: Store, check: FailedCheck): PassedReview[] {
-  const review = passBefore(store, check);
-  if (review === null) return [];
-  let judged = review;
-  while (judged.runId === null && judged.carriedFrom !== null) {
-    const from = store.getReview(judged.carriedFrom);
-    if (from === null) break;
-    judged = from;
-  }
-  return [{ id: review.id, at: review.createdAt, run: judged.runId === null ? null : store.getRun(judged.runId) }];
+  return passesBefore(store, check).map(({ pullRequestId, review }) => {
+    let judged = review;
+    while (judged.runId === null && judged.carriedFrom !== null) {
+      const from = store.getReview(judged.carriedFrom);
+      if (from === null) break;
+      judged = from;
+    }
+    return { id: review.id, at: review.createdAt, pullRequestId, commit: review.commitSha, run: judged.runId === null ? null : store.getRun(judged.runId) };
+  });
 }
 
 /** Reads the work behind failed checks; a branch's tips and passes are read once for all of its checks. */
@@ -164,26 +171,41 @@ class WorkReader {
 
   workOf(check: FailedCheck): FailedCheckWork {
     const { store } = this;
-    const pullRequest = store.mirror.rowOf("pull_request", check.pullRequestId)!;
-    const { task_id: taskId, feature_id: featureId } = pullRequest;
-    let tasks: Task[] = [];
-    let passedAt: string | null = null;
-    if (typeof taskId === "string") tasks = [store.getTask(taskId)!];
-    else if (typeof featureId === "string") ({ tasks, passedAt } = this.candidates(featureId, check));
-    else tasks = store.pullRequestTasks.list(check.pullRequestId).map((link) => store.getTask(link.task)!);
-    const linked = typeof featureId === "string" || tasks.length > 0;
+    const held = pullRequestsOf(store, check).map(({ id, commit }) => ({ commit, row: store.mirror.rowOf("pull_request", id)! }));
+    const own = check.pullRequestId === null ? undefined : held[0]?.row;
+    const { tasks, passedAt } =
+      typeof own?.feature_id === "string" && typeof own.task_id !== "string"
+        ? this.candidates(own.feature_id, check)
+        : { tasks: [...new Map(held.toReversed().flatMap(({ row, commit }) => this.tasksOf(row, commit)).map((task) => [task.id, task])).values()], passedAt: null };
+    const linked = held.some(({ row }) => typeof row.feature_id === "string") || tasks.length > 0;
     return {
       check,
-      pullRequestUrl: String(pullRequest.url),
-      ending: endingOf(check, pullRequest.state),
+      pullRequestUrl: own === undefined ? null : String(own.url),
+      pullRequests: held.map(({ row, commit }) => ({ id: row.id, url: String(row.url), author: typeof row.author === "string" ? row.author : null, headCommit: commit })),
+      ending: endingOf(check, held.map(({ row }) => row.state)),
       repeats: store.failedChecks.repeatsOf(check),
-      author: typeof pullRequest.author === "string" ? pullRequest.author : null,
       linked,
       mayComeFrom: tasks.map((task) => this.withRuns(task)),
       passedAt,
       passedReviews: linked ? passedReviewsOf(store, check) : [],
       fixedBy: (this.fixes.get(check.id) ?? []).map((task) => this.withRuns(task)),
     };
+  }
+
+  private branchOf(featureId: string): Branch {
+    let branch = this.branches.get(featureId);
+    if (branch === undefined) this.branches.set(featureId, (branch = readBranch(this.store, featureId)));
+    return branch;
+  }
+
+  /** The tasks of a pull request at its commit `head`: its own task, or those folded up to there in that round of its feature branch, or those it holds commits of. */
+  private tasksOf({ id, task_id: taskId, feature_id: featureId }: MirroredRow, head: string | null): Task[] {
+    const { store } = this;
+    if (typeof taskId === "string") return [store.getTask(taskId)!];
+    if (typeof featureId !== "string") return store.pullRequestTasks.list(id).map((link) => store.getTask(link.task)!);
+    const branch = this.branchOf(featureId);
+    const place = head === null ? branch.moves.length - 1 : placeOf(store, branch, head).place;
+    return tasksFolded(branch.moves, roundStart(branch.moves, place), place);
   }
 
   /**
@@ -194,8 +216,7 @@ class WorkReader {
    * tasks are on the base branch already, so a failure of the next round does not come from them.
    */
   private candidates(featureId: string, check: FailedCheck): { tasks: Task[]; passedAt: string | null } {
-    let branch = this.branches.get(featureId);
-    if (branch === undefined) this.branches.set(featureId, (branch = readBranch(this.store, featureId)));
+    const branch = this.branchOf(featureId);
     const { moves, passed } = branch;
     const { place: failing, known } = placeOf(this.store, branch, check.headCommit);
     const ownPass = moves.findLastIndex((move, index) => index <= failing && move.commit === check.lastPass?.commit);
@@ -218,13 +239,13 @@ export function failedChecksOfTask(store: Store, task: Task): { startedToFix: Fa
 
 /**
  * One page of failed checks with the work each belongs to, the newest failure first, and how many the filter
- * matches in all; with `escapedReview`, only those whose commit the review had passed (passBefore), whether or not a
+ * matches in all; with `escapedReview`, only those whose commit the review had passed (passesBefore), whether or not a
  * task names them. That rule reads each failure, so the page is cut after it.
  */
 export function pageFailedCheckWork(store: Store, { escapedReview = false, ...filter }: FailedCheckFilter & { escapedReview?: boolean }): FailedCheckPage {
   let { checks, total } = store.failedChecks.pageFailedChecks(escapedReview ? { ...filter, limit: Number.MAX_SAFE_INTEGER, offset: 0 } : filter);
   if (escapedReview) {
-    const escaped = checks.filter((check) => passBefore(store, check) !== null);
+    const escaped = checks.filter((check) => passesBefore(store, check).length > 0);
     checks = escaped.slice(filter.offset, filter.offset + filter.limit);
     total = escaped.length;
   }
