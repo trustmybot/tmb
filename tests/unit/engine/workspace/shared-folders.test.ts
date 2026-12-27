@@ -1,11 +1,12 @@
 // Unit: a task worktree's shared folders are links into the main folder, except that a node_modules
 // is a real folder whose workspace packages point into the worktree (trustmybot/tmb#548).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SharedFolders, staleFoldersLine } from "../../../../src/engine/workspace/shared-folders.ts";
 import type { Git } from "../../../../src/engine/platform/index.ts";
+import { excludeLines, git, statusLines } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
 
@@ -86,9 +87,9 @@ describe("linking shared folders into a worktree", () => {
     const { main, done } = fixture();
     try {
       mkdirSync(path.join(main, "git/info"), { recursive: true });
-      const git = { run: () => ({ ok: true, stdout: path.join(main, "git"), stderr: "", code: 0 }) } as unknown as Git;
+      const git = { run: (_dir: string, args: string[]) => ({ ok: true, stdout: args.includes("--show-prefix") ? "" : path.join(main, "git"), stderr: "", code: 0 }) } as unknown as Git;
       expect(new SharedFolders(git).hide(main, ["node_modules"])).toBe(true);
-      expect(readFileSync(path.join(main, "git/info/exclude"), "utf8")).toContain("/node_modules");
+      expect(readFileSync(path.join(main, "git/info/exclude"), "utf8")).toBe("/node_modules\n");
     } finally {
       done();
     }
@@ -159,6 +160,86 @@ describe("linking shared folders when a lockfile differs", () => {
       expect(lstatSync(path.join(other, "cache"), { throwIfNoEntry: false })).toBeUndefined();
       expect(readFileSync(path.join(main, "bun.lock"), "utf8")).toBe("one\n");
       expect(realpathSync(path.join(wt, "cache"))).toBe(path.join(main, "cache"));
+    } finally {
+      done();
+    }
+  });
+});
+
+describe("linking shared folders for a project in a subfolder of its repo", () => {
+  /** A real repo whose project is at `folder`, with a workspace package beside it, and a worktree of its commit. */
+  function subfolderFixture(folder: string, lockfile: string | null = "same\n"): { app: string; wt: string; wtApp: string; done: () => void } {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "shared-subfolder-")));
+    const repo = path.join(root, "repo");
+    const app = path.join(repo, folder);
+    const wt = path.join(root, "wt");
+    mkdirSync(path.join(app, "src"), { recursive: true });
+    mkdirSync(path.join(repo, "packages/lib"), { recursive: true });
+    writeFileSync(path.join(app, "src/index.ts"), "// committed\n");
+    writeFileSync(path.join(repo, "packages/lib/index.ts"), "// committed\n");
+    if (lockfile !== null) writeFileSync(path.join(app, "bun.lock"), lockfile);
+    git(root, "init", "-q", "-b", "main", repo);
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "first");
+    git(repo, "worktree", "add", "-q", "--detach", wt);
+    mkdirSync(path.join(app, "node_modules/left-pad"), { recursive: true });
+    symlinkSync(path.join(repo, "packages/lib"), path.join(app, "node_modules/lib"), "dir");
+    symlinkSync(path.join(app, "src"), path.join(app, "node_modules/self"), "dir");
+    mkdirSync(path.join(app, "cache"));
+    writeFileSync(path.join(app, "cache/kept.txt"), "kept\n");
+    return { app, wt, wtApp: path.join(wt, folder), done: () => rmSync(root, { recursive: true, force: true }) };
+  }
+
+  for (const [title, folder, lockfile] of [
+    ["equal lockfiles", "app", "same\n"],
+    ["no lockfile", "app", null],
+    ["a nested folder with gitignore's special characters", "apps/pk[g]", "same\n"],
+  ] as const) {
+    test(`${title}: the folders are linked in the worktree's project folder, none at its top, and git status stays clean`, () => {
+      const { app, wt, wtApp, done } = subfolderFixture(folder, lockfile);
+      try {
+        expect(new SharedFolders().link(app, wt, ["node_modules", "cache"])).toEqual({ missing: [], stale: null });
+        expect(realpathSync(path.join(wtApp, "cache"))).toBe(path.join(app, "cache"));
+        expect(realpathSync(path.join(wtApp, "node_modules/left-pad"))).toBe(path.join(app, "node_modules/left-pad"));
+        expect([existsSync(path.join(wt, "node_modules")), existsSync(path.join(wt, "cache"))]).toEqual([false, false]);
+        expect(statusLines(wt)).toEqual([]);
+      } finally {
+        done();
+      }
+    });
+  }
+
+  test("a workspace package inside the repo resolves to the worktree's copy, in the project's folder or outside it", () => {
+    const { app, wt, wtApp, done } = subfolderFixture("app");
+    try {
+      new SharedFolders().link(app, wt, ["node_modules"]);
+      expect(realpathSync(path.join(wtApp, "node_modules/lib"))).toBe(path.join(wt, "packages/lib"));
+      expect(realpathSync(path.join(wtApp, "node_modules/self"))).toBe(path.join(wtApp, "src"));
+    } finally {
+      done();
+    }
+  });
+
+  test("a lockfile that differs in the project's folder withholds the links and is named, by link and by staleLine", () => {
+    const { app, wt, wtApp, done } = subfolderFixture("app");
+    try {
+      expect(new SharedFolders().staleLine(app, wt, ["cache"])).toBeNull();
+      writeFileSync(path.join(app, "bun.lock"), "other\n");
+      const stale = { folders: ["node_modules", "cache"], lockfiles: ["bun.lock"] };
+      expect(new SharedFolders().link(app, wt, ["node_modules", "cache"])).toEqual({ missing: [], stale });
+      expect(new SharedFolders().staleLine(app, wt, ["node_modules", "cache"])).toBe(staleFoldersLine(stale));
+      for (const dir of [wt, wtApp]) expect([existsSync(path.join(dir, "node_modules")), existsSync(path.join(dir, "cache"))]).toEqual([false, false]);
+    } finally {
+      done();
+    }
+  });
+
+  test("the exclude line names the project's folder, and is written once", () => {
+    const { app, done } = subfolderFixture("app");
+    try {
+      expect(new SharedFolders().hide(app, ["node_modules"])).toBe(true);
+      expect(new SharedFolders().hide(app, ["node_modules"])).toBe(false);
+      expect(excludeLines(app)).toEqual(["/app/node_modules"]);
     } finally {
       done();
     }

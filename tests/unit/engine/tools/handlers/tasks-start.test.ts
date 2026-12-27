@@ -115,6 +115,30 @@ describe("task_start", () => {
     expect(readFileSync(path.join(project, "bun.lock"), "utf8")).toBe("old\n");
   });
 
+  test("a project in a subfolder of its repo gets the shared folders in that subfolder of the worktree, hidden from git status", () => {
+    const app = path.join(project, "app");
+    mkdirSync(app);
+    writeFileSync(path.join(app, "bun.lock"), "same\n");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "an app in a subfolder");
+    mkdirSync(path.join(app, "node_modules", "dep"), { recursive: true });
+    const opened = openCopiedProjectStore(app);
+    if (!opened.ok) throw opened.error;
+    try {
+      writeSetting(opened.store, HUMAN, "base_branch", "main");
+      writeSetting(opened.store, HUMAN, "shared_folders", ["node_modules"]);
+      const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
+      featureStart(opened.store, HUMAN, { name: "feat/app" }, { projectDir: app });
+      const started = taskStart(opened.store, PLANNER, spec({ issue_id: issue }), { projectDir: app });
+      expect(started.notLinkedStale).toBeUndefined();
+      expect(realpathSync(path.join(started.worktree, "app", "node_modules", "dep"))).toBe(path.join(app, "node_modules", "dep"));
+      expect(existsSync(path.join(started.worktree, "node_modules"))).toBe(false);
+      expect(git(started.worktree, "status", "--porcelain")).toBe("");
+    } finally {
+      opened.store.close();
+    }
+  });
+
   test("with no shared folders, the worktree links nothing and the start names nothing", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(started.notLinked).toBeUndefined();

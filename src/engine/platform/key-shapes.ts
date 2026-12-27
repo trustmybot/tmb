@@ -72,10 +72,18 @@ const shapes = (...sk: readonly string[]): readonly string[] => [
 
 const IN_TEXT = shapes(String.raw`${WORD}sk-${PART}{16,}`).map((shape) => new RegExp(shape, "g"));
 
+const VENDOR_START = String.raw`${WORD}sk-(?:ant|proj|svcacct|admin|or-v\d+)-`;
+/** Further on in the same word, a part between hyphens or underscores that no name has: a key's. */
+const KEY_PART_AHEAD = `(?=${PART}*?(?<![A-Za-z0-9])(?!${NAME_WORD}(?![A-Za-z0-9])))`;
+// Not sk-admin-dashboard-redesign: a vendor's word, then plain words alone, is a name. One part of 16 characters is no plain word.
+// The part is searched for: a pattern that repeats over the plain words keeps each step to go back to, and on a long name the engine gives up and finds nothing.
+// Only the first such start in a word is tried: where a name follows it, no later one starts a key, and trying each would read the rest again.
+const VENDOR_KEY = `${VENDOR_START}(?<!${VENDOR_START}${PART}*?${VENDOR_START})${KEY_PART_AHEAD}${PART}{16,}`;
+
 // Not sk-llama-3-8b-instruct, sk-kimi-k2-instruct or mask-sk-base-uncased: a vendor's word follows, or one long run with no hyphen that no hyphen precedes.
 // With no vendor's word, the run holds a digit and is as long as the shortest key of that form, 32 characters: sk-add_retry_to_uploader is a branch, and so is sk- and a commit's hash.
 const KEYS_IN_NAME = shapes(
-  String.raw`${WORD}sk-(?:ant|proj|svcacct|admin|or-v\d+)-${PART}{16,}`,
+  VENDOR_KEY,
   String.raw`(?:(?<!${PART})|${ESCAPED})sk-(?!${HASH}(?!${PART}))(?:(?:None|kimi|cp)-[A-Za-z0-9_]{20,}|(?=[A-Za-z_]*[0-9])[A-Za-z0-9_]{32,})`,
 );
 const IN_NAME = [
