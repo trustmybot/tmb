@@ -59,7 +59,7 @@ Choose the first row that can hold it:
 | A sentence in the project's rules, a role's text or a skill | Only judgment can decide it |
 | Nothing | It costs more than it saves |
 
-Write the causes, their counts and the changes on the ledger now, as one note, before you go on. It is a record and changes nothing, so write it even when the user asked you to change nothing yet.
+Write on the ledger now, as one note, before you go on: the start and end of both parts, the causes, their counts and the changes. The next look starts where this one ends. It is a record and changes nothing, so write it even when the user asked you to change nothing yet.
 
 #### Step 5: Try each change on the second part
 Read the second part as in Step 3. For each change count what it would have caught there:
@@ -81,10 +81,10 @@ A cause that lies in tmb itself, not in the project: the tmb-feedback skill.
 #### Step 8: Record it
 Do this in the same turn as the change, or right after a refusal: the next look finds only what the ledger holds. A note on the change's own issue, or in your own memory, does not replace it.
 Call MCP tool: `issue_note`
-Parameters: issue_id (the ledger), kind `note`, body (the end of the time you read; each change with its issue; the figure it should move, as it is now; which were refused, and why)
+Parameters: issue_id (the ledger), kind `note`, body (each change with its issue; the figure it should move, as it is now; which were refused, and why)
 
 #### Step 9: Judge the earlier changes
-At each look, take the earlier changes from the ledger first. For each, count its cause since it landed, in the same way as before.
+At each look, take the earlier changes from the ledger first. For each, count its cause since it landed, in the same way as before: in the first part at Step 4, in the second only once Step 5 has read it. Judge it when both are counted.
 
 | What you see | Do |
 |---|---|
