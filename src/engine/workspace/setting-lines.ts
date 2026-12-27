@@ -70,10 +70,10 @@ function syncSetText(sync: SyncSettings): string {
   return keys.map(([key, value]) => `${key} ${Array.isArray(value) ? `[${value.join(", ")}]` : value}${key === "issues.push" ? postsText(value as string[]) : ""}`).join(", ") || "(nothing set)";
 }
 
-/** The tests of a review in a line: each command and report, a part's after its name. */
+/** The tests of a review in a line: each command, report and retry, a part's after its name. */
 function prTestsText(tests: PrTests): string {
   const suites = [{ name: "", suite: tests }, ...PR_TESTS_PARTS.map((part) => ({ name: `${part} `, suite: tests[part] }))];
-  return suites.flatMap(({ name, suite }) => (suite?.command === undefined ? [] : [`${name}${JSON.stringify(suite.command)}, report ${suite.report}`])).join(", ");
+  return suites.flatMap(({ name, suite }) => (suite?.command === undefined ? [] : [`${name}${JSON.stringify(suite.command)}, report ${suite.report}${suite.retry === undefined ? "" : `, retry ${JSON.stringify(suite.retry)}`}`])).join(", ");
 }
 
 /** One repo's policy in a line: its base branch and checks, or exempt. */

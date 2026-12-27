@@ -144,6 +144,39 @@ describe("opening a review", () => {
     expect(ran()).toEqual([`${first} ${base} ${first}`, `${broken} ${first} ${broken}`, `${base} ${first} ${broken}`, `${fixed} ${first} ${fixed}`, `${unreached} ${fixed} ${unreached}`]);
   });
 
+  describe("with a retry", () => {
+    /** Sets a retry that copies `from` to the report and logs its files, and returns what the retries logged, one line each. */
+    const retryFrom = (from: string) => {
+      writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml", retry: `cp ${from} out.xml; echo retry {files} >> '${logged()}'` });
+      return () => readFileSync(logged(), "utf8").trim().split("\n");
+    };
+
+    /** The report of the suite file with `cases`, and of another whose test passes, so that no more than half of the files fail. */
+    const besideOther = (cases: Outcomes) => report(cases).replace("</testsuites>", '<testsuite name="other.test.ts"><testcase name="rests"/></testsuite></testsuites>');
+
+    test("a test that passes the second time opens the review, every brief names it, the base does not run, and the record times both runs", async () => {
+      await branch({ greets: "passed" }, besideOther({ greets: "failed", waves: "passed" }), false, { "again.xml": report({ greets: "passed" }) });
+      const ran = retryFrom("again.xml");
+      const { tests } = await open("standard");
+      expect(tests!.results).toMatchObject([{ passed: 3, baseNotRun: true, failingOnBoth: [], flaky: ["suite.test.ts > greets"] }]);
+      expect(tests!.means).toContain("Those in flaky failed at the tip and passed");
+      expect((await brief(reviewer())).tests).toEqual(tests!);
+      expect((await hand()).covered).toBe(true);
+      expect(ran()).toEqual(["run", "retry suite.test.ts"]);
+      expect(store.listSuiteRuns(feature().id)).toMatchObject([{ at: "tip", problem: null }, { at: "tip", problem: null }]);
+    });
+
+    test("a test that fails twice and passed on the base refuses, saying so, with no whole run at the base", async () => {
+      await branch({ greets: "passed", waves: "failed" }, besideOther({ greets: "failed", waves: "failed" }), false);
+      const ran = retryFrom("results.xml");
+      const { message } = await asyncRefusal(() => open("standard"));
+      expect(message).toContain('"suite.test.ts > greets". Each failed twice at the tip');
+      expect(message).not.toContain("waves");
+      expect(ran()).toEqual(["run", "retry suite.test.ts", "retry suite.test.ts"]);
+      expect(store.listSuiteRuns(feature().id).map(({ at }) => at)).toEqual(["tip", "tip", "base"]);
+    });
+  });
+
   test("the answers of a panel carry the result too", async () => {
     await clean();
     const { tests } = await open("panel");

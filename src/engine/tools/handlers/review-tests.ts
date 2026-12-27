@@ -2,7 +2,7 @@
 // runs them once, when the planner opens the review; everything here reads the outcomes kept then and runs nothing.
 import path from "node:path";
 import { runGit } from "../../platform/index.ts";
-import { keptCleanResult } from "../../gates/index.ts";
+import { keptCleanResult, REGRESSIONS_NAMED } from "../../gates/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { prTestsOf, readSettings, type TestSuite } from "../../workspace/index.ts";
 import { ASKED_REVIEWS, type AskedReview, REVIEW_STRATEGIES } from "./common.ts";
@@ -26,8 +26,8 @@ export function suitesOfReview(store: Store, dir: string, feature: Feature, stra
   if (docsOnlyAt(store, dir, feature, tip)) return [];
   const set = prTestsOf(readSettings(store), feature.repo);
   return ASKED_REVIEWS.slice(0, ASKED_REVIEWS.indexOf(strategy) + 1).flatMap((each) => {
-    const { command, report } = (each === LOWEST_REVIEW ? set : set?.[each]) ?? {};
-    return command === undefined || report === undefined ? [] : [{ strategy: each, command, report }];
+    const { command, report, retry } = (each === LOWEST_REVIEW ? set : set?.[each]) ?? {};
+    return command === undefined || report === undefined ? [] : [{ strategy: each, command, report, ...(retry !== undefined && { retry }) }];
   });
 }
 
@@ -44,6 +44,7 @@ const DOCS_ONLY = "This branch changes only docs, prompts, skills or images, so 
 const NONE_FOR_THIS = "The project names no tests for this review in its setting pr_tests, so none ran for it.";
 const NO_CLEAN_RESULT = " Those in noCleanResult have none at this tip: they did not run, or failed.";
 const SKIPPED_ON_BASE = " Those in failingSkippedOnBase fail at the tip and were skipped on the base, so the comparison cannot say whether the branch broke them.";
+const FLAKY = " Those in flaky failed at the tip and passed when tmb ran their files again there, so they count as passed.";
 const NOT_OPENED =
   "The review's tests have no clean result at this tip, so no reviewer starts and there is nothing to review yet: the planner opens the review by calling feature_brief with review standard, deep or panel, which runs them. A reviewer stops here and tells the planner so.";
 
@@ -70,9 +71,9 @@ export function commitsBefore(dir: string, tip: string, base: string): string[] 
   return !listed.ok ? [] : listed.stdout.split("\n").filter((commit) => commit !== "" && commit !== tip);
 }
 
-/** The first of `names`, each cut to length, and how many are left out. */
-function capped(names: readonly string[]): { named: string[]; leftOut: number } {
-  const named = names.slice(0, FAILING_NAMED).map((name) => (name.length <= FAILING_NAME_MAX ? name : `${name.slice(0, FAILING_NAME_MAX - 1)}…`));
+/** The first `most` of `names`, each cut to length, and how many are left out. */
+function capped(names: readonly string[], most: number = FAILING_NAMED): { named: string[]; leftOut: number } {
+  const named = names.slice(0, most).map((name) => (name.length <= FAILING_NAME_MAX ? name : `${name.slice(0, FAILING_NAME_MAX - 1)}…`));
   return { named, leftOut: names.length - named.length };
 }
 
@@ -96,6 +97,7 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
     }
     const both = capped(clean.failingOnBoth);
     const skipped = capped(clean.skippedOnBase);
+    const flaky = capped(clean.flaky ?? [], REGRESSIONS_NAMED);
     results.push({
       strategy: suite.strategy,
       command: clean.command,
@@ -109,6 +111,8 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
       ...(both.leftOut > 0 ? { failingOnBothLeftOut: both.leftOut } : {}),
       ...(skipped.named.length > 0 ? { failingSkippedOnBase: skipped.named } : {}),
       ...(skipped.leftOut > 0 ? { failingSkippedOnBaseLeftOut: skipped.leftOut } : {}),
+      ...(flaky.named.length > 0 ? { flaky: flaky.named } : {}),
+      ...(flaky.leftOut > 0 ? { flakyLeftOut: flaky.leftOut } : {}),
     });
   }
   const open = noCleanResult.every((each) => each !== strategy && stricterReview(each, strategy) === each);
@@ -117,6 +121,7 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
   const means = [
     !open ? NOT_OPENED : results.length === 0 ? NONE_FOR_THIS : RAN,
     open && results.some((result) => result.failingSkippedOnBase !== undefined) ? SKIPPED_ON_BASE : "",
+    results.some((result) => result.flaky !== undefined) ? FLAKY : "",
     buildsOnNote(strategiesOf((result) => result.buildsOn !== undefined)),
     noneReachedNote(strategiesOf(noneReached)),
     emptyNote(strategiesOf((result) => result.noTest === true && !noneReached(result))),
