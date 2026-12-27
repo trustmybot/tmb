@@ -203,7 +203,7 @@ Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three a
 | `sending` | A sync is posting it, or no answer came, so it may be on the remote already. After its `sending_until`, a whole read of the issues, or of its issue's comments, finds it there; one that began at least two minutes later and does not find it sets it waiting again. Where no read can tell, it stays, and `why` says so |
 | `refused` | The remote refused its text or a field, its text holds a bare record id, or a comment's issue is gone from the remote. An edit of the issue makes its row wait again; a note or a decision has no edit |
 | `sent` | It is on the remote |
-| `dropped` | It is not posted: its issue was closed first, or `sync.issues.push` no longer names its kind or the direction is `pull`, at the next sync or at once with a write to the issue. Only the user's edit queues the issue again, in a new row |
+| `dropped` | It is not posted: its issue was closed first, or `sync.issues.push` no longer names its kind or the direction is `pull`, at the next sync, or at once with a write to the issue or a save on the dashboard's Sync card. Only the user's edit queues the issue again, in a new row |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay.
 

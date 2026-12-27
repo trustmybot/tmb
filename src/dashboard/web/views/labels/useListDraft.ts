@@ -1,7 +1,7 @@
 // The state of an edit of a list saved whole, the labels or the types: the draft, the rows open as
 // fields, and a save that is refused, waits for the user's yes, or was made.
 import type { LabelList, ProjectLabels } from '../../api/index.ts';
-import { type CarriedChange, carriedChanges, type Draft, duplicateOf, isChanged, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withNewLabel, withoutEntry } from './draft.ts';
+import { type CarriedChange, carriedChanges, changeText, type Draft, duplicateOf, isChanged, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withNewLabel, withoutEntry } from './draft.ts';
 import type { RowActions } from './LabelGroup.tsx';
 import type { SaveBarProps } from './SaveBar.tsx';
 
@@ -87,12 +87,12 @@ export function useListDraft({ noun, list, start, data, editing, setEditing, bus
     refusal,
     actions,
     saveBar: {
-      noun,
+      setting: `${noun}s`,
       changed: isChanged(draft),
       saved: editing.saved,
       busy,
       refusal: refusal?.entry === null ? refusal.message : null,
-      confirming: editing.confirming ? carried : null,
+      confirming: editing.confirming ? { lines: carried.map(changeText), note: `No issue is rewritten: each keeps the ${noun} it has.` } : null,
       onSave: requestSave,
       onConfirm: save,
       onKeepEditing: () => setEditing({ ...editing, confirming: false }),

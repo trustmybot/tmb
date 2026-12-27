@@ -15,7 +15,7 @@ export const TRAJECTORY_PAGES = (Object.keys(TRAJECTORY_PAGE_NAME) as Trajectory
 const PAGE_TABS: readonly NavTab[] = TRAJECTORY_PAGES.map(({ key, label, icon }) => [key, label, icon]);
 
 /** The address segments of the pages nested under Issues. */
-const UNDER_ISSUES = ['milestones', 'labels', 'types'];
+const UNDER_ISSUES = ['milestones', 'labels', 'types', 'sync'];
 
 const isTrajectoryPage = (key: unknown): key is TrajectoryPage => typeof key === 'string' && Object.hasOwn(TRAJECTORY_PAGE_NAME, key);
 

@@ -9,6 +9,7 @@ export { type ChoiceFieldName, valuesOf } from './issueWrites.ts';
 export { conflictsIn, type FieldConflict, keptIn, type PendingChange, type PendingValue } from './client.ts';
 export { isEditChanged, isRefusal, isStale, type Milestone, type MilestoneChange, type MilestoneDetail, useMilestoneCreate, useMilestoneWrite } from './client.ts';
 export { type IssueCount, type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
+export { type ProjectSync, type QueuedPost, type RepoSync, type SyncPush, useSyncSave } from './client.ts';
 export { readTheme, saveTheme } from './client.ts';
 export { type Identity } from './client.ts';
 export { type InsightChangeImpact, type InsightExplore, type Pivot, type PivotAggregate, type PivotCell, type PivotDimension, type PivotMeasure } from './client.ts';
