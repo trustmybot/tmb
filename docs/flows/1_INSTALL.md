@@ -210,7 +210,7 @@ The mode is one value per machine for each channel's program. The user tells the
 - **Edge case 2.** A look fails, as with no network. No session is disturbed; `tmb doctor` shows the mode and the last look's outcome, reason and time. When looks or installs have failed for a day in which sessions were in use, the planner's session start says so, with the reason.
 - **Edge case 3.** A session's tool server is older than the installed build. It never puts its own newer build in that one's place: what it kept is dropped, and the installed program looks for itself.
 - **Edge case 4.** The process of a look ends half-way. Its claim holds nothing back, and the next look comes an interval later.
-- **Edge case 5.** A host has no event for a prompt, as Antigravity. In mode `notify` its planner tells of the build at the next session start.
+- **Edge case 5.** A host has no event for a prompt, as Antigravity. In mode `notify` its planner tells of the build at the next session start or before the main agent's next model call, whichever comes first.
 - **Edge case 6.** Another tmb installs a build while a look is under way. The look installs nothing and keeps no failure: the other's outcome stands.
 - **Edge case 7.** tmb's state folder cannot be written. No look can claim its interval, so prompts and tool calls start none.
 

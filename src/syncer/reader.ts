@@ -466,8 +466,27 @@ export async function readReviewed(options: { repo: Repo; ask: Ask; login: strin
   return { numbers, left: cut ? place() : null, refusal: null, forGood: false };
 }
 
+/** An ask for nodes by their remote ids: what to ask, and what to do with each answer. */
+type NodesAsk<Name> = {
+  repo: Repo;
+  ask: Ask;
+  ids: readonly string[];
+  now?: Date;
+  /** The field groups left out; the asking adds those the remote lacks. */
+  without: Set<Name>;
+  /** The query as `without` stands now. */
+  query: () => string;
+  /** The field groups an answer's errors say the remote lacks a field of. */
+  lacked: (errors: readonly unknown[]) => Name[];
+  take: (nodes: readonly unknown[]) => void;
+  /** Told of each answer before it is used; true drops the answer and asks its batch once more. */
+  asksAgain?: (headers: Readonly<Record<string, string>>, read: NodesRead<Name>) => boolean;
+};
+/** How an ask for nodes ended: `missed` are the ids neither answered nor rejected. */
+export type NodesAnswer = Pick<DetailsAnswer, "missed" | "requests" | "failure" | "rejected">;
+
 /**
- * Asks for what a list leaves out of these items, by their remote ids, in batches of at most
+ * Asks for these items by their remote ids, in batches of at most
  * DETAILS_BATCH, one after another. An id asked twice is asked once. A batch the remote rejects
  * whole, an answer that holds no nodes, is split in halves and each half asked again, one after
  * another, and a half it rejects whole is split again: an id it rejects even when asked alone, with
@@ -481,48 +500,29 @@ export async function readReviewed(options: { repo: Repo; ask: Ask; login: strin
  * as missed. A gateway timeout, a 502 or a 504, is GitHub's answer to a query that took too long, so
  * it is split the same way. A remote that rejects the query because it lacks a field of one of the
  * field groups, as an older GitHub Enterprise Server does, is asked the batch again without the groups
- * its errors name, and so is every later batch of this call; what those hold is then left out. So are the
- * Projects when the sign-in lacks their scope. With `lacksProjectScope` they are left out from the first ask, until an
- * answer's headers say the scope is granted: that batch is then asked once more with them.
- * `without` names groups the caller does not want, and `listFields` asks also for what the lists give of an item. Never throws.
+ * its errors name, and so is every later batch of this call; what those hold is then left out. Never throws.
  */
-export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName>; listFields?: boolean };
-export async function readDetails(options: ReadDetailsOptions): Promise<DetailsAnswer> {
-  const { repo, ask } = options;
+export async function askNodes<Name extends string>(options: NodesAsk<Name>): Promise<NodesAnswer> {
+  const { repo, ask, without } = options;
   const now = options.now ?? new Date();
   const ids = [...new Set(options.ids)];
-  const found = new Map<string, RemoteDetails>();
   const answered = new Set<string>();
   const rejected: { id: string; why: string }[] = [];
   let requests = 0;
-  const without = new Set<FieldGroupName>(options.without);
-  let leftOutUnasked = options.lacksProjectScope === true && !without.has("projects");
-  if (leftOutUnasked) without.add("projects");
-  let lacksScope: boolean | undefined;
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {
-      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: detailsQuery(options.linkState, without, options.listFields), variables: { ids: batch } } });
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: options.query(), variables: { ids: batch } } });
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
       if (refusal !== null) return { refusal, whole: answer.sent && (answer.status === 502 || answer.status === 504), namesNode: false };
       const sent = answer as Extract<Answer, { sent: true }>;
-      if (leftOutUnasked && grantsProjectScope(sent.headers)) {
-        // Once a call at most, whatever the next answer says.
-        leftOutUnasked = false;
-        without.delete("projects");
-        return await askOnce(batch);
-      }
-      const read = graphqlNodes(sent, now);
-      if (read.refusesScope) lacksScope = true;
-      else if ("nodes" in read && !without.has("projects")) lacksScope = false;
+      const read = graphqlNodes(sent, now, options.lacked);
+      if (options.asksAgain?.(sent.headers, read) === true) return await askOnce(batch);
       if ("lacked" in read && leaveOut(without, read.lacked).length > 0) return await askOnce(batch);
       if ("nodes" in read) {
         for (const id of batch) answered.add(id);
-        for (const node of read.nodes) {
-          const details = toDetails(node);
-          if (details !== null) found.set(details.remoteId, details);
-        }
+        options.take(read.nodes);
       }
       return read;
     } catch (error) {
@@ -566,10 +566,53 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
     const failure = await askBatch(ids.slice(at, at + DETAILS_BATCH));
     if (failure !== null) {
       const dropped = new Set(rejected.map((entry) => entry.id));
-      return { found, missed: ids.filter((id) => !answered.has(id) && !dropped.has(id)), requests, failure, rejected, lacksProjectScope: lacksScope };
+      return { missed: ids.filter((id) => !answered.has(id) && !dropped.has(id)), requests, failure, rejected };
     }
   }
-  return { found, missed: [], requests, failure: null, rejected, lacksProjectScope: lacksScope };
+  return { missed: [], requests, failure: null, rejected };
+}
+
+/**
+ * Asks for what a list leaves out of these items, by their remote ids, as askNodes asks. The Projects are left out as a
+ * lacked group is when the sign-in lacks their scope. With `lacksProjectScope` they are left out from the first ask, until an
+ * answer's headers say the scope is granted: that batch is then asked once more with them.
+ * `without` names groups the caller does not want, and `listFields` asks also for what the lists give of an item. Never throws.
+ */
+export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName>; listFields?: boolean };
+export async function readDetails(options: ReadDetailsOptions): Promise<DetailsAnswer> {
+  const { repo, ask, ids, now } = options;
+  const found = new Map<string, RemoteDetails>();
+  const without = new Set<FieldGroupName>(options.without);
+  let leftOutUnasked = options.lacksProjectScope === true && !without.has("projects");
+  if (leftOutUnasked) without.add("projects");
+  let lacksScope: boolean | undefined;
+  const answer = await askNodes<FieldGroupName>({
+    repo,
+    ask,
+    ids,
+    now,
+    without,
+    query: () => detailsQuery(options.linkState, without, options.listFields),
+    lacked: lackedGroups,
+    asksAgain: (headers, read) => {
+      if (leftOutUnasked && grantsProjectScope(headers)) {
+        // Once a call at most, whatever the next answer says.
+        leftOutUnasked = false;
+        without.delete("projects");
+        return true;
+      }
+      if (read.refusesScope) lacksScope = true;
+      else if ("nodes" in read && !without.has("projects")) lacksScope = false;
+      return false;
+    },
+    take: (nodes) => {
+      for (const node of nodes) {
+        const details = toDetails(node);
+        if (details !== null) found.set(details.remoteId, details);
+      }
+    },
+  });
+  return { found, ...answer, lacksProjectScope: lacksScope };
 }
 
 /** How many halves the split of a rejected batch of `size` ids asks at most: two at each level, enough to narrow it to one id. */
@@ -602,6 +645,7 @@ export function graphqlBody(answer: Extract<Answer, { sent: true }>, now: Date):
   return { body, errors, said, limited: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil } };
 }
 
+type NodesRead<Name> = { refusesScope: boolean } & ({ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacked: Name[] });
 /**
  * The nodes of a GraphQL answer. GraphQL answers 200 even for an error: a rate limit is a wait,
  * an id the remote no longer has is a null node beside a NOT_FOUND error, and an answer with no
@@ -610,7 +654,7 @@ export function graphqlBody(answer: Extract<Answer, { sent: true }>, now: Date):
  * of. `namesNode` says the errors name a node asked for: a NOT_FOUND or FORBIDDEN type, or a
  * path into `nodes`; a timeout or a query too large names none. `refusesScope` says they refuse the Projects for want of their scope.
  */
-function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { refusesScope: boolean } & ({ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacked: FieldGroupName[] }) {
+function graphqlNodes<Name>(answer: Extract<Answer, { sent: true }>, now: Date, lacked: NodesAsk<Name>["lacked"]): NodesRead<Name> {
   const { body, errors, said, limited } = graphqlBody(answer, now);
   if (limited !== null) return { refusal: limited, whole: false, namesNode: false, lacked: [], refusesScope: false };
   const refusesScope = refusesProjectScope(errors);
@@ -618,7 +662,7 @@ function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { ref
   if (!Array.isArray(nodes)) {
     const whole = body !== null && typeof body === "object" && !Array.isArray(body);
     const namesNode = errors.some((error) => error?.type === "NOT_FOUND" || error?.type === "FORBIDDEN" || (Array.isArray(error?.path) && error.path[0] === "nodes"));
-    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacked: lackedGroups(errors), refusesScope };
+    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacked: lacked(errors), refusesScope };
   }
   return { nodes, refusesScope };
 }

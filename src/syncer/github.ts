@@ -1,5 +1,5 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
-// file and in the paths below; nothing past it names the vendor.
+// file, in the paths below and in text-edits.ts; nothing past them names the vendor.
 import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type RemoteRelease, type RemoteReview, type RemoteTag } from "../engine/index.ts";
 import { RELEASE_LISTS } from "./types.ts";
 import type { ListFields, ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread, TimelineItem } from "./types.ts";
@@ -92,9 +92,9 @@ export function reviewedPath(repo: Repo, login: string, state: "open" | "closed"
   return `search/issues?q=${encodeURIComponent(terms.join(" "))}&sort=${created === undefined ? "updated" : "created"}&order=asc&per_page=${PAGE}`;
 }
 
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
-const login = (user: unknown): string | null => textOrNull((user as Json | null)?.login);
+export const text = (value: unknown): string => (typeof value === "string" ? value : "");
+export const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+export const login = (user: unknown): string | null => textOrNull((user as Json | null)?.login);
 const names = (list: unknown, key: string): string[] => (Array.isArray(list) ? list.map((one) => text(one?.[key])).filter((name) => name !== "") : []);
 
 const namesOrNull = (list: unknown, key: string): string[] | null => (Array.isArray(list) ? names(list, key) : null);
@@ -353,7 +353,7 @@ const ISSUE_EVENTS = [...SHARED_EVENTS, "PinnedEvent", "UnpinnedEvent"];
 const ISSUE_FIELD_EVENTS = ["IssueFieldAddedEvent", "IssueFieldChangedEvent", "IssueFieldRemovedEvent"];
 const PULL_REQUEST_EVENTS = [...SHARED_EVENTS, "MergedEvent", "ConvertToDraftEvent", "ReadyForReviewEvent", "ReviewRequestedEvent", "ReviewRequestRemovedEvent"];
 /** An event type as `itemTypes` names it: `RenamedTitleEvent` is RENAMED_TITLE_EVENT. */
-const itemType = (type: string): string => type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toUpperCase();
+export const itemType = (type: string): string => type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toUpperCase();
 const askTimeline = (types: readonly string[], alias = "timeline", more: (type: string) => string = () => ""): string =>
   `${alias}: timelineItems(itemTypes: [${types.map(itemType).join(", ")}], last: ${TIMELINE_PAGE}) { nodes { __typename ${types.map((type) => `... on ${type} { createdAt actor { login }${more(type)} }`).join(" ")} } }`;
 /** What a change of an issue field says beside when and who: the field, and the value it set; a removal sets none. */
@@ -365,7 +365,7 @@ const fieldEvent = (type: string): string => ` issueField { ... on IssueFieldCom
  * that lacks one field rejects the whole query, so its group is left out and the others are still read. `fields`
  * are the group's own on `on`, `types` the types only it reads, and `argument` the one a server refuses when it lacks a value the group gives it.
  */
-type LackableFields = { on: string; fields: readonly string[]; types?: readonly string[]; argument?: string };
+export type LackableFields = { on: string; fields: readonly string[]; types?: readonly string[]; argument?: string };
 type FieldGroup = LackableFields & { on: "Issue" | "PullRequest"; ask: (linked: string) => string };
 const FIELD_GROUPS = {
   // An issue's parent and its first 50 blocked-by issues, with whether the list goes on past them.
@@ -478,7 +478,7 @@ export const grantsProjectScope = (headers: Readonly<Record<string, string>>): b
   (headers["x-oauth-scopes"] ?? "").split(",").some((scope) => [PROJECT_SCOPE, "project"].includes(scope.trim()));
 
 /** Of these groups, those a GraphQL answer's errors say the remote lacks a field of, as a GitHub Enterprise Server without it answers: by each error's `extensions`, or by its message. */
-function lackedOf<Name extends string>(groups: readonly (readonly [Name, LackableFields])[], errors: readonly unknown[]): Name[] {
+export function lackedOf<Name extends string>(groups: readonly (readonly [Name, LackableFields])[], errors: readonly unknown[]): Name[] {
   const lacked = errors.flatMap((error): { type?: string; field?: string; argument?: string; ofIssueFields?: boolean }[] => {
     if (error === null || typeof error !== "object") return [];
     const { extensions, message } = error as Json;

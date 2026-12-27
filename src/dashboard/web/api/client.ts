@@ -35,7 +35,7 @@ export type AttentionWorkKind = 'task' | 'feature' | 'issue';
 export type AttentionEntry = {
   work_id: string;
   work_name: string;
-  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'decision_waits';
+  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'text_edited' | 'ticks_unconfirmed' | 'decision_waits';
   /** The commit sha or event id the condition rests on; the label, for a decision that waits. */
   revision: string;
   /** What resolves it: a tool, or an edit of the work. */

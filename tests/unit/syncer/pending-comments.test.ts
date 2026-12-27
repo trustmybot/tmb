@@ -56,9 +56,8 @@ describe("a queued note or decision", () => {
     expect(rowOf(id)).toEqual(after);
     expect(store.pendingPosts.lastSent({ commentId: id })).toMatchObject({ state: "sent", why: null, sendingUntil: null });
 
-    github.comments[0]!.body = "Edited there";
     later();
-    github.comments[0]!.updated_at = new Date(time).toISOString();
+    github.edit(github.comments[0]!, { body: "Edited there" }, "ann");
     for (let round = 0; round < 2; round++) await syncLater();
     expect(github.commented).toHaveLength(1);
     expect(rowCount()).toBe(1);

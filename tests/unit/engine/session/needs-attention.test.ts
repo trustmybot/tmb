@@ -358,3 +358,50 @@ describe("dedup, revisions and resolution", () => {
     expect(store.newestEventId()).toBe(before);
   });
 });
+
+describe("somebody else's edits on the remote", () => {
+  const issue = (body = "Mine"): string => store.mirror.createMirrored(SYNCER, "issue", { title: "Export", body, state: "open", remote: "github.com/o/r", remote_id: `I${store.listIssues({}).length}`, remote_url: `https://github.com/o/r/issues/${store.listIssues({}).length}` });
+  const edit = (owner: { issueId: string } | { commentId: string }, field: "title" | "body", state: "open" | "ticked", theirs = "Theirs"): string => {
+    store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs, attribution: { decided_by: null, agent_family: null }, address: "a", remoteUpdatedAt: null });
+    const { id, token } = store.remoteEdits.liveOf(owner, field)!;
+    const ann = { login: "ann", at: "2026-12-01T00:00:00Z", yours: false };
+    store.remoteEdits.judge(SYNCER, { id, token }, { state, editors: [ann], sure: true, tickers: new Map([["done", ann]]) });
+    return id;
+  };
+
+  test("open ones are one entry an issue that names how many texts, gone with the last answer; one in a change's conflict is not counted", () => {
+    const issueId = issue();
+    const commentId = store.appendComment(HUMAN, { issueId, kind: "note", body: "Mine" });
+    const ids = [edit({ issueId }, "title", "open"), edit({ commentId }, "body", "open")];
+    const entries = () => pendingExceptions(store).map(({ workId, cause, resolvedBy }) => [workId, cause, resolvedBy]);
+    expect(entries()).toEqual([[issueId, "text_edited", expect.stringContaining("2 edited texts")]]);
+    expect(openWork(store, OPEN_WORK_MAX)).toContain("text_edited (somebody else edited the user's text on GitHub, and it waits for their answer)");
+    store.remoteEdits.answer(HUMAN, ids[0]!, "mine");
+    expect(entries()).toEqual([[issueId, "text_edited", expect.stringContaining("1 edited text:")]]);
+    store.remoteEdits.answer(HUMAN, ids[1]!, "remote");
+    expect(entries()).toEqual([]);
+
+    const met = issue();
+    store.pendingChanges.keep(HUMAN, { issueId: met, field: "title", value: "Newer", base: "Mine", baseUpdatedAt: null, askedAt: new Date().toISOString(), state: "conflict", why: null, theirs: null });
+    edit({ issueId: met }, "title", "open");
+    expect(entries()).toEqual([]);
+  });
+
+  test("a tick is one entry in place of the missed close once the work is merged, and none after its confirmation closed the issue", () => {
+    const body = "## Required outcomes\n\n- [ ] done";
+    const ticked = body.replace("[ ]", "[x]");
+    const issueId = issue(body);
+    const id = edit({ issueId }, "body", "ticked", ticked);
+    store.mirror.updateMirrored(SYNCER, "issue", issueId, { body: ticked });
+    expect(named()).toEqual([]);
+    mergedWork(issueId);
+    expect(pendingExceptions(store)).toMatchObject([{ workId: issueId, cause: "ticks_unconfirmed", resolvedBy: "a check of the outcome ann ticked, then issue_confirm_ticks, or an untick on GitHub of what is not met" }]);
+    const title = edit({ issueId }, "title", "open");
+    expect(named()).toEqual([[issueId, "text_edited"]]);
+    store.remoteEdits.answer(HUMAN, title, "mine");
+    store.remoteEdits.confirm(HUMAN, id);
+    expect(named()).toEqual([[issueId, "close_missed"]]);
+    close(issueId);
+    expect(named()).toEqual([]);
+  });
+});

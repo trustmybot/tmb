@@ -375,10 +375,13 @@ describe("who asks, and from where", () => {
 });
 
 describe("the user's changes that GitHub did not take", () => {
+  const mirroredIssue = (): { issueId: string } => {
+    const remoteId = `I${store.newestEventId()}`;
+    return { issueId: store.mirror.createMirrored(SYNCER, "issue", { title: "Export", state: "open", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${remoteId}` }) };
+  };
   /** A mirrored issue with a change of its title. */
   const edit = (state: "waiting" | "sending" = "waiting"): { issueId: string; id: string } => {
-    const remoteId = `I${store.newestEventId()}`;
-    const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Export", state: "open", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${remoteId}` });
+    const { issueId } = mirroredIssue();
     const sendingUntil = state === "sending" ? new Date(Date.now() + 60_000).toISOString() : undefined;
     return { issueId, id: store.pendingChanges.keep(HUMAN, { issueId, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state, why: null, theirs: null, sendingUntil }).id };
   };
@@ -409,6 +412,20 @@ describe("the user's changes that GitHub did not take", () => {
     expect(lines(askPending(b))).toEqual([expect.stringContaining(`title of ${issueId}`)]);
     expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
     expect(store.deliveries.ofEvents(store.history(id).map((event) => event.id)).map(({ sessionId, rule }) => [sessionId, rule])).toEqual([[b, "doing"], [b, "doing"]]);
+  });
+
+  test("somebody else's edit of a title or of a comment is told once to the session the rules pick by its issue, and to no other", () => {
+    const { issueId } = mirroredIssue();
+    task(b, issueId);
+    const commentId = store.appendComment(HUMAN, { issueId, kind: "note", body: "Mine" });
+    for (const [owner, field] of [[{ issueId }, "title"], [{ commentId }, "body"]] as const) {
+      store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs: "Theirs", attribution: { decided_by: null, agent_family: null }, address: "a", remoteUpdatedAt: null });
+      expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
+      store.remoteEdits.judge(SYNCER, store.remoteEdits.liveOf(owner, field)!, { state: "open", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z", yours: false }], sure: true });
+      expect([a, c].map(askPending)).toEqual(["", ""]);
+      expect(lines(askPending(b))).toEqual([expect.stringContaining('"ann" edited the')]);
+      expect(askPending(b)).toBe("");
+    }
   });
 
   test("one that no rule gives to fewer sessions is told once to each open one; one GitHub took gets no delivery", () => {

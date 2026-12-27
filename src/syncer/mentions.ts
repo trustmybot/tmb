@@ -74,7 +74,8 @@ export function teamsMentioned(post: Post, owner: string, teams: ReadonlySet<str
 
 type Post = { body: string; author: string | null };
 
-function isByAccount(post: Post, logins: ReadonlySet<string> | null): boolean {
+/** Whether one of the logins, in any letter case, is the author; an author not known is none of them. */
+export function isByAccount(post: Pick<Post, "author">, logins: ReadonlySet<string> | null): boolean {
   const author = post.author?.toLowerCase();
   return author !== undefined && [...(logins ?? [])].some((login) => login.toLowerCase() === author);
 }
