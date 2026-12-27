@@ -932,10 +932,10 @@ const listedRemoteCheckOf = (check: FailedRemoteCheck, intents: WorkIntents): Li
   host: null,
   stopCause: null,
   startedAt: check.ended_at,
-  intents: intents.of({ pullRequest: check.pull_request_id }),
+  intents: [...new Set(check.pull_requests.flatMap(({ id }) => intents.of({ pullRequest: id })))],
   durationMs: null,
   ...NO_USAGE,
-  texts: [`remote_check:${check.id}`, check.name, check.pull_request_url],
+  texts: [`remote_check:${check.id}`, check.name, check.branch, ...check.pull_requests.map(({ url }) => url)],
 });
 
 const mostHeldFirst = (options: Iterable<FilterOption>): FilterOption[] =>
@@ -1649,7 +1649,7 @@ export class RecordQueries {
       sessions: every ? (this.db.query("SELECT count(*) AS n FROM sessions").get() as { n: number }).n : runs.sessions,
       days: this.runDays(tzOffset, repo, kept).size,
       checks: this.countIn(repo, "FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, []),
-      failedChecks: failedRemoteCheckCount(this.store, this.pullRequestIdsIn(repo)),
+      failedChecks: failedRemoteCheckCount(this.store, this.repoIdOf(repo)),
       gateDecisions: this.countIn(repo, "FROM gate_decisions g", GATE_IN_REPO, []),
     };
   }
@@ -2170,7 +2170,9 @@ export class RecordQueries {
   /** A failure counts in the period its check ended in, or was recorded in when the remote names no time. */
   private remoteFailures(window: InsightWindow, repo: string | undefined, works: WorkBindings): RemoteFailures {
     const checks = this.failedChecks(Number.MAX_SAFE_INTEGER, repo);
-    const failed = checks.filter((check) => isInWindow(window, check.ended_at ?? check.recorded_at) && window.keeps({ pullRequest: check.pull_request_id }));
+    // One tied to no pull request belongs to no work.
+    const isKept = ({ pull_requests: held }: FailedRemoteCheck) => (held.length === 0 ? window.keeps({}) : held.some(({ id }) => window.keeps({ pullRequest: id })));
+    const failed = checks.filter((check) => isInWindow(window, check.ended_at ?? check.recorded_at) && isKept(check));
     const escaped = (checks: FailedRemoteCheck[]) => checks.filter((check) => check.escaped_review).length;
     const remotelyChecked = this.remotelyChecked();
     const recorded = (held: ReadonlyArray<BoundPullRequest | null>) => failed.length > 0 || held.some((pullRequest) => pullRequest !== null && remotelyChecked.has(pullRequest.id));
@@ -2185,7 +2187,7 @@ export class RecordQueries {
 
   /** The pull requests whose remote checks ended, as the record holds it. */
   private remotelyChecked(): ReadonlySet<string> {
-    const checked = this.all("SELECT p.id FROM pull_requests p WHERE p.checks NOT IN ('pending', 'expected') OR EXISTS (SELECT 1 FROM failed_checks c WHERE c.pull_request_id = p.id)");
+    const checked = this.all("SELECT p.id FROM pull_requests p WHERE p.checks NOT IN ('pending', 'expected') OR EXISTS (SELECT 1 FROM failed_checks c WHERE c.pull_request_id = p.id) OR EXISTS (SELECT 1 FROM failed_check_pull_requests tie WHERE tie.pull_request_id = p.id)");
     return new Set(checked.map(({ id }) => String(id)));
   }
 
@@ -2193,14 +2195,14 @@ export class RecordQueries {
     const passed = this.inWindow(window, repo, `SELECT v.created_at AS at, v.feature_id, v.commit_sha, ${REVIEW_WORK} AS bound_work ${REVIEW_FROM}`, REVIEW_IN_REPO, "v.created_at", [...WHOLE_BRANCH_REVIEWS, `v.verdict = '${VERDICT_PASS}'`]).filter((review) =>
       window.keeps({ feature: review.feature_id }),
     );
-    const failuresOn = Map.groupBy(this.all("SELECT c.id, c.pull_request_id, c.head_commit FROM failed_checks c"), (check) => JSON.stringify([check.pull_request_id, check.head_commit]));
+    const failuresOn = Map.groupBy(checks.flatMap((check) => check.pull_requests.map((held) => ({ id: check.id, on: JSON.stringify([held.id, held.head_commit]) }))), ({ on }) => on);
     const reviews = passed.flatMap((review) => {
       const pullRequest = works.pullRequestOf(review.bound_work);
       return pullRequest === null ? [] : [{ at: Date.parse(String(review.at)), pullRequest, failures: failuresOn.get(JSON.stringify([pullRequest.id, review.commit_sha])) ?? [] }];
     });
     const escapedAt = new Map(checks.filter((check) => check.escaped_review).map((check) => [check.id, Date.parse(check.ended_at ?? check.recorded_at)]));
     const failed = reviews.filter((review) => review.failures.length > 0);
-    const failedAfter = failed.filter((review) => review.failures.some(({ id }) => (escapedAt.get(String(id)) ?? Number.NEGATIVE_INFINITY) >= review.at));
+    const failedAfter = failed.filter((review) => review.failures.some(({ id }) => (escapedAt.get(id) ?? Number.NEGATIVE_INFINITY) >= review.at));
     const measured = recorded(reviews.map((review) => review.pullRequest));
     const pullRequestsOf = (held: typeof reviews) => new Set(held.map((review) => review.pullRequest.id)).size;
     return {
@@ -2214,12 +2216,11 @@ export class RecordQueries {
   }
 
   private escapes(failed: FailedRemoteCheck[]): EscapedPullRequest[] {
-    const names = new Map(this.all("SELECT p.url, COALESCE(p.title, p.url) AS name FROM pull_requests p").map((p) => [String(p.url), String(p.name)]));
-    const passed = failed.flatMap((check) => (check.passed_review_at === null ? [] : [{ ...check, reviewedAt: check.passed_review_at }]));
-    return [...Map.groupBy(passed, (check) => check.pull_request_url)].map(([url, checks]) => ({
-      id: checks[0]!.pull_request_id,
-      url,
-      name: names.get(url)!,
+    const pullRequests = new Map(this.all("SELECT p.id, p.url, COALESCE(p.title, p.url) AS name FROM pull_requests p").map((p) => [String(p.id), { url: String(p.url), name: String(p.name) }]));
+    const passed = failed.flatMap((check) => check.passed_reviews.map((review) => ({ ...check, reviewed: review.pull_request_id, reviewedAt: review.at })));
+    return [...Map.groupBy(passed, (check) => check.reviewed)].map(([id, checks]) => ({
+      id,
+      ...pullRequests.get(id)!,
       verdict: VERDICT_PASS,
       reviewedAt: checks.map((check) => check.reviewedAt).sort().at(-1)!,
       checks: checks.map((check) => ({ id: check.id, name: check.name, url: check.url })),
@@ -3353,13 +3354,14 @@ export class RecordQueries {
     return this.allIn(repo, CHECK_RUN_SQL, TASK_IN_REPO, [], "ORDER BY c.id DESC LIMIT ?", limit).map(checkRow);
   }
 
-  /** The failed remote checks, newest failure first; narrowed to a repo, those of its pull requests. */
+  /** The failed remote checks, newest failure first; narrowed to a repo, those of its pull requests, base branches and merge queues. */
   failedChecks(limit: number, repo?: string): FailedRemoteCheck[] {
-    return failedRemoteChecks(this.store, { pullRequestIds: this.pullRequestIdsIn(repo), limit });
+    return failedRemoteChecks(this.store, { repoId: this.repoIdOf(repo), limit });
   }
 
-  private pullRequestIdsIn(repo?: string): string[] | undefined {
-    return repo === undefined ? undefined : this.allIn(repo, "SELECT p.id FROM pull_requests p", PULL_REQUEST_IN_REPO, [], "").map((r) => String(r.id));
+  /** The id of the repo at `repo`, empty for one the record does not hold, so a read of it finds nothing. */
+  private repoIdOf(repo?: string): string | undefined {
+    return repo === undefined ? undefined : ((this.db.query("SELECT id FROM repos WHERE path = ?").get(repo) as { id: string } | null)?.id ?? "");
   }
 
   /** The gate's decisions, newest first; narrowed to a repo, those made in one of its runs. */

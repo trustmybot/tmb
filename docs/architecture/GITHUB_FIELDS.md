@@ -108,13 +108,14 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `closingIssuesReferences` | Issues it closes | `pull_requests.closes`; `pull_requests.closes_read` says it was read |
 | `reviewDecision` | Approved, changes requested, review required | `pull_requests.review_decision` |
 | `statusCheckRollup.state` | Result of the checks on its head | `pull_requests.checks` |
-| Failed check runs and commit statuses | Each failed attempt of a check | A row each, tied by `failed_checks.pull_request_id` |
+| Failed check runs and commit statuses | Each failed attempt of a check | A row each, tied by `failed_checks.pull_request_id`; one after the merge or in a merge queue, by [`failed_check_pull_requests`](TRAJECTORY.md#a-check-can-fail-after-the-merge) |
 | `commits` (count) | How many commits | `pull_requests.commit_count` |
 | `commits` (ids) | The id of each commit, oldest first | `pull_request_commits.commit_sha`, at its place in `pull_request_commits.position`: the first 100. `pull_requests.commits_cut` says there are more, which are never read. It costs no extra request, and about 1 rate-limit point for each 100 pull requests |
 | `additions`, `deletions`, `changed_files` | Size of the change | `pull_requests.additions`, `pull_requests.deletions`, `pull_requests.changed_files` |
 | `mergeable`, `mergeable_state`, `mergeStateStatus` | Whether it can merge, and how it stands: clean, behind, blocked | `pull_requests.mergeable`, `pull_requests.merge_state`, as last read |
 | `rebaseable` | Whether it can be rebased | Not kept: `mergeable` says whether it merges without a conflict |
 | `isInMergeQueue`, `mergeQueueEntry` (position, state) | Its place in the merge queue | `pull_requests.in_merge_queue`, `pull_requests.merge_queue_position`. The entry's state is not kept. Leaving the queue unmerged is [told to the planner](ENGINE.md#tmbs-own-events); why it left is not kept, as the pull request's timeline on GitHub says it |
+| `RemovedFromMergeQueueEvent` (`reason`, `createdAt`, `beforeCommit`) | When and why it left the queue, and with which of the queue's commits | Not kept as a field: it leads to the [failed checks of that commit](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) |
 | `reactionGroups` | Count of each reaction | `pull_requests.reactions` |
 | `maintainer_can_modify` | Maintainers may push to the fork's branch | Not kept: no work depends on it |
 | `isCrossRepository` | It comes from a fork | Not kept. Derived: `pull_requests.head_remote` then differs from `pull_requests.remote` |
@@ -125,7 +126,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 
 ## Checks
 
-A check that failed is kept for every pull request that is read. One that passed is kept only for a pull request [linked to local work](TRAJECTORY.md#passed-checks-are-kept-for-the-pull-requests-of-local-work).
+A check that failed is kept for every pull request that is read, for the base branch and for a merge queue's commit. One that passed is kept only for a pull request [linked to local work](TRAJECTORY.md#passed-checks-are-kept-for-the-pull-requests-of-local-work).
 
 | GitHub field | What it is | Where tmb keeps it, or why not |
 |---|---|---|
@@ -136,7 +137,11 @@ A check that failed is kept for every pull request that is read. One that passed
 | `checkRuns.completedAt`, `status.contexts.createdAt` | When it ended, or was set | `failed_checks.ended_at`, `passed_checks.ended_at` |
 | `checkRuns.detailsUrl`, `status.contexts.targetUrl` | Its page address | `failed_checks.url`, `passed_checks.url` |
 | `commit.oid` | The commit it ran on | `failed_checks.head_commit`, `passed_checks.head_commit` |
+| `ref.target.history` (`parents`, `status.contexts`, `checkSuites`, `associatedPullRequests`) | The base branch's newest commits, how the checks of each stand and the pull request it came with | Not kept in the record's rows: it says [which commits to read](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) and which pull requests a failure is tied to, in `failed_check_pull_requests` |
 | `checkSuites.workflowRun.workflow.name`, `checkSuites.app.name` | Its workflow, and the app that made it | `failed_checks.workflow`, `passed_checks.workflow`: the workflow, else the app |
+| `checkSuites.status` | Whether all its runs ended | Not kept: it says whether to [read a commit again](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) |
+| `checkSuites.conclusion`, `checkSuites.updatedAt`, `checkSuites.totalCount` | How a suite ended, when it last changed, and how many a commit has | Not kept: a signature of them in `sync_state` says whether a commit of the base branch has news |
+| `checkSuites.workflowRun.event` | What started its workflow run | Not kept: it says [whether a check is the base branch's or a pull request's](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) |
 | `checkSuites.workflowRun.runAttempt` | The newest attempt of its workflow run | `passed_checks.suite_attempt`, as it was when the check was read |
 
 ## Reviews and review threads

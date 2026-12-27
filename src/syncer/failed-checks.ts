@@ -8,7 +8,7 @@
 // are read once, a few a poll.
 import { type CheckPass, emptySyncRow, type FailedCheck, type MirroredRow, type NewFailedCheck, type NewPassedCheck, type PassesAround, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
-import { type CheckFieldName, type ChecksQuery, checksQuery, COMMITS_PAGE, GRAPHQL_PATH, lackedCheckFields, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, runAsPassedCheck, statusAsFailedCheck, statusAsPass, statusAsPassedCheck, type SuiteSource, suiteSource } from "./github.ts";
+import { type CheckFieldName, type ChecksQuery, checksQuery, COMMIT_CHECKS_BATCH, commitChecksQuery, COMMITS_PAGE, GRAPHQL_PATH, isPendingResult, isPullRequestSuite, isStatusRunning, isSuiteRunning, lackedCheckFields, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, runAsPassedCheck, statusAsFailedCheck, statusAsPass, statusAsPassedCheck, type SuiteSource, suiteSource } from "./github.ts";
 import { graphqlBody, leaveOut, type Refusal, refusalOf } from "./reader.ts";
 import type { Ask } from "./transport.ts";
 import type { RemoteDetails } from "./types.ts";
@@ -56,19 +56,72 @@ type ReadOptions = {
   without?: ReadonlySet<CheckFieldName>;
   /** Told of each field the remote refuses in this read, which then goes on without it. */
   onLacked?: (fields: readonly CheckFieldName[]) => void;
+  /** Which suites are read, all when left out. */
+  isOwnSuite?: (source: SuiteSource) => boolean;
+  /** Whether the commit statuses are left out. */
+  skipsStatuses?: boolean;
 };
 
 type FinishedCheck = { failed: NewFailedCheck | null; passed: NewPassedCheck | null };
 
+const finishedRun = (run: Json | null, commit: string, source: SuiteSource): FinishedCheck => ({ failed: runAsFailedCheck(run, commit, source), passed: runAsPassedCheck(run, commit, source) });
+const finishedStatus = (status: Json | null, commit: string): FinishedCheck => ({ failed: statusAsFailedCheck(status, commit), passed: statusAsPassedCheck(status, commit) });
+
 /** Reads every failed and passed attempt on every commit of one pull request, by its remote id, in one read. Never throws. */
 export async function readFailedChecks(options: ReadOptions): Promise<FailedChecksRead> {
-  const { found, ...read } = await readChecks<FinishedCheck>(
-    options,
-    null,
-    (run, commit, source) => ({ failed: runAsFailedCheck(run, commit, source), passed: runAsPassedCheck(run, commit, source) }),
-    (status, commit) => ({ failed: statusAsFailedCheck(status, commit), passed: statusAsPassedCheck(status, commit) }),
-  );
+  const { found, ...read } = await readChecks<FinishedCheck>(options, pullRequestCommits(options, null), null, finishedRun, finishedStatus);
   return { ...read, found: found.flatMap(({ failed }) => failed ?? []), passed: found.flatMap(({ passed }) => passed ?? []) };
+}
+
+/**
+ * The finished checks of one commit: its failures and its passes, with the result of all its checks in the remote's words, which is red as
+ * soon as one failed. `isRunning` says whether any has not ended, so that more may come.
+ */
+export type CommitChecks = { failed: NewFailedCheck[]; passes: CheckResult[]; checks: string | null; isRunning: boolean };
+/** How long the checks of a commit that still run are waited for: one canceled without an end is given up then. */
+const RUNNING_MS = 24 * 60 * 60_000;
+/** Whether a commit whose checks still run is read again, by when the wait for them began. */
+export const isWaitedFor = (since: string, now: Date): boolean => now.getTime() - Date.parse(since) < RUNNING_MS;
+/** A pass of a check, told apart from one of the same name by its workflow. */
+export type CheckResult = NamedPass & { workflow: string | null };
+/** Whether two results are of one check: one name in one workflow. */
+export const isSameCheck = (a: { name: string; workflow?: string | null }, b: { name: string; workflow?: string | null }): boolean => a.name === b.name && (a.workflow ?? null) === (b.workflow ?? null);
+
+/** Some commits by their node ids, at most COMMIT_CHECKS_BATCH, or one by its id in git. */
+export type CommitsWanted = { ids: readonly string[] } | { oid: string };
+/** What a read of some commits gave, by commit; one the remote no longer has is left out. All or nothing: `failure` says why there is nothing. */
+export type CommitChecksRead = { commits: Map<string, CommitChecks>; failure: Refusal | null; answered: boolean };
+
+/** Reads the finished checks of some commits, whether or not a pull request holds them, as a pull request's are read. Never throws. */
+export async function readCommitChecks(options: Omit<ReadOptions, "id" | "commitCount"> & { of: CommitsWanted }): Promise<CommitChecksRead> {
+  const { of, repo } = options;
+  const states = new Map<string, string | null>();
+  const running = new Set<string>();
+  const source: CommitSource = {
+    query: (without) => ({ query: commitChecksQuery("ids" in of ? "ids" : "oid", without), variables: {} }),
+    variables: () => ("ids" in of ? { commits: of.ids } : { owner: repo.owner, repo: repo.name, oid: of.oid }),
+    pageIn: (data) => {
+      const commits = "ids" in of ? data.nodes : data.repository === undefined || data.repository === null ? null : [data.repository.object ?? null];
+      if (!Array.isArray(commits)) return null;
+      for (const commit of commits) if (typeof commit?.oid === "string") states.set(commit.oid, typeof commit.statusCheckRollup?.state === "string" ? commit.statusCheckRollup.state.toLowerCase() : null);
+      return { commits, before: null };
+    },
+    seeSuite: (suite, commit) => {
+      if (isSuiteRunning(suite)) running.add(commit);
+    },
+  };
+  const ofStatus = (status: Json | null, commit: string): FinishedCheck => {
+    if (isStatusRunning(status)) running.add(commit);
+    return finishedStatus(status, commit);
+  };
+  const { found, failure, answered } = await readChecks<FinishedCheck>(options, source, null, finishedRun, ofStatus);
+  if (failure !== null) return { commits: new Map(), failure, answered };
+  const commits = new Map<string, CommitChecks>([...states].map(([commit, checks]) => [commit, { failed: [], passes: [], checks, isRunning: running.has(commit) || isPendingResult(checks) }]));
+  for (const { failed, passed } of found) {
+    if (failed !== null) commits.get(failed.headCommit)!.failed.push(failed);
+    if (passed !== null && passed.conclusion === "success") commits.get(passed.headCommit)!.passes.push({ name: passed.name, workflow: passed.workflow, commit: passed.headCommit, at: passed.endedAt });
+  }
+  return { commits, failure: null, answered };
 }
 
 /** Reads every passed attempt of the checks with these names on every commit of one pull request. Never throws. */
@@ -76,7 +129,7 @@ export async function readPasses(options: ReadOptions, names: readonly string[])
   const wanted = new Set(names);
   const all: ChecksRead<NamedPass> = { found: [], commits: [], failure: null, answered: false };
   for (let at = 0; at < names.length; at += PASS_NAMES_MAX) {
-    const read = await readChecks(options, names.slice(at, at + PASS_NAMES_MAX), runAsPass, at === 0 ? statusAsPass : () => null);
+    const read = await readChecks(options, pullRequestCommits(options, names.slice(at, at + PASS_NAMES_MAX)), names.slice(at, at + PASS_NAMES_MAX), runAsPass, at === 0 ? statusAsPass : () => null);
     all.found.push(...read.found.filter((pass) => wanted.has(pass.name)));
     if (at === 0) all.commits = read.commits;
     all.answered ||= read.answered;
@@ -86,17 +139,43 @@ export async function readPasses(options: ReadOptions, names: readonly string[])
   return all;
 }
 
+/** Where the commits to read come from: the query of one page, its own variables, and the page an answer's data hold, null when they hold none. */
+type CommitSource = {
+  query: (without: ReadonlySet<CheckFieldName>) => ChecksQuery;
+  variables: (before: string | null) => Record<string, unknown>;
+  /** `before` is where the older commits go on, as the remote gives it, null for none. `commits` is null when the page has no such list. */
+  pageIn: (data: Json) => { commits: (Json | null)[] | null; before: { more: unknown; cursor: unknown } | null } | null;
+  /** Told of each check suite of a commit, whatever its runs. */
+  seeSuite?: (suite: Json | null, commit: string) => void;
+};
+
+/** The commits of one pull request, the newest page first. */
+function pullRequestCommits({ id, commitCount }: ReadOptions, names: readonly string[] | null): CommitSource {
+  const last = Math.min(COMMITS_PAGE, Math.max(1, commitCount ?? COMMITS_PAGE));
+  return {
+    query: (without) => checksQuery(names, without),
+    variables: (before) => ({ id, last, before }),
+    pageIn: ({ node }) => {
+      if (node === null || node === undefined) return null;
+      const { nodes, pageInfo } = (node.commits ?? {}) as Json;
+      return { commits: Array.isArray(nodes) ? nodes.map((entry) => entry?.commit ?? null) : null, before: { more: pageInfo?.hasPreviousPage, cursor: pageInfo?.startCursor } };
+    },
+  };
+}
+
 /**
- * Reads the check runs and commit statuses of every commit of one pull request: the failed and passed runs when `names`
+ * Reads the check runs and commit statuses of every commit of `source`: the failed and passed runs when `names`
  * is null, else the passed runs of those names. `commits` are its commits, oldest first.
  */
 async function readChecks<T>(
-  options: ReadOptions,
+  options: Omit<ReadOptions, "id" | "commitCount">,
+  source: CommitSource,
   names: readonly string[] | null,
   ofRun: (run: Json | null, commit: string, source: SuiteSource) => T | null,
   ofStatus: (status: Json | null, commit: string) => T | null,
 ): Promise<ChecksRead<T>> {
   const { repo, ask } = options;
+  const { seeSuite } = source;
   const now = options.now ?? new Date();
   const found: T[] = [];
   let commits: string[] = [];
@@ -104,8 +183,9 @@ async function readChecks<T>(
   const without = new Set(options.without);
   const failed = (why: string): Refusal => ({ cannot: "failed", why, waitUntil: null });
 
-  /** The node a query asks for, null when none came. One refused for a field the remote lacks is asked again without it. What went wrong is kept in `failure`, the first of each read, a wait before all. */
-  const nodeOf = async (queryWithout: (without: ReadonlySet<CheckFieldName>) => ChecksQuery, own: Record<string, unknown>): Promise<{ node: Json | null; gone: boolean }> => {
+  const nodeIn = (data: Json): Json | null => (data.node ?? null) as Json | null;
+  /** What a query asks for, as `partIn` finds it in the answer's data, null when none came. One refused for a field the remote lacks is asked again without it. What went wrong is kept in `failure`, the first of each read, a wait before all. */
+  const partOf = async <Part>(queryWithout: (without: ReadonlySet<CheckFieldName>) => ChecksQuery, own: Record<string, unknown>, partIn: (data: Json) => Part | null): Promise<{ node: Part | null; gone: boolean }> => {
     const fail = (refusal: Refusal): void => {
       if (failure === null || refusal.waitUntil !== null) failure = refusal;
     };
@@ -118,14 +198,16 @@ async function readChecks<T>(
         return { node: null, gone: false };
       }
       const { body, errors, said, limited } = graphqlBody(answer, now);
-      const node = (body?.data?.node ?? null) as Json | null;
+      const node = body?.data === null || body?.data === undefined ? null : partIn(body.data as Json);
+      // A commit missing from a list of them is a null in it; an error inside a node leaves that node in part.
+      const gone = errors.length > 0 && errors.every((error) => error?.type === "NOT_FOUND" && (node === null || error.path?.[0] === "nodes"));
       const lacked = node === null && limited === null ? leaveOut(without, lackedCheckFields(errors)) : [];
       if (lacked.length > 0) {
         options.onLacked?.(lacked);
-        return await nodeOf(queryWithout, own);
+        return await partOf(queryWithout, own, partIn);
       }
       if (limited !== null) fail(limited);
-      else if (node === null && errors.length > 0 && errors.every((error) => error?.type === "NOT_FOUND")) return { node, gone: true };
+      else if (gone) return { node, gone };
       else if (node === null || errors.length > 0) fail(failed(`the remote's answer ${node === null ? "held nothing" : "was partial"}${said === "" ? "" : `: ${said}`}`));
       return { node, gone: false };
     } catch (error) {
@@ -153,6 +235,8 @@ async function readChecks<T>(
   const takeSuites = (suites: Json | null | undefined, oid: string): void => {
     for (const suite of suites?.nodes ?? []) {
       const source = suiteSource(suite);
+      if (options.isOwnSuite?.(source) === false) continue;
+      seeSuite?.(suite, oid);
       for (const list of lists) {
         const runs = suite?.[list.alias] as Json | null | undefined;
         takeRuns(runs, oid, source);
@@ -162,34 +246,32 @@ async function readChecks<T>(
     }
   };
 
-  const last = Math.min(COMMITS_PAGE, Math.max(1, options.commitCount ?? COMMITS_PAGE));
   let answered = false;
   let before: string | null = null;
   do {
-    const { node, gone } = await nodeOf((lacking) => checksQuery(names, lacking), { id: options.id, last, before });
+    const { node, gone } = await partOf(source.query, source.variables(before), source.pageIn);
     // A pull request the remote no longer has is answered with nothing.
-    if (gone) return { found, commits, failure, answered: true };
+    if (gone && node === null) return { found, commits, failure, answered: true };
     if (node === null) return { found, commits, failure, answered };
     answered = true;
     const page: string[] = [];
-    for (const entry of node.commits?.nodes ?? []) {
-      const commit = entry?.commit as Json | null | undefined;
+    for (const commit of node.commits ?? []) {
       if (typeof commit?.oid !== "string") continue;
       page.push(commit.oid);
-      for (const status of commit.status?.contexts ?? []) add(ofStatus(status, commit.oid));
+      for (const status of options.skipsStatuses === true ? [] : (commit.status?.contexts ?? [])) add(ofStatus(status, commit.oid));
       takeSuites(commit.checkSuites, commit.oid);
       const after = next(commit.checkSuites?.pageInfo?.hasNextPage, commit.checkSuites?.pageInfo?.endCursor, null);
       if (after !== null) longCommits.push({ id: String(commit.id), oid: commit.oid, after });
     }
     commits = [...page, ...commits];
-    if (!Array.isArray(node.commits?.nodes)) failure ??= failed("the remote's answer held no commits");
-    before = next(node.commits?.pageInfo?.hasPreviousPage, node.commits?.pageInfo?.startCursor, before);
+    if (node.commits === null) failure ??= failed("the remote's answer held no commits");
+    before = next(node.before?.more, node.before?.cursor, before);
   } while (before !== null);
 
   for (const commit of longCommits) {
     let after: string | null = commit.after;
     while (after !== null) {
-      const { node } = await nodeOf((lacking) => moreSuitesQuery(names, lacking), { id: commit.id, after });
+      const { node } = await partOf((lacking) => moreSuitesQuery(names, lacking), { id: commit.id, after }, nodeIn);
       if (node === null) return { found, commits, failure: failure ?? failed(`commit ${commit.oid} is gone`), answered };
       takeSuites(node.checkSuites, commit.oid);
       after = next(node.checkSuites?.pageInfo?.hasNextPage, node.checkSuites?.pageInfo?.endCursor, after);
@@ -198,7 +280,7 @@ async function readChecks<T>(
   for (const suite of longSuites) {
     let after: string | null = suite.after;
     while (after !== null) {
-      const { node } = await nodeOf((lacking) => moreRunsQuery(suite.list.names, lacking), { id: suite.id, after });
+      const { node } = await partOf((lacking) => moreRunsQuery(suite.list.names, lacking), { id: suite.id, after }, nodeIn);
       if (node === null) return { found, commits, failure: failure ?? failed(`a check suite of commit ${suite.oid} is gone`), answered };
       // Asked for alone, a list is the first of its query, whatever its place was in the suite.
       const runs = node[runAliases(suite.list.names)[0]!.alias] as Json | null | undefined;
@@ -259,6 +341,8 @@ export type AskFailedChecksOptions = {
   details?: ReadonlyMap<string, RemoteDetails>;
   /** A poll also asks for what earlier asks left and for the past; a listener's event does not. */
   poll: boolean;
+  /** The repo's base branch, when known: of a pull request from it, only the checks its own events started are read. */
+  baseBranch?: string | null;
   clock: () => Date;
 };
 
@@ -298,6 +382,34 @@ export function keepPending(store: Store, remote: string, list: string, pending:
   });
 }
 
+/** The fields of a check the remote is known to lack, for a read to leave out, and where a read tells of more. */
+export const lackedFieldsOf = (store: Store, remote: string): Required<Pick<ReadOptions, "without" | "onLacked">> => ({
+  without: new Set(pendingOf(store.mirror.syncRows(remote).find((row) => row.list === CHECK_FIELDS_ROW)) as CheckFieldName[]),
+  onLacked: (fields) => keepPending(store, remote, CHECK_FIELDS_ROW, (held) => [...held, ...fields]),
+});
+
+/** Whether the remote's wait on any of these rows lasts. */
+export const waitLasts = (rows: readonly SyncRow[], now: Date): boolean => rows.some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > now.getTime());
+
+/**
+ * What to ask of the commits owed, in requests: those not asked for before, at most COMMIT_CHECKS_BATCH together, then the one that
+ * failed longest ago by itself, so a commit the remote always refuses costs one request and holds none of the others back.
+ */
+export function commitTurns(owed: readonly string[], behind: readonly string[]): string[][] {
+  const failed = behind.filter((commit) => owed.includes(commit));
+  return [owed.filter((commit) => !failed.includes(commit)).slice(0, COMMIT_CHECKS_BATCH), failed.slice(0, 1)].filter((turn) => turn.length > 0);
+}
+/** The commits behind the others after a run: those left of before, then those whose ask failed in it. */
+export const stillBehind = (behind: readonly string[], owed: readonly string[], done: ReadonlySet<string>, failed: ReadonlySet<string>): string[] => [
+  ...behind.filter((commit) => owed.includes(commit) && !done.has(commit) && !failed.has(commit)),
+  ...failed,
+];
+
+/** What a row keeps of an ask's end: its error and its wait, both null after a good one. `of` names what was asked for. */
+export function endOfAsk(failure: Refusal | null, of: string, now: Date): Pick<SyncRow, "lastError" | "waitUntil" | "since"> {
+  return failure === null ? { lastError: null, waitUntil: null, since: null } : { lastError: `${failure.cannot}: ${of}: ${failure.why}`.slice(0, 1000), waitUntil: failure.waitUntil, since: now.toISOString() };
+}
+
 /** When failed checks were first read: when the past was listed, else now for the poll that lists it. A listener's event before that has none. */
 const firstReadOf = (rows: readonly SyncRow[], poll: boolean, now: Date): string | null => rows.find((row) => row.list === PAST_FAILED_CHECKS_ROW)?.fullPassAt ?? (poll ? now.toISOString() : null);
 
@@ -310,14 +422,22 @@ export function keepFailedChecksToAsk({ store, remote, wanted, poll, now }: { st
   if (ids.length > 0) keepPending(store, remote, FAILED_CHECKS_ROW, (held) => [...ids, ...held]);
 }
 
+/**
+ * What is read of a pull request: all, but of one whose head is the repo's own base branch only what its own events started. The commit
+ * statuses and the other suites there are the base branch's, which base-failures.ts reads. A remote that names no event cannot tell them apart,
+ * and on one that cannot give the branch's history nothing else reads them, so there all of them are the pull request's.
+ */
+function ownChecksOf(held: MirroredRow | null, remote: string, baseBranch: string | null, without: ReadonlySet<string>): Pick<ReadOptions, "isOwnSuite" | "skipsStatuses"> {
+  const isFromBase = baseBranch !== null && held?.head_branch === baseBranch && String(held.head_remote).toLowerCase() === remote.toLowerCase();
+  return isFromBase && !["workflowRun", "runEvent", "baseHistory"].some((name) => without.has(name)) ? { isOwnSuite: isPullRequestSuite, skipsStatuses: true } : {};
+}
+
 /** Reads one pull request's failures, and its passes when it is linked to local work, into the record, then the passes of the failures whose ending is not known yet. */
-async function readInto(store: Store, options: ReadOptions, firstReadAt: string | null): Promise<Omit<FailedChecksRead, "found" | "passed">> {
+async function readInto(store: Store, options: ReadOptions, firstReadAt: string | null, baseBranch: string | null): Promise<Omit<FailedChecksRead, "found" | "passed">> {
   const remote = remoteName(options.repo);
-  const { found, passed, ...read } = await readFailedChecks({
-    ...options,
-    without: new Set(pendingOf(store.mirror.syncRows(remote).find((row) => row.list === CHECK_FIELDS_ROW)) as CheckFieldName[]),
-    onLacked: (fields) => keepPending(store, remote, CHECK_FIELDS_ROW, (held) => [...held, ...fields]),
-  });
+  const lacked = lackedFieldsOf(store, remote);
+  const own = ownChecksOf(store.mirror.findMirrored("pull_request", options.id), remote, baseBranch, lacked.without);
+  const { found, passed, ...read } = await readFailedChecks({ ...options, ...lacked, ...own });
   const held = store.mirror.findMirrored("pull_request", options.id);
   if (held === null) return read;
   const isPast = (check: NewFailedCheck): boolean => firstReadAt !== null && check.endedAt !== null && Date.parse(check.endedAt) < Date.parse(firstReadAt);
@@ -325,9 +445,10 @@ async function readInto(store: Store, options: ReadOptions, firstReadAt: string 
   if (passed.length > 0) store.passedChecks.recordPassedChecks(syncerActor(null), held.id, passed);
   // One the remote no longer has gives no commit, and says nothing about how its failures ended.
   if (read.failure !== null || read.commits.length === 0) return read;
-  const unended = store.failedChecks.unendedFailedChecks(held.id);
+  // A failure of the base branch that this pull request holds from before stays as it is.
+  const unended = store.failedChecks.unendedFailedChecks(held.id).filter((check) => own.isOwnSuite === undefined || found.some(({ remoteId }) => remoteId === check.remoteId));
   if (unended.length === 0) return read;
-  const passes = await readPasses({ ...options, commitCount: read.commits.length }, [...new Set(unended.map((check) => check.name))]);
+  const passes = await readPasses({ ...options, ...lackedFieldsOf(store, remote), ...own, commitCount: read.commits.length }, [...new Set(unended.map((check) => check.name))]);
   if (passes.failure === null) {
     store.transaction(() => {
       for (const check of unended) {
@@ -372,13 +493,13 @@ export async function askFailedChecks(options: AskFailedChecksOptions): Promise<
     // One that is asked for anyway is no longer the past's to ask.
     if (listedAt === null || past.length < pendingOn(PAST_FAILED_CHECKS_ROW).length) keep(PAST_FAILED_CHECKS_ROW, () => past, listedAt === null ? { fullPassAt: now.toISOString() } : {});
   }
-  if (rows.some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > now.getTime())) return;
+  if (waitLasts(rows, now)) return;
 
   const firstFailures = new Map<string, Refusal>();
   let commitsAgain = 0;
   for (const { id, list } of placesOf({ due, again, past }, (list) => rowOf(list)?.since ?? "")) {
     if (list === OPEN_FAILED_CHECKS_ROW && commitsAgain >= FAILED_CHECKS_AGAIN_COMMITS_MAX) continue;
-    const read = await readInto(store, { repo, ask, id, now: clock(), commitCount: details?.get(id)?.commitCount }, firstReadAt);
+    const read = await readInto(store, { repo, ask, id, now: clock(), commitCount: details?.get(id)?.commitCount }, firstReadAt, options.baseBranch ?? null);
     if (list === OPEN_FAILED_CHECKS_ROW) commitsAgain += read.commits.length;
     if (read.failure !== null && !firstFailures.has(list)) firstFailures.set(list, read.failure);
     const firstFailure = firstFailures.get(list);

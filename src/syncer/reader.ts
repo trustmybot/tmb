@@ -1,12 +1,12 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, repoPath, reviewedPath, SEARCH_RESULTS_MAX, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
+import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, type HistoryFieldName, historyQuery, historyVariables, isHistoryField, lackedHistoryFields, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, repoPath, reviewedPath, SEARCH_RESULTS_MAX, sincePage, toComment, toDetails, toHistory, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
 import { LISTS, RELEASE_LISTS } from "./types.ts";
-import type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails } from "./types.ts";
+import type { BaseCommit, Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails } from "./types.ts";
 
 /** No triggered read sooner than this after the last one. */
 export const FLOOR_MS = 2 * 60_000;
@@ -474,13 +474,16 @@ type NodesAsk<Name> = {
   now?: Date;
   /** The field groups left out; the asking adds those the remote lacks. */
   without: Set<Name>;
-  /** The query as `without` stands now. */
+  /** The query as `without` stands now, and its variables beside the ids. */
   query: () => string;
+  variables?: () => Record<string, unknown>;
   /** The field groups an answer's errors say the remote lacks a field of. */
   lacked: (errors: readonly unknown[]) => Name[];
   take: (nodes: readonly unknown[]) => void;
   /** Told of each answer before it is used; true drops the answer and asks its batch once more. */
   asksAgain?: (headers: Readonly<Record<string, string>>, read: NodesRead<Name>) => boolean;
+  /** Called when the remote rejected a batch whole and named no node; true when the query now asks for less, so the batch is asked once more before it is split. */
+  lighten?: (why: string) => boolean;
 };
 /** How an ask for nodes ended: `missed` are the ids neither answered nor rejected. */
 export type NodesAnswer = Pick<DetailsAnswer, "missed" | "requests" | "failure" | "rejected">;
@@ -512,14 +515,18 @@ export async function askNodes<Name extends string>(options: NodesAsk<Name>): Pr
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {
-      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: options.query(), variables: { ids: batch } } });
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: options.query(), variables: { ids: batch, ...options.variables?.() } } });
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
-      if (refusal !== null) return { refusal, whole: answer.sent && (answer.status === 502 || answer.status === 504), namesNode: false };
+      if (refusal !== null) {
+        const whole = answer.sent && (answer.status === 502 || answer.status === 504);
+        return whole && options.lighten?.(refusal.why) === true ? await askOnce(batch) : { refusal, whole, namesNode: false };
+      }
       const sent = answer as Extract<Answer, { sent: true }>;
       const read = graphqlNodes(sent, now, options.lacked);
       if (options.asksAgain?.(sent.headers, read) === true) return await askOnce(batch);
       if ("lacked" in read && leaveOut(without, read.lacked).length > 0) return await askOnce(batch);
+      if ("refusal" in read && read.whole && !read.namesNode && options.lighten?.(read.refusal.why) === true) return await askOnce(batch);
       if ("nodes" in read) {
         for (const id of batch) answered.add(id);
         options.take(read.nodes);
@@ -573,28 +580,82 @@ export async function askNodes<Name extends string>(options: NodesAsk<Name>): Pr
 }
 
 /**
+ * The base branch's newest commits, read by the first batched ask of a poll that the remote answers, so they cost no request of their own.
+ * An ask rejected whole is made again without them. The caller makes one a poll and reads what became of it.
+ */
+export type HistoryAlong = {
+  branch: string;
+  /** The history's fields the remote is known to lack; the asking adds those it refuses. */
+  without: Set<HistoryFieldName>;
+  /** `wanted` until an ask was made with it, then `asked` until one is answered. */
+  state: "wanted" | "asked" | "answered" | "refused";
+  commits: BaseCommit[] | null;
+  /** Why it did not come, when the remote said so. */
+  failure: Refusal | null;
+};
+
+const historyRefusal = (why: string): Refusal => ({ cannot: "failed", why, waitUntil: null });
+
+/** What an answer's data say of the base branch's history, or why they say nothing. */
+function historyIn(data: Raw | null | undefined, errors: readonly Raw[]): Pick<HistoryAlong, "commits" | "failure"> {
+  const commits = toHistory(data?.repository);
+  const refused = commits === null ? errors.find((error) => Array.isArray(error?.path) && error.path[0] === "repository") : undefined;
+  return { commits, failure: refused === undefined ? null : historyRefusal(String(refused.message ?? "the remote refused the history")) };
+}
+
+/** Reads the base branch's newest commits in a request of their own, again without a field the remote lacks. Never throws. */
+export async function readHistory(options: { repo: Repo; ask: Ask; branch: string; without: Set<HistoryFieldName>; now: Date }): Promise<Pick<HistoryAlong, "commits" | "failure">> {
+  const { repo, ask, branch, without, now } = options;
+  try {
+    const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: historyQuery(without), variables: historyVariables(repo, branch) } });
+    const refusal = refusalOf(answer, repo, now);
+    if (refusal !== null || !answer.sent) return { commits: null, failure: refusal };
+    const { body, errors, said, limited } = graphqlBody(answer, now);
+    if (limited !== null) return { commits: null, failure: limited };
+    const read = historyIn(body?.data as Raw | null | undefined, errors);
+    if (read.commits !== null) return read;
+    if (leaveOut(without, lackedHistoryFields(errors)).length > 0) return without.has("baseHistory") ? { commits: null, failure: null } : await readHistory(options);
+    return { commits: null, failure: read.failure ?? historyRefusal(`the remote's answer held no history${said === "" ? "" : `: ${said}`}`) };
+  } catch (error) {
+    return { commits: null, failure: historyRefusal(error instanceof Error ? error.message : String(error)) };
+  }
+}
+
+/**
  * Asks for what a list leaves out of these items, by their remote ids, as askNodes asks. The Projects are left out as a
  * lacked group is when the sign-in lacks their scope. With `lacksProjectScope` they are left out from the first ask, until an
  * answer's headers say the scope is granted: that batch is then asked once more with them.
- * `without` names groups the caller does not want, and `listFields` asks also for what the lists give of an item. Never throws.
+ * `without` names groups the caller does not want, and `listFields` asks also for what the lists give of an item. `history` is read along. Never throws.
  */
-export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName>; listFields?: boolean };
+export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName>; listFields?: boolean; history?: HistoryAlong };
 export async function readDetails(options: ReadDetailsOptions): Promise<DetailsAnswer> {
-  const { repo, ask, ids, now } = options;
+  const { repo, ask, ids, now, history } = options;
   const found = new Map<string, RemoteDetails>();
-  const without = new Set<FieldGroupName>(options.without);
+  const without = new Set<FieldGroupName | HistoryFieldName>([...(options.without ?? []), ...(history?.without ?? [])]);
+  const comesAlong = (): boolean => history !== undefined && (history.state === "wanted" || history.state === "asked") && !without.has("baseHistory");
   let leftOutUnasked = options.lacksProjectScope === true && !without.has("projects");
   if (leftOutUnasked) without.add("projects");
   let lacksScope: boolean | undefined;
-  const answer = await askNodes<FieldGroupName>({
+  const answer = await askNodes<FieldGroupName | HistoryFieldName>({
     repo,
     ask,
     ids,
     now,
     without,
-    query: () => detailsQuery(options.linkState, without, options.listFields),
-    lacked: lackedGroups,
+    query: () => detailsQuery(options.linkState, without, options.listFields, comesAlong()),
+    variables: () => {
+      if (history === undefined || !comesAlong()) return {};
+      history.state = "asked";
+      return historyVariables(repo, history.branch);
+    },
+    lacked: (errors) => [...lackedGroups(errors), ...lackedHistoryFields(errors)],
+    lighten: (why) => {
+      if (history === undefined || !comesAlong()) return false;
+      Object.assign(history, { state: "refused", failure: historyRefusal(why) });
+      return true;
+    },
     asksAgain: (headers, read) => {
+      if (history !== undefined && comesAlong() && "nodes" in read) Object.assign(history, { state: "answered", ...historyIn(read.data, read.errors) });
       if (leftOutUnasked && grantsProjectScope(headers)) {
         // Once a call at most, whatever the next answer says.
         leftOutUnasked = false;
@@ -612,6 +673,7 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
       }
     },
   });
+  for (const name of without) if (isHistoryField(name)) history?.without.add(name);
   return { found, ...answer, lacksProjectScope: lacksScope };
 }
 
@@ -645,7 +707,7 @@ export function graphqlBody(answer: Extract<Answer, { sent: true }>, now: Date):
   return { body, errors, said, limited: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil } };
 }
 
-type NodesRead<Name> = { refusesScope: boolean } & ({ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacked: Name[] });
+type NodesRead<Name> = { refusesScope: boolean } & ({ nodes: unknown[]; data: Raw; errors: Raw[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacked: Name[] });
 /**
  * The nodes of a GraphQL answer. GraphQL answers 200 even for an error: a rate limit is a wait,
  * an id the remote no longer has is a null node beside a NOT_FOUND error, and an answer with no
@@ -664,5 +726,5 @@ function graphqlNodes<Name>(answer: Extract<Answer, { sent: true }>, now: Date, 
     const namesNode = errors.some((error) => error?.type === "NOT_FOUND" || error?.type === "FORBIDDEN" || (Array.isArray(error?.path) && error.path[0] === "nodes"));
     return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacked: lacked(errors), refusesScope };
   }
-  return { nodes, refusesScope };
+  return { nodes, data: body!.data as Raw, errors, refusesScope };
 }

@@ -221,6 +221,94 @@ describe("a claimed outside change", () => {
     expect(changeSentence(changeFacts(record.store, [event]).get(event)!)).toBe("sam's review was dismissed on");
   });
 
+  describe("of a check that ran on no pull request of its own", () => {
+    const SYNCER = { kind: "tmb", source: "syncer" } as const;
+    const DEV = { remote: "github.com/o/r", branch: "dev" };
+    const PAGE = "https://github.com/o/r/actions/runs/5/job/6";
+    const attempt = (pullRequestIds: string[] = []) => ({ remoteId: "CR-1", name: "lint", headCommit: "bbb2222", conclusion: "failure", endedAt: "2099-01-01T01:00:00Z", url: PAGE, pullRequestIds });
+    /** The check's newest event, given to the open sessions as the next start of one does. */
+    const newestOf = (check: string) => {
+      record.open("gamma");
+      return record.store.history(check).at(-1)!.id;
+    };
+    const claimed = (change: string) => {
+      const { thread, messages } = record.detail(record.as("beta").claim({ change }).id)!;
+      return { title: thread.title, issue: thread.issue, text: messages[0]!.text, changed: messages[0]!.changed };
+    };
+    const failOnDev = () => {
+      record.ownPullRequest("Add prices", 8);
+      record.store.failedChecks.recordBaseFailures(SYNCER, DEV, [attempt()]);
+      return record.store.failedChecks.unendedBaseFailures(DEV)[0]!.id;
+    };
+    const failInQueue = (pullRequests: string[]) => {
+      record.store.failedChecks.recordQueueFailures(SYNCER, DEV, [attempt(pullRequests)]);
+      return claimed(newestOf(record.store.failedChecks.unendedQueueFailures(DEV.remote)[0]!.id));
+    };
+
+    test("names the base branch it failed on, with the check's page", () => {
+      expect(claimed(newestOf(failOnDev()))).toEqual({
+        title: "The check lint failed on the base branch dev",
+        issue: null,
+        text: "The check lint failed on the base branch",
+        changed: { kind: "base_branch", title: "dev", url: PAGE },
+      });
+    });
+
+    test("says that it passes again, with no link to the page of the failure, while the claimed failure still reads as one", () => {
+      const id = failOnDev();
+      const failure = newestOf(id);
+      record.store.failedChecks.recordPasses(SYNCER, id, { nextPass: { commit: "ccc3333", at: "2099-01-01T02:00:00Z" }, lastPass: null, noPass: false });
+      expect(claimed(newestOf(id))).toMatchObject({ title: "The check lint passes again on the base branch dev", changed: { kind: "base_branch", url: null } });
+      expect(claimed(failure).title).toBe("The check lint failed on the base branch dev");
+    });
+
+    test("names the repo too when the project has several", () => {
+      const remote = "github.com/o/shop";
+      record.store.mirror.remoteOf(SYNCER, remote, "shop");
+      record.store.failedChecks.recordBaseFailures(SYNCER, { remote, branch: "dev" }, [attempt()]);
+      expect(claimed(newestOf(record.store.failedChecks.unendedBaseFailures({ remote, branch: "dev" })[0]!.id)).title).toBe("The check lint failed on the base branch dev of shop");
+    });
+
+    test("names the merge queue and its pull requests", () => {
+      const pulls = [record.ownPullRequest("Add prices", 8), record.ownPullRequest("Fix the export", 9)];
+      const { title, changed } = failInQueue(pulls);
+      expect(title).toBe("The check lint failed in the merge queue of dev on Fix the export and Add prices");
+      expect(changed).toEqual({ kind: "merge_queue", pull_requests: [{ kind: "pull_request", id: pulls[1]!, title: "Fix the export" }, { kind: "pull_request", id: pulls[0]!, title: "Add prices" }], more: 0 });
+    });
+
+    test.each([
+      [3, "Change 3, Change 2 and Change 1"],
+      [4, "Change 4, Change 3, Change 2 and 1 more"],
+      [7, "Change 7, Change 6, Change 5 and 4 more"],
+    ])("in a merge queue with %d pull requests names the first three and counts the rest", (count, named) => {
+      const pulls = Array.from({ length: count }, (_, index) => record.ownPullRequest(`Change ${index + 1}`, index + 1));
+      expect(failInQueue(pulls).title).toBe(`The check lint failed in the merge queue of dev on ${named}`);
+    });
+
+    test("in a merge queue with a stranger's pull request leaves out the check's name, even when that one is only counted", () => {
+      const stranger = record.pullRequest("Speed up", 1);
+      record.change("pull_request", stranger, { author: "mallory", author_association: "NONE" });
+      const pulls = [2, 3, 4].map((number) => record.ownPullRequest(`Change ${number}`, number));
+      const { title, text } = failInQueue([stranger, ...pulls]);
+      expect(title).toBe("A check failed in the merge queue of dev on Change 4, Change 3, Change 2 and 1 more");
+      expect(text).not.toContain("lint");
+    });
+
+    test("in a merge queue with a member's pull request keeps the check's name", () => {
+      const member = record.pullRequest("Speed up", 1);
+      record.change("pull_request", member, { author: "sam", author_association: "MEMBER" });
+      expect(failInQueue([member, record.ownPullRequest("Add prices", 8)]).title).toBe("The check lint failed in the merge queue of dev on Add prices and Speed up");
+    });
+  });
+
+  test("that the record lacks says so, linked to nothing", () => {
+    const { id } = record.as("beta").claim({ change: record.comment({ issue_id: record.issue("Export") }, "Please look") });
+    record.damage("PRAGMA foreign_keys = OFF; DELETE FROM issues");
+    const { thread, messages } = record.detail(id)!;
+    expect(thread.title).toBe("A change the record no longer holds");
+    expect(messages[0]!.changed).toBeNull();
+  });
+
   test("handed over by a session that had not claimed it says to whom", () => {
     const change = record.comment({ issue_id: record.issue("Export") }, "Please look");
     record.hear("alpha");

@@ -48,7 +48,7 @@ const check = (id: string, start: string, result: string, statuses: string[] = [
   commands: statuses.map((status) => ({ command: "bun test", status, exitCode: 0, startedAt: null, endedAt: null, outputTail: `${status} output` })),
 });
 const detail = (parts: Partial<Detail>): Detail => ({ task: { id: "t1" }, runs: [], reviews: [], check_runs: [], failed_checks: [], fixes: [], ...parts });
-const failedCheck = (id: string, ended: string | null, more: Row = {}): Row => ({ id, name: "test (linux)", url: `https://ci.example/${id}`, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", ended_at: ended && at(ended), recorded_at: at("23:00"), ending: "open", may_come_from: [{ id: "t1", title: "This task" }], fixed_by: [], ...more });
+const failedCheck = (id: string, ended: string | null, more: Row = {}): Row => ({ id, name: "test (linux)", url: `https://ci.example/${id}`, ran_on: "pull_request", branch: null, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", pull_requests: [{ id: "p12", url: "https://github.com/o/r/pull/12", head_commit: COMMIT }], head_commit: COMMIT, commit_url: null, ended_at: ended && at(ended), recorded_at: at("23:00"), ending: "open", may_come_from: [{ id: "t1", title: "This task" }], fixed_by: [], ...more });
 const named = (entries: Entry[]) => entries.map((e) => (e.number === undefined ? `${e.kind} ${e.id}` : `${e.kind} ${e.number}`));
 
 describe("the order and numbers of a task's timeline", () => {
@@ -235,6 +235,21 @@ describe("a failed remote check on a task's page", () => {
     const markup = page([failedCheck("f1", "11:30"), failedCheck("f2", "11:40", { pull_request_id: "p13", pull_request_url: "https://github.com/o/r/pull/13" })]);
     const banners = markup.slice(0, markup.indexOf(">Spec<")).split("data-fixes-remote-check").slice(1);
     expect(banners.map((banner) => /<a\b[^>]*href="(#\/pulls\/[^"]*)"/.exec(banner)?.[1])).toEqual(["#/pulls/p12", "#/pulls/p13"]);
+  });
+
+  test("a failure on a base branch or in a merge queue names the branch, links the commit's page and its pull requests, and no pull request it ran on", () => {
+    const tied = { pull_request_id: null, pull_request_url: null, branch: "dev", commit_url: `https://github.com/o/r/commit/${COMMIT}`, pull_requests: [12, 13].map((n) => ({ id: `p${n}`, url: `https://github.com/o/r/pull/${n}`, head_commit: null })) };
+    for (const [ran_on, place, label] of [["base_branch", "dev", "Merged Since It Passed"], ["merge_queue", "the merge queue of dev", "Pull Requests in It"]] as const) {
+      const failure = failedCheck("f1", "11:30", { ...tied, ran_on });
+      const onTimeline = renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ failed_checks: [failure] }) }));
+      for (const text of [`ran on ${place}`, label]) expect(words(onTimeline)).toContain(text);
+      for (const href of [tied.commit_url, "#/pulls/p12", "#/pulls/p13"]) expect(onTimeline).toContain(`href="${href}"`);
+      const banner = page([failure]).split("data-fixes-remote-check")[1]!;
+      expect(banner).toContain(`on ${place} at `);
+      expect(banner).toContain(`href="${tied.commit_url}"`);
+    }
+    // One that no pull request is tied to says so by leaving the row out.
+    expect(words(renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ failed_checks: [failedCheck("f1", null, { ...tied, ran_on: "base_branch", pull_requests: [] })] }) })))).not.toContain("Merged Since");
   });
 
   test("a fix task's page names above its spec each check it fixes, how it ended and the tasks it may come from; another task's says nothing", () => {

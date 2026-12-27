@@ -288,7 +288,7 @@ describe("task_history", () => {
     const id = only("CR1").id;
     store.failedChecks.recordFailures(SYNCER, id, ["a > b"]);
     const fix = store.appendTask(PLANNER, { issueId, title: "fix", featureId: feature, state: "in_progress", move: { cause: "failed_check", causeRef: id } });
-    const ref = { id, pullRequest: url(1), name: "test", conclusion: "failure", commit: "bbb", failures: ["a > b"] };
+    const ref = { id, pullRequest: url(1), ranOn: "pull_request" as const, name: "test", conclusion: "failure", commit: "bbb", failures: ["a > b"] };
     expect(failedOf(b.task)).toEqual({ startedToFix: [], mayHaveCaused: [ref], more: expect.stringContaining("failed_check_list with id") });
     expect(failedOf(fix)).toMatchObject({ startedToFix: [ref], mayHaveCaused: [] });
     expect(failedOf(a.task)).toBeUndefined();
@@ -533,5 +533,114 @@ describe("the period a check ended in", () => {
     expect(names({})).toContain("never");
     expect(list({ ...day, limit: 1 })).toMatchObject({ total: 2, nextOffset: 1 });
     expect(names({ ...day, escaped_review: true })).toEqual(["last"]);
+  });
+});
+
+describe("a failure on a base branch or in a merge queue", () => {
+  const DEV = { remote: "github.com/o/r", branch: "dev" };
+  const EARLIER = "2000-01-01T00:00:00Z";
+  /** What it may name besides its commit and pull requests. */
+  type More = { name?: string; endedAt?: string; failures?: string[] };
+  const failure = (remoteId: string, headCommit: string, pullRequestIds: string[], { name = "test", endedAt = LATER, failures }: More) => ({ remoteId, name, headCommit, conclusion: "failure", endedAt, url: `https://ci.example/${remoteId}`, failures, pullRequestIds });
+  const onBase = (remoteId: string, headCommit: string, pulls: string[], more: More = {}) => store.failedChecks.recordBaseFailures(SYNCER, DEV, [failure(remoteId, headCommit, pulls, more)]);
+  const inQueue = (remoteId: string, headCommit: string, pulls: string[], more: More = {}) => store.failedChecks.recordQueueFailures(SYNCER, DEV, [failure(remoteId, headCommit, pulls, more)]);
+  /** A feature branch with one task, reviewed with this verdict at its head commit, and its pull request merged on the remote the failures name. */
+  const merged = (number: number, commit: string, verdict?: string) => {
+    const { feature, pullRequest } = branch(number);
+    const { task } = fold(feature, commit);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pullRequest, { remote_id: `R${pullRequest}`, remote: DEV.remote, head_commit: commit, state: "merged", remote_merged_at: `2026-12-0${number}T00:00:00Z` });
+    if (verdict !== undefined) store.appendReview(REVIEWER, { featureId: feature, commitSha: commit, verdict });
+    return { feature, pullRequest, task };
+  };
+
+  test("shows where it ran, its pull requests, their tasks up to their head commits, and the reviews that had passed those", () => {
+    const [first, second] = [merged(1, "aaa", "pass"), merged(2, "bbb", "fail")];
+    const other = foreign(3, "octocat");
+    onBase("B1", "mmm", [first.pullRequest, second.pullRequest]);
+    inQueue("Q1", "qqq", [first.pullRequest, other]);
+    // The fix's own push and review come after the failure, and say nothing of it.
+    const later = fold(second.feature, "ccc");
+    expect(only("B1")).toMatchObject({ ranOn: "base_branch", branch: "dev", pullRequest: null, pullRequests: { total: 2, addresses: [url(2), url(1)] }, commit: "mmm", linked: true, ours: true, passedAt: null, ending: "open" });
+    expect(candidates("B1")).toEqual([first.task, second.task]);
+    expect(candidates("B1")).not.toContain(later.task);
+    expect(only("B1").passedReviews).toHaveLength(1);
+    expect(only("Q1")).toMatchObject({ ranOn: "merge_queue", branch: "dev", pullRequest: null, pullRequests: { total: 2 }, linked: true, ending: "open" });
+    expect(candidates("Q1")).toEqual([first.task]);
+
+    fail(foreign(4, null), "P1", "ppp");
+    expect(only("P1")).toMatchObject({ ranOn: "pull_request", pullRequest: url(4) });
+    expect(only("P1")).not.toHaveProperty("branch");
+    expect(list({ escaped_review: true }).failedChecks.map(({ id }) => id).sort()).toEqual([idOf("B1"), idOf("Q1")].sort());
+    expect(list({ pull_request: url(2) }).failedChecks.map(({ id }) => id)).toEqual([idOf("B1")]);
+    expect(list({ pull_request: url(3) }).failedChecks.map(({ id }) => id)).toEqual([idOf("Q1")]);
+  });
+
+  test("the period one ended in narrows it like a pull request's, alone and with a pull request it is tied to", () => {
+    const [one, two] = [merged(1, "aaa").pullRequest, merged(2, "bbb").pullRequest];
+    onBase("B1", "m1", [one], { endedAt: "2099-01-01T00:00:00Z" });
+    inQueue("Q1", "q1", [one, two], { endedAt: "2099-01-01T12:00:00Z" });
+    onBase("B2", "m2", [one], { endedAt: "2099-01-02T00:00:00Z" });
+    const ids = (input: Record<string, unknown>) => list({ since: "2099-01-01", until: "2099-01-02", ...input }).failedChecks.map(({ id }) => id);
+    expect(ids({})).toEqual([idOf("Q1"), idOf("B1")]);
+    expect(ids({ pull_request: url(2) })).toEqual([idOf("Q1")]);
+    expect(ids({ pull_request: url(1), until: "2099-01-03" })).toEqual([idOf("B2"), idOf("Q1"), idOf("B1")]);
+  });
+
+  test("one with no pull request, or with many, is listed, the addresses cut with their count", () => {
+    store.mirror.remoteOf(SYNCER, DEV.remote);
+    onBase("B1", "mmm", []);
+    expect(only("B1")).toMatchObject({ pullRequests: { total: 0, addresses: [] }, linked: false, ours: null, mayComeFrom: [], passedReviews: [], reviewTests: "no_names" });
+    onBase("B2", "nnn", Array.from({ length: 7 }, (_, index) => foreign(index + 1, "octocat")));
+    expect(only("B2").pullRequests).toMatchObject({ total: 7, addresses: expect.any(Array) });
+    expect(only("B2").pullRequests!.addresses).toHaveLength(5);
+  });
+
+  test("the review's tests are those kept at its pull requests' head commits", () => {
+    const { pullRequest } = merged(1, "aaa");
+    onBase("B1", "mmm", [pullRequest], { failures: ["a", "b"] });
+    expect(only("B1").reviewTests).toBe("no_result");
+    keepOutcomes(store.folder, "aaa", { command: "make test", report: "r.xml" }, { outcomes: { "x.test > a": "passed", "x.test > b": "failed" } });
+    expect(only("B1").reviewTests).toEqual({ rest: "passed", failed: ["b"] });
+  });
+
+  test("repeats count across the kinds: once for each pull request and each red stretch, never its own", () => {
+    const [one, two] = [branch(1).pullRequest, branch(2).pullRequest];
+    const repeats = (remoteId: string) => only(remoteId).repeats.pullRequests.map((each) => [each.failedCheck, each.pullRequest, each.branch]);
+    const day = (n: number) => `2026-12-0${n}T00:00:00Z`;
+    foreign(9, null);
+    onBase("B1", "m1", [one], { endedAt: day(1), failures: ["a"] });
+    onBase("B2", "m2", [one], { endedAt: day(2), failures: ["a"] });
+    passes("B2", { nextPass: { commit: "m3", at: day(3) } });
+    passes("B1", { nextPass: { commit: "m3", at: day(3) } });
+    onBase("B4", "m4", [one], { endedAt: day(4), failures: ["a"] });
+    inQueue("Q5", "q5", [one, two], { endedAt: day(5), failures: ["a"] });
+    fail(two, "P6", "c6", day(6));
+    store.failedChecks.recordFailures(SYNCER, idOf("P6"), ["a"]);
+    expect(repeats("P6")).toEqual([[idOf("Q5"), url(1), undefined], [idOf("B4"), null, "dev"], [idOf("B2"), null, "dev"]]);
+    expect(repeats("B1")).toEqual([[idOf("P6"), url(2), undefined], [idOf("Q5"), url(1), undefined], [idOf("B4"), null, "dev"]]);
+    expect(repeats("Q5")).toEqual([[idOf("B4"), null, "dev"], [idOf("B2"), null, "dev"]]);
+  });
+
+  test("task_history lists it under each task it may come from, and under the task started to fix it", () => {
+    const { feature, pullRequest, task } = merged(1, "aaa");
+    onBase("B1", "mmm", [pullRequest], { failures: ["a"] });
+    const id = idOf("B1");
+    const fix = store.appendTask(PLANNER, { issueId, title: "fix", featureId: feature, state: "in_progress", move: { cause: "failed_check", causeRef: id } });
+    const history = (of: string) => (OPERATIONS.task_history.run(store, PLANNER, { id: of }) as TaskHistory).failedChecks;
+    const ref = { id, pullRequest: null, ranOn: "base_branch", branch: "dev", pullRequests: { total: 1, addresses: [url(1)] }, name: "test", commit: "mmm", failures: ["a"] };
+    expect(history(task)).toMatchObject({ startedToFix: [], mayHaveCaused: [ref] });
+    expect(history(fix)).toMatchObject({ startedToFix: [ref], mayHaveCaused: [] });
+    expect(only("B1").fixedBy).toMatchObject([{ task: fix }]);
+  });
+
+  test("a base branch's names are the project's own; a queue's are left out when any of its pull requests is a stranger's", () => {
+    const stranger = foreign(1, "sam");
+    store.mirror.updateMirrored(SYNCER, "pull_request", stranger, { author_association: "NONE" });
+    const { pullRequest: ours } = branch(2);
+    onBase("B1", "mmm", [stranger], { name: "words", endedAt: EARLIER });
+    inQueue("Q1", "q1", [ours], { name: "words" });
+    inQueue("Q2", "q2", [ours, stranger], { name: "words" });
+    expect(["B1", "Q1", "Q2"].map((id) => only(id).name)).toEqual(["words", "words", ""]);
+    expect(only("Q2")).toMatchObject({ failures: null, remoteAuthor: "sam", textWithheld: expect.any(String) });
   });
 });
