@@ -7,7 +7,6 @@ import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { isProseOrImage, issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
-import { holdsPush } from "./fold.ts";
 import { ABANDONED, APPROVED, docOf, DONE, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
@@ -117,7 +116,7 @@ export function checksOf(store: Store, feature: Feature, tip: string): Pick<Feat
 }
 
 /** The tip of the feature's base branch (knownBase), without fetching. */
-function baseOf(store: Store, dir: string, feature: Feature): string {
+export function baseOf(store: Store, dir: string, feature: Feature): string {
   return knownBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`);
 }
 
@@ -135,35 +134,14 @@ export function mergeBaseOf(store: Store, dir: string, feature: Feature, tip: st
 
 /** The commit of its base branch that `tip` holds, wherever the base went since. `doing` names what was refused. A base git cannot read refuses with why. */
 export function heldBaseOf(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
-  const base = baseOf(store, dir, feature);
+  return commitSharedWith(dir, feature, baseOf(store, dir, feature), tip, doing);
+}
+
+/** The commit that `tip` shares with `base`, a commit of the feature's base branch, refusing with why when git finds none. `doing` names what was refused. */
+export function commitSharedWith(dir: string, feature: Feature, base: string, tip: string, doing: string): string {
   const merged = runGit(dir, ["merge-base", base, tip]);
   if (merged.ok) return merged.stdout;
   throw new HandlerError("refused", `git finds no commit that the feature branch ${feature.name} at ${tip} shares with its base branch ${feature.baseBranch} (${base}), so ${doing}: ${gitFailure(merged)}`);
-}
-
-/**
- * The tip of the feature's base branch, refusing when `tip` does not hold it; the brief's holdsBase
- * reads it the same way. `doing` names what was refused. A base git cannot read refuses with why.
- */
-export function requireTipHoldsBase(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
-  const base = baseOf(store, dir, feature);
-  if (isAncestor(dir, base, tip)) return base;
-  throw new HandlerError(
-    "refused",
-    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name}${holdsPush(store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip`,
-  );
-}
-
-/** That `tip` does not hold the tip of the feature's base branch, and what that asks before the pull request, or, with `moved` false, why git cannot say; null when it holds it. */
-export function behindBase(store: Store, dir: string, feature: Feature, tip: string): { moved: boolean; why: string } | null {
-  try {
-    const base = baseOf(store, dir, feature);
-    if (isAncestor(dir, base, tip)) return null;
-    return { moved: true, why: `${tip} does not hold the tip of the base branch ${feature.baseBranch} (${base}): fetch ${feature.baseBranch}, merge it into ${feature.name}, and open the pull request only once the new tip is reviewed` };
-  } catch (error) {
-    if (error instanceof HandlerError) return { moved: false, why: error.message };
-    throw error;
-  }
 }
 
 /**
@@ -199,10 +177,10 @@ const WHOLE_LIST = ["--no-renames", "--ignore-submodules=none", "--no-relative",
 /** Git's file modes of a path that does not exist on a side, and the start of an ordinary file's; a symlink's or a submodule's is neither. */
 const [NO_FILE_MODE, ORDINARY_FILE_MODE] = ["000000", "100"];
 
-/** The paths `from`..`to` changes, a rename as its two paths, each with whether it is an ordinary file on each side it exists; empty when git cannot say. */
-function entriesChanged(dir: string, from: string, to: string): { file: string; isOrdinary: boolean }[] {
+/** The paths `from`..`to` changes, a rename as its two paths, each with whether it is an ordinary file on each side it exists; null when git cannot say. */
+export function changesBetween(dir: string, from: string, to: string): { file: string; isOrdinary: boolean }[] | null {
   const diff = runGit(dir, ["diff", "--raw", ...WHOLE_LIST, from, to, "--"]);
-  if (!diff.ok) return [];
+  if (!diff.ok) return null;
   // Each entry is two fields: ":<old mode> <new mode> <old id> <new id> <status>", then the path.
   return [...diff.stdout.matchAll(/:(\d+) (\d+) [^\0]*\0([^\0]+)\0/gu)].map(([, before, after, file]) => ({
     file: file!,
@@ -210,9 +188,9 @@ function entriesChanged(dir: string, from: string, to: string): { file: string; 
   }));
 }
 
-/** The paths of entriesChanged. */
+/** The paths of changesBetween; empty when git cannot say. */
 function filesChanged(dir: string, from: string, to: string): string[] {
-  return entriesChanged(dir, from, to).map(({ file }) => file);
+  return (changesBetween(dir, from, to) ?? []).map(({ file }) => file);
 }
 
 /**
@@ -227,7 +205,7 @@ export function docsOnlyAt(store: Store, dir: string, feature: Feature, tip: str
     if (error instanceof HandlerError) return false;
     throw error;
   }
-  const entries = entriesChanged(dir, base, tip);
+  const entries = changesBetween(dir, base, tip) ?? [];
   return entries.length > 0 && entries.every(({ file, isOrdinary }) => isOrdinary && isProseOrImage(file));
 }
 

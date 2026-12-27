@@ -225,11 +225,11 @@ export function ownSessionRole(session: MainSession): string | null {
   return onRecord(session.projectDir, null, (store) => (ownText(store, session) === null ? null : ""));
 }
 
-/** The file whose change wakes the session that just started, with its folder made; null for any session but a planner's own. Never throws. */
+/** The file whose change wakes the session, with its folder made; null for any session but a planner's own that is open. Never throws. */
 export function sessionWakeFile(session: MainSession): string | null {
   return onRecord(session.projectDir, null, (store) => {
     const held = session.host === undefined || session.hostSessionId === undefined ? null : store.sessionOf(session.host, session.hostSessionId);
-    if (held === null || !store.sessions.isPlannerSession(held.id) || ownText(store, session) !== null) return null;
+    if (held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) || ownText(store, session) !== null) return null;
     return openWakeFile(store, session.projectDir, held);
   });
 }

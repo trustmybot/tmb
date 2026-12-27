@@ -80,7 +80,7 @@ export type PanelReplacement = PanelStart & { runs: string[]; when: string };
  * `waitsFor` what that ruling waits for, null once it waits for nothing and in a settled panel.
  * With only answers never started left, it says both ways on, and the ruling is open: the brief's checklist asks why each is missing.
  * `missingAnswers` is empty until the reports are in, and `notes` until the ruling is open. `baseMoved` says that the tip no longer
- * holds the base and what that asks before the pull request; it holds nothing in the panel up, and is absent when the tip holds it or git cannot read the base.
+ * holds the base and what that asks before the pull request; it holds nothing in the panel up, and is absent when the tip holds it, when the review holds without it, or when git cannot read the base.
  */
 export type PanelStatus = {
   hosts: string[];
@@ -128,6 +128,11 @@ export type FeatureBrief = {
   /** The base branch's commit as tmb last fetched it (the local one when that is ahead), and whether the tip holds it; a merge of the base branch brings it in. */
   base: string | null;
   holdsBase: boolean;
+  /**
+   * On a branch that takes a review and whose tip lacks the base's: whether a review of the tip holds all the same,
+   * as with a merge queue on the base, or the base must be merged in first, and why. Absent otherwise.
+   */
+  lacksBase?: { reviewHolds: boolean; why: string };
   /**
    * The branch's review strategy: the stricter of `opened`, the ordinary review the planner last opened, absent before
    * the first, and the strictest picked for any task of the branch that is not abandoned; standard when there is

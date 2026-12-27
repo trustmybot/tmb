@@ -63,7 +63,7 @@ Tick each in your working notes; the delivery report names one you could not tic
 
 ```markdown
 - [ ] Every task on the branch done or abandoned, its unfinished items settled
-- [ ] The base branch merged in, and a pass or the user's waiver on the pushed tip
+- [ ] The base branch merged in, or the brief's `lacksBase.reviewHolds` true, and a pass or the user's waiver on the pushed tip
 - [ ] The design fit judged; in a deep review of a branch that is not `docsOnly`, the system review run
 - [ ] Each item of the issue's checklist ticked with evidence, or named as left open
 - [ ] The docs say what the branch now does
@@ -79,7 +79,7 @@ An intermediate delivery names the outcomes it leaves open: it claims no goal me
 
 ## After a merge
 
-Do both steps after each merge of a feature branch into the base branch, whether you or the user merged it.
+Do these steps after each merge of a feature branch into the base branch, whether you or the user merged it.
 
 ### Settle each issue the branch served
 
@@ -88,6 +88,10 @@ Do both steps after each merge of a feature branch into the base branch, whether
 - Move work left to a new issue, or note why it stays open. Strike its outcome only on the user's recorded removal.
 
 tmb closes the issue once every outcome is ticked or struck out.
+
+### Look at the base branch's checks
+
+Some projects run more tests on the base branch after a merge, and tmb does not tell you when one fails. When the project has such a run, look at its result for the merge once it ends, at the latest before your next pull request. A failure is a fix task or a revert: `references/review-strategy.md`, "Three scopes, two stages".
 
 ### Renew the code graph's areas and concepts
 

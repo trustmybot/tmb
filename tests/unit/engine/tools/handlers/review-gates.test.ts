@@ -54,6 +54,26 @@ describe("no review while a task on the branch is open", () => {
     expect((await asyncRefusal(() => passFeature(goal.tip))).message).toContain("push it only once a pass or a waiver covers the new tip");
   });
 
+  test("with no origin, the merge queue of the remote issue_remote names holds no review, and GitHub is not asked", async () => {
+    git(project, "remote", "add", "upstream", "https://github.com/octo/shop.git");
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    const goal = await featureWithWork();
+    const checklist = reviewTicks(store, project, FEATURE, goal.tip);
+    commitFile(project, "base.txt");
+    const asked: string[] = [];
+    store.appendRun(REVIEWER, { role: "reviewer" });
+    const error = await asyncRefusal(() => reviewRecord(store, REVIEWER, { feature: FEATURE, commit: goal.tip, verdict: "pass", checklist }, {
+      ...context(),
+      githubApi: (_dir, _repo, endpoint) => {
+        asked.push(endpoint);
+        return { ok: true, stdout: JSON.stringify([{ type: "merge_queue" }]) };
+      },
+    }));
+    expect(error.message).toContain(`Merge main into ${FEATURE}`);
+    expect(asked).toEqual([]);
+    expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
+  });
+
   test("with the pull request open, the refusal holds the push until the new tip is covered", async () => {
     const goal = await featureWithWork();
     store.updateFeature(PLANNER, goal.featureId, { state: "pr_open" });
@@ -559,6 +579,33 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
       writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
       expect((await prIn(own, dir, "api")).localMerge).not.toBeNull();
       expect(runs()).toEqual(["api"]);
+    } finally {
+      own.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the merge queue asked about is the one on the base branch of the feature branch's own repo", () => {
+    const { dir, own } = workspace();
+    try {
+      const web = path.join(dir, "web");
+      git(web, "branch", "-m", "main", "trunk");
+      // git finds nothing at the address, so nothing is fetched and the local base is the newest.
+      git(web, "config", `url.${path.join(dir, "gone.git")}.insteadOf`, "https://github.com/acme/web.git");
+      git(web, "remote", "add", "origin", "https://github.com/acme/web.git");
+      writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"] }, web: { base_branch: "trunk", checks: ["true"] } });
+      featureStart(own, HUMAN, { name: FEATURE, repo: "web" }, { projectDir: dir });
+      commitFile(web, "moved.txt");
+      const asked: string[] = [];
+      const brief = featureBrief(own, PLANNER, { feature: FEATURE }, {
+        projectDir: dir,
+        githubApi: (repoDir, _repo, endpoint) => {
+          asked.push(`${path.basename(repoDir)} ${endpoint}`);
+          return { ok: true, stdout: JSON.stringify([{ type: "merge_queue" }]) };
+        },
+      });
+      expect(brief).toMatchObject({ holdsBase: false, lacksBase: { reviewHolds: true } });
+      expect(asked).toEqual(["web repos/acme/web/rules/branches/trunk?per_page=100"]);
     } finally {
       own.close();
       rmSync(dir, { recursive: true, force: true });
