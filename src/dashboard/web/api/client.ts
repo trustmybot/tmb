@@ -472,6 +472,11 @@ export type MessageSession = { address: string | null; host: string; name: strin
 export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof MessageSession, null>);
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
+/**
+ * What a claimed failed check that ran on no pull request of its own is about: the base branch, with the page of the check that failed there, null
+ * for a pass or where the remote gives none; or the pull requests of the merge queue's commit, the first few, with how many `more` there are.
+ */
+export type CheckedBranch = { kind: 'base_branch'; title: string; url: string | null } | { kind: 'merge_queue'; pull_requests: ChangedItem[]; more: number };
 
 export type MessageThread = {
   id: string;
@@ -514,8 +519,8 @@ export type ThreadMessage = {
   at: string;
   /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
   text: string;
-  /** What a request that claims an outside change is about; null for a message with a text of its own. */
-  changed: ChangedItem | null;
+  /** What a request that claims an outside change is about; null for a message with a text of its own, and for a change the record lacks. */
+  changed: ChangedItem | CheckedBranch | null;
   /** The sessions it went to, but for its sender, who is told only of what others do with it. */
   read_by: ReadSession[];
   unread_by: UnreadSession[];
