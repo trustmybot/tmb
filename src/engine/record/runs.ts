@@ -140,6 +140,11 @@ const UNENDED = "runs.ended_at IS NULL";
 /** The SQL expression for when the record last gained anything on the run under `alias`: its start, an event of it or a decision of a gate on it. */
 export const runLastEventAt = (alias: string): string =>
   `max(${alias}.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = ${alias}.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = ${alias}.id), ''))`;
+/**
+ * One stretch of a run's work: from its start or a reopening to its next end, or null when none was recorded. `lastSeenAt` is the
+ * run's last event in it, or for the run's last stretch with no end a later gate decision.
+ */
+export type RunStretch = { from: string; to: string | null; lastSeenAt: string };
 export type NewRun = {
   id?: string;
   taskId?: string | null;
@@ -776,6 +781,27 @@ export class RunRepository {
   /** When the record last gained anything on the run. */
   lastEventAt(id: string): string {
     return (this.log.db.query(`SELECT ${runLastEventAt("runs")} AS at FROM runs WHERE id = ?`).get(id) as { at: string }).at;
+  }
+
+  /** The stretches the run worked, oldest first: one from its start and one from each reopening. */
+  runStretches(run: Run): RunStretch[] {
+    let last: RunStretch = { from: run.startedAt, to: null, lastSeenAt: run.startedAt };
+    const stretches = [last];
+    for (const { at, data } of this.log.history(run.id)) {
+      if (data[REOPENED_FOR] != null) {
+        last = { from: at, to: null, lastSeenAt: at };
+        stretches.push(last);
+        continue;
+      }
+      if (at > last.lastSeenAt) last.lastSeenAt = at;
+      // A later end with no reopening between moves the end, as endAfterUsage does.
+      if (typeof data.ended_at === "string") last.to = data.ended_at;
+    }
+    if (last.to === null) {
+      const { at } = this.log.db.query("SELECT max(created_at) AS at FROM gate_decisions WHERE run_id = ?").get(run.id) as { at: string | null };
+      if (at !== null && at > last.lastSeenAt) last.lastSeenAt = at;
+    }
+    return stretches;
   }
 
   /** When an open run last began: its reopening, when its host resumed the subagent whose stop had ended it, else its start. */
