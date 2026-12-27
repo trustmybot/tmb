@@ -90,9 +90,12 @@ export const DEFAULT_TMB_FILES: TmbFiles = "private";
 
 /**
  * Tests compared between a feature branch's tip and its base: `command` runs them and writes a JUnit XML report at `report`,
- * a path relative to the checkout. `{base}` and `{tip}` in `command` stand for the two commits compared.
+ * a path relative to the checkout. `{base}` and `{tip}` in `command` stand for the two commits compared. `retry` runs only the
+ * test files put in place of its `{files}`, naming the commits as `command` may, and writes the same report.
  */
-export type TestSuite = { command: string; report: string };
+export type TestSuite = { command: string; report: string; retry?: string };
+/** Where a `retry` command takes the test files. The shell's own `${files}` is none. */
+export const FILES_IN_RETRY = /(?<!\$)\{files\}/;
 /** The parts of `pr_tests` a stricter review strategy adds, each to those before it. */
 export const PR_TESTS_PARTS = ["deep", "panel"] as const;
 export type PrTestsPart = (typeof PR_TESTS_PARTS)[number];
@@ -260,7 +263,7 @@ export type SettingValues = {
   /** What a new issue and pull request must carry; unset, nothing. */
   required: RequiredMetadata;
   dashboard: DashboardSettings;
-  /** How each host is billed; a host left out reads as unknown. */
+  /** How the user says each host is billed; a host left out has no answer. */
   host_billing: HostBillings;
 };
 /** Each setting's current value, null while it has never been set. */

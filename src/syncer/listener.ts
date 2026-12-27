@@ -456,7 +456,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const checkMs = options.checkMs ?? LISTENER_CHECK_MS;
   const startedAt = clock().getTime();
   let subscribedAt = startedAt;
-  // The session start has just read the comments, so the first listener read is due a floor after it started.
+  // The poll that follows a session start reads the comments, so the first listener read is due a floor after it started.
   let commentsReadAt = startedAt;
   let readingComments = false;
   const children = new Map<string, Followed>();

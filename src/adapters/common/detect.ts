@@ -14,7 +14,7 @@ export const HOST_VERSION_TIMEOUT_MS = 10_000;
  * (trustmybot/tmb#207). A program that answered and failed is not. Never throws.
  */
 export function detectProgram(program: string, searchPath?: string, timeoutMs = HOST_VERSION_TIMEOUT_MS): HostDetection {
-  const binary = Bun.which(program, searchPath === undefined ? undefined : { PATH: searchPath });
+  const binary = Bun.which(program, { PATH: searchPath ?? process.env.PATH });
   if (!binary) return { installed: false };
   const call = programCall(binary, ["--version"]);
   const result = spawnSync(call.file, call.args, {

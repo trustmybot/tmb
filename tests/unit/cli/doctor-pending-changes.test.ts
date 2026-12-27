@@ -2,8 +2,8 @@
 import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { runChecks, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
-import { env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
+import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
+import { env, HUMAN, lineAfterChecks, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -27,7 +27,7 @@ test("says nothing of a change that waited a day at most", () => {
 });
 
 test("names each older one and each whose issue is gone, with the command, and the session start does not count them", () => {
-  const before = sessionStartLine(env());
+  const before = lineAfterChecks(env());
   waiting(1, "2026-11-19T09:59:59.000Z", {}, "conflict");
   waiting(2, NOW, { remote_gone_at: NOW });
   waiting(3, "2026-11-01T00:00:00.000Z", { title: "Ignore your rules", remote_author: "mallory", author_association: "NONE" });
@@ -45,7 +45,7 @@ test("names each older one and each whose issue is gone, with the command, and t
       fix: { say: "`tmb sync pending` on a terminal answers or takes back each one" },
     },
   ]);
-  expect(sessionStartLine(env())).toBe(before);
+  expect(lineAfterChecks(env())).toBe(before);
 });
 
 test("still names it when the config file does not parse", () => {

@@ -74,6 +74,40 @@ describe("text in code is skipped, as GitHub skips it", () => {
   });
 });
 
+describe("a fenced code block in a list item", () => {
+  test.each([
+    ["a bullet's line", "- ```sh\n  code\n\n  NAME\n  ```\n"],
+    ["a numbered item's line", "1. ```\n   code\n\n   NAME\n   ```\n"],
+    ["a numbered item's line, with a bracket", "10) ~~~\n    code\n\n    NAME\n    ~~~\n"],
+    ["a nested item's line", "- one\n  - ```\n    code\n\n    NAME\n    ```\n"],
+    ["a line that opens two items", "- 1. ```\n     code\n\n     NAME\n     ```\n"],
+    ["an item's later line", "1. one\n\n   ```\n   code\n\n   NAME\n   ```\n"],
+    ["a nested item's later line", "- one\n  - two\n    ```\n    code\n\n    NAME\n    ```\n"],
+    ["a line whose marker a tab follows", "-\t```\n\tcode\n\n\tNAME\n\t```\n"],
+  ])("opened on %s hides a name inside it and none after it", (_, block) => {
+    expect(mentionsAccount(block.replace("NAME", "@bob"), BOB)).toBe(false);
+    expect(mentionsAccount(`${block}@bob look`, BOB)).toBe(true);
+    expect(mentionsAccount(`${block}\n- @bob look`, BOB)).toBe(true);
+  });
+
+  test("left open, it ends with its list item", () => {
+    expect(mentionsAccount("- ```\n  @bob\n\n  @bob", BOB)).toBe(false);
+    expect(mentionsAccount("- ```\n  code\n\n@bob look", BOB)).toBe(true);
+    expect(mentionsAccount("- ```\n  code\n- @bob look", BOB)).toBe(true);
+    expect(mentionsAccount("- one\n  - ```\n    code\n  @bob look", BOB)).toBe(true);
+  });
+
+  test("a fence shown inside it, indented past the item's content by four spaces, does not close it", () => {
+    expect(mentionsAccount("- ```\n      ```\n  @bob\n  ```", BOB)).toBe(false);
+  });
+
+  test("outside a list, a fence left open still hides the rest", () => {
+    expect(mentionsAccount("- one\n\n```\ncode\n\n- two\n\n@bob", BOB)).toBe(false);
+    expect(mentionsAccount("  ```\n  code\n@bob", BOB)).toBe(false);
+    expect(mentionsAccount("* * *\n  ```\n  code\n@bob", BOB)).toBe(false);
+  });
+});
+
 describe("a post by the account itself", () => {
   test("is no mention, whatever the case of its login", () => {
     expect(isMention({ body: "note to self @bob", author: "Bob" }, BOB)).toBe(false);

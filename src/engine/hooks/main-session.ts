@@ -7,8 +7,8 @@ import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/ind
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
 import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
-import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
-import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
+import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
+import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
 /** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, `resumes` the question whose answer it goes on with, in the conversation that asked it, and `parent` the record's id of the session it was started from. */
@@ -18,10 +18,10 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
-/** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
-export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
+/** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838), and `billing` is how the file says the session is billed. */
+export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null; billing?: Billing | null };
 
 /** Reads a main session's transcript, from `since` on when it is given: a session that goes on with an answer holds an earlier run's turns before that. */
 export type SessionReader = (since?: string) => SessionReading;
@@ -263,6 +263,18 @@ function saveProvider(store: Store, { host, hostSessionId }: MainSession, provid
   }
 }
 
+/** Saves how the session's transcript says it is billed, unless tmb's own start of its host says it, or a local model serves it. Never throws. */
+function saveBilling(store: Store, session: MainSession, billing: Billing | null | undefined): void {
+  const { host, hostSessionId, localSession } = session;
+  if (host === undefined || hostSessionId === undefined || localSession !== undefined || billing == null) return;
+  try {
+    const start = ownStart(store, session);
+    if (start?.billing === undefined && start?.local !== true && takesDetectedBilling(store, rowIdOf(store, session))) store.setSessionBilling(host, hostSessionId, billing);
+  } catch {
+    // As usage accounting, it must never interrupt a host's hook.
+  }
+}
+
 /** Relabels every usage entry under the local planner session's model when running in one. */
 function localCostOf(cost: ModelUsage[] | null | undefined, localSession?: LocalSession): ModelUsage[] | null | undefined {
   return cost == null || localSession === undefined ? cost : costUnderModel(cost, localSession.model);
@@ -309,6 +321,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
   return onRecord(session.projectDir, "", (store) => {
     const { claimed } = judged(store, session, prompt);
     saveProvider(store, session, localProviderOf(prompt.provider, session.localSession));
+    saveBilling(store, session, prompt.billing);
     if (claimed) return session.start?.resumes !== undefined ? continuedText(store, session) : (ownText(store, session) ?? "");
     saveTurnUsage(store, session, localCostOf(prompt.cost, session.localSession));
     if (ownText(store, session) !== null) return "";
@@ -340,7 +353,7 @@ export function mainAgentStop(session: MainSession, read: SessionReader): void {
   if (host === undefined || hostSessionId === undefined) return;
   const claimed = claimedPart(session);
   if (claimed === null) return;
-  const { cost, effort, toolCalls, tools, provider } = read(claimed.since);
+  const { cost, effort, toolCalls, tools, provider, billing } = read(claimed.since);
   decideClaimed({
     type: "after-agent-stop",
     projectDir,
@@ -354,8 +367,12 @@ export function mainAgentStop(session: MainSession, read: SessionReader): void {
     ...(toolCalls === undefined ? {} : { toolCalls }),
     ...(tools === undefined ? {} : { tools }),
     ...(provider == null ? {} : { provider }),
+    ...(billing == null ? {} : { detectedBilling: billing }),
   });
-  onRecord(projectDir, undefined, (store) => saveProvider(store, session, provider));
+  onRecord(projectDir, undefined, (store) => {
+    saveProvider(store, session, provider);
+    saveBilling(store, session, billing);
+  });
 }
 
 /**
@@ -383,6 +400,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
   mainAgentStop(session, () => reading);
   onRecord(projectDir, undefined, (store) => {
     saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
+    saveBilling(store, session, reading.billing);
     if (hostSessionId !== undefined && runOf(store, session) === null) store.sessions.recordUsage(host, hostSessionId, localCostOf(reading.cost, session.localSession), "after");
   });
 }

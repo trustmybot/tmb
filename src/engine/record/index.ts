@@ -67,6 +67,8 @@ export {
   type SeenAccount,
   type RemoteReview,
   type NewFeature,
+  type NewSuiteRun,
+  type RecordedSuiteRun,
   type GateAnswer,
   type GateDecision,
   type Issue,
@@ -127,6 +129,7 @@ export { isConsultant } from "./extensions.ts";
 export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-durations.ts";
 export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
 export { pricesModel, type Spent, spentOf } from "./spending.ts";
+export type { StartChecksState } from "./start-checks.ts";
 export { type Amount, type AmountLine, amountOf, amountSourceOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf } from "./amounts.ts";
 export { vendorReportedCostOf } from "./host-report.ts";
 export { isAfterMerge, issueWorkDone, reopenedBy, tasksMergedAt } from "./issue-work.ts";

@@ -1,7 +1,9 @@
 import { PlusIcon } from '@primer/octicons-react';
+import { useRef } from 'react';
 import type { Row } from '../../api/index.ts';
 import { goQuery, Loading, OnceReposRead, useHashParam, useListPins, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
+import { EditedTitles } from './EditedTitles.tsx';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
 import { ManageButton } from './ManageMenu.tsx';
 import { NewIssue } from './NewIssue.tsx';
@@ -15,6 +17,7 @@ export function IssuesView({ managing = false }: { managing?: boolean }) {
   const q = useRepoRead<Row[]>('issues');
   const identity = useSelectedAccount();
   const pins = useListPins('issues', ISSUE_PINS);
+  const list = useRef<HTMLDivElement>(null);
   if (creating) {
     return (
       <OnceReposRead>
@@ -30,5 +33,12 @@ export function IssuesView({ managing = false }: { managing?: boolean }) {
       <ManageButton open={managing} />
     </div>
   );
-  return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} action={actions} account={identity.data?.account} />}</Loading>;
+  return (
+    <div className="space-y-4">
+      <EditedTitles focusAfter={() => list.current} />
+      <div ref={list} role="region" aria-label="Issues" tabIndex={-1} className="outline-none">
+        <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} action={actions} account={identity.data?.account} />}</Loading>
+      </div>
+    </div>
+  );
 }

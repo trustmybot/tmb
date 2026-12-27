@@ -62,11 +62,13 @@ function samePath(a: string, b: string): boolean {
 
 /**
  * Removes the worktree, its shared-folder links first, so nothing in the main folder they point to
- * is touched. Returns why it could not, or null; a worktree not on disk is pruned from git's list.
+ * is touched. They are in the project's folder; an older tmb put them at the worktree's top.
+ * Returns why it could not, or null; a worktree not on disk is pruned from git's list.
  */
 export function removeDetachedWorktree(repoDir: string, worktree: string, shared: readonly string[]): string | null {
-  for (const folder of shared) {
-    const link = path.join(worktree, ...folder.split("/"));
+  const { projectFolder } = detachedWorktreeAt(repoDir, worktree);
+  const links = [...new Set([projectFolder, worktree])].flatMap((dir) => shared.map((folder) => path.join(dir, ...folder.split("/"))));
+  for (const link of links) {
     try {
       if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() === true) unlinkSync(link);
     } catch {

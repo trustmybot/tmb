@@ -9,7 +9,7 @@ import type { Store } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
 import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
-import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
@@ -381,7 +381,7 @@ describe("hook subagent-stop", () => {
     writeFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content: "task_id=A" } })}\n`);
     const reads: (string | undefined)[] = [];
     const sessionReads: (string | undefined)[] = [];
-    const providerReads: (string | undefined)[] = [];
+    const routeReads: (string | undefined)[] = [];
     const hooks = new HookTranslator(
       new SettingsFile(),
       (file) => {
@@ -393,15 +393,15 @@ describe("hook subagent-stop", () => {
         return subagentTranscriptFile(file);
       },
       (file) => {
-        providerReads.push(file);
-        return providerOfTranscriptFile(file);
+        routeReads.push(file);
+        return routeOfTranscriptFile(file);
       },
     );
     const input = { hook_event_name: "SubagentStop", cwd: project, agent_type: "worker", agent_transcript_path: transcript, transcript_path: path.join(project, "main.jsonl") };
     expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
     expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
     expect(reads).toEqual([transcript, transcript]);
-    expect(providerReads).toEqual([input.transcript_path, input.transcript_path]);
+    expect(routeReads).toEqual([input.transcript_path, input.transcript_path]);
     expect(sessionReads).toEqual([]);
   });
 

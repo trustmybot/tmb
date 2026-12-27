@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
+import type { TestSuite } from "../../../../src/engine/workspace/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -429,6 +430,188 @@ describe("a later tip starts from the newest clean commit before it", () => {
   });
 });
 
+describe("a suite with a retry", () => {
+  const SUITE = { command: "t", report: "out.xml", retry: "r {files}" };
+  const CLEAN = { regressions: [], missing: [] };
+  /** A run whose tests are named "<file> > <name>", each living in that file. */
+  const run = (outcomes: TestOutcomes, exitedZero = !Object.values(outcomes).includes("failed")): TestReport => ({ outcomes, origins: Object.fromEntries(Object.keys(outcomes).map((key) => [key, { file: key.split(" > ")[0]! }])), exitedZero, finished: true });
+  /** Files whose tests pass, so that no more than half of a first run's files fail. */
+  const REST: TestOutcomes = { "v > ok": "passed", "w > ok": "passed" };
+  /** A first run at the tip, with REST beside `outcomes`. */
+  const first = (outcomes: TestOutcomes) => run({ ...outcomes, ...REST });
+  /** Compares `suite` at tip `t` with base `b`, each run answered by `runs` under "<commit>: <command>"; the files `atTip` and `atBase` exist there. */
+  async function compare(runs: Record<string, SuiteRun>, { suite = SUITE, tip = "t", base = "b", atTip = ["x", "y", "it's"], atBase = atTip, earlier = [] }: { suite?: TestSuite; tip?: string; base?: string; atTip?: string[]; atBase?: string[]; earlier?: string[] } = {}) {
+    const ran: string[] = [];
+    const runAt = async (commit: string, { command }: { command: string }) => {
+      ran.push(`${commit}: ${command}`);
+      const given = runs[ran.at(-1)!];
+      if (given === undefined) throw new Error(`no answer for ${ran.at(-1)}`);
+      return given;
+    };
+    const found = await comparePrTests(suite, tip, base, folder, runAt, (file) => atTip.includes(file), undefined, () => earlier, (file) => atBase.includes(file));
+    return { ran, found };
+  }
+  const kept = (suite: TestSuite = SUITE, tip = "t", base = "b") => keptCleanResult(suite, tip, base, folder);
+
+  test("a test that passes the second time is flaky, the base does not run, and the result is kept", async () => {
+    const runs = { "t: t": first({ "x > a": "failed", "x > b": "failed", "it's > c": "failed", "y > d": "passed" }), "t: r 'x' 'it'\\''s'": run({ "x > a": "passed", "x > b": "passed", "it's > c": "passed" }) };
+    expect(await compare(runs)).toEqual({ ran: Object.keys(runs), found: CLEAN });
+    expect(kept()).toEqual({ command: "t", buildsOn: null, passed: 6, noTest: false, baseNotRun: true, failingOnBoth: [], skippedOnBase: [], flaky: ["x > a", "x > b", "it's > c"] });
+    expect((await compare({})).ran).toEqual([]);
+  });
+
+  describe("tests that fail alone at the tip and the base too", () => {
+    const alone = { "t: t": first({ "x > a": "failed", "x > s": "failed", "y > d": "failed" }), "t: r 'x' 'y'": run({ "x > a": "failed", "x > s": "failed", "y > d": "passed" }), "b: r 'x'": run({ "x > a": "failed", "x > s": "skipped" }) };
+
+    test("get the base's whole run, which refuses when one passed there", async () => {
+      const runs = { ...alone, "b: t": first({ "x > a": "passed", "x > s": "skipped", "y > d": "passed" }) };
+      expect(await compare(runs)).toEqual({ ran: Object.keys(runs), found: { regressions: ["x > a"], missing: [], retried: true } });
+      expect(kept()).toBeNull();
+    });
+
+    test("make a result that counts for that base alone when none passed in its whole run, and the flaky test stays named", async () => {
+      const runs = { ...alone, "b: t": first({ "x > a": "failed", "x > s": "skipped", "y > d": "passed" }) };
+      expect(await compare(runs)).toEqual({ ran: Object.keys(runs), found: CLEAN });
+      expect(kept()).toMatchObject({ passed: 3, baseNotRun: false, failingOnBoth: ["x > a"], skippedOnBase: ["x > s"], flaky: ["y > d"] });
+      expect(kept(SUITE, "t", "b2")).toBeNull();
+      expect((await compare({})).ran).toEqual([]);
+    });
+  });
+
+  for (const outcome of ["passed", "failed"] as const) {
+    test(`the base's kept outcomes decide without a run there, a still failing test having ${outcome} in them`, async () => {
+      keepOutcomes(folder, "b", SUITE, first({ "x > a": outcome, "y > d": "passed" }));
+      const runs = { "t: t": first({ "x > a": "failed", "y > d": "failed" }), "t: r 'x' 'y'": run({ "x > a": "failed", "y > d": "passed" }) };
+      expect(await compare(runs)).toEqual({ ran: Object.keys(runs), found: outcome === "passed" ? { regressions: ["x > a"], missing: [], retried: true } : CLEAN });
+    });
+  }
+
+  test("half of the test files failing are retried, more than half take the base's whole run", async () => {
+    const half = { "t: t": run({ "x > a": "failed", "y > d": "passed" }), "t: r 'x'": run({ "x > a": "passed" }) };
+    expect(await compare(half)).toEqual({ ran: Object.keys(half), found: CLEAN });
+    const more = { "t2: t": run({ "x > a": "failed", "y > d": "failed", "w > ok": "passed" }), "b: t": run({ "x > a": "failed", "y > d": "failed", "w > ok": "passed" }) };
+    expect(await compare(more, { tip: "t2" })).toEqual({ ran: Object.keys(more), found: CLEAN });
+  });
+
+  test("on Windows the base's whole run decides", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    try {
+      expect((await compare({ "t: t": failed, "b: t": failed })).ran).toEqual(["t: t", "b: t"]);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
+  const regressing: { what: string; second: TestOutcomes; atBase: TestOutcomes; regressions: string[] }[] = [
+    { what: "fails twice and passes at the base", second: { "x > a": "failed" }, atBase: { "x > a": "passed" }, regressions: ["x > a"] },
+    { what: "fails twice and is absent at the base", second: { "x > a": "failed" }, atBase: { "x > old": "passed" }, regressions: ["x > a"] },
+    { what: "is skipped the second time", second: { "x > a": "skipped" }, atBase: { "x > a": "passed" }, regressions: ["x > a"] },
+    { what: "is not reported the second time", second: {}, atBase: { "x > a": "passed" }, regressions: ["x > a"] },
+    { what: "fails only the second time", second: { "x > a": "passed", "x > b": "failed" }, atBase: { "x > a": "passed", "x > b": "passed" }, regressions: ["x > b"] },
+  ];
+  for (const { what, second, atBase, regressions } of regressing) {
+    test(`a test that ${what} regresses, and nothing is kept`, async () => {
+      const runs = { "t: t": first({ "x > a": "failed", "x > b": "passed" }), "t: r 'x'": run(second), "b: r 'x'": run(atBase) };
+      expect(await compare(runs)).toEqual({ ran: Object.keys(runs), found: { regressions, missing: [], retried: true } });
+      expect(kept()).toBeNull();
+    });
+  }
+
+  test("a test of a file the base lacks regresses, and only the files there run at the base", async () => {
+    const failing = first({ "x > a": "failed", "y > d": "failed" });
+    const runs = { "t: t": failing, "t: r 'x' 'y'": failing, "b: r 'x'": run({ "x > a": "failed", "y > d": "failed" }) };
+    expect(await compare(runs, { atBase: ["x"] })).toEqual({ ran: Object.keys(runs), found: { regressions: ["y > d"], missing: [], retried: true } });
+    expect((await compare({ "t: t": first({ "y > d": "failed" }), "t: r 'y'": run({ "y > d": "failed" }) }, { atBase: ["x"] })).found).toMatchObject({ regressions: ["y > d"] });
+  });
+
+  const failed = first({ "x > a": "failed" });
+  const shared = parseJunit('<testsuites><testsuite name="s"><testcase name="a" file="x"><failure/></testcase><testcase name="a" file="y"/><testcase name="b" file="v"/><testcase name="c" file="w"/></testsuite></testsuites>');
+  const stopped = { ...failed, finished: false };
+  const wholeBase: { what: string; atTip: TestReport; more?: Record<string, SuiteRun>; suite?: TestSuite }[] = [
+    { what: "no retry set", atTip: failed, suite: { command: "t", report: "out.xml" } },
+    { what: "a first run that was stopped", atTip: stopped },
+    { what: "a non-zero exit and no failed test", atTip: run(REST, false) },
+    { what: "a failed test with no known file", atTip: { ...failed, origins: {} } },
+    { what: "a failed test whose file is not at the tip", atTip: first({ "x > a": "failed", "gone > b": "failed" }) },
+    { what: "a failed test whose name another file has too", atTip: { ...shared, exitedZero: false, finished: true } },
+    { what: "a second run with a problem", atTip: failed, more: { "t: r 'x'": { problem: "no report" } } },
+    { what: "a second run that was stopped", atTip: failed, more: { "t: r 'x'": { ...run({ "x > a": "passed" }), finished: false } } },
+    { what: "a second run that exits non-zero with no failed test", atTip: failed, more: { "t: r 'x'": run({ "x > a": "passed" }, false) } },
+    { what: "a second run with a failure the first did not report", atTip: failed, more: { "t: r 'x'": run({ "x > a": "passed", "x > load": "failed" }) } },
+  ];
+  const atBaseUnsettled: { what: string; atBase: SuiteRun }[] = [
+    { what: "a problem at the base", atBase: { problem: "no report" } },
+    { what: "a run at the base that was stopped", atBase: { ...run({ "x > a": "passed" }), finished: false } },
+    { what: "a run at the base that exits non-zero with no failed test", atBase: run({}, false) },
+  ];
+  for (const { what, atTip, more = {}, suite = SUITE } of wholeBase) {
+    test(`with ${what}, the base's whole run decides`, async () => {
+      const runs = { "t: t": atTip, ...more, "b: t": run(Object.fromEntries(Object.keys(atTip.outcomes).map((key) => [key, "passed" as const]))) };
+      expect(await compare(runs, { suite })).toEqual({ ran: Object.keys(runs), found: { regressions: Object.keys(atTip.outcomes).filter((key) => atTip.outcomes[key] === "failed"), missing: [] } });
+    });
+  }
+  for (const { what, atBase } of atBaseUnsettled) {
+    test(`with ${what}, the base's whole run decides`, async () => {
+      const runs = { "t: t": failed, "t: r 'x'": failed, "b: r 'x'": atBase, "b: t": failed };
+      expect(await compare(runs)).toEqual({ ran: Object.keys(runs), found: CLEAN });
+    });
+  }
+
+  test("too many files for one command take the base's whole run", async () => {
+    const files = Array.from({ length: 1000 }, (_, index) => `${index}${"x".repeat(120)}`);
+    const outcomes = Object.fromEntries(files.flatMap((file) => [[`${file} > a`, "failed" as const], [`${file}-other > a`, "passed" as const]]));
+    const { ran } = await compare({ "t: t": run(outcomes), "b: t": run({}) }, { atTip: files });
+    expect(ran).toEqual(["t: t", "b: t"]);
+  });
+
+  describe("whose command names both commits", () => {
+    const NAMED = { command: "t {base} {tip}", report: "out.xml", retry: "r {base} {tip} {files} ${files}" };
+    const passing = run({ "x > a": "passed", "y > d": "passed" });
+    const from = (tip: string, runs: Record<string, SuiteRun>, earlier: string[] = []) => compare(runs, { suite: NAMED, tip, earlier });
+
+    test("a result a retry cleared is built on, by a run whose own retry starts from it", async () => {
+      await from("t1", { "t1: t b t1": failed, "t1: r b t1 'x' ${files}": run({ "x > a": "passed" }) });
+      const runs = { "t2: t t1 t2": failed, "t2: r t1 t2 'x' ${files}": run({ "x > a": "passed" }) };
+      expect(await from("t2", runs, ["t1"])).toEqual({ ran: Object.keys(runs), found: CLEAN });
+      expect(kept(NAMED, "t2")).toMatchObject({ buildsOn: { commit: "t1" }, flaky: ["x > a"] });
+    });
+
+    test("a result with a test failing on both is not built on", async () => {
+      await from("t1", { "t1: t b t1": failed, "t1: r b t1 'x' ${files}": failed, "b: r b t1 'x' ${files}": failed, "b: t b t1": failed });
+      expect(kept(NAMED, "t1")).toMatchObject({ failingOnBoth: ["x > a"] });
+      expect((await from("t2", { "t2: t b t2": passing }, ["t1"])).ran).toEqual(["t2: t b t2"]);
+    });
+
+    test("a shorter run with a test failing on both runs again from the base", async () => {
+      await from("t1", { "t1: t b t1": passing });
+      const runs = { "t2: t t1 t2": failed, "t2: r t1 t2 'x' ${files}": failed, "b: r t1 t2 'x' ${files}": failed, "b: t t1 t2": failed, "t2: t b t2": failed, "t2: r b t2 'x' ${files}": failed, "b: r b t2 'x' ${files}": failed, "b: t b t2": failed };
+      expect(await from("t2", runs, ["t1"])).toEqual({ ran: Object.keys(runs), found: CLEAN });
+      expect(kept(NAMED, "t2")).toMatchObject({ buildsOn: null, failingOnBoth: ["x > a"] });
+    });
+
+    test("a problem of a shorter run at the base leaves the verdict to the run from the base", async () => {
+      await from("t1", { "t1: t b t1": passing });
+      const crashed = run({}, false);
+      const runs = { "t2: t t1 t2": crashed, "b: t t1 t2": { problem: "no report" }, "t2: t b t2": crashed, "b: t b t2": passing };
+      expect(await from("t2", runs, ["t1"])).toEqual({ ran: Object.keys(runs), found: { regressions: [], missing: ["x > a", "y > d"] } });
+    });
+  });
+
+  test("two calls at once share each run, and the flaky test stays named", async () => {
+    const ran: string[] = [];
+    const runAt = async (_: string, { command }: { command: string }) => {
+      ran.push(command);
+      await Bun.sleep(150);
+      return command === "t" ? failed : run({ "x > a": "passed" });
+    };
+    const call = () => comparePrTests(SUITE, "t", "b", folder, runAt, () => true, undefined, undefined, () => true);
+    expect(await Promise.all([call(), call()])).toEqual([CLEAN, CLEAN]);
+    expect(ran).toEqual(["t", "r 'x'"]);
+    expect(kept()).toMatchObject({ flaky: ["x > a"] });
+  });
+});
+
 describe("one run for one suite", () => {
   const SUITE = { command: "t", report: "out.xml" };
   const log = () => path.join(folder, "ran.log");
@@ -506,13 +689,21 @@ describe("one run for one suite", () => {
 describe("runTestSuite", () => {
   test("a command exiting non-zero is fine: its report is read", async () => {
     const run = await runTestSuite({ command: `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml; exit 1`, report: "out.xml" }, folder);
-    expect(run).toEqual({ outcomes: { "s > t": "failed" }, origins: { "s > t": { suite: "s" } }, exitedZero: false });
+    expect(run).toEqual({ outcomes: { "s > t": "failed" }, origins: { "s > t": { suite: "s" } }, exitedZero: false, finished: true });
   });
 
-  test("a run says that its command exited 0, and one cut off after its report was written does not", async () => {
+  test("a run says that its command exited 0 and finished, and one cut off after its report was written says neither", async () => {
     const writes = `printf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml`;
-    expect(await runTestSuite({ command: writes, report: "out.xml" }, folder)).toMatchObject({ outcomes: { "s > t": "passed" }, exitedZero: true });
-    expect(await runTestSuite({ command: `${writes}; sleep 10`, report: "out.xml" }, folder, 1000)).toMatchObject({ outcomes: { "s > t": "passed" }, exitedZero: false });
+    expect(await runTestSuite({ command: writes, report: "out.xml" }, folder)).toMatchObject({ outcomes: { "s > t": "passed" }, exitedZero: true, finished: true });
+    expect(await runTestSuite({ command: `${writes}; sleep 10`, report: "out.xml" }, folder, 1000)).toMatchObject({ outcomes: { "s > t": "passed" }, exitedZero: false, finished: false });
+  });
+
+  test("a runner that a signal killed inside a compound command did not finish, though the shell exits with a code; 128 itself is finished", async () => {
+    const writes = `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml`;
+    const killed = await runTestSuite({ command: `${writes}; sh -c 'kill -KILL $$'; exit $?`, report: "out.xml" }, folder);
+    expect(killed).toMatchObject({ outcomes: { "s > t": "failed" }, exitedZero: false, finished: false });
+    expect(await runTestSuite({ command: `${writes}; exit 129`, report: "out.xml" }, folder)).toMatchObject({ finished: false });
+    expect(await runTestSuite({ command: `${writes}; exit 128`, report: "out.xml" }, folder)).toMatchObject({ finished: true });
   });
 
   test("a missing report is a problem naming the exit and the output tail; an old report in the folder is not read", async () => {

@@ -2,7 +2,7 @@
 // must leave them alone, find what closed tasks left on disk, and retry removing it at a session start.
 import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
-import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
+import { ancestry, gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { isManaged, workspaceRepos } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
 import { PLUGIN_IMPORT } from "../../workspace/index.ts";
@@ -307,11 +307,16 @@ export function keptCheckouts(projectDir: string, tasks: readonly Task[]): { tas
   const listed = listedWorktrees(projectDir);
   const refs = runGit(projectDir, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]);
   const branches = new Set(refs.ok ? refs.stdout.split("\n") : []);
+  // Asked together: a project keeps the branch of each dropped task that holds work, and every session start comes here.
+  const dropped = tasks.filter((task) => task.state === ABANDONED && task.worktree !== null && task.branch !== null && branches.has(task.branch));
+  const based = dropped.filter((task) => task.baseCommit !== null);
+  const holdsNothing = ancestry(based.map((task) => ({ dir: projectDir, ancestor: branchRef(task.branch!), descendant: task.baseCommit! })));
+  const withoutWork = new Set(based.filter((_, at) => holdsNothing[at] === true).map((task) => task.id));
   const kept: { task: Task; worktree: string; branch: string | null; listed: boolean }[] = [];
   for (const task of tasks) {
     if (task.worktree === null) continue;
     // An old task's branch stays for its pull request, and a dropped task's while it holds commits; only the worktree goes.
-    const keepBranch = task.state === ABANDONED ? branchHoldsWork(projectDir, task) : ownsBranch(task);
+    const keepBranch = task.state === ABANDONED ? !withoutWork.has(task.id) : ownsBranch(task);
     const branch = keepBranch || task.branch === null || !branches.has(task.branch) ? null : task.branch;
     const isListed = listed.has(realPath(task.worktree));
     if (!isListed && branch === null) continue;

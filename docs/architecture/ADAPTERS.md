@@ -309,7 +309,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 - A second claim on the same task ends the first run as stopped, as a second subagent start does.
 - The run ends at each stop of the session's turn, or at the session's end, and reopens at its next prompt or tool call. Its tokens, tool calls, model and effort go on the run and not on the session's row, so nothing is counted twice.
 - **What the host reports of the run is kept whole in the run's `host_report`** ([TRAJECTORY.md](TRAJECTORY.md#runs)): the table below. It also fills each of the run's own columns that the host's hooks and transcript left empty, and nothing they filled.
-- **A close removes the folder a worker's session runs in, and Codex runs no hook there after.** So `tmb role start` reads that session's rollout once Codex has ended, and the run gets the model, effort, provider, tokens and tool calls its stop hook would have given.
+- **A close removes the folder a worker's session runs in, and Codex runs no hook there after.** So `tmb role start` reads that session's rollout once Codex has ended, and the run gets the model, effort, provider, billing, tokens and tool calls its stop hook would have given.
 - **A host that exits well with the work still open leaves a run that says so**: a worker's whose task is in progress, or a reviewer's with no verdict, has `stuck` as its stop cause and the agent's final answer as the detail, cut to 1,000 characters. A run a newer start took over has none.
 - **A host that exits closes nothing and passes nothing.** A task is done only by `task_close` with its checklist ticked and its checks passing, and a branch passes only by `feature_review`. A worker that exits without closing leaves its task in progress, for the planner to recover.
 
@@ -427,7 +427,7 @@ What holds on both hosts comes first, then what each does its own way.
 - **Setting and options.** [`role_models`](CONFIG.md#role_models) takes `billing = "api"` and `max_usd` beside a role's `model` and `effort`. For one start, `tmb role start` takes `--billing api` and `--max-usd <amount>`, which win over the pair and write nothing. The limit is $5 when neither names one. A subagent has its session's sign-in, so such a role starts through `tmb role start` on the planner's own host too, and the brief's `startOn` carries it. `--billing api` with `--server`, for the planner, or in a local planner's session is refused. A key is spent only on the user's word.
 - **The key** is read from the variable in the table alone. When it is missing or blank, the start is refused in one line, before the host runs and before the record changes; an `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment is not used by itself. tmb checks nothing of the key's shape. Its value is in no argument, setting, record or line of output of tmb: in what the host writes, `<API key>` stands for the key, for a masked form or a piece of 8 characters or more of it, and for a word shaped like an OpenAI key, as a vendor's refusal quotes the key. What the vendor's keys all open with, such as `sk-proj-`, is public and counts as no piece, so `task-proj-list` stays as written.
 - **Nothing else tmb starts has it.** tmb takes the variable out of its own environment as it starts, so no check of a task, other role's start, `git` or `gh` call inherits it. Inside a role paid by the key, tmb's hooks and tool server drop the host's variable too. What the planner's own shell starts without tmb still inherits what the user exported there.
-- **Record.** The run and its session hold `billing` `api`, whatever [`host_billing`](CONFIG.md#host_billing) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). So does the run of a subagent started inside that session. The planner's session keeps its own. A Codex run's provider is `openai`, whatever id tmb gave the inline provider, so OpenAI's price list applies.
+- **Record.** The run and its session hold `billing` `api`, whatever [`host_billing`](CONFIG.md#host_billing) or [the host's session file](#how-a-run-was-billed) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). So does the run of a subagent started inside that session. The planner's session keeps its own. A Codex run's provider is `openai`, whatever id tmb gave the inline provider, so OpenAI's price list applies.
 
 ### On Claude Code
 
@@ -649,9 +649,27 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 | Codex | `session_meta.model_provider` in the thread's own rollout, such as `openai` or the name of a provider the user configured. It is read with the tokens, so a session's comes with its next prompt or its end | Unknown |
 | Antigravity | Nothing in its hooks, transcript or output | Always unknown |
 
-- **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region, and its `api-request-route` line a `credential`. None is a provider, so tmb takes none of them as one.
+- **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region, and its `api-request-route` line a `credential`. None is a provider, so tmb takes none of them as one; the `credential` says [how the run was billed](#how-a-run-was-billed).
 - **Edge case.** Claude Code uses two words: `firstParty` in a `result` and `anthropic` in a transcript. tmb stores each as given, so runs of an older version may hold the first and newer ones the second. The transcript is read first, so the `result`'s word is kept only on a run whose transcript named none. Both give [the same prices](TRAJECTORY.md#whose-prices-make-an-amount).
 - **Edge case.** A forked Codex subagent's rollout holds a copy of its parent's `session_meta` too. The first one, its own, counts.
+
+### How a run was billed
+
+**A run's and a session's `billing` is `subscription` or `api` when the host's own session file says so, else it stays as [the start set it](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served).** tmb reads it with the provider, from the same file, and starts no command and opens no login, key, settings file or environment variable for it.
+
+| Host | `subscription` | `api` | Says nothing |
+|---|---|---|---|
+| Claude Code | The last `api-request-route` line that [names a provider](#who-served-the-model) has `login` as its `credential` | It has `key` | It has any other word, such as `token`, `cloud` or `gateway`: tmb looks at no line before it. Nor does a transcript with no line that names a provider. A subagent's own transcript holds no such line, so its run gets its session's, read at its stop |
+| Codex | A `token_count` line of the thread names a plan in `rate_limits.plan_type`, and none names a plan billed by use or `unknown` | The provider is `openai`, a line has a token total, and the lines have a `rate_limits` object and name no plan | A plan billed by use, the plan `unknown`, another provider with no plan, no `rate_limits` object, or no tokens used yet |
+| Antigravity | Never | Never | Always: its hooks, transcript and output name neither, so the start's value stays |
+
+- **Only the kind is kept.** Of the credential tmb takes which kind it is, and of the plan whether one is named and whether it proves a subscription. Neither word is stored, logged or shown, nor is anything else in those lines about the account.
+- **Example 1.** The user signs in to Claude Code with a plan. Its route line has `login`, so the session and its subagents' runs hold `subscription`.
+- **Example 2.** Codex runs on an OpenAI API key. Its token lines have `rate_limits` with no plan, so the run holds `api`.
+- **Edge case 1.** Codex runs on a provider the user configured. No plan is named, and that does not say who bills it, so the user's answer stays.
+- **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's lines. Only its own count; when they cannot be told apart, it says nothing.
+- **Edge case 3.** Claude Code is signed in with a Claude Console account, which is billed by use. Which word it writes then was not seen. If it is `login`, the run reads as a subscription, though it is not one.
+- **Edge case 4.** Codex names the plan `self_serve_business_usage_based`, `enterprise_cbp_usage_based` or `hc_consumption`, which are billed by use, or `unknown`, its word for a plan it does not recognise. None of the four proves a subscription or an API key. The file says nothing, and the user's answer stays.
 
 ## When an agent last did something
 

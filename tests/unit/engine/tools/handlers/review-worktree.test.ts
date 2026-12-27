@@ -2,12 +2,13 @@
 // feature branch's tip, its dependency folders linked as a task's are. A later brief keeps it when it is clean at the tip, and replaces it otherwise; a verdict,
 // an abandoned branch or a merged one removes it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, reviewWorktreePath, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { addDetachedWorktree, removeDetachedWorktree } from "../../../../../src/engine/tools/handlers/detached-worktree.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER, passFeature as pass } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER, passFeature as pass } from "./feature-branch-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
@@ -132,5 +133,28 @@ describe("the review worktree goes when the review is done", () => {
     store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "merged" });
     refreshPullRequestStates(store, HUMAN, project);
     expect(existsSync(given.worktree!)).toBe(false);
+  });
+});
+
+describe("a detached worktree of a project in a subfolder of its repo", () => {
+  test("its shared folder is linked in the project's folder, and its removal leaves the main folder's untouched", () => {
+    const app = path.join(project, "app");
+    mkdirSync(app);
+    commitFile(project, "app/bun.lock");
+    mkdirSync(path.join(app, "deps"));
+    writeFileSync(path.join(app, "deps", "lib.txt"), "a dependency\n");
+    const worktree = path.join(scratch, "detached");
+
+    const added = addDetachedWorktree(app, worktree, git(project, "rev-parse", "HEAD"), ["deps"]);
+    expect(added).toEqual({ worktree, projectFolder: path.join(worktree, "app") });
+    expect(readlinkSync(path.join(worktree, "app", "deps"))).toBe(path.join(app, "deps"));
+    expect(existsSync(path.join(worktree, "deps"))).toBe(false);
+    expect(git(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+
+    // An older tmb placed the link at the worktree's top.
+    symlinkSync(path.join(app, "deps"), path.join(worktree, "deps"), "dir");
+    expect(removeDetachedWorktree(app, worktree, ["deps"])).toBeNull();
+    expect(existsSync(worktree)).toBe(false);
+    expect(readFileSync(path.join(app, "deps", "lib.txt"), "utf8")).toBe("a dependency\n");
   });
 });

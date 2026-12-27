@@ -77,7 +77,7 @@ export type RunView = {
   requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
-  /** How its host was billed when it started, by the Human's own answer; `unknown` with none (trustmybot/tmb#838). */
+  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; `unknown` with none (trustmybot/tmb#838). */
   billing: HostBilling;
   /** Who served its model, in the host's own word; `unknown` when the host names none. */
   provider: string;

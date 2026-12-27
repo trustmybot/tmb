@@ -7,5 +7,7 @@ export { CAPTION } from './FormFields.tsx';
 export { Labelled } from './NewIssue.tsx';
 export { remoteName } from './remote.tsx';
 export { Group as SidebarGroup, Section as SidebarSection } from './Section.tsx';
+export { EditorsLine } from './EditorsLine.tsx';
+export { useRemoteEdits } from './RemoteEdits.tsx';
 export { WriteError } from './WriteError.tsx';
 export { IssueView } from './IssueView.tsx';

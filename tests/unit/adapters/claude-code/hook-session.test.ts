@@ -6,7 +6,7 @@ import { adapter, settingsFile } from "../../../../src/adapters/claude-code/inde
 import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
-import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { ATTENDED, breakRecord, createRecord, project, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
 
@@ -287,7 +287,7 @@ test.each([false, true])("a session's end and its reason are in the record befor
       if (resumed) adapter.answerHook("session-start", JSON.stringify({ ...input, source: "resume" }), ATTENDED);
       return subagentTranscriptFile(file);
     },
-    providerOfTranscriptFile,
+    routeOfTranscriptFile,
   );
   try {
     hooks.answer("session-end", JSON.stringify({ ...input, reason: "clear" }), ATTENDED);
