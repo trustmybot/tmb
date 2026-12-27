@@ -122,7 +122,7 @@ What each review reads, and the risks that call for a deep one, are in [the revi
 
 | Review | Command |
 |---|---|
-| Standard and deep | `bun run test:changed <base> <tip> --report <path>`: the lint tests and the unit tests of the modules the branch changes. A changed shared test helper adds [no other module's tests](../../tests/README.md#what-a-change-runs) |
+| Standard and deep | `bun run test:changed <base> <tip> --report <path>`: the lint tests and the unit tests of the modules the branch changes. A changed shared test helper adds [no other module's tests](../../tests/README.md#what-a-change-runs), unless the preload in `bunfig.toml` uses it: then all of `tests/unit` runs |
 | Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: all the integration and workflow tests, and nothing the first command ran |
 
 A doc review alone runs none of them; the merge queue still runs the first command's tests.
