@@ -19,7 +19,8 @@ export function initLogLines(project: string): string[] {
 export const initProblems = readInitProblems;
 
 /** What the shipped host `id` gives init's screen: its name, its command and the ways to start it. */
-export function startOf(id: string): Pick<HostAdapter, "name" | "command" | "startWays" | "startNotes"> {
-  const { name, command, startWays, startNotes } = adapterById(id);
-  return { name, command, startWays, startNotes };
+export function startOf(id: string): Pick<HostAdapter, "name" | "command" | "startWays" | "startNow" | "startNotes"> {
+  const adapter = adapterById(id);
+  const { name, command, startWays, startNotes } = adapter;
+  return { name, command, startWays, startNow: adapter.startNow?.bind(adapter), startNotes };
 }

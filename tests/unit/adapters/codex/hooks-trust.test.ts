@@ -108,7 +108,7 @@ describe.skipIf(process.platform === "win32")("Codex's program", () => {
     expect(typedCommand(bin, [apps])).toBe("codex");
     const program = path.join(apps, APP_PROGRAM);
     writeCodex(program, []);
-    expect(typedCommand(bin, [apps])).toBe(`'${program.replace("'", `'\\''`)}'`);
+    expect(typedCommand(bin, [apps])).toBe(`'${program.replaceAll("'", `'\\''`)}'`);
     writeCodex(path.join(bin, "codex"), []);
     expect(typedCommand(bin, [apps])).toBe("codex");
   });
