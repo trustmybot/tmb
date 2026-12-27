@@ -52,6 +52,9 @@ const noTestsSetNote = (strategies: readonly AskedReview[]): string => (strategi
 const emptyNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The report of the ${listed(strategies)} tests held no test, so that result shows nothing.`);
 const baseNotRunNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The ${listed(strategies)} tests did not run on the base (baseNotRun), because every test that ran at the tip passed.`);
 
+const buildsOnNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The ${listed(strategies)} tests started from an earlier clean commit of the branch (buildsOn), so they are those that what changed since can reach: passed counts them alone, and buildsOn.passed those of that commit's own run. buildsOn.start, when there, is the run that chain began with, from the base: its passed shows the size of the whole suite.`);
+const noneReachedNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The report of the ${listed(strategies)} tests held no test, and the command exited 0: nothing they can reach changed since that commit, so the base was not run (baseNotRun).`);
+
 /** Whether a path, a folder's too, is in the tree of `commit`, from `dir`; the tree is read once, when first asked. */
 export function pathsAt(dir: string, commit: string): (file: string) => boolean {
   let paths: ReadonlySet<string> | null = null;
@@ -59,6 +62,12 @@ export function pathsAt(dir: string, commit: string): (file: string) => boolean 
     paths ??= new Set(runGit(dir, ["ls-tree", "-r", "-t", "--name-only", "-z", commit], undefined, { maxOutputBytes: TREE_OUTPUT_BYTES }).stdout.split("\0"));
     return paths.has(path.posix.normalize(file));
   };
+}
+
+/** The branch's own commits before `tip`, newest first: those `base` does not hold. Empty when git cannot read them, so a run starts from the base. */
+export function commitsBefore(dir: string, tip: string, base: string): string[] {
+  const listed = runGit(dir, ["rev-list", "--topo-order", `${base}..${tip}`], undefined, { maxOutputBytes: TREE_OUTPUT_BYTES });
+  return !listed.ok ? [] : listed.stdout.split("\n").filter((commit) => commit !== "" && commit !== tip);
 }
 
 /** The first of `names`, each cut to length, and how many are left out. */
@@ -93,6 +102,7 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
       commit: tip,
       base,
       passed: clean.passed,
+      ...(clean.buildsOn === null ? {} : { buildsOn: clean.buildsOn }),
       ...(clean.noTest ? { noTest: true as const } : {}),
       ...(clean.baseNotRun ? { baseNotRun: true as const } : {}),
       failingOnBoth: both.named,
@@ -102,11 +112,15 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
     });
   }
   const open = noCleanResult.every((each) => each !== strategy && stricterReview(each, strategy) === each);
+  const strategiesOf = (which: (result: SuiteResult) => boolean) => results.filter(which).map((result) => result.strategy);
+  const noneReached = (result: SuiteResult) => result.noTest === true && result.baseNotRun === true;
   const means = [
     !open ? NOT_OPENED : results.length === 0 ? NONE_FOR_THIS : RAN,
     open && results.some((result) => result.failingSkippedOnBase !== undefined) ? SKIPPED_ON_BASE : "",
-    emptyNote(results.filter((result) => result.noTest).map((result) => result.strategy)),
-    baseNotRunNote(results.filter((result) => result.baseNotRun).map((result) => result.strategy)),
+    buildsOnNote(strategiesOf((result) => result.buildsOn !== undefined)),
+    noneReachedNote(strategiesOf(noneReached)),
+    emptyNote(strategiesOf((result) => result.noTest === true && !noneReached(result))),
+    baseNotRunNote(strategiesOf((result) => result.baseNotRun === true && !noneReached(result))),
     noCleanResult.length === 0 ? "" : NO_CLEAN_RESULT,
     noTestsSetNote(noTestsSet),
   ].join("");
