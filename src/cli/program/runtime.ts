@@ -217,6 +217,7 @@ export class Runtime {
         return { installed: true, signedIn: GH_FEEDBACK_GITHUB.signedIn() };
       },
       now: () => new Date(),
+      connections: (projectDir) => this.updater().connections(projectDir),
       mergedPulls: mergedPullsByGh,
       githubApi: (repoDir, repo, endpoint) => ghApi(repoDir, repo, "GET", endpoint),
     };

@@ -33,7 +33,7 @@ function WhoHasRead({ message: { read_by, unread_by }, isActive }: { message: Th
           <CircleIcon size={16} aria-hidden="true" className={READER_ICON} />
           <span className="min-w-0 break-words">
             {`${modelAndName(session)} `}
-            <span className="text-fg-muted">{`Not read yet${session.hears_at === null ? '' : `: reads it ${hearsWords(session.hears_at)}`}`}</span>
+            <span className="text-fg-muted">{`Not read yet${hearsWords(session.hears_at)}`}</span>
           </span>
         </li>
       ))}

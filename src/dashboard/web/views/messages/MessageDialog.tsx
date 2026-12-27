@@ -92,7 +92,7 @@ export function MessageDialog({ from, onClose, onSent, returnFocus }: MessageDia
         {limits !== undefined && <Length length={text.length} max={limits.text_max} />}
         <p id={`${id}-reach`} className="text-sm text-fg-muted">
           {isReplacing && `Send ends the ${newer === null ? 'old' : 'newer'} message and sends this one in its place. `}
-          tmb informs all bros in this project.
+          tmb informs all bros in this project and wakes idle ones if possible.
         </p>
         <NewerMessage text={newer?.text ?? null} />
         {send.error && !isErrorStale && <Flash variant="danger">{send.error.message}</Flash>}

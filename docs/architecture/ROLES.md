@@ -79,7 +79,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 |---|---|
 | **Is started for one open task** | The gate denies a start whose prompt names no task in progress whose worktree is present. The worker reads its brief first. |
 | **Works in the worktree only** | It edits, tests and commits on the task branch, never in the main folder. |
-| **Keeps to the spec, and says when it could not** | When the work needs a file outside the spec, it changes the file and names it in its report. The close names every such file for the planner or the reviewer to check. |
+| **Keeps to the spec, and says when it could not** | The planner sets the task's scope and its test scope. When the work needs a file or a test outside them, the worker changes nothing there, marks that scope's item not done and names what is needed; the planner decides. The close still names any file changed outside the spec. |
 | **Closes with the checks** | It runs the brief's checks, commits, and asks the engine to close, marking each success criterion done with its proof, or not finished with why ([3_TASKS.md](../flows/3_TASKS.md#the-checklist-at-the-close)). Its report does not repeat the marks. A refused close names what failed. The worker fixes it and closes again. |
 | **Owns the task's checklist** | It verifies before it starts that each success criterion is actionable, and ticks each only when it is met. |
 | **Reports what the close does not hold** | Each criterion it could not finish, what it did not verify, and what the planner must decide. |
