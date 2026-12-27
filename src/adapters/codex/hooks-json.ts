@@ -54,6 +54,9 @@ export function isTmbHookCommand(command: unknown, name?: HookName): boolean {
   return found !== null && (name === undefined || found === name);
 }
 
+/** Whether the command is one of tmb's hooks all projects share. */
+export const isSharedHookCommand = (command: unknown): boolean => sharedHookName(command) !== null;
+
 const isTmbHookOf =
   (name?: HookName) =>
   (hook: unknown): boolean =>

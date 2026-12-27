@@ -243,6 +243,16 @@ export interface HostAdapter {
    */
   toolCallSessionId?(meta: unknown): string | null;
   /**
+   * What the user does so that the host runs tmb's hooks, in words that follow "To fix it: ", when it does not run tmb's session start
+   * hook in the project; null when it does, or when that cannot be told. The tool server asks it once, before it serves.
+   * Never throws. Absent when the host never skips a hook unsaid. With it come the two methods below.
+   */
+  hooksNotRun?(projectDir: string): Promise<string | null>;
+  /** The stdin the host's session start hook would have had for the session of the tool call whose `params._meta` is `meta`, in `folder`. */
+  sessionStartInput?(meta: unknown, folder: string): string;
+  /** Whether a subagent made the tool call whose `params._meta` is `meta`, as its session id may be the main session's. */
+  isSubagentCall?(meta: unknown): boolean;
+  /**
    * The host's environment variables a project's check must not inherit from tmb, such as one that
    * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
    */

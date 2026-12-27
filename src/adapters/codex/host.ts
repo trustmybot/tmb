@@ -15,6 +15,10 @@ export const HOST_NAME = "Codex";
 export const HOST_COMMAND = "codex";
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit Codex and start it again in this folder";
+/** What the user does so that Codex runs tmb's hooks, in the ChatGPT desktop app, which never asks, and in the command line. tmb never trusts them itself. */
+export const TRUST_HOOKS =
+  "in the ChatGPT desktop app, open Settings > Hooks, trust tmb's hooks and turn on any that is off; in the command line, " +
+  `start \`${HOST_COMMAND}\` in the project folder and trust all hooks when it asks. Then start a new session.`;
 /** Codex's docs name nothing that reloads a server's tools in a running session: `/mcp` lists them and signs in (developer-commands and extend/mcp, read 2026-12-23). */
 export const RELOAD_TOOLS = "A new Codex session";
 

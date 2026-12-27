@@ -340,6 +340,30 @@ export class CodexHookTranslator {
   }
 }
 
+/** The object a tool call's `_meta` holds on its turn (seen from codex-cli 0.180.0). */
+const TURN_METADATA = "x-codex-turn-metadata";
+
+/**
+ * Whether a subagent made the tool call with this `_meta`. Its `sessionId` is the main session's, so the turn's
+ * `thread_source` tells, else a `threadId` of its own.
+ */
+export function isSubagentMeta(meta: unknown): boolean {
+  if (!isObject(meta)) return false;
+  const turn = meta[TURN_METADATA];
+  const source = isObject(turn) ? stringField(turn, "thread_source") : undefined;
+  if (source !== undefined) return source === "subagent";
+  const thread = stringField(meta, "threadId");
+  return thread !== undefined && thread !== sessionIdOfMeta(meta);
+}
+
+/** What Codex gives tmb's session start hook on stdin for the session that made the tool call with this `_meta`, in `folder`. */
+export function sessionStartInputOf(meta: unknown, folder: string): string {
+  const session = sessionIdOfMeta(meta);
+  const turn = isObject(meta) ? meta[TURN_METADATA] : undefined;
+  const model = isObject(turn) ? stringField(turn, "model") : undefined;
+  return JSON.stringify({ ...(session === null ? {} : { session_id: session }), cwd: folder, ...(model === undefined ? {} : { model }) });
+}
+
 /** Codex's own id for the session that made a tool call, from the call's `_meta.sessionId`; null when it names none. */
 export function sessionIdOfMeta(meta: unknown): string | null {
   if (!isObject(meta)) return null;

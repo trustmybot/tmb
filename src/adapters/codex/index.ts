@@ -9,9 +9,11 @@ import type { ApiKeyRule, HookReply, HookRun, HostAdapter, HostDetection, HostFi
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
-import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
+import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf } from "./host.ts";
+import { runsSessionStartHook } from "./hooks-trust.ts";
+import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, TRUST_HOOKS } from "./host.ts";
+import { appFolders, codexProgram } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./role-files.ts";
 import { CodexRunReader } from "./run-stream.ts";
@@ -39,6 +41,8 @@ export type CodexParts = {
   readonly hooks: CodexHookTranslator;
   readonly roleFiles: CodexRoleFiles;
   readonly skillFiles: SkillFiles;
+  /** The folders that may hold the ChatGPT desktop app, read at each lookup. */
+  readonly appFolders: () => readonly string[];
 };
 
 /** The parts as tmb ships them. */
@@ -50,6 +54,7 @@ export function defaultParts(): CodexParts {
     hooks: new CodexHookTranslator(),
     roleFiles: new CodexRoleFiles(),
     skillFiles: new SkillFiles({ skillsDir: FILES.skillsDir, skillFile: FILES.skillFile, mark: SKILL_FILE_MARK }),
+    appFolders,
   };
 }
 
@@ -113,9 +118,33 @@ export class CodexAdapter implements HostAdapter {
     wakeSession(hostSessionId);
   }
 
-  /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
+  /** Codex's program: from `searchPath` alone when given, else from PATH or the ChatGPT desktop app. */
+  private program(searchPath?: string): string | null {
+    return searchPath === undefined ? codexProgram(process.env.PATH ?? "", this.parts.appFolders()) : codexProgram(searchPath, []);
+  }
+
+  /** Runs `codex --version`, with no shell. */
   detect(searchPath?: string): HostDetection {
-    return detectProgram(HOST_COMMAND, searchPath);
+    const program = this.program(searchPath);
+    return program === null ? { installed: false } : detectProgram(program);
+  }
+
+  /** Asks Codex whether the user trusted tmb's session start hook, which the desktop app never asks them to. */
+  async hooksNotRun(projectDir: string): Promise<string | null> {
+    const { userWide, toolServer } = this.parts;
+    // A server no config here starts comes from a Codex folder this process does not see, whose hooks Codex would not list.
+    if (!userWide.config.registers() && !toolServer.registers(projectDir)) return null;
+    const program = this.program();
+    if (program === null) return null;
+    return (await runsSessionStartHook(program, projectDir)) === false ? TRUST_HOOKS : null;
+  }
+
+  sessionStartInput(meta: unknown, folder: string): string {
+    return sessionStartInputOf(meta, folder);
+  }
+
+  isSubagentCall(meta: unknown): boolean {
+    return isSubagentMeta(meta);
   }
 
   /**

@@ -93,6 +93,12 @@ function tmbServerEnvVars(configs: readonly JsonObject[]): string[] {
   return vars;
 }
 
+/** The override that has Codex pass `names` to tmb's tool server, beside what `configs` pass it already: Codex gives a server few variables of its own. */
+function serverEnvVars(configs: readonly JsonObject[], names: readonly string[]): string {
+  const merged = [...new Set([...tmbServerEnvVars(configs), ...names])];
+  return `${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.envVarsKey}=[${merged.map(tomlString).join(",")}]`;
+}
+
 /** The inline provider's id, of `prefix`: the one a resumed thread's rollout names, so that Codex finds it whichever of the two it reads, else a new one. */
 function inlineProviderId(prefix: string, resumes: string | undefined): string {
   const held = resumes === undefined ? null : readRollout(rolloutOf(resumes)).providerId;
@@ -142,10 +148,7 @@ function localOverrides(
   if (tools !== undefined && loaded) {
     overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.enabledToolsKey}=[${tools.map(tomlString).join(",")}]`);
   }
-  if (envVars.length > 0 && loaded) {
-    const merged = [...new Set([...tmbServerEnvVars(configsRead(userConfig, folder, projectDir, projectRoot)), ...envVars])];
-    overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.envVarsKey}=[${merged.map(tomlString).join(",")}]`);
-  }
+  if (envVars.length > 0 && loaded) overrides.push(serverEnvVars(configsRead(userConfig, folder, projectDir, projectRoot), envVars));
   return overrides.flatMap((override) => [ROLE_RUN.config, override]);
 }
 
@@ -221,6 +224,8 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
     ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES, resumes) : []),
+    // So the tool server knows the session is no planner's, also where Codex runs none of tmb's hooks.
+    ...(!local && tmbServerLoaded(userConfig, folder, projectDir, projectRoot) ? [ROLE_RUN.config, serverEnvVars(configsRead(userConfig, folder, projectDir, projectRoot), ROLE_START_VARIABLES)] : []),
     ...(paidProvider === undefined ? [] : paidOverrides(paidProvider, configsRead(userConfig, folder, projectDir, projectRoot))),
     ROLE_RUN.config,
     ROLE_RUN.approval,

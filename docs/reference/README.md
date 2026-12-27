@@ -562,6 +562,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
 | `tool_call` | `tool_call`, only in a [planner's session on a local model](../architecture/ADAPTERS.md#the-planner-on-a-local-model): the definition of any other tool by its exact name, or its run |
+| `session_start` | `session_start`, only where [Codex does not run tmb's hooks](../architecture/ADAPTERS.md#where-codex-does-not-run-tmbs-hooks): the planner's prompt and the project's state, for the main session alone |
 | `doc` | `doc`, one tool whose `action` is `add`, `update`, `retire` or `list` |
 
 **The design docs are one tool, `doc`.** Each doc says where a design lives (a path in the repo, a link outside it, or its text kept in the record) and what it is for. The planner and you add, update and retire them, through the action `doc.manage`; every role lists them, which is reading the record. `task_start` takes an optional `doc`, the id of a current doc the task implements, and the task's brief then shows that doc's id, title and location. Edge cases:

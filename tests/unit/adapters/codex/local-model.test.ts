@@ -214,7 +214,7 @@ describe("a role on a local model server on Codex", () => {
     expect(hasTools(outside)).toBe(true);
   });
 
-  test("leaves commandPair, agentModel and a role with no server unchanged", () => {
+  test("leaves commandPair and agentModel unchanged, and a role with no server passes tmb's own server the start alone", () => {
     expect(agentModel({ name: "worker", model: "opus" })).toBe("gpt-6.2-sol");
     expect(commandPair({ name: "worker", model: "opus", effort: "medium" })).toEqual({ model: "gpt-6.2-sol", effort: "medium" });
 
@@ -231,6 +231,8 @@ describe("a role on a local model server on Codex", () => {
       "gpt-6.2-sol",
       "-c",
       "model_reasoning_effort=high",
+      "-c",
+      'mcp_servers.tmb.env_vars=["TMB_START_LINE","TMB_START_ID","TMB_START_PROJECT","TMB_START_MODEL","TMB_START_EFFORT","TMB_START_LOCAL","TMB_START_BILLING","TMB_START_OPTIONS","TMB_START_RESUMES","TMB_START_PARENT"]',
       "-c",
       'approval_policy="never"',
       "-s",
