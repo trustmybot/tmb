@@ -128,10 +128,10 @@ describe(`a tmb installed as ${NAME}`, () => {
     expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
     buildGraphsAt(repo, { ...env, PATH: withHost }, [program]);
     writeSettings(repo, { base_branch: "main", checks: ["true"] });
-    run(repo, ["doctor"], withHost);
-    // An ended session's entry gives doctor a finding, so the session start shows its heading.
+    // An ended session's entry gives doctor a finding, so the session start, which says what the last doctor found, shows its heading.
     mkdirSync(path.join(env.TMB_STATE_DIR, "sessions"), { recursive: true });
     writeFileSync(path.join(env.TMB_STATE_DIR, "sessions", "999999.json"), JSON.stringify({ pid: 999999, project: repo }));
+    run(repo, ["doctor"], withHost);
     const started = run(repo, ["hook", "session-start"], withHost, JSON.stringify({ session_id: "program-name", cwd: repo, hook_event_name: "SessionStart", source: "startup" }));
     expect(started).toContain(`## What \`${NAME} doctor\` finds`);
     run(repo, ["task", "waive", "--help"], withHost);
