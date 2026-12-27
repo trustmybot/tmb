@@ -70,8 +70,8 @@ function firstRepeated(texts: readonly string[]): string | undefined {
 
 const BACKGROUND = "put the background in your message before the call";
 
-/** Refuses the first text of a question that is too long for a form, or its options where they are too many, naming it by its place. */
-function checkLengths({ topic, question, options = [] }: GivenQuestion, at: number): void {
+/** Refuses the first text of a question that is blank without its control characters or too long for a form, or its options where they are too many, naming it by its place. */
+function checkTexts({ topic, question, options = [] }: GivenQuestion, at: number): void {
   const of = `question ${at + 1}`;
   if (options.length > PLANNER_OPTIONS_MAX) throw refused(`${of} has ${options.length} options, over the limit of ${PLANNER_OPTIONS_MAX}; ask for the main choice, and ${BACKGROUND}`);
   const texts: [string, string, keyof typeof PLANNER_TEXT_MAX][] = [
@@ -83,7 +83,9 @@ function checkLengths({ topic, question, options = [] }: GivenQuestion, at: numb
     ]),
   ];
   for (const [name, text, kind] of texts) {
-    const columns = Bun.stringWidth(oneLineText(text));
+    const shown = oneLineText(text);
+    if (shown === "") throw refused(`${name} is blank; write it out`);
+    const columns = Bun.stringWidth(shown);
     if (columns > PLANNER_TEXT_MAX[kind]) throw refused(`${name} takes ${columns} columns, over the limit of ${PLANNER_TEXT_MAX[kind]}; shorten it, and ${BACKGROUND}`);
   }
 }
@@ -111,7 +113,7 @@ export async function questionAskUser(_store: Store, actor: Actor, input: unknow
   if (actor.kind !== "agent" || actor.role !== PLANNER_ROLE) throw new HandlerError("refused", "only the planner asks the user with question_ask_user; put the question in your report. Nothing was asked.");
   const { questions: given, as_text } = validateInput<{ questions: GivenQuestion[]; as_text?: boolean }>("question_ask_user", questionAskUserSchema, input);
   if (context.unattended === true) throw new HandlerError("refused", "question_ask_user: no one can answer in this run, so nothing was asked. Take the default, the option you would recommend, and say in your report which you took.");
-  given.forEach(checkLengths);
+  given.forEach(checkTexts);
   const repeated = firstRepeated(given.map(({ topic }) => topic));
   if (repeated !== undefined) throw refused(`two questions have the topic "${repeated}"; give each its own`);
   return withQuestions<QuestionAskUserResult>(

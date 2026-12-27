@@ -29,21 +29,27 @@ const problemsFile = (projectDir: string): string => path.join(projectDir, INIT_
 
 const bytesOf = (text: string): number => Buffer.byteLength(text, "utf8");
 
+/** How many of `characters`, from the first on, fit in `maxBytes`. */
+function countWithin(characters: readonly string[], maxBytes: number): number {
+  let bytes = 0;
+  const over = characters.findIndex((character) => (bytes += bytesOf(character)) > maxBytes);
+  return over === -1 ? characters.length : over;
+}
+
 /** The start of `text` within `maxBytes`, its cut marked. */
 function startOf(text: string, maxBytes: number): string {
   if (bytesOf(text) <= maxBytes) return text;
-  const characters = [...text];
-  while (characters.length > 0 && bytesOf(`${characters.join("")}…`) > maxBytes) characters.pop();
-  return `${characters.join("")}…`;
+  // A UTF-16 code unit takes a byte or more, so no more of them than `maxBytes` can fit.
+  const characters = [...text.slice(0, maxBytes)];
+  return `${characters.slice(0, countWithin(characters, maxBytes - bytesOf("…"))).join("")}…`;
 }
 
 /** The end of `text` within `maxBytes`, its cut marked; empty where the mark alone does not fit. */
 function endOf(text: string, maxBytes: number): string {
   if (bytesOf(text) <= maxBytes) return text;
   if (maxBytes < bytesOf("…")) return "";
-  const characters = [...text];
-  while (characters.length > 0 && bytesOf(`…${characters.join("")}`) > maxBytes) characters.shift();
-  return `…${characters.join("")}`;
+  const backwards = [...text.slice(-maxBytes)].reverse();
+  return `…${backwards.slice(0, countWithin(backwards, maxBytes - bytesOf("…"))).reverse().join("")}`;
 }
 
 /** Both ends of `text` within `maxBytes`, the cut in its middle marked. */
@@ -53,10 +59,37 @@ function endsOf(text: string, maxBytes: number): string {
   return `${start}${endOf(text, maxBytes - bytesOf(start))}`;
 }
 
-/** A path in a problem's text: parts joined by separators, with no space or quote in it. */
-const PATH = /(?:[^\s'"`()\\/]*[\\/])+[^\s'"`()\\/]+/gu;
+/** A run of text with no space, quote or parenthesis in it, which may be a path. */
+const WORD = /[^\s'"`()]+/gu;
+const SEPARATOR = /[\\/]/u;
 /** What a problem's text ends with where it says what to do, which its fix says too. */
 const ADVICE = /(?:; fix it, then run tmb again|\. Run `[^`]+` to write them again)\.$/u;
+
+/** The path a word starts with: parts joined by separators, without the separators after its last part; undefined for none. */
+function pathIn(word: string): string | undefined {
+  let end = word.length;
+  while (end > 0 && SEPARATOR.test(word[end - 1]!)) end -= 1;
+  const found = word.slice(0, end);
+  return SEPARATOR.test(found) ? found : undefined;
+}
+
+/** `text` with each path in it shortened. */
+function withShortPaths(text: string): string {
+  return text.replace(WORD, (word) => {
+    const found = pathIn(word);
+    return found === undefined ? word : `${shortPath(found)}${word.slice(found.length)}`;
+  });
+}
+
+/** The last path in `text` that names a file, and where it starts; no address, and no two words with one separator. */
+function lastFile(text: string): { path: string; index: number } | undefined {
+  return [...text.matchAll(WORD)]
+    .flatMap(({ 0: word, index }) => {
+      const found = pathIn(word);
+      return found === undefined ? [] : [{ path: found, index }];
+    })
+    .findLast(({ path: found }) => !found.includes("://") && /^[~.…\\/]|^[A-Za-z]:|[\\/].*[\\/]/u.test(found));
+}
 
 /** A path by its last folder and its name; an address, or a path no longer than that, as it is. */
 function shortPath(whole: string): string {
@@ -70,14 +103,14 @@ function shortPath(whole: string): string {
  */
 function shortened(problem: string, maxBytes: number): string {
   if (bytesOf(problem) <= maxBytes) return problem;
-  const paths = problem.replace(PATH, shortPath);
+  const paths = withShortPaths(problem);
   if (bytesOf(paths) <= maxBytes) return paths;
   const text = paths.replace(ADVICE, ".");
   if (bytesOf(text) <= maxBytes) return text;
-  const file = [...text.matchAll(PATH)].findLast(([found]) => !found.includes("://") && /^[~.…\\/]|^[A-Za-z]:|[\\/].*[\\/]/u.test(found));
+  const file = lastFile(text);
   if (file === undefined) return endsOf(text, maxBytes);
-  const name = endOf(file[0], Math.floor(maxBytes / 2));
-  const [before, after] = [text.slice(0, file.index), text.slice(file.index + file[0].length)];
+  const name = endOf(file.path, Math.floor(maxBytes / 2));
+  const [before, after] = [text.slice(0, file.index), text.slice(file.index + file.path.length)];
   const room = maxBytes - bytesOf(name);
   const reason = bytesOf(after) <= room ? after : endsOf(after, room - Math.min(bytesOf(before), Math.floor(room / 3)));
   return `${endOf(before, room - bytesOf(reason))}${name}${reason}`;
@@ -127,7 +160,7 @@ export function leftoversTexts(projectDir: string, unattended: boolean, ofHost: 
   const wholeIn = hasLog ? INIT_LOG_SHOWN : INIT_PROBLEMS_SHOWN;
   const line = (problem: string, fix: string) => `- ${problem} Fix: ${oneLineText(fix)}`;
   const version = (named: number, maxBytes: number): string => {
-    const shown = problems.map(({ problem, fix }) => {
+    const shown = problems.slice(0, named).map(({ problem, fix }) => {
       const short = shortened(problem, maxBytes);
       return line(short === problem ? problem : `${short} (whole line: ${wholeIn})`, fix);
     });

@@ -1,5 +1,5 @@
 // The problems tmb init leaves for the planner, and the session start's text on them and on what its host still needs.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -121,6 +121,49 @@ describe("the planner's text on what is left", () => {
       expect(line).toContain("the disk is full. (whole line: .tmb/init-problems.json)");
       if (lead !== "") expect(line).toContain("…/shop/a.toml");
       expect(Buffer.byteLength(line.slice(2, line.indexOf(" (whole line")))).toBeLessThanOrEqual(110);
+    }
+  });
+
+  const LONG = 50_000;
+  const LONG_PROBLEMS: [string, (length: number) => string][] = [
+    ["with a path", (length) => `cannot run ${DEEP}/a.toml: ${"it said no. ".repeat(length / 12)}the disk is full.`],
+    ["of one run with no slash or space", (length) => "a".repeat(length)],
+    ["of slashes alone", (length) => "/".repeat(length)],
+  ];
+
+  test.each(LONG_PROBLEMS)("measures a long problem %s a few times over, not once for each character it drops", (_, problemOf) => {
+    writeInitProblems(project, [{ problem: problemOf(LONG), fix: "fix." }]);
+    const measure = spyOn(Buffer, "byteLength");
+    try {
+      leftoversTexts(project, false);
+      const measured = measure.mock.calls.reduce((sum, [text]) => sum + (text as string).length, 0);
+      expect(measured).toBeGreaterThan(LONG);
+      expect(measured).toBeLessThan(50 * LONG);
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
+  test.each(LONG_PROBLEMS)("takes time in step with the length of a problem %s, not with its square", (_, problemOf) => {
+    const TIMES_LONGER = 16;
+    const leastTime = (length: number) => {
+      writeInitProblems(project, [{ problem: problemOf(length), fix: "fix." }]);
+      return Math.min(...Array.from({ length: 5 }, () => {
+        const before = process.cpuUsage();
+        leftoversTexts(project, false);
+        const { user, system } = process.cpuUsage(before);
+        return user + system;
+      }));
+    };
+    leastTime(LONG / TIMES_LONGER);
+    expect(leastTime(LONG) / leastTime(LONG / TIMES_LONGER)).toBeLessThan(TIMES_LONGER * 4);
+  });
+
+  test("keeps the file, the end of the reason and where the whole line is for a problem of 50 KB", () => {
+    writeInitProblems(project, [{ problem: LONG_PROBLEMS[0]![1](LONG), fix: "fix." }]);
+    for (const text of leftoversTexts(project, false)) {
+      expect(text).toContain("…/shop/a.toml: it said no.");
+      expect(text).toContain("the disk is full. (whole line: .tmb/init-problems.json) Fix: fix.");
     }
   });
 

@@ -203,6 +203,8 @@ describe.each(PROTOCOLS)("the planner's own questions, protocol %s", (protocol) 
       [[{ ...STORE, options: [option("Postgres"), option("postgres ")] }], "two options"],
       [[{ ...STORE, options: [{ label: "Postgres" }, option("SQLite")] }], "questions must be a list"],
       [[STORE, { ...NAME, topic: "store" }], "two questions have the topic"],
+      [[STORE, { ...NAME, topic: "\u0000\u0007" }], "the topic of question 2 is blank"],
+      [[{ ...STORE, options: [option("Postgres"), { ...option("SQLite"), label: "\u001b \u0001" }] }], "the label of option 2 of question 1 is blank"],
     ] as const) {
       const { isError, text } = await client.call(TOOL, { questions, role: "planner" });
       expect(isError, why).toBe(true);
