@@ -368,7 +368,7 @@
      "qualifiedName": "applyFixes"
     },
     {
-     "path": "src/cli/commands/doctor/index.ts",
+     "path": "src/cli/commands/doctor/start-line.ts",
      "qualifiedName": "sessionStartLine"
     }
    ],

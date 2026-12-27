@@ -61,19 +61,23 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
 
 /** The same for the keys of `pr_tests`, by their path in it. */
 const REPORT_COMMENT = "the path of the JUnit XML report it writes";
+const RETRY_COMMENT = "the command that runs only the failed tests' files again";
 export const PR_TESTS_COMMENTS: Readonly<Record<keyof TestSuite | `${PrTestsPart}.${keyof TestSuite}`, string>> = {
   command: "the command that runs the tests of every review",
   report: REPORT_COMMENT,
+  retry: RETRY_COMMENT,
   "deep.command": "the command that runs the tests a deep review adds",
   "deep.report": REPORT_COMMENT,
+  "deep.retry": RETRY_COMMENT,
   "panel.command": "the command that runs the tests a panel adds",
   "panel.report": REPORT_COMMENT,
+  "panel.retry": RETRY_COMMENT,
 };
 
-/** `pr_tests` as dotted keys: its own command and report, then each part's. */
+/** `pr_tests` as dotted keys: its own command, report and retry, then each part's. */
 function prTestsLines(tests: PrTests): string[] {
   const suiteLines = (suite: Partial<TestSuite> | undefined, part?: PrTestsPart): string[] =>
-    (["command", "report"] as const).flatMap((key) => {
+    (["command", "report", "retry"] as const).flatMap((key) => {
       const text = suite?.[key];
       if (text === undefined) return [];
       const table = { [key]: text };

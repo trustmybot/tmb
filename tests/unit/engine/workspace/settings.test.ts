@@ -643,7 +643,7 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     expect(validateSetting("repos", { web: { base_branch: "main", pr_tests: tests } })).toEqual({ web: { base_branch: "main", pr_tests: tests } });
     for (const [given, keyPath, says] of [
       [{ command: "bun test" }, ["repos", "web", "pr_tests", "report"], "the repo web's pr_tests' report must be a non-empty text"],
-      [{ ...tests, format: "junit" }, ["repos", "web", "pr_tests", "format"], "the repo web's pr_tests takes command, report, deep and panel, not format"],
+      [{ ...tests, format: "junit" }, ["repos", "web", "pr_tests", "format"], "the repo web's pr_tests takes command, report, retry, deep and panel, not format"],
       [{ ...tests, report: "../out.xml" }, ["repos", "web", "pr_tests", "report"], "relative to the checkout and inside it"],
       [{ ...tests, report: "/tmp/out.xml" }, ["repos", "web", "pr_tests", "report"], "relative to the checkout and inside it"],
       [{ ...tests, command: " " }, ["repos", "web", "pr_tests", "command"], "the repo web's pr_tests' command must be a non-empty text"],
@@ -673,7 +673,11 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
       [{ report: "x.xml", deep }, ["pr_tests", "command"], "pr_tests' command must be a non-empty text"],
       [{ ...own, deep: {} }, ["pr_tests", "deep", "command"], "pr_tests.deep's command must be a non-empty text"],
       [{ ...own, deep: "x" }, ["pr_tests", "deep"], "pr_tests.deep must be a table of command and report"],
-      [{ ...own, panel: { ...panel, deep } }, ["pr_tests", "panel", "deep"], "pr_tests.panel takes command and report, not deep"],
+      [{ ...own, panel: { ...panel, deep } }, ["pr_tests", "panel", "deep"], "pr_tests.panel takes command, report and retry, not deep"],
+      [{ retry: "r {files}", deep }, ["pr_tests", "command"], "pr_tests' command must be a non-empty text"],
+      [{ ...own, retry: " " }, ["pr_tests", "retry"], "pr_tests' retry must be a non-empty text"],
+      [{ ...own, retry: "r ${files}" }, ["pr_tests", "retry"], "pr_tests' retry must hold {files}"],
+      [{ ...own, deep: { ...deep, retry: "r" } }, ["pr_tests", "deep", "retry"], "pr_tests.deep's retry must hold {files}"],
       [{ ...own, panel: { ...panel, report: "../x.xml" } }, ["pr_tests", "panel", "report"], "pr_tests.panel's report is a path relative to the checkout"],
     ] as const) {
       let caught: unknown;
@@ -689,6 +693,7 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     expect(() => validateSetting("repos", { web: { base_branch: "main", pr_tests: { deep: { command: "x" } } } })).toThrow("the repo web's pr_tests.deep's report must be a non-empty text");
     expect(settingLines({ ...NO_SETTINGS, pr_tests: { ...own, deep, panel } })).toContain('pull request tests: "test:own", report own.xml, deep "test:deep", report deep.xml, panel "test:panel", report panel.xml');
     expect(settingLines({ ...NO_SETTINGS, repos: { web: { base_branch: "main", pr_tests: { panel } } } })).toContain('repos: web on main, pull request tests panel "test:panel", report panel.xml');
+    expect(settingLines({ ...NO_SETTINGS, pr_tests: { ...own, retry: "r {files}", deep } })).toContain('pull request tests: "test:own", report own.xml, retry "r {files}", deep "test:deep", report deep.xml');
     // A repo's own wins whole.
     expect(prTestsOf({ ...NO_SETTINGS, pr_tests: { ...own, deep }, repos: { web: { base_branch: "main", pr_tests: { panel } } } }, "web")).toEqual({ panel });
   });

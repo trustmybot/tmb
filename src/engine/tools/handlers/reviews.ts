@@ -410,7 +410,7 @@ export class FeatureReviewService {
    * The pr_tests gate, before a review of `tip` opens and before a pass or a waiver of it is recorded: each of `suites`, in order,
    * runs in a throwaway worktree at the tip and, unless that run is clean on its own, in one at the base commit it holds (the
    * outcomes kept for either reused; a command that names both commits starts from the branch's last clean one), and a test that fails on the tip and passed on the base, or is new, refuses
-   * the call, so no later suite runs. A report tmb cannot read refuses too. Returns false when there is no suite.
+   * the call, so no later suite runs. With a `retry`, the failed tests' files run again first, and the base's whole run is left for what that does not settle. A report tmb cannot read refuses too. Returns false when there is no suite.
    */
   private async runPrTests(suites: readonly ReviewSuite[], feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
     for (const suite of suites) await this.runSuite(suite, feature, dir, tip, base, refusal);
@@ -446,7 +446,7 @@ export class FeatureReviewService {
         removeDetachedWorktree(dir, worktree, shared);
       }
     };
-    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base));
+    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base));
     if ("problem" in compared) {
       throw new HandlerError(
         "refused",
@@ -457,7 +457,7 @@ export class FeatureReviewService {
       const count = compared.regressions.length;
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on the tip ${tip} of ${feature.name} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there${which}: ${regressionsText(compared.regressions)}. ${TRY_FLAKY} The planner fixes them in a task on ${feature.name}.`,
+        `${refusal.notDone}: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on the tip ${tip} of ${feature.name} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there${which}: ${regressionsText(compared.regressions)}.${compared.retried ? FAILED_TWICE : ""} ${TRY_FLAKY} The planner fixes them in a task on ${feature.name}.`,
       );
     }
     if (compared.missing.length > 0) {
@@ -524,6 +524,8 @@ function stillMissing({ worktree, projectFolder, withheld }: DetachedWorktree, s
 const staleNote = (review: { notLinkedStale?: string } | null): Pick<FeatureBrief, "notLinkedStale"> => (review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale });
 
 /** What a refusal for a new failure says before who fixes it: a refused result is not kept, so an opening runs the tip's tests again. */
+/** Said of the tests a refusal names when their files ran again alone. */
+const FAILED_TWICE = " Each failed twice at the tip: tmb ran the failed tests' files again there, and a test skipped or not reported then, or that failed only then, counts as failed twice.";
 const TRY_FLAKY = "A failure that looks flaky can be tried by opening the review again, which runs the tests at the tip again.";
 
 /** The planner's opening of a review, as a check of the call or its tests refuse it. */

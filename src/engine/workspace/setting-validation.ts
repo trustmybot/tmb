@@ -6,7 +6,7 @@ import { hasKeyShape, withoutKeys } from "../platform/index.ts";
 import { renamedHint } from "./setting-renames.ts";
 import { hostTakesApiKey, hostTakesServer, isNamedHost, knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
 import { tomlComments } from "./toml.ts";
 
@@ -589,28 +589,28 @@ function requiredMetadata(value: unknown): RequiredMetadata {
 }
 
 /**
- * Checks a pr_tests table: a command and its report, which may be left out when a part is there, and each part, a
- * command and report of its own. `at` is the key it sits at, pr_tests or a repo's repos.<name>.pr_tests, and names it
+ * Checks a pr_tests table: a command, its report and an optional retry, which may be left out when a part is there, and each part, a
+ * command, report and retry of its own. `at` is the key it sits at, pr_tests or a repo's repos.<name>.pr_tests, and names it
  * in each refusal. Throws SettingError.
  */
 function prTests(value: unknown, at: readonly string[] = ["pr_tests"]): PrTests {
   const name = at.length === 1 ? "pr_tests" : `the repo ${at[1]}'s pr_tests`;
   const fields = suiteFields(value, name, at, PR_TESTS_PARTS);
   const parts = PR_TESTS_PARTS.filter((part) => fields[part] !== undefined);
-  const own = parts.length === 0 || fields.command !== undefined || fields.report !== undefined ? testSuite(fields, name, at) : {};
+  const own = parts.length === 0 || fields.command !== undefined || fields.report !== undefined || fields.retry !== undefined ? testSuite(fields, name, at) : {};
   return { ...own, ...Object.fromEntries(parts.map((part) => [part, testSuite(suiteFields(fields[part], `${name}.${part}`, [...at, part]), `${name}.${part}`, [...at, part])])) };
 }
 
-/** The fields of the table at `at`, which takes a command, a report and `parts`, nothing else. */
+/** The fields of the table at `at`, which takes a command, a report, a retry and `parts`, nothing else. */
 function suiteFields(value: unknown, name: string, at: readonly string[], parts: readonly string[] = []): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`${name} must be a table of command and report, got ${JSON.stringify(value)}`, at.length === 1 ? null : at);
-  const takes = ["command", "report", ...parts];
+  const takes = ["command", "report", "retry", ...parts];
   const unknown = Object.keys(value).filter((key) => !takes.includes(key));
   if (unknown.length > 0) throw new SettingError(`${name} takes ${listed(takes, "and")}, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
   return value as Record<string, unknown>;
 }
 
-/** Checks a command, and its report's path, relative to the checkout and inside it. */
+/** Checks a command, its report's path, relative to the checkout and inside it, and a retry when given, which must take the files. */
 function testSuite(fields: Record<string, unknown>, name: string, at: readonly string[]): TestSuite {
   const whose = name.endsWith("s") ? `${name}'` : `${name}'s`;
   const command = atKey([...at, "command"], () => nonEmptyText(`${whose} command`, fields.command));
@@ -619,7 +619,10 @@ function testSuite(fields: Record<string, unknown>, name: string, at: readonly s
   if (report.startsWith("/") || /^[A-Za-z]:/.test(report) || parts.includes("..")) {
     throw new SettingError(`${whose} report is a path relative to the checkout and inside it, such as .tmb-pr-tests.xml; got ${JSON.stringify(report)}`, [...at, "report"]);
   }
-  return { command, report };
+  if (fields.retry === undefined) return { command, report };
+  const retry = atKey([...at, "retry"], () => nonEmptyText(`${whose} retry`, fields.retry));
+  if (!FILES_IN_RETRY.test(retry)) throw new SettingError(`${whose} retry must hold {files}, where tmb puts the failed tests' files, else it would not run them; got ${JSON.stringify(retry)}`, [...at, "retry"]);
+  return { command, report, retry };
 }
 
 /** Checks the dashboard's Theme settings: each key one of them, each value one it takes. Throws SettingError. */

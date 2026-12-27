@@ -5,12 +5,15 @@
 // command as it ran and report (the tip's when nothing regressed), so a command that names neither commit runs once on
 // the base for every tip held on it; one that names `{tip}` runs there again for each tip. One that names `{base}` too starts
 // from the branch's newest earlier commit whose run was clean on its own, so a later tip runs only what changed since then
-// reaches; such a run that is not clean on its own can only refuse, and the tip then runs from the base. Calls that overlap share a run (suite-runs.ts).
+// reaches; such a run that is not clean on its own can only refuse, and the tip then runs from the base. A suite with a `retry`
+// runs the failed tests' files again first: when every failed test passes then, the tip is clean, and whatever that cannot settle
+// takes the base's whole run. Calls that overlap share a run (suite-runs.ts).
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { FAILURE_NAME_CHARS_MAX } from "../record/index.ts";
-import type { TestSuite } from "../workspace/index.ts";
+import { FILES_IN_RETRY, type TestSuite } from "../workspace/index.ts";
 import { runCheck } from "./checks.ts";
 import { markCompared, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
 
@@ -21,13 +24,14 @@ export type TestOutcome = "passed" | "failed" | "skipped";
  * already name each part of it, and its name, joined by " > ".
  */
 export type TestOutcomes = Record<string, TestOutcome>;
-/** Where a report says a test lives: its testcase `file` and `classname` attributes and its outermost testsuite's name. */
-export type TestOrigin = { file?: string; classname?: string; suite?: string };
+/** Where a report says a test lives: its testcase `file` and `classname` attributes and its outermost testsuite's name. `shared` when tests of several places have its key, so the place is one of them. */
+export type TestOrigin = { file?: string; classname?: string; suite?: string; shared?: true };
 /**
  * A report: each test's outcome and, by the same key, where the report says it lives. `exitedZero` is whether the command
- * that wrote it exited 0; outcomes an earlier tmb kept lack it, which counts as no.
+ * that wrote it exited 0, and `finished` whether it ended by itself, not by its time limit or a signal; a result that lacks
+ * either, as an earlier tmb's may, counts as no.
  */
-export type TestReport = { outcomes: TestOutcomes; origins?: Record<string, TestOrigin>; exitedZero?: boolean };
+export type TestReport = { outcomes: TestOutcomes; origins?: Record<string, TestOrigin>; exitedZero?: boolean; finished?: boolean };
 
 /** The most regressions a refusal names one by one; the rest it counts. */
 export const REGRESSIONS_NAMED = 20;
@@ -68,12 +72,14 @@ type Frame = { tag: string; name: string | null; testcase?: { key: string; outco
  * well-formed XML or holds no testsuites or testsuite root. Keeps where each test lives, for the
  * missing-test rule.
  */
-export function parseJunit(xml: string): Required<Omit<TestReport, "exitedZero">> {
+export function parseJunit(xml: string): Required<Omit<TestReport, "exitedZero" | "finished">> {
   const outcomes: TestOutcomes = {};
   const origins: Record<string, TestOrigin> = {};
   const record = (testcase: NonNullable<Frame["testcase"]>): void => {
     outcomes[testcase.key] = worse(outcomes[testcase.key], testcase.outcome);
-    origins[testcase.key] = testcase.origin;
+    const before = origins[testcase.key];
+    // A `before` already marked shared equals no origin, so the mark stays.
+    origins[testcase.key] = before === undefined || isDeepStrictEqual(before, testcase.origin) ? testcase.origin : { ...testcase.origin, shared: true };
   };
   const stack: Frame[] = [];
   let root: string | null = null;
@@ -152,6 +158,11 @@ function fileOf(origin: TestOrigin | undefined, exists: (file: string) => boolea
   return origin.suite ?? null;
 }
 
+/** The files that report a test. */
+function reportedFiles(report: TestReport, exists: (file: string) => boolean): Set<string> {
+  return new Set(Object.keys(report.outcomes).map((key) => fileOf(report.origins?.[key], exists)).filter((file) => file !== null));
+}
+
 /**
  * The tests that passed on `base` whose file exists at the tip yet reports no test at all in the
  * tip's report: a file that crashes on load. A file reporting any test on the tip never yields
@@ -159,11 +170,7 @@ function fileOf(origin: TestOrigin | undefined, exists: (file: string) => boolea
  * whose file cannot be worked out. Without `fileExistsAtTip`, no file exists.
  */
 export function missingTests(tip: TestReport, base: TestReport, fileExistsAtTip: (file: string) => boolean = () => false): string[] {
-  const reported = new Set<string>();
-  for (const key of Object.keys(tip.outcomes)) {
-    const file = fileOf(tip.origins?.[key], fileExistsAtTip);
-    if (file !== null) reported.add(file);
-  }
+  const reported = reportedFiles(tip, fileExistsAtTip);
   return Object.entries(base.outcomes)
     .filter(([key, outcome]) => {
       if (outcome !== "passed" || tip.outcomes[key] !== undefined) return false;
@@ -178,6 +185,12 @@ export function missingTests(tip: TestReport, base: TestReport, fileExistsAtTip:
  * runs far longer than a close check, so it gets 30 minutes, not CHECK_TIMEOUT_MS.
  */
 export const PR_TESTS_TIMEOUT_MS = 30 * 60 * 1000;
+
+/**
+ * The highest exit code of a run that ended by itself. A shell that outlives a runner a signal killed exits with 128 plus the
+ * signal's number, so a higher code counts as stopped, a runner's own count of failures included.
+ */
+const OWN_EXIT_CODE_MAX = 128;
 
 /** A suite's run: each test's outcome, or why tmb cannot compare it, with the command's output tail. */
 export type SuiteRun = TestReport | { problem: string };
@@ -196,7 +209,7 @@ export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs
   const tail = result.outputTail.trim() === "" ? "it printed nothing" : `its output ends:\n${result.outputTail}`;
   if (!existsSync(report)) return { problem: `${ran} and wrote no report at ${prTests.report}; ${tail}` };
   try {
-    return { ...parseJunit(readFileSync(report, "utf8")), exitedZero: result.exitCode === 0 };
+    return { ...parseJunit(readFileSync(report, "utf8")), exitedZero: result.exitCode === 0, finished: result.exitCode !== null && result.exitCode <= OWN_EXIT_CODE_MAX };
   } catch (error) {
     if (!(error instanceof JunitParseError)) throw error;
     return { problem: `${ran}, and its report ${prTests.report} does not parse as JUnit XML (${error.message}); ${tail}` };
@@ -216,9 +229,9 @@ function outcomesFile(folder: string, base: string, { command, report }: TestSui
 type PassedAt = { commit: string; passed: number };
 /** The earlier run, clean on its own, that a run started from; `start` is the one the chain of such runs began with, which started from the base, when that is another. */
 export type BuildsOn = PassedAt & { start?: PassedAt };
-/** What kept outcomes say when they are a tip's clean result: the suite's command before its commits were filled in, and what the run built on. */
-type CleanMark = { setting: string; buildsOn: BuildsOn | null };
-type KeptFile = Required<TestReport> & { commit: string; suite: TestSuite; clean: CleanMark | null };
+/** What kept outcomes say when they are a tip's clean result: the suite's command before its commits were filled in, what the run built on, and the tests that passed only in a retry, when one ran. */
+type CleanMark = { setting: string; buildsOn: BuildsOn | null; flaky?: string[] };
+type KeptFile = Required<Omit<TestReport, "finished">> & { commit: string; suite: TestSuite; clean: CleanMark | null };
 
 function readKept(file: string): KeptFile | null {
   try {
@@ -239,11 +252,16 @@ function readKept(file: string): KeptFile | null {
   }
 }
 
+/** The file kept for the commit `base` and `suite`, its command as it ran, or null when none is kept or it is unreadable. */
+function keptFor(folder: string, base: string, suite: TestSuite): KeptFile | null {
+  const kept = readKept(outcomesFile(folder, base, suite));
+  return kept === null || kept.commit !== base || kept.suite.command !== suite.command || kept.suite.report !== suite.report ? null : kept;
+}
+
 /** The outcomes kept for the commit `base` and `suite`, its command as it ran, or null when none are kept or the file is unreadable. */
 export function keptOutcomes(folder: string, base: string, suite: TestSuite): TestReport | null {
-  const kept = readKept(outcomesFile(folder, base, suite));
-  if (kept === null || kept.commit !== base || kept.suite.command !== suite.command || kept.suite.report !== suite.report) return null;
-  return { outcomes: kept.outcomes, origins: kept.origins, exitedZero: kept.exitedZero };
+  const kept = keptFor(folder, base, suite);
+  return kept === null ? null : { outcomes: kept.outcomes, origins: kept.origins, exitedZero: kept.exitedZero };
 }
 
 /** Keeps the outcomes for the commit `base` and `suite`, its command as it ran; `clean` marks a tip's clean result. Written whole, through a temp file. */
@@ -322,8 +340,8 @@ export function outcomesOfNames(results: readonly TestOutcomes[], names: readonl
   );
 }
 
-/** The comparison's result: the regressed tests, or why tmb could not compare at which commit. */
-export type PrTestsComparison = { regressions: string[]; missing: string[] } | { problem: string; commit: string };
+/** The comparison's result: the regressed tests, `retried` when they failed in a retry too, or why tmb could not compare at which commit. */
+export type PrTestsComparison = { regressions: string[]; missing: string[]; retried?: true } | { problem: string; commit: string };
 
 /** What regressed from the `base` report to the `tip` report. */
 const comparedReports = (tip: TestReport, base: TestReport, fileExistsAtTip?: (file: string) => boolean): { regressions: string[]; missing: string[] } => ({
@@ -370,24 +388,24 @@ function newestClean(suite: TestSuite, folder: string, earlier: () => readonly s
   return null;
 }
 
-/** A clean result as the kept outcomes hold it: the command as it ran, how many tests passed at the tip, those that fail there and on the base, and those that fail there and were skipped on the base. `noTest` when the report at the tip held no test, `baseNotRun` when the tip's run was clean on its own, so the base's was not needed. `buildsOn` is the earlier clean result the run started from, null when it started from the base. */
-export type CleanResult = { command: string; buildsOn: BuildsOn | null; passed: number; noTest: boolean; baseNotRun: boolean; failingOnBoth: string[]; skippedOnBase: string[] };
+/** A clean result as the kept outcomes hold it: the command as it ran, how many tests passed at the tip, those that fail there and on the base, and those that fail there and were skipped on the base. `noTest` when the report at the tip held no test, `baseNotRun` when the tip's run was clean on its own, so the base's was not needed. `buildsOn` is the earlier clean result the run started from, null when it started from the base. `flaky`, when a retry ran, holds the tests that failed first and passed then, which `passed` counts. */
+export type CleanResult = { command: string; buildsOn: BuildsOn | null; passed: number; noTest: boolean; baseNotRun: boolean; failingOnBoth: string[]; skippedOnBase: string[]; flaky?: string[] };
 
 /** The clean result kept in `folder` for `tip` compared with `base`, whichever commit its run started from, or null when the tip was not run or, unless its run is clean on its own, the base was not, the two were not compared yet or something regressed. Runs nothing. */
 export function keptCleanResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
   const named = suiteFor(suite, tip, base);
-  const atTip = keptOutcomes(folder, tip, named);
-  const fromBase = atTip === null ? null : cleanResultOf(named, atTip, null, base, folder, fileExistsAtTip);
+  const atTip = keptFor(folder, tip, named);
+  const fromBase = atTip === null ? null : cleanResultOf(named, atTip, null, atTip.clean?.flaky, base, folder, fileExistsAtTip);
   if (fromBase !== null || !namesBoth(suite)) return fromBase;
   for (const { suite: ran, clean, ...report } of markedCleanAt(folder, keptFiles(folder), tip, suite)) {
     // One that started from another base commit is kept for that pair only, and one that builds on another counts only when clean on its own.
-    if (clean.buildsOn !== null && isCleanAlone(report, clean.buildsOn)) return cleanResultOf(ran, report, clean.buildsOn, base, folder, fileExistsAtTip);
+    if (clean.buildsOn !== null && isCleanAlone(report, clean.buildsOn)) return cleanResultOf(ran, report, clean.buildsOn, clean.flaky, base, folder, fileExistsAtTip);
   }
   return null;
 }
 
 /** The clean result that the outcomes `atTip` of `named`, a command as it ran, give beside those kept for `base`, or null when they give none. */
-function cleanResultOf(named: TestSuite, atTip: TestReport, buildsOn: BuildsOn | null, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
+function cleanResultOf(named: TestSuite, atTip: TestReport, buildsOn: BuildsOn | null, flaky: string[] | undefined, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
   const baseNotRun = isCleanAlone(atTip, buildsOn);
   const atBase = baseNotRun ? null : keptOutcomes(folder, base, named);
   if (!baseNotRun && (atBase === null || !isClean(comparedReports(atTip, atBase, fileExistsAtTip)))) return null;
@@ -401,7 +419,68 @@ function cleanResultOf(named: TestSuite, atTip: TestReport, buildsOn: BuildsOn |
     baseNotRun,
     failingOnBoth: failingAnd("failed"),
     skippedOnBase: failingAnd("skipped"),
+    ...(flaky && { flaky }),
   };
+}
+
+const failedIn = (outcomes: TestOutcomes): string[] => Object.keys(outcomes).filter((key) => outcomes[key] === "failed");
+
+/** The longest retry command tmb runs: Linux gives one shell command 128 KiB. */
+const RETRY_COMMAND_BYTES_MAX = 100_000;
+/** The largest share of the first run's test files that a retry runs again: past it, a retry costs more than it saves. */
+const RETRY_FILES_SHARE_MAX = 0.5;
+
+/** `retry` with `files` in place of its `{files}`, each quoted for the shell. */
+const retryOf = (retry: string, files: readonly string[]): string => retry.split(FILES_IN_RETRY).join(files.map((file) => `'${file.replaceAll("'", `'\\''`)}'`).join(" "));
+
+/** The file of each of `keys`, or null when one has no file that exists at the tip, or may be a test of another file too. */
+function filesOfTests(keys: readonly string[], origins: Record<string, TestOrigin>, existsAtTip: (file: string) => boolean): Map<string, string> | null {
+  const files = new Map<string, string>();
+  for (const key of keys) {
+    const file = origins[key]?.shared ? null : fileOf(origins[key], existsAtTip);
+    if (file === null || !existsAtTip(file)) return null;
+    files.set(key, file);
+  }
+  return files;
+}
+
+/** Runs a retry of `files` at one of the two commits; null when it settles nothing. */
+type RunFiles = (at: "tip" | "base", files: string[]) => Promise<TestOutcomes | null>;
+
+/** A retry's outcomes, or null when it settles nothing: no report, a run that was stopped, or a non-zero exit with no failed test, as when a file crashed on load. */
+const settledBy = (ran: SuiteRun): TestOutcomes | null => ("problem" in ran || ran.finished !== true || (ran.exitedZero !== true && failedIn(ran.outcomes).length === 0) ? null : ran.outcomes);
+
+/**
+ * Runs the files of the tests that failed in `first`, the run at the tip, again there. Gives the tip's report with what the
+ * second run changed, and the tests that passed only then; null whenever it cannot tell, so that `first` stands. A failed test
+ * passes only when the second run says so, and a test that failed only in the second run fails.
+ */
+async function retryAtTip(first: TestReport, existsAtTip: (file: string) => boolean, runFiles: RunFiles): Promise<{ atTip: TestReport; flaky: string[] } | null> {
+  const failed = failedIn(first.outcomes);
+  if (first.finished !== true || failed.length === 0) return null;
+  const files = new Set(filesOfTests(failed, first.origins ?? {}, existsAtTip)?.values());
+  if (files.size === 0 || files.size > reportedFiles(first, existsAtTip).size * RETRY_FILES_SHARE_MAX) return null;
+  const second = await runFiles("tip", [...files]);
+  if (second === null) return null;
+  const failedAgain = failedIn(second);
+  // A failure the first run did not report, such as a file that does not load without a setup step, may hide a test it did.
+  if (failedAgain.some((key) => first.outcomes[key] === undefined)) return null;
+  const flaky = failed.filter((key) => second[key] === "passed");
+  const outcomes: TestOutcomes = { ...first.outcomes };
+  for (const key of flaky) outcomes[key] = "passed";
+  for (const key of failedAgain) outcomes[key] = "failed";
+  return { atTip: { ...first, outcomes, exitedZero: failedIn(outcomes).length === 0 }, flaky };
+}
+
+/** Runs the files of the tests failing in `atTip` at the base, and gives those that pass there or do not exist there; none when it cannot tell. */
+async function regressedAlone(atTip: TestReport, existsAt: { tip: (file: string) => boolean; base: (file: string) => boolean }, runFiles: RunFiles): Promise<string[]> {
+  const files = filesOfTests(failedIn(atTip.outcomes), atTip.origins ?? {}, existsAt.tip);
+  if (files === null) return [];
+  const filesAtBase = [...new Set(files.values())].filter(existsAt.base);
+  const atBase = filesAtBase.length === 0 ? {} : await runFiles("base", filesAtBase);
+  if (atBase === null) return [];
+  // A test of a file the base lacks is new, whatever other test there has its name.
+  return testRegressions(atTip.outcomes, Object.fromEntries(Object.entries(atBase).filter(([key]) => !files.has(key) || existsAt.base(files.get(key)!))));
 }
 
 /**
@@ -413,7 +492,9 @@ function cleanResultOf(named: TestSuite, atTip: TestReport, buildsOn: BuildsOn |
  * later call should this one die. A command that names both commits starts from the newest of `earlier`, the branch's commits
  * before the tip, newest first, whose run of the same setting was clean on its own, in the place of `base`. When such a run is
  * not clean on its own, its comparison can only refuse: with nothing found, the command runs from `base`, and that result
- * decides. A run that another call has going is waited for, `limitMs` at most, the limit of one run.
+ * decides. For a suite with a `retry`, the failed tests' files alone run again at the tip, as retryAtTip says. With none
+ * failing any more the tip is clean. Else, unless the base's outcomes are kept already, they run at the base too, where one
+ * that passes or is absent refuses. Everything else is compared with the base's whole run. A run that another call has going is waited for, `limitMs` at most, the limit of one run.
  */
 export async function comparePrTests(
   suite: TestSuite,
@@ -424,38 +505,61 @@ export async function comparePrTests(
   fileExistsAtTip?: (file: string) => boolean,
   limitMs: number = PR_TESTS_TIMEOUT_MS,
   earlier: () => readonly string[] = () => [],
+  fileExistsAtBase?: (file: string) => boolean,
 ): Promise<PrTestsComparison> {
   const isKeptClean = () => keptCleanResult(suite, tip, base, folder, fileExistsAtTip) !== null;
   if (isKeptClean()) return { regressions: [], missing: [] };
   const compareFrom = async (buildsOn: BuildsOn | null): Promise<PrTestsComparison> => {
     const prTests = suiteFor(suite, tip, buildsOn?.commit ?? base);
-    const keepClean = (atTip: TestReport) => keepOutcomes(folder, tip, prTests, atTip, { setting: suite.command, buildsOn });
+    const keepClean = (atTip: TestReport, flaky?: string[]) => keepOutcomes(folder, tip, prTests, atTip, { setting: suite.command, buildsOn, flaky });
     const tipFile = outcomesFile(folder, tip, prTests);
     const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (isKeptClean() ? keptOutcomes(folder, tip, prTests) : null);
-    const atTip = await runOnce<TestReport>(tipFile, limitMs, true, keptAtTip, () => runAt(tip, prTests));
-    if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
+    const first = await runOnce<TestReport>(tipFile, limitMs, true, keptAtTip, () => runAt(tip, prTests));
+    if ("problem" in first) return { problem: first.problem, commit: tip };
+    const { retry } = suite;
+    // Another call kept it clean while this one waited: what its retry found stays as it is.
+    if (retry !== undefined && isKeptClean()) return { regressions: [], missing: [] };
+    const runFiles: RunFiles = async (at, files) => {
+      const again: TestSuite = { command: retryOf(suiteFor({ ...suite, command: retry! }, tip, buildsOn?.commit ?? base).command, files), report: suite.report };
+      if (Buffer.byteLength(again.command) > RETRY_COMMAND_BYTES_MAX) return null;
+      const commit = at === "tip" ? tip : base;
+      return settledBy(await runOnce<TestReport>(outcomesFile(folder, commit, again), limitMs, false, () => null, () => runAt(commit, again)));
+    };
+    // cmd.exe does not read the quotes around the file names.
+    const canRetry = retry !== undefined && process.platform !== "win32" && fileExistsAtTip !== undefined && fileExistsAtBase !== undefined;
+    const retried = canRetry ? await retryAtTip(first, fileExistsAtTip, runFiles) : null;
+    const atTip = retried?.atTip ?? first;
     if (isCleanAlone(atTip, buildsOn)) {
-      keepClean(atTip);
+      keepClean(atTip, retried?.flaky);
       markCompared(tipFile);
       return { regressions: [], missing: [] };
     }
     const keptAtBase = () => keptOutcomes(folder, base, prTests);
+    if (canRetry && retried !== null && keptAtBase() === null) {
+      const regressions = await regressedAlone(atTip, { tip: fileExistsAtTip, base: fileExistsAtBase }, runFiles);
+      if (regressions.length > 0) {
+        markCompared(tipFile);
+        return { regressions, missing: [], retried: true };
+      }
+    }
     const atBase = await runOnce<TestReport>(outcomesFile(folder, base, prTests), limitMs, false, keptAtBase, async () => {
       const ran = await runAt(base, prTests);
       if (!("problem" in ran)) keepOutcomes(folder, base, prTests, ran);
       return ran;
     });
     if ("problem" in atBase) {
+      // The shorter run's files may not all be at the base, so the run from there decides.
+      const decided = retry !== undefined && buildsOn !== null ? await compareFrom(null) : { problem: atBase.problem, commit: base };
       markCompared(tipFile);
-      return { problem: atBase.problem, commit: base };
+      return decided;
     }
     // Another call may have run this commit as its own tip, which keeps nothing before it compared.
     if (keptAtBase() === null) keepOutcomes(folder, base, prTests, atBase);
     const compared = comparedReports(atTip, atBase, fileExistsAtTip);
     // The base cannot show every test the shorter run lost, such as one a file absent there picks. The tip's outcomes wait
     // until the run from the base ends, for a later call should this one die.
-    const decided = isClean(compared) && buildsOn !== null ? await compareFrom(null) : compared;
-    if (isClean(compared) && buildsOn === null) keepClean(atTip);
+    const decided = isClean(compared) && buildsOn !== null ? await compareFrom(null) : retried !== null && compared.regressions.length > 0 ? { ...compared, retried: true as const } : compared;
+    if (isClean(compared) && buildsOn === null) keepClean(atTip, retried?.flaky);
     markCompared(tipFile);
     return decided;
   };

@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store, SyncRow } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, type Changes, LISTS, type Request } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, type Changes, LISTS, type Request, type SyncOptions, syncProject } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
@@ -53,6 +53,21 @@ export function queryRecord(sql: string): Record<string, any>[] {
   } finally {
     db.close();
   }
+}
+
+/** Ends the claims `by` holds, as time does for those of a poll whose process ended. */
+export const endClaims = (by: string): void =>
+  withStore((store) => {
+    for (const row of store.mirror.syncRows(REMOTE)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null, claimUntil: null });
+  });
+
+/** A forced poll whose process ends after `waitMs`, while the remote or git still has not answered it; its claims have run out. */
+export async function pollGivenUp(waitMs: number, options: SyncOptions): Promise<void> {
+  let ended = false;
+  void syncProject(dir, { force: true, by: "given-up", ...options }).then(() => (ended = true));
+  await Bun.sleep(waitMs);
+  if (ended) throw new Error("the poll ended before it was given up");
+  endClaims("given-up");
 }
 
 export const eventCount = (): number => withStore((store) => store.recentEventKinds(10_000).length);
