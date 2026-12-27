@@ -17,7 +17,7 @@ import {
   detectBaseBranchWithEvidence,
   detectChecks,
   emptySettings,
-  firstRunAtInit,
+  feedbackAtInit,
   gitFailure,
   graphProblem,
   handClaim,
@@ -126,7 +126,7 @@ export class InitRun extends SetupRun {
     // A linked worktree outside its project's folder already uses that project: a second init would make a second one.
     const shared = worktreeProjectOf(this.projectDir);
     if (shared !== null) {
-      this.screen(worktreeLine(shared));
+      for (const line of [worktreeLine(shared), ...(await this.feedbackLines())]) this.screen(line);
       return { conflicts: [] };
     }
     try {
@@ -155,11 +155,8 @@ export class InitRun extends SetupRun {
     } else {
       out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(init.mainRole)}. To set them yourself, ask the planner, or edit ${config}.`);
     }
-    // The feedback program's notice, once per program on this machine, only on a terminal; its question is the planner's.
-    const notice: string[] = [];
-    const { feedback } = this.options;
-    if (feedback !== undefined) await this.attempt("give the feedback program's notice", () => firstRunAtInit(feedback, (line) => notice.push(line)), undefined);
-    for (const line of notice) out(line);
+    const program = await this.feedbackLines();
+    for (const line of program) out(line);
     if (init.warning) out(init.warning);
     if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts));
 
@@ -169,10 +166,14 @@ export class InitRun extends SetupRun {
     await this.attempt("keep what is left for the planner", () => writeInitProblems(this.projectDir, this.problems), undefined);
     const log = this.writeLog();
     const anyLeft = this.somethingLeft || this.problems.length > 0 || init.conflicts.length > 0 || [...left.values()].some((leftovers) => leftovers.length > 0);
-    // The notice opens with a blank line of its own.
-    const last = notice.length > 0 ? [...notice, "", log] : [log];
-    for (const line of [...readyLines(ready, this.colour), "", ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...(anyLeft || notice.length === 0 ? last : last.slice(1))]) this.screen(line);
+    for (const line of [...readyLines(ready, this.colour), "", ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...program, log]) this.screen(line);
     return { conflicts: init.conflicts };
+  }
+
+  /** What init says of the feedback program: nothing while it is off. */
+  private async feedbackLines(): Promise<string[]> {
+    const { feedback, attended } = this.options;
+    return feedback === undefined ? [] : this.attempt("tell about the feedback program", () => feedbackAtInit(feedback, attended === true), []);
   }
 
   /** Writes the run's log anew, with no key in it, and returns the screen's line on it. Never throws; a project with no `.tmb` folder yet gets none. */

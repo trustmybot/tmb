@@ -65,19 +65,19 @@ export type OnboardAnswers = {
   host_billing: HostBillings;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
-  /** The folders whose pre-push hook the Human said yes to. */
-  pushGates: string[];
+  /** The Human's yes to tmb's line in the pre-push hooks the question named. */
+  pushGate: boolean;
 };
 
 /** Sorts checked answers, by question id, into the settings they are for. */
 export function onboardAnswers(answers: Answers): OnboardAnswers {
-  const sorted: OnboardAnswers = { role_models: {}, localToName: [], host_billing: {}, repos: {}, pushGates: [] };
+  const sorted: OnboardAnswers = { role_models: {}, localToName: [], host_billing: {}, repos: {}, pushGate: false };
   for (const [id, answer] of Object.entries(answers)) {
     const named = onboardQuestionOf(id);
     if (named === null) throw new AnswerError("an answer is under an id that is not one of onboard's questions");
     const { kind, about } = named;
     if (kind === "push_gate") {
-      if (answer === YES && about !== null) sorted.pushGates.push(about);
+      sorted.pushGate = answer === YES;
       continue;
     }
     if (kind === "role_model" && answer === LOCAL_MODEL_CHOICE) {

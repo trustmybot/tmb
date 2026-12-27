@@ -88,21 +88,37 @@ export function sharedFoldersQuestion(repo: string | null, stored: string[] | nu
   };
 }
 
-/** The Human's yes to tmb adding its one line to a pre-push hook that is another tool's. */
-export function pushGateQuestion(dir: string, file: string): Question {
+export const PUSH_GATE_TOPIC = "Push gate";
+
+/** A repo's pre-push hook that is another tool's; `repo` is null in a single-repo project. */
+export type AskedHook = { repo: string | null; file: string };
+
+const GATE_OFF = "is another tool's, so the push gate is off there and unreviewed work can be pushed to the base branch";
+
+/** Whether a text is from the push gate's question. */
+export const namesHook = (text: string): boolean => text.includes(GATE_OFF);
+
+/** One hook as the push gate's question names it: whose yes covers it, and what stays off without the line. */
+export function hookFound({ repo, file }: AskedHook): string {
+  return `${repo === null ? "" : `in ${repo}, `}${file} ${GATE_OFF}`;
+}
+
+/** The Human's yes to tmb adding its one line to each of `hooks`: one question, whose id and text name every repo it covers. */
+export function pushGateQuestion(hooks: readonly AskedHook[]): Question {
+  const names = hooks.flatMap(({ repo }) => repo ?? []);
   return {
-    id: onboardQuestionId("push_gate", dir),
-    topic: "Push gate",
-    leadIn: `tmb's push gate stops a push that would put work no one reviewed on the base branch. It runs from git's pre-push hook, and in ${dir} that hook, ${file}, is another tool's, so the gate is off there.`,
-    question: "Should tmb add its one line to that hook?",
+    id: onboardQuestionId("push_gate", names.length === 0 ? null : names.join(",")),
+    topic: PUSH_GATE_TOPIC,
+    leadIn: "",
+    question: `Add tmb's one line to ${hooks.length === 1 ? "this hook" : "these hooks"}, to check each push?`,
     kind: "consent",
     options: [
-      { value: YES, label: "Yes, add the line", detail: "Every push from there asks tmb first; the rest of the hook runs as before." },
-      { value: NO, label: "No, leave the hook", detail: "The gate stays off there: a push reaches the remote without tmb's review." },
+      { value: YES, label: "Yes, add the line", detail: "Each push asks tmb first, the rest runs as before" },
+      { value: NO, label: "No, leave the hook", detail: "The gate stays off, and nothing changes" },
     ],
-    found: [],
+    found: hooks.map(hookFound),
     other: null,
     humanOnly: true,
-    asked: "terminal",
+    asked: "everywhere",
   };
 }

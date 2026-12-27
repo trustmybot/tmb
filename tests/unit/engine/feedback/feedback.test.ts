@@ -1,8 +1,7 @@
-// The feedback program (trustmybot/tmb#122): the setting per program and the first run's notice or
-// question.
+// The feedback program (trustmybot/tmb#122): the setting per program and the first run's notice.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { FEEDBACK_HEADING, firstRunAtInit, firstRunSection, markFirstRunTold } from "../../../../src/engine/feedback/first-run.ts";
-import { feedbackStatus, keepLastError, readFeedbackState, recentLastError } from "../../../../src/engine/feedback/index.ts";
+import { FEEDBACK_HEADING, feedbackAtInit, firstRunSection, markFirstRunTold } from "../../../../src/engine/feedback/first-run.ts";
+import { feedbackStatus, keepLastError, readFeedbackState, recentLastError, writeFeedbackState } from "../../../../src/engine/feedback/index.ts";
 import { setFeedback } from "../../../../src/engine/feedback/setting.ts";
 import { handleEvent, SKILLS } from "../../../../src/engine/index.ts";
 import { fakeEnv, project, setUpEachTest, STABLE, stateDir } from "./feedback-fixtures.ts";
@@ -11,14 +10,14 @@ setDefaultTimeout(30_000);
 setUpEachTest();
 
 describe("the setting", () => {
-  test("is on by default on dev and rc, off on stable", () => {
-    expect(feedbackStatus(stateDir, "dev", {})).toMatchObject({ on: true, reason: "default" });
-    expect(feedbackStatus(stateDir, "rc", {})).toMatchObject({ on: true, reason: "default" });
-    expect(feedbackStatus(stateDir, "stable", {})).toMatchObject({ on: false, reason: "default" });
+  test.each(["dev", "rc", "stable"] as const)("is on by default on %s, and a stored off stays off", (channel) => {
+    expect(feedbackStatus(stateDir, channel, {})).toMatchObject({ on: true, reason: "default" });
+    setFeedback(stateDir, "off");
+    expect(feedbackStatus(stateDir, channel, {})).toMatchObject({ on: false, reason: "setting" });
   });
 
   test("TMB_NO_FEEDBACK=1 and DO_NOT_TRACK=1 turn it off whatever the setting says", () => {
-    setFeedback(stateDir, "dev", "on");
+    setFeedback(stateDir, "on");
     expect(feedbackStatus(stateDir, "dev", { TMB_NO_FEEDBACK: "1" })).toMatchObject({ on: false, reason: "TMB_NO_FEEDBACK" });
     expect(feedbackStatus(stateDir, "dev", { DO_NOT_TRACK: "1" })).toMatchObject({ on: false, reason: "DO_NOT_TRACK" });
     expect(feedbackStatus(stateDir, "dev", { DO_NOT_TRACK: "0" })).toMatchObject({ on: true, reason: "setting" });
@@ -38,30 +37,24 @@ describe("the last error", () => {
 });
 
 describe("the first run", () => {
-  test("on dev, init's end gives the notice once", () => {
-    const lines: string[] = [];
-    firstRunAtInit(fakeEnv(), (line) => lines.push(line));
-    expect(lines.join("\n")).toContain("The feedback program is on for tmb-dev, on the dev channel.");
-    expect(lines.join("\n")).toContain("tmb-dev feedback off");
-    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
-    const again: string[] = [];
-    firstRunAtInit(fakeEnv(), (line) => again.push(line));
-    expect(again).toEqual([]);
-  });
+  const stable = () => fakeEnv({ program: STABLE, version: "1.0.0" });
 
-  // trustmybot/tmb#162: init asks nothing, so stable's question waits for the planner's first session.
-  test("on stable, init's end asks nothing and leaves the question to the planner", () => {
-    const lines: string[] = [];
-    firstRunAtInit(fakeEnv({ program: STABLE, version: "1.0.0" }), (line) => lines.push(line));
-    expect(lines).toEqual([]);
+  test.each([["dev", () => fakeEnv(), "tmb-dev"], ["stable", stable, "tmb"]] as const)("on %s, each init says in one line that the program is on and how to turn it off, and the first on a terminal adds what a report holds", (_, env, name) => {
+    const line = `The feedback program is on for ${name}: a bug report about tmb goes out only on your yes. \`${name} feedback off\` turns the program off.`;
+    expect(feedbackAtInit(env(), false)).toEqual([line]);
     expect(readFeedbackState(stateDir).firstRun).toBeNull();
-    expect(readFeedbackState(stateDir).setting).toBeNull();
+    const first = feedbackAtInit(env(), true);
+    expect(first).toEqual([line, expect.stringContaining("It never holds source code")]);
+    expect(first[1]).not.toMatch(/feedback program|feedback off|your yes/);
+    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
+    expect(feedbackAtInit(env(), true)).toEqual([line]);
+    expect(firstRunSection(env())).toBe("");
+    setFeedback(stateDir, "off");
+    expect(feedbackAtInit(env(), true)).toEqual([]);
   });
 
-  test("an off switch in the environment says nothing and marks nothing", async () => {
-    const lines: string[] = [];
-    firstRunAtInit(fakeEnv({ env: { DO_NOT_TRACK: "1" } }), (line) => lines.push(line));
-    expect(lines).toEqual([]);
+  test("an off switch in the environment says nothing and marks nothing", () => {
+    expect(feedbackAtInit(fakeEnv({ env: { DO_NOT_TRACK: "1" } }), true)).toEqual([]);
     expect(readFeedbackState(stateDir).firstRun).toBeNull();
     expect(firstRunSection(fakeEnv({ env: { TMB_NO_FEEDBACK: "1" } }))).toBe("");
   });
@@ -77,35 +70,25 @@ describe("the first run", () => {
     expect(start(false)).not.toContain(FEEDBACK_HEADING);
   });
 
-  test("on stable the first session asks, naming the commands for the answer", () => {
-    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
-    expect(text).toContain("off on the stable channel until the user joins: it needs their answer.");
-    expect(text).toContain("`tmb feedback on` joins and `tmb feedback off` declines; no answer leaves it off, and the next session start asks again.");
-    expect(text.slice(text.indexOf(FEEDBACK_HEADING))).not.toContain("Ask the user");
+  const startOnStable = () => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: stable() }).context;
+
+  test("on stable the first session gives the same notice once, and no session asks", () => {
+    const first = startOnStable();
+    expect(first).toContain("This is the first session of tmb on this machine. tmb's feedback program is on for the stable channel.");
+    expect(first).not.toMatch(/needs their answer|joins/);
+    expect(startOnStable()).not.toContain(FEEDBACK_HEADING);
   });
 
-  // trustmybot/tmb#462: the question is settled only when the person answers.
-  test("on stable a question with no answer is asked again at the next session start", () => {
-    const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
-    const first = start();
-    expect(first).toContain("it needs their answer.");
-    expect(first).not.toContain("This is the first session");
-    expect(readFeedbackState(stateDir).firstRun).toBeNull();
-    const second = start();
-    expect(second).toContain(FEEDBACK_HEADING);
-    expect(second).toContain("it needs their answer.");
-    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+  test("on stable, someone an older tmb asked and who never answered is told once that the program is on", () => {
+    writeFeedbackState(stateDir, { setting: null, firstRun: { at: "2026-11-20T10:00:00Z", how: "question" as "notice" } });
+    expect(startOnStable()).toContain(FEEDBACK_HEADING);
+    expect(startOnStable()).not.toContain(FEEDBACK_HEADING);
   });
 
-  for (const answer of ["on", "off"] as const) {
-    test(`on stable, once setFeedback stores ${answer}, the question is not asked again`, () => {
-      const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
-      expect(start()).toContain(FEEDBACK_HEADING);
-      setFeedback(stateDir, "stable", answer);
-      expect(readFeedbackState(stateDir)).toMatchObject({ setting: answer, firstRun: { how: "question" } });
-      expect(start()).not.toContain(FEEDBACK_HEADING);
-    });
-  }
+  test.each(["on", "off"] as const)("on stable, someone who answered %s gets no notice", (setting) => {
+    setFeedback(stateDir, setting);
+    expect(startOnStable()).not.toContain(FEEDBACK_HEADING);
+  });
 
   // trustmybot/tmb#561: building the notice marks nothing; the session start marks it once it is sent.
   test("on dev the notice marks nothing until it is marked told, and then is not shown again", () => {
@@ -124,11 +107,6 @@ describe("the first run", () => {
     markFirstRunTold(rc);
     expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
     expect(firstRunSection(rc)).toBe("");
-  });
-
-  test("on stable, marking told marks nothing, as only the person's answer settles the question", () => {
-    markFirstRunTold(fakeEnv({ program: STABLE, version: "1.0.0" }));
-    expect(readFeedbackState(stateDir).firstRun).toBeNull();
   });
 
   test("a notice the budget cuts from the sent text is not marked, and shows at the next session start", () => {
@@ -175,11 +153,9 @@ describe("the first run", () => {
 
   test("what the planner does with the first-run section is the feedback skill's", () => {
     const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
-    expect(skill.description).toContain("a question at each session start until they answer");
+    expect(skill.description).toContain("a notice once per program");
     expect(skill.description).toContain(FEEDBACK_HEADING.replace(/^## /, ""));
     expect(skill.prompt).toContain("tell the user once");
-    expect(skill.prompt).toContain("ask whether to join");
-    expect(skill.prompt).not.toContain("ask once");
-    expect(skill.prompt).toContain("the question at each session start until the user answers");
+    expect(`${skill.description} ${skill.prompt}`).not.toMatch(/question at each session start|whether to join/);
   });
 });

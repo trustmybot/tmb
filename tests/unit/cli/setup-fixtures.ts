@@ -54,7 +54,7 @@ export type RunOptions = {
   program?: { name: string; version: string };
   tmbCommand?: string[];
   colour?: boolean;
-};
+} & Pick<SetupOptions, "feedback" | "attended">;
 
 export function optionsOf(options: RunOptions): SetupOptions {
   const adapters = options.adapters ?? [A];
@@ -67,6 +67,8 @@ export function optionsOf(options: RunOptions): SetupOptions {
     flags: options.flags ?? {},
     out: (line) => screen.push(line),
     colour: options.colour,
+    feedback: options.feedback,
+    attended: options.attended,
   };
 }
 

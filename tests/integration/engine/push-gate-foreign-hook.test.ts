@@ -8,12 +8,12 @@ import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { initLog } from "../../lib/init-log.ts";
-import { BASE_BRANCH, CLI } from "../../lib/tmb-processes.ts";
+import { BASE_BRANCH, callJson, CLI } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
 setDefaultTimeout(30_000);
 
-const { scratch, env, git, run, tmb, human, commitFile, sessionStart, cleanup, hookFile } = pushGateProcesses("tmb-push-gate-foreign-");
+const { scratch, env, git, run, tmb, human, commitFile, sessionStart, connect, cleanup, hookFile } = pushGateProcesses("tmb-push-gate-foreign-");
 afterAll(cleanup);
 
 describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", () => {
@@ -125,5 +125,24 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
 
     expect(human(["remove", path.basename(project)], project)).toContain("Took tmb's line out of git's pre-push hook");
     expect(readFileSync(hookFile(project), "utf8")).toBe(FOREIGN);
+  });
+
+  test("in a session, the user's yes to setup's question puts the gate on, and an unreviewed push is refused (trustmybot/tmb#1318)", async () => {
+    const project = setUpWithForeignHook();
+    tmb(["init"], project);
+    writeSettings(project, { base_branch: BASE_BRANCH, checks: ["true"] });
+    const client = await connect(project);
+    try {
+      const { ask } = await callJson(client, "settings_questions", { role: "planner", ask: ["push_gate"] });
+      expect(ask[0].show.text).toContain(`${hookFile(project)} is another tool's`);
+      expect(readFileSync(hookFile(project), "utf8")).toBe(FOREIGN);
+      expect(await callJson(client, "settings_answer", { role: "planner", answers: { push_gate: "1" } })).toMatchObject({ push_gate: [{ dir: project, on: true }] });
+    } finally {
+      await client.close();
+    }
+    commitFile(project, "hotfix.txt", "fix\n", "a hotfix straight on main");
+    const refused = pushWith(project, withTmb, "origin", BASE_BRANCH);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("tmb refused the push to origin");
   });
 });

@@ -102,11 +102,11 @@ describe("onboard's questionnaire", () => {
     const hook = path.join(project, ".git", "hooks", "pre-push");
     writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     const consent = questions().at(-1)!;
-    expect(consent.id).toBe(`push_gate:${project}`);
+    expect(consent.id).toBe("push_gate");
     expect(consent.kind).toBe("consent");
     expect(consent.options.map((option) => option.value)).toEqual(["yes", "no"]);
     expect(consent.options.some((option) => option.recommended)).toBe(false);
-    expect(consent.leadIn).toContain(hook);
+    expect(consent.found).toEqual([expect.stringContaining(hook)]);
   });
 
   test("words no question with a settings key or a term of tmb's it does not explain", () => {
@@ -119,7 +119,6 @@ describe("onboard's questionnaire", () => {
       for (const key of SETTING_NAMES.filter((name) => name.includes("_"))) expect(text).not.toContain(key);
       expect(text).not.toMatch(/\b(planner|worker|worktree|settings?|bro|onboard)\b/i);
     }
-    expect(questions().at(-1)!.leadIn).toStartWith("tmb's push gate stops a push");
   });
 
   test("a session takes an answer on each of them and on no workflow; tmb recommends values for the empty settings", () => {
@@ -143,11 +142,11 @@ describe("what setup may ask", () => {
   const ranked = (whole = onboardQuestionnaire(project, readSettings(store), { models: MODELS, logins: ["octo", "octo-work"] }), settings = readSettings(store)) =>
     setupGroups(whole, project, settings).map(({ group, questions }) => [group, questions.map(({ id }) => id)]);
 
-  test("is two groups of at most four questions, ranked, with no model, billing or terminal question", () => {
+  test("is two groups of at most four questions, ranked, with no model or billing question", () => {
     expect(SETUP_LIMITS).toEqual({ groups: 2, questions: 4, options: 4 });
     execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/me/app.git"]);
     writeFileSync(path.join(project, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    expect(ranked()).toEqual([["remote", ["base_branch", "account", "issue_sync"]], ["workspace", ["checks", "shared_folders"]]]);
+    expect(ranked()).toEqual([["remote", ["base_branch", "account", "issue_sync"]], ["workspace", ["push_gate", "checks", "shared_folders"]]]);
     const settings = synced({ preset: "participating" });
     expect(ranked(onboardQuestionnaire(project, settings), settings)[0]).toEqual(["remote", ["base_branch", "mentions_from"]]);
   });
@@ -239,6 +238,18 @@ describe("every card", () => {
       expect(sentences(question.question)).toHaveLength(1);
       expect(question.question).not.toContain("\n");
       expect(question.question.length).toBeLessThanOrEqual(60);
+    }
+  });
+
+  test("the push gate's keeps to those limits, and names each hook in what tmb found", () => {
+    writeFileSync(path.join(project, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const question = byId("push_gate");
+    expect(question.leadIn).toBe("");
+    expect(sentences(question.question)).toHaveLength(1);
+    expect(question.question.length).toBeLessThanOrEqual(60);
+    for (const { detail } of question.options) {
+      expect(detail.length).toBeLessThanOrEqual(50);
+      expect(detail).not.toMatch(/[.;:]/);
     }
   });
 

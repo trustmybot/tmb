@@ -95,6 +95,8 @@ export type OperationContext = {
   hostCheckVariables?: readonly string[];
   spawnName?: SpawnNamer;
   tmbCommand?: readonly string[];
+  /** The program the project's wiring calls, by name, for tmb's line in another tool's pre-push hook; the running one without it. */
+  wiredProgram?: () => string | null;
   /** The local server, model and optional effort of a local planner session, when the tool server runs in one. */
   localSession?: LocalSession;
   /** The start id and model of a local role start, when the tool server runs in one. */

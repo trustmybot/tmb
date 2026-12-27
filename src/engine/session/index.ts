@@ -36,5 +36,6 @@ export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, backfillsSection, 
 export { newRemoteNames } from "./new-remote-names.ts";
 export { unreadTeamsFound, unreadTeamsNote } from "./unread-teams.ts";
 export { HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE, MAX_EXCLUDED_NAMED } from "./onboard-model-questions.ts";
-export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, remoteDefaults, sessionQuestions } from "./onboard-questions.ts";
+export { PUSH_GATE_TOPIC } from "./onboard-repo-questions.ts";
+export { hooksAnswered, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, remoteDefaults, sessionQuestions } from "./onboard-questions.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates, skippedGatesEnded, type SkippedGateWindow } from "./skipped-gates.ts";

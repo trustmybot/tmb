@@ -6,7 +6,6 @@ import {
   addToMatch,
   AnswerError,
   BareIdError,
-  channelFor,
   checkAnswer,
   type Draft,
   draftReport,
@@ -35,7 +34,8 @@ export const FEEDBACK_USAGE = `  tmb feedback [<text>]     Draft a bug report ab
                             sending it to tmb's repo as a public issue; <text> says what you
                             were doing. Without a terminal, only writes the draft to a file
   tmb feedback on|off|status
-                            Join or leave the feedback program, or show whether it is on`;
+                            Turn the feedback program on, as it is by default, or off, or show
+                            whether it is on`;
 
 export type FeedbackIo = {
   out: (line: string) => void;
@@ -54,7 +54,7 @@ function statusLine(env: FeedbackEnv): string {
     status.reason === "setting"
       ? "as you set it"
       : status.reason === "default"
-        ? `the ${status.channel} channel's default`
+        ? "the default"
         : `${status.reason}=1 turns it off${status.state.setting === "on" ? ", though the setting is on" : ""}`;
   return `The feedback program is ${state} for ${env.program.name} (${why}).`;
 }
@@ -87,7 +87,7 @@ export async function runFeedbackCommand(args: string[], env: FeedbackEnv, io: F
       io.err(`${env.program.name} feedback ${first} takes no arguments, got ${rest.join(" ")}`);
       return 2;
     }
-    if (first !== "status") setFeedback(env.stateDir, channelFor(env), first, env.now());
+    if (first !== "status") setFeedback(env.stateDir, first, env.now());
     io.out(statusLine(env));
     if (first === "status") for (const line of feedbackExplanation(env)) io.out(line);
     return 0;

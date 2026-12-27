@@ -221,6 +221,8 @@ export class ToolSession {
     private readonly namesInToolCall = false,
     /** What stands in for the session start hook, on a host that does not run tmb's hooks; absent when it does. */
     private readonly unrunHooks?: UnrunHooks,
+    /** The program the project's wiring calls: the command line hands it the wiring's reader. */
+    private readonly wiredProgram?: () => string | null,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -328,6 +330,7 @@ export class ToolSession {
         hostCheckVariables: this.hostCheckVariables,
         spawnName: this.spawnName,
         tmbCommand: this.tmbCommand,
+        wiredProgram: this.wiredProgram,
         localSession: this.localSession,
         localRoleStart: this.localRoleStart,
         activity: this.activity,
@@ -624,6 +627,8 @@ export async function serveTools(options: {
   namesInToolCall?: boolean;
   /** What stands in for the session start hook where the host does not run tmb's hooks, which its adapter tells; none when not given. */
   unrunHooks?: UnrunHooks;
+  /** The program the project's wiring calls, by name, which the adapters' files tell; the running one when not given. */
+  wiredProgram?: () => string | null;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -658,6 +663,7 @@ export async function serveTools(options: {
     options.formUi,
     options.namesInToolCall,
     options.unrunHooks,
+    options.wiredProgram,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

@@ -2,7 +2,7 @@
 // child, keeps its machine-wide state (the updater's, the feedback setting, the last error) in a
 // folder of its own, never in the person's real state folder. A test that names its own state
 // folder still does, and turns installs off in it (tools.json) itself. The feedback program is off for them too, so a fresh state folder does not
-// add the first run's notice or question to every session start; the feedback tests give their
+// add the first run's notice to every session start; the feedback tests give their
 // own environment.
 //
 // The folder is removed by a global afterAll, which bun runs once after the last test file. bun

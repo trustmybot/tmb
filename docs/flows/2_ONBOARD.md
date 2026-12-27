@@ -37,8 +37,8 @@ Each step, who takes it and what it leaves in the record.
 | The project | No question. The record is the nearest one in the folder or above it. `tmb doctor` shows other records above or below. Init refuses a second project in a repo whose push hook already names another. | init | nothing |
 | The remote | No question. tmb reads each repo's remote when it needs it. With none, nothing is pushed and no pull request opens ([3_GIT.md](3_GIT.md)). | engine | nothing |
 | The base branch | Per repo: origin's default branch, else the current branch, else `main`. | init in a multi-repo workspace, else the planner | each repo's base branch |
-| Bug reports | The feedback program ([1_INSTALL.md](1_INSTALL.md#bug-reports)): on with a notice on dev and rc; on stable the planner asks at each session start until the person answers, once per machine. | init's last lines, or the planner | the person's setting, per machine and channel |
-| The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, init leaves it alone unless it runs with `--add-push-gate`, which adds tmb's one line first in it. A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init | git's pre-push hook per repo |
+| Bug reports | The feedback program ([1_INSTALL.md](1_INSTALL.md#bug-reports)): on by default on every channel, with no question. Each init says so in one line; the notice on what a report holds comes once per program and machine. | init, and the planner where init ran on no terminal | the person's setting, per machine and channel |
+| The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, init leaves it alone unless it runs with `--add-push-gate`, which adds tmb's one line first in it, or the user says yes to [setup's question](#the-push-hooks-question). A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init, or the planner's card | git's pre-push hook per repo |
 | The checks | Found in the project and stored as a setting, not as a file in the repo ([The repo's checks](#the-repos-checks)). | the planner | the checks, per repo in a multi-repo workspace |
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
@@ -67,7 +67,7 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 
 **The least a successful init gives is that a planner can read its prompt. The screen shows only the steps to that; the planner settles everything else.**
 
-The screen, on a terminal or not, holds which hosts tmb is set up for, the numbered [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) of each host set up in the project, one line when some things are left, the feedback program's notice when it is due, and the log's path. Every detail and each problem is in `.tmb/init.log`, written anew at each run with the time and tmb's version at the top, and with no key in it.
+The screen, on a terminal or not, holds which hosts tmb is set up for, the numbered [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) of each host set up in the project, one line when some things are left, one line that says that the feedback program is on and how to turn it off, and the log's path. That line comes at each run while the program is on, and with it off init says nothing of it. The first run of a program on a terminal adds one more line, on [what a report holds](1_INSTALL.md#bug-reports). Every detail and each problem is in `.tmb/init.log`, written anew at each run with the time and tmb's version at the top, and with no key in it.
 
 | What goes wrong | What init does |
 |---|---|
@@ -145,8 +145,9 @@ The ranking:
 | Remote | 3 | How much of the GitHub repo should tmb bring in? | All activity | The record misses work, or holds more than the user wants |
 | Remote | 4 | Whose mentions of you should bring an item in? Only under participating | [By the account's role](#whose-mentions-count) | A stranger's mention brings work in, or a real one is missed |
 | Remote | 5 | Which issue lists should tmb use? | [The project's own, else tmb's](#the-issue-lists-follow-the-project) | Issues get labels the project does not use |
-| Workspace | 1 | Which commands must pass before work is accepted? | The commands the project's files name | Broken work passes as done |
-| Workspace | 2 | Which folders should each copy of the code share? | None: the planner names them from the install step | Each piece of work installs its dependencies again |
+| Workspace | 1 | Add tmb's one line to another tool's pre-push hook? Only [where there is one](#the-push-hooks-question) | Nothing: the hook stays as it is | Unreviewed work is pushed to the base branch |
+| Workspace | 2 | Which commands must pass before work is accepted? | The commands the project's files name | Broken work passes as done |
+| Workspace | 3 | Which folders should each copy of the code share? | None: the planner names them from the install step | Each piece of work installs its dependencies again |
 
 The models and how a host is billed are never listed. [The models are asked about when the user wants others](#models-on-request).
 
@@ -158,6 +159,21 @@ The models and how a host is billed are never listed. [The models are asked abou
 - **Edge case 1.** The project's files name no check, and its CI runs `make verify`. The planner sets that and asks nothing.
 - **Edge case 2.** Nobody can answer, as in an unattended run. Setup asks nothing, and the planner names each value it left open.
 - **Edge case 3.** The setting is stored. It is not listed and gets no recommendation; the user changes it by asking.
+
+### The push hook's question
+
+**Another tool's pre-push hook, such as husky's or lefthook's, changes only on the user's yes. Setup may ask for it in one question, however many repos have such a hook.** `may_ask` lists it with each hook's file and what stays off without the line. `recommended` never holds it, and `settings_set` has no field for it.
+
+| The answer | What `settings_answer` does |
+|---|---|
+| Yes | Adds [tmb's line](3_GIT.md#the-hook-file) to the hook of each repo the question named, as `tmb init --add-push-gate` does. `push_gate` in its answer says for each repo whether the gate is on now |
+| No | Stores and changes nothing. The session start goes on saying that the gate is off |
+
+- **Example.** In a workspace, `api` and `web` use husky. The planner asks once, the user says yes, and the gate is on in both.
+- **Edge case 1.** The hook is in another language, such as a Node script. tmb cannot add a line, so there is no question; `tmb doctor` says how to call the gate by hand.
+- **Edge case 2.** A hook changed after the question was shown. tmb reads it again before it writes. Where the line no longer fits, `push_gate` says that the gate is off there and why.
+- **Edge case 3.** Another repo got such a hook after the question was shown. The yes does not cover it.
+- **Edge case 4.** Nobody can answer in the run. The question is not asked, and an answer to it is refused.
 
 ## A repo with no commit
 
@@ -353,7 +369,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 - **An answer that needs a refused one is refused with it**, such as participating with no account.
 - **A key pasted into an answer** is refused and never repeated.
 - **Edge case 1.** No answer can be stored. The call is an error, and nothing changed.
-- **Edge case 2.** Nobody can answer in the run. An account or a host's billing is then refused with the whole call.
+- **Edge case 2.** Nobody can answer in the run. An account, a host's billing or the push hook's question is then refused with the whole call.
 
 **Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)). On Codex tmb's tool server shows them in a form, and `settings_questions` answers with what the user picked. On a host with neither, the same questions come as one text the engine words, with each option numbered.** So does a form that is declined, cancelled or cannot be shown, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 

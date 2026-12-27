@@ -735,7 +735,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 
 | Setting | Values | Default | Set by | Effect |
 |---|---|---|---|---|
-| feedback program | `on` \| `off` | `on` on dev and rc, `off` on stable | `tmb feedback on` and `off`; on stable, the first run's question | Whether the planner may offer to draft a bug report. `tmb feedback` works either way. |
+| feedback program | `on` \| `off` | `on` | `tmb feedback on` and `off` | Whether the planner may offer to draft a bug report. `tmb feedback` works either way. |
 | explanation style | `adaptive` \| `plain` \| `technical` | `adaptive` | `tmb explain <style>`; `tmb explain` shows it | How the planner explains technical work in its replies to the user: `adaptive` matches the user's own wording, `plain` leads with the outcome in everyday words and defines each term on first use, `technical` uses precise field terms with no glossing. Only the planner's session start carries it; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style. |
 | update mode | `auto` \| `notify` \| `off` | `auto` | `tmb update mode <mode>`; `tmb update mode` shows it | What tmb does by itself about a newer build while a session is open: `auto` installs it, `notify` keeps it and has the planner tell the user once, `off` never looks ([1_INSTALL.md](../flows/1_INSTALL.md#an-open-session-looks-for-updates)). `tmb update` works in every mode. |
 

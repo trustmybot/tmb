@@ -23,8 +23,10 @@ export type SetupOptions = {
   program?: { name: string; version: string };
   /** Whether `out` may be coloured: the heading and the commands of init's start steps are then painted. Plain unless given. */
   colour?: boolean;
-  /** The feedback program's environment: init's end on a terminal gives its notice once; the question is the planner's. Nothing is said unless given. */
+  /** The feedback program's environment: init says in one line that the program is on. Nothing is said unless given. */
   feedback?: FeedbackEnv;
+  /** Whether a person is at the terminal, who then reads the feedback program's first-run notice too; the planner gives it otherwise. */
+  attended?: boolean;
   /** Where init looks for the tools the repo's languages miss; this machine's places unless given. */
   tools?: Pick<InstallOptions, "places">;
   /**

@@ -1,6 +1,7 @@
 // Onboard's questionnaire through the record's tools: the planner reads the Human's questions,
 // picks those worth asking, shows them laid out for its host's question UI, and passes every answer back in one call.
-import type { Permission } from "../../gates/index.ts";
+import { type AddedGate, addGateLine, type Permission } from "../../gates/index.ts";
+import { runningName } from "../../platform/index.ts";
 import {
   accountBelongs,
   AnswerError,
@@ -8,6 +9,7 @@ import {
   type Answers,
   type AskedGroup,
   checkOnboardAnswer,
+  hooksAnswered,
   isModelQuestion,
   type ListsGiven,
   LOCAL_MODEL_CHOICE,
@@ -24,6 +26,7 @@ import {
   type OnboardRecommended,
   onboardRecommended,
   pickedGroups,
+  PUSH_GATE_TOPIC,
   type Question,
   type Questionnaire,
   recommendedLists,
@@ -53,6 +56,7 @@ import {
   NOT_REPEATED,
   type RemoteListsReader,
   readSettings,
+  repoDirOf,
   reposWithNoLabels,
   roleModelText,
   SettingError,
@@ -115,7 +119,7 @@ function proposedLogins(store: Store, projectDir: string, settings: Settings): s
 }
 
 /** The Human's questions as `settings` holds them, with the host's advice on models, any local models found and the lists kept for the repos with none. */
-function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext, more: { answering?: boolean; localModels?: readonly FoundLocalServer[] } = {}): Questionnaire {
+function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext, more: { answering?: boolean; answered?: readonly string[]; localModels?: readonly FoundLocalServer[] } = {}): Questionnaire {
   return onboardQuestionnaire(context.projectDir, settings, {
     models: context.modelAdvice,
     host: context.host,
@@ -298,7 +302,14 @@ export const onboardAnswerSchema: InputSchema = {
 /** An answer not stored: its question's id, left out for one under no question's text or id, and why, with the answers the question takes. */
 export type RefusedAnswer = { id?: string; why: string };
 /** `refused`: the answers not stored, left out when there is none. `next`: what to do now, left out when nothing follows. */
-export type OnboardAnswerResult = { stored: string[]; unchanged: string[]; refused?: RefusedAnswer[]; next?: string };
+export type OnboardAnswerResult = {
+  stored: string[];
+  unchanged: string[];
+  /** After a yes to tmb's line in another tool's pre-push hook: for each repo the question named, whether the push gate is on now, and what was done or why it is off. */
+  push_gate?: Pick<AddedGate, "dir" | "on" | "said">[];
+  refused?: RefusedAnswer[];
+  next?: string;
+};
 
 /** Storing an answer is setting what it is for. */
 export const ONBOARD_ANSWER_PERMISSIONS: readonly Permission[] = ["settings.set"];
@@ -378,7 +389,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
   });
   if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "settings_answer needs at least one answer; settings_questions gives the questions");
   const settings = readSettings(store);
-  const questionnaire = sessionQuestions(wholeQuestionnaire(store, settings, context, { answering: true }));
+  const questionnaire = sessionQuestions(wholeQuestionnaire(store, settings, context, { answering: true, answered: Object.keys(given) }));
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
   const refused: RefusedAnswer[] = [];
@@ -404,6 +415,9 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     if (ids.some((id) => onboardQuestionOf(id)!.kind === "host_billing")) {
       throw new HandlerError("refused", "only the user answers host_billing, and no one can answer in this run. Nothing was stored.");
     }
+    if (ids.some((id) => onboardQuestionOf(id)!.kind === "push_gate")) {
+      throw new HandlerError("refused", "only the user says yes to tmb's line in another tool's pre-push hook, and no one can answer in this run. Nothing was stored.");
+    }
     if (ids.includes("account")) {
       throw new HandlerError("refused", "only the user says which GitHub login is theirs, and no one can answer in this run. Nothing was stored.");
     }
@@ -414,6 +428,10 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     const whys = refused.map(({ why }) => (why.endsWith(".") ? why : `${why}.`));
     throw new HandlerError("invalid_input", `${whys.join(" ")} Nothing was stored.`);
   }
+  // A hook is a file, not the record's, so its line is written once every answer the record takes is stored.
+  const gates = answers.pushGate ? addPushGates(settings, Object.keys(given), context) : [];
+  if (gates.some(({ added }) => added)) stored.push(PUSH_GATE_TOPIC);
+  else if (Object.keys(checked).some((id) => onboardQuestionOf(id)!.kind === "push_gate")) unchanged.push(PUSH_GATE_TOPIC);
   const askMentions = context.unattended !== true && answers.issue_sync === "participating" && readSettings(store).sync?.mentions_from === undefined;
   const localIds = answers.localToName.map((role) => onboardQuestionId("local_model", role)).filter((id) => !refused.some((one) => one.id === id));
   const next = [
@@ -425,9 +443,16 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
   return {
     stored,
     unchanged,
+    ...(gates.length === 0 ? {} : { push_gate: gates.map(({ dir, on, said }) => ({ dir, on, said })) }),
     ...(refused.length === 0 ? {} : { refused: refused.map(({ id, why }) => (id === undefined ? { why } : { id, why: withItsAnswers(why, byId.get(id)!) })) }),
     ...(next.length === 0 ? {} : { next: next.join(" ") }),
   };
+}
+
+/** Adds tmb's line to each hook the user's yes covers, those the question named, as each hook is now. */
+function addPushGates(settings: Settings, answered: readonly string[], { projectDir, wiredProgram }: OperationContext): AddedGate[] {
+  const program = wiredProgram?.() ?? runningName();
+  return hooksAnswered(projectDir, settings.repos, answered).map(({ repo }) => addGateLine(repo === null ? projectDir : repoDirOf(projectDir, repo), program, projectDir));
 }
 
 /** Has the same text asked again where the session's question tool did not serve the last questions. */
@@ -529,7 +554,8 @@ function storeTogether(store: Store, actor: Actor, checked: Answers, { settings,
       return kind === "host_billing" || repoWrites.has(id);
     };
     for (const [id, answer] of Object.entries(checked)) {
-      if (onboardQuestionOf(id)!.kind === "role_model" && answer === LOCAL_MODEL_CHOICE) continue;
+      const { kind } = onboardQuestionOf(id)!;
+      if (kind === "push_gate" || (kind === "role_model" && answer === LOCAL_MODEL_CHOICE)) continue;
       (wrote(id) ? stored : unchanged).push(byId.get(id)!.topic);
     }
   });
