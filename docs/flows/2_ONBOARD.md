@@ -43,7 +43,7 @@ Each step, who takes it and what it leaves in the record.
 | Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker and the reviewer ([Local models at setup](#local-models-at-setup)). The host's adapter names the hosted choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)); on a host that takes a local server, `settings_questions` also offers usable models found on this machine. "Same as this session" runs a role on the session's model and effort. Init has stored [each host's default](../architecture/CONFIG.md#the-default-models), which the card recommends first, and an unattended run keeps it. | init, then the planner's card | each role's model and effort (with its local server when picked) |
-| The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. Unknown while unset. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
+| The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. While unset, unknown unless the host itself says it. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
 
 Any of these values the user can also set by editing `.tmb/config.toml`, or by asking the planner.
 
@@ -123,7 +123,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them, then names the project's areas and writes them. It asks nothing.
 - **Example 2.** The planner tells the user it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 3.** The base branch, the checks, issue sync and how each host is billed are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so the account, issue sync, the issue lists and the billing stay unset: every issue counts as the user's, issue sync reads as all activity and the billing as unknown, until the user answers. Each role runs on the pair stored for it, [the default init wrote](../architecture/CONFIG.md#the-default-models) unless the user set another. Each later session start names issue sync in one line, with its presets, until the user answers.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so the account, issue sync, the issue lists and the billing stay unset: every issue counts as the user's, and issue sync reads as all activity, until the user answers. A run's billing is what [the host's own session file](../architecture/ADAPTERS.md#how-a-run-was-billed) says, and unknown where it says nothing. Each role runs on the pair stored for it, [the default init wrote](../architecture/CONFIG.md#the-default-models) unless the user set another. Each later session start names issue sync in one line, with its presets, until the user answers.
 
 ## The account is proposed from `gh`'s login
 
@@ -226,13 +226,13 @@ The recommended pair, [the host's default](../architecture/CONFIG.md#the-default
 
 ## How each host is billed is asked once
 
-**For each host set up in the project with no answer, one card asks "How is <host> billed?": Subscription, API key or Not sure.** tmb recommends none, as only the user knows. The answer goes on each run and session that runs on that host from then on ([TRAJECTORY.md](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)).
+**For each host set up in the project with no answer, one card asks "How is <host> billed?": Subscription, API key or Not sure.** tmb recommends none, as it cannot tell before a run. Each run and session on that host starts with the answer from then on, and keeps it where [the host's own session file](../architecture/ADAPTERS.md#how-a-run-was-billed) does not say how it was billed.
 
 - **No key is asked for.** The card asks how the host is billed, not for a key, and tmb stores none ([CONFIG.md](../architecture/CONFIG.md#host_billing)).
 - **Not sure is an answer.** It is stored as `unknown` and is not asked again. The user changes any answer by asking the planner.
 - **Example 1.** A project set up before this question has two hosts. The next session start says how they are billed is not answered yet, the planner shows both cards, and later session starts say nothing of it.
 - **Example 2.** The user adds a third host with init. Only that one is asked about.
-- **Edge case.** An unattended run asks nothing and stores nothing, and its runs say unknown. Each session start names the hosts in one line until the user answers.
+- **Edge case.** An unattended run asks nothing and stores nothing, and its runs say unknown unless the host's session file says. Each session start names the hosts in one line until the user answers.
 
 ## The repo's checks
 
@@ -266,7 +266,7 @@ flowchart TD
 
 **The planner asks through the host's question UI, and only when the user must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** The account, issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as only the user knows. The base branch, the checks and the areas get none.
+- **Example 1.** The account, issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as tmb cannot tell before a run. The base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent, how a host is billed, or which of several known logins is the user's recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each but [how a host is billed](#how-each-host-is-billed-is-asked-once) and [the account](#the-account-is-proposed-from-ghs-login) when several logins are known, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).

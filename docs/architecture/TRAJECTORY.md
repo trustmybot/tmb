@@ -845,6 +845,7 @@ The row is `taken`, or `ticked` where somebody else, or nobody known, ticked a [
 
 **Each `open` row is a question to the user: GitHub's text, or their own.** issue_get shows it in `remote_edits`, with both texts, every edit since the text in force and when, those by the user's logins as `yours`, beside the rows that are answered and not on GitHub yet. `tmb sync pending` lists them across issues and asks on a terminal. The answer names the row, its token and whose text to keep, `remote` or `mine`, for many rows in one call of issue_answer_edits.
 
+- **Where the user answers.** On the dashboard, the page of the issue or the pull request marks the text itself, "Edited by ann on GitHub", and its Compare button shows both texts with every editor and says what "Keep mine" does before it is pressed. A `kept` text is marked "GitHub shows another text". The issue's page also confirms [somebody else's ticks](#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation). With two or more edited issue titles open, the Issues page answers them together in one dialog. On a terminal it is `tmb sync pending`, and in chat the planner.
 - **How it is asked.** The planner is [told of each edit that opened](#a-change-the-remote-did-not-take-yet-is-kept), shows the user both texts and asks. `tmb doctor` warns of one that waited more than a day.
 - **Who works by the text meanwhile.** The answers of `task_start`, `task_brief` and `feature_brief` hold `openEdits`, one line for each issue they serve that has such an edit, also one that [meets a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own). It says how many texts were edited and by whom, never the new text. Example: "Issue 01K…: 1 text was edited on GitHub by ann. The text in force stands until the user answers; issue_get shows both."
 - **`remote`.** The record takes GitHub's text with its attribution, by an event that names the editor, as it takes an edit of the user's own. The row is `taken`. A text that settles [the last outcome](ISSUES.md#closing-an-issue) closes the issue.
@@ -988,6 +989,12 @@ A run and a check run each write their start before any work. The end is a secon
 - **Example.** A check run starts at close and writes its start. When the checks end, a second event adds the result. The start is never edited into an end: the record only adds events, and the current state is derived from them.
 - **Edge case.** A start without an end is a finding: the work is still running, or it stopped without saying so.
 
+**A run of a review's tests is two events of its feature branch, and no table holds it.** Each time tmb starts a [`pr_tests`](CONFIG.md#pr_tests) command for a review, at one commit, it writes an `updated` event of the `feature` with `suite_run` in its data: an id, the strategy that adds the suite, the commit, and `at`, whether that is the `tip` or the `base`. The end is a second event with the same id and `problem`: null when the run gave a report, else why it gave none that counts. The events' own times are the start and the end, and their actor is tmb's `lifecycle`. The fold changes no row for them. `feature_brief` reads them to say [how long the review took](../flows/3_WORKFLOW.md#how-long-a-review-took).
+
+- **Example.** A review opens, and a test fails at the tip. tmb runs the suite at the tip, then at the base: two starts and two ends. The pass reuses the kept results, so it records nothing, and so does a call that waits for a run another call has going.
+- **Edge case.** The server dies while the suite runs. Its start stands alone, and the next opening records a run of its own.
+- **Edge case: the record is locked.** A start or an end that cannot be written is left out, and neither fails nor repeats the run. A run whose start was not saved writes no end.
+
 ## 3. Every record names what it belongs to and who made it
 
 Each record points at its parent, so the work forms a tree. Each record also names its maker: the user, or the role and host that acted. tmb itself is the maker of a write no person or agent made, such as an upgrade. An agent also names the host session it acted in, when its host gives one (trustmybot/tmb#63).
@@ -1083,7 +1090,7 @@ stateDiagram-v2
 
 - **`computed` is still not the bill.** It is the tokens at list prices, as an `estimate` is; tmb does not know a discount or a contract rate.
 - **`vendor_reported` says whose figure it is, not that it was charged.** Claude Code's documentation calls its own cost figure an estimate too.
-- **It is worked out when it is read, not stored.** `billing` never changes after the start, so a column would hold the same fact twice. A run's and a session's record give it as `amountSource`, which is null when nothing was priced. An amount computed again keeps its source.
+- **It is worked out when it is read, not stored.** It follows from `billing` alone, so a column would hold the same fact twice, and would go stale when [the host's own word](#how-a-run-was-billed-and-by-whom-its-model-was-served) replaces the billing. A run's and a session's record give it as `amountSource`, which is null when nothing was priced. An amount computed again keeps its source.
 - **tmb's figure and the host's stand side by side.** A run gives the host's as `vendorReportedCost`, `{source, amount, currency}`. Neither replaces the other, and no sum adds them. `run_list` gives `amount`, `amountSource` and `vendorReportedCost` of each run.
 - **Example.** A task has a run on Codex, billed as `api`, and one on Claude Code, on a subscription. Each used 1,000,000 input tokens of a model at $3 per million. The first is `computed`, $3, and the second `estimate`, $3. The host of the second reported $2.90, which stands beside its amount as `vendor_reported`.
 
@@ -1970,7 +1977,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `launch_folder` | TEXT | nullable | The folder the host session was launched in, as its session start gave it: relative to the project root, with forward slashes, `.` for the root itself (trustmybot/tmb#1021). Written with the row and never changed after. NULL when it is not known or lies outside the project |
 | `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
-| `billing` | TEXT | nullable | How the host was billed when the session started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing), or `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |
+| `billing` | TEXT | nullable | As [`runs.billing`](#runs), for the session itself |
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
 | `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Made once, when the session is first listed, named or sends a message, from the host's name or its id, and changed by the user alone |
 | `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
@@ -2015,7 +2022,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-at-list-prices-not-the-bill) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44 until the [price copy](#prices-are-copied-once-a-day) has looked for its split. CHECK `amount IS NULL OR json_valid(amount)` |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `host_report` | TEXT | nullable | JSON: what the host reported of the run on its own output, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended. NULL on every other run, and on one from before version 61. See below. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
-| `billing` | TEXT | nullable | How the run's `host` was billed when the run started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing), or `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |  |
+| `billing` | TEXT | nullable | How the run was billed: `subscription` or `api`, checked by the engine. Written with the row from the user's answer in [`host_billing`](CONFIG.md#host_billing), or as `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key), which nothing changes. Else set again once the host's session file says it ([which host does](ADAPTERS.md#how-a-run-was-billed)), and a later reading that does not say keeps it. NULL is unknown: the host did not say and the user gave no answer or "Not sure", or a row from before version 65 whose host said nothing since |  |
 | `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -2039,11 +2046,25 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 ##### How a run was billed and by whom its model was served
 
-**`billing` is the user's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+**`billing` is what the host's own session file says, else the user's answer, and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key.** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+
+What decides `billing`, the first that says it:
+
+| Order | Source | When it is stored |
+|---|---|---|
+| 1 | tmb's own start [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `api` for the run, its session and the subagents in it | At the start, and nothing changes it |
+| 2 | [The host's session file](ADAPTERS.md#how-a-run-was-billed), but for a run or a session on [a local model](ADAPTERS.md#a-role-on-a-local-model) | With `provider`: at the session's next prompt and its end, at the end of a turn that ends a claimed run, and at a subagent's stop |
+| 3 | The user's answer in [`host_billing`](CONFIG.md#host_billing) | At the start |
+
+- **Example.** The user answered nothing, and signed in to Claude Code with a plan. The planner's session starts with `billing` NULL and holds `subscription` from its next prompt on.
+- **Example.** The user answered `subscription` for Codex, then moved it to an API key. The next run starts with `subscription` and holds `api` once its session file is read.
+
+Where the host's file does not say:
 
 - **Example.** The user answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
 - **Example.** The user changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
 - **Example.** The worker's pair in `role_models` has `billing = "api"`, and the user answered `subscription` for its host. The worker's run and session hold `api`; the planner's session holds `subscription`. A subagent that this worker starts inside its session is paid by the same key, so its run holds `api` too.
+- **Edge case.** A later reading of the file does not say. The run keeps what it holds.
 - **Edge case.** The settings cannot be read when a run starts. It starts, with `billing` NULL.
 
 ##### Examples and edge cases of a run
@@ -2490,7 +2511,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision posted on the remote, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
+- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change, and a `feature` one key that only its events hold, [`suite_run`](#2-a-start-and-an-end-are-two-events); `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision posted on the remote, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
 - **Every write has an actor.** The user, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for the user or for its own status moves and closes ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.

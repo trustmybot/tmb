@@ -8,6 +8,7 @@ import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts"
 import { type Actor, openProjectStore, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../src/engine/index.ts";
 import type { ConflictRun, ConflictStep } from "./conflict-render.ts";
 import { github } from "./github-issue.ts";
+import { onRecordAt } from "./record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -18,15 +19,7 @@ let issueId: string;
 let dashboard: Dashboard | undefined;
 let remote: ReturnType<typeof github>;
 
-function onRecord<T>(work: (store: Store) => T, create = false): T {
-  const opened = openProjectStore(project, { create });
-  if (!opened.ok) throw opened.error;
-  try {
-    return work(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+const onRecord = <T>(work: (store: Store) => T, create = false): T => onRecordAt(project, work, create);
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-conflict-")));
@@ -576,17 +569,35 @@ describe("a body edited in a form that stays open while the issue changes", () =
       expect(waits()).toEqual({ body: OTHER });
     });
 
-    test("Keep mine that then meets another text on GitHub asks about that one, and its answer sends the whole save", async () => {
+    /** Keep mine over the text saved here, which then meets Ann's on GitHub: the dialog asks again. */
+    const keepMineMeetsAnn = () => {
       let isOffline = true;
       const writer: RemoteIssueWriter = (...asked) => (isOffline ? OUT_OF_REACH(...asked) : remote.writer(...asked));
       const annChanges = () => {
         isOffline = false;
         remote.change({ body: "Ann's\nTwo\nThree" });
       };
-      const { posts } = await onPage([...clash(RETITLE), meanwhile(annChanges), keep("mine", "body"), { shows: DIALOG, text: "GitHub's value" }, keep("mine", "body"), { gone: DIALOG }, FORM_GONE], writer);
+      return { writer, steps: [...clash(RETITLE), meanwhile(annChanges), keep("mine", "body"), { shows: DIALOG, text: "GitHub's value" }] };
+    };
+
+    test("Keep mine that then meets another text on GitHub asks about that one, and its answer sends the whole save", async () => {
+      const { writer, steps } = keepMineMeetsAnn();
+      const { posts } = await onPage([...steps, keep("mine", "body"), { gone: DIALOG }, FORM_GONE], writer);
       expect(fieldsOf(posts[1]!)).toEqual({ title: "Retitled", body: MINE, replace_remote: { body: expect.any(String) } });
       expect(remote.issue()).toMatchObject({ title: "Retitled", body: MINE });
       expect(changesLeft()).toEqual([]);
+    });
+
+    test("Keep mine that then meets another text on GitHub was kept, so closed there the form is gone and the issue lists what waits", async () => {
+      const { writer, steps } = keepMineMeetsAnn();
+      const { views, last } = await onPage([...steps, { key: "Escape" }, { gone: DIALOG }], writer);
+      expect(views.at(-3)!.form).toBeNull();
+      expect(last).toMatchObject({ dialog: null, form: null });
+      expect(last.alerts.join()).not.toContain("Nothing was saved");
+      expect(Object.keys(last.waiting).sort()).toEqual(["body", "title"]);
+      expect(last.waiting["title"]).toStartWith("TitlePending");
+      expect(last.waiting["body"]).toStartWith("BodyConflict");
+      expect(last.focus).toMatch(/^(Take back: Title|Choose: Body)$/);
     });
   });
 

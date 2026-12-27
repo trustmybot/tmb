@@ -33,7 +33,7 @@ import { PullRequestCommitRepository } from "./pull-request-commits.ts";
 import { PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
 import { ReleaseRepository } from "./releases.ts";
-import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
+import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature, type NewSuiteRun, type RecordedSuiteRun } from "./features.ts";
 import {
   type Comment,
   type Issue,
@@ -69,7 +69,7 @@ import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, ty
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import { SessionWorkRepository } from "./session-work.ts";
 import type { ModelUsage } from "./usage.ts";
-import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
+import type { Billing, ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -377,6 +377,7 @@ export class Store {
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
   setSessionProvider(host: string, hostSessionId: string, provider: string | null | undefined): void { this.sessions.setProvider(host, hostSessionId, provider); }
+  setSessionBilling(host: string, hostSessionId: string, billing: Billing | null | undefined): void { this.sessions.setBilling(host, hostSessionId, billing); }
   setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
   sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
   sessionStartedInReview(id: string): string | null { return this.sessions.startedInReview(id); }
@@ -393,6 +394,9 @@ export class Store {
   listClosedTaskCommits(repo: string | null, limit: number): ClosedTaskCommit[] { return this.tasks.listClosedTaskCommits(repo, limit); }
   createFeature(actor: Actor, feature: NewFeature): string { return this.features.createFeature(actor, feature); }
   updateFeature(actor: Actor, id: string, changes: FeatureChanges, detail?: EntryDetail): void { this.features.updateFeature(actor, id, changes, detail); }
+  startSuiteRun(actor: Actor, featureId: string, run: NewSuiteRun): string { return this.features.startSuiteRun(actor, featureId, run); }
+  endSuiteRun(actor: Actor, featureId: string, id: string, problem: string | null): void { this.features.endSuiteRun(actor, featureId, id, problem); }
+  listSuiteRuns(featureId: string): RecordedSuiteRun[] { return this.features.listSuiteRuns(featureId); }
   getFeature(id: string): Feature | null { return this.features.getFeature(id); }
   findFeature(name: string): Feature | null { return this.features.findFeature(name); }
   listFeatures(state?: string): Feature[] { return this.features.listFeatures(state); }
@@ -420,6 +424,7 @@ export class Store {
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId, sessionId, featureId); }
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void { this.runs.setRunProvider(actor, id, provider); }
+  setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void { this.runs.setRunBilling(actor, id, billing); }
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listFeatureRuns(featureId: string): Run[] { return this.runs.listFeatureRuns(featureId); }

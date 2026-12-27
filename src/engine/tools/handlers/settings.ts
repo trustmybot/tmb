@@ -425,7 +425,7 @@ export class SettingsService {
       }
     }
     if (this.context.unattended === true && named.includes("host_billing")) {
-      throw new HandlerError("refused", "only the user says how a host is billed, and no one can answer in this run, so host_billing is not set; nothing was written");
+      throw new HandlerError("refused", "only the user answers host_billing, and no one can answer in this run, so host_billing is not set; nothing was written");
     }
     const current = readSettings(this.store);
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
