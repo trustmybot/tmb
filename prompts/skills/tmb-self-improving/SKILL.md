@@ -59,7 +59,7 @@ Choose the first row that can hold it:
 | A sentence in the project's rules, a role's text or a skill | Only judgment can decide it |
 | Nothing | It costs more than it saves |
 
-Write the causes, their counts and the changes on the ledger now, as one note, before you go on.
+Write the causes, their counts and the changes on the ledger now, as one note, before you go on. It is a record and changes nothing, so write it even when the user asked you to change nothing yet.
 
 #### Step 5: Try each change on the second part
 Read the second part as in Step 3. For each change count what it would have caught there:
@@ -79,6 +79,7 @@ Each accepted change is ordinary work: plan it with the tmb-planning skill, one 
 A cause that lies in tmb itself, not in the project: the tmb-feedback skill.
 
 #### Step 8: Record it
+Do this in the same turn as the change, or right after a refusal: the next look finds only what the ledger holds. A note on the change's own issue, or in your own memory, does not replace it.
 Call MCP tool: `issue_note`
 Parameters: issue_id (the ledger), kind `note`, body (the end of the time you read; each change with its issue; the figure it should move, as it is now; which were refused, and why)
 

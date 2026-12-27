@@ -7,6 +7,7 @@ Read this in Step 2 when tests take too long, fail by chance, grow without end, 
 | To see | Where |
 |---|---|
 | Failed remote checks of a period, with the tests that failed | Call MCP tool: `failed_check_list`, with `since` and `until` |
+| Whether the branch's review ran the failed test | `reviewTests` there: the failed tests by how each ended in the review, such as `not_in_run` or `passed`; `rest` is the ending of those not named, and `no_result` means the review ran none |
 | Whether it failed by chance | Its `ending` there: `rerun` means the same commit passed later |
 | Whether it came back elsewhere | Its `repeats` there |
 | How long a close's checks took | Call MCP tool: `task_history`, for a few recent tasks: `durationMs` of each command |
@@ -25,7 +26,7 @@ Look at the machine too: how many heavy programs ran beside the tests, and which
 
 | Cause | How it shows | What can hold it |
 |---|---|---|
-| The remote is the first to run a test | The failed test is in no local command | Quick ones join `checks`. Slower ones join `pr_tests`, with the user's yes, best by the project's own script that picks the tests a change touches |
+| The remote is the first to run a test | The failed test is in no local command, and `reviewTests` has it as `not_in_run` | Quick ones join `checks`. Slower ones join `pr_tests`, with the user's yes, best by the project's own script that picks the tests a change touches |
 | One shared test helper changed | The run holds tests of modules the change never touched, all users of that helper | Keep a helper beside the tests of its module; share one only when several modules need it, and let a change to it run its users in the changed modules alone |
 | Tests that try every order or input | A few tests take minutes each | Run them only when the code they are about changed |
 | A busy machine | Tests that measure time, or that have a time limit, fail together and pass when run again | Stop what overloads it. A test that measures time compares amounts of work instead |
