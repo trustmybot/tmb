@@ -120,13 +120,15 @@ flowchart TD
 
 ### Tests by review strategy
 
+**Tests run by three scopes, in two stages.** Module tests are those of the modules a change touches. Affected tests add those in other modules that depend on what changed. The full suite is every test. Before the merge, a standard review runs the module tests, a deep one the affected tests and a panel the full suite, and a failure blocks. After it, the project's own remote checks may run the affected tests that a standard review left out, which blocks nothing; tmb starts none. **Planned:** tmb records such a failure and tells the planner, as it does for a pull request's checks. The planner finds from the code graph how far a task reaches before it starts it, picks the review by that and by risk, and checks both against the real change at the close (tmb-planning, `references/review-strategy.md`).
+
 **The review strategy decides which tests run, each has one owner, and each strategy adds to the one above it.** No test is tied to a date, a branch or a release. When a project uses a strategy is that project's own rule. A branch that changes only docs runs none of a review's tests ([Feature branch review](#feature-branch-review)).
 
 | Strategy | tmb runs, once per commit | Agents write, run or judge |
 |---|---|---|
 | None: every code task, reviewed or not | The task's checks, at its close. **Planned:** faults planted in the changed lines, reporting those no test caught | Planner: the test scope, set in the task's checklist from its judgment and the code graph: the unit tests of the modules the task changes, and another module's only when the change alters what that module gets. Worker: writes and runs the tests in that scope and no others, and raises a needed one outside it; a failing test first for a bug; a property-based test where a rule has many inputs or orders; a few unit tests for tricky logic |
-| Standard | `command` of `pr_tests` | Reviewer: throwaway tests that try to break the change and its direct callers, never committed |
-| Deep | `deep` of `pr_tests`, meant for the unit tests of every module the change reaches and the end-to-end tests of the flows it touches. **Planned:** faults planted in the changed modules | Reviewer: throwaway tests at any depth, and where the branch's tasks meet |
+| Standard | `command` of `pr_tests`, meant for the module tests | Reviewer: throwaway tests that try to break the change and its direct callers, never committed |
+| Deep | `deep` of `pr_tests`, meant for the affected tests and the end-to-end tests of the flows it touches. **Planned:** faults planted in the changed modules | Reviewer: throwaway tests at any depth, and where the branch's tasks meet |
 | Panel | `panel` of `pr_tests`, meant for the full suite, every end-to-end test, long property-based runs, fuzzing of parsers and checks against the real remote | Each reviewer: its own reading, reasoning and small probes |
 
 - **The planner's, under every strategy.** One end-to-end example per outcome of the issue, written at planning and run before the pull request.
