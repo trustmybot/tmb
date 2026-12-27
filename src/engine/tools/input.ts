@@ -17,7 +17,7 @@ export const RECORD_ID = "^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$";
 export const ISSUE_REF = "^(\\w{26}|([\\w.-]+/[\\w.-]+)?#\\d+)$";
 
 type TextSchema = { type: "string"; description: string; enum?: readonly string[]; pattern?: string };
-type ItemFieldSchema = Omit<TextSchema, "description"> | { type: "integer"; minimum: number } | { type: "boolean" };
+type ItemFieldSchema = Omit<TextSchema, "description"> | { type: "integer"; minimum: number } | { type: "boolean" } | { type: "array"; items: ItemObjectSchema };
 /** A list item that is a small object, such as an issue link's kind and target. */
 type ItemObjectSchema = { type: "object"; properties: Record<string, ItemFieldSchema>; required: readonly string[]; additionalProperties: false };
 
@@ -57,6 +57,7 @@ function describeItem(item: Omit<TextSchema, "description"> | ItemObjectSchema):
 
 function describeItemField(field: ItemFieldSchema): string {
   if (field.type === "integer") return `an integer from ${field.minimum}`;
+  if (field.type === "array") return `a list, each item ${describeItem(field.items)}`;
   return field.type === "boolean" ? "true or false" : describeText(field);
 }
 
@@ -125,6 +126,11 @@ function objectItem(schema: ItemObjectSchema, item: unknown, refuse: () => Handl
   const checked: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(given)) {
     const field = schema.properties[key]!;
+    if (field.type === "array") {
+      if (!Array.isArray(value)) throw refuse();
+      checked[key] = value.map((inner) => objectItem(field.items, inner, refuse));
+      continue;
+    }
     if (field.type === "integer" || field.type === "boolean") {
       const fits = field.type === "boolean" ? typeof value === "boolean" : typeof value === "number" && Number.isInteger(value) && value >= field.minimum;
       if (!fits) throw refuse();
