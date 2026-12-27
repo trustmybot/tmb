@@ -8,10 +8,10 @@ const LABELS: Record<HostBilling, string> = { subscription: "Subscription", api:
 const DETAILS: Record<HostBilling, string> = {
   subscription: "You signed in with a plan that covers its use",
   api: "Each use is billed, and tmb never needs the key",
-  unknown: "Its runs say unknown, and tmb does not ask again",
+  unknown: "Its runs say unknown unless its session file says, and tmb does not ask again",
 };
 
-/** One question for each host with no answer yet, Not sure being one; it has no recommended option, as only the Human knows. */
+/** One question for each host with no answer yet, Not sure being one; it has no recommended option, as tmb cannot tell before a run. */
 export function hostBillingQuestions(settings: Settings): Question[] {
   return hostsWithNoBilling(settings).map((host) => ({
     id: onboardQuestionId("host_billing", host),

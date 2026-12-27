@@ -632,15 +632,16 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 | Host | `subscription` | `api` | Says nothing |
 |---|---|---|---|
 | Claude Code | The last `api-request-route` line that [names a provider](#who-served-the-model) has `login` as its `credential` | It has `key` | It has any other word, such as `token`, `cloud` or `gateway`: tmb looks at no line before it. Nor does a transcript with no line that names a provider. A subagent's own transcript holds no such line, so its run gets its session's, read at its stop |
-| Codex | A `token_count` line of the thread names a plan in `rate_limits.plan_type` | The provider is `openai`, a line has a token total, and the lines have a `rate_limits` object and name no plan | Another provider with no plan, no `rate_limits` object, or no tokens used yet |
+| Codex | A `token_count` line of the thread names a plan in `rate_limits.plan_type`, and none names one billed by use | The provider is `openai`, a line has a token total, and the lines have a `rate_limits` object and name no plan | A plan billed by use, another provider with no plan, no `rate_limits` object, or no tokens used yet |
 | Antigravity | Never | Never | Always: its hooks, transcript and output name neither, so the start's value stays |
 
-- **Only the kind is kept.** Of the credential tmb takes which kind it is, and of the plan that one is named. Neither word is stored, logged or shown, nor is anything else in those lines about the account.
+- **Only the kind is kept.** Of the credential tmb takes which kind it is, and of the plan whether one is named and whether it is billed by use. Neither word is stored, logged or shown, nor is anything else in those lines about the account.
 - **Example 1.** The user signs in to Claude Code with a plan. Its route line has `login`, so the session and its subagents' runs hold `subscription`.
 - **Example 2.** Codex runs on an OpenAI API key. Its token lines have `rate_limits` with no plan, so the run holds `api`.
 - **Edge case 1.** Codex runs on a provider the user configured. No plan is named, and that does not say who bills it, so the user's answer stays.
 - **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's lines. Only its own count; when they cannot be told apart, it says nothing.
 - **Edge case 3.** Claude Code is signed in with a Claude Console account, which is billed by use. Which word it writes then was not seen. If it is `login`, the run reads as a subscription, though it is not one.
+- **Edge case 4.** Codex names the plan `self_serve_business_usage_based` or `enterprise_cbp_usage_based`. Both are billed by use, so they are neither a flat subscription nor an API key. The file says nothing, and the user's answer stays.
 
 ## When an agent last did something
 

@@ -8,6 +8,7 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { routeOfTranscriptFile } from "../../../src/adapters/claude-code/usage.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
+import { readRollout } from "../../../src/adapters/codex/rollout.ts";
 import type { HostAdapter, HookRun } from "../../../src/adapters/index.ts";
 import type { Billing, PublishedPrice, Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { writeSettings } from "../../lib/config.ts";
@@ -123,6 +124,20 @@ describe("on Codex", () => {
   test("a named plan is a subscription, on any token line and any provider", () => {
     expect(billingsAfter(codex, meta("openai"), turn, tokens(PLAN, null), tokens(NO_PLAN))).toEqual(["subscription", "subscription"]);
     expect(billingsAfter(codex, meta("My-Gateway"), turn, tokens(PLAN))).toEqual(["subscription", "subscription"]);
+  });
+
+  test.each(["self_serve_business_usage_based", "enterprise_cbp_usage_based"])("the plan %p, billed by use, says nothing, and an answer stays", (plan_type) => {
+    expect(billingsAfter(codex, meta("openai"), turn, tokens({ plan_type }), tokens(NO_PLAN))).toEqual([null, null]);
+    expect(readRollout(sessionFile(meta("openai"), turn, tokens(PLAN), tokens({ plan_type }))).billing).toBeNull();
+    answer("api");
+    const task = openTask();
+    startWorker(codex, task);
+    stopWorker(codex, sessionFile(meta("openai"), turn, tokens({ plan_type })));
+    expect(runOf(task).billing).toBe("api");
+  });
+
+  test.each(["plus", "business", "enterprise", "usage_based"])("the plan %p is a subscription", (plan_type) => {
+    expect(billingsAfter(codex, meta("openai"), turn, tokens({ plan_type }))).toEqual(["subscription", "subscription"]);
   });
 
   test("tokens on openai with rate limits that name no plan are the API", () => {
