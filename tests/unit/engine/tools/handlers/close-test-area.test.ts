@@ -16,7 +16,7 @@ import { repoOfRow } from "../../../../../src/engine/workspace/index.ts";
 import type { Store } from "../../../../../src/engine/record/index.ts";
 import { FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
-import { holdLocked } from "./locked-writer.ts";
+import { holdLocked } from "../../../../lib/locked-writer.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
