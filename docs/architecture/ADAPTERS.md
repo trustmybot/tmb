@@ -49,7 +49,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
 | Ask the user | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers: a question tool the planner calls on Claude Code and Antigravity, a form tmb's tool server asks for on Codex ([Questions reach the user the host's way](#questions-reach-the-user-the-hosts-way)). |
 | Recommend models | Names the host's models and efforts, the pair it recommends for each role, and, where the host has a verified way, how a start names another ([Each role runs on its own model](#each-role-runs-on-its-own-model)). |
-| Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads two: how much text a session start may carry, and it cuts the project's state to fit; and whether the host tells a planner its news at its start only, as Antigravity does, and it [offers what comes later to other sessions](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears). |
+| Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads two: how much text a session start may carry, and it cuts the project's state to fit; and whether the host tells a planner its news at its start only, as Antigravity does, and it [offers what comes later to other sessions](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it). |
 | Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
 | Restart the host | Says how the user restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
@@ -75,7 +75,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ### Waking a host's idle session
 
-**An adapter may start a turn in an open session of its host, named by the host's own id for it.** `session_message` asks for it when a message wakes that session, and the dashboard's server when the user sends a message to every session. Neither waits, and a failure of any kind starts none ([who is woken, and when](COMMUNICATION.md#7-a-message-is-saved-first-then-delivered)).
+**An adapter may start a turn in an open session of its host, named by the host's own id for it.** `session_message` asks for it when a message wakes that session, the dashboard's server when the user sends a message to every session, and the listener when [a comment wakes it](COMMUNICATION.md#a-comment-wakes-a-session). None waits, and a failure of any kind starts none ([who is woken, and when](COMMUNICATION.md#7-a-message-is-saved-first-then-delivered)).
 
 - **Codex.** `codex queue`, with one fixed line that holds nothing of the message.
 - **Claude Code.** It needs no command: it watches a file of the session's own, which its session start names.
@@ -174,8 +174,9 @@ The tool server's front also writes the session into its own lease: at its start
 | Antigravity | SessionStart of the main agent | PreToolUse | None: agy has no session end event, and its Stop ends a turn, not the session, so the lease runs out. A Stop with nothing left running ends the [session's row](#where-a-runs-model-effort-and-usage-come-from), and the next PreToolUse makes it active again, so a renew is never refused in a session that goes on | 30 minutes, kept in the adapter |
 
 - **Example 1.** The user types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
-- **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and never after the listener's stream failed, such as with no gh: then only a start hook tries again.
+- **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and not after the listener's stream failed, such as with no gh: then only a start hook tries again, unless [a comment may wake a session](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session).
 - **Example 3.** Two sessions are open in one project, and one ends. Its SessionEnd hook finds the other session still open, so the listener keeps running.
+- **Example 4.** [`wake_from`](CONFIG.md#wake_from) names a login, and the only session is idle for an hour, so no hook renews the lease. The listener renews it itself, by the length the last hook gave, for as long as a planner session is open ([COMMUNICATION.md](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session)). With `wake_from` unset or empty, it ends when the lease runs out.
 - **Edge case.** A host whose adapter names no listener hooks. No listener ever runs there, and the syncer polls only.
 
 ## The planner starts every subagent
