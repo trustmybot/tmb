@@ -48,7 +48,7 @@ export type Session = {
   tmbVersion: string;
   /** The folder it was launched in, relative to the project root with forward slashes, `.` for the root; null when not known or outside the project. */
   launchFolder: string | null;
-  /** How its host was billed when its row was made, as the Human had answered; null for unknown (trustmybot/tmb#838). */
+  /** How it is billed: as its host's own session file says, else as tmb's own start or the Human's answer said when its row was made; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that serves its main agent's model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;

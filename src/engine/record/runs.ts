@@ -84,7 +84,7 @@ export type Run = {
   runner: string | null;
   /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
   extensionId: string | null;
-  /** How its host was billed when it started, as the Human had answered; null for unknown (trustmybot/tmb#838). */
+  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that served its model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;

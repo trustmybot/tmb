@@ -43,7 +43,7 @@ Each step, who takes it and what it leaves in the record.
 | Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker, the reviewer and the curator ([Local models at setup](#local-models-at-setup)). The host's adapter names the hosted choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)); on a host that takes a local server, `settings_questions` also offers usable models found on this machine. "Same as this session" runs a role on the session's model and effort. Init has stored [each host's default](../architecture/CONFIG.md#the-default-models), which the card recommends first, and an unattended run keeps it. | init, then the planner's card | each role's model and effort (with its local server when picked) |
-| The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. Unknown while unset. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
+| The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. While unset, unknown unless the host itself says it. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
 
 Any of these values the user can also set by editing `.tmb/config.toml`, or by asking the planner.
 
@@ -226,13 +226,13 @@ The recommended pair, [the host's default](../architecture/CONFIG.md#the-default
 
 ## How each host is billed is asked once
 
-**For each host set up in the project with no answer, one card asks "How is <host> billed?": Subscription, API key or Not sure.** tmb recommends none, as only the user knows. The answer goes on each run and session that runs on that host from then on ([TRAJECTORY.md](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)).
+**For each host set up in the project with no answer, one card asks "How is <host> billed?": Subscription, API key or Not sure.** tmb recommends none, as only the user knows. Each run and session on that host starts with the answer from then on, and keeps it where [the host's own session file](../architecture/ADAPTERS.md#how-a-run-was-billed) does not say how it was billed.
 
 - **No key is asked for.** The card asks how the host is billed, not for a key, and tmb stores none ([CONFIG.md](../architecture/CONFIG.md#host_billing)).
 - **Not sure is an answer.** It is stored as `unknown` and is not asked again. The user changes any answer by asking the planner.
 - **Example 1.** A project set up before this question has two hosts. The next session start says how they are billed is not answered yet, the planner shows both cards, and later session starts say nothing of it.
 - **Example 2.** The user adds a third host with init. Only that one is asked about.
-- **Edge case.** An unattended run asks nothing and stores nothing, and its runs say unknown. Each session start names the hosts in one line until the user answers.
+- **Edge case.** An unattended run asks nothing and stores nothing, and its runs say unknown unless the host's session file says. Each session start names the hosts in one line until the user answers.
 
 ## The repo's checks
 
