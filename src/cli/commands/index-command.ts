@@ -33,9 +33,10 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
                             --commits, one commit such as a pull request's merge, or <old>..<new>,
                             lists the entries those commits made outdated, each with the reason and
                             the changed files: the marked ones they touched, and the concepts whose
-                            code they changed in place and whose text was not written again since,
-                            which may still be true. Entries outdated before are only counted. The
-                            newer end must be on the base branch; it may be older than its tip.
+                            code they changed in place, whose text may still be true. A concept
+                            written again since is listed too, and its reason says when. Entries
+                            outdated before are only counted. The newer end must be on the base
+                            branch; it may be older than its tip.
                             --area lists only the entries of that area and those nested in it, and
                             the concepts in no area, and counts the others.
                             Exits 0 also when it lists entries.

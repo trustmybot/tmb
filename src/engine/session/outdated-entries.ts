@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { type Area, BASE_LAYER, type Concept, graphDbPath, layerRow, listAreas, listConcepts, openGraphDbReadOnly, symbolAreaFilter, symbolsInFile } from "../graph/index.ts";
 import { gitFailure, HandlerError, resolveCommit, runGit } from "../platform/index.ts";
-import type { Repo } from "../workspace/index.ts";
+import { minute, type Repo } from "../workspace/index.ts";
 import { type GraphDatabase, knowledgeFlags } from "./knowledge-renewal.ts";
 
 /** An area or a concept the compared commits made outdated: why, and the changed files that caused it. */
@@ -127,7 +127,7 @@ function outdatedConcept(concept: Concept, isMarked: boolean, change: CommitChan
   const gone = isMarked ? goneFiles(concept).filter((path) => change.touched.has(path)) : [];
   const places = inPlace.length === 0 ? [] : [`changed in place: ${inPlace.map(({ at }) => at).join(", ")}`];
   const isWrittenSince = inPlace.every(({ file }) => isWrittenAfter(concept.updatedAt, change.lastTouchedAt(file)));
-  const advice = isWrittenSince ? `written again since, at ${utcMinute(concept.updatedAt)}: check that it covers this change` : "its text may still be true";
+  const advice = isWrittenSince ? `written again since, at ${minute(Date.parse(concept.updatedAt))}: check that it covers this change` : "its text may still be true";
   const reasons = isMarked ? [concept.statusReason ?? "marked outdated", ...places] : places.map((text) => `${text}; ${advice}`);
   return entryOf(concept.name, reasons, [...gone, ...inPlace.map(({ file }) => file)]);
 }
@@ -143,8 +143,6 @@ function goneFiles({ anchors, designPage, statusReason }: Concept): string[] {
 const SECOND_MS = 1000;
 /** Whether a text was written after a commit. git keeps whole seconds, so a text of the commit's own second may be older and counts as not after it. */
 const isWrittenAfter = (written: string, committed: number): boolean => Math.floor(Date.parse(written) / SECOND_MS) > committed / SECOND_MS;
-
-const utcMinute = (written: string): string => `${new Date(written).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 type SymbolReader = (path: string) => ReturnType<typeof symbolsInFile>;
 
