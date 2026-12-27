@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { ASK_USER_NOTE, HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
@@ -173,6 +173,13 @@ describe("the session start", () => {
     expect(hostedText).not.toContain(LOCAL_RUN.plannerStartNote);
   });
 
+  test("tells an attended planner to ask with tmb's own tool, not Codex's two or Plan mode, and an unattended one nothing of it", () => {
+    const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
+    expect(text).toContain(`${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}`);
+    for (const said of ["call `question_ask_user` unasked", "never request_user_input(_async) or Plan mode", "call it shown only if answered"]) expect(ASK_USER_NOTE).toContain(said);
+    expect(adapter.answerHook("session-start", sessionStart(), { ...RUN, unattended: true }) as string).not.toContain("question_ask_user");
+  });
+
   test("with many issues including Chinese and emoji titles, fits Codex's 10,000-byte limit with the whole planner role, the subagent note and what was left out, at startup, resume and compaction", () => {
     const human = { kind: "human" } as const;
     withStore((store) => {
@@ -196,7 +203,7 @@ describe("the session start", () => {
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
       expect(text).toContain(wholeRole);
-      expect(text).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+      expect(text).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}`);
       expect(text.indexOf(wholeRole)).toBeLessThan(text.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
       expect(text).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(text).not.toContain("\uFFFD");
