@@ -7,7 +7,7 @@ import { type ComparedRange, HUMAN, type RepoCompared, type Store } from "../rec
 import { shellWord } from "../team/index.ts";
 import type { Repo } from "../workspace/index.ts";
 import type { GraphDatabase } from "./knowledge-renewal.ts";
-import { type ComparedCommits, readBaseGraph } from "./outdated-entries.ts";
+import { type ComparedCommits, readBaseGraph, writtenAreas } from "./outdated-entries.ts";
 import { oneLineText } from "./one-line-text.ts";
 
 /** How far back counting starts in a repo with no stored start. */
@@ -49,9 +49,9 @@ export function holdsBaseCommit(repo: Repo, { from, to }: ComparedCommits): bool
 /** Every base commit, oldest first, and the newest one. */
 function baseLine(repo: Repo): { newest: string; line: BaseCommit[] } {
   const newest = newestBaseCommit(repo);
-  const line = newest === null ? null : firstParentLine(repo.dir, newest, null);
-  if (newest === null || line === null) throw new Error(BASE_UNREADABLE);
-  return { newest, line };
+  const read = newest === null ? null : firstParentLine(repo.dir, newest, null);
+  if (newest === null || read === null) throw new Error(BASE_UNREADABLE);
+  return { newest, line: read.line };
 }
 
 function commitsOf(dir: string, to: string, from: string | null): Set<string> {
@@ -128,7 +128,7 @@ function countedOf(store: Store, repo: Repo, now: Date): Counted | null {
 }
 
 /**
- * countedOf, which first stores the start when the record holds none that still applies, with nothing marked as
+ * countedOf, which first stores the start when the record holds none that is still on the base branch, with nothing marked as
  * compared: a start that moved on with the date would drop commits nobody compared.
  */
 function withStoredStart(store: Store, repo: Repo, now: Date): Counted | null {
@@ -150,34 +150,39 @@ export function storeStart(projectDir: string, store: Store, repo: Repo, now: Da
 }
 
 /**
- * The commits that count: those after the kept start, or, with none that is still on the base branch, after its last
- * commit of NEVER_COMPARED_START_MS ago, or after its first commit when it is younger. Null when git cannot read them.
+ * The commits that count: those after the kept start, or, when it left the base branch, after the newest base commit
+ * its history holds too. With no such commit, those after the last base commit of NEVER_COMPARED_START_MS ago, or after
+ * the first one when the branch is younger. Null when git cannot read them.
  */
 function countedCommits(dir: string, newest: string, stored: RepoCompared | null, now: Date): Counted | null {
-  const sinceStored = stored === null ? null : firstParentCommits(dir, newest, stored.start);
-  if (stored !== null && sinceStored !== null) return { start: stored.start, commits: sinceStored, kept: stored };
+  const sinceStored = stored === null ? null : firstParentLine(dir, newest, stored.start);
+  if (sinceStored !== null && sinceStored.follows !== null) {
+    const { follows: start, line } = sinceStored;
+    // Every kept range follows the kept start, so once that left the branch, each has an end that did too.
+    return { start, commits: line.map(({ commit }) => commit), kept: start === stored?.start ? stored : null };
+  }
   const before = new Date(now.getTime() - NEVER_COMPARED_START_MS).toISOString();
   const old = runGit(dir, ["rev-list", "-1", "--first-parent", `--before=${before}`, newest]);
   if (!old.ok) return null;
-  const commits = firstParentCommits(dir, newest, old.stdout === "" ? null : old.stdout);
-  if (commits === null) return null;
+  const commits = firstParentLine(dir, newest, old.stdout === "" ? null : old.stdout)?.line.map(({ commit }) => commit);
+  if (commits === undefined) return null;
   return old.stdout === "" ? { start: commits[0]!, commits: commits.slice(1), kept: null } : { start: old.stdout, commits, kept: null };
 }
 
-/** The commits of firstParentLine, without their parents. */
-const firstParentCommits = (dir: string, newest: string, after: string | null): string[] | null => firstParentLine(dir, newest, after)?.map(({ commit }) => commit) ?? null;
-
 type BaseCommit = { readonly commit: string; readonly parents: readonly string[] };
 
-/** The first-parent commits up to `newest`, oldest first: all of them, or those after `after`. Null when `after` is not one of them, or git cannot read them. */
-function firstParentLine(dir: string, newest: string, after: string | null): BaseCommit[] | null {
-  const read = runGit(dir, ["rev-list", "--first-parent", "--reverse", "--parents", newest, ...(after === null ? [] : [`^${after}`])], undefined, { maxOutputBytes: Infinity });
-  // No answer, as after a timeout, does not say that `after` left the branch, for which a stored start is replaced.
+/**
+ * The first-parent commits up to `newest`, oldest first: all of them, or those the history of `known` does not hold.
+ * `follows` is the commit before them, the newest one that history holds; null when there is none. Null when git cannot
+ * read them, as when it no longer has `known`.
+ */
+function firstParentLine(dir: string, newest: string, known: string | null): { follows: string | null; line: BaseCommit[] } | null {
+  const read = runGit(dir, ["rev-list", "--first-parent", "--reverse", "--parents", newest, ...(known === null ? [] : [`^${known}`])], undefined, { maxOutputBytes: Infinity });
+  // No answer, as after a timeout, does not say that git lacks `known`, for which a stored start is replaced.
   if (read.status === null) throw new Error(BASE_UNREADABLE);
   if (!read.ok) return null;
   const line = read.stdout === "" ? [] : read.stdout.split("\n").map((each) => each.split(" ")).map(([commit, ...parents]) => ({ commit: commit!, parents }));
-  const follows = line.length === 0 ? newest : line[0]!.parents[0];
-  return after !== null && follows !== after ? null : line;
+  return { follows: line.length === 0 ? newest : (line[0]!.parents[0] ?? null), line };
 }
 
 /** Reads the commits left for an area, by its name; those left for an area no run was for, itself or one it is nested in, by null. */
@@ -192,9 +197,6 @@ function leftReader({ start, commits, kept }: Counted, areas: readonly Area[]): 
     return commits.filter((commit) => !compared.some((each) => each.has(commit)));
   };
 }
-
-/** The areas the project's planner wrote: the area of the tests is in every graph, before anyone described the project. */
-const writtenAreas = (areas: readonly Area[]): Area[] => areas.filter(({ builtin }) => !builtin);
 
 /** Whether the graph has anything to compare commits with. */
 const hasEntries = (db: GraphDatabase, written: readonly Area[]): boolean => written.length > 0 || listConcepts(db).length > 0;

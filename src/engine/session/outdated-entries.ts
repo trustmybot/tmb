@@ -96,14 +96,18 @@ function requireArea(areas: readonly Area[], named: string): void {
   if (!names.includes(named)) throw new HandlerError("not_found", `no area ${JSON.stringify(named)} in the code graph; its areas are ${names.join(", ")}`);
 }
 
-/** What belongs to the area `named` and those nested in it; a concept that is in no area at all belongs to every one, so that it is never lost. */
+/** The areas the project's planner wrote: the built-in area of the tests is in every graph, and no planner has it as theirs. */
+export const writtenAreas = (areas: readonly Area[]): Area[] => areas.filter(({ builtin }) => !builtin);
+
+/** What belongs to the area `named` and those nested in it; a built-in area, and a concept that is in no written area, belong to every one, so that they are never lost. */
 function scopeOf(db: GraphDatabase, areas: readonly Area[], named: string): { area: (area: Area) => boolean; concept: (concept: Concept) => boolean } {
   requireArea(areas, named);
   const parentOf = new Map(areas.map(({ name, parent }) => [name, parent]));
   const isWithin = (name: string | null): boolean => name !== null && (name === named || isWithin(parentOf.get(name) ?? null));
   const isInside = symbolAreaFilter(db, BASE_LAYER, { area: named })!;
-  const isInNone = symbolAreaFilter(db, BASE_LAYER, { skip: areas.map(({ name }) => name) })!;
-  return { area: ({ name }) => isWithin(name), concept: ({ anchors }) => anchors.some(isInside) || anchors.every(isInNone) };
+  // Null with no area to skip, when everything is in none.
+  const isInNone = symbolAreaFilter(db, BASE_LAYER, { skip: writtenAreas(areas).map(({ name }) => name) }) ?? (() => true);
+  return { area: ({ name, builtin }) => builtin || isWithin(name), concept: ({ anchors }) => anchors.some(isInside) || anchors.every(isInNone) };
 }
 
 /** The commits `named` stands for, whose newer end must be on the base branch at `tip`. A range is read from where its two ends part, so that only commits of the newer end count. */

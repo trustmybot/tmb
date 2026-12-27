@@ -345,6 +345,29 @@ describe("what counts as compared", () => {
     expect(comparedIn(record)!.areas).toEqual({ [SHOP]: [{ after: first, to: newest }] });
   });
 
+  test("what lies in no area but the built-in tests area is listed for every area, and its commit counts for each until its own --done", async () => {
+    const call = (name: string, input: Record<string, unknown>) => runTool(name, record.store, PLANNER, input, { projectDir: project });
+    const server = (port: number) => ({ "tests/lib/server.ts": `export function standIn() {\n  return ${port};\n}\n` });
+    const before = commitFiles(project, { ...server(1), "qa/a.ts": "export function a() {}\n" });
+    await buildFirstGraph(project, record.store);
+    await call("code_graph_concept_set", { name: "Stand-in server", kind: "rule", body: "A rule.", anchors: ["tests/lib/server.ts#standIn"] });
+    await call("code_graph_area_set", { name: "tests", purpose: "The tests.", include: [], symbols: [{ path: "qa/a.ts", name: "a" }] });
+    expect((await index(project, "--commits", `${commits[0]}..${before}`, "--done")).status).toBe(0);
+    git(project, "rm", "-q", "qa/a.ts");
+    const changed = commitFiles(project, server(2));
+
+    for (const area of ["billing", SHOP]) {
+      const listing = await index(project, "--new", "--area", area);
+      expect(listing.stdout).toContain("\n- tests: ");
+      expect(listing.stdout).toContain("\n- Stand-in server: changed in place: tests/lib/server.ts#standIn;");
+      expect(listing.stdout).not.toContain("Left to the planners");
+      expect((await outcomeOf(project, "--new", "--area", area)).compared).toEqual({ from: before, to: changed });
+      expect(runDone(listing.stdout)).toMatchObject({ status: 0, stderr: "" });
+      expect((await outcomeOf(project, "--new", "--area", area)).compared).toBeNull();
+    }
+    expect((await outcomeOf(project, "--new")).compared).toBeNull();
+  });
+
   test("--new compares from the first commit left for the area, or for any area, to the newest, and says when none is left", async () => {
     const [first, second, , newest] = commits;
     expect((await index(project, "--commits", second, "--area", "billing", "--done")).status).toBe(0);

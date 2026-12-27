@@ -159,16 +159,56 @@ describe("the stored start", () => {
     expect(counts(DAYS_LATER)).toBe("1 for all areas");
   });
 
-  test("is a new one once a rewritten base branch lost it, and that one stays too", () => {
-    const commits = branchOf(20, OLD, YOUNG);
+  test("moves back to the newest commit a rewritten base branch shares with it, and stays there", () => {
+    const commits = branchOf(20, 10, OLD, YOUNG);
     withAreas({ billing: null });
     line();
-    git(project, "reset", "-q", "--hard", commits[0]!);
-    const replaced = commit(2);
+    expect(kept()).toEqual(startAt(commits[2]!));
+    git(project, "reset", "-q", "--hard", commits[1]!);
+    commit(2);
     commit();
+    expect(counts()).toBe("2 for all areas");
+    expect(kept()).toEqual(startAt(commits[1]!));
+    expect(counts(DAYS_LATER)).toBe("2 for all areas");
+  });
+
+  test("loses no commit while the base branch holds one of its own, which came and went between session starts", () => {
+    const commits = branchOf(20, 10, OLD, YOUNG, YOUNG);
+    withAreas({ billing: null });
+    expect(counts()).toBe("2 for all areas");
+    git(project, "reset", "-q", "--hard", commits[1]!);
+    commit(OLD);
     expect(counts()).toBe("1 for all areas");
-    expect(kept()).toEqual(startAt(replaced));
+    git(project, "reset", "-q", "--hard", commits[4]!);
+    expect(counts(DAYS_LATER)).toBe("3 for all areas");
+    expect(left("billing", DAYS_LATER)).toEqual({ from: commits[1]!, to: commits[4]! });
+  });
+
+  test("on a local merge that was compared and then dropped moves back to the newest base commit that merge held", () => {
+    const [first, , newest] = branchOf(20, 10, YOUNG);
+    withAreas({ billing: null });
+    git(project, "branch", "-q", "remote");
+    git(project, "reset", "-q", "--hard", first!);
+    commit();
+    const merge = committed(YOUNG, "merge", "-q", "--no-ff", "-m", "merge", "remote");
+    compare(first!, merge);
+    expect(kept()).toEqual(startAt(merge));
+    git(project, "reset", "-q", "--hard", newest!);
+    expect(line()).toBeNull();
+    expect(kept()).toEqual(startAt(newest!));
+    commit();
     expect(counts(DAYS_LATER)).toBe("1 for all areas");
+  });
+
+  test("is a new one a day back when the base branch shares no commit with it", () => {
+    branchOf(OLD, YOUNG);
+    withAreas({ billing: null });
+    line();
+    git(project, "switch", "-q", "--orphan", "other");
+    const [, old] = [commit(20), commit(OLD), commit()];
+    git(project, "branch", "-q", "-M", "other", "main");
+    expect(counts()).toBe("1 for all areas");
+    expect(kept()).toEqual(startAt(old!));
   });
 
   test("of two session starts at once is the first one's, which both count from", () => {
@@ -296,7 +336,7 @@ describe("what counts as compared", () => {
 });
 
 describe("a base branch that was rewritten", () => {
-  test("counts from the never compared start again when it lost the commit counted from, and a new run is kept", () => {
+  test("counts from the newest commit it kept when it lost the one counted from, and a new run is kept", () => {
     const commits = branchOf(20, OLD, YOUNG, YOUNG);
     withAreas({ billing: null });
     compare(commits[1]!, commits[3]!);
