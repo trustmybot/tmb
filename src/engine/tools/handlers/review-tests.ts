@@ -46,7 +46,7 @@ const NO_CLEAN_RESULT = " Those in noCleanResult have none at this tip: they did
 const SKIPPED_ON_BASE = " Those in failingSkippedOnBase fail at the tip and were skipped on the base, so the comparison cannot say whether the branch broke them.";
 const FLAKY = " Those in flaky failed at the tip and passed when tmb ran their files again there, so they count as passed.";
 const NOT_OPENED =
-  "The review's tests have no clean result at this tip, so no reviewer starts and there is nothing to review yet: the planner opens the review by calling feature_brief with review standard, deep or panel, which runs them. A reviewer stops here and tells the planner so.";
+  "The review's tests have no clean result at this tip, so no verdict can be recorded yet: the planner opens the review by calling feature_brief with review standard, deep or panel, which runs them. A reviewer told to read first reads the commits and reports with no verdict; any other stops here and tells the planner so.";
 
 const listed = (strategies: readonly AskedReview[]): string => strategies.join(" and ");
 const noTestsSetNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The setting pr_tests sets no tests of its own for ${listed(strategies)}.`);
@@ -79,7 +79,7 @@ function capped(names: readonly string[], most: number = FAILING_NAMED): { named
 
 /**
  * The review's tests as the brief shows them at `tip`, against `base`, the commit of the base branch the tip holds: every
- * suite clean there. `open` is whether a `strategy` review's reviewer may start: each suite of that review is clean.
+ * suite clean there. `open` is whether a `strategy` review can be judged: each suite of that review is clean.
  */
 export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string): { open: boolean; tests: ReviewTests } {
   if (docsOnlyAt(store, dir, feature, tip)) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet: [], means: DOCS_ONLY } };
