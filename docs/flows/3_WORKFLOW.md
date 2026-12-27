@@ -120,24 +120,24 @@ flowchart TD
 
 ### When the base moved
 
-**A review takes a tip that holds the base branch's tip, as last fetched. With a merge queue on the base, it also takes one that lacks it, as long as the base moved elsewhere.** The queue tests the combined result before it merges, so a merge by one session makes no other session merge the base in, run its tests and review again. The queue tests only what the base branch requires as checks.
+**A review takes a tip that holds the base branch's tip, as last fetched. With a merge queue on the base, it also takes one that lacks it, as long as git merges the two without a conflict.** The queue tests the combined result before it merges, so a merge by one session makes no other session merge the base in, run its tests and review again. The queue tests only what the base branch requires as checks.
 
 The rule is one for an opening, a panel's too, a pass, a fail, a waiver that runs tests, the brief, and what a pass or a waiver says of the pull request:
 
 | The tip | The review |
 |---|---|
 | Holds the base's tip | Goes on. GitHub is not asked |
-| Lacks it, and all three hold: GitHub has a merge queue on the base branch; git merges the two without a conflict; no file is changed both on the base and on the branch since the commit of the base that the branch holds, a rename counted as its two paths | Goes on, against that commit: its tests compare with it, and the base moving again while they run refuses nothing while the three still hold |
+| Lacks it, and both hold: GitHub has a merge queue on the base branch; git merges the two without a conflict, also when both changed the same file | Goes on, against the commit of the base that the branch holds: its tests compare with it, and the base moving again while they run refuses nothing while both still hold |
 | Lacks it otherwise | Refused: merge the base in, then review the new tip |
 
 - **What tmb asks GitHub.** The rules of the base branch, in the repository the pull request opens on: on a fork the upstream's, in a workspace the one of the branch's own repo. It asks through the user's `gh`, at most once a call and only when the tip lacks the base's tip. With no remote named origin no pull request opens, so there is no queue and GitHub is not asked. It sees a queue set in a [ruleset](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch). GitHub's REST answers name none that a classic branch protection rule sets, so set the queue in a ruleset.
-- **What the refusal says.** With a queue, which of the two failed: the conflict, or the files both changed, the first few by name. When GitHub could not be asked, as with an origin that is not on GitHub, no `gh` or an answer tmb cannot read, that it could not, and why; the branch then counts as having no queue.
+- **What the refusal says.** With a queue, that the two merge with a conflict, or that git could not try the merge, and why. When GitHub could not be asked, as with an origin that is not on GitHub, no `gh` or an answer tmb cannot read, that it could not, and why; the branch then counts as having no queue.
 - **What the brief says.** `holdsBase` says whether the tip holds the base's tip. When it does not, `lacksBase` says whether the review holds all the same, in `reviewHolds`, and why.
-- **What it does not catch.** Two changes in different files can merge cleanly and still break each other. The queue's own checks catch that, which is why the rule needs a queue.
+- **What it does not catch.** Two changes, in different files or in one, can merge cleanly and still break each other. The queue's own checks catch that, which is why the rule needs a queue. What they do not run stays unseen until the project tests its base branch itself: tmb runs nothing after a merge.
 - **What does not ask GitHub.** The session start and the [integration order](../architecture/ISSUES.md) read no rule of GitHub's, so they name a base that moved with a queue too. `feature_brief` says whether the review holds.
 
-- **Example.** Two sessions have a reviewed branch each, and the first is merged. The second changed none of the files that merge did, so its pass stands and its pull request opens with no base merge and no second review.
-- **Edge case.** The base renamed a file that the branch edited. Git may merge that cleanly, but the old path is changed on both, so the review is refused and names it.
+- **Example.** Two sessions have a reviewed branch each, and the first is merged. Git merges the second with the new base without a conflict, though both changed one file, so its pass stands and its pull request opens with no base merge and no second review.
+- **Edge case.** The base renamed a file that the branch edited. When git merges that cleanly, the edit lands in the renamed file and the review holds; when it cannot, the review is refused for the conflict.
 
 ### Tests by review strategy
 
