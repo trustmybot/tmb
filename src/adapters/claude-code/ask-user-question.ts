@@ -21,8 +21,8 @@ export type AskUserQuestionLayout = {
   ids: Record<string, string>;
 };
 
-/** A card question with the option each of its labels stands for in the questionnaire. */
-type Part = { id: string; card: CardQuestion; labelled: OfferedOption[] };
+/** A card question, and its question's id in the questionnaire. */
+type Part = { id: string; card: CardQuestion };
 
 function clip(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
@@ -61,13 +61,11 @@ function partsOf(question: Question): Part[] {
   const groups: QuestionOption[][] = [];
   for (let at = 0; at < offered.length; at += size) groups.push(offered.slice(at, at + size));
   return groups.map((group, at) => {
-    const labelled = group.map((option) => ({ option, ...labelOf(option) }));
-    const options = labelled.map(({ label, option }) => ({ label, description: option.detail }));
+    const options = group.map((option) => ({ label: labelOf(option).label, description: option.detail }));
     if (padded) options.push({ label: NOT_HERE, description: clearing ? "Leave these as they are." : split ? "The answer is in another part of this question, or is not listed." : LEAVE_AS_IS });
     return {
       id: question.id,
       card: { question: textOf(question, at + 1, groups.length), header: header(question.topic, at + 1, groups.length), multiSelect: question.kind === "pick_several", options },
-      labelled,
     };
   });
 }
@@ -82,22 +80,15 @@ function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id
   return { parts, typed };
 }
 
-/** What the Human picked or typed in one part of `question`, as the tool gives it: one text, or a list. */
-function picked(question: Question, { labelled }: Part, given: unknown): string[] {
-  return givenTexts(question, given, (text) => (isNotHere(text) ? NOT_HERE : offeredOption(labelled, text)));
-}
+/** The options of a question, whatever part of it each is on, with their labels as the cards show them. */
+const labelled = (question: Question): OfferedOption[] => question.options.map((option) => ({ option, ...labelOf(option) }));
 
 /**
  * The card question an answer's key names: by its text, or by its question's id, which still
- * matches when the text changed since the cards were laid out. The labels of a split question are read
- * across all of its parts, those of the part named by its text first.
+ * matches when the text changed since the cards were laid out.
  */
 function cardPartFor(parts: Part[], key: string): Part | undefined {
-  const byText = parts.find((candidate) => candidate.card.question === key);
-  if (byText !== undefined) return { ...byText, labelled: [byText, ...parts.filter((candidate) => candidate.id === byText.id && candidate !== byText)].flatMap(({ labelled }) => labelled) };
-  const byId = parts.filter((candidate) => candidate.id === key);
-  if (byId.length === 0) return undefined;
-  return { id: key, card: byId[0]!.card, labelled: byId.flatMap((candidate) => candidate.labelled) };
+  return parts.find((candidate) => candidate.card.question === key) ?? parts.find((candidate) => candidate.id === key);
 }
 
 export const askUserQuestion: QuestionUi = {
@@ -124,11 +115,13 @@ export const askUserQuestion: QuestionUi = {
       const part = cardPartFor(parts, key);
       if (part !== undefined) {
         const question = questions.get(part.id)!;
-        const labels = picked(question, part, answer);
+        const offered = labelled(question);
+        const labels = givenTexts(question, answer, (text) => (isNotHere(text) ? NOT_HERE : offeredOption(question, text, offered)));
         const values = labels
           .filter((label) => !isNotHere(label))
-          .map((label) => offeredOption(part.labelled, label)?.value ?? unofferedValue(question, label));
-        if (key === part.card.question && values.length > 0 && values.length < labels.length && question.options.some((option) => option.clears)) {
+          .map((label) => offeredOption(question, label, offered)?.value ?? unofferedValue(question, label));
+        const isOnePart = key === part.card.question || parts.filter(({ id }) => id === part.id).length === 1;
+        if (isOnePart && values.length > 0 && values.length < labels.length) {
           throw notHereAlone(question);
         }
         lists.set(part.id, [...(lists.get(part.id) ?? []), ...values]);

@@ -1,5 +1,5 @@
-// How an option of a question is written for the user, with tmb's marks on its label, and that text read
-// back as the option. The marks are worded here alone, so each form they are shown in is one that is read.
+// How an option of a question is written for the user, with tmb's marks on its label. The marks are worded
+// here alone, so each form they are shown in is one that answer-options.ts reads.
 /** How a question is answered: one option, any number of them, or a yes or no the Human alone gives. */
 export type QuestionKind = "pick_one" | "pick_several" | "consent";
 
@@ -48,74 +48,37 @@ const MARK_BEFORE = new RegExp(`^${MARK}`, "i");
 const MARK_AFTER = new RegExp(`${MARK}$`, "i");
 /** A mark beside a comma, an end of the text or a detail, where a label's would be. */
 const MARK_IN_PLACE = new RegExp(`(?:^|,)\\s*${MARK}|${MARK}(?:\\s*(?:,|$)|${DETAIL})`, "i");
-const NUMBER_BEFORE = /^\d+\.\s+/;
+
+const ANY_MARK = new RegExp(MARK, "i");
+const MARKED_NUMBER = new RegExp(`(?:^|,)\\s*\\d+\\.?\\s*${MARK}|${MARK}\\s*\\d+\\.?\\s*(?:,|$)`, "i");
+
+/** Whether a text holds one of tmb's marks anywhere. */
+export function holdsMark(text: string): boolean {
+  return ANY_MARK.test(text);
+}
+
+/** Whether a mark stands beside a number alone, as beside an option's number in the numbered text. */
+export function holdsMarkedNumber(text: string): boolean {
+  return MARKED_NUMBER.test(text);
+}
+
+/** A text, then the same with one mark less each time: those before it first, then those after it. */
+export function markByMark(text: string): string[] {
+  const texts = [text.trim()];
+  for (;;) {
+    const last = texts.at(-1)!;
+    const bare = last.replace(MARK_BEFORE.test(last) ? MARK_BEFORE : MARK_AFTER, "").trim();
+    if (bare === last) return texts;
+    texts.push(bare);
+  }
+}
 
 /** A text without the marks before and after it. */
 export function withoutMarks(text: string): string {
-  let bare = text.trim();
-  for (let marked = ""; marked !== bare; ) {
-    marked = bare;
-    bare = marked.replace(MARK_BEFORE, "").replace(MARK_AFTER, "").trim();
-  }
-  return bare;
+  return markByMark(text).at(-1)!;
 }
 
 /** Whether a text may join a marked label, of an option offered no more, with another answer. */
 export function mayJoinMarked(text: string): boolean {
   return MARK_IN_PLACE.test(text) && withoutMarks(text).includes(",");
-}
-
-/** An option on offer, and its label as a question UI that cuts long ones shows it. */
-export type OfferedOption = { option: QuestionOption; cut?: string };
-
-const inLowerCase = (text: string): string => text.toLowerCase();
-const asWritten = (text: string): string => text;
-
-/** The texts that may be the option's label in `text`: itself, and what is before the option's detail. */
-function headsOf(text: string, { detail }: QuestionOption, cased: (text: string) => string): string[] {
-  const end = `${DETAIL}${detail}`;
-  return detail !== "" && cased(text).endsWith(cased(end)) ? [text, withoutMarks(text.slice(0, -end.length))] : [text];
-}
-
-/**
- * The option a text names, by its value or its label, as any host or the numbered text writes it: with or
- * without its marks, its number and its detail. The one it matches exactly as given wins, else exactly
- * without what tmb added, else one in another case.
- */
-export function offeredOption(offered: readonly OfferedOption[], text: string): QuestionOption | undefined {
-  const given = text.trim();
-  const texts = [...new Set([given, withoutMarks(given), withoutMarks(given.replace(NUMBER_BEFORE, ""))])].filter((one) => one !== "");
-  const byLabel = (among: readonly OfferedOption[], one: string, cased: (text: string) => string) =>
-    among.find(({ option, cut }) => headsOf(one, option, cased).some((head) => [option.label, cut, option.value].some((name) => name !== undefined && cased(name) === cased(head))));
-  const inAnyCase = offered.filter(({ option }) => !option.whole);
-  const found =
-    // A value read once is read again as itself, whatever label another option has.
-    firstOf(texts, (one) => offered.find(({ option }) => option.value === one) ?? byLabel(offered, one, asWritten)) ??
-    firstOf(texts, (one) => inAnyCase.find(({ option }) => inLowerCase(option.label) === inLowerCase(one)) ?? byLabel(inAnyCase, one, inLowerCase));
-  return found?.option;
-}
-
-function firstOf<Found>(texts: readonly string[], find: (text: string) => Found | undefined): Found | undefined {
-  for (const text of texts) {
-    const found = find(text);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-/** The option a text names of those the question has now. */
-export function optionOf({ options }: { options: readonly QuestionOption[] }, text: string): QuestionOption | undefined {
-  return offeredOption(options.map((option) => ({ option })), text);
-}
-
-/**
- * The value of a text no option has now: as typed. For one answer that has a mark it is the label alone, of an
- * option offered when the question was asked, as no value typed there ends so. Among several it may be typed.
- */
-export function unofferedValue({ kind }: { kind: QuestionKind }, text: string): string {
-  const typed = text.trim();
-  if (kind === "pick_several") return typed;
-  const head = typed.split(DETAIL, 1)[0]!.trim();
-  const label = withoutMarks(head);
-  return (label === head ? withoutMarks(typed) : label) || typed;
 }

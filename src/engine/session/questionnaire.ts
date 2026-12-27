@@ -2,7 +2,7 @@
 // engine, in a shape no host owns. A host's adapter lays it out for the host's question UI; the
 // terminal walks it one question at a time. Both ask the same thing.
 import { NOT_REPEATED } from "../workspace/index.ts";
-import { optionOf, type QuestionKind, type QuestionOption, unofferedValue } from "./option-text.ts";
+import type { QuestionKind, QuestionOption } from "./option-text.ts";
 
 export type { QuestionKind, QuestionOption };
 
@@ -85,11 +85,6 @@ export function foundSentence(question: Question): string {
   return question.found.length === 0 ? "" : `tmb found: ${question.found.join("; ")}.`;
 }
 
-/** Whether a text is an option's value or label, marked or not. */
-export function namesOption(question: Question, text: string): boolean {
-  return optionOf(question, text) !== undefined;
-}
-
 /** The answers a question takes, as one sentence. */
 export function answersTaken({ options, other }: Question): string {
   return `Its answers are: ${[options.map(({ label }) => label).join(", "), other ?? ""].filter((part) => part !== "").join(", or ")}.`;
@@ -101,32 +96,4 @@ export function answersTaken({ options, other }: Question): string {
  */
 export function refusedAnswer(question: Question, problem = "what was given is not an answer to"): AnswerError {
   return new AnswerError(`${question.topic}: ${problem} "${question.question}" ${answersTaken(question)} ${NOT_REPEATED.charAt(0).toUpperCase()}${NOT_REPEATED.slice(1)}.`);
-}
-
-function oneValue(question: Question, given: unknown): { value: string; clears: boolean } {
-  if (typeof given !== "string" || given.trim() === "") throw refusedAnswer(question);
-  const option = optionOf(question, given);
-  if (option !== undefined) return { value: option.value, clears: option.clears === true };
-  if (question.other === null) throw refusedAnswer(question);
-  return { value: unofferedValue(question, given), clears: false };
-}
-
-/**
- * Checks one answer against its question and returns it as the question stores it: an option
- * named by its value or its label becomes its value, and typed text is kept where the question
- * takes it. Throws AnswerError naming the answers the question takes.
- */
-export function checkAnswer(question: Question, given: unknown): Answer {
-  if (question.kind !== "pick_several") {
-    const one = Array.isArray(given) && given.length === 1 ? given[0] : given;
-    return oneValue(question, one).value;
-  }
-  const list = Array.isArray(given) ? given : [given];
-  const picked = list.map((item) => oneValue(question, item));
-  if (picked.some((item) => item.clears)) {
-    if (picked.length > 1) throw new AnswerError(`${question.topic}: "${question.options.find((option) => option.clears)!.label}" is picked alone, not with another answer.`);
-    return [];
-  }
-  if (picked.length === 0 && !question.options.some((option) => option.clears)) throw refusedAnswer(question);
-  return [...new Set(picked.map((item) => item.value))];
 }

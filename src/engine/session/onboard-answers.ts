@@ -1,6 +1,7 @@
 // Onboard's answers: each one checked against its question and as the setting it becomes, and
 // the checked answers sorted, by question id, into the settings they are for.
-import { type Answer, AnswerError, type Answers, checkAnswer, type Question, refusedAnswer, YES } from "./questionnaire.ts";
+import { checkAnswer } from "./answer-options.ts";
+import { type Answer, AnswerError, type Answers, type Question, refusedAnswer, YES } from "./questionnaire.ts";
 import { refusedNumber } from "./questionnaire-text.ts";
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
@@ -25,7 +26,12 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     // A text is taken as typed on many cards, so only the shape stops a pasted key (trustmybot/tmb#1059).
     const keyed = keyShapeRefusal(given);
     if (keyed !== null) throw keyed;
-    if (kind === "account") return answer === NO_ACCOUNT ? [] : validateSetting("account", typedLogins(answer as string));
+    if (kind === "account") {
+      if (answer === NO_ACCOUNT) return [];
+      const logins = typedLogins(answer as string);
+      if (logins.some((login) => login.toLowerCase() === NO_ACCOUNT)) throw refusedAnswer(question, `"${NO_ACCOUNT}" is picked alone, not with a login, so what was given does not answer`);
+      return validateSetting("account", logins);
+    }
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);

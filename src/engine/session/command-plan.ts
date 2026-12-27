@@ -2,7 +2,8 @@
 // document an agent or a script reads (docs/architecture/COMMAND_PLAN.md), and the one apply of the
 // answers. The command line and the planner's tools serve the same document.
 import { createHash } from "node:crypto";
-import { type Answer, AnswerError, type Answers, checkAnswer, type Question, type Questionnaire, type QuestionOption } from "./questionnaire.ts";
+import { checkAnswer } from "./answer-options.ts";
+import { type Answer, AnswerError, type Answers, type Question, type Questionnaire, type QuestionOption } from "./questionnaire.ts";
 
 /** Every command that has a plan, as it is typed after the program's name. */
 export const PLANNED_COMMANDS = ["doctor --fix"] as const;

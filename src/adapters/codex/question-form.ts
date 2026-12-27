@@ -1,7 +1,7 @@
 // "Ask the Human" on Codex: a questionnaire as the forms tmb's tool server has Codex show, by MCP
 // elicitation, and the forms' answers read back by question. Every form has text and pick-one fields only,
 // and its fields' names keep the order, as Codex shows them in the order of their names.
-import { type Answers, cardMarksOf, DETAIL, type FormField, type FormUi, type FormValues, foundSentence, NO, optionOf, type Question, type QuestionForm, type Questionnaire, type QuestionOption, refusedAnswer, YES } from "../../engine/index.ts";
+import { type Answers, cardMarksOf, DETAIL, type FormField, type FormUi, type FormValues, foundSentence, NO, offeredOption, type Question, type QuestionForm, type Questionnaire, type QuestionOption, refusedAnswer, YES } from "../../engine/index.ts";
 import { answersOf, questionText } from "../common/index.ts";
 import { FORM } from "./host.ts";
 
@@ -87,7 +87,7 @@ function typedText({ name, question }: Field, given: FormValues): string {
   const text = given[name];
   if (typeof text !== "string" || text.trim() === "") throw refusedAnswer(question);
   // A typed text that names an option is that option.
-  return optionOf(question, text)?.value ?? text.trim();
+  return offeredOption(question, text)?.value ?? text.trim();
 }
 
 /** What one field of the first form answers: a value, TYPED where the text comes in the second form, or null for none. */

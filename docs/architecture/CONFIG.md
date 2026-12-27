@@ -165,7 +165,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: a branch name
 - **Default:** unset. Onboarding offers the branch origin names as its default, else the current branch, else `main`
 - **Set by:** the planner via `settings_set`, or the user's answer when the planner [picks its question](../flows/2_ONBOARD.md#what-setup-may-ask)
-- **Effect:** The branch pull requests merge into. Not used in a multi-repo workspace, where each repo has its own in `repos`.
+- **Effect:** The branch pull requests merge into. A name git does not allow for a branch (`git check-ref-format --branch`), such as `main, dev`, is refused when it is set, in `repos` too; one already stored is left as it is. Not used in a multi-repo workspace, where each repo has its own in `repos`.
 
 ### `checks`
 

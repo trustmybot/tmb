@@ -7,6 +7,16 @@ export const FALLBACK_BASE_BRANCH = "main";
 
 const ORIGIN_PREFIX = "refs/remotes/origin/";
 
+/**
+ * Whether git allows `name` for a branch, by the rules of `git check-ref-format --branch`. A form that command
+ * expands to another branch's name, such as `@{-1}`, is no name.
+ */
+export function isBranchName(name: string): boolean {
+  if (name === "" || name === "HEAD" || name.startsWith("-") || name.endsWith(".")) return false;
+  if (/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{/.test(name)) return false;
+  return name.split("/").every((part) => part !== "" && !part.startsWith(".") && !part.endsWith(".lock"));
+}
+
 /** A git command's trimmed output, or null when git is missing or the command fails. */
 function gitOutput(projectDir: string, args: string[]): string | null {
   const result = spawnSync("git", args, { cwd: projectDir, encoding: "utf8", timeout: 10_000, env: withoutHandOverVariables(process.env) });

@@ -1,9 +1,11 @@
 // Base branch detection, in temporary git repositories.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { detectBaseBranch, FALLBACK_BASE_BRANCH } from "../../../../src/engine/index.ts";
+import { isBranchName } from "../../../../src/engine/workspace/index.ts";
 import { git } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
@@ -81,4 +83,14 @@ describe("detectBaseBranch", () => {
   test("suggests nothing outside a git work tree", () => {
     expect(detectBaseBranch(dir)).toBeNull();
   });
+});
+
+test("a branch name is one that git check-ref-format --branch takes and prints as it is", () => {
+  const names = ["main", "release/1.0", "feat/a-b_c", "a@b", "a.b", "a,b", "é", "refs/heads/x", "main, dev", "a b", "-x", "a/-x", "", "@", "HEAD", "a/HEAD", "@{-1}", "a@{1}", "a..b", ".a", "a/.b", "a.", "a./b", "a.lock", "a.lock/b", "/a", "a/", "a//b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a\tb", "a\u007fb"];
+  const isTakenByGit = (name: string) => {
+    const { status, stdout } = spawnSync("git", ["check-ref-format", "--branch", name], { cwd: scratch, encoding: "utf8" });
+    return status === 0 && stdout === `${name}\n`;
+  };
+  expect(names.filter(isBranchName)).toEqual(names.filter(isTakenByGit));
+  expect(names.filter(isBranchName)).toContain("release/1.0");
 });

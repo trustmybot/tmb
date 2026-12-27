@@ -1,6 +1,6 @@
 // "Ask the Human" on Antigravity: a questionnaire laid out as the questions agy's ask_question tool
 // takes, and that tool's answers read back by question. The tool's name and limits live in host.ts.
-import { type Answers, cardMarksOf, DETAIL, foundSentence, givenTexts, optionOf, type Question, type Questionnaire, type QuestionOption, type QuestionUi, unofferedValue } from "../../engine/index.ts";
+import { type Answers, cardMarksOf, DETAIL, foundSentence, givenTexts, offeredOption, type Question, type Questionnaire, type QuestionOption, type QuestionUi, unofferedValue } from "../../engine/index.ts";
 import { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, questionText, typedTexts, unknownKey } from "../common/index.ts";
 import { ASK_TOOL } from "./host.ts";
 
@@ -53,10 +53,10 @@ const isNone = (text: string): boolean => isNotHere(text) || text.trim().toLower
 /** The values the Human picked or typed for a question; none when they picked "none of these". */
 function valuesOf(question: Question, given: unknown): string[] {
   if (question.options.length === 0) return typedTexts(given);
-  const texts = givenTexts(question, given, (text) => (isNone(text) ? NOT_HERE : optionOf(question, text)));
+  const texts = givenTexts(question, given, (text) => (isNone(text) ? NOT_HERE : offeredOption(question, text)));
   const picked = texts.filter((text) => !isNone(text));
   if (picked.length > 0 && picked.length < texts.length) throw notHereAlone(question);
-  return picked.map((text) => optionOf(question, text)?.value ?? unofferedValue(question, text));
+  return picked.map((text) => offeredOption(question, text)?.value ?? unofferedValue(question, text));
 }
 
 export const askQuestion: QuestionUi = {

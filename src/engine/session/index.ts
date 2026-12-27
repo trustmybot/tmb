@@ -1,7 +1,8 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
-export { type Answer, answersTaken, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
+export { type Answer, answersTaken, AnswerError, type Answers, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
 export { askAsText, givenTexts, joinedLabels, MAX_COMMAS, type Naming, numbersAsValues, questionnaireText, refusedNumber, type TextLayout, withoutNumbers } from "./questionnaire-text.ts";
-export { cardMarksOf, DETAIL, type OfferedOption, offeredOption, optionOf, unofferedValue } from "./option-text.ts";
+export { cardMarksOf, DETAIL, } from "./option-text.ts";
+export { checkAnswer, type OfferedOption, offeredOption, unofferedValue } from "./answer-options.ts";
 export { APPLY_TOOL, applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanApply, type PlanEffect, type PlanInput, PLANNED_COMMANDS, type PlannedCommand, type PlannedRun, type PlanOutcome } from "./command-plan.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./feedback-question.ts";
 export { cutNote, fitted, joined, type ListSizes, listSizes, sliceToSize, textSize, type TextUnit } from "./fit.ts";

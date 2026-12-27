@@ -323,10 +323,11 @@ function isWorkflowAnswer(id: string): boolean {
 function writeRepoAnswers(store: Store, actor: Actor, answers: OnboardAnswers): Set<string> {
   const wrote = new Set<string>();
   for (const kind of ["base_branch", "checks", "shared_folders"] as const) {
-    if (answers[kind] !== undefined && writeSetting(store, actor, kind, answers[kind])) wrote.add(kind);
+    if (answers[kind] !== undefined && forAnswer(kind, () => writeSetting(store, actor, kind, answers[kind]))) wrote.add(kind);
     for (const [repo, given] of Object.entries(answers.repos)) {
       const repos = readSettings(store).repos!;
-      if (given[kind] !== undefined && writeSetting(store, actor, "repos", { ...repos, [repo]: { ...repos[repo]!, [kind]: given[kind] } })) wrote.add(onboardQuestionId(kind, repo));
+      const id = onboardQuestionId(kind, repo);
+      if (given[kind] !== undefined && forAnswer(id, () => writeSetting(store, actor, "repos", { ...repos, [repo]: { ...repos[repo]!, [kind]: given[kind] } }))) wrote.add(id);
     }
   }
   return wrote;

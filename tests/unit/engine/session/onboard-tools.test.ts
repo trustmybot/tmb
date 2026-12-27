@@ -3,13 +3,13 @@
 // settings_set (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { DEFAULT_LABEL_LIST, keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
 import { emptyRepo } from "../../../lib/project.ts";
 import { LOGINS, olderSessionQuestions, severalLogins, type Shown, signedIn as signedInTo } from "../../../lib/setup-questions.ts";
-import { registerHostModels } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, registerHostModels } from "../../../../src/engine/workspace/index.ts";
 import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, questionUi, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -122,6 +122,31 @@ describe("settings_questions", () => {
     writeSetting(store, HUMAN, "repos", { api: { base_branch: "dev", account: "ann" }, web: { base_branch: "dev" } });
     onboardAnswer(store, PLANNER, { answers: { "base_branch:web": "main", "checks:web": ["make"], "shared_folders:api": ["node_modules"] } }, context({ ui: false }));
     expect(readSettings(store).repos).toEqual({ api: { base_branch: "dev", account: ["ann"], shared_folders: ["node_modules"] }, web: { base_branch: "main", checks: ["make"] } });
+  });
+
+  test("a base branch name git does not allow is refused by settings_answer and settings_set, for the project and a repo, and one stored before stays", () => {
+    const on = context({ ui: false });
+    for (const name of ["main, dev", "main (stored now): Where pull requests go today, dev", "a..b", "@{-1}"]) {
+      expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: name } }, on)).message, name).toMatch(/base branch.*Nothing was stored/i);
+      expect(refusal(() => settingsSet(store, PLANNER, { base_branch: name }, on)).message, name).toContain("the base branch must be one name that git allows");
+    }
+    expect(readSettings(store).base_branch).toBeNull();
+    expect(onboardAnswer(store, PLANNER, { answers: { base_branch: "a b", checks: "make" } }, on)).toMatchObject({ stored: ["Checks"], refused: [{ id: "base_branch" }] });
+    onboardAnswer(store, PLANNER, { answers: { base_branch: "release/1.0" } }, on);
+    expect(readSettings(store).base_branch).toBe("release/1.0");
+    expect(settingsSet(store, PLANNER, { base_branch: "team/dev" }, on).changed).toEqual(["base_branch"]);
+
+    const file = configFilePath(store.folder);
+    writeFileSync(file, readFileSync(file, "utf8").replace('"team/dev"', '"old name"'));
+    settingsSet(store, PLANNER, { checks: ["make lint"] }, on);
+    expect(onboardAnswer(store, PLANNER, { answers: { base_branch: "old name" } }, on)).toEqual({ stored: [], unchanged: ["Base branch"] });
+    expect(readSettings(store)).toMatchObject({ base_branch: "old name", checks: ["make lint"] });
+
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "dev" } });
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "base_branch:api": "main, dev" } }, on)).message).toContain("the repo api's base branch must be one name");
+    expect(refusal(() => settingsSet(store, PLANNER, { repos: { api: { base_branch: "main, dev" } } }, on)).message).toContain("the repo api's base branch must be one name");
+    onboardAnswer(store, PLANNER, { answers: { "base_branch:api": "release/2" } }, on);
+    expect(readSettings(store).repos).toEqual({ api: { base_branch: "release/2" } });
   });
 
   test("an unattended run is asked nothing, whatever it picks", async () => {

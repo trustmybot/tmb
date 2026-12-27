@@ -93,10 +93,12 @@ describe("reading ask_question's answers", () => {
     expect(read({ "What tmb does. tmb found: the branch dev. Which one?": "Label b" })).toEqual({ one: "b" });
   });
 
-  test("a marked option that is no longer offered answers with its label alone", () => {
+  test("a marked option that is no longer offered answers with its label, and is refused with a detail tmb no longer knows", () => {
     const model = "m:8b at http://127.0.0.1:11434";
     const [shown] = layout(only({ options: [option(model, { label: model, whole: true, stored: true }), option("b")] })).questions[0]!.options;
-    expect(read({ model: shown }, only({ other: "a model" }))).toEqual({ model });
+    const later = only({ options: [option("b"), option("c")], other: "a model" });
+    expect(read({ model: `(stored now) ${model}` }, later)).toEqual({ model });
+    expect(() => read({ model: shown }, later)).toThrow("not an answer");
   });
 
   test("labels that differ only in case each answer as picked", () => {

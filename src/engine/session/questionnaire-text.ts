@@ -1,7 +1,8 @@
 // A questionnaire as plain text with numbered options, for a session with no question UI, and the
 // numbers of that text read back as the options they stand for.
-import { AnswerError, foundSentence, namesOption, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
-import { DETAIL, marksOf, mayJoinMarked, optionOf, withoutMarks } from "./option-text.ts";
+import { AnswerError, foundSentence, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
+import { namesOption, offeredOption } from "./answer-options.ts";
+import { DETAIL, marksOf, mayJoinMarked, withoutMarks } from "./option-text.ts";
 
 /** A questionnaire to show as text: what to do with it, the text, and each question's id by its sentence. */
 export type TextLayout = { how: string; text: string; ids: Record<string, string> };
@@ -47,31 +48,34 @@ export function askAsText(questionnaire: Questionnaire): TextLayout {
 const NUMBER = /^\d+$/;
 
 /**
- * The labels a text joins with commas, though a label may hold a comma too, the longest first; null when
- * `known` does not know them all. It asks `known` about each run of the text's pieces once at most.
+ * The labels a text joins with commas, though a label may hold a comma too; null when `known` does not know
+ * them all, or knows them in more than one way. It asks `known` about each run of the text's pieces once at most.
  */
 export function joinedLabels(text: string, known: (label: string) => boolean): string[] | null {
-  if (known(text)) return [text];
   const pieces = text.split(",");
-  /** Where the label that starts at each piece ends, when the rest after it is labels too. */
-  const ends: (number | undefined)[] = [];
-  ends[pieces.length] = pieces.length;
+  /** The labels from each piece to the end: null when there are none, "several" when there is more than one way. */
+  const rest: (string[] | null | "several")[] = [];
+  rest[pieces.length] = [];
   for (let from = pieces.length - 1; from >= 0; from--) {
-    for (let to = pieces.length; to > from && ends[from] === undefined; to--) {
-      if (ends[to] !== undefined && known(pieces.slice(from, to).join(","))) ends[from] = to;
+    rest[from] = null;
+    for (let to = pieces.length; to > from && rest[from] !== "several"; to--) {
+      const after = rest[to]!;
+      const label = pieces.slice(from, to).join(",");
+      if (after === null || !known(label)) continue;
+      rest[from] = after === "several" || rest[from] !== null ? "several" : [label, ...after];
     }
   }
-  if (ends[0] === undefined) return null;
-  const labels: string[] = [];
-  for (let from = 0; from < pieces.length; from = ends[from]!) labels.push(pieces.slice(from, ends[from]).join(","));
-  return labels;
+  const labels = rest[0]!;
+  return labels === "several" ? null : labels;
 }
 
 /** The most commas an answer is read apart at: the work grows with their square, and a card's answer has a few. */
 export const MAX_COMMAS = 100;
 
+const commasIn = (text: string): number => text.split(",").length - 1;
+
 function requireFewCommas(question: Question, text: string): void {
-  if (text.split(",").length - 1 > MAX_COMMAS) throw refusedAnswer(question, `what was given has more than ${MAX_COMMAS} commas in one text, too many to tell picked options from typed text, so it does not answer`);
+  if (commasIn(text) > MAX_COMMAS) throw refusedAnswer(question, `what was given has more than ${MAX_COMMAS} commas in one text, too many to tell picked options from typed text, so it does not answer`);
 }
 
 /** Whether a text is a number that picks one of `count` options, right or wrong: where the question takes typed text, a number past them is that text. */
@@ -111,7 +115,12 @@ export type Naming = (text: string) => unknown;
  */
 function joinedAnswer(question: Question, text: string, named: Naming): string[] {
   const known = (part: string) => named(part) !== undefined;
-  if (question.kind !== "pick_several" || question.options.length === 0 || known(text)) return [text];
+  if (question.kind !== "pick_several" || question.options.length === 0) return [text];
+  if (known(text)) {
+    // One option's label may be the labels of others, joined.
+    if (commasIn(text) <= MAX_COMMAS && joinedLabels(text, known) === null) throw unreadableAnswer(question);
+    return [text];
+  }
   requireFewCommas(question, text);
   if (question.other === null) return joinedLabels(text, known) ?? [text];
   const pieces = text.split(",");
@@ -160,7 +169,7 @@ function listItem(question: Question, text: string, named: Naming): string[] {
  * may join them with commas, or a list. Throws AnswerError for what is neither, and where picks and typed text
  * cannot be told apart.
  */
-export function givenTexts(question: Question, given: unknown, named: Naming = (text) => optionOf(question, text)): string[] {
+export function givenTexts(question: Question, given: unknown, named: Naming = (text) => offeredOption(question, text)): string[] {
   if (typeof given === "string") return joinedAnswer(question, given, named);
   if (!Array.isArray(given)) throw refusedAnswer(question);
   return given.flatMap((text) => {

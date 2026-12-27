@@ -127,19 +127,19 @@ describe("a label that is read back as its answer", () => {
 describe("labels that differ only in case", () => {
   const read = (options: QuestionOption[], given: string) => askUserQuestion.readAnswers({ name: "test", questions: [question("model", { other: "a model", options })] }, { model: given }).model;
 
-  test("each answer as picked, on one card and across a split question's parts", () => {
+  test("each answer as picked, on one card and across a split question's parts, and in a third case is refused", () => {
     const named = (value: string) => option(value, { label: value });
     for (const options of [[named("Qwen3"), named("qwen3")], ["Qwen3", "b", "c", "d", "qwen3"].map(named)]) {
       expect(read(options, "Qwen3")).toBe("Qwen3");
       expect(read(options, "qwen3")).toBe("qwen3");
-      expect(["Qwen3", "qwen3"]).toContain(read(options, "QWEN3") as string);
+      expect(() => read(options, "QWEN3")).toThrow("names more than one option");
     }
   });
 
   test("a value or an unmarked label that matches exactly wins over a label in another case", () => {
     const options = [option("claude-opus", { label: "Opus" }), option("opus", { label: "opus", stored: true })];
     expect(read(options, "opus")).toBe("opus");
-    expect(read(options, "OPUS")).toBe("claude-opus");
+    expect(() => read(options, "OPUS")).toThrow("names more than one option");
   });
 
   test("a label read back without its option is never taken for one in another case", () => {
@@ -180,6 +180,10 @@ describe("reading AskUserQuestion's answers", () => {
     expect(answers).toEqual({ one: "a", several: ["a", "f", "make lint"], five: "e", typed: "something typed" });
     // A key is the text or the id: both for one question still take one answer.
     expect(() => askUserQuestion.readAnswers(LONG, { one: "Label a", [textOf("Topic one")]: "Label b" })).toThrow("the question takes one answer");
+  });
+
+  test("refuses None of these beside another answer on one card, under its text or its id", () => {
+    for (const key of ["lone", textOf("Topic lone"), textOf("Branch 2/2")]) expect(() => askUserQuestion.readAnswers(LONG, { [key]: ["None of these", "Label e"] })).toThrow("picked alone");
   });
 
   test("names each question's stable id beside its text on the cards and in the message", () => {
