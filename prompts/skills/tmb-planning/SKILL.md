@@ -95,12 +95,12 @@ When the task adds a file or a folder, say in the intent which existing folder i
 | `title` | The task's title, by `references/titles.md`. |
 | `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
-| `criteria` | The task's checklist: 2 to 5 testable statements the worker ticks one by one at its close. Each breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
+| `criteria` | The task's checklist, ticked by the worker at its close, in two parts (`references/acceptance.md`). **Code:** 2 to 5 testable statements, then "Scope: only ... changed". **Tests:** "Tests: <file>: <cases>", then "Test scope: only ... written, changed or run". Each scope is an item of its own. Each statement breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
 | `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it. |
-| `checks` | Commands this task adds to the project's checks: the unit tests of each module it changes, narrowed to the test files Step 4's draft names, and the type check or lint where the project has one. A test of another module only when the change alters what that module gets; the intent says which and why. Never the whole suite. Prefer the project's own scripts. |
+| `checks` | Commands this task adds to the project's checks: the test files the checklist's tests part names, and the type check or lint where the project has one. Never the whole suite. Prefer the project's own scripts. |
 | `review`, `review_reason` | The review you picked, `standard` or `deep`, and why in one line (`references/review-strategy.md`). |
 
-Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, this one's or a later one's you name on the issue.
+Treat 8 files, 8 checks, 5 code criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, this one's or a later one's you name on the issue.
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
@@ -179,6 +179,9 @@ files: src/reports/orders/, tests/reports/orders/
 criteria:
   - The button downloads a CSV of exactly the filtered rows shown on the page [outcome on the issue: the file matches the page].
   - Columns and their order match the visible table [decision on the issue: same columns as the screen].
+  - Scope: only src/reports/orders/ changed.
+  - Tests: tests/reports/orders/csv.test.ts: the filter, the column order, an empty report.
+  - Test scope: only tests/reports/orders/ written, changed or run.
 checks:
   - npm test -- tests/reports/orders
   - npm run typecheck
