@@ -53,6 +53,22 @@ describe("adapter setup, doctor and remove with skills", () => {
     expect(readdirSync(skillFiles.dir(project))).toContain("tmb-software-planning");
   });
 
+  test("upgrades managed planning skills and preserves edited copies", () => {
+    const old: Skill = { name: "tmb-planning", description: "Earlier planning skill", prompt: "Plan work." };
+    const file = skillFiles.filePath(project, old.name);
+    skillFiles.write(project, [old]);
+    adapter.setup(project, BINARY);
+    expect(existsSync(path.dirname(file))).toBe(false);
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-software-planning");
+    rmSync(skillFiles.dir(project), { recursive: true });
+    skillFiles.write(project, [old]);
+    const edited = `${readFileSync(file, "utf8")}My own step.\n`;
+    writeFileSync(file, edited);
+    adapter.setup(project, BINARY);
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-software-planning");
+  });
+
   test("setup, which the refresh runs, over the earlier tmb-codebase-upkeep skill leaves tmb-code-cleanup alone, and keeps a copy the Human edited", () => {
     const old: Skill = { name: "tmb-codebase-upkeep", description: "The skill under its earlier name", prompt: "Find dead code." };
     const file = skillFiles.filePath(project, old.name);

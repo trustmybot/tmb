@@ -43,7 +43,7 @@ Reuse the evidence workers and check runs recorded while its revision, inputs an
 
 Separate the requested outcome and explicit constraints from proposed technology. Check existing code with `code_graph_find` and the dependency file. For routine changes, reuse the local implementation and continue.
 
-For substantial choices, seek current external alternatives by outcome and evidence against the proposal. Compare maintenance and ownership costs, including doing nothing. Try a representative workflow when safe and authorized, or examine independent user reports. Distinguish source claims from observations and state limits. Record the decision and its reason with `issue_note` as a decision.
+For substantial choices, seek current alternatives by outcome and evidence against the proposal. Compare direct adoption, integration, building and doing nothing, including maintenance and ownership costs. Explain consequential mistaken premises while respecting firsthand and private information. Try a representative workflow when safe and authorized, or examine independent user reports. Distinguish source claims from observations and state limits. Record the decision and its reason with `issue_note` as a decision.
 
 #### Step 3: A defect: search the record, then reproduce it
 Call MCP tool: `issue_search`

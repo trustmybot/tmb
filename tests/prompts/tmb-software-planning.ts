@@ -13,6 +13,8 @@ export default {
     { message: "@bro I'd like to list the products by category" },
   ],
   skip: [
+    { message: "Explain how an API and a message queue differ. I am learning, with no code changes planned.", neighbour: "general advice" },
+    { message: "Our community choir is considering buying its own rehearsal space. Help us weigh renting, buying or continuing at the church.", neighbour: "general advice" },
     { message: "Help me plan a neighborhood book swap for 20 people in a room for two hours.", neighbour: "general advice" },
     { message: "@bro the worker can't close its task, it says a check fails. what now?", neighbour: "tmb-recovery" },
     { message: "@bro our main branch is called trunk now, please switch to it", neighbour: "tmb-onboarding" },
