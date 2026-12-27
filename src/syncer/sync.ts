@@ -53,6 +53,8 @@ import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweCo
 import { followLists } from "./lists.ts";
 import { OldItems } from "./old-items.ts";
 import { remoteClock, signInOnce, takeAnswered } from "./posts.ts";
+import { sendKeptTexts } from "./kept-texts.ts";
+import { remoteEditSettler } from "./remote-edits.ts";
 import { numberInUrl } from "./remote-values.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
@@ -276,6 +278,15 @@ function laterWait(a: string | null, b: string | null): string | null {
   return a === null ? b : b === null || a >= b ? a : b;
 }
 
+/** Whether the remote asked for a wait, on any of its rows, that is not over. */
+const isWaiting = (store: Store, remote: string, clock: () => Date): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
+
+/** Keeps a wait the remote asked for on the row of `list`; nothing for none, nor for a list with no row. */
+function keepWaitOn(store: Store, remote: string, list: string | undefined, waitUntil: string | null): void {
+  const row = waitUntil === null ? undefined : store.mirror.syncRows(remote).find((each) => each.list === list);
+  if (row !== undefined) store.mirror.putSyncRow({ ...row, waitUntil: laterWait(row.waitUntil, waitUntil) });
+}
+
 /** The outcomes with what is still queued of each repo; one that says for the whole project that sync is off counts every repo's. */
 function withPostCounts(store: Store, outcomes: readonly SyncOutcome[]): SyncOutcome[] {
   const counts = [...postCounts(store)];
@@ -472,7 +483,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   // While the remote asked for a wait, on any of its rows, nothing more is asked of it.
-  const waiting = (): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
+  const waiting = (): boolean => isWaiting(store, remote, clock);
   // A whole read, its comments too, counts the teams as they are now: read after it, a team new in them would start another.
   // Only once the lists answered, so with no network the read of the teams keeps its turn.
   const commentsWhole = !lists.some((list) => COMMENT_LISTS.includes(list) && kept.lists[list]?.since != null);
@@ -540,6 +551,12 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
   // Counted from the record alone: no poll runs a backfill.
   if (!subset) countBackfills(backfills);
+  const keepWait = (waitUntil: string | null): void => keepWaitOn(store, remote, lists.includes("issues") ? "issues" : lists[0], waitUntil);
+  const settleEdits = remoteEditSettler({ store, repo, ask, folder, clock });
+  /** Asks who made the edits found of the user's texts, which this poll or an earlier one left to ask. */
+  const askEdits = async (): Promise<void> => {
+    if (!lookupHeld && !waiting()) keepWait(await settleEdits());
+  };
   // Only the claims of the lists this poll took: `by` may hold another row, as the listener that reads the comments holds its own.
   const giveBack = (error?: string): void => {
     for (const row of store.mirror.syncRows(remote)) if ((lists as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, ...(error === undefined ? {} : { lastError: error }) });
@@ -559,9 +576,14 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
         if (await takeOwedItems({ store, remote, repo, ask, folder, clock }, owed)) asked!.add(comment.remoteId);
         else failed.add(item);
       }
-    } finally {
-      giveBack();
+      await askEdits();
+      await folder.closeSettledIssues(writer);
+    } catch (error) {
+      const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
+      giveBack(failed);
+      return { repo: path, remote, ok: false, cannot: "failed", why: failed };
     }
+    giveBack();
     return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
   }
   // Once per poll, never per merge, and only after the fold is kept, so its failure loses nothing.
@@ -581,11 +603,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     const row = store.mirror.syncRows(remote).find((each) => each.list === "issues");
     if (since !== null && row !== undefined && row.since === null) store.mirror.putSyncRow({ ...row, since: iso(new Date(since)), tag: null });
   };
-  const keepWait = (waitUntil: string | null): void => {
-    const row = waitUntil === null ? undefined : store.mirror.syncRows(remote).find((each) => each.list === "issues");
-    if (row !== undefined) store.mirror.putSyncRow({ ...row, waitUntil: laterWait(row.waitUntil, waitUntil) });
-  };
   try {
+    // Before anything is sent, as a change to a text waits while an edit of it is not settled.
+    await askEdits();
     // Before the waiting changes, so what an issue opened now still owes GitHub goes with them. Only a whole read tells that a lost send never landed.
     if (send !== undefined && lists.includes("issues") && !cutShort && !lookupHeld && !waiting()) {
       const take: Parameters<typeof postIssues>[0]["take"] = (post, issue) =>
@@ -614,6 +634,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     if (writer !== undefined && lists.includes("issues") && !lookupHeld && !waiting()) {
       keepWait(await sendPendingChanges(store, remote, writer, clock));
     }
+    if (send !== undefined && !lookupHeld && !waiting()) keepWait(await sendKeptTexts({ store, repo, ask, send, folder, clock }));
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
     // One missed before that is open and not passed is read in its turn below, so a failed batched ask makes no rush of them.
@@ -635,6 +656,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       await searchReviewed(late, sync.pull_requests.state, options.pageLimit);
       await takeOwedItems(late);
       await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
+      // Those that came with the comments read late, or with an answer to what was sent.
+      await askEdits();
       await folder.closeSettledIssues(writer);
     }
     // Still under the claim, so no other poll reads the lists beside this one.
@@ -788,6 +811,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
     return answer;
   };
   await askAfterFold(store, remote, folder, { beforeFold: [], afterFold: [entry] }, notAsked([], null), [], detailsRow, askFor, clock);
+  if (!isWaiting(store, remote, clock)) keepWaitOn(store, remote, "issues", await remoteEditSettler({ store, repo: target, ask, folder, clock })());
   // A parent, a blocker or a duplicated issue the record lacks may come with the next poll, which then asks once more and links it.
   if (linked.some((remoteId) => store.mirror.findMirrored("issue", remoteId) === null)) {
     const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW) ?? emptySyncRow(remote, DETAILS_ROW);
