@@ -656,16 +656,19 @@ export const PLAIN = "plain"; // Not WELCOME.
           shim,
           `#!${process.execPath}
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const { status } = spawnSync(${JSON.stringify(process.execPath)}, args, { stdio: "inherit" });
 const report = args.find((arg) => arg.startsWith("--reporter-outfile="))!.slice("--reporter-outfile=".length);
+const named = (file: string) => args.includes("./" + file);
 const error = (file: string) => \`<testcase name="(unhandled error)" file="\${file}"><failure message="a &gt; b">at load</failure></testcase>\`;
 const suite = (file: string, cases: string) => \`<testsuite name="\${file}" file="\${file}">\${cases}</testsuite>\`;
 const late = "tests/unit/a/late&amp;new.test.ts";
-const added = suite(late, error(late) + error(late)) + suite("tests/unit/a/a.test.ts", error("tests/unit/a/a.test.ts"));
-writeFileSync(report, readFileSync(report, "utf8").replace("</testsuites>", added + "</testsuites>"));
-process.exit(status ?? 1);
+const a = "tests/unit/a/a.test.ts";
+const added = (named("tests/unit/a/late&new.test.ts") ? suite(late, error(late) + error(late)) : "") + (named(a) ? suite(a, error(a)) : "");
+const xml = existsSync(report) ? readFileSync(report, "utf8") : "<testsuites></testsuites>";
+writeFileSync(report, xml.replace("</testsuites>", added + "</testsuites>"));
+process.exit(added ? 1 : (status ?? 1));
 `,
           { mode: 0o755 },
         );
@@ -686,6 +689,67 @@ process.exit(status ?? 1);
       } finally {
         rmSync(tools, { recursive: true, force: true });
       }
+    });
+
+    describe("a test file that failed is tried again alone", () => {
+      const BUSY = "tests/unit/a/busy.test.ts";
+      const BROKEN = "tests/unit/a/broken.test.ts";
+      const PASSED_ALONE = "failed beside other test files and passed only alone:";
+      /** Code that throws in its first run only, as a test does that a busy machine fails. */
+      const failsOnce = (marker: string) => `if (!existsSync("${marker}")) { writeFileSync("${marker}", ""); throw new Error("busy"); }`;
+      const FS = `import { existsSync, writeFileSync } from "node:fs";`;
+      const occurrences = (text: string, part: string) => text.split(part).length - 1;
+
+      test("and passes: the report holds no failure, the run passes and the output names it", () => {
+        const reports: string[] = [];
+        const { tip } = compared(
+          () => {
+            stub(BUSY, "busy", FS, failsOnce("busy.ran"));
+            stub("tests/unit/a/load.test.ts", "load", `${FS}\n${failsOnce("load.ran")}`);
+          },
+          () => {},
+          { onReport: (xml) => reports.push(xml) },
+        );
+        expect(tip).toMatchObject({ code: 0, failed: [], tests: [LINT, `${BUSY} > busy`, "tests/unit/a/load.test.ts > load"].sort() });
+        expect(occurrences(reports[0]!, `<testcase name="busy"`)).toBe(1);
+        expect(tip.output).toContain(`${PASSED_ALONE} ${BUSY}, tests/unit/a/load.test.ts.`);
+        const alone = tip.output.split("\n").filter((line) => line.startsWith("$ bun test") && !line.includes("--parallel"));
+        expect(alone.map((line) => line.split(" ").at(-1))).toEqual([`./${BUSY}`, "./tests/unit/a/load.test.ts"]);
+      });
+
+      test("and fails again, or never loads: the run fails, each stands once in the report, and the end of its output shows", () => {
+        const reports: string[] = [];
+        const { tip } = compared(
+          () => {
+            stub(BUSY, "busy", FS, failsOnce("busy.ran"));
+            stub(BROKEN, "broken", "", `throw new Error("really broken");`);
+            write("tests/unit/a/crash.test.ts", `throw new Error("at load");\n`);
+            stub("tests/unit/a/exit.test.ts", "exit", "", "process.exit(0);");
+          },
+          () => {},
+          { onReport: (xml) => reports.push(xml) },
+        );
+        expect(tip.code).toBe(1);
+        expect(tip.failed).toEqual([`${BROKEN} > broken`, notLoaded("tests/unit/a/crash.test.ts"), notLoaded("tests/unit/a/exit.test.ts")]);
+        expect(tip.tests).toEqual([...tip.failed, `${BUSY} > busy`, LINT].sort());
+        expect(occurrences(reports[0]!, `<testcase name="broken"`)).toBe(1);
+        expect(occurrences(reports[0]!, `<testcase name="the test file did not load" file="tests/unit/a/crash.test.ts"`)).toBe(1);
+        expect(tip.output.split(`${BROKEN} failed alone too. The end of its output:`)[1]).toContain("really broken");
+        expect(tip.output).toContain(`${PASSED_ALONE} ${BUSY}.`);
+      });
+
+      test.each([
+        [20, 0],
+        [21, 1],
+      ])("up to the limit of 20 files: with %i, the run exits %i", (count, code) => {
+        const { tip } = compared(() => {
+          for (let n = 0; n < count; n++) stub(`tests/unit/a/busy${n}.test.ts`, `busy${n}`, FS, failsOnce(`busy${n}.ran`));
+        });
+        expect(tip.code).toBe(code);
+        expect(tip.failed).toHaveLength(code === 0 ? 0 : count);
+        expect(tip.output.includes("21 test files failed, more than 20, so none is tried again alone")).toBe(code === 1);
+        expect(tip.output.includes(PASSED_ALONE)).toBe(code === 0);
+      });
     });
 
     test("with every test file crashing on load, the report still names each", () => {

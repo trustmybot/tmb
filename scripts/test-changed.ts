@@ -26,6 +26,8 @@
 // out, and runs those that exist in the checkout, all of them, whether one fails or not: so a
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
 // where a test file that did not load stands as a failing test, named the same way whatever bun's version.
+// With --report, up to TRIED_AGAIN_LIMIT files that failed run once more, one at a time, as a busy machine fails tests that no
+// change broke: the lone run's results replace the first ones, and a line names the files that passed only alone.
 //
 // --deep, which takes both commits, runs integration and workflow tests and nothing else. They start the
 // whole program, so no import narrows them: tests/integration/<module> runs when src/<module> or a file of
@@ -34,7 +36,7 @@
 // one of them uses. A deep review runs the command without --deep first, then this one, so the two share
 // no test file.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -510,6 +512,36 @@ const ROOT_END = "</testsuites>";
 /** The name bun 1.5 gives an error outside of any test, such as a file that crashes on load. */
 const UNHANDLED = "(unhandled error)";
 
+/** With more failed files than this the branch is broken, not the machine busy: none is tried again. */
+const TRIED_AGAIN_LIMIT = 20;
+/** How many of its last output lines are shown for a file that failed both times. */
+const OUTPUT_LINES = 40;
+
+/** Each test of a JUnit report, or undefined when the report does not parse. */
+function testsIn(xml: string): { key: string; file?: string; failed: boolean }[] | undefined {
+  try {
+    const { outcomes, origins } = parseJunit(xml);
+    return Object.entries(outcomes).map(([key, outcome]) => ({ key, file: origins[key]?.file, failed: outcome === "failed" }));
+  } catch (error) {
+    if (error instanceof JunitParseError) return undefined;
+    throw error;
+  }
+}
+
+/** The report without the tests that `drops` picks. */
+function withoutTests(xml: string, drops: (key: string, file: string) => boolean): string {
+  return xml.replace(/<testcase(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g, (testcase) => {
+    const [only] = testsIn(`<testsuites>${testcase}${ROOT_END}`) ?? [];
+    return only?.file && drops(only.key, only.file) ? "" : testcase;
+  });
+}
+
+/** The report with `suites` added at its end. */
+function withSuites(xml: string, suites: string): string {
+  const end = xml.lastIndexOf(ROOT_END);
+  return xml.slice(0, end) + suites + xml.slice(end);
+}
+
 /**
  * Puts in the JUnit report at `target` one failing test for each of `files` that did not load. Bun 1.4 leaves such a file
  * out, and writes no report when every file is one; bun 1.5 reports only tests named UNHANDLED for it, which this one
@@ -517,27 +549,74 @@ const UNHANDLED = "(unhandled error)";
  */
 function reportNotLoaded(target: string, files: string[]): void {
   const xml = existsSync(target) ? readFileSync(target, "utf8") : `<testsuites>${ROOT_END}\n`;
-  let loaded: Set<string | undefined>;
-  try {
-    // A file with a test of its own did load, so an error outside its tests keeps bun's name.
-    loaded = new Set(Object.entries(parseJunit(xml).origins).flatMap(([key, { file }]) => (key.endsWith(UNHANDLED) ? [] : [file])));
-  } catch (error) {
-    if (error instanceof JunitParseError) return;
-    throw error;
-  }
+  const tests = testsIn(xml);
+  if (!tests) return;
+  // A file with a test of its own did load, so an error outside its tests keeps bun's name.
+  const loaded = new Set(tests.flatMap(({ key, file }) => (key.endsWith(UNHANDLED) ? [] : [file])));
   const missing = files.filter((file) => !loaded.has(file));
   if (missing.length === 0) return;
-  console.log(`test:changed: ${missing.join(", ")} did not load, which the report holds as a failing test for each.`);
+  console.log(`test:changed: ${missing.join(", ")} did not load, which counts as a failing test for each.`);
   const suites = missing.map((file) => {
     const name = Bun.escapeHTML(file);
     return `<testsuite name="${name}" file="${name}"><testcase name="the test file did not load" file="${name}"><failure message="${name} did not load, so none of its tests has a result"/></testcase></testsuite>\n`;
   });
-  const kept = xml.replace(/<testcase(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g, (testcase) => {
-    const [[key, { file }] = ["", {}]] = Object.entries(parseJunit(`<testsuites>${testcase}${ROOT_END}`).origins);
-    return key.endsWith(UNHANDLED) && file && missing.includes(file) ? "" : testcase;
-  });
-  const end = kept.lastIndexOf(ROOT_END);
-  writeFileSync(target, kept.slice(0, end) + suites.join("") + kept.slice(end));
+  const kept = withoutTests(xml, (key, file) => key.endsWith(UNHANDLED) && missing.includes(file));
+  writeFileSync(target, withSuites(kept, suites.join("")));
+}
+
+/** Runs `file` alone. Returns whether it passed, its report's suites and its output, or undefined when a signal ended it or its report does not parse. */
+function runAlone(file: string, root: string, scratch: string): { passed: boolean; suites: string; output: string } | undefined {
+  const alone = path.join(scratch, "report.xml");
+  const log = path.join(scratch, "output.txt");
+  rmSync(alone, { force: true });
+  const command = ["test", "--reporter=junit", `--reporter-outfile=${alone}`, `./${file}`];
+  console.log(`$ bun ${command.join(" ")}`);
+  const out = openSync(log, "w");
+  const { status } = spawnSync(process.execPath, command, { cwd: root, stdio: ["inherit", out, out] });
+  closeSync(out);
+  if (status === null) return undefined;
+  const output = readFileSync(log, "utf8");
+  // Bun writes no report for a file without tests, nor for one that ends the process, even with code 0.
+  const passed = status === 0 && (existsSync(alone) || /^Ran 0 tests/m.test(output));
+  if (!passed) reportNotLoaded(alone, [file]);
+  const xml = existsSync(alone) ? readFileSync(alone, "utf8") : `<testsuites>${ROOT_END}`;
+  if (!testsIn(xml)) return undefined;
+  const suites = xml.slice(0, xml.lastIndexOf(ROOT_END)).replace(/^[\s\S]*?<testsuites[^>]*>/, "");
+  return { passed, suites, output };
+}
+
+/**
+ * Runs the files that failed in the report at `target` again, one at a time, and puts each one's lone results in the
+ * place of its first ones. Returns whether every one passed.
+ */
+function tryAgainAlone(target: string, root: string): boolean {
+  const tests = existsSync(target) ? testsIn(readFileSync(target, "utf8")) : undefined;
+  const files = [...new Set((tests ?? []).flatMap(({ file, failed }) => (failed && file ? [file] : [])))];
+  if (files.length === 0) return false;
+  if (files.length > TRIED_AGAIN_LIMIT) {
+    console.log(`test:changed: ${files.length} test files failed, more than ${TRIED_AGAIN_LIMIT}, so none is tried again alone.`);
+    return false;
+  }
+  console.log(`test:changed: trying each test file that failed again, alone: ${files.join(", ")}.`);
+  const passed: string[] = [];
+  const scratch = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-alone-"));
+  try {
+    for (const file of files) {
+      const lone = runAlone(file, root, scratch);
+      if (!lone) {
+        console.log(`test:changed: ${file} gave no result alone, so its first one stays.`);
+        continue;
+      }
+      const others = withoutTests(readFileSync(target, "utf8"), (_, of) => of === file);
+      writeFileSync(target, withSuites(others, lone.suites));
+      if (lone.passed) passed.push(file);
+      else console.log(`test:changed: ${file} failed alone too. The end of its output:\n${lone.output.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n")}`);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  if (passed.length > 0) console.log(`test:changed: failed beside other test files and passed only alone: ${passed.join(", ")}.`);
+  return passed.length === files.length;
 }
 
 function options(): { commits: string[]; report?: string; deep: boolean } {
@@ -577,7 +656,10 @@ if (tip) {
   if (there.length > 0) {
     const status = bunTest([...(target ? ["--reporter=junit", `--reporter-outfile=${target}`] : []), ...there.map((file) => `./${file}`)], root);
     // A run a signal ended says nothing of the files it did not reach.
-    if (target && status !== 0 && status !== null) reportNotLoaded(target, there);
+    if (target && status !== 0 && status !== null) {
+      reportNotLoaded(target, there);
+      process.exit(tryAgainAlone(target, root) ? 0 : 1);
+    }
     process.exit(status === 0 ? 0 : 1);
   }
   if (target) writeFileSync(target, `<testsuites>${ROOT_END}\n`);

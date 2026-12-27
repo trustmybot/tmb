@@ -112,6 +112,14 @@ The table says what the command without `--deep` runs. A file that is not code i
 - **Edge case.** A test that sees a prompt's words only in the output of a function is not selected by a change to that prompt's text, since functions that use the values are not followed.
 - **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
 
+### A test file that fails is tried again alone
+
+**With `--report`, as a review runs it, plain or `--deep`, each test file that failed or did not load runs once more alone, one after another, and only that result counts.** A busy machine makes tests run out of time that no branch broke. The report holds the lone run's results in the place of the first ones, and the run passes when nothing in it failed. The output names the files that passed only alone, and shows the end of the output of each that failed both times. When more than 20 files failed, the branch is broken and none is tried again.
+
+- **Example.** A test that starts git runs out of time beside others and passes alone. The review goes on, and a line names the file, so a flaky test stays visible.
+- **Edge case.** A test that fails only beside others can hide a real race. The merge queue runs the unit tests of the changed modules again on another machine.
+- **Edge case.** A run without `--report`, or one that a signal ended, tries nothing again.
+
 ### The deep form
 
 **`bun run test:changed <base> <tip> --deep --report <path>` runs the Integration tests of the changed modules, those of the command line and Workflow simulation, and nothing else.** These tests start the whole program, so imports cannot narrow them and the folder decides. It takes both commits. A deep review runs the command without `--deep` first, then this one, so no test file runs twice.
