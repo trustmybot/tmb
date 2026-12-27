@@ -166,7 +166,7 @@ export class GraphReads {
     return this.listed(req, () => ({ builds: this.builds.list() }));
   }
 
-  /** GET /api/graph/updates: each repo's last update of its areas and concepts here, `idle` when none was. */
+  /** GET /api/graph/updates: each repo's last update of its graph here, `idle` when none was. */
   updateList(req: RouteRequest): Response {
     return this.listed(req, () => ({ updates: this.updates.list() }));
   }
