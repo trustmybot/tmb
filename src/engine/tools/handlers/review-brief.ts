@@ -171,6 +171,18 @@ function baseMergesIn(dir: string, from: string, to: string, base: string): Base
     .flatMap(([commit, , ...others]) => others.filter((other) => isAncestor(dir, other, base)).map((other) => ({ commit: commit!, base: other })));
 }
 
+/** Whether `tip` holds a commit the feature's base branch lacks; true when git cannot say, as with the base gone. */
+export function holdsOwnCommit(store: Store, dir: string, feature: Feature, tip: string): boolean {
+  let base: string;
+  try {
+    base = baseOf(store, dir, feature);
+  } catch (error) {
+    if (error instanceof HandlerError) return true;
+    throw error;
+  }
+  return !isAncestor(dir, tip, base);
+}
+
 /** What keeps a list of changed files whole whatever git settings the repo or the user has, as one that hides submodules. */
 const WHOLE_LIST = ["--no-renames", "--ignore-submodules=none", "--no-relative", "-z"];
 

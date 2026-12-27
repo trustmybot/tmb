@@ -67,6 +67,8 @@ export {
   type SeenAccount,
   type RemoteReview,
   type NewFeature,
+  type NewSuiteRun,
+  type RecordedSuiteRun,
   type GateAnswer,
   type GateDecision,
   type Issue,

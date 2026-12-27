@@ -70,6 +70,8 @@ type RecordShape = {
   retired?: readonly string[];
   /** Keys an updated event may set alone whose values are rows of another table. */
   ownTable?: readonly string[];
+  /** Keys an updated event may set alone that no table holds: the fold changes no row for them, and a read takes them from the events. */
+  eventOnly?: readonly string[];
   /** Fixed values a new row starts with. */
   initial?: Record<string, SQLQueryBindings>;
   /**
@@ -220,6 +222,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id", "base_commit", "area", "panel", "opened_review"],
     // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["pr_url"],
+    // One start, or one end, of a review's suite on the branch (features.ts).
+    eventOnly: ["suite_run"],
     initial: { state: "open" },
     hasUpdatedAt: true,
     searchable: false,
@@ -500,7 +504,7 @@ function applyCreated(db: Database, shape: RecordShape, event: StoredEvent): voi
 
 function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): void {
   const changed = shape.updatable.filter((column) => column in event.data);
-  if (changed.length === 0 && [...(shape.retired ?? []), ...(shape.ownTable ?? [])].some((column) => column in event.data)) return;
+  if (changed.length === 0 && [...(shape.retired ?? []), ...(shape.ownTable ?? []), ...(shape.eventOnly ?? [])].some((column) => column in event.data)) return;
   if (changed.length === 0) throw new Error(`a ${event.recordKind} update must change one of: ${shape.updatable.join(", ")}`);
   const assignments = changed.map((column) => `${column} = ?`);
   const values = changed.map((column) => toColumnValue(event.data[column]));
