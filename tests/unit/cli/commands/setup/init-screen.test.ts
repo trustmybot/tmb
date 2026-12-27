@@ -4,8 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { styleText } from "node:util";
-import { CodexAdapter } from "../../../../../src/adapters/codex/index.ts";
-import type { HostAdapter } from "../../../../../src/adapters/index.ts";
+import { adapterById, type HostAdapter } from "../../../../../src/adapters/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { initLog, initProblems, startOf } from "../../../../lib/init-log.ts";
 import { git } from "../../../../lib/git.ts";
@@ -43,8 +42,7 @@ describe("init's screen", () => {
     const codex = (server: AppServer): HostAdapter => {
       writeCodex(path.join(bin, "codex"), server);
       process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
-      const shipped = new CodexAdapter();
-      return { ...startsAs("codex"), startNow: (dir) => shipped.startNow(dir), leftovers: () => [{ problem: "the sandbox.", fix: "widen it." }] };
+      return { ...startsAs("codex"), startNow: (dir) => adapterById("codex").startNow!(dir), leftovers: () => [{ problem: "the sandbox.", fix: "widen it." }] };
     };
     const LEFT = ["", "Some things are left; bro settles them with the user at the first session.", "Log: .tmb/init.log"];
 
