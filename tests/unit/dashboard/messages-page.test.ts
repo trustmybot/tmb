@@ -14,7 +14,7 @@ setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { MessagesView } = await import(path.join(WEB, "views", "messages", "index.ts"));
-const { clockWords, lettersOf } = await import(path.join(WEB, "views", "messages", "looks.tsx"));
+const { clockWords, hearsWords, lettersOf } = await import(path.join(WEB, "views", "messages", "looks.tsx"));
 const { IssuePage } = await import(path.join(WEB, "views", "issues", "IssuePage.tsx"));
 
 const RECORD_ID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/;
@@ -189,6 +189,17 @@ describe("the user's messages", () => {
     expect(words(html)).not.toMatch(RECORD_ID);
   });
 
+  test("say of each open session that a command can wake that tmb wakes it if it is idle", () => {
+    record.wakeHosts.add("codex");
+    record.open("schema", "schema", "codex");
+    record.open("gone", "gone", "codex");
+    record.disconnect("gone");
+    const { id } = record.user.notice("Stop starting tasks");
+    const readers = items(thread(page(id)).replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it").map(words);
+    expect(readers).toContain("Codex · schema Not read yet: tmb wakes it if it is idle");
+    expect(readers.filter((reader) => reader.includes("tmb wakes"))).toHaveLength(1);
+  });
+
   test("say when they ended and list their readers alone, and can then only be sent again", () => {
     const { id } = record.user.notice("Stop starting tasks");
     record.tell("dashboard");
@@ -231,6 +242,22 @@ describe("an open thread", () => {
     expect(unread()).toEndWith("Not read by Schema: reads it when it starts or lists its messages");
     record.tell("dashboard", "agy");
     expect(unread()).toBe("Not read by code graph: reads it at its next turn");
+  });
+
+  test("says of a request to a session that can be woken that tmb wakes it if it is idle", () => {
+    record.wakeHosts.add("codex");
+    record.open("schema", "schema", "codex");
+    const { id } = record.as("communication").request("Review the draft", "schema");
+    expect(words(thread(page(id)))).toEndWith("Not read by schema: tmb wakes it if it is idle");
+  });
+
+  test("says how several sessions will hear in words for each of them", () => {
+    expect([null, "woken", "turn", "start"].map((way) => [hearsWords(way), hearsWords(way, 2)])).toEqual([
+      ["", ""],
+      [": tmb wakes it if it is idle", ": tmb wakes each if it is idle"],
+      [": reads it at its next turn", ": each reads it at its next turn"],
+      [": reads it when it starts or lists its messages", ": each reads it when it starts or lists its messages"],
+    ]);
   });
 
   test("draws the text's Markdown and never its raw HTML, and has no box to write in", () => {
@@ -424,7 +451,7 @@ test("the dialog keeps the text over a refusal and a refresh, and sends it as a 
   expect(report.ended).toEqual({ ...report.refused, label: "Send message again" });
   expect(report.sent).toEqual([{ text: draft, replaces: id }, { text: draft }]);
   expect(report.after).toEqual({ dialogs: 0, hash: `#/messages/${again}`, isPageFocused: true });
-  expect(report.empty).toEqual({ label: "Message all bros", text: "", canSend: false, reach: "tmb informs all bros in this project." });
+  expect(report.empty).toEqual({ label: "Message all bros", text: "", canSend: false, reach: "tmb informs all bros in this project and wakes idle ones if possible." });
   expect(report.lengths).toEqual([
     [3_799, null, true],
     [3_800, "3,800 of 4,000 characters", true],
@@ -446,7 +473,7 @@ test("a Replace that another tab won shows the newest active message, keeps the 
   const toSecond = record.detail(id)!;
   toFirst.newer_active!.text = "Stop now";
   const report = await rendered<LostReport>({ lists: [list, list], details: { [id]: active, [second]: record.detail(second)! }, lost: { id, press: "Replace", reads: [toFirst, toSecond], sentAs: second } });
-  const view = { label: "Replace message", text: DRAFT, isTextFocused: true, alert: null, dialogs: 1, reach: "Send ends the newer message and sends this one in its place. tmb informs all bros in this project." };
+  const view = { label: "Replace message", text: DRAFT, isTextFocused: true, alert: null, dialogs: 1, reach: "Send ends the newer message and sends this one in its place. tmb informs all bros in this project and wakes idle ones if possible." };
   expect(report.views).toEqual([{ ...view, newer: "Stop now" }, { ...view, newer: "Hold merges" }]);
   expect(report.sent).toEqual([{ text: DRAFT, replaces: id }, { text: DRAFT, replaces: second }]);
   const { text, replaces } = report.sent[1] as { text: string; replaces: string };
@@ -459,6 +486,6 @@ test("Send again on an ended message sends a new one, also while a newer one is 
   const newer = record.user.notice("Hold merges", id).id;
   const [list, ended] = [record.list(), record.detail(id)!];
   const report = await rendered<LostReport>({ lists: [list, list], details: { [id]: ended, [newer]: record.detail(newer)! }, lost: { id, press: "Send again", reads: [ended], sentAs: newer } });
-  expect(report.views).toMatchObject([{ label: "Send message again", text: DRAFT, newer: null, reach: "tmb informs all bros in this project." }]);
+  expect(report.views).toMatchObject([{ label: "Send message again", text: DRAFT, newer: null, reach: "tmb informs all bros in this project and wakes idle ones if possible." }]);
   expect(report.sent).toEqual([{ text: DRAFT }, { text: DRAFT }]);
 });

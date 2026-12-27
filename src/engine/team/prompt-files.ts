@@ -31,6 +31,7 @@ import planningReviewStrategy from "../../../prompts/skills/tmb-planning/referen
 import planningTitles from "../../../prompts/skills/tmb-planning/references/titles.md" with { type: "text" };
 import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
 import recovery from "../../../prompts/skills/tmb-recovery/SKILL.md" with { type: "text" };
+import recoveryFailedCheckLesson from "../../../prompts/skills/tmb-recovery/references/failed-check-lesson.md" with { type: "text" };
 import skillCreatorChecklist from "../../../prompts/skills/tmb-skill-creator/references/checklist.md" with { type: "text" };
 import skillCreatorEvaluation from "../../../prompts/skills/tmb-skill-creator/references/evaluation.md" with { type: "text" };
 import skillCreatorPatterns from "../../../prompts/skills/tmb-skill-creator/references/patterns.md" with { type: "text" };
@@ -91,7 +92,7 @@ const RULE_SOURCES: readonly FolderSource[] = [
 const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-planning", main: planning, references: { "references/acceptance.md": planningAcceptance, "references/review-strategy.md": planningReviewStrategy, "references/rework-cause.md": planningReworkCause, "references/titles.md": planningTitles } },
   { name: "tmb-docs", main: docs, references: {} },
-  { name: "tmb-recovery", main: recovery, references: {} },
+  { name: "tmb-recovery", main: recovery, references: { "references/failed-check-lesson.md": recoveryFailedCheckLesson } },
   { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: { "references/tests-and-databases.md": codeGraphTestsAndDatabases } },
   { name: "tmb-feedback", main: feedback, references: {} },
   { name: "tmb-onboarding", main: onboarding, references: {} },

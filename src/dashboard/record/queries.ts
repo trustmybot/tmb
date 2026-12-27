@@ -165,7 +165,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork } from "./live-work.ts";
-import { type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
+import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
@@ -3469,8 +3469,8 @@ export class RecordQueries {
     return messageThreads(this.db, this.store, signs, filters, offset);
   }
 
-  messageThread(signs: SessionSigns, id: string): MessageThreadDetail | null {
-    return messageThread(this.db, this.store, signs, id);
+  messageThread(signs: SessionSigns, hearing: HearingReader, id: string): MessageThreadDetail | null {
+    return messageThread(this.db, this.store, signs, hearing, id);
   }
 
   /** The tasks in progress or in review, last changed first. */

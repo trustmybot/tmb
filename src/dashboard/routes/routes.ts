@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
+import { endUserNotice, hearingOf, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
@@ -178,7 +178,7 @@ export class DashboardRoutes {
       }),
       // What planner sessions and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
-      "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), req.params.id!), "none"),
+      "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), (session) => hearingOf(this.context.projectDir, session, this.context.sessionWakers), req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
         GET: this.read(() => ({ text_max: MESSAGE_TEXT_MAX }), "none"),

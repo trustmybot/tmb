@@ -423,8 +423,8 @@ export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withd
 /** `place` orders the thread's messages and events together, by when each was recorded. */
 export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
 
-/** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = MessageSession & { hears_at: 'turn' | 'start' | null };
+/** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
+export type UnreadSession = MessageSession & { hears_at: 'woken' | 'turn' | 'start' | null };
 
 export type ReadSession = MessageSession & { read_at: string };
 
