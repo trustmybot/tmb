@@ -1,7 +1,7 @@
 // What stops a pull request in a base branch's GitHub merge queue. The queue tests a commit of its
 // own, so each required check must report on it, and a GitHub Actions job does so only when its
 // workflow runs on the `merge_group` event (trustmybot/tmb#1241).
-import type { GithubGuardReader } from "./github-guards.ts";
+import { type GithubGuardReader, readRules } from "./github-guards.ts";
 import type { GithubRepo } from "./github.ts";
 import { messageOf } from "./errors.ts";
 import { isObject } from "./values.ts";
@@ -97,14 +97,15 @@ export function mergeQueueGapsOf(read: GithubGuardReader, dir: string, repo: Git
   };
 
   const required = new Map<string, boolean>();
-  const hasQueue = ask("the merge queue's rules", `${root}/rules/branches/${branch}?per_page=100`, (rules) => {
-    if (!Array.isArray(rules)) throw new Error("GitHub's answer was not a list of rules");
-    const ofType = (type: string) => rules.filter((rule) => isObject(rule) && rule.type === type);
-    if (ofType("merge_queue").length === 0) return false;
+  try {
+    const answer = readRules(read, dir, repo, base);
+    if ("unknown" in answer) return { gaps: [], unknown: [`the merge queue's ${answer.unknown}`] };
+    const ofType = (type: string) => answer.rules.filter((rule) => rule.type === type);
+    if (ofType("merge_queue").length === 0) return { gaps: [], unknown: [] };
     for (const { parameters } of ofType("required_status_checks")) addRequired(required, parameters?.required_status_checks, "integration_id");
-    return true;
-  });
-  if (hasQueue !== true) return { gaps: [], unknown };
+  } catch (error) {
+    return { gaps: [], unknown: [`the merge queue's rulesets: ${messageOf(error)}`] };
+  }
   ask("the merge queue's branch protection", `${root}/branches/${branch}/protection`, (body) => {
     const checks = isObject(body) ? body.required_status_checks : null;
     if (!isObject(checks)) return;

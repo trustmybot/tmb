@@ -15,7 +15,7 @@ setUpEachTest();
 
 const CHECK = "github guards";
 const PROTECTION = "repos/acme/app/branches/main/protection";
-const RULES = "repos/acme/app/rules/branches/main?per_page=100";
+const RULES = "repos/acme/app/rules/branches/main";
 
 /** The page of the base's rules that `endpoint` asks for, as GitHub cuts it: 30 unless the ask gives a size. */
 function rulesPage(answers: Record<string, GhResult>, endpoint: string): GhResult | undefined {
@@ -311,6 +311,19 @@ describe("a base with a merge queue", () => {
     expect(said).toHaveLength(1);
     expect(said[0]!.status).toBe("warn");
     expect(said[0]!.fix!.say).toContain("any source");
+  });
+
+  test.each([
+    ["GitHub refuses", { ok: false, why: "gh: Server Error (HTTP 500)", notFound: false }, "HTTP 500"],
+    ["are not a list", json({}), "not a list of rules"],
+    ["require checks in no list", json([QUEUE, { type: "required_status_checks" }]), "malformed required status checks"],
+  ] as [string, GhResult, string][])("rules that %s are a could not check that names the merge queue", (_what, rules, why) => {
+    const { said, asked } = queued([], {}, { [PROTECTION]: json({ required_pull_request_reviews: { required_approving_review_count: 1 } }), [RULES]: rules });
+    expect(said.map(({ status }) => status)).toEqual(["ok"]);
+    expect(said[0]!.summary).toContain("could not check");
+    expect(said[0]!.summary).toContain("the merge queue's rulesets: ");
+    expect(said[0]!.summary).toContain(why);
+    expect(asked).not.toContain(WORKFLOWS);
   });
 
   test("a workflow file or an answer that cannot be read is a plain could not check", () => {
