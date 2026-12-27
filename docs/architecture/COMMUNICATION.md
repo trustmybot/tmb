@@ -117,7 +117,7 @@ flowchart LR
 - **Example.** A change went to one session, which hands it to another a day later. The second has a new unread delivery, however much it was told in between.
 - **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-every-open-session-a-change-concerns-hears-of-it), and active notices.
 - **Edge case 2.** A whole read of the remote brings in hundreds of old items. They are told as [one line that counts them](ENGINE.md#tmbs-own-events), to the open session that was active last.
-- **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue.
+- **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue, and so for somebody else's edit of the user's text there.
 - **Edge case 4.** A session's own changes are not news and are told to nobody, as today. A claim, a handover and a takeover are told to the sessions they concern.
 
 What a change's line holds, and what the planner may do with a post, depend on who wrote it. bro2bro changes neither: [ENGINE.md](ENGINE.md#tmbs-own-events) and [ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it) hold those rules.
@@ -241,7 +241,7 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Co
 - **Edge case 1.** `ann` writes "looks good" and mentions nobody. It is news, told at the next turn.
 - **Edge case 2.** `ann` names a session that is closed. The comment waits for that session, and one open session is woken, whose line says for whom it waits.
 - **Edge case 3.** `ann` is a stranger to the repository. A mention of the account still wakes, and the session is given who, role and link without the text. `bro:Name` in it names nobody.
-- **Edge case 4.** `ann` changes a comment on an issue or in a pull request's conversation before tmb first reads it. It wakes nobody, as GitHub does not say who made the edit. A review comment is not checked so: its times also differ when its review is submitted after it was written.
+- **Edge case 4.** `ann` changes a comment on an issue or in a pull request's conversation before tmb first reads it. It wakes nobody, as the read of the comments does not say who made the edit. Nor does [somebody else's edit of the user's own text](TRAJECTORY.md#the-user-answers-somebody-elses-edit) wake anybody: the sessions it concerns are told of it as a question for the user. A review comment is not checked so: its times also differ when its review is submitted after it was written.
 - **Edge case 5.** Someone with write access to the repository edits a comment `ann` wrote. GitHub still names `ann` as its author, and tmb cannot see who edited it. The edit itself wakes nobody, but an edited review comment that tmb had not read yet may.
 - **Edge case 6.** The listener starts again while a comment is still unread. It keeps no memory of whom it woke, so it may wake a session once more, and the 10 minutes start again.
 - **Edge case 7.** A review's own text, a new issue or a finished check wakes nobody.

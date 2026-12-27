@@ -47,7 +47,11 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             terminal, it only lists. Exits 1 when an answer could not be
                             carried out. It first lists the issues, notes and decisions
                             queued for GitHub that wait or were refused, each with why, and
-                            asks nothing about them
+                            asks nothing about them. Before all of that come the edits somebody
+                            else made on GitHub of your own texts, with both texts and who edited
+                            it when: keep yours, take GitHub's or decide later. After those come
+                            the outcomes somebody else ticked, to confirm before tmb closes
+                            their issue
   tmb sync prices           Copy what is new in tmb's public price file into the record now, for
                             the models your runs and sessions used, and split older usage stored
                             as totals only from the host's transcripts, so it can be priced. tmb

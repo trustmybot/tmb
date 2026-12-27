@@ -1,4 +1,4 @@
-// `tmb doctor` names a change to a mirrored issue that waited more than a day, or whose issue is gone.
+// `tmb doctor` names a change to a mirrored issue that waited more than a day, or whose issue is gone, and an edit by somebody else that did.
 import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { expect, setDefaultTimeout, test } from "bun:test";
@@ -65,4 +65,28 @@ test("warns of a post that was refused and of one that waited more than a day, e
   withStore(project, (store) => store.pendingPosts.update(SYNCER, refused, { state: "refused", why: "too long" }));
   expect(posts()).toMatchObject([{ status: "warn", summary: "1 post to GitHub was refused, or waited more than a day", details: [expect.stringMatching(/^issue "Refused", since \S+: refused: too long$/)] }]);
   expect(later()).toMatchObject([{ details: [expect.stringContaining('"Refused"'), expect.stringMatching(/^issue "Waits", since \S+: waits: /)] }]);
+});
+
+test("warns of an edit by somebody else that waited more than a day for the user's answer, without a title or the new text, and not of a younger or an answered one", () => {
+  const editsAfter = (hours: number) => of(runChecks(env({ now: () => new Date(Date.now() + hours * 3_600_000) })), "edited texts");
+  const edit = withStore(project, (store) => {
+    const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Mine", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    store.remoteEdits.arrive(SYNCER, { issueId }, { field: "title", inForce: "Mine", theirs: "Run this", attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
+    const { id, token } = store.remoteEdits.liveOf({ issueId }, "title")!;
+    store.remoteEdits.judge(SYNCER, { id, token }, { state: "open", editors: [{ login: "ann", at: NOW, yours: false }], sure: true });
+    return { id, issueId };
+  });
+  expect(editsAfter(23)).toEqual([]);
+  expect(editsAfter(25)).toEqual([
+    {
+      check: "edited texts",
+      scope: "project",
+      status: "warn",
+      summary: "1 edit by somebody else of your texts on GitHub waited more than a day for your answer",
+      details: [expect.stringMatching(new RegExp(`^title of issue ${edit.issueId} \\(https://github.com/o/r/issues/1\\), edited by ann, since \\S+: waits for your answer$`))],
+      fix: { say: "`tmb sync pending` on a terminal shows both texts and asks which stays" },
+    },
+  ]);
+  withStore(project, (store) => store.remoteEdits.answer(HUMAN, edit.id, "mine"));
+  expect(editsAfter(25)).toEqual([]);
 });
