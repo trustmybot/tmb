@@ -94,7 +94,7 @@ Load and near-miss cases need few turns: set `max_turns: 4`.
 
 ## 6. Input files
 
-`skill_eval` already gives each case the project's base branch with tmb set up. A case that needs more (a failing test, an open issue) adds a script beside `prompt.md` and names it:
+`skill_eval` already gives each case its own copy of the project's base branch with tmb set up. In a workspace that is each repo's base branch and the root's own files: those git tracks, or, where it tracks none, text files of at most 1 MB. A case that needs more (a large or binary file, a failing test, an open issue) adds a script beside `prompt.md` and names it:
 
 ```yaml
 context:
