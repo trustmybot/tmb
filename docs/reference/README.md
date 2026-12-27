@@ -406,7 +406,7 @@ Unlike the agents' tools, the command cannot read the code as a task or a featur
 
 #### The lines of `tmb index --json`
 
-Stdout holds one JSON object per line and nothing else; every message goes to stderr. `event` says which line it is, and the outcome is the last. A stream that ends without an outcome is a crash: tmb could not run at all, as when code-graph does not load, or the process was killed. The reason is on stderr where there is one. A usage mistake, exit code 2, prints no line either. The type is `IndexLine` in [outdated-entries.ts](../../src/engine/session/outdated-entries.ts).
+Stdout holds one JSON object per line and nothing else; every message goes to stderr. `event` says which line it is, and the outcome is the last. A stream that ends without an outcome is a crash: tmb could not run at all, as when code-graph does not load, or the process was killed. The reason is on stderr where there is one. A usage mistake, exit code 2, prints no line either. Its type in the code is `IndexLine`.
 
 ```json
 {"event":"step","step":"building"}
