@@ -7,6 +7,7 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
+import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
@@ -34,12 +35,15 @@ export const ATTRIBUTION_HEADING = "## Attribution lines";
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
-/** The one-line questions the Human has not answered yet: issue sync, issue lists, and host billing. */
-function unansweredQuestionLines(store: Store, projectDir: string): string[] {
+/** A question the Human has not answered yet: its short name and its line. */
+type UnansweredQuestion = { name: string; line: string };
+
+/** The questions the Human has not answered yet, each with its one line: issue sync, issue lists, and host billing. */
+function unansweredQuestions(store: Store, projectDir: string): UnansweredQuestion[] {
   const settings = readSettings(store);
-  const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
-  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
-  const billing = billingUnansweredLines(settings);
+  const sync = syncAnswered(settings.sync) ? [] : [{ name: "issue sync", line: issueSyncUnansweredLine(settings.sync) }];
+  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [{ name: "issue lists", line: LISTS_UNANSWERED_LINE }] : [];
+  const billing = billingUnansweredLines(settings).map((line) => ({ name: "billing", line }));
   return [...sync, ...lists, ...billing];
 }
 
@@ -421,6 +425,11 @@ function fitState(candidates: readonly string[], budget: number | undefined, who
   return sent;
 }
 
+/** Which of the sections among the shortest version's lists are given whole, not by their short line. */
+type WholeSections = { gaps: boolean; settings: boolean };
+/** The choices tried, the most whole sections first. */
+const WHOLE_SECTIONS: readonly WholeSections[] = [{ gaps: true, settings: true }, { gaps: true, settings: false }, { gaps: false, settings: true }, { gaps: false, settings: false }];
+
 /** The record's normal-order state candidates and, when the record opened, the pieces for the prioritized fallback and one-time news marking. */
 type RecordStates = {
   states: string[];
@@ -434,12 +443,23 @@ type RecordStates = {
     frozen: string;
     attribution: string;
     questions: string;
+    /** The settings not set and the questions not answered, for the short line that stands for their sections. */
+    open: OpenPoints;
+    /** The section on the incomplete code graph; empty with none. */
+    gaps: string;
+    /** The section on the settings that are not set, without the questions; empty with none. */
+    unsetSettings: string;
+    /** Whether doctor's quick checks have run in the project yet. */
+    doctorHasRun: boolean;
     /** The part on the runs that may have stalled, with at most `max` listed. */
     stalled: (max: number) => string;
-    /** The shortest version's lists, without the stalled runs. */
-    shortestRest: string;
+    /** The shortest version's lists, without the stalled runs, and without a section a short line stands for. */
+    shortestRest: (whole: WholeSections) => string;
   };
 };
+
+/** The state's text by priority, and the one-time news it holds whole. */
+type FallbackText = { text: string; messagesTold: readonly string[]; pendingTold: readonly string[]; outsideTold: readonly string[] };
 
 /** One session start: the texts its host is given, built from the options it was started with. */
 class SessionStart {
@@ -475,8 +495,9 @@ class SessionStart {
    * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
    * unanswered questions, as many stalled runs as fit whole, then the messages, pending news and outside changes that fit
    * whole, and the shortest version's other lists take what is left (without repeating the questions in the settings
-   * section). Of what init and the host left, it names as much as leaves the freeze and attribution lines whole, and
-   * its first item even where that cuts them. Each step with an effect runs once, and
+   * section). Doctor's findings, the questions, the settings not set and the incomplete code graph each keep a short line
+   * where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
+   * attribution lines and those short lines whole, and its first item always. Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
    * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
    * state, a bad one a line naming the problem.
@@ -515,64 +536,87 @@ class SessionStart {
       } else if (record.news === undefined) {
         sent = fitState(candidates, budget, texts.budget, unit);
       } else {
-        const contentLimit = budget - noteSize;
-        const { frozen, attribution, questions } = record.news;
-        const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNoteSection(hostNote), left, frozen, attribution]).trimEnd());
-        const opened = openings.find((text) => textSize(text, unit) <= contentLimit) ?? openings.at(-1)!;
-        const priority = joined([opened, ...findings, questions]).trimEnd();
-        const parts: string[] = priority === "" ? [] : [priority];
-        let used = priority === "" ? 0 : textSize(priority, unit);
-        const roomForNext = () => (parts.length === 0 ? contentLimit : contentLimit - used - 2);
-
-        // Before the news and the other lists: a stalled run holds work back until the planner acts.
-        const stalledRoom = roomForNext();
-        const { stalled: stalledPart } = record.news;
-        const stalledTexts = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => stalledPart(STALLED_RUNS_MAX - left).trim());
-        const stalled = stalledTexts.find((text) => textSize(text, unit) <= stalledRoom);
-        if (stalled !== undefined && stalled !== "") {
-          used += (parts.length === 0 ? 0 : 2) + textSize(stalled, unit);
-          parts.push(stalled);
-        }
-
-        const messagesRoom = roomForNext();
-        if (messagesRoom > 0) {
-          const fittedMessages = record.news.messages.fit(messagesRoom, unit, false);
-          if (fittedMessages.text !== "") {
-            used += (parts.length === 0 ? 0 : 2) + textSize(fittedMessages.text, unit);
-            parts.push(fittedMessages.text);
-          }
-          messagesTold = fittedMessages.told;
-        }
-
-        const pendingRoom = roomForNext();
-        if (pendingRoom > 0) {
-          const fittedPending = record.news.pending.fit(pendingRoom, unit, false);
-          if (fittedPending.text !== "") {
-            used += (parts.length === 0 ? 0 : 2) + textSize(fittedPending.text, unit);
-            parts.push(fittedPending.text);
-          }
-          pendingTold = fittedPending.told;
-        }
-
-        const outsideRoom = roomForNext();
-        if (outsideRoom > 0) {
-          const fittedOutside = record.news.outside.fit(outsideRoom, unit, false);
-          if (fittedOutside.text !== "") {
-            used += (parts.length === 0 ? 0 : 2) + textSize(fittedOutside.text, unit);
-            parts.push(fittedOutside.text);
-          }
-          outsideTold = fittedOutside.told;
-        }
-
-        const rest = joined([record.news.shortestRest, explanation, told]).trimEnd();
-        if (rest !== "") parts.push(rest);
-        sent = `${sliceToSize(parts.join("\n\n"), contentLimit, unit).trimEnd()}${note}`;
+        const fallback = this.prioritized(record.news, { limit: budget - noteSize, unit, hostNote: hostNoteSection(hostNote), leftovers, ending: [explanation, told] });
+        ({ messagesTold, pendingTold, outsideTold } = fallback);
+        sent = `${fallback.text}${note}`;
       }
     }
 
     this.markToldNotice(told, sent);
     this.markRecordTold(sent, [...pendingTold, ...outsideTold], messagesTold);
     return sent;
+  }
+
+  /**
+   * The state's text when not even the shortest version fits whole, within `limit` and without its cut line. The short
+   * lines of the sections the planner has to act on are set aside first; a section whose full text fits beside them is
+   * given whole in place of its line. Only the host's note, the first item left from the setup, the freeze line and the
+   * attribution lines come before them.
+   */
+  private prioritized(news: NonNullable<RecordStates["news"]>, { limit, unit, hostNote, leftovers, ending }: { limit: number; unit: TextUnit; hostNote: string; leftovers: readonly string[]; ending: readonly string[] }): FallbackText {
+    const size = (text: string) => textSize(text, unit);
+    /** What a text takes with the blank line that parts it from the next; nothing when empty. */
+    const cost = (text: string) => (text === "" ? 0 : size(text) + 2);
+    const { frozen, attribution, questions, open, gaps, unsetSettings } = news;
+    const shortLines = ({ questions: whole, ...rest }: WholeSections & { questions: boolean }) =>
+      [onboardingShortLine({ unset: rest.settings ? [] : open.unset, unanswered: whole ? [] : open.unanswered }), rest.gaps || gaps === "" ? "" : graphShortLine()].filter((line) => line !== "").join("\n");
+    const doctor = this.doctorTexts(news.doctorHasRun);
+
+    const parts: string[] = [];
+    let used = 0;
+    const add = (text: string) => {
+      if (text === "") return;
+      used += cost(text);
+      parts.push(text);
+    };
+    const room = () => limit - used;
+
+    let reserved = cost(doctor.short) + cost(shortLines({ gaps: false, settings: false, questions: false }));
+    const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNote, left, frozen, attribution]).trimEnd());
+    const shortest = openings.at(-1)!;
+    // The first item left from the setup stays whole, and so do the freeze line and the attribution lines where they fit: they
+    // come before the short lines. Attribution lines that cannot be whole give way to them.
+    const first = [hostNote, leftovers.at(-1) ?? ""];
+    const kept = [first, [...first, frozen], [...first, frozen, attribution]].map((texts) => size(joined(texts).trimEnd())).filter((most, at) => at === 0 || most <= limit).at(-1)!;
+    add(openings.find((text) => size(text) + 2 <= limit - reserved) ?? sliceToSize(shortest, Math.max(limit - reserved - 2, kept), unit).trimEnd());
+
+    add(sliceToSize(this.hostFilesSection(), room() - reserved - 2, unit).trimEnd());
+    reserved -= cost(doctor.short);
+    add(cost(doctor.full) <= room() - reserved ? doctor.full : doctor.short);
+    const questionsWhole = cost(questions) <= room() - cost(shortLines({ gaps: false, settings: false, questions: true }));
+    if (questionsWhole) add(questions);
+    // The short lines keep their room while the lists below are fitted, and give it back where the full text came after all.
+    const before = parts.length;
+    used += cost(shortLines({ gaps: false, settings: false, questions: questionsWhole }));
+
+    // Before the news and the other lists: a stalled run holds work back until the planner acts.
+    const stalled = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => news.stalled(STALLED_RUNS_MAX - left).trim()).find((text) => size(text) <= room());
+    add(stalled ?? "");
+    const told = [news.messages, news.pending, news.outside].map((plan) => {
+      if (room() <= 0) return [];
+      const fittedNews = plan.fit(room(), unit, false);
+      add(fittedNews.text);
+      return fittedNews.told;
+    });
+
+    const texts = WHOLE_SECTIONS.map((whole) => {
+      const short = shortLines({ ...whole, questions: questionsWhole });
+      const rest = joined([news.shortestRest(whole), ...ending]).trimEnd();
+      const text = sliceToSize([...parts.slice(0, before), short, ...parts.slice(before), rest].filter((part) => part !== "").join("\n\n"), limit, unit).trimEnd();
+      const isWhole = (!whole.gaps || text.includes(gaps.trim())) && (!whole.settings || text.includes(unsetSettings.trim()));
+      return { text, isWhole };
+    });
+    const { text } = texts.find(({ isWhole }) => isWhole)!;
+    return { text, messagesTold: told[0]!, pendingTold: told[1]!, outsideTold: told[2]! };
+  }
+
+  /** What doctor finds, whole and by its short line; while its checks have not run, both say so. Empty when there is nothing to say. */
+  private doctorTexts(hasRun: boolean): { full: string; short: string } {
+    const under = (line: string) => `${namingProgram(DOCTOR_HEADING)}\n\n${line}`;
+    const full = this.doctorSection();
+    if (full !== "") return { full, short: under(DOCTOR_SHORT_LINE) };
+    const text = hasRun || this.options.doctor === undefined ? "" : under(DOCTOR_NOT_RUN_LINE);
+    return { full: text, short: text };
   }
 
   /** Marks what is said of the remote, messages, pending news and outside changes as told where the text sent holds them whole. Never throws. */
@@ -628,7 +672,10 @@ class SessionStart {
       // Judged from the record as it is: the poll of the remote runs after this start (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName(), refs);
       const changed = drift === "" ? "" : `\n\n${drift}`;
-      const unanswered = unansweredQuestionLines(opened.store, projectDir);
+      const asked = unansweredQuestions(opened.store, projectDir);
+      const unanswered = asked.map(({ line }) => line);
+      const open = { unset: emptySettings(readSettings(opened.store)).map((name) => SETTING_LABELS[name]), unanswered: asked.map(({ name }) => name) };
+      const doctorHasRun = opened.store.startChecks.state().found !== null;
       const settings = emptySettingsSection(opened.store, projectDir, unanswered);
       const questions = unanswered.join("\n\n");
       const unsetSettings = emptySettingsSection(opened.store, projectDir, []);
@@ -675,11 +722,11 @@ class SessionStart {
       const rendered = sizes.map(renderWork);
       const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
       const shortest = rendered.at(-1)!;
-      const shortestHead = gaps === "" ? "" : `${gaps}\n\n`;
-      const shortestRest = `${shortestHead}${shortest.withheld}${shortest.workWithoutStalled}${unsetSettings}${fromRemote}${backfills}${shortest.map}`;
+      const shortestRest = (whole: WholeSections) =>
+        `${whole.gaps && gaps !== "" ? `${gaps}\n\n` : ""}${shortest.withheld}${shortest.workWithoutStalled}${whole.settings ? unsetSettings : ""}${fromRemote}${backfills}${shortest.map}`;
       return {
         states,
-        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, questions, stalled, shortestRest },
+        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, questions, open, gaps, unsetSettings, doctorHasRun, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

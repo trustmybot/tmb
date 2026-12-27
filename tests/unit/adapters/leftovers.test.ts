@@ -7,6 +7,7 @@ import path from "node:path";
 import { adapterById, readInitProblems, writeInitProblems } from "../../../src/adapters/index.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { restoreEnv, setEnv } from "../../lib/env.ts";
+import { git } from "../../lib/git.ts";
 import { existingRecord, openRecord } from "../../lib/record.ts";
 import type { Leftover } from "../../../src/adapters/host-adapter.ts";
 
@@ -105,6 +106,23 @@ describe("what a host still needs", () => {
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(adapterById("codex").sessionText!.budget);
       expect(text).toContain(`${HEADING}\n\nSettle these with the user; never ask them to debug.\n\n- ${problem} Fix: ${fix}\n- and ${more} more: read them in `);
     }
+  });
+
+  test("the longest first problem leaves room on Codex for the attribution lines and for a short line of each section that does not fit", () => {
+    writeInitProblems(project, Array.from({ length: 3 }, (_, at) => ({ problem: `${at} ${"long ".repeat(200)}`, fix: "fix ".repeat(200) })));
+    const [{ problem, fix }] = readInitProblems(project) as [Leftover];
+    writeFileSync(path.join(project, "main.ts"), "export const one = 1;\n");
+    git(project, "init", "-q", "-b", "main");
+    git(project, "add", "main.ts");
+    git(project, "commit", "-q", "-m", "first");
+    const input = JSON.stringify({ session_id: "s", cwd: project, hook_event_name: "SessionStart", source: "startup" });
+    const text = adapterById("codex").answerHook("session-start", input, { unattended: false, doctor: () => "the push gate is off ".repeat(20) }) as string;
+    expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(adapterById("codex").sessionText!.budget);
+    expect(text).toContain(`- ${problem} Fix: ${fix}\n`);
+    expect(text).toContain("Posted by Codex via [Trust My Bot](https://trustmy.bot)\n");
+    expect(text).toContain("## What `tmb doctor` finds\n\nThings need a look.\n");
+    expect(text).toContain("Unset: base branch, checks. Unanswered: issue sync");
+    expect(text).toContain("Code graph incomplete (`tmb doctor`): tell the user.\n");
   });
 
   test("Antigravity has the planner offer the rule for tmb's tools, writes no settings itself, and leaves it out of an unattended run", () => {

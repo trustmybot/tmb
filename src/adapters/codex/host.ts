@@ -191,7 +191,7 @@ export function startLineOfSpawnName(taskName: string): string | null {
   return `${START_LINE_KEYS[kind]}=${match[2]!.toUpperCase()}`;
 }
 
-/** How a spawn names its task for tmb, shared by the planner's note and a denied start's reason. */
+/** How a spawn names its task for tmb, and why, for a denied start's reason. */
 const SPAWN_TASK_NAME =
   "set `task_name` to `task_<task id in lowercase>` for a worker or `feature_<feature id in lowercase>` for a reviewer, " +
   "the `spawnName` that task_start and feature_brief give, " +
@@ -209,9 +209,9 @@ export const EDIT_TOOL = "apply_patch";
 
 /** The planner's line on starting a subagent in Codex, for its session start; short, as each byte here is one the stalled runs lose. */
 export const START_SUBAGENT_NOTE =
-  "To start a subagent in Codex, call the spawn_agent tool with `agent_type` set to the role's name; " +
-  `${SPAWN_TASK_NAME}; and put the brief's \`task_id=<id>\` or \`feature=<name>\` line at the head of \`message\` for the subagent. ` +
-  "Then wait for it with the wait_agent tool.";
+  "Start a subagent with spawn_agent: set `agent_type` to the role's name and `task_name` to `task_<task id in lowercase>` for a worker, " +
+  "`feature_<feature id in lowercase>` for a reviewer (`spawnName` in task_start, feature_brief), as Codex encrypts the `message`. " +
+  "Open `message` with its `task_id=<id>` or `feature=<name>` line, then call wait_agent.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
 export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;
