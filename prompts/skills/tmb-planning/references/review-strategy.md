@@ -55,10 +55,29 @@ These risks call for a deep review:
 ## Open the review
 Every review, standard, deep or panel, opens with your `feature_brief` call with `review`: the strictest one picked for the branch's tasks, or the one you changed it to. Open it anew at each new tip.
 - **tmb remembers it.** The standard or deep you last asked for stays the branch's at every later tip, also when its tests refused the opening: the brief's `review`, the start and the pass go by the stricter of it and the tasks' picks. Asking for standard again takes a raise back, never a task's pick.
-- **The tests run once, before any reviewer starts.** tmb runs that strategy's suites in order at the tip, and at its base only when that is not clean, which can take many minutes: wait. When the call gives up, make it again: it joins a run going on and repeats no clean one.
-- **A new failure starts no reviewer.** The refusal names the tests. When one looks flaky, open the review again, which runs the tip's tests anew; otherwise fix them in a task on the branch, then open it again.
+- **The tests run once, before any verdict.** tmb runs that strategy's suites in order at the tip, and at its base only when that is not clean, which can take many minutes: wait. When the call gives up, make it again: it joins a run going on and repeats no clean one.
+- **A new failure stops the review.** The refusal names the tests. When one looks flaky, open the review again, which runs the tip's tests anew; otherwise fix them in a task on the branch, then open it again.
 - **Every brief shows the results** in `tests`, one per suite with the strategy that adds it. `noCleanResult` names the strategies whose tests did not run or failed, and `noTestsSet` those the project sets none for. A result with `buildsOn` ran only the tests that what changed since that earlier clean commit reaches: its count is small, or none, because tmb builds only on a run with no failure. `buildsOn.passed` counts that commit's run, and `buildsOn.start`, when there, the run from the base that the chain began with, which shows the size of the whole suite. Any other result with `noTest` came from a report that held no test, so it shows nothing: tell the user. Look yourself at a test in `failingSkippedOnBase`: the base skipped it, so nothing says whether the branch broke it. A reviewer does not run the tests again, and a pass reuses the results.
 - **Reading runs nothing.** Without `review`, the call only reads the brief; while the tests have no clean result it gives no start and says to open the review.
+
+## Let the reviewer read first
+A fault found by reading costs minutes; found after the tests, it costs their run again. So where the host lets you resume a subagent, start the reviewer before you open the review:
+1. Head its prompt with a `feature=<name>` line, which you write yourself, as the brief gives none yet. Say: read first, the review is not open, record no verdict.
+2. It names a fault that would block: check the finding as you do a verdict's, then fix it in a task on the branch. Open the review only then: one call runs the standard and the deep tests with no stop between.
+3. The review is open and its tests are clean: resume the same reviewer with the same first line and say so. It records the verdict.
+
+A brief with `startOn` starts a program you cannot resume: open the review first there. So does a panel. For a small change whose tests take a minute or two, open the review first too.
+
+## Keep a review short
+- **Open it when the branch's work is done.** Each new commit is another round.
+- **After a pass, put on the branch only a fix for a failed check or a review comment, and work that builds on what the branch holds.** Each is another round. Work that can stand alone gets its own branch.
+- **A later round judges the fix, not the branch again.** Do not ask for more in the reviewer's prompt unless you have a reason, and name it there.
+
+## Check on a running reviewer
+A reviewer that died says nothing, and the branch waits. When no report came in the usual time:
+Call MCP tool: `run_list`
+Parameters: state `stale`, run_role `reviewer`
+Wait for: the reviewer's run. With no `stall`, it is within the usual time of the project's reviewers (p75 of their finished runs): wait. With one, go by its `judgment`: `slow` is alive, so wait; `quiet` or `unknown`: the tmb-recovery skill, "A run never ended".
 
 ## Change the pick
 Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and open the review again under it: at the same tip only the tests it adds run. The brief then shows a stricter one in `review.opened`, and the reviewer goes by the brief. A lower one takes back only a raise of yours: a task's stricter pick stays, whatever the reviewer's prompt says. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.

@@ -8,7 +8,7 @@ export { baseBranchOf, baseGraphStanding, baseLayerState, type Freshness, graphF
 export { GraphUnusable, graphProblem, graphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 export { countedLanguages, gapFix, gapLine, gapState, gapText, installsTool, joinGaps, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, projectGapLines, reindexStep, repoLabel, TOOL_WARNING_SHARE, type ToolGap } from "./tool-gaps.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./graph-tools.ts";
-export { type Claim, handClaim, isBuilding, waitForClaim } from "./graph-tools-state.ts";
+export { type Claim, handClaim, isBuilding, minute, waitForClaim } from "./graph-tools-state.ts";
 export { firstBuildFailed, lacksBaseGraph, noGraph, startsFirstBuild } from "./missing-graph.ts";
 export { buildClaimed } from "./claimed-build.ts";
 export { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./project.ts";

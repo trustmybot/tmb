@@ -1,8 +1,8 @@
 // The build of the base branches' code graphs in a process of its own (`tmb dashboard --build-graph`, in
 // no help), which prints each repo's outcome as JSON. The dashboard starts it for one repo, and `tmb init`,
 // with a flag that builds only the repos whose graph is missing or behind, for the whole project. The
-// user's command for it is `tmb index`, which starts it with that flag for one repo, then renews what the
-// graph says is out of date. One such process builds at a time, under the project's claim.
+// user's command for it is `tmb index`, which starts it with that flag for one repo. One such process
+// builds at a time, under the project's claim.
 import path from "node:path";
 import { baseGraphStanding, buildClaimed, type Claim, cleanMessageOf, GraphUnusable, HandlerError, hasNoCommit, LeftToNewerReader, openProjectStore, PROJECT_DIR_NAME, projectRootOf, type Repo, repoOfRow, type Store, waitForClaim, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { ProjectContext } from "./config.ts";

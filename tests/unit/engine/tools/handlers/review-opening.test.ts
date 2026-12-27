@@ -232,7 +232,13 @@ describe("opening a review", () => {
     for (const review of REVIEWS) expect((await asyncRefusal(() => open(review))).message).toContain(`the last tip tmb made is ${made}`);
     git(project, "update-ref", `refs/heads/${FEATURE}`, made);
     commitFile(project, "moved.txt");
-    for (const review of REVIEWS) expect((await asyncRefusal(() => open(review))).message).toContain("does not hold the tip of its base branch");
+    for (const review of REVIEWS) {
+      const { message } = await asyncRefusal(() => open(review));
+      expect(message).toContain("does not hold the tip of its base branch");
+      // The project has no remote.
+      expect(message).toContain(`Merge the local base branch main into ${FEATURE}, then the branch is reviewed at its new tip`);
+      expect(message).not.toMatch(/fetch|push|pull request/u);
+    }
     expect(runs()).toBe(0);
   });
 
@@ -608,10 +614,10 @@ describe("tests of each strategy's own", () => {
     for (const review of ["standard", "deep", undefined]) {
       for (const panel of [null, opened]) {
         const openedBefore = review === "deep" ? "standard" : "deep";
-        /** The answer to `extra` beside the review, and the row it leaves, from the same row each time. */
+        /** The answer to `extra` beside the review, and the row it leaves, from the same row each time; without the review's time, which grows while the calls run. */
         const outcomeOf = async (extra: Record<string, unknown>) => {
           store.updateFeature(PLANNER, feature().id, { panel, openedReview: openedBefore });
-          const answer = await brief(PLANNER, { feature: FEATURE, ...(review === undefined ? {} : { review }), ...extra });
+          const { took: _took, ...answer } = await brief(PLANNER, { feature: FEATURE, ...(review === undefined ? {} : { review }), ...extra });
           const { updatedAt: _, ...row } = feature();
           return { answer, row };
         };

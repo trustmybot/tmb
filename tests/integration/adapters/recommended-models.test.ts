@@ -42,12 +42,12 @@ afterEach(() => {
 const context = () => ({ projectDir: project, questionUi: askUserQuestion, modelAdvice: adapter.recommendModels, host: adapter.id });
 
 describe("the session's questions on Claude Code", () => {
-  test("ask issue sync, the worker's model, the reviewer's and the curator's on one card, and no workflow, Opus at medium effort first, within the tool's limits", async () => {
+  test("ask issue sync, the worker's model and the reviewer's on one card, and no workflow, Opus at medium effort first, within the tool's limits", async () => {
     const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
     expect(layout.tool).toBe(ASK_TOOL.name);
     expect(layout.cards).toHaveLength(1);
     const asked = layout.cards.flatMap((card) => card.questions);
-    expect(asked.map((question) => question.header)).toEqual(["Issue sync", "Worker model", "Review model", "Curate model"]);
+    expect(asked.map((question) => question.header)).toEqual(["Issue sync", "Worker model", "Review model"]);
     for (const model of asked.slice(1)) {
       expect(model.options.map((option) => option.label)).toEqual(["Opus, medium effort (Recommended)", "Opus, high effort", "Sonnet, medium effort", "Same as this session"]);
       expect(model.multiSelect).toBe(false);
@@ -84,9 +84,9 @@ describe("the session's questions on Claude Code", () => {
 });
 
 const DEFAULTS: HostRoleModels = {
-  "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "claude-opus-5-6", effort: "medium" }, curator: { model: "claude-opus-5-6", effort: "medium" } },
-  codex: { worker: { model: "gpt-6.2-sol", effort: "medium" }, reviewer: { model: "gpt-6.2-sol", effort: "medium" }, curator: { model: "gpt-6.2-sol", effort: "medium" } },
-  antigravity: { worker: { model: "gemini-4-neon-medium" }, reviewer: { model: "gemini-4-neon-medium" }, curator: { model: "gemini-4-neon-medium" } },
+  "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "claude-opus-5-6", effort: "medium" } },
+  codex: { worker: { model: "gpt-6.2-sol", effort: "medium" }, reviewer: { model: "gpt-6.2-sol", effort: "medium" } },
+  antigravity: { worker: { model: "gemini-4-neon-medium" }, reviewer: { model: "gemini-4-neon-medium" } },
 };
 const IDS = HOST_ADAPTERS.map(({ id }) => id);
 const COMMAND = ["tmb"];
@@ -114,7 +114,7 @@ describe("the default pairs tmb init writes", () => {
     const lines = await init(IDS);
     expect(readSettings(store).role_models).toEqual(DEFAULTS);
     for (const id of IDS) {
-      for (const role of ["worker", "reviewer", "curator"]) {
+      for (const role of ["worker", "reviewer"]) {
         const { model, effort } = adapterById(id).recommendModels!.choices(role)[0]!;
         expect({ model, effort }).toEqual({ effort: undefined, ...DEFAULTS[id]![role]! });
       }
@@ -196,10 +196,10 @@ describe("a role on its default pair", () => {
   };
 
   for (const id of IDS) {
-    test(`${id}: the agent file and the command tmb role start builds name it, for the worker, the reviewer and the curator`, async () => {
+    test(`${id}: the agent file and the command tmb role start builds name it, for the worker and the reviewer`, async () => {
       await init(IDS);
       const files = agentFiles();
-      for (const role of ["worker", "reviewer", "curator"]) {
+      for (const role of ["worker", "reviewer"]) {
         expect(files[FILES[id]!.file(role)]!.split("\n")).toContain(FILES[id]!.model);
         const run = subagentRolesOf(store, id).find(({ name }) => name === role)!;
         expect(adapterById(id).roleCommand(run, "start line", project, project).argv.join(" ")).toContain(COMMANDS[id]!);
@@ -216,7 +216,7 @@ describe("the subagent roles' models at onboarding", () => {
       const on = { projectDir: project, modelAdvice: adapterById(id).recommendModels, host: id, questionUi: questionsAsGiven };
       const asked = async () => ((await onboardQuestions(store, planner, {}, on)).ask as Question[]).filter((question) => question.id.startsWith("role_model:"));
       const questions = await asked();
-      expect(questions.map((question) => question.id)).toEqual(["role_model:worker", "role_model:reviewer", "role_model:curator"]);
+      expect(questions.map((question) => question.id)).toEqual(["role_model:worker", "role_model:reviewer"]);
       for (const question of questions) {
         expect(question.options).toHaveLength(4);
         expect(question.options[0]).toMatchObject({ recommended: true, stored: true });

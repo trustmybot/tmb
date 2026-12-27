@@ -95,20 +95,21 @@ tmb closes the issue once every outcome is ticked or struck out. One that somebo
 
 Some projects run more tests on the base branch after a merge, or on a schedule. While tmb syncs the repo's pull requests, it tells every open planner session when one fails there and when it passes again, among the changes made outside this chat; without that, look at the result once the run ends, at the latest before your next pull request. When several sessions were told, claim the failure first. It is a fix task on a new feature branch, or a revert: `references/review-strategy.md`, "Three scopes, two stages".
 
-### Renew the code graph's areas and concepts
+### Update the code graph's areas and concepts
 
-A merge that renames, moves or removes code leaves the areas and concepts that name it out of date. No lookup renews them.
+A merge that changes, moves or removes code can leave the areas and concepts that name it outdated. No lookup updates them, and no other agent does: you planned the change, so its code is in your context. Do it after your own merge, and after a pull that brings others' commits.
 
 1. Run `git fetch` in the repo: the graph is read at the newest base commit the clone holds. With no remote there is nothing to fetch: skip this.
-2. Run `tmb index` in the background, with the repo's name in a workspace, such as `tmb index shop`. Do not ask the user first. One run covers every merge fetched.
-3. Read how it ended. A run that failed, or found a curator running, may also name entries out of date: take its own row.
+2. Run `tmb index`, with the repo's name in a workspace. Do not ask the user first.
 
-| It says | What you do |
-|---|---|
-| Every area and concept still matches code that exists | Nothing: no agent was started |
-| All were renewed or removed | Nothing |
-| Some are still out of date | Run it once more; tell the user what is left after that |
-| A curator is already running | Run it again once that one ends |
-| It failed | Tell the user the reason it gives |
+| After | Run | Update |
+|---|---|---|
+| Your own merge | `tmb index [<repo>] --commits <merge commit>`; for a merge that landed as several commits, `<base before it>..<its last commit>` | Every entry it lists, those in other areas too: your merge made them outdated |
+| A pull of others' commits | `tmb index [<repo>] --commits <old>..<new> --area <your area>`, from the base commit you last compared to the newest | Every entry it lists. The rest are counted, and are their planners' |
 
-None of these holds up other work. tmb never runs the command by itself: when you skip it, the entries stay out of date until a session start names them.
+You do not know the last commit you compared, as in a new session: start from the base commit of a week ago, `git log -1 --first-parent --before="1 week ago" --format=%h origin/<base>`; it prints nothing for a base branch younger than that: start from its first commit, `git rev-list --first-parent origin/<base> | tail -1`. An entry updated in between says so in its reason. No area is yours: leave `--area` out, and update the entries in areas no other open session works on, going by the names `session_message` lists; when unsure, update the entry.
+
+3. Update or remove each listed entry with the tmb-code-graph-knowledge skill, from the final diff.
+4. It lists nothing: you are done. It failed: tell the user the reason it gives.
+
+This holds up no other work. tmb never runs the command by itself, and a session start names only the entries the graph marks, whose code is gone or whose area's size moved by more than a quarter: when you skip it, a concept whose code changed in place stays wrong unseen.

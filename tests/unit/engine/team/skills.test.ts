@@ -81,8 +81,7 @@ describe("tmb's own skills", () => {
     const names = SKILLS.map((skill) => skill.name);
     for (const name of [...namedInRole(role), ...SKILLS.map((skill) => skill.prompt).flatMap(namedIn)]) expect(names).toContain(name);
     expect(namedInRole(role).length).toBeGreaterThan(0);
-    // The curator's skill is the planner's too, which also writes areas and concepts.
-    const preloaded = new Set(SUBAGENT_ROLES.filter((subagent) => subagent.name !== "curator").flatMap((subagent) => subagent.skills ?? []));
+    const preloaded = new Set(SUBAGENT_ROLES.flatMap((subagent) => subagent.skills ?? []));
     expect(preloaded.size).toBeGreaterThan(0);
     expect(namedInRole(role).sort()).toEqual(names.filter((name) => !preloaded.has(name)).sort());
   });

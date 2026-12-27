@@ -1542,29 +1542,23 @@ export function useGraphBuild() {
   });
 }
 
-/** What an update does now: it builds the graph, or an agent writes the areas and concepts that were out of date. */
-export type UpdateStep = { name: 'building' } | { name: 'writing'; areas: number; concepts: number };
+type OutdatedEntry = { name: string; reason: string; files: string[] };
 
-type KnowledgeNames = { areas: string[]; concepts: string[] };
-
-/** How an update ended, as `tmb index` counts and names it; `reason` says why it failed or what it is busy with. */
+/** How an update ended, as `tmb index` tells it. An update compares no commits, so `outdatedBefore` counts every entry the graph marks; `reason` says why it failed. */
 export type UpdateOutcome = {
-  state: 'done' | 'busy' | 'failed' | 'stopped';
-  runId: string | null;
-  nothingOutOfDate: boolean;
-  renewed: number;
-  removed: number;
-  left: number;
-  leftNames: KnowledgeNames;
-  removedUnasked: KnowledgeNames;
-  failedStep: UpdateStep['name'] | null;
+  state: 'done' | 'failed' | 'stopped';
+  compared: { from: string | null; to: string } | null;
+  areas: OutdatedEntry[];
+  concepts: OutdatedEntry[];
+  inOtherAreas: number;
+  outdatedBefore: number;
   reason: string | null;
 };
 
-/** What GET /api/graph/updates answers for one repo: its last update of areas and concepts here, `idle` when none; `repo` null in a project of one repo. */
+/** What GET /api/graph/updates answers for one repo: its last update here, `idle` when none; `repo` null in a project of one repo. */
 export type GraphUpdate =
   | { repo: string | null; state: 'idle' }
-  | { repo: string | null; state: 'running'; since: string; step: UpdateStep; runId: string | null; stopping: boolean }
+  | { repo: string | null; state: 'running'; since: string; stopping: boolean }
   | { repo: string | null; state: 'ended'; endedAt: string; outcome: UpdateOutcome };
 
 const GRAPH_UPDATES = 'graph/updates';
@@ -1597,7 +1591,7 @@ function useUpdateWrite(path: string) {
   });
 }
 
-/** Starts the update of a repo's areas and concepts, null in a project of one repo. */
+/** Starts the update of a repo's code graph, null in a project of one repo. */
 export const useGraphUpdateStart = () => useUpdateWrite('graph/update');
 /** Stops the running update of a repo. */
 export const useGraphUpdateStop = () => useUpdateWrite('graph/update/stop');

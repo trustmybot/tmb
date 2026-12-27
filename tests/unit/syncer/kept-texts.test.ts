@@ -125,7 +125,7 @@ describe("the answer", () => {
     const before = store.newestEventId();
     await expect(toolAs(PLANNER, "issue_answer_edits", { answers })).rejects.toThrow("ask the user");
     await expect(toolAs(PLANNER, "issue_answer_edits", { answers, said: " " })).rejects.toThrow("not blank");
-    for (const role of ["worker", "reviewer", "curator"]) await expect(toolAs({ ...PLANNER, role }, "issue_answer_edits", { answers, said: "Keep mine" })).rejects.toThrow();
+    for (const role of ["worker", "reviewer"]) await expect(toolAs({ ...PLANNER, role }, "issue_answer_edits", { answers, said: "Keep mine" })).rejects.toThrow();
     await tool("team_role_permission_set", { for_role: "worker", permission: "issue.update", change: "grant" });
     await expect(toolAs({ ...PLANNER, role: "worker" }, "issue_answer_edits", { answers, said: "Keep mine" })).rejects.toThrow("only the planner may pass");
     expect(states()).toEqual(["open"]);

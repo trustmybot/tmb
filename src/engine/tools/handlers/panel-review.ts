@@ -458,7 +458,7 @@ function newPanel(store: Store, baseRule: ReviewBaseRule, projectDir: string, fe
   // An open task would refuse its ruling, and a tip tmb did not make every report, once each reviewer had done its work; one whose base must be merged in first would need another review from the start.
   refuseReviewWithOpenTasks(store, feature, PANEL_NOT_OPENED.notDone, "asks for the panel again");
   requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED);
-  baseRule.require(dir, feature, tip, PANEL_NOT_OPENED.notDone);
+  const base = baseRule.require(dir, feature, tip, PANEL_NOT_OPENED.notDone);
   if (approval === undefined || approval.trim() === "") {
     throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up, and again to answer what the others found, so it opens only once the user said yes to it: ask the user first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
   }
@@ -466,7 +466,7 @@ function newPanel(store: Store, baseRule: ReviewBaseRule, projectDir: string, fe
   if (hosts.length < MIN_HOSTS) {
     throw refused(`a panel review needs at least ${MIN_HOSTS} hosts set up in the project that tmb has an adapter for, and ${hosts.length === 0 ? "none is" : `only ${hosts.join(", ")} is`}; the user sets up another with init, or the branch takes a standard or deep review`);
   }
-  return { commit: tip, hosts, approval: approval.replace(/\s+/gu, " ").trim(), at: new Date().toISOString() };
+  return { commit: tip, hosts, approval: approval.replace(/\s+/gu, " ").trim(), at: new Date().toISOString(), base };
 }
 
 /**

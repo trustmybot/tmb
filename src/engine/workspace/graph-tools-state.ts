@@ -273,7 +273,7 @@ export function recordFirstBuild(projectDir: string, repo: string | null, reason
   recordFailure(path.join(projectDir, PROJECT_DIR_NAME), repo, reason === null ? null : { cause: FIRST_BUILD, reason, at: new Date().toISOString() });
 }
 
-/** A failure's time as a sentence gives it. */
+/** A time as a sentence gives it. */
 export const minute = (time: number): string => `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /** Keeps a repo's failed build, or with null removes it; the file goes with its last entry. */

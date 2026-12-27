@@ -1,5 +1,5 @@
 // Opens the Code Graph in a DOM of its own process, as code-graph-walk-render.ts does, against answers that stand
-// in for the dashboard's server, presses its Update and Stop buttons, and prints what is shown at each step as JSON.
+// in for the dashboard's server, presses its Update, Stop and Copy request buttons, with and without a clipboard, and prints what is shown at each step as JSON.
 //
 // Usage: bun update-button-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -9,22 +9,23 @@ export type Shown = {
   /** The buttons of the top line, in their order; the search's stand from the start. */
   buttons: string[];
   button: { text: string; icon: string; disabled: boolean } | null;
-  updating: { text: string; hasIcon: boolean; href: string | null } | null;
+  updating: { text: string; hasIcon: boolean; links: number } | null;
   tip: string | null;
   refused: string | null;
-  end: { text: string; state: string; hasIcon: boolean; names: string | null } | null;
+  end: { text: string; state: string; hasIcon: boolean } | null;
+  dialog: { request: string; selected: string; hasFocus: boolean } | null;
 };
-type Moment = "current" | "stale" | "building" | "writing" | "reloaded" | "inRepo" | "onArea" | "stopping" | "ended" | "named" | "dismissed" | "endedBefore" | "refused" | "busy" | "area";
-export type UpdateReport = Record<Moment, Shown> & { posts: { path: string; body: unknown; token: string | null }[]; mapReads: { whileRunning: number; onceEnded: number } };
+type Moment = "current" | "stale" | "copied" | "noClipboard" | "clipboardRefused" | "closed" | "running" | "reloaded" | "onArea" | "stopping" | "ended" | "dismissed" | "endedBefore" | "refused" | "failed" | "area";
+export type UpdateReport = Record<Moment, Shown> & { posts: { path: string; body: unknown; token: string | null }[]; copies: string[]; mapReads: { whileRunning: number; onceEnded: number } };
 
-type El = { textContent: string | null; disabled: boolean; hidden: boolean; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void };
-type Dom = { IS_REACT_ACT_ENVIRONMENT?: boolean; document: { body: El; createElement(tag: string): El }; location: { hash: string } };
+type El = { textContent: string | null; value: string; selectionStart: number; selectionEnd: number; disabled: boolean; hidden: boolean; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void };
+type Dom = { IS_REACT_ACT_ENVIRONMENT?: boolean; document: { body: El; activeElement: El | null; createElement(tag: string): El }; location: { hash: string } };
 
 const BASE = { commit: "abcdefg", baseBranch: "main" };
-const STALE = { areas: ["web"], concepts: ["Paging", "Refund request"] };
+const STALE = { areas: ["web"], concepts: ["Paging", "Refund\nrequest"] };
 const NO_NAMES = { areas: [], concepts: [] };
-const RUNNING = { repo: "shop-api", state: "running", since: "2026-12-26T08:00:00.000Z", step: { name: "building" }, runId: null, stopping: false };
-const OUTCOME = { state: "done", runId: "RUN1", nothingOutOfDate: false, renewed: 1, removed: 1, left: 1, leftNames: { areas: ["web"], concepts: [] }, removedUnasked: { areas: [], concepts: ["Login"] }, failedStep: null, reason: null };
+const RUNNING = { repo: "shop-api", state: "running", since: "2026-12-26T08:00:00.000Z", stopping: false };
+const OUTCOME = { state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 1, reason: null };
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/code" });
@@ -55,6 +56,10 @@ async function main(): Promise<void> {
     if (read === "graph/area-map") mapReads++;
     return Response.json(answers()[read]);
   }) as unknown as typeof fetch;
+
+  const copies: string[] = [];
+  const clipboard = (value: unknown) => Object.defineProperty(navigator, "clipboard", { configurable: true, value });
+  clipboard({ writeText: async (text: string) => void copies.push(text) });
 
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ act, createElement }, { createRoot }, { QueryClient, QueryClientProvider }, { CodeView }] = await Promise.all([
@@ -90,20 +95,20 @@ async function main(): Promise<void> {
   const state = (): Shown => {
     const button = page.querySelector("[data-update] button");
     const updating = page.querySelector("[data-update] [data-status-tone]");
-    const link = page.querySelector("[data-update] a");
     const end = page.querySelector("[data-update-end]");
-    const names = end?.querySelector("dl");
+    const field = dom.document.body.querySelector('[role="dialog"] textarea');
     return {
-      buttons: Array.from(page.querySelectorAll('[data-update] button, [role="search"] button'), (el) => el.textContent ?? ""),
+      buttons: Array.from(page.querySelectorAll('[data-update] button, [data-copy-request] button, [role="search"] button'), (el) => el.textContent ?? ""),
       button: button && { text: button.textContent ?? "", icon: button.querySelector("svg")!.getAttribute("class")!, disabled: button.disabled },
-      updating: updating && { text: updating.querySelector(".sr-only")?.textContent ?? updating.textContent ?? "", hasIcon: updating.querySelector("svg") !== null, href: link?.getAttribute("href") ?? null },
+      updating: updating && { text: updating.querySelector(".sr-only")?.textContent ?? updating.textContent ?? "", hasIcon: updating.querySelector("svg") !== null, links: page.querySelectorAll("[data-update] a").length },
       tip: page.querySelector('[data-update] [role="tooltip"]')?.textContent ?? null,
       refused: page.querySelector('[data-update] [role="alert"]')?.textContent ?? null,
-      end: end && { text: end.querySelector("span")!.textContent ?? "", state: end.getAttribute("data-update-end")!, hasIcon: end.querySelector("svg") !== null, names: names && !names.hidden ? names.textContent : null },
+      end: end && { text: end.querySelector("span")!.textContent ?? "", state: end.getAttribute("data-update-end")!, hasIcon: end.querySelector("svg") !== null },
+      dialog: field && { request: field.value, selected: field.value.slice(field.selectionStart, field.selectionEnd), hasFocus: dom.document.activeElement === field },
     };
   };
 
-  const report = { posts } as unknown as UpdateReport;
+  const report = { posts, copies } as unknown as UpdateReport;
   await load();
   report.current = state();
   toUpdate = STALE;
@@ -111,19 +116,24 @@ async function main(): Promise<void> {
   report.area = state();
   await load();
   report.stale = state();
+  await press("[data-copy-request] button");
+  report.copied = state();
+  clipboard({ writeText: () => Promise.reject(new Error("denied")) });
+  await press("[data-copy-request] button");
+  report.clipboardRefused = state();
+  clipboard(undefined);
+  await load();
+  await press("[data-copy-request] button");
+  report.noClipboard = state();
+  await act(async () => dom.document.body.querySelector('[role="dialog"] button')!.click());
+  report.closed = state();
   await press("[data-update] button");
-  report.building = state();
-  update = { ...RUNNING, step: { name: "writing", areas: 1, concepts: 20 }, runId: "RUN1" };
-  await poll();
-  report.writing = state();
+  report.running = state();
   toUpdate = NO_NAMES;
   await load("#/code?area=web");
   report.onArea = state();
   await load();
   report.reloaded = state();
-  await load("#/code?repo=shop-api&account=octocat");
-  report.inRepo = state();
-  await load();
   await press("[data-update] button");
   report.stopping = state();
   const whileRunning = mapReads;
@@ -132,8 +142,6 @@ async function main(): Promise<void> {
   await poll();
   report.mapReads = { whileRunning, onceEnded: mapReads };
   report.ended = state();
-  await press("[data-update-end] button[aria-expanded]");
-  report.named = state();
   await press('[data-update-end] button[aria-label="Dismiss"]');
   report.dismissed = state();
   await load();
@@ -141,9 +149,9 @@ async function main(): Promise<void> {
   refusal = "api is being updated, and one repo is updated at a time; try again once it ended";
   await press("[data-update] button");
   report.refused = state();
-  update = { ...update, endedAt: "2026-12-26T08:20:00.000Z", outcome: { ...OUTCOME, state: "busy", renewed: 0, removed: 0, removedUnasked: NO_NAMES, reason: "a curator is running" } };
+  update = { ...update, endedAt: "2026-12-26T08:20:00.000Z", outcome: { ...OUTCOME, state: "failed", outdatedBefore: 0, reason: "its base branch has no commit" } };
   await poll();
-  report.busy = state();
+  report.failed = state();
 
   process.stdout.write(JSON.stringify(report));
   process.exit(0);

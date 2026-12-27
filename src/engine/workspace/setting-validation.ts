@@ -216,11 +216,17 @@ export function roleHostRefusal(role: string, host: string, setUp: readonly stri
   return `the role ${role}'s host must be a host set up in the project${setUp.length === 0 ? ", and none is" : `, ${setUp.join(" or ")}`}, got ${JSON.stringify(host)}`;
 }
 
+/** The role hosts without each entry in force (`before`) of a role that no longer exists, as withoutStalePairs does for the models. */
+export function withoutStaleHosts(store: Store, before: RoleHosts | null, hosts: RoleHosts): RoleHosts {
+  const created = new Set(store.listRoles().map((role) => role.name));
+  return Object.fromEntries(Object.entries(hosts).filter(([role, host]) => takesRoleModel(role, created) || before?.[role] !== host));
+}
+
 /** Why `hosts` cannot be stored, or null when it can: each role runs as a subagent, and each host is set up in the project. */
 export function roleHostsRefusal(store: Store, hosts: RoleHosts, setUp: readonly string[]): string | null {
   const created = new Set(store.listRoles().map((role) => role.name));
   const others = Object.keys(hosts).filter((role) => !takesRoleModel(role, created));
-  if (others.length > 0) return `a host is set for the worker, the reviewer, the curator or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
+  if (others.length > 0) return `a host is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
   for (const [role, host] of Object.entries(hosts)) {
     const refusal = roleHostRefusal(role, host, setUp);
     if (refusal !== null) return refusal;
@@ -352,7 +358,7 @@ function roleModels(value: unknown): HostRoleModels {
   return hosts;
 }
 
-/** Whether a role runs as a subagent, so takes a model of its own: the worker, the reviewer, the curator and the roles the project created. */
+/** Whether a role runs as a subagent, so takes a model of its own: the worker, the reviewer and the roles the project created. */
 function takesRoleModel(role: string, created: ReadonlySet<string>): boolean {
   return (isShippedRole(role) && role !== HUMAN_ROLE && role !== "planner") || created.has(role);
 }
@@ -378,14 +384,14 @@ export function withoutStalePairs(store: Store, before: HostRoleModels | null, m
 }
 
 /**
- * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer,
- * the curator and the roles the project created run as subagents; the planner and the Human do not.
+ * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer
+ * and the roles the project created run as subagents; the planner and the Human do not.
  */
 export function roleModelsRefusal(store: Store, models: HostRoleModels): string | null {
   const created = new Set(store.listRoles().map((role) => role.name));
   const others = [...new Set(Object.values(models).flatMap((pairs) => Object.keys(pairs)).filter((role) => !takesRoleModel(role, created)))];
   if (others.length === 0) return null;
-  return `a model is set for the worker, the reviewer, the curator or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
+  return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
 }
 
 /** Names joined with commas and the last one with `conjunction`, as "a, b and c". */

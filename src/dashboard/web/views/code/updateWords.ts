@@ -1,47 +1,51 @@
-// What the page says of the areas and concepts that no longer match the code, and of the update that renews them.
-import type { UpdateOutcome, UpdateStep } from '../../api/index.ts';
+// What the page says of the areas and concepts that no longer match the code and of the update of the code graph, and
+// the request that asks a planner to update them.
+import type { UpdateOutcome } from '../../api/index.ts';
 import { plural } from './navigation.tsx';
 import type { AreaMapData } from './types.ts';
 
 export type Stale = AreaMapData['toUpdate'];
-type Names = UpdateOutcome['leftNames'];
 
 const LIST = new Intl.ListFormat('en-GB');
 
-/** "1 area and 20 concepts", or null for none of either. */
-function countWords(areas: number, concepts: number): string | null {
-  const counts = [areas > 0 ? plural(areas, 'area') : null, concepts > 0 ? plural(concepts, 'concept') : null].filter((part) => part !== null);
+/** "1 area and 20 concepts", or null when nothing is stale. */
+function staleCount({ areas, concepts }: Stale): string | null {
+  const counts = [areas.length > 0 ? plural(areas.length, 'area') : null, concepts.length > 0 ? plural(concepts.length, 'concept') : null].filter((part) => part !== null);
   return counts.length === 0 ? null : LIST.format(counts);
 }
 
-export function staleWords({ areas, concepts }: Stale): string | null {
-  const count = countWords(areas.length, concepts.length);
-  return count === null ? null : `${count} ${areas.length + concepts.length === 1 ? 'needs' : 'need'} an update`;
+const byNumber = ({ areas, concepts }: Stale, one: string, many: string) => (areas.length + concepts.length === 1 ? one : many);
+
+export function staleWords(stale: Stale): string | null {
+  const count = staleCount(stale);
+  return count === null ? null : `${count} ${byNumber(stale, 'needs', 'need')} an update`;
 }
 
-export const stepWords = (step: UpdateStep) => (step.name === 'building' ? 'Building the code graph' : `An agent is updating ${countWords(step.areas, step.concepts) ?? 'areas and concepts'}`);
+const onOneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
+const named = (heading: string, names: readonly string[]) => (names.length === 0 ? [] : [[`${heading}:`, ...names.map((name) => `- ${onOneLine(name)}`)].join('\n')]);
+
+/** The request for a planner session; `repo` is null in a project of one repo, which has no name of its own. */
+export function updateRequest(stale: Stale, repo: string | null): string {
+  const where = repo === null ? "this project's repo" : `the repo ${repo}`;
+  const intro = `@bro In the code graph of ${where}, ${staleCount(stale)} no longer ${byNumber(stale, 'matches', 'match')} the code. Use the tmb-code-graph-knowledge skill to bring each one below up to date, or to remove it. This request approves nothing else.`;
+  return [intro, ...named('Areas', stale.areas), ...named('Concepts', stale.concepts)].join('\n\n');
+}
 
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
+function outdatedWords(count: number): string {
+  if (count === 0) return 'No area or concept is outdated.';
+  return count === 1 ? '1 area or concept is outdated.' : `${count} areas and concepts are outdated.`;
+}
+
 /** How an update ended, in one line. */
-export function endWords({ state, nothingOutOfDate, renewed, removed, left, reason }: UpdateOutcome): string {
-  const counts = `${renewed} renewed, ${removed} removed, ${left} left`;
+export function endWords({ state, outdatedBefore, reason }: UpdateOutcome): string {
   switch (state) {
-    case 'done': return nothingOutOfDate ? 'Nothing was out of date: every area and concept still matches code that exists.' : `Update done: ${counts}.`;
-    case 'busy': return 'Update not started: another agent is updating areas and concepts in this project. Try again once it has ended.';
-    case 'stopped': return renewed + removed + left > 0 ? `Update stopped: ${counts}.` : 'Update stopped.';
-    case 'failed': {
-      const changed = renewed + removed > 0 ? ` Before that: ${counts}.` : '';
-      return outputOf(reason) === null ? `Update failed: ${sentence(reason ?? 'it gave no reason')}${changed}` : `Update failed: it ended without a result. Its last output is below.${changed}`;
-    }
+    case 'done': return `The code graph is up to date. ${outdatedWords(outdatedBefore)}`;
+    case 'stopped': return 'Update stopped.';
+    case 'failed': return outputOf(reason) === null ? `Update failed: ${sentence(reason ?? 'it gave no reason')}` : 'Update failed: it ended without a result. Its last output is below.';
   }
 }
 
 /** A reason of several lines, the last output of a command that crashed, which stands under the line and not in it. */
 export const outputOf = (reason: string | null) => (reason?.includes('\n') ? reason : null);
-
-/** The names behind the line of an update's end, each list under what became of its entries. */
-export function namesBehind({ leftNames, removedUnasked }: UpdateOutcome): { heading: string; names: string[] }[] {
-  const lists = (what: string, { areas, concepts }: Names) => [{ heading: `Areas ${what}`, names: areas }, { heading: `Concepts ${what}`, names: concepts }];
-  return [...lists('still out of date', leftNames), ...lists('removed though the agent was not asked to', removedUnasked)].filter(({ names }) => names.length > 0);
-}

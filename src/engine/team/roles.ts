@@ -6,7 +6,7 @@ import { openProjectStore } from "../workspace/index.ts";
 import { type HostRoleModels, hostTakesEffort, readSettings } from "../workspace/index.ts";
 import { type ProjectRole, type RoleChange, SHIPPED_ROLES, type Store } from "../record/index.ts";
 import { projectSkillsOf } from "./project-skills.ts";
-import { CURATOR_FILE, REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
+import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
 import { FORMER_SKILLS } from "./skills.ts";
@@ -64,7 +64,7 @@ function shippedRole(file: RoleFile, extra: { ownWorktree?: boolean } = {}): Sub
 }
 
 /** The planner is the host's main agent, not a subagent, so it is not listed here. */
-export const SUBAGENT_ROLES: readonly SubagentRole[] = [shippedRole(WORKER_FILE, { ownWorktree: true }), shippedRole(REVIEWER_FILE), shippedRole(CURATOR_FILE)];
+export const SUBAGENT_ROLES: readonly SubagentRole[] = [shippedRole(WORKER_FILE, { ownWorktree: true }), shippedRole(REVIEWER_FILE)];
 
 /** Each former tool name, with the name the tool has now. Re-exported by src/engine/tools/former-names.ts. */
 export const FORMER_TOOLS: Readonly<Record<string, string>> = { team_role_change: "team_role_permission_set" };
@@ -143,17 +143,11 @@ export function roleEffort(store: Store, host: string, role: string): string | u
 
 /**
  * The grants and revokes in force: those of the roles tmb ships and of the roles the project created.
- * A role tmb ships takes none that were made for a project's own role of its name, whether that one stands or was deleted.
+ * Any other role holds only what every role may do.
  */
 export function roleChangesInForce(store: Store): RoleChange[] {
   const known = new Set<string>([...SHIPPED_ROLES, ...store.listRoles().map((role) => role.name)]);
-  return store.listChangesWithoutNamesakes().filter((change) => known.has(change.role));
-}
-
-/** Why a role tmb ships does not start or change here, in one line: the project has a role of its own by that name; null when it has none. */
-export function namesakeRefusal(store: Store, role: string): string | null {
-  if (!store.namesakes().some(({ name }) => name === role)) return null;
-  return `this project created its own role ${role} before tmb shipped one of that name, so neither starts: delete the project's with team_role_delete, and create it again under another name when it is still needed`;
+  return store.listRoleChanges().filter((change) => known.has(change.role));
 }
 
 /** Every subagent role in a project, each on the model the project set for it on `host` and with its permissions there: the ones tmb ships, then the ones the project created. */

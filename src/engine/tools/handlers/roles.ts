@@ -4,7 +4,7 @@
 import { PERMISSIONS, type Permission, agentGrantRefusal, consultantRefusal, DEFAULT_ROLES, defaultPermissions, effectivePermissions, isPermission, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
 import { readSettings, writeSetting } from "../../workspace/index.ts";
 import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
-import { detachRoleFromProjectSkills, namesakeRefusal, roleChangesInForce } from "../../team/index.ts";
+import { detachRoleFromProjectSkills, roleChangesInForce } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { AGENT_INSTRUCTIONS, agentStartLine, hostStartOf, type StartOn } from "./start-on.ts";
@@ -67,8 +67,6 @@ function viewOf(store: Store, role: string, changes: readonly RoleChange[]): Rol
 function refuseChange(store: Store, actor: Actor, role: string, permission: string, change: "grant" | "revoke", changes: readonly RoleChange[]): void {
   const refusal = roleChangeRefusal(role, permission, change);
   if (refusal !== null) throw new HandlerError("refused", refusal);
-  const namesake = namesakeRefusal(store, role);
-  if (namesake !== null) throw new HandlerError("refused", namesake);
   if (!isKnownRole(store, role)) throw new HandlerError("refused", `there is no role ${role}; create it first with team_role_create`);
   const agent = change === "grant" ? agentGrantRefusal(actor, role, permission as Permission, changes) : null;
   if (agent !== null) throw new HandlerError("refused", agent);
@@ -141,6 +139,8 @@ export function roleCreate(store: Store, actor: Actor, input: unknown, _context?
     const changes = changesInForce(store);
     for (const permission of permissions) refuseChange(store, actor, name, permission, "grant", changes);
     const defaults: ReadonlySet<string> = defaultPermissions(name);
+    // tmb once shipped a role `curator`, whose grants a new role of that name does not take over.
+    for (const permission of effectivePermissions(name, changes)) if (!defaults.has(permission)) store.recordRoleChange(actor, { role: name, permission, change: "revoke" });
     for (const permission of permissions.filter((permission) => !defaults.has(permission))) store.recordRoleChange(actor, { role: name, permission, change: "grant" });
     // The role's agent is an extension the caller signs; one deleted earlier comes back as installed.
     store.recordExtensionInstall({ kind: "agent", name, source: null, attachments: [consultant ? { role: name, consultant: true } : { role: name }] }, actor);
@@ -160,13 +160,12 @@ export type RoleDeleteResult = { id: string; name: string; revoked: Permission[]
 /** Deletes a role the project created, and revokes every permission it was granted, so a role made later under its name starts with none. */
 export function roleDelete(store: Store, actor: Actor, input: unknown, _context?: OperationContext): RoleDeleteResult {
   const { name } = validateInput<{ name: string }>("team_role_delete", roleDeleteSchema, input);
-  const namesake = store.namesakes().find((role) => role.name === name) ?? null;
-  if (isShippedRole(name) && namesake === null) throw new HandlerError("refused", `${name} is a role tmb ships, so it is not deleted`);
+  if (isShippedRole(name)) throw new HandlerError("refused", `${name} is a role tmb ships, so it is not deleted`);
   return store.transaction(() => {
-    const role = namesake ?? createdRole(store, name);
+    const role = createdRole(store, name);
     if (role === null) throw new HandlerError("not_found", `there is no role ${name} the project created`);
     const defaults = defaultPermissions(name);
-    const held = effectivePermissions(name, store.listRoleChanges());
+    const held = effectivePermissions(name, changesInForce(store));
     const granted = [...held].filter((permission) => !defaults.has(permission));
     for (const permission of granted) store.recordRoleChange(actor, { role: name, permission, change: "revoke" });
     store.deleteRole(actor, role.id);

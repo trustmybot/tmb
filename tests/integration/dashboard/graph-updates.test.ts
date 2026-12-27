@@ -1,5 +1,5 @@
 // The dashboard and the command its Update button runs, as processes: a small stand-in for `tmb index --json`,
-// which starts no agent, prints its lines as it goes, crashes when told to, and ends on SIGTERM alone. Stopping
+// which prints its step, crashes when told to, and ends on SIGTERM alone. Stopping
 // an update, or the dashboard, ends it.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -18,12 +18,11 @@ if (process.argv.slice(2).join(" ") !== "index --json") process.exit(2);
 if (existsSync("crash")) { console.error("code-graph did not load"); process.exit(1); }
 process.once("SIGTERM", () => {
   writeFileSync("stopped", "SIGTERM");
-  say({ event: "outcome", state: "stopped", runId: "RUN1", nothingOutOfDate: false, renewed: 1, removed: 0, left: 2, leftNames: { areas: ["web", "api"], concepts: [] }, removedUnasked: { areas: [], concepts: [] }, failedStep: null, reason: null });
+  say({ event: "outcome", state: "stopped", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null });
   process.exit(143);
 });
 say({ event: "step", step: "building" });
-say({ event: "step", step: "writing", areas: 3, concepts: 0 });
-say({ event: "run", runId: "RUN1" });
+writeFileSync("listens", "");
 setInterval(() => {}, 1000);
 `;
 
@@ -69,17 +68,20 @@ async function updateOnce(isReached: (update: any) => boolean): Promise<any> {
   throw new Error("the update did not get there");
 }
 
-test("an update shows its step and run while it runs, and Stop ends it by SIGTERM with its outcome", async () => {
+/** Waits until the command that runs listens for a stop. */
+const listening = () => updateOnce(() => existsSync(path.join(project, "listens")));
+
+test("an update shows that it runs, and Stop ends it by SIGTERM with its outcome", async () => {
   await post("graph/update");
-  expect(await updateOnce((u) => u.runId === "RUN1")).toMatchObject({ repo: null, state: "running", step: { name: "writing", areas: 3, concepts: 0 } });
+  expect(await listening()).toMatchObject({ repo: null, state: "running", stopping: false });
   await post("graph/update/stop");
-  expect(await updateOnce((u) => u.state === "ended")).toMatchObject({ outcome: { state: "stopped", renewed: 1, left: 2, leftNames: { areas: ["web", "api"] } } });
+  expect(await updateOnce((u) => u.state === "ended")).toMatchObject({ outcome: { state: "stopped", compared: null, reason: null } });
   expect(readFileSync(path.join(project, "stopped"), "utf8")).toBe("SIGTERM");
 });
 
 test("stopping the dashboard ends the update that runs before the dashboard is gone", async () => {
   await post("graph/update");
-  await updateOnce((u) => u.runId === "RUN1");
+  await listening();
   await dashboard!.stop();
   dashboard = null;
   expect(existsSync(path.join(project, "stopped"))).toBe(true);

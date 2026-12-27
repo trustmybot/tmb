@@ -92,7 +92,7 @@ tmb is set up for Claude Code. Next:
 | `tmb role start <role> --resume <question> [--max-usd <amount>]` | Continues a role that asked a question with `question_ask`, once `question_answer` saved the answer: its next turn in the same conversation, on the host, model, folder and billing of the run that asked, as a run of its own. `--max-usd` sets another limit for this start on the API. Refused, before the host starts, for a question with no answer or one continued already, and where the conversation cannot go on, naming what to do instead. A start whose role asks prints the question and exits 0 ([ADAPTERS.md](../architecture/ADAPTERS.md#a-role-that-asks-a-question)) | None |
 | `tmb role start planner --host <id> --server <url> --model <name> [--effort <effort>] [<first words>...]` | Opens an interactive planner session on a local model server in the project folder (Claude Code or Codex), with optional first words as its opening prompt. Every role started from that session runs on the session's server unless its own `role_models` pair names another local server, with no credentials sent, and its record holds the server's model, provider `local` and no price. To fit a 64k window, the session leaves out built-in tools outside the host's core set (`Read`, `Edit`, `Write`, `Bash` and `Skill` on Claude Code) and other MCP servers on Claude Code. Of tmb's own tools outside the planner's short list (such as `settings_set`, `doc`, `task_list`, `code_search` and most `code_graph_*` tools) it leaves out only the definitions: the planner reaches each one its role may use by name with `tool_call`. On Codex it runs with `approval_policy="on-request"` in `workspace-write`, so starting a role asks once to escalate past Codex's sandbox, which blocks the network and cannot hold a second Codex ([ADAPTERS.md](../architecture/ADAPTERS.md#the-planner-on-a-local-model)) | None |
 | `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
-| `tmb freeze --reason <text>` | Freezes all work in the project: every agent start whose role the host names (a worker's, a reviewer's, the curator's, a created role's), `task_start` and `task_close` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
+| `tmb freeze --reason <text>` | Freezes all work in the project: every agent start whose role the host names (a worker's, a reviewer's, a created role's), `task_start` and `task_close` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb unfreeze` | Lifts the freeze, so the work goes on ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb skill list` | Lists the project and published skills installed, each with its source and the roles it is attached to ([4_EXTENDING.md](../flows/4_EXTENDING.md#skills)). | None |
 | `tmb skill vet --from <git url> [--path <folder>] [--ref <ref>]` | Reads a published skill from git without installing it: its tier, its commit, its files and the tools it asks for, and the draft command pinned to that commit. It keeps no files: make the draft and read it there ([4_EXTENDING.md](../flows/4_EXTENDING.md#a-published-skill-from-git)). | None |
@@ -110,7 +110,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 
 - **It detects supported hosts.** With none installed, init stops before making changes. See the [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) for each host.
 - **In a linked git worktree outside its project's folder there is nothing to set up.** It says that the folder is a linked worktree whose project it already uses, naming the main checkout, changes nothing and exits 0. Every other command there already acts on that project. In a repo whose project sits in a subfolder, this holds in that subfolder of the worktree and below it.
-- **It configures all installed supported hosts by default** and records each role in `host_roles`, and a default model for the worker, the reviewer and the curator in `role_models` where a host has none ([CONFIG.md](../architecture/CONFIG.md#the-default-models)). Existing settings are kept.
+- **It configures all installed supported hosts by default** and records each role in `host_roles`, and a default model for the worker and the reviewer in `role_models` where a host has none ([CONFIG.md](../architecture/CONFIG.md#the-default-models)). Existing settings are kept.
 - **It takes three flags:**
 
   | Flag | Does |
@@ -154,7 +154,7 @@ Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`
 When a planner's session starts and the base branch or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
-- **It asks you the account, issue sync, under participating whose mentions count, the issue lists, each role's model and how each host is billed** with the host's question UI: cards by AskUserQuestion in Claude Code and by `ask_question` in Antigravity, whose layout is not yet seen in a real session, and a form in Codex, which tmb's tool server asks for with no change to your Codex settings. A session whose tool is missing, refused or cancelled, or whose form is declined, cancelled or cannot be shown, gets them as numbered text.
+- **It asks you the account, issue sync, under participating whose mentions count, the issue lists, each role's model and how each host is billed** with the host's question UI: cards by AskUserQuestion in Claude Code and by `ask_question` in Antigravity, and a form in Codex, which tmb's tool server asks for with no change to your Codex settings. A session whose tool is missing, refused or cancelled, or whose form is declined, cancelled or cannot be shown, gets them as numbered text.
 
 | Tool | Does |
 |---|---|
@@ -361,7 +361,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb issue list [--state open\|closed\|all] [--limit <n>] [--offset <n>] [--repo <name>] [--milestone <title>]` | List the open issues, newest first, or the closed ones or all, one page at a time. When more remain, the last line says how many and the `--offset` that reads them. `--repo` keeps the issues of one repo, by its workspace name; `--milestone` keeps those in the milestone of that title, of that repo with `--repo`. |
 | `tmb issue show <id>` | Show an issue with its notes and decisions, or a pull request the record holds with its reviews and comments |
 | `tmb search <words> [--area <name>] [--type concept\|area\|code\|issue] [--limit <n>] [--repo <name>]` | Search by a topic or a question: up to three concepts and up to three areas, each kind ranked by itself, then code, then issues, notes, decisions and pull request reviews, each group under its heading. `--area` keeps to one area and those nested in it, and leaves issues out; when no concept or area there matches, it names up to three of each from outside. Concepts come first, unless only an area is named exactly as the query. An area and a concept are found by their everyday search words too, which are not shown. `--type` searches one of the four. `--limit` is the most concepts, the most areas and the most of each other group. In a workspace, code is searched in the repo you are in, or the one `--repo` names. While a repo's code graph is not built, has an older schema or cannot be read, a search with neither filter still shows issues and says why code was not searched. Before it brings a graph that is behind up to date, it says so on stderr. When the graph is incomplete, its warning goes to stderr, or with `--json` into `warning`. When a newer tmb or code-graph wrote the graph, this tmb leaves it as it is, so its answers may be behind until tmb is updated: a notice says so on stderr, or with `--json` in `newerReader`. `--json` gives one object with `topics`, `code` and `issues`, each left out when not searched. |
-| `tmb index [<repo>]` | Bring a repo's code graph up to date, then have one agent renew the areas and concepts that are out of date ([Renewing areas and concepts](#renewing-areas-and-concepts)) |
+| `tmb index [<repo>] [--commits <range>] [--area <name>]` | Bring a repo's code graph up to date and list the areas and concepts those commits made outdated ([Updating areas and concepts](#updating-areas-and-concepts)) |
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb session list` | List the open planner sessions, on every host: each one's address, its host, whether it is at work or idle, and the name its host shows. A session with no address gets one now |
 | `tmb session rename <address> <new address>` | Give a planner session, open or closed, another address: one word of at most 32 characters. One that another session has is refused, naming who has it. The user only, on a terminal: it asks you to type yes. |
@@ -388,47 +388,40 @@ To look code up yourself, run the `code-graph` command in the repo; `code-graph 
 
 Unlike the agents' tools, the command cannot read the code as a task or a feature branch sees it. It also reads the graph as tmb last brought it up to date, and says when that is behind HEAD.
 
-### Renewing areas and concepts
+### Updating areas and concepts
 
-**`tmb index [<repo>]` brings one repo's code graph up to date, then starts one [curator](../architecture/ROLES.md#curator) that renews the areas and concepts the graph marks out of date.** A lookup brings the graph up to date by itself, but never rewrites an area or a concept.
+**`tmb index [<repo>]` brings one repo's code graph up to date. With `--commits` it lists the areas and concepts that those commits made outdated, for the planner to update. It starts no agent and writes no area or concept.** A lookup brings the graph up to date by itself, but never says what a commit made outdated.
 
-- **What counts.** Broken areas, areas for review and broken concepts. Files in no area and code in no concept do not count. The marks show whether the code and the design page each entry names still exist, and whether an area's size moved by more than a quarter. An entry whose code changed in place is not marked, so its text may no longer fit.
-- **Nothing out of date.** It says that every area and concept still matches code that exists, and starts no agent.
-- **It does not ask.** It says how many areas and concepts are out of date and starts the agent, which spends tokens as any role does. The agent's model and effort are the curator's in [`role_models`](../architecture/CONFIG.md).
-- **The result is read from the graph, not from the agent.** Removed: the entry is gone. Renewed: it is no longer out of date. Left: it still is, and is named. An entry that is gone although the agent was not given it is named too. The agent's own report follows. Run the command again to go on with what was left.
+- **`--commits <commit>`** compares what one commit changed, such as the merge of a pull request. **`--commits <old>..<new>`** compares a range, such as the one `git pull` prints. The end may be older than the newest base commit, but must be on the base branch. tmb does not remember which commits were compared: several planner sessions share a clone, and a commit one of them compared may still be news to another.
+- **What it lists.** Each entry comes with its reason and the changed files behind it:
+  - **Marked by the graph:** code, a design page or every file it names is gone, or an area's size moved by more than a quarter, and the commits touched what it names.
+  - **Changed in place:** the commits changed lines inside a function or a file the concept is anchored to. Its text may still be true. When the concept was written again after the last of these commits to touch each changed file, the reason says so with the time, as in `written again since, at 2026-12-27 07:19 UTC: check that it covers this change`: its writer may have seen only a later change.
+- **What it counts only.** Entries the graph marked before these commits, and with `--area` those of other areas. Files in no area and code in no concept do not count.
+- **`--area <name>`** lists the entries of that area and those nested in it, and those that belong to no area.
+- **Without `--commits`** it brings the graph up to date and counts the marked entries.
 - **The repo.** A workspace needs a repo's name; a project of one repo takes none.
-- **The agent's host.** The one `role_hosts.curator` names, else the host of the session the command runs in, else that of the project's newest planner session, else the one host whose role in `host_roles` is planner. A session whose host is no longer set up in the project is passed over. With several planner hosts it is refused, naming them and `role_hosts.curator`; so it is when `role_hosts.curator` names a host that is not set up.
-- **When it runs.** When you run it, and when the planner does: after each merge into the base branch, and when a session start names entries out of date. A task's close is too early, as a concept can only name code on the base branch. tmb never starts it by itself.
-- **A frozen project.** The graph is built, and the agent's start is refused with who froze the project and why.
-- **Who may run it.** You, also with the Update button of the dashboard's Code Graph page, which runs this command for the repo shown, and the planner. A worker's, a reviewer's or a curator's session is refused before anything is built.
-- **One curator at a time.** While a curator runs in the project, a second `tmb index` starts none, says that one is running and exits 1. A run whose process is gone does not count. When the record names no process of a run, it counts until it [may have stalled](#check-this-machine-and-project).
-- **Ctrl+C** or SIGTERM ends the build or the agent too. What the agent wrote until then stays, and so does the built graph. The agent's run is recorded as stopped, with the cause `canceled`.
-- **Exit code.** 0 when the agent ended well, also when it left entries, or when nothing was out of date; 130 after SIGINT and 143 after SIGTERM; 2 for a usage mistake; 1 for everything else.
+- **When it runs.** When you run it, and when the planner does, without asking: after a merge into the base branch and after a pull. A task's close is too early, as a concept can only name code on the base branch. tmb never starts it by itself. The Update button of the dashboard's Code Graph page runs it without `--commits`, then offers a request to copy into a planner's chat that names the outdated entries.
+- **Ctrl+C** or SIGTERM ends the build too; a graph that was built stays.
+- **Exit code.** 0 when it ended well, whether or not it lists entries; 130 after SIGINT and 143 after SIGTERM; 2 for a usage mistake; 1 for everything else.
 
 #### The lines of `tmb index --json`
 
-Stdout holds one JSON object per line and nothing else; the agent's report and every message go to stderr. `event` says which line it is, and the outcome is the last. A stream that ends without an outcome is a crash: tmb could not run at all, as when code-graph does not load, or the process was killed. The reason is on stderr where there is one. A usage mistake, exit code 2, prints no line either. The type is `IndexLine` in [knowledge-renewal.ts](../../src/engine/session/knowledge-renewal.ts).
+Stdout holds one JSON object per line and nothing else; every message goes to stderr. `event` says which line it is, and the outcome is the last. A stream that ends without an outcome is a crash: tmb could not run at all, as when code-graph does not load, or the process was killed. The reason is on stderr where there is one. A usage mistake, exit code 2, prints no line either. Its type in the code is `IndexLine`.
 
 ```json
 {"event":"step","step":"building"}
-{"event":"step","step":"writing","areas":2,"concepts":2}
-{"event":"run","runId":"01MAS3K7Q2V9X4B8N6T1C5D0EF"}
-{"event":"outcome","state":"done","runId":"01MAS3K7Q2V9X4B8N6T1C5D0EF","nothingOutOfDate":false,"renewed":1,"removed":1,"left":2,"leftNames":{"areas":["billing","shop"],"concepts":[]},"removedUnasked":{"areas":[],"concepts":[]},"failedStep":null,"reason":null}
+{"event":"outcome","state":"done","compared":{"from":"3712593cc26882cf166b158c9b5b2e483bda7bcf","to":"4f518c79bd66932be35f694fe329e7369c7141c9"},"areas":[],"concepts":[{"name":"Price rule","reason":"changed in place: src/price.ts#priceOf; its text may still be true","files":["src/price.ts"]}],"inOtherAreas":2,"outdatedBefore":5,"reason":null}
 ```
 
 | `event` | Field | Holds |
 |---|---|---|
-| `step` | `step` | The step that starts: `building` the graph, or `writing` the entries. The `writing` line comes when the agent is about to start: none comes when nothing is out of date, another curator runs or the start is refused |
-| `step` | `areas`, `concepts` | With `writing` alone: how many of each are out of date |
-| `run` | `runId` | The agent's run in the record, printed once its session claimed it. No such line comes when no session did |
-| `outcome` | `state` | `done`; `busy` when another curator runs already, so none was started; `failed`; or `stopped` after a signal |
-| `outcome` | `runId` | The run of the agent this call started. For `busy`, the run that is in the way. `null` when no agent ran, or the record holds no run of it |
-| `outcome` | `nothingOutOfDate` | `true` when the graph was read and nothing was out of date, so no agent started |
-| `outcome` | `renewed`, `removed`, `left` | How many of the entries given to the agent are no longer out of date, are gone, and are still out of date. When no agent ran, `left` counts what is out of date. All 0 when it ended before the graph was read |
-| `outcome` | `leftNames` | The names `left` counts, as `areas` and `concepts` |
-| `outcome` | `removedUnasked` | The names of entries that are gone since the agent started although it was not given them, as `areas` and `concepts` |
-| `outcome` | `failedStep` | The step that failed, `building` or `writing`, a refused start of the agent among the latter; `null` unless `state` is `failed`, and for a call refused before its first step, such as one from a worker's session or with a wrong repo name |
-| `outcome` | `reason` | Why it failed, or what it is busy with, in one line; `null` unless `state` is `failed` or `busy` |
+| `step` | `step` | The step that starts: `building` the graph |
+| `outcome` | `state` | `done`, also when it lists entries; `failed`; or `stopped` after a signal |
+| `outcome` | `compared` | The two commits compared, `from` and `to`; `from` is `null` before a repo's first commit. `null` without `--commits`. A range is compared from where its two ends part, so only commits of the newer end count |
+| `outcome` | `areas`, `concepts` | The entries the commits made outdated, each with its `name`, `reason` and changed `files`; empty without `--commits` |
+| `outcome` | `inOtherAreas` | With `--area`, how many more entries the commits made outdated in other areas |
+| `outcome` | `outdatedBefore` | How many entries the graph marks that the commits did not touch, in the area asked for when one is |
+| `outcome` | `reason` | Why it failed, in one line; `null` unless `state` is `failed` |
 
 ### Closing a task
 

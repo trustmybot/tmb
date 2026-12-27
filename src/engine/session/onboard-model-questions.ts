@@ -5,13 +5,9 @@ import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { recommendedFirst } from "./onboard-options.ts";
 import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES, withoutBilling } from "../team/index.ts";
 import { hostNameOf, hostTakesServer, LOCAL_MODEL_FORM, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
-import { REVIEWER, WORKER } from "../record/index.ts";
 
 /** The card's topic for each subagent role tmb ships; a role not here is named alone. */
-const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", reviewer: "Review model", curator: "Curate model" };
-
-/** The roles whose question offers the local models found: each such list is long, and with a third one a host's answer no longer fits. Any other role takes one typed, or with settings_set. */
-const LOCAL_OFFER_ROLES: readonly string[] = [WORKER, REVIEWER];
+const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", reviewer: "Review model" };
 
 /** The answer that a role has no model of its own on a host without hosted model advice: it removes the role's stored pair. */
 export const HOST_DEFAULT_MODEL = "host-default";
@@ -110,15 +106,20 @@ function roleModelQuestion(
   const choices = advice?.choices(role) ?? [];
   if (choices.length === 0 && local.offered.length === 0 && !answering) return null;
 
+  const plain = (pair: RoleModel) => advice?.plainPair?.(pair) ?? pair;
+  const runsAsStored = (choice: RoleModel) => stored !== undefined && sameRoleModel(plain(choice), plain(stored));
+
   const options: QuestionOption[] = [];
   if (choices.length > 0) {
     for (const [at, choice] of choices.entries()) {
+      const isStored = runsAsStored(choice);
       options.push({
-        value: roleModelText(choice),
+        // The stored pair itself, so picking the option writes nothing.
+        value: roleModelText(isStored ? stored! : choice),
         label: choice.label,
         detail: choice.detail,
         ...(at === 0 ? { recommended: true as const, reason: choice.reason ?? "it is the pair your host recommends for this work" } : {}),
-        ...(stored !== undefined && sameRoleModel(choice, stored) ? { stored: true as const } : {}),
+        ...(isStored ? { stored: true as const } : {}),
       });
     }
   } else {
@@ -135,7 +136,7 @@ function roleModelQuestion(
   const onSession = choices.length > 0 && stored !== undefined && isSessionModel(stored);
   const storedInOffered =
     stored !== undefined &&
-    (choices.some((choice) => sameRoleModel(choice, stored)) || local.offered.some((entry) => isStoredLocal(entry.pair, stored)));
+    (choices.some(runsAsStored) || local.offered.some((entry) => isStoredLocal(entry.pair, stored)));
   // A stored pair that neither the host nor local discovery offers is offered too, so the Human can keep it.
   if (stored !== undefined && !onSession && !storedInOffered) {
     const detail = "The model set now";
@@ -189,6 +190,5 @@ export function roleModelQuestions(
   const local = prepareLocalModels(takesServer ? (options.localModels ?? []) : []);
   const answering = takesServer && options.answering === true;
   const unbilled = (pair: RoleModel | undefined) => (pair === undefined ? undefined : withoutBilling(pair));
-  const none = prepareLocalModels([]);
-  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, unbilled(stored?.[role.name]), options.host, LOCAL_OFFER_ROLES.includes(role.name) ? local : none, answering)).filter((question): question is Question => question !== null);
+  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, unbilled(stored?.[role.name]), options.host, local, answering)).filter((question): question is Question => question !== null);
 }
