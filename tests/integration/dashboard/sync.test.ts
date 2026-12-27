@@ -1,10 +1,10 @@
 // The Sync card of the Manage drawer: what the project sends to GitHub, saved through the engine's setting write,
 // and the posts that wait. The project has no remote, so nothing here reaches GitHub.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { syncChoice } from "../../../src/dashboard/routes/sync.ts";
+import { saveSyncChoice, syncChoice } from "../../../src/dashboard/routes/sync.ts";
 import type { ProjectSync } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, openProjectStore, readSettings, type Settings, type Store, SYNCER, writeSetting } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
@@ -64,6 +64,62 @@ const queueIssue = (title: string, why?: string): string =>
     return issueId;
   });
 
+const askNote = (issueId: string): string =>
+  inStore((store) => store.pendingPosts.ask(HUMAN, { commentId: store.appendComment(HUMAN, { issueId, kind: "note", body: "A thought" }) }).id);
+
+/** Every post still queued. Read from the record: a page's read may start a sync, which drops posts itself. */
+const queued = () => inStore(syncChoice).posts.map(({ kind, issue_title, state }) => [kind, issue_title, state]);
+const save = (push: string[], readList: string[]) => inStore((store) => saveSyncChoice(store, HUMAN, { push, read: readList }));
+
+/** Edits config.toml as a person does, with no word to tmb. */
+function editConfig(from: string, to: string): void {
+  const before = configFile();
+  expect(before).toContain(from);
+  writeFileSync(path.join(dir, ".tmb", "config.toml"), before.replace(from, to));
+}
+
+describe("a save drops at once what is no longer sent", () => {
+  const sends = (...push: ("fields" | "issues" | "notes" | "decisions")[]): Settings["sync"] => ({ issues: { direction: "bidirectional", push } });
+
+  test("so kinds turned off and on again publish nothing that waited, a refused post too", () => {
+    setSync(sends("issues", "notes"));
+    const id = queueIssue("Waits");
+    askNote(id);
+    queueIssue("Refused", "too long");
+    expect(queued()).toHaveLength(3);
+    save(["notes"], ["issues", "notes"]);
+    expect(queued()).toEqual([]);
+    save(["issues", "notes"], ["notes"]);
+    expect(queued()).toEqual([]);
+  });
+
+  test("a kind taken out by hand and then turned on publishes nothing that waited", () => {
+    setSync(sends("fields", "issues"));
+    queueIssue("Waits");
+    editConfig('"issues"', '"notes"');
+    expect(inStore(syncChoice).posts).toMatchObject([{ issue_title: "Waits", left: true }]);
+    save(["fields", "issues"], ["fields", "notes"]);
+    expect(queued()).toEqual([]);
+  });
+
+  test("a stale save and a refused one drop nothing", () => {
+    setSync(sends("fields", "issues"));
+    queueIssue("Waits");
+    editConfig('"issues"', '"notes"');
+    expect(() => save([], ["fields", "issues"])).toThrow("changed since this page read it");
+    expect(() => save(["everything"], ["fields", "notes"])).toThrow("sync.issues.push takes");
+    expect(queued()).toEqual([["issues", "Waits", "waiting"]]);
+  });
+
+  test("a post being sent is left", () => {
+    setSync(sends("issues"));
+    const issueId = queueIssue("On its way");
+    inStore((store) => store.pendingPosts.update(SYNCER, store.pendingPosts.liveOf({ issueId })!.id, { state: "sending" }));
+    save([], ["issues"]);
+    expect(queued()).toEqual([["issues", "On its way", "sending"]]);
+  });
+});
+
 describe("the route", () => {
   test("with nothing set answers every kind and an empty list", async () => {
     expect(await read()).toEqual({ kinds: KINDS, push: [], sync_off: false, issues_off: false, own_repos: [], posts: [] } as unknown as ProjectSync);
@@ -108,34 +164,49 @@ describe("the route", () => {
     expect(await read()).toMatchObject({ push: [], sync_off: false, issues_off: true });
   });
 
-  test("names each repo with its own choice and what it sends, whether or not its posts follow the project", async () => {
-    for (const name of ["api", "web", "docs"]) gitRepo(path.join(dir, name), { "README.md": "one\n" });
-    inStore((store) => {
-      writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["notes", "issues"] } });
-      writeSetting(store, HUMAN, "repos", {
-        api: { base_branch: "main", sync: { issues: { push: ["issues"] } } },
-        web: { base_branch: "main", sync: { issues: { direction: "pull" } } },
-        docs: { base_branch: "main", sync: { mentions_from: "members" } },
-      });
-      for (const name of ["api", "docs"]) store.pendingPosts.ask(HUMAN, { issueId: store.createIssue(HUMAN, { title: name, repoId: store.registerRepo(HUMAN, name) }) });
-    });
-    const { own_repos, posts } = await read();
-    expect(own_repos).toEqual([
-      { repo: "api", push: ["issues"], sync_off: false, issues_off: false },
-      { repo: "web", push: [], sync_off: false, issues_off: false },
-    ]);
-    expect(posts.map(({ issue_title, follows_project }) => [issue_title, follows_project])).toEqual([["api", false], ["docs", true]]);
-  });
-
-  test("says what holds a post back in its own repo, and nothing of a kind that repo no longer sends", () => {
-    const own: Record<string, Settings["sync"]> = { on: {}, off: { enabled: false }, unread: { issues: { enabled: false } }, left: { enabled: false, issues: { push: [] } } };
+  /** A workspace of repos, each with its own `sync` and one queued issue named after it. */
+  const workspace = (sync: Settings["sync"], own: Record<string, Settings["sync"]>) => {
     for (const name of Object.keys(own)) gitRepo(path.join(dir, name), { "README.md": "one\n" });
     inStore((store) => {
-      writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["issues"] } });
-      writeSetting(store, HUMAN, "repos", Object.fromEntries(Object.entries(own).map(([name, sync]) => [name, { base_branch: "main", sync: sync! }])));
+      writeSetting(store, HUMAN, "sync", sync);
+      writeSetting(store, HUMAN, "repos", Object.fromEntries(Object.entries(own).map(([name, each]) => [name, { base_branch: "main", sync: each! }])));
       for (const name of Object.keys(own)) store.pendingPosts.ask(HUMAN, { issueId: store.createIssue(HUMAN, { title: name, repoId: store.registerRepo(HUMAN, name) }) });
     });
-    expect(inStore(syncChoice).posts.map(({ issue_title, held_by }) => [issue_title, held_by])).toEqual([["on", null], ["off", "sync"], ["unread", "issues"], ["left", null]]);
+  };
+
+  test("lists a repo with its own list or pull, and one that follows the project with something else on or off, but none that changes nothing", async () => {
+    workspace(
+      { issues: { direction: "bidirectional", push: ["notes", "issues"] } },
+      { api: { issues: { push: ["issues"] } }, web: { issues: { direction: "pull" } }, docs: { mentions_from: "members" }, same: { enabled: true }, off: { enabled: false }, unread: { issues: { enabled: false } } },
+    );
+    expect((await read()).own_repos).toEqual([
+      { repo: "api", follows_project: false, push: ["issues"], sync_off: false, issues_off: false },
+      { repo: "off", follows_project: true, push: ["notes", "issues"], sync_off: true, issues_off: false },
+      { repo: "unread", follows_project: true, push: ["notes", "issues"], sync_off: false, issues_off: true },
+      { repo: "web", follows_project: false, push: [], sync_off: false, issues_off: false },
+    ]);
+  });
+
+  test("lists a repo that only turns sync on while the project's is off, and holds back none of its posts", async () => {
+    workspace({ enabled: false, issues: { direction: "bidirectional", push: ["issues"] } }, { on: { enabled: true }, plain: { mentions_from: "members" } });
+    const { sync_off, own_repos, posts } = await read();
+    expect(sync_off).toBe(true);
+    expect(own_repos).toEqual([{ repo: "on", follows_project: true, push: ["issues"], sync_off: false, issues_off: false }]);
+    expect(posts.map(({ issue_title, held_by }) => [issue_title, held_by])).toEqual([["on", null], ["plain", "sync"]]);
+  });
+
+  test("judges each post by the settings in force for its own repo: what holds it back, or that its kind has left", () => {
+    workspace(
+      { issues: { direction: "bidirectional", push: ["issues"] } },
+      { on: {}, off: { enabled: false }, unread: { issues: { enabled: false } }, left: { enabled: false, issues: { push: [] } }, pull: { issues: { direction: "pull" } } },
+    );
+    expect(inStore(syncChoice).posts.map((each) => [each.issue_title, each.follows_project, each.held_by, each.left])).toEqual([
+      ["on", true, null, false],
+      ["off", true, "sync", false],
+      ["unread", true, "issues", false],
+      ["left", false, null, true],
+      ["pull", false, null, true],
+    ]);
   });
 
   test("lists the queued posts, the refused first, each with its reason and its issue", async () => {
@@ -167,7 +238,7 @@ describe("the Sync card", () => {
     const views = await page([{ wait: "Sync is off, so nothing chosen here is sent to GitHub" }, { check: "New issues" }, { click: "Save" }, { click: "Keep editing" }, { click: "Discard" }]);
     expect(views[0]!.links["Waits"]).toBe(`#/issues/${id}`);
     expect(views[0]!.text).toContain("even while sync is off");
-    expect(views[2]!.text).toContain("1 issue waiting or refused will be dropped at the next sync");
+    expect(views[2]!.text).toContain("1 issue waiting or refused is dropped: it stays in tmb and is not posted.");
     expect(views[2]!.text).toContain("It waits until sync is on.");
     expect(views.at(-1)!.buttons).not.toContain("Save");
     expect((await read()).push).toEqual(["issues"]);

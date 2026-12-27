@@ -1984,9 +1984,11 @@ interface SyncSends {
   issues_off: boolean;
 }
 
-/** A repo whose own `sync` setting decides what it sends. */
+/** A repo whose own `sync` setting changes what it sends. */
 export interface RepoSync extends SyncSends {
   repo: string;
+  /** Whether the project's list is the one in force there, so that only what is on or off differs. */
+  follows_project: boolean;
 }
 
 /** A local issue, note or decision queued for GitHub. */
@@ -1999,11 +2001,13 @@ export interface QueuedPost {
   issue_title: string;
   /** Whether the project's choice decides for its repo, so that turning its kind off drops it. */
   follows_project: boolean;
-  /** What is off in its repo and keeps it waiting; null when nothing is, or when the repo's choice no longer sends its kind, as it is then dropped. */
+  /** Whether the settings in force for its repo no longer send its kind, so that the next sync or save drops it unless it is being sent. */
+  left: boolean;
+  /** What is off in its repo and keeps it waiting; null when nothing is, or when its kind has left. */
   held_by: 'sync' | 'issues' | null;
 }
 
-/** GET /api/sync: what the project sends to GitHub, each repo with its own choice, and what is queued, the refused first. */
+/** GET /api/sync: what the project sends to GitHub, each repo whose own settings change that, and what is queued, the refused first. */
 export interface ProjectSync extends SyncSends {
   /** Every kind there is to choose, in the engine's order. */
   kinds: SyncPush[];

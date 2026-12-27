@@ -24,11 +24,11 @@ export const isSameChoice = (a: readonly SyncPush[], b: readonly SyncPush[]) => 
 /** The choice with `kind` turned on or off, in the order of `kinds`. */
 export const withKind = (kinds: readonly SyncPush[], push: readonly SyncPush[], kind: SyncPush, on: boolean): SyncPush[] => kinds.filter((each) => (each === kind ? on : push.includes(each)));
 
-/** Every queued post that is dropped once the kinds `isOff` names are not sent: those of such a kind, and the notes and decisions that wait with a dropped issue. One being sent is not dropped. */
-function droppedPosts(posts: readonly QueuedPost[], isOff: (kind: PostKind) => boolean): QueuedPost[] {
-  const droppable = posts.filter((post) => post.follows_project && post.state !== 'sending');
-  const issues = new Set(droppable.filter((post) => post.kind === 'issues' && isOff(post.kind)).map((post) => post.issue_id));
-  return droppable.filter((post) => isOff(post.kind) || issues.has(post.issue_id));
+/** Every queued post that is dropped once those `leaves` names are not sent: those, and the notes and decisions that wait with a dropped issue. One being sent is not dropped. */
+function droppedPosts(posts: readonly QueuedPost[], leaves: (post: QueuedPost) => boolean): QueuedPost[] {
+  const droppable = posts.filter((post) => post.state !== 'sending');
+  const issues = new Set(droppable.filter((post) => post.kind === 'issues' && leaves(post)).map((post) => post.issue_id));
+  return droppable.filter((post) => leaves(post) || issues.has(post.issue_id));
 }
 
 /** What a save of `next` asks first: what posting means for each kind it turns on, and how many posts it drops; null when it asks nothing. */
@@ -42,31 +42,41 @@ export function saveQuestion(data: Pick<ProjectSync, 'push' | 'posts'>, next: re
       'An @name in it notifies that person.',
     );
   }
-  const dropped = droppedPosts(data.posts, (kind) => data.push.includes(kind) && !next.includes(kind));
+  const leaves = (post: QueuedPost) => post.left || (post.follows_project && !next.includes(post.kind));
+  const dropped = droppedPosts(data.posts, leaves);
   if (dropped.length > 0) {
     const counts = (Object.keys(POST_WORD) as PostKind[]).flatMap((kind) => {
       const count = dropped.filter((post) => post.kind === kind).length;
       return count === 0 ? [] : [`${count} ${POST_WORD[kind]}${count === 1 ? '' : 's'}`];
     });
-    lines.push(`${joined(counts)} waiting or refused will be dropped at the next sync: ${dropped.length === 1 ? 'it stays' : 'they stay'} in tmb and ${dropped.length === 1 ? 'is' : 'are'} not posted.`);
-    if (dropped.some((post) => next.includes(post.kind))) lines.push('A note or decision on a dropped issue is dropped with it.');
+    lines.push(`${joined(counts)} waiting or refused ${dropped.length === 1 ? 'is dropped: it stays in tmb and is' : 'are dropped: they stay in tmb and are'} not posted.`);
+    if (!dropped.every(leaves)) lines.push('A note or decision on a dropped issue is dropped with it.');
   }
   return lines.length === 0 ? null : { lines };
 }
 
-/** Why nothing, or no post, is sent whatever is chosen, and the setting that turns it on; null while sync and its issues are on. */
-export function offLine({ sync_off, issues_off }: Pick<ProjectSync, 'sync_off' | 'issues_off'>): string | null {
-  if (sync_off) return `Sync is off, so nothing chosen here is sent to GitHub. To turn it on, set sync.enabled = true${issues_off ? ' and sync.issues.enabled = true' : ''} in config.toml.`;
-  if (issues_off) return 'Issue sync is off, so no issue, note or decision is posted, whatever is chosen here. To turn it on, set sync.issues.enabled = true in config.toml.';
+/** Why nothing, or no post, is sent whatever is chosen, the repos that follow the choice and turn it on themselves, and the setting that turns it on; null while sync and its issues are on. */
+export function offLine({ sync_off, issues_off, own_repos }: Pick<ProjectSync, 'sync_off' | 'issues_off' | 'own_repos'>): string | null {
+  const exceptWhere = (isOn: (own: RepoSync) => boolean, what: string) => {
+    const repos = own_repos.filter((own) => own.follows_project && isOn(own)).map(({ repo }) => repo);
+    return repos.length === 0 ? '' : `, except in ${joined(repos)}, whose own settings turn ${what} on`;
+  };
+  if (sync_off) return `Sync is off, so nothing chosen here is sent to GitHub${exceptWhere((own) => !own.sync_off, 'sync')}. To turn it on, set sync.enabled = true${issues_off ? ' and sync.issues.enabled = true' : ''} in config.toml.`;
+  if (issues_off) return `Issue sync is off, so no issue, note or decision is posted, whatever is chosen here${exceptWhere((own) => !own.sync_off && !own.issues_off, 'issue sync')}. To turn it on, set sync.issues.enabled = true in config.toml.`;
   return null;
 }
 
-/** What a repo with its own choice sends. */
-export function repoLine({ repo, push, sync_off, issues_off }: RepoSync): string {
-  if (sync_off) return `${repo} sends none of these, as its sync is off.`;
+/** What a repo's own settings change: its own choice, or what is on or off there while it follows the project's. */
+export function repoLine({ repo, follows_project, push, sync_off, issues_off }: RepoSync, project: Pick<ProjectSync, 'sync_off'>): string {
+  if (follows_project) {
+    if (sync_off) return `${repo} follows this choice, but sends none of these, as its sync is off.`;
+    if (issues_off) return `${repo} follows this choice, but posts no issue, note or decision, as its issue sync is off.`;
+    return `${repo} follows this choice, and its own settings turn ${project.sync_off ? 'sync' : 'issue sync'} on.`;
+  }
+  if (sync_off) return `${repo} has its own choice: it sends none of these, as its sync is off.`;
   const sent = push.filter((kind) => !issues_off || !isPosted(kind));
   const words = sent.length === 0 ? 'none of these' : joined(sent.map((kind) => KIND_WORDS[kind].name.toLowerCase()));
-  return `${repo} sends ${words}${issues_off ? ', as its issue sync is off' : ''}.`;
+  return `${repo} has its own choice: it sends ${words}${issues_off ? ', as its issue sync is off' : ''}.`;
 }
 
 const HELD_BY: Readonly<Record<NonNullable<QueuedPost['held_by']>, string>> = { sync: 'It waits until sync is on.', issues: 'It waits until issue sync is on.' };
@@ -76,15 +86,14 @@ const STATE_REASON: Readonly<Record<QueuedPost['state'], string>> = {
   sending: "It is being posted, or GitHub's answer never came.",
 };
 
-/** What becomes of each queued post under the saved choice `push`, else why it is where it is, in the engine's words when it gave some. */
-export function reasonsOf({ push, posts }: Pick<ProjectSync, 'push' | 'posts'>): string[] {
-  const isOff = (kind: PostKind) => !push.includes(kind);
-  const dropped = new Set(droppedPosts(posts, isOff));
+/** What becomes of each queued post under the settings in force for its repo, else why it is where it is, in the engine's words when it gave some. */
+export function reasonsOf(posts: readonly QueuedPost[]): string[] {
+  const dropped = new Set(droppedPosts(posts, (post) => post.left));
   return posts.map((post) => {
     if (dropped.has(post)) {
-      return isOff(post.kind)
-        ? `${KIND_WORDS[post.kind].name} are no longer sent, so it is dropped at the next sync and stays in tmb.`
-        : 'New issues are no longer sent, so it is dropped with its issue at the next sync and stays in tmb.';
+      const kind = post.left ? post.kind : 'issues';
+      const left = post.follows_project ? `${KIND_WORDS[kind].name} are no longer sent` : `Its repo's own choice does not send ${KIND_WORDS[kind].name.toLowerCase()}`;
+      return `${left}, so it is dropped${post.left ? '' : ' with its issue'} at the next sync and stays in tmb.`;
     }
     if (post.state === 'waiting' && post.held_by !== null) return HELD_BY[post.held_by];
     return post.why ?? STATE_REASON[post.state];

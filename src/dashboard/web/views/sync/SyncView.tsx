@@ -60,11 +60,11 @@ function SyncPage({ data, editing, setEditing }: { data: ProjectSync; editing: E
       </Box>
       {data.own_repos.length > 0 && (
         <div className="space-y-1 text-sm text-fg-muted">
-          <p>These repos have their own choice, changed in config.toml:</p>
+          <p>These repos have sync settings of their own, changed in config.toml:</p>
           <ul className="list-disc space-y-1 pl-5">
             {data.own_repos.map((own) => (
               <li key={own.repo} className="wrap-anywhere">
-                {repoLine(own)}
+                {repoLine(own, data)}
               </li>
             ))}
           </ul>
@@ -82,7 +82,7 @@ function SyncPage({ data, editing, setEditing }: { data: ProjectSync; editing: E
         onKeepEditing={() => setEditing({ ...editing, confirming: false })}
         onDiscard={() => setEditing(IDLE)}
       />
-      <WaitingPosts push={data.push} posts={data.posts} />
+      <WaitingPosts posts={data.posts} />
     </>
   );
 }
