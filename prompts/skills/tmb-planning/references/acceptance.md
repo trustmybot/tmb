@@ -105,11 +105,13 @@ A merge that changes, moves or removes code can leave the areas and concepts tha
 | After | Run | Update |
 |---|---|---|
 | Your own merge | `tmb index [<repo>] --commits <merge commit>`; for a merge that landed as several commits, `<base before it>..<its last commit>` | Every entry it lists, those in other areas too: your merge made them outdated |
-| A pull of others' commits | `tmb index [<repo>] --commits <old>..<new> --area <your area>`, from the base commit you last compared to the newest | Every entry it lists. The rest are counted, and are their planners' |
+| A pull of others' commits, or a session start that counts commits not compared yet | `tmb index [<repo>] --new --area <your area>`, once for each of your areas | Every entry it lists. The rest are counted, and are their planners' |
 
-tmb remembers which commits each area was compared with. The session start names the commit to start from, for your area or for "all other areas", with the number of base commits left and the command; it says nothing when none is left. Later in the session, start from the end of the last range you compared; your own merge, compared by itself, does not move that start. An entry updated in between says so in its reason. No area is yours: leave `--area` out and update every entry the run lists, as it counts as compared for all areas and nobody is told of those commits again.
+Your areas are those of the code graph whose files your work changes: `code_graph_area_list` names them all, and they need not match the issue labels. A nested area is covered by a run for the one around it. No area is yours: take those your last tasks changed, or leave the count to the others. Leave `--area` out only for your own merge: for the commits of others it lists the entries of every area.
 
 3. Update or remove each listed entry with the tmb-code-graph-knowledge skill, from the final diff.
-4. It lists nothing: you are done. It failed: tell the user the reason it gives.
+4. Once every listed entry is settled, run the command the list ended with: the same range and area with `--done`. Only then do those commits count as compared. It listed nothing: tmb counts them by itself, and you are done. It failed: tell the user the reason it gives.
 
-This holds up no other work. tmb never runs the command by itself: when you skip it, a concept whose code changed in place stays wrong, and the next session start counts the commits again. A run counts as done when it ends, so update what it lists before you go on: a concept whose code changed in place is not named a second time.
+A list too long for one go: compare a part, `--commits <old>..<new>` with a shorter range from the oldest commit on, settle it, run its `--done`, then take the next part. An entry updated in between says so in its reason.
+
+This holds up no other work. tmb never runs the command by itself: when you skip it, a concept whose code changed in place stays wrong, and the next session start counts the commits again. Never run `--done` for entries you did not settle: a concept whose code changed in place is not named a second time.
