@@ -27,7 +27,8 @@
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
 // where a test file that did not load stands as a failing test, named the same way whatever bun's version.
 // With --report, up to TRIED_AGAIN_LIMIT files that failed run once more, one at a time, as a busy machine fails tests that no
-// change broke: the lone run's results replace the first ones, and a line names the files that passed only alone.
+// change broke: the lone run's results replace the first ones, and a line names the files that passed only alone. An error
+// outside any test, which bun 1.4 tells only in its output, stands in the report as a failing test too.
 //
 // --deep, which takes both commits, runs integration and workflow tests and nothing else. They start the
 // whole program, so no import narrows them: tests/integration/<module> runs when src/<module> or a file of
@@ -499,12 +500,27 @@ function testsBetween(base: string, tip: string, root: string, deep: boolean): s
   }
 }
 
+/** The arguments that run `args` beside each other. */
+function parallel(args: string[]): string[] {
+  const workers = process.env.TMB_TEST_PARALLEL;
+  return ["test", workers ? `--parallel=${workers}` : "--parallel", ...args];
+}
+
 /** Runs `bun test` and returns its exit code, null when a signal ended it. */
 function bunTest(args: string[], root: string): number | null {
-  const workers = process.env.TMB_TEST_PARALLEL;
-  const command = ["test", workers ? `--parallel=${workers}` : "--parallel", ...args];
+  const command = parallel(args);
   console.log(`$ bun ${command.join(" ")}`);
   return spawnSync(process.execPath, command, { cwd: root, stdio: "inherit" }).status;
+}
+
+/** Runs bun with `command` and returns its exit code, null when a signal ended it, and its output, kept in a file in `scratch` as it runs. */
+function bunOutput(command: string[], root: string, scratch: string): { status: number | null; output: string } {
+  const log = path.join(scratch, "output.txt");
+  console.log(`$ bun ${command.join(" ")}`);
+  const out = openSync(log, "w");
+  const { status } = spawnSync(process.execPath, command, { cwd: root, stdio: ["inherit", out, out] });
+  closeSync(out);
+  return { status, output: readFileSync(log, "utf8") };
 }
 
 const ROOT_END = "</testsuites>";
@@ -564,21 +580,57 @@ function reportNotLoaded(target: string, files: string[]): void {
   writeFileSync(target, withSuites(kept, suites.join("")));
 }
 
+/**
+ * The files of `files` with an error outside any test, by bun's output, and whether its count at the end holds more errors
+ * than those. Bun prints each such error below the name of its file.
+ */
+function errorsOutsideTests(output: string, files: string[]): { named: string[]; more: boolean } {
+  const lines = Bun.stripANSI(output).split("\n");
+  const named: string[] = [];
+  let current: string | undefined;
+  lines.forEach((line, at) => {
+    const header = /^(?:::group::)?(.+):$/.exec(line)?.[1];
+    if (header && files.includes(header)) current = header;
+    if (current && line === "# Unhandled error between tests" && /^-+$/.test(lines[at + 1] ?? "")) named.push(current);
+  });
+  const count = Number(lines.findLast((line) => /^ \d+ errors?$/.test(line))?.trim().split(" ")[0] ?? 0);
+  return { named: [...new Set(named)], more: count > named.length };
+}
+
+/**
+ * Makes the report at `target`, of a run of `files` that failed, hold a failing test for each fault: bun 1.4 leaves out an
+ * error outside any test and a file that did not load. Bun 1.5 reports such an error itself, as a test named UNHANDLED.
+ * Leaves a report that does not parse as it is.
+ */
+function reportFaults(target: string, files: string[], output: string): void {
+  const read = (): string => (existsSync(target) ? readFileSync(target, "utf8") : `<testsuites>${ROOT_END}\n`);
+  const add = (file?: string): void => {
+    const name = Bun.escapeHTML(file ?? "an unknown test file");
+    const at = file ? ` file="${name}"` : "";
+    writeFileSync(target, withSuites(read(), `<testsuite name="${name}"${at}><testcase name="${UNHANDLED}"${at}><failure message="an error outside any test, which the output shows"/></testcase></testsuite>\n`));
+  };
+  const tests = testsIn(read());
+  if (!tests) return;
+  const only = files.length === 1 ? files[0] : undefined;
+  if (!tests.some(({ key }) => key.endsWith(UNHANDLED))) {
+    const { named, more } = errorsOutsideTests(output, files);
+    named.forEach(add);
+    if (more && !(only && named.includes(only))) add(only);
+  }
+  reportNotLoaded(target, files);
+  // The run failed, so a report with no failure would hide it.
+  if (!testsIn(read())?.some(({ failed }) => failed)) add(only);
+}
+
 /** Runs `file` alone. Returns whether it passed, its report's suites and its output, or undefined when a signal ended it or its report does not parse. */
 function runAlone(file: string, root: string, scratch: string): { passed: boolean; suites: string; output: string } | undefined {
   const alone = path.join(scratch, "report.xml");
-  const log = path.join(scratch, "output.txt");
   rmSync(alone, { force: true });
-  const command = ["test", "--reporter=junit", `--reporter-outfile=${alone}`, `./${file}`];
-  console.log(`$ bun ${command.join(" ")}`);
-  const out = openSync(log, "w");
-  const { status } = spawnSync(process.execPath, command, { cwd: root, stdio: ["inherit", out, out] });
-  closeSync(out);
+  const { status, output } = bunOutput(["test", "--reporter=junit", `--reporter-outfile=${alone}`, `./${file}`], root, scratch);
   if (status === null) return undefined;
-  const output = readFileSync(log, "utf8");
   // Bun writes no report for a file without tests, nor for one that ends the process, even with code 0.
   const passed = status === 0 && (existsSync(alone) || /^Ran 0 tests/m.test(output));
-  if (!passed) reportNotLoaded(alone, [file]);
+  if (!passed) reportFaults(alone, [file], output);
   const xml = existsSync(alone) ? readFileSync(alone, "utf8") : `<testsuites>${ROOT_END}`;
   if (!testsIn(xml)) return undefined;
   const suites = xml.slice(0, xml.lastIndexOf(ROOT_END)).replace(/^[\s\S]*?<testsuites[^>]*>/, "");
@@ -587,7 +639,7 @@ function runAlone(file: string, root: string, scratch: string): { passed: boolea
 
 /**
  * Runs the files that failed in the report at `target` again, one at a time, and puts each one's lone results in the
- * place of its first ones. Returns whether every one passed.
+ * place of its first ones. Returns whether no failure is left: every one passed, and each failure names its file.
  */
 function tryAgainAlone(target: string, root: string): boolean {
   const tests = existsSync(target) ? testsIn(readFileSync(target, "utf8")) : undefined;
@@ -616,7 +668,7 @@ function tryAgainAlone(target: string, root: string): boolean {
     rmSync(scratch, { recursive: true, force: true });
   }
   if (passed.length > 0) console.log(`test:changed: failed beside other test files and passed only alone: ${passed.join(", ")}.`);
-  return passed.length === files.length;
+  return passed.length === files.length && !tests?.some(({ file, failed }) => failed && !file);
 }
 
 function options(): { commits: string[]; report?: string; deep: boolean } {
@@ -654,13 +706,21 @@ if (tip) {
   }
   // Without a file named, bun would run the whole suite.
   if (there.length > 0) {
-    const status = bunTest([...(target ? ["--reporter=junit", `--reporter-outfile=${target}`] : []), ...there.map((file) => `./${file}`)], root);
-    // A run a signal ended says nothing of the files it did not reach.
-    if (target && status !== 0 && status !== null) {
-      reportNotLoaded(target, there);
-      process.exit(tryAgainAlone(target, root) ? 0 : 1);
+    const paths = there.map((file) => `./${file}`);
+    if (!target) process.exit(bunTest(paths, root) === 0 ? 0 : 1);
+    const scratch = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-run-"));
+    let run: ReturnType<typeof bunOutput>;
+    try {
+      run = bunOutput(parallel(["--reporter=junit", `--reporter-outfile=${target}`, ...paths]), root, scratch);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
     }
-    process.exit(status === 0 ? 0 : 1);
+    console.log(run.output);
+    if (run.status === 0) process.exit(0);
+    // A run a signal ended says nothing of the files it did not reach.
+    if (run.status === null) process.exit(1);
+    reportFaults(target, there, run.output);
+    process.exit(tryAgainAlone(target, root) ? 0 : 1);
   }
   if (target) writeFileSync(target, `<testsuites>${ROOT_END}\n`);
   process.exit(0);

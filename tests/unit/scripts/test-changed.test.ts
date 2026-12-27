@@ -738,6 +738,65 @@ process.exit(added ? 1 : (status ?? 1));
         expect(tip.output).toContain(`${PASSED_ALONE} ${BUSY}.`);
       });
 
+      describe("with an error outside any test, which bun's report leaves out", () => {
+        const TIMER = "tests/unit/a/timer.test.ts";
+        /** Code that throws after the file's tests, in no test, once `when` holds. */
+        const throwsBetween = (when = "") => `import { afterAll } from "bun:test";\n${FS}\nafterAll(async () => { setTimeout(() => { ${when} throw new Error("between"); }, 0); await Bun.sleep(50); });`;
+        const outside = (file: string) => `${file} > (unhandled error)`;
+
+        test("every time, in a file whose tests pass, still fails the run when another file passes alone", () => {
+          const { tip } = compared(() => {
+            stub(BUSY, "busy", FS, failsOnce("busy.ran"));
+            stub(TIMER, "timer", throwsBetween());
+          });
+          expect(tip).toMatchObject({ code: 1, failed: [outside(TIMER)], tests: [LINT, `${BUSY} > busy`, `${TIMER} > timer`, outside(TIMER)].sort() });
+          expect(tip.output).toContain(`${PASSED_ALONE} ${BUSY}.`);
+        });
+
+        test("every time, in a file whose test fails once, leaves a failing test in the report", () => {
+          const { tip } = compared(() => stub(TIMER, "timer", throwsBetween(), failsOnce("timer.ran")));
+          expect(tip).toMatchObject({ code: 1, failed: [outside(TIMER)], tests: [LINT, `${TIMER} > timer`, outside(TIMER)].sort() });
+        });
+
+        test("as the only fault, leaves a failing test in the report", () => {
+          const { tip } = compared(() => stub(TIMER, "timer", throwsBetween()));
+          expect(tip).toMatchObject({ code: 1, failed: [outside(TIMER)] });
+        });
+
+        test("once, passes alone like any file that failed", () => {
+          const { tip } = compared(() => stub(TIMER, "timer", throwsBetween(`if (existsSync("timer.ran")) return; writeFileSync("timer.ran", "");`)));
+          expect(tip).toMatchObject({ code: 0, failed: [] });
+          expect(tip.output).toContain(`${PASSED_ALONE} ${TIMER}.`);
+        });
+
+        test("in no file that the output names, fails the run though every file tried again passes", () => {
+          const tools = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-bun-"));
+          try {
+            // Stands in for a bun that counts an error in its first run and names no file.
+            const shim = path.join(tools, "bun.ts");
+            writeFileSync(
+              shim,
+              `#!${process.execPath}
+import { spawnSync } from "node:child_process";
+const args = process.argv.slice(2);
+const { status, stdout, stderr } = spawnSync(${JSON.stringify(process.execPath)}, args, { encoding: "utf8" });
+const first = args.some((arg) => arg.startsWith("--parallel"));
+console.log(stdout + (first ? stderr.replace(/^Ran /m, " 1 error\\nRan ") : stderr));
+process.exit(first ? 1 : status!);
+`,
+              { mode: 0o755 },
+            );
+            const preload = path.join(tools, "preload.ts");
+            writeFileSync(preload, `Object.defineProperty(process, "execPath", { value: ${JSON.stringify(shim)} });\n`);
+            const { tip } = compared(() => stub(BUSY, "busy", FS, failsOnce("busy.ran")), () => {}, { bun: ["--preload", preload] });
+            expect(tip).toMatchObject({ code: 1, failed: [outside("an unknown test file")] });
+            expect(tip.output).toContain(`${PASSED_ALONE} ${BUSY}.`);
+          } finally {
+            rmSync(tools, { recursive: true, force: true });
+          }
+        });
+      });
+
       test.each([
         [20, 0],
         [21, 1],

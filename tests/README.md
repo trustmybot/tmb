@@ -118,6 +118,8 @@ The table says what the command without `--deep` runs. A file that is not code i
 
 - **Example.** A test that starts git runs out of time beside others and passes alone. The review goes on, and a line names the file, so a flaky test stays visible.
 - **Edge case.** A test that fails only beside others can hide a real race. The merge queue runs the unit tests of the changed modules again on another machine.
+- **Edge case.** A timer throws between tests, in a file whose own tests pass. bun 1.4 tells such an error only in its output, so the script adds a failing test named `(unhandled error)` for that file to the report, and the file is tried again alone like any other that failed. When the output names no file, the run fails whatever passes alone.
+- **Edge case.** A file whose lone run did not pass always leaves a failing test in the report.
 - **Edge case.** A run without `--report`, or one that a signal ended, tries nothing again.
 
 ### The deep form
