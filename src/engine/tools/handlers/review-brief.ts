@@ -171,6 +171,15 @@ function baseMergesIn(dir: string, from: string, to: string, base: string): Base
     .flatMap(([commit, , ...others]) => others.filter((other) => isAncestor(dir, other, base)).map((other) => ({ commit: commit!, base: other })));
 }
 
+/**
+ * Whether a merge of the base branch moved `feature` from the judged commit `since` to `tip`.
+ * A merge the base branch itself holds is no such one: a merged branch that is started again moves to the base, whose own line holds the merge of the branch.
+ */
+export function hasBaseMergeSince(store: Store, dir: string, feature: Feature, since: string, tip: string): boolean {
+  const held = mergeBaseOf(store, dir, feature, tip);
+  return since !== "" && baseMergesIn(dir, since, tip, held).some(({ commit }) => !isAncestor(dir, commit, held));
+}
+
 /** What keeps a list of changed files whole whatever git settings the repo or the user has, as one that hides submodules. */
 const WHOLE_LIST = ["--no-renames", "--ignore-submodules=none", "--no-relative", "-z"];
 

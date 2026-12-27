@@ -873,6 +873,7 @@ A run and a check run each write their start before any work. The end is a secon
 
 - **Example.** A review opens, and a test fails at the tip. tmb runs the suite at the tip, then at the base: two starts and two ends. The pass reuses the kept results, so it records nothing, and so does a call that waits for a run another call has going.
 - **Edge case.** The server dies while the suite runs. Its start stands alone, and the next opening records a run of its own.
+- **Edge case: the record is locked.** A start or an end that cannot be written is left out, and neither fails nor repeats the run. A run whose start was not saved writes no end.
 
 ## 3. Every record names what it belongs to and who made it
 

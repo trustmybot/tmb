@@ -119,8 +119,8 @@ export type ReviewTests = { results: SuiteResult[]; noCleanResult: AskedReview[]
  * How long a branch's newest review took, in whole minutes, from when its code was finished, or from the verdict before when that
  * is later, to its verdict, or to now while it has none. `tests` is the time a run of the review's suites was going, in `runs` runs,
  * `reviewer` the time a reviewer ran outside of them, and `other` the rest, which is waiting: the three add up to `total`.
- * They are absent when the branch's test runs were not recorded, and `note` says so. `note` also names the largest part of a
- * review over an hour, and the runs with no recorded end.
+ * They are absent when the record lacks the run that gave the kept outcomes, and `note` says so. `note` also names the largest part of a
+ * review over an hour, and the runs, of the tests or the reviewer, with no recorded end.
  */
 export type ReviewTook = { total: number; tests?: number; runs?: number; reviewer?: number; other?: number; note?: string };
 

@@ -19,7 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { ReviewBaseRule } from "./review-base.ts";
-import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, heldBaseOf, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, hasBaseMergeSince, heldBaseOf, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
@@ -46,6 +46,15 @@ import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
 import { graphFault, readSettings, repoOfRow, sharedFoldersOf, type TestSuite } from "../../workspace/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE } from "../../record/index.ts";
+
+/** What `write` returns, or null when it fails. For the times of a test run alone: a record that is locked must not cost the run itself. */
+function writtenOrNull<T>(write: () => T): T | null {
+  try {
+    return write();
+  } catch {
+    return null;
+  }
+}
 
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
 export class FeatureReviewService {
@@ -174,7 +183,8 @@ export class FeatureReviewService {
 
   /** The `took` of the branch's newest review, for the brief and for the verdict's answer. */
   private tookOf(feature: Feature, tip: string): Pick<FeatureBrief, "took"> {
-    const took = reviewTookOf(this.store, feature, tip, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS);
+    const mergedSince = (commit: string) => hasBaseMergeSince(this.store, featureDir(this.store, this.context.projectDir, feature), feature, commit, tip);
+    const took = reviewTookOf(this.store, feature, tip, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, mergedSince);
     return took === null ? {} : { took };
   }
 
@@ -418,8 +428,10 @@ export class FeatureReviewService {
       if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
       try {
         const by = lifecycleActor(this.actor);
-        const runId = this.store.startSuiteRun(by, feature.id, { strategy: suite.strategy, commit, at: commit === tip ? "tip" : "base" });
-        const ended = (problem: string | null) => this.store.endSuiteRun(by, feature.id, runId, problem);
+        const runId = writtenOrNull(() => this.store.startSuiteRun(by, feature.id, { strategy: suite.strategy, commit, at: commit === tip ? "tip" : "base" }));
+        const ended = (problem: string | null) => {
+          if (runId !== null) writtenOrNull(() => this.store.endSuiteRun(by, feature.id, runId, problem));
+        };
         const ran = await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables).catch((error: unknown) => {
           ended(error instanceof Error ? error.message : String(error));
           throw error;

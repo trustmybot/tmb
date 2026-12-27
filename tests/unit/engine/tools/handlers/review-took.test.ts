@@ -1,17 +1,19 @@
 // How long a review took and which part took it: the sums over set times, and one review through its opening and its verdict
 // with a stand-in suite.
+import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { writeSetting } from "../../../../../src/engine/index.ts";
+import { projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
 import { PANEL_REPORT } from "../../../../../src/engine/record/index.ts";
 import { featureStart, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { hasBaseMergeSince } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { overTarget, reviewTookOf, shareOut } from "../../../../../src/engine/tools/handlers/review-took.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, REVIEWER, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, HUMAN, issueId, mergeInto, PLANNER, project, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -63,8 +65,9 @@ describe("a branch's newest review", () => {
     const time = (when: number) => new Date(minute(when)).toISOString();
     store.appendRun(REVIEWER, { role: "reviewer", featureId, startedAt: time(from), endedAt: time(to), outcome: "finished" });
   };
+  const started = (featureId: string, when: number) => at(when, () => store.appendRun(REVIEWER, { role: "reviewer", featureId, startedAt: new Date(minute(when)).toISOString() }));
   const verdict = (featureId: string, when: number, value: string, commitSha = TIP) => at(when, () => store.appendReview(REVIEWER, { featureId, commitSha, verdict: value }));
-  const took = (featureId: string, now: number) => reviewTookOf(store, store.getFeature(featureId)!, TIP, LIMIT, minute(now));
+  const took = (featureId: string, now: number, isBaseMerged = false) => reviewTookOf(store, store.getFeature(featureId)!, TIP, LIMIT, () => isBaseMerged, minute(now));
 
   for (const value of ["pass", "fail"]) {
     test(`a ${value} counts from the last close to the verdict, whatever came after`, () => {
@@ -97,6 +100,48 @@ describe("a branch's newest review", () => {
     expect(took(id, 40)).toEqual({ total: 40, tests: 0, runs: 1, reviewer: 0, other: 40, note: "1 run of the tests has no recorded end, so the time is not in tests" });
   });
 
+  test("a reviewer run with no end counts up to its last sign of life and is noted, and one silent since before the review is not", () => {
+    const id = newBranch();
+    started(id, -20);
+    close(id, 0);
+    const run = started(id, 5);
+    at(12, () => store.setRunFeature(PLANNER, run, id));
+    const note = "1 run of the reviewer has no recorded end, so its time counts up to its last sign of life in the record";
+    expect(took(id, 40)).toEqual({ total: 40, tests: 0, runs: 0, reviewer: 7, other: 33, note });
+    verdict(id, 50, "pass");
+    expect(took(id, 90)).toEqual({ total: 50, tests: 0, runs: 0, reviewer: 7, other: 43, note });
+  });
+
+  test("a reviewer run with no end that gave the verdict was at work until then, so there is nothing to note", () => {
+    const id = newBranch();
+    close(id, 0);
+    const runId = started(id, 5);
+    at(20, () => store.appendReview(REVIEWER, { featureId: id, commitSha: TIP, verdict: "pass", runId }));
+    expect(took(id, 90)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 15, other: 5 });
+  });
+
+  test("a tip with no verdict opens a review once a task closed or the base was merged in since the last verdict or waiver", () => {
+    const id = newBranch();
+    close(id, 0);
+    verdict(id, 10, "pass", OLD);
+    expect(took(id, 500)).toMatchObject({ total: 10 });
+    expect(took(id, 500, true)).toMatchObject({ total: 490 });
+    close(id, 480);
+    expect(took(id, 500)).toMatchObject({ total: 20 });
+    at(490, () => store.recordWaiver(HUMAN, { featureId: id, commitSha: OLD, reason: "small" }));
+    expect(took(id, 500)).toMatchObject({ total: 10 });
+  });
+
+  test("a run with no report that counts beside kept outcomes is not the run that gave them, so the runs are said not to be known", () => {
+    const id = newBranch();
+    close(id, 0);
+    const failed = at(1, () => store.startSuiteRun(PLANNER, id, { strategy: "standard", commit: TIP, at: "tip" }));
+    at(2, () => store.endSuiteRun(PLANNER, id, failed, "it wrote no report"));
+    mkdirSync(path.join(store.folder, "pr-tests"), { recursive: true });
+    writeFileSync(path.join(store.folder, "pr-tests", `${TIP}-0.json`), JSON.stringify({ outcomes: { greets: "passed" } }));
+    expect(took(id, 20)).toEqual({ total: 20, note: "not all its test runs were recorded, so what took the time is not known" });
+  });
+
   test("a later review counts from the verdict before when no task closed since, and a panel's report is no verdict", () => {
     const id = newBranch();
     close(id, 0);
@@ -104,7 +149,7 @@ describe("a branch's newest review", () => {
     suite(id, 5, 8);
     const runId = store.appendRun(REVIEWER, { role: "reviewer", featureId: id, startedAt: new Date(minute(12)).toISOString(), endedAt: new Date(minute(14)).toISOString(), outcome: "finished" });
     at(14, () => store.appendReview(REVIEWER, { featureId: id, commitSha: TIP, verdict: PANEL_REPORT, runId }));
-    expect(took(id, 30)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 2, other: 18 });
+    expect(took(id, 30, true)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 2, other: 18 });
     verdict(id, 22, "pass");
     expect(took(id, 30)).toMatchObject({ total: 12 });
   });
@@ -127,10 +172,10 @@ describe("a branch's newest review", () => {
     mkdirSync(path.join(store.folder, "pr-tests"), { recursive: true });
     writeFileSync(path.join(store.folder, "pr-tests", `${TIP}-0.json`), JSON.stringify({ outcomes: { greets: "passed" } }));
     verdict(id, 20, "pass");
-    expect(took(id, 30)).toEqual({ total: 20, note: "its test runs were not recorded, so what took the time is not known" });
+    expect(took(id, 30)).toEqual({ total: 20, note: "not all its test runs were recorded, so what took the time is not known" });
     store.updateFeature(PLANNER, id, { state: "merged" });
     verdict(id, 100, "pass");
-    expect(took(id, 100)!.note).toStartWith("over an hour: its test runs were not recorded");
+    expect(took(id, 100)!.note).toStartWith("over an hour: not all its test runs were recorded");
   });
 });
 
@@ -166,5 +211,80 @@ describe("a review through its opening and its verdict", () => {
     expect(store.listSuiteRuns(id)).toEqual(runs);
     expect(result.took).toEqual({ total: 0, tests: 0, runs: 3, reviewer: 0, other: 0 });
     expect((await brief(PLANNER)).took).toEqual(result.took!);
+  });
+
+  /** A feature branch with one finished task, whose review runs `command`; returns the branch's id. */
+  const finishedBranch = async (command: string) => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const task = startTask(["a.ts"], { feature: FEATURE });
+    commitFile(task.worktree, "a.ts");
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+    writeSetting(store, HUMAN, "pr_tests", { command, report: "out.xml" });
+    return store.findFeature(FEATURE)!.id;
+  };
+
+  /** Holds the record's write lock from a second connection each time the store writes `name`, past a short busy timeout. */
+  const lockDuring = (name: "startSuiteRun" | "endSuiteRun") => {
+    store["db"].run("PRAGMA busy_timeout = 20");
+    const write = store[name].bind(store) as (...given: unknown[]) => unknown;
+    const locked = (...given: unknown[]) => {
+      const holder = new Database(projectDbPath(project));
+      try {
+        holder.run("BEGIN IMMEDIATE");
+        return write(...given);
+      } finally {
+        holder.close();
+      }
+    };
+    Object.assign(store, { [name]: locked });
+  };
+
+  for (const { name, recorded, took } of [
+    { name: "startSuiteRun", recorded: [], took: { total: 0, note: "not all its test runs were recorded, so what took the time is not known" } },
+    { name: "endSuiteRun", recorded: [{ at: "tip", endedAt: null }], took: { runs: 1 } },
+  ] as const) {
+    test(`a review opens on its one run with the record locked at ${name}, and keeps the outcomes`, async () => {
+      commitFile(project, "results.xml", report("passed"));
+      const ran = path.join(scratch, "ran");
+      const id = await finishedBranch(`echo ran >> '${ran}' && cp results.xml out.xml`);
+      lockDuring(name);
+      const opened = await brief(PLANNER, { review: "standard" });
+      expect(opened.reviewLine).toBe(`feature=${FEATURE}`);
+      expect(opened.took).toMatchObject(took);
+      await brief(PLANNER, { review: "standard" });
+      expect(readFileSync(ran, "utf8")).toBe("ran\n");
+      expect(store.listSuiteRuns(id)).toMatchObject([...recorded]);
+    });
+  }
+
+  test("a suite's own error shows though the record is locked as it ends", async () => {
+    await finishedBranch("mkdir out.xml");
+    lockDuring("endSuiteRun");
+    await expect(brief(PLANNER, { review: "standard" })).rejects.toThrow("EISDIR");
+  });
+
+  test("a merged branch that is reopened keeps its last verdict's took, until the base is merged into new work", async () => {
+    const id = await finishedBranch("true");
+    const since = Date.parse(store.getReview(store.appendReview(REVIEWER, { featureId: id, commitSha: tip(), verdict: "pass" }))!.createdAt);
+    // The merge commit on the base has the branch's tip as a parent, which is no merge of the base into the branch.
+    git(project, "merge", "-q", "--no-ff", "--no-edit", FEATURE);
+    commitFile(project, "later.ts");
+    store.updateFeature(HUMAN, id, { state: "merged" });
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    expect(tip()).toBe(git(project, "rev-parse", "main"));
+    const totalLater = () => {
+      const feature = store.getFeature(id)!;
+      return reviewTookOf(store, feature, tip(), 30 * MINUTE, (judged) => hasBaseMergeSince(store, project, feature, judged, tip()), since + 90 * MINUTE)!.total;
+    };
+    expect(totalLater()).toBe(0);
+
+    const holder = path.join(scratch, "holder");
+    git(project, "worktree", "add", "-q", holder, FEATURE);
+    commitFile(holder, "b.ts");
+    git(project, "worktree", "remove", "--force", holder);
+    commitFile(project, "newer.ts");
+    expect(totalLater()).toBe(0);
+    mergeInto(project, holder, FEATURE);
+    expect(totalLater()).toBe(90);
   });
 });
