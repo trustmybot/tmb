@@ -55,6 +55,8 @@ export type ModelAdvice = {
   choices(role: string): readonly ModelChoice[];
   /** One line on how a start on this host names another model or effort for that one subagent; absent when no way is known. */
   readonly startOn?: string;
+  /** A pair in the host's plain form, without what does not change its run: two pairs with one plain form run alike. Absent when every pair is its own. */
+  plainPair?(pair: RoleModel): RoleModel;
 };
 
 /** The host's default pair for a role, the first one it recommends; undefined when it recommends none. */

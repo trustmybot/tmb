@@ -56,6 +56,23 @@ describe("the questions on each role's model", () => {
     expect(modelQuestion("worker").options[1]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", detail: "The model set now", stored: true });
   });
 
+  test("a stored pair the host runs as an offered one is that option, which keeps the stored pair when picked; without the host's word it is one of its own", () => {
+    const stored = { "host-a": { worker: { model: "model-b", effort: "deep" } } };
+    writeSetting(store, HUMAN, "role_models", stored);
+    expect(modelQuestion("worker").options.map((option) => option.value)).toEqual(["model-a:mid", "model-b:deep", "model-b", "session"]);
+
+    const models: ModelAdvice = { ...ADVICE, plainPair: (pair) => (pair.model === "model-b" ? { model: pair.model } : pair) };
+    const { options } = onboardQuestionnaire(project, readSettings(store), { models, host: "host-a" }).questions.find((question) => question.id === "role_model:worker")!;
+    expect(options.map((option) => [option.value, option.stored ?? false])).toEqual([["model-a:mid", false], ["model-b:deep", true], ["session", false]]);
+    expect(options[1]).toMatchObject({ label: "Model B", detail: "A cheaper model for light work." });
+
+    const ui = { ...context({ ui: false }), modelAdvice: models };
+    for (const answer of [options[1]!.label, options[1]!.value]) {
+      expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": answer } }, ui)).toEqual({ stored: [], unchanged: ["Worker model"] });
+      expect(readSettings(store).role_models).toEqual(stored);
+    }
+  });
+
   test("settings_answer stores the pairs, a typed one, and the session's word as the role's own", () => {
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
     const result = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid", "role_model:reviewer": "own-model:deep" } }, ui);

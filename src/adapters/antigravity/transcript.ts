@@ -2,9 +2,9 @@
 // its tool calls. The file is JSON lines, one per step of the conversation, and only grows; a line of neither
 // kind, or that cannot be read, is skipped and never an error.
 import { readFileSync } from "node:fs";
-import { mainModelOf, type ModelUsage, type SessionReading } from "../../engine/index.ts";
+import { mainModelOf, type ModelUsage, type RoleModel, type SessionReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, type ModelRequest, promptRange, type ToolCall, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
-import { EFFORT_LEVELS, MCP_FIELDS, MCP_TOOL, PROMPT_LIMITS } from "./host.ts";
+import { EFFORT_LEVELS, MCP_FIELDS, MCP_TOOL, MODEL_IDS, PROMPT_LIMITS } from "./host.ts";
 
 const COUNTERS = ["input_tokens", "cache_read_tokens", "output_tokens"] as const;
 
@@ -107,6 +107,13 @@ export function toolsOfTranscript(transcript: string): ToolCounts | null {
 /** The effort a model's name ends in; null when it ends in none of EFFORT_LEVELS. */
 export function effortOfModel(model: string | null): string | null {
   return EFFORT_LEVELS.find((level) => model?.endsWith(`-${level}`)) ?? null;
+}
+
+/** `pair` without the effort beside an id that ends in one: agy runs such an id at its own effort alone. */
+export function plainPair(pair: RoleModel): RoleModel {
+  if (pair.server !== undefined || !MODEL_IDS.includes(pair.model) || effortOfModel(pair.model) === null) return pair;
+  const { effort: _effort, ...plain } = pair;
+  return plain;
 }
 
 /** The effort a run's usage shows: the one its main model's name ends in. */
