@@ -191,7 +191,7 @@ export { FINISHED, STOPPED } from "./team/index.ts";
 export { briefly, CODE_GRAPH_KEY, RECORD_READ_WAIT_MS, type RecordReadListener, RERUN_KEY, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener, toolsByToolCall } from "./tools/index.ts";
 export { similarNames, version, versionLine } from "./platform/index.ts";
 
-export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";
+export { githubGuardsOf, type GithubGuards, type MergeQueueGap, mergeQueueGapsOf } from "./platform/index.ts";
 export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
 export { GH_TIMEOUT_MS } from "./platform/index.ts";
 export { cleanMessageOf, isObject, messageOf, stackOf, withoutKeys } from "./platform/index.ts";

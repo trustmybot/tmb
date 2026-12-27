@@ -243,7 +243,7 @@ flowchart TD
   - **Example.** The planner opens the pull request and the checks start. At its next prompt it reads that the pull request's checks passed, and merges it.
   - **Edge case.** A pull request tmb did not link as its own work is not followed.
 - **How it is merged.** The pull request's body says how: as the remote allows, else squash.
-- **Who merges.** The user, unless the project's `pr_merger` setting is `planner` ([CONFIG.md](../architecture/CONFIG.md#pr_merger)), or the pull request's repo sets its own, which wins. Then the planner merges it, and only once every check passed, at the commit a pass or a waiver covers. This is a rule of the planner's, not a gate of tmb's. Sync mirrors each remote merge and credits delivery to features and tasks only when the repositories and branches match.
+- **Who merges.** The user, unless the project's `pr_merger` setting is `planner` ([CONFIG.md](../architecture/CONFIG.md#pr_merger)), or the pull request's repo sets its own, which wins. Then the planner merges it, and only once every check passed, at the commit a pass or a waiver covers. This is a rule of the planner's, not a gate of tmb's. On a base with a merge queue, merging only adds the pull request to the queue, and GitHub merges it later ([below](#when-the-base-has-a-merge-queue)). Sync mirrors each remote merge and credits delivery to features and tasks only when the repositories and branches match.
 - **Linking a pull request.** The syncer links one it reads, as the one that delivers the work, to the feature branch whose branch is its head and whose base branch is its base, in the same repositories: never by branch name across forks, and never one closed without a merge or one from an earlier round of the branch. Linking moves a feature branch to `pr_open` and its issues to `in_review`; one already merged when first read then settles as a merge does, so a merge at an older head leaves the later work open. A pull request linked so stays linked. Any other is linked [by evidence](../architecture/TRAJECTORY.md#a-pull-request-is-linked-to-its-work-by-evidence), which moves nothing.
 - **What tmb does not gate.** A pull request and its merge: tmb checks no review before either, so `pr_tests` ran only if a review was opened, or a pass or a waiver recorded. The commit's mark on GitHub stops a merge only when the user makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
 - **Merged with no pull request in the record.** When the record next refreshes (a session start, `feature_list`, the dashboard), an open feature branch whose tasks are all done or abandoned, and whose tip a pass or a waiver covers, is `merged` once the base branch of the repository its pull request would target (on a fork, the upstream) holds its work: the commit itself, or its changes after a squash or a rebase. origin's base branch is fetched first when there is an origin; on a fork the upstream's is not fetched here but read as the clone last fetched it, and with no such ref nothing is settled. This holds with pull requests synced or not. Work no pass or waiver covers stays as it is.
@@ -252,6 +252,15 @@ flowchart TD
 
 - **Example 1.** A pass covers the tip and no pull request is open. The planner or the user pushes the branch and opens one pull request, with any tool.
 - **Edge case.** tmb knows the branch's pull request is open, so abandoning it is refused. The user closes the pull request first.
+
+### When the base has a merge queue
+
+**With GitHub's merge queue on the base branch, a pull request is merged only once GitHub says so, not when someone queues it.**
+
+- **Example.** The planner merges a pull request whose checks passed. GitHub queues it, and the planner reports it as queued. Once GitHub merged it, the planner reports it as merged.
+- **Dropped.** The queue drops a pull request when a check fails or times out there, or when it conflicts. The syncer reads that a pull request of tmb's own work left the queue and is still open, and the planner is told once. It says why, from the pull request's timeline on GitHub, fixes that and queues it again.
+- **Edge case.** Someone takes the pull request out of the queue by hand. The planner is told the same way.
+- **Required checks.** Each one must also run in the queue, tmb/review included ([3_GIT.md](3_GIT.md#with-a-merge-queue)).
 
 ### New work on a branch whose pull request is open
 

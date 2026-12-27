@@ -224,7 +224,8 @@ describe("a small project", () => {
 
   test("search finds a function by the start of its name or of a word in it, and no unnamed one", () => {
     expect(new CodeGraphView(db, layer).search("applyDisc").hits.map((h) => h.qualifiedName)).toEqual(["applyDiscount"]);
-    expect(new CodeGraphView(db, layer).search("cart").hits.map((h) => h.qualifiedName)).toEqual(["Cart", "Cart.total", "makeCart"]);
+    // In either order, as code-graph's releases rank them differently.
+    expect(new CodeGraphView(db, layer).search("cart").hits.map((h) => h.qualifiedName).sort()).toEqual(["Cart", "Cart.total", "makeCart"]);
     expect(new CodeGraphView(db, layer).search("callback").hits).toEqual([]);
     expect(new CodeGraphView(db, layer).search("%").hits).toEqual([]);
     expect(new CodeGraphView(db, layer).search("  ").hits).toEqual([]);
