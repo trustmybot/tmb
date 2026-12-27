@@ -15,6 +15,8 @@ export type Panel = {
   /** The Human's yes, as the planner words it. */
   approval: string;
   at: string;
+  /** The commit of the base branch it is judged against, wherever the base goes meanwhile; absent on one recorded before tmb kept it. */
+  base?: string;
 };
 
 export type NewFeature = {

@@ -97,7 +97,7 @@ describe("opening a panel", () => {
     expect(refusal(() => planner({ ...ASK, approval: " " })).message).toContain("approval");
     expect(feature().panel).toBeNull();
     const brief = planner({ ...ASK, approval: " Yes,\n run it " });
-    expect(feature().panel).toEqual({ commit: made, hosts: [A, B, C], approval: "Yes, run it", at: expect.any(String) });
+    expect(feature().panel).toEqual({ commit: made, hosts: [A, B, C], approval: "Yes, run it", at: expect.any(String), base: git(project, "rev-parse", "main") });
     expect(brief.panel).toMatchObject({ hosts: [A, B, C], approval: "Yes, run it", reports: [], missing: [A, B, C].map((host) => ({ host, why: "no reviewer run of it is recorded at this tip" })) });
 
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
@@ -703,7 +703,7 @@ describe("a panel, its base and the branch's open tasks", () => {
     commitFile(task.worktree, "b.txt");
     await taskClose(store, WORKER, allDone(store, task.id), context());
     moveBase();
-    expect(refusal(() => planner(ASK)).message).toMatch(/does not hold the tip of its base branch main .*, so no panel review of it opens\. Merge main/u);
+    expect(refusal(() => planner(ASK)).message).toMatch(/does not hold the tip of its base branch main .*, so no panel review of it opens\. Merge the local base branch main/u);
     expect(feature().panel).toBeNull();
   });
 
@@ -730,15 +730,15 @@ describe("a panel, its base and the branch's open tasks", () => {
       expect("baseMoved" in status()).toBe(false);
       moveBase();
       const moved = git(project, "rev-parse", "main");
-      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): fetch main, merge it into feat/goal, and open the pull request only once the new tip is reviewed\\. Do so once you ruled`, "u")) });
+      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): merge the local base branch main into feat/goal, and review the new tip\\. Do so once you ruled`, "u")) });
       await answer(B);
       expect(status().waitsFor).toBeNull();
       const ruled = tip();
       const result = await rule(verdict === "pass" ? {} : { blocking: ["it is wrong"] });
-      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): fetch main, merge it into ${FEATURE}, and open the pull request only once the new tip is reviewed`) });
+      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): merge the local base branch main into ${FEATURE}, and review the new tip`) });
       expect(result.review.findings.at(-1)!.text).toStartWith(`Panel review at ${ruled.slice(0, 12)} against main at ${judged.slice(0, 12)}: `);
       expect(feature().state).toBe("open");
-      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/only once the new tip is reviewed$/u) });
+      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/and review the new tip$/u) });
 
       mergeInto(project, path.join(scratch, "holder"), FEATURE);
       const merged = planner();
@@ -768,6 +768,68 @@ describe("a panel, its base and the branch's open tasks", () => {
     expect(readFileSync(ran, "utf8").trim().split("\n").sort()).toEqual([tip(), judged].sort());
   });
 
+  describe("keeps the base it opened against once the base branch took in the branch's own commit by a merge commit", () => {
+    // The one test fails wherever the branch's first file is, so it passes on the base the panel judged.
+    const FAILS_ON_BRANCH = `[ -e a.ts ] && failed='<failure/>'; echo "<testsuites><testsuite name='s'><testcase name='t' classname='s'>$failed</testcase></testsuite></testsuites>" > report.xml; [ -z "$failed" ]`;
+    const PASSES = `echo '<testsuites><testsuite name="s"><testcase name="t" classname="s"/></testsuite></testsuites>' > report.xml`;
+    const suite = (command: string) => writeSetting(store, HUMAN, "pr_tests", { command, report: "report.xml" });
+
+    /** A panel with both reports in, whose base then took in the branch's earlier or last commit; gives the base it opened against and the commit merged. */
+    async function mergedInto(which: "earlier" | "last"): Promise<{ judged: string; merged: string }> {
+      writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "planner" });
+      await featureWithWork();
+      const earlier = tip();
+      await land("b.txt");
+      planner(ASK);
+      const judged = git(project, "rev-parse", "main");
+      await report(A);
+      await report(B);
+      const merged = which === "earlier" ? earlier : tip();
+      git(project, "merge", "-q", "--no-ff", "-m", "Merge the branch", merged);
+      expect(git(project, "merge-base", "main", tip())).toBe(merged);
+      return { judged, merged };
+    }
+
+    for (const which of ["earlier", "last"] as const) {
+      test(`its ${which} one: a test that newly fails refuses the pass, and the ruling's note, the brief's mergeBase and its range name that base`, async () => {
+        const { judged } = await mergedInto(which);
+        suite(FAILS_ON_BRANCH);
+        expect(await ruleRefused()).toContain("1 test fails on the tip");
+        expect(store.listFeatureReviews(feature().id)).toEqual([]);
+        expect(planner()).toMatchObject({ mergeBase: judged, reviewRange: { from: judged, to: tip(), files: ["a.ts", "b.txt"] } });
+        suite(PASSES);
+        const { review } = await rule();
+        expect(review.verdict).toBe("pass");
+        expect(review.findings.at(-1)!.text).toStartWith(`Panel review at ${tip().slice(0, 12)} against main at ${judged.slice(0, 12)}: `);
+      });
+    }
+
+    test("its last one, with a merge queue: lacksBase names the same base as mergeBase", async () => {
+      const { judged } = await mergedInto("last");
+      const url = "https://github.com/octo/shop.git";
+      git(scratch, "init", "-q", "--bare", path.join(scratch, "origin.git"));
+      git(project, "config", `url.${path.join(scratch, "origin.git")}.insteadOf`, url);
+      git(project, "remote", "add", "origin", url);
+      git(project, "push", "-q", "origin", "main");
+      const githubApi = () => ({ ok: true as const, stdout: JSON.stringify([{ type: "merge_queue", parameters: { merge_method: "MERGE" } }]) });
+      const brief = await featureBriefOnGraph(store, PLANNER, { feature: FEATURE }, { ...hostContext(), githubApi });
+      expect(brief).toMatchObject({ mergeBase: judged, reviewRange: { from: judged }, lacksBase: { reviewHolds: true, why: expect.stringContaining(`reviewed against ${judged}, `) } });
+    });
+
+    test("and lets it go when it ends, as one recorded with no base never had it", async () => {
+      const { judged, merged } = await mergedInto("earlier");
+      const { base, ...unbased } = feature().panel!;
+      expect(base).toBe(judged);
+      store.updateFeature(HUMAN, feature().id, { panel: unbased });
+      expect(planner().mergeBase).toBe(merged);
+      store.updateFeature(HUMAN, feature().id, { panel: { ...unbased, base } });
+      expect(planner().mergeBase).toBe(judged);
+      const ended = planner({ feature: FEATURE, review: "standard" });
+      expect("panel" in ended).toBe(false);
+      expect(ended).toMatchObject({ mergeBase: merged, reviewRange: { from: merged } });
+    });
+  });
+
   test("a ruling is refused with git's reason when the base cannot be read, and the brief does not say that the base moved", async () => {
     await opened();
     await report(A);
@@ -775,6 +837,7 @@ describe("a panel, its base and the branch's open tasks", () => {
     git(project, "branch", "-m", "main", "trunk");
     const brief = planner();
     expect(brief.base).toBeNull();
+    expect(brief.mergeBase).toBe(feature().panel!.base!);
     expect("baseMoved" in brief.panel!).toBe(false);
     for (const given of [{}, { blocking: ["it is wrong"] }]) expect(await ruleRefused(given)).toBe(refusal(() => new ReviewBaseRule(store).require(project, feature(), tip(), "")).message);
     expect(await ruleRefused()).toContain("main");

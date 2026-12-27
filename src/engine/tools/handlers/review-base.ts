@@ -5,11 +5,11 @@ import type { Feature, Store } from "../../record/index.ts";
 import { issueRemoteOf, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { hasOrigin, holdsPush, isAncestor } from "./fold.ts";
-import { baseOf, commitSharedWith } from "./review-brief.ts";
+import { baseOf, heldBaseAt } from "./review-brief.ts";
 
 /**
  * How a tip stands to its base branch, whose tip is `base`: it holds it; it lacks it and the review `holds` all
- * the same, against `heldBase`, the commit of the base that the tip holds; or the base must be merged in first.
+ * the same, against `heldBase` (heldBaseAt); or the base must be merged in first.
  * `why` gives the reason, empty where there is no queue. `known` is false when GitHub could not say whether there is a queue.
  */
 export type BaseStanding =
@@ -17,7 +17,10 @@ export type BaseStanding =
   | { base: string; lacks: true; holds: true; heldBase: string; why: string }
   | { base: string; lacks: true; holds: false; known: boolean; why: string };
 
-/** The rule for one call of a tool, which asks GitHub at most once about a branch, and only when a tip lacks its base's. */
+/**
+ * The rule for one call of a tool, which asks GitHub at most once about a branch, and only when a tip lacks its base's.
+ * With no origin its texts name no fetch, push or pull request, which cannot be done there (trustmybot/tmb#1202).
+ */
 export class ReviewBaseRule {
   private readonly queues = new Map<string, MergeQueueRead>();
 
@@ -38,7 +41,7 @@ export class ReviewBaseRule {
     const merged = runGit(dir, ["merge-tree", "--write-tree", "--no-messages", base, tip]);
     // git exits 1 on a conflict; any other failure is its own, as from a git before 2.38.
     if (!merged.ok) return refused(merged.status === 1 ? "the two merge with a conflict" : `git could not try to merge the two: ${gitFailure(merged)}`);
-    const heldBase = commitSharedWith(dir, feature, base, tip, "the two cannot be compared");
+    const heldBase = heldBaseAt(dir, feature, base, tip, "the two cannot be compared");
     return { base, lacks: true, holds: true, heldBase, why: `${name} has a merge queue on GitHub, which tests the two together before it merges them; they merge without a conflict, and the branch is reviewed against ${heldBase}, the commit of ${name} it holds` };
   }
 
@@ -48,9 +51,12 @@ export class ReviewBaseRule {
     if (!standing.lacks) return standing.base;
     if (standing.holds) return standing.heldBase;
     const { name, baseBranch } = feature;
+    const merge = hasOrigin(dir)
+      ? `Merge ${baseBranch} into ${name}${holdsPush(this.store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}`
+      : `Merge the local base branch ${baseBranch} into ${name}`;
     throw new HandlerError(
       "refused",
-      `the feature branch ${name} at ${tip} does not hold the tip of its base branch ${baseBranch} (${standing.base}), so ${doing}. Merge ${baseBranch} into ${name}${holdsPush(this.store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip${standing.why === "" ? "" : `. ${standing.why}`}`,
+      `the feature branch ${name} at ${tip} does not hold the tip of its base branch ${baseBranch} (${standing.base}), so ${doing}. ${merge}, then the branch is reviewed at its new tip${standing.why === "" ? "" : `. ${standing.why}`}`,
     );
   }
 
@@ -60,7 +66,10 @@ export class ReviewBaseRule {
       const standing = this.standingOf(dir, feature, tip);
       if (!standing.lacks || standing.holds) return null;
       const { name, baseBranch } = feature;
-      return { moved: true, why: `${tip} does not hold the tip of the base branch ${baseBranch} (${standing.base})${standing.known && standing.why !== "" ? `, and ${standing.why}` : ""}: fetch ${baseBranch}, merge it into ${name}, and open the pull request only once the new tip is reviewed` };
+      const steps = hasOrigin(dir)
+        ? `fetch ${baseBranch}, merge it into ${name}, and open the pull request only once the new tip is reviewed`
+        : `merge the local base branch ${baseBranch} into ${name}, and review the new tip`;
+      return { moved: true, why: `${tip} does not hold the tip of the base branch ${baseBranch} (${standing.base})${standing.known && standing.why !== "" ? `, and ${standing.why}` : ""}: ${steps}` };
     } catch (error) {
       if (error instanceof HandlerError) return { moved: false, why: error.message };
       throw error;
