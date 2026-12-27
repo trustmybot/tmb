@@ -6,7 +6,7 @@ import type { ActivityProbe, CommandPlans, ProjectConnections, Questionnaire, Qu
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
-import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type RemoteEdit, type RemoteEditJudgment, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
@@ -178,10 +178,15 @@ export type HumanEditTarget = RemoteIssueAddress & {
   isStatusRead: boolean;
 };
 
+/** An edit of a text of the user's still to be judged: the record's text `inForce` that it is judged over, and the `logins` whose edits are the user's own. */
+export type ArrivedEdit = { edit: RemoteEdit; inForce: string; logins: ReadonlySet<string> };
+/** Asks the remote who made these edits, all on the one issue: a judgment of each, null where it does not say. */
+export type JudgeEdits = (arrived: readonly ArrivedEdit[]) => Promise<(RemoteEditJudgment | null)[]>;
+
 /** What the remote holds of the edited fields that are merged, each with the token that stands for it; a body without the account's attribution line. */
 export type HeldValues = Partial<Record<RemoteIssueField, { value: FieldValue; token: string }>>;
-/** Merges the edit with what the remote holds: the values to send and what they are compared by in place of the earlier ones, the fields both sides changed in ways that do not merge, and those another write of tmb's is about to replace. */
-export type Rebase = (held: HeldValues) => { edit: RemoteIssueEdit; base: RemoteIssueBase; shown: HumanEditTarget["shown"]; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] };
+/** Merges the edit with what the remote holds: the values to send and what they are compared by in place of the earlier ones, the fields both sides changed in ways that do not merge, and those another write of tmb's is about to replace. A title or a body of the user's in `issue` that the record does not hold is first judged by `judge`, and merged only where it is their own. */
+export type Rebase = (held: HeldValues, issue: RemoteIssueState, judge: JudgeEdits) => Promise<{ edit: RemoteIssueEdit; base: RemoteIssueBase; shown: HumanEditTarget["shown"]; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] }>;
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
 export type OwnMoveTarget = RemoteIssueAddress & { [key in Exclude<keyof HumanEditTarget, keyof RemoteIssueAddress>]?: undefined };

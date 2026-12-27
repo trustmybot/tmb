@@ -69,6 +69,14 @@ export function keepsText(store: Store, kind: "issue" | "comment", row: Mirrored
   return false;
 }
 
+/** Whether a text of an issue on the remote is another than the user's own in the record, so that somebody else may have made it; never one of a text that is not the user's. */
+export function mayBeOthers(store: Store, row: MirroredRow, field: TextField, theirs: string): boolean {
+  return ownLogins(store, row) !== null && !isSameText(field, String(row[field] ?? ""), theirs) && !isOwnSend(store, row.id, field, theirs);
+}
+
+/** The logins whose edits of an issue's title and body are the user's own; null where the issue is somebody else's. */
+export const ownLogins = (store: Store, row: MirroredRow): ReadonlySet<string> | null => loginsOfText(store, "issue", row, userLogins(store, String(row.remote), loginsOf(accountOf(store, row))));
+
 /** Whether a text is one that a send of the user's own asked for and whose answer never came. */
 const isOwnSend = (store: Store, issueId: string, field: TextField, text: string): boolean =>
   store.remoteGuards.get(issueId, field)?.sent === true && store.pendingChanges.list(issueId).some((change) => change.field === field && change.sendingUntil !== null && isSameText(field, String(change.value), text));
@@ -86,15 +94,17 @@ export function takeEdit(store: Store, edit: RemoteEdit, login: string | null, b
   return before;
 }
 
+export const isTextField = (field: string): field is TextField => field === "title" || field === "body";
+
 /** Why no change to a text of the user's is sent while the text they kept is on its way back to the remote, which could land after it; null when it is not. */
 export function heldByPutBack(store: Store, issueId: string, field: string, now: number = Date.now()): string | null {
-  const edit = field === "title" || field === "body" ? store.remoteEdits.liveOf({ issueId }, field) : null;
+  const edit = isTextField(field) ? store.remoteEdits.liveOf({ issueId }, field) : null;
   return edit === null || !isPutBackUnderWay(edit, now) ? null : `the ${field} you kept is being put back on GitHub now, so it waits until that is over`;
 }
 
 /** Why no change to a text of the user's is sent while the remote holds another one that they have not answered; null when nothing holds it. */
 export function heldByEdit(store: Store, issueId: string, field: string): string | null {
-  const edit = field === "title" || field === "body" ? store.remoteEdits.liveOf({ issueId }, field) : null;
+  const edit = isTextField(field) ? store.remoteEdits.liveOf({ issueId }, field) : null;
   return edit === null || edit.state === "kept" ? null : `GitHub holds another ${field}, which may be somebody else's edit, so it waits until that is settled`;
 }
 
@@ -111,8 +121,8 @@ export function sentBody(store: Store, row: MirroredRow, body: string): string {
   return writeAttribution(body, line);
 }
 
-/** The title and the body an answer shows, each with the columns a row takes it by. */
-function textsOf(store: Store, row: MirroredRow, { title, body, author }: TakenAnswer["issue"]): { field: TextField; theirs: string; attribution: AttributionColumns; columns: Record<string, unknown> }[] {
+/** The title and the body the remote shows, each with the columns a row takes it by. */
+export function textsOf(store: Store, row: MirroredRow, { title, body, author }: TakenAnswer["issue"]): { field: TextField; theirs: string; attribution: AttributionColumns; columns: Record<string, unknown> }[] {
   const read = readOwnAttribution({ author, body }, loginsOnRow(store, row));
   const attribution = attributionColumns(read);
   const text = read?.text ?? body;
@@ -124,9 +134,9 @@ function textsOf(store: Store, row: MirroredRow, { title, body, author }: TakenA
 
 /**
  * Writes what the remote holds of these fields after a change into the issue's row, as `actor`; nothing when the row already says it. A title
- * or a body is taken where this write sent it, merged or not; any other is one the remote showed, for `keepsText` to say. `isOnlyRead` says that nothing was sent at all.
+ * or a body is the user's only where it is the very one `asked` for; any other is one the remote showed, for `keepsText` to say.
  */
-export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, fields: ReadonlySet<RemoteIssueField>, answer: TakenAnswer, isOnlyRead = false): void {
+export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, fields: ReadonlySet<RemoteIssueField>, answer: TakenAnswer, asked: Pick<RemoteIssueEdit, TextField> = {}): void {
   const held = answer.issue;
   const after: Record<string, unknown> = {};
   if (fields.has("state") || fields.has("status")) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
@@ -140,11 +150,10 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   if (fields.has("priority") && held.fields !== undefined) Object.assign(after, priorityColumns(now, held.fields));
   const logins = userLogins(store, String(now.remote), loginsOf(accountOf(store, now)));
   for (const { field, columns, ...text } of textsOf(store, now, held)) {
-    const written = answer.wrote?.find((each) => each.field === field);
-    const isSent = fields.has(field) && !isOnlyRead && (written === undefined || hasMoved(written));
+    const isAsked = fields.has(field) && asked[field] !== undefined && isSameText(field, asked[field], text.theirs);
     // The user's own text took the place of whatever edit stood there.
-    if (isSent) store.remoteEdits.end(SYNCER, { issueId: row.id }, field);
-    const isKept = !isSent && keepsText(store, "issue", now, logins, { field, ...text, address: String(now.remote_url ?? ""), remoteUpdatedAt: held.remoteUpdatedAt });
+    if (isAsked) store.remoteEdits.end(SYNCER, { issueId: row.id }, field);
+    const isKept = !isAsked && keepsText(store, "issue", now, logins, { field, ...text, address: String(now.remote_url ?? ""), remoteUpdatedAt: held.remoteUpdatedAt });
     if (fields.has(field) && !isKept) Object.assign(after, columns);
   }
   // An open issue that was reopened before this write, which only its reason tells: somebody else did, whoever wrote now.
@@ -180,7 +189,7 @@ function isSameStored(one: FieldValue, other: FieldValue): boolean {
  * had seen the value that one replaced, though the record may not have read it. It does too where the value it was to replace until then is
  * the one the write replaced; else somebody changed the field in between, and the change is judged against its own base as ever. A change in
  * conflict stays the Human's to answer. One of a list or a body asked for later is first merged with what the write found on the remote
- * (`followOwnMerge`); `wasGuarded` says of a field whether its value was guarded before that write. An answer that says what it wrote shows the body too, as a read that began at `began` (`followBody`).
+ * (`followOwnMerge`). `wasGuarded` says of a field whether its value was guarded before that write. An answer that says what it wrote shows the body too, as a read that began at `began` (`followBody`).
  */
 export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote }: TakenAnswer, sent: readonly PendingChange[], began: string, wasGuarded: (field: string) => boolean = () => false): void {
   for (const change of store.pendingChanges.live(issueId)) {
@@ -191,7 +200,7 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
     const landed = sent.find((each) => each.field === field && each.id < id);
     const isLater = landed !== undefined;
     if (isLater && isMergedField(field)) {
-      followOwnMerge(store, actor, change, written, issue.remoteUpdatedAt, { isGuarded: wasGuarded(field), before: landed.id });
+      followOwnMerge(store, actor, change, written, issue.remoteUpdatedAt, { isGuarded: wasGuarded(field), before: landed.id, isWhole: landed.theirs?.token === before.token });
       continue;
     }
     // With a token the change waits to replace the value the Human answered, not its base.
@@ -291,22 +300,24 @@ export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }:
  * made over (`replacedBy`), and what the user's own older sends made of the remote's value since is no change of somebody else's, so it is
  * taken out of `held` first, the newest send first. Names are told apart one by one. A text is only where it is exactly what such a send asked
  * for or replaced: any other is not merged, and the user is asked about their own text as a whole, which is then to replace all of `held`.
- * `from` is the base of what the merge gives.
+ * So it is where such a send stood for somebody else's text, which a merge would bring back as the user's. `from` is the base of what the merge gives.
  * Where the value is not guarded, no such send is in doubt. Only sends older than `before` count.
  */
 export function mergeOnto(store: Store, change: PendingChange, held: FieldValue, { isGuarded, before = change.id }: { isGuarded: boolean; before?: string }): (Merged & { from: FieldValue }) | null {
   const { field, value } = change;
   const base = replacedBy(change);
   if (!isMergedField(field) || base === undefined) return null;
+  const whole = () => ({ value, isConflict: !isSameMerged(field, value, held), from: held });
   let theirs = held;
   for (const older of isGuarded ? unseenSends(store, change, before) : []) {
     const replaced = replacedBy(older);
     const isExact = replaced !== undefined && [older.value, replaced].some((each) => isSameMerged(field, each, theirs));
-    if (field === "body" && !isExact) return { value, isConflict: !isSameMerged(field, value, held), from: held };
+    if (field === "body" && !isExact) return whole();
     const without = replaced === undefined ? null : mergeValue(field, older.value, theirs, replaced);
     if (without === null) return null;
     theirs = without.value;
   }
+  if (field === "body" && theirs !== held && mayBeOthers(store, store.mirror.rowOf("issue", change.issueId)!, field, String(theirs))) return whole();
   const merged = mergeValue(field, base, value, theirs);
   return merged && { ...merged, from: theirs };
 }
@@ -340,13 +351,15 @@ function unseenSends(store: Store, change: PendingChange, before: string): Pendi
  * A list or a body the Human asked for after the change a write of tmb's sent, once that write landed at `landedAt`. It takes the place of
  * that change, and not of what the write found on the remote and merged in: it is brought onto that value, and then replaces the one the
  * write left. One asked for over a value the record read after the write landed has seen both, and one that cannot be merged is
- * left for the next sync to compare, so nothing of the remote's is replaced unseen.
+ * left for the next sync to compare, so nothing of the remote's is replaced unseen. A text of somebody else's that the write replaced whole, as
+ * the user chose (`isWhole`), is not merged in.
  */
-function followOwnMerge(store: Store, actor: Actor, change: PendingChange, { before, after }: WrittenValue, landedAt: string, sends: { isGuarded: boolean; before: string }): void {
+function followOwnMerge(store: Store, actor: Actor, change: PendingChange, { before, after }: WrittenValue, landedAt: string, { isWhole, ...sends }: { isGuarded: boolean; before: string; isWhole: boolean }): void {
   const { id, issueId, field, base, baseUpdatedAt, theirs } = change;
   const isAnswered = theirs !== null && theirs.token !== null;
   const isLandingRead = !isAnswered && base != null && isMergedField(field) && !isSameMerged(field, base, before.value) && baseUpdatedAt !== null && Date.parse(baseUpdatedAt) >= Date.parse(landedAt);
-  const merged = isLandingRead ? null : mergeOnto(store, change, before.value, sends);
+  const isOthers = isWhole && field === "body" && ownLogins(store, store.mirror.rowOf("issue", issueId)!) !== null;
+  const merged = isLandingRead ? null : isOthers ? { value: change.value, isConflict: false } : mergeOnto(store, change, before.value, sends);
   if (merged === null) return;
   const held = { value: after.value, changedAt: landedAt, changedBy: null, token: after.token };
   if (!merged.isConflict) return store.pendingChanges.update(actor, id, { value: merged.value, base: after.value, ...(isAnswered ? { theirs: held } : {}) });

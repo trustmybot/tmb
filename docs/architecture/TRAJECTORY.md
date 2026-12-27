@@ -462,11 +462,12 @@ flowchart LR
 | The field | What is merged | A conflict |
 |---|---|---|
 | Labels, assignees | GitHub's list, with the names the user added and without those they took off, whatever the letter case | Never by itself |
-| Body | Line by line, as `git merge-file` does, without its attribution line and whatever its line endings | Where both changed one block of lines differently, as said of neighbouring lines below |
+| Body | Line by line, as `git merge-file` does, without its attribution line and whatever its line endings. In an issue of the user's, only with GitHub's text that [the user made](#an-edit-that-meets-a-change-of-the-users-own), or that only ticks checkboxes | Where both changed one block of lines differently, as said of neighbouring lines below |
 | Title, state with its status, type, priority, milestone | One value, so nothing | Where both changed it to different values |
 
 - **Neighbouring lines.** Git calls two edits that touch each other one conflict. Where each side only ticked or unticked checkboxes in such a block, tmb merges it line by line, so two neighbouring ticks both stand. Any other such block is in conflict as a whole, also where each side reworded another line of it.
-- **What a body in conflict asks.** The user's side is the merged text: their own version of each block in conflict, and GitHub's edits everywhere else. That one text is shown, kept, and sent when they keep theirs.
+- **What a body in conflict asks.** The user's side is the merged text: their own version of each block in conflict, and GitHub's edits everywhere else. That one text is shown, kept, and sent when they keep theirs. In an issue of the user's that somebody else edited, it is their own text alone, with none of the other's words.
+- **Whose issue the examples are on.** Those here in which `ann` rewords a body are on an issue somebody else opened. On the user's own, her edit is [asked about whole](#an-edit-that-meets-a-change-of-the-users-own).
 - **No side wins by time.** An edit made before or after GitHub's change is merged or asked about all the same.
 - **Example, different labels.** Over `bug`, the user adds `ui` and `ann` adds `api` on GitHub. `bug, api, ui` is sent.
 - **Example, assignees.** Over `ann, bob`, the user adds `cy` and GitHub's list loses `ann`. `bob, cy` is sent.
@@ -802,7 +803,7 @@ flowchart LR
     K -->|"the remote shows yet another text"| N
 ```
 
-It holds for every way in: a poll, a listener's event, an item read late and GitHub's answer to a change tmb sent. The text of the user's own change is taken at once. One more GraphQL request asks for the versions, up to 100 items in each, and only in a poll that has such an edit. The states are in [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users), the rows in [`remote_edits`](#remote_edits).
+It holds for every way in: a poll, a listener's event, an item read late and GitHub's answer to a change tmb sent. Of that answer, only the very text the user's change asked for is taken at once; any other in it is noted. One more GraphQL request asks for the versions, up to 100 items in each, and only in a poll that has such an edit, or in a change of the user's own whose read finds one. The states are in [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users), the rows in [`remote_edits`](#remote_edits).
 
 - **Example 1: the user's own edit.** The user fixes a typo in their issue on GitHub. The next poll takes the text, by an event that names their login and carries GitHub's time.
 - **Example 2: somebody else's.** Ann rewrites the user's issue on GitHub. The record keeps the user's text and its attribution, and one `open` row holds Ann's text, her login and the time. The issue's other fields, such as its labels, come in as ever.
@@ -875,10 +876,23 @@ Where nothing is sent, the row stays `kept`, and its `why` says the reason, whic
 
 **When a change of the user's own waits on a text that somebody else edited, the user is asked one question.** While GitHub is still to say who edited it, the change waits. Once the row is `open`, the change is in [`conflict`](#a-change-the-remote-did-not-take-yet-is-kept) with GitHub's text, its editors and time beside it, and it takes the answers of any conflict; `remote_edits` leaves the row out. The two texts are never [merged](#both-sides-changes-are-merged), since a merge would send Ann's words as the user's.
 
+**An edit no poll has seen is held to the same rule.** Each send of a title or a body reads the issue first. Where GitHub shows a text that is neither the record's nor the one asked for, tmb notes it and asks GitHub who made it, before anything is merged or sent:
+
+| Who made it | What becomes of the change |
+|---|---|
+| Only the user | The record takes the text, and the change is merged with it and sent, with no question. A title is one value, so the user is asked where both changed it |
+| Somebody else, who only ticked or unticked checkboxes | The same, and a required outcome they ticked [waits for a confirmation](#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation) |
+| Somebody else, or not certain | The change is in conflict with the whole of GitHub's text, and nothing is sent |
+| GitHub does not answer | The change waits, its `why` says so, and the next poll asks again |
+
 - **Keeping their own** sends the change over the text shown, and the row is `gone`.
 - **Keeping GitHub's** drops the change and takes GitHub's text at once. The row is `taken`.
 
 - **Example.** Offline, the user retitles an issue in tmb, and Ann retitles it on GitHub. The next poll finds both: one conflict shows the user's title and Ann's, and names her. No title is sent before the answer.
+- **Example, an unseen edit.** Ann adds a sentence to the last paragraph of the user's issue. Before a poll ran, the user rewords the first one on the dashboard. The two would merge cleanly, and yet nothing is sent: the user is asked, their side holds their own words alone, and GitHub's side is Ann's whole text with her name.
+- **Example, an unseen tick.** Ann ticks the last outcome, and the user rewords the introduction before a poll ran. Both stand on GitHub, and the issue stays open until the tick is confirmed.
+- **Edge case.** The user asks for the very text Ann's edit left. It is then their own, and there is nothing to send or to ask.
+- **Limit.** GitHub takes no conditional write. An edit made between that read and the write is replaced unseen.
 - **Edge case.** GitHub's text changes again while the user is asked. The conflict shows the newer text, and its editor once GitHub said who, and an answer to the older one replaces nothing.
 - **Edge case.** GitHub shows the text the change was made over again. Nothing is in the way any more, and the change is sent.
 

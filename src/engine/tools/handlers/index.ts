@@ -3,7 +3,7 @@
 export { inputFieldsOf, isOperationName, isToolName, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, repeatsOutsideOf, runTool, type ToolAnnotations, toolCatalog, toolsOutOfReach } from "./operation-table.ts";
 export { CODE_GRAPH_TITLES, type CodeGraphListing, codeGraphListingOf, codeGraphTools, EXCLUDED_CODE_GRAPH_TOOLS, NO_GRAPH_LISTING, isServedCodeGraphTool, projectListing, servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph-passthrough.ts";
 export { adoptWorktree } from "./adopt.ts";
-export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type LocalRoleStart, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./common.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type JudgeEdits, type LocalRoleStart, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./common.ts";
 export { type AskInForms, type FormAsking, type ShownQuestions, type SpawnNameKind, type SpawnNamer } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export { withFormAnswers, withText } from "./asked-questions.ts";
@@ -62,10 +62,10 @@ export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
 export { closeIssuesIfDone, isCloseDue, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
 export { followBody } from "./mirrored-issue.ts";
-export { heldByEdit, isMovedTo, isSameBody, keepsText, loginsOfText, loginsOnIssue, mergeOnto, sentBody, takeEdit, userLogins } from "./mirrored-issue.ts";
+export { isMovedTo, isSameBody, isTextField, keepsText, loginsOfText, loginsOnIssue, mayBeOthers, mergeOnto, sentBody, userLogins } from "./mirrored-issue.ts";
 export { type PostKind, postsNotSent } from "./fields-sent.ts";
 export { askedSinceLeft, dropPostsNotNamed, issuesLeft, OPENED_WITHOUT, postCounts, writtenOut } from "./pending-posts.ts";
 export { MERGED_FIELDS } from "./value-merge.ts";
 export { type AnsweredRemoteEdit, type ConfirmedTicks, issueAnswerEdits, issueConfirmTicks, keptTextBlocked, type ListedRemoteEdit, type ListedTicks, listRemoteEdits, listTicksToConfirm, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, ticksToConfirm } from "./remote-edits.ts";
-export { meetEdits, sendPendingChanges, shownPending } from "./pending-changes.ts";
+export { sendPendingChanges, settleRemoteEdit, shownPending } from "./pending-changes.ts";
 export { type ListedPendingChange, listPending, listPosts, type PendingItem, type PendingPostItem } from "./pending-list.ts";

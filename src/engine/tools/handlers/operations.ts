@@ -1230,7 +1230,7 @@ export class IssueService {
     const whyLeft = asked.write.calledOff ?? left?.why;
     const { unkept, over } = this.store.transaction(() => {
       const fields = SENT_FIELDS.filter((field) => changes[field] !== undefined && field !== left?.field);
-      recordAnswer(this.store, this.actor, row, new Set(fields), answer);
+      recordAnswer(this.store, this.actor, row, new Set(fields), answer, edit);
       const over = settleEdit(this.store, answered, untaken, answer);
       const newer = left?.temporary ? keepEdit(this.store, priorityAlone, whyLeft!) : left && dropEdit(this.store, priorityAlone, left.why);
       endTaken(asked, answer, untaken);

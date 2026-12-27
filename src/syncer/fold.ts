@@ -8,7 +8,7 @@
 // note or decision, is taken only from an edit they made: until that is known, the row keeps its own (remote-edits.ts).
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, isCloseDue, isTicksAlone, issuesNoLongerKeptOpen, keepsText, loginsOfText, loginsOnIssue, meetEdits, moveIssues, newlyMet, pendingIssueClose, readAttribution, readOwnAttribution, type RemoteEdit, type RemoteEditJudgment, takeEdit, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsByRepo, loginsOf, type MirroredRow, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfPost, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, UNTITLED, userLogins, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, isCloseDue, issuesNoLongerKeptOpen, keepsText, loginsOfText, loginsOnIssue, moveIssues, pendingIssueClose, readAttribution, readOwnAttribution, type RemoteEdit, type RemoteEditJudgment, settleRemoteEdit, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsByRepo, loginsOf, type MirroredRow, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfPost, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, UNTITLED, userLogins, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { commentsPosted, settlePostedComment } from "./comment-posts.ts";
 import { issuesPosted, settlePosted } from "./issue-posts.ts";
@@ -906,26 +906,14 @@ export class Folder {
   /** Settles an edit of a text of the user's as the remote's answer on who made it says, and takes one they made into its row, naming them. */
   settleEdit(edit: RemoteEdit, judgment: RemoteEditJudgment): void {
     this.store.transaction(() => {
-      const { state } = judgment.state === "open" ? this.asTicks(edit, judgment) : judgment;
-      if (!this.store.remoteEdits.judge(syncerActor(null), edit, { ...judgment, state })) return;
-      if (state === "open" && edit.issueId !== null) meetEdits(this.store, syncerActor(null), edit.issueId);
-      if (state !== "taken" && state !== "ticked") return;
+      const before = settleRemoteEdit(this.store, edit, judgment, this.began());
+      if (before === null) return;
       const [editor] = judgment.editors;
-      const before = takeEdit(this.store, edit, editor?.login ?? null, this.began());
       this.count.updated += 1;
       if (editor !== undefined) this.see(editor.login, editor.at);
       this.keepSeen();
       if (edit.issueId !== null) this.closeOnceSettled(before);
     });
-  }
-
-  /** An edit of somebody else's as it is settled: one of a body's checkboxes alone is taken unasked, `ticked` where it ticks a required outcome. One that has another attribution line says whose decision the text is, so it asks. */
-  private asTicks({ issueId, commentId, field, theirs, attribution }: RemoteEdit, judgment: RemoteEditJudgment): Pick<RemoteEditJudgment, "state"> {
-    if (field === "title") return judgment;
-    const row = (issueId === null ? this.store.mirror.rowOf("comment", commentId!) : this.store.mirror.rowOf("issue", issueId))!;
-    const body = String(row.body ?? "");
-    if (!isTicksAlone(body, theirs) || (row.decided_by ?? null) !== attribution.decided_by || (row.agent_family ?? null) !== attribution.agent_family) return judgment;
-    return { state: issueId !== null && newlyMet(body, theirs).length > 0 ? "ticked" : "taken" };
   }
 
   /** Notes that an issue is to close where its text now settles the last outcome; `before` is its row as it was. */

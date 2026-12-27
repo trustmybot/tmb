@@ -133,7 +133,7 @@ export class IssuesStandIn {
 
   comment(number: number, body: string, by = this.login, issue = this.issues[number - 1]!): RawIssue {
     const id = this.comments.length + 1;
-    const comment: RawIssue = { node_id: `C${id}`, html_url: `${issue.html_url}#issuecomment-${id}`, body: body.replaceAll("\n", "\r\n"), user: { login: by }, author_association: "OWNER", created_at: now(), updated_at: now() };
+    const comment: RawIssue = { node_id: `C${id}`, html_url: `${issue.html_url}#issuecomment-${id}`, body: body.replaceAll(/\r?\n/g, "\r\n"), user: { login: by }, author_association: "OWNER", created_at: now(), updated_at: now() };
     this.comments.push(comment);
     this.noteVersions(comment, by);
     issue.updated_at = now();
@@ -145,7 +145,7 @@ export class IssuesStandIn {
     const taken = (names: string[], known: string[] | null) => names.filter((name) => known === null || known.includes(name));
     Object.assign(issue, plain, { updated_at: now() });
     if (typeof plain.title === "string") issue.title = plain.title.trim();
-    if (typeof plain.body === "string") issue.body = plain.body.replaceAll("\n", "\r\n");
+    if (typeof plain.body === "string") issue.body = plain.body.replaceAll(/\r?\n/g, "\r\n");
     if (labels !== undefined) issue.labels = taken(labels, this.known.labels).map((name) => ({ name }));
     if (assignees !== undefined) issue.assignees = taken(assignees, this.known.assignees).map((login) => ({ login }));
     if (milestone !== undefined) issue.milestone = this.milestones.find(({ number }) => number === milestone) ?? null;
@@ -212,7 +212,7 @@ export class IssuesStandIn {
       const refused = await this.inTheWay.editing?.({ path, fields });
       if (refused !== undefined) return refused;
       if (comment === null) return refusal(404, "Not Found");
-      this.edit(comment, { body: String(fields.body).replaceAll("\n", "\r\n") });
+      this.edit(comment, { body: String(fields.body).replaceAll(/\r?\n/g, "\r\n") });
       return (await this.inTheWay.edited?.({ path, fields })) ?? ok(comment);
     }
     const [, name = "", number] = /^repos\/([^/]+\/[^/]+)\/issues(?:\/(\d+))?/.exec(path)!;

@@ -1,6 +1,6 @@
 // A field of an issue as the remote holds it: when two values say the same, the token that stands for one, and the kept conflicts that
 // follow it. The writer compares by these and the fold keeps a conflict's value by them, so a token means one thing wherever it was made.
-import { type FieldValue, followBody, heldByEdit, type MirroredRow, mergeOnto, namesKey, type PendingChange, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store, textKey, valueToken } from "../engine/index.ts";
+import { type FieldValue, followBody, isTextField, mayBeOthers, type MirroredRow, mergeOnto, namesKey, type PendingChange, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store, textKey, valueToken } from "../engine/index.ts";
 import { changeTime, newestChange } from "./change-accounts.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 
@@ -88,7 +88,7 @@ export function followRead(store: Store, row: MirroredRow, before: MirroredRow, 
       if (guard !== null) store.remoteGuards.remove(row.id, field, guard.setAt);
       continue;
     }
-    const merged = heldByEdit(store, row.id, field) !== null ? null : mergeOnto(store, { ...change, theirs: null }, value, { isGuarded });
+    const merged = isTextField(field) && mayBeOthers(store, row, field, String(value)) ? null : mergeOnto(store, { ...change, theirs: null }, value, { isGuarded });
     store.pendingChanges.update(syncer, change.id, { ...(merged === null ? {} : { value: merged.value, base: value }), theirs: { value, ...theirs } });
     if (guard === null || guard.sent) store.remoteGuards.set(row.id, field, { setAt: began ?? new Date().toISOString(), sent: false, read: false });
   }
@@ -97,7 +97,6 @@ export function followRead(store: Store, row: MirroredRow, before: MirroredRow, 
   followBody(store, syncer, row.id, held.body, began);
 }
 
-const isTextField = (field: RemoteIssueField): field is "title" | "body" => field === "title" || field === "body";
 /** Whether a token stands for the very value a change was made over. */
 const isMadeOver = ({ field, base }: PendingChange, token: string | null, url: string): boolean => base !== undefined && tokenOf(url, field as RemoteIssueField, base) === token;
 
