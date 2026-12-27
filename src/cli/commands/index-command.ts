@@ -40,7 +40,9 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
                             written again since is listed too, and its reason says when. Entries
                             outdated before are only counted. The newer end must be on the base
                             branch; it may be older than its tip. A run that lists entries ends with
-                            the --done command to run once they are updated.
+                            the --done command to run once they are updated, except when a session
+                            start does not count its commits, as with one commit inside a merged
+                            branch.
                             --new, in place of --commits, compares the base commits not compared
                             yet for the area of --area, or for any area without it.
                             --done lists and builds nothing: it remembers the range of --commits as
