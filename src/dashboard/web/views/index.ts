@@ -10,5 +10,6 @@ export { MilestonesView, MilestoneView } from './milestones/index.ts';
 export { OverviewView } from './overview/index.ts';
 export { PullRequestsView, PullRequestView } from './pulls/index.ts';
 export { RunsView } from './runs/index.ts';
+export { SyncView } from './sync/index.ts';
 export { TasksView, TaskView } from './tasks/index.ts';
 export { TypesView } from './types/index.ts';
