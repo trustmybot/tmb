@@ -173,6 +173,62 @@ describe("a failure that leaves a planner able to read its prompt", () => {
     expect(initProblems(project)).toEqual([]);
   });
 
+  describe("a host's agent files that could not be written after its default models were stored", () => {
+    let writeError: string | null;
+    let writes: string[];
+    beforeEach(() => {
+      writeError = "the disk is full";
+      writes = [];
+    });
+
+    const withRoleFiles = (host: HostAdapter): HostAdapter => ({
+      ...host,
+      recommendModels: { choices: () => [{ model: "m", label: "m", detail: "m" }] },
+      writeRoles: () => {
+        writes.push(host.id);
+        if (writeError !== null) throw new Error(writeError);
+        return [];
+      },
+    });
+    const problem = (error: string) => ({ problem: expect.stringContaining(`Host A's agent files were not rewritten: ${error}. Run \`tmb init\``), host: "a" });
+
+    test("are tried again by each later init, which keeps the problem while the write fails and drops it once it works", async () => {
+      const adapters = [withRoleFiles(A)];
+      await init({ adapters });
+      expect(initProblems(project)).toMatchObject([problem("the disk is full")]);
+      writeError = "the disk is still full";
+      await init({ adapters });
+      expect(initProblems(project)).toMatchObject([problem("the disk is still full")]);
+      expect(initLog(project)).toContain("the disk is still full");
+      writeError = null;
+      await init({ adapters });
+      expect(initProblems(project)).toEqual([]);
+      expect(writes).toEqual(["a", "a", "a"]);
+      await init({ adapters });
+      expect(writes).toEqual(["a", "a", "a"]);
+    });
+
+    test("are tried again by an init for another host too, whose problem is then kept once or dropped", async () => {
+      await init({ adapters: [withRoleFiles(A)] });
+      const adapters = [withRoleFiles(A), B];
+      await init({ adapters, flags: { host: "b" } });
+      expect(initProblems(project)).toMatchObject([problem("the disk is full")]);
+      writeError = null;
+      await init({ adapters, flags: { host: "b" } });
+      expect(initProblems(project)).toEqual([]);
+    });
+
+    test("are tried again when the roles could not be read either", async () => {
+      const unreadable = { ...withRoleFiles(A), get writeRoles(): never { throw new Error("the roles are not readable"); } };
+      await init({ adapters: [unreadable] });
+      expect(initProblems(project)).toMatchObject([problem("the roles are not readable")]);
+      writeError = null;
+      await init({ adapters: [withRoleFiles(A)] });
+      expect(writes).toEqual(["a"]);
+      expect(initProblems(project)).toEqual([]);
+    });
+  });
+
   test("a workspace whose repos are all exempt has no gate to write: a line of the log, and no problem", async () => {
     mkdirSync(path.join(project, "api"));
     git(path.join(project, "api"), "init", "--quiet");
