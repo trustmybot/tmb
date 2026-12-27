@@ -934,6 +934,50 @@ describe("checks that fail after a merge", () => {
     expect(told()).toEqual([expect.stringContaining(`passes again on commit "c4"`), expect.stringContaining(`failed check ${second} `)]);
   });
 
+  test.each([
+    ["the same names", ["one"], ["one"], ' in "one"'],
+    ["other names", ["one"], ["two", "one"], ' in "two", "one"'],
+  ])("a stretch that began with past failures is told once, for its newest one with %s, as a first failure", (_, before, names, inNames) => {
+    for (const n of [1, 2]) failsOnDev(n, [], { failures: before, past: true });
+    const newest = failsOnDev(3, [], { failures: names });
+    const [line, ...others] = told();
+    expect(line).toContain(`base branch "dev": failed check ${newest} "test": "failure"${inNames} on commit "c3"`);
+    expect(others).toEqual([]);
+    const next = failsOnDev(4, [], { failures: names });
+    expect(told()).toEqual([]);
+    for (const id of [newest, next]) passes(id, { next: 5 });
+    expect(told()).toEqual([expect.stringMatching(new RegExp(`the check "test" passes again on commit "c5"; that ends failed check ${newest}, `))]);
+    expect(told()).toEqual([]);
+  });
+
+  test("names read later for the newest failure after past ones are not told again, and a later failure is told for a name only a past one had", () => {
+    const past = [1, 2].map((n) => failsOnDev(n, [], { past: true }));
+    const newest = failsOnDev(3);
+    expect(told()).toEqual([expect.stringContaining(`failed check ${newest} "test": "failure" on commit "c3"`)]);
+    for (const id of past) reads(id, ["one", "two"]);
+    reads(newest, ["one"]);
+    failsOnDev(4, [], { failures: ["one"] });
+    expect(told()).toEqual([]);
+    const later = failsOnDev(5, [], { failures: ["one", "two"] });
+    expect(told()).toEqual([expect.stringContaining(`failed check ${later} "test": "failure" again, now also in "two" on commit "c5"`)]);
+  });
+
+  test("the pass after a told failure waits for no past one that ended later, and names the told failure when both are read at once", () => {
+    failsOnDev(1, [], { past: true });
+    failsOnDev(4, [], { past: true });
+    const newest = failsOnDev(3);
+    passes(newest, { next: 5 });
+    expect(told()).toEqual([expect.stringContaining(`failed check ${newest} "test"`), expect.stringContaining(`passes again on commit "c5"; that ends failed check ${newest}, `)]);
+    expect(told()).toEqual([]);
+  });
+
+  test("a stretch of past failures alone is not told, nor its pass", () => {
+    const past = [1, 2].map((n) => failsOnDev(n, [], { failures: [`test ${n}`], past: true }));
+    expect(told()).toEqual([]);
+    for (const id of past) passes(id, { next: 3 });
+    expect(told()).toEqual([]);
+  });
+
   test("a past failure is not told, nor its names or its pass", () => {
     const past = failsOnDev(3, [], { past: true });
     reads(past, ["one"]);

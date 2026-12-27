@@ -343,6 +343,19 @@ describe("failed checks of a base branch and of a merge queue", () => {
     s.recordFailedChecks(SYNCER, s.mirror.pullRequestAt("https://github.com/o/r/pull/1")!.id, [check("CR12")]);
     expect(stretch("CR12")).toBeNull();
   });
+
+  test("a past failure is in its red stretch, but counts neither as its first nor for the names new to it", () => {
+    const s = (store = openTestStore());
+    pullRequest(s, 1);
+    const fail = (n: number, failures: string[], past: boolean) => {
+      s.failedChecks.recordBaseFailures(SYNCER, DEV, [of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${n}`, workflow: "CI", failures, past })]);
+      return held(s, `CR${n}`).id;
+    };
+    const [past, first, between, later] = [fail(1, ["a", "b"], true), fail(2, ["a"], false), fail(3, ["c"], true), fail(4, ["a", "b", "c"], false)];
+    expect(s.failedChecks.failuresOfStretch(later).map(({ id }) => id)).toEqual([past, first, between, later]);
+    expect(s.failedChecks.tellableOfStretch(later).map(({ id }) => id)).toEqual([first, later]);
+    expect([past, first, between, later].map((id) => s.failedChecks.redStretchOf(id))).toEqual([null, { isFirst: true, newFailures: ["a"] }, null, { isFirst: false, newFailures: ["b", "c"] }]);
+  });
 });
 
 test("a v74 record that holds failed checks and edits on the remote opens with every one as it was, each failure marked as its pull request's, equal to a fresh one and to its rebuild", () => {

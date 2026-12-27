@@ -81,7 +81,8 @@ export function endingOf(check: PassesAround & Pick<FailedCheck, "headCommit" | 
 
 /**
  * How a failure on a base branch stands in its red stretch: the failures of one check, by its repo, branch, workflow and name, with no pass
- * between them. `newFailures` are its `failures` that no earlier failure of the stretch names, null while its own are not read.
+ * between them. A past failure is never told, so it does not count here: `isFirst` says that no earlier one but past ones is in the stretch, and
+ * `newFailures` are its `failures` that no earlier failure but a past one names, null while its own are not read.
  */
 export type RedStretch = { isFirst: boolean; newFailures: string[] | null };
 
@@ -347,9 +348,19 @@ export class FailedCheckRepository {
     return redStretches(rows.map(toFailedCheck)).get(id)!;
   }
 
-  /** How a failure on a base branch stands in its red stretch; null for one that ran elsewhere, or that the record does not hold. */
+  /** Whether a failed check was recorded as past, so that nobody is told of it. */
+  isPast(id: string): boolean {
+    return this.log.history(id)[0]?.data.past === true;
+  }
+
+  /** The failures of `failuresOfStretch` that may be told: all but the past ones. */
+  tellableOfStretch(id: string): FailedCheck[] {
+    return this.failuresOfStretch(id).filter((each) => !this.isPast(each.id));
+  }
+
+  /** How a failure on a base branch stands in its red stretch; null for a past one, one that ran elsewhere, or one that the record does not hold. */
   redStretchOf(id: string): RedStretch | null {
-    const stretch = this.failuresOfStretch(id);
+    const stretch = this.tellableOfStretch(id);
     const at = stretch.findIndex((each) => each.id === id);
     if (at === -1) return null;
     const named = new Set(stretch.slice(0, at).flatMap(({ failures }) => failures ?? []));
