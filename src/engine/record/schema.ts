@@ -234,8 +234,9 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // upgraded record; upgrade-pending-posts.ts.
 // Version 74: a `remote_edits` table holds each edit on the remote of a text of the user's that the record did not take before it was
 // known who made it, empty on an upgraded record; upgrade-remote-edits.ts.
-// Version 75: a failed check says where it ran, a pull request, a merge queue or a base branch, with its repo and its branch, and a
-// `failed_check_pull_requests` table ties one that ran on no pull request to those it may come from; every row held is a pull request's;
+// Version 75: a failed check says where it ran, a pull request, a merge queue or a base branch, with its repo, its branch and,
+// on a base branch, the places of its commit and of its passes' commits, and a `failed_check_pull_requests` table ties one that ran on
+// no pull request to those it may come from; every row held is a pull request's;
 // upgrade-failed-check-places.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */

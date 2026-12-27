@@ -827,14 +827,14 @@ describe("checks that fail after a merge", () => {
     return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: urlOf(number), state: "open", remote: REMOTE, remote_id: `P${number}`, ...link, ...fields });
   }
   const mergedAt = (number: number, n: number): string => pullRequest(number, { state: "merged", remote_merged_at: hour(n) });
-  const failure = (n: number, pullRequestIds: string[], more: { failures?: string[]; past?: boolean } = {}) => ({ remoteId: `CR${n}`, name: "test", workflow: "CI", headCommit: `c${n}`, conclusion: "failure", endedAt: hour(n), url: `https://ci.example/${n}`, pullRequestIds, ...more });
+  const failure = (n: number, pullRequestIds: string[], more: { failures?: string[]; past?: boolean } = {}) => ({ remoteId: `CR${n}`, name: "test", workflow: "CI", headCommit: `c${n}`, commitPlace: n, conclusion: "failure", endedAt: hour(n), url: `https://ci.example/${n}`, pullRequestIds, ...more });
   const idOf = (n: number): string => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks.find(({ remoteId }) => remoteId === `CR${n}`)!.id;
   const failsOnDev = (n: number, pulls: string[] = [], more: { failures?: string[]; past?: boolean } = {}): string => {
     store.failedChecks.recordBaseFailures(SYNCER, DEV, [failure(n, pulls, more)]);
     return idOf(n);
   };
   const passes = (id: string, { last, next }: { last?: number; next?: number }): void => {
-    const pass = (n: number | undefined) => (n === undefined ? null : { commit: `c${n}`, at: hour(n) });
+    const pass = (n: number | undefined) => (n === undefined ? null : { commit: `c${n}`, at: hour(n), place: n });
     store.failedChecks.recordPasses(SYNCER, id, { lastPass: pass(last), nextPass: pass(next), noPass: false });
   };
   const reads = (id: string, names: string[]): void => store.failedChecks.recordFailures(SYNCER, id, names);
@@ -918,7 +918,7 @@ describe("checks that fail after a merge", () => {
   test("a rerun that passes on an older commit is no pass of the branch while a later failure stands", () => {
     const [first, second] = [failsOnDev(3), failsOnDev(4)];
     told();
-    store.failedChecks.recordPasses(SYNCER, first, { lastPass: null, nextPass: { commit: "c3", at: hour(5) }, noPass: false });
+    store.failedChecks.recordPasses(SYNCER, first, { lastPass: null, nextPass: { commit: "c3", at: hour(5), place: 3 }, noPass: false });
     expect(told()).toEqual([]);
     passes(second, { next: 6 });
     expect(told()).toEqual([expect.stringContaining(`passes again on commit "c6"`)]);
@@ -926,10 +926,10 @@ describe("checks that fail after a merge", () => {
 
   /** Commit `c<commit>`'s attempt that failed at `at`, which may be long after a newer commit's. */
   const attemptFails = (commit: number, at: number, failures?: string[]): string => {
-    store.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...failure(at, []), headCommit: `c${commit}`, failures }]);
+    store.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...failure(at, []), headCommit: `c${commit}`, commitPlace: commit, failures }]);
     return idOf(at);
   };
-  const passesOn = (id: string, commit: number, at: number): void => store.failedChecks.recordPasses(SYNCER, id, { lastPass: null, nextPass: { commit: `c${commit}`, at: hour(at) }, noPass: false });
+  const passesOn = (id: string, commit: number, at: number): void => store.failedChecks.recordPasses(SYNCER, id, { lastPass: null, nextPass: { commit: `c${commit}`, at: hour(at), place: commit }, noPass: false });
 
   test("the rerun of an older commit that failed last ends nothing while the newest commit is red, and the real pass is told once with its commit", () => {
     const newest = attemptFails(3, 6);
@@ -939,7 +939,7 @@ describe("checks that fail after a merge", () => {
     passesOn(older, 2, 16);
     expect(told()).toEqual([]);
     passesOn(newest, 4, 20);
-    expect(told()).toEqual([expect.stringContaining(`the check "test" passes again on commit "c4"; that ends failed check ${newest}, "https://ci.example/6", and 1 other failure of it`)]);
+    expect(told()).toEqual([expect.stringContaining(`the check "test" passes again on commit "c4"; that ends failed check ${newest}, "https://ci.example/6"; read by`)]);
     expect(told()).toEqual([]);
   });
 
@@ -949,13 +949,14 @@ describe("checks that fail after a merge", () => {
     const newest = attemptFails(3, 2);
     const rerun = attemptFails(2, 3);
     for (const id of [older, rerun]) passesOn(id, 2, 4);
-    expect(told()).toEqual([]);
+    // The rerun's pass parts the older commit's failures from the newest one, which nobody was told of.
+    expect(told()).toEqual([expect.stringContaining(`failed check ${newest} `)]);
     passesOn(newest, 4, 8);
-    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c4"; that ends failed check ${older}, "https://ci.example/1", and 2 other failures of it`)]);
+    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c4"; that ends failed check ${newest}, "https://ci.example/2"; read by`)]);
     expect(told()).toEqual([]);
   });
 
-  test("passes read at once are told as the one that ended last, whichever was recorded first", () => {
+  test("passes read at once are told as the newest commit's, whichever was recorded first", () => {
     const [newest, older] = [attemptFails(3, 6), attemptFails(2, 11)];
     told();
     passesOn(newest, 4, 20);
@@ -967,7 +968,7 @@ describe("checks that fail after a merge", () => {
     const [newest, older] = [attemptFails(3, 6), attemptFails(2, 11)];
     told();
     for (const id of [newest, older]) passesOn(id, 4, 14);
-    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c4"; that ends failed check ${newest}, `)]);
+    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c4"; that ends failed check ${older}, `)]);
     passesOn(older, 2, 16);
     expect(told()).toEqual([]);
   });
@@ -979,7 +980,7 @@ describe("checks that fail after a merge", () => {
     const next = attemptFails(4, 18);
     expect(told()).toEqual([]);
     for (const id of [newest, next]) passesOn(id, 5, 20);
-    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c5"; that ends failed check ${newest}, "https://ci.example/6", and 2 other failures of it`)]);
+    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c5"; that ends failed check ${newest}, "https://ci.example/6", and 1 other failure of it`)]);
   });
 
   test("a failure that ended first but is read after one already told is told for its new failed test alone", () => {
@@ -999,14 +1000,14 @@ describe("checks that fail after a merge", () => {
     expect(told()).toEqual([expect.stringContaining(`that ends failed check ${newest}, "https://ci.example/3"; read by`)]);
   });
 
-  test("a failure whose last pass is read after it, which shows that it began a stretch, is told beside the pass before it", () => {
+  test("a failure whose last pass is read after it, which shows that it began a stretch, is told with that pass in its line", () => {
     const first = failsOnDev(3);
     told();
     const second = failsOnDev(5);
     expect(told()).toEqual([]);
     passes(first, { next: 4 });
     passes(second, { last: 4 });
-    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c4"`), expect.stringContaining(`failed check ${second} `)]);
+    expect(told()).toEqual([expect.stringMatching(new RegExp(`failed check ${second} .* it last passed on commit "c4"`))]);
   });
 
   test.each([

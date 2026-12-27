@@ -13,10 +13,15 @@ export const BASE_REQUESTS_MAX = 10;
 /** What is kept between polls of the reads that failed. */
 export type FailedReads = {
   /** The commits that could not be read, asked for by themselves: their checks as the history gave them, when a read first failed and when the last one did. */
-  unread: Record<string, { checks: string | null; since: string; last: string }>;
+  unread: Record<string, Retry & { checks: string | null }>;
   /** How many commits a request may hold, and since when, where the remote refused more; kept for a day. */
   part?: { commits: number; since: string };
 };
+
+/** Since when a commit is asked for again and again to no end, and when it last was. */
+export type Retry = { since: string; last: string };
+/** Whether such a commit is due again: each wait is as long as it has been asked for. */
+export const isRetryDue = ({ since, last }: Retry, now: Date): boolean => now.getTime() - Date.parse(last) >= Date.parse(last) - Date.parse(since);
 
 const NO_REMOTE: readonly Refusal["cannot"][] = ["no_client", "no_sign_in", "no_network"];
 
@@ -61,8 +66,7 @@ export class CommitReads {
     const failed = this.unread[commit];
     if (failed === undefined) return true;
     if (this.refusedNow.has(commit)) return false;
-    const [since, last] = [Date.parse(failed.since), Date.parse(failed.last)];
-    return failed.checks !== checks || this.options.now.getTime() - last >= last - since;
+    return failed.checks !== checks || isRetryDue(failed, this.options.now);
   }
 
   /** Reads the first of these commits, with as many of the others as its request may hold; false when it could not be read. */

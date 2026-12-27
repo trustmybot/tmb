@@ -271,8 +271,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   // (withPlace). It changes to the pull request, of two that hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
   failed_check: {
     table: "failed_checks",
-    columns: ["ran_on", "pull_request_id", "repo_id", "remote", "branch", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures", "workflow"],
-    updatable: ["pull_request_id", "repo_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    columns: ["ran_on", "pull_request_id", "repo_id", "remote", "branch", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "commit_place", "next_pass_place", "last_pass_place", "no_pass", "failures", "workflow"],
+    updatable: ["pull_request_id", "repo_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "next_pass_place", "last_pass_place", "no_pass", "failures"],
     hasUpdatedAt: false,
     searchable: false,
     lists: { ran_on: FAILED_CHECK_PLACES },

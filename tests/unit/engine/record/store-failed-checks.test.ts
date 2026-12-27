@@ -236,6 +236,36 @@ describe("failed checks of a base branch and of a merge queue", () => {
     expectRebuildEqual(s);
   });
 
+  test("the places of a base branch failure's commit and of its passes' commits are kept, and a rebuild gives them back; one elsewhere has none", () => {
+    const s = (store = openTestStore());
+    const id = pullRequest(s, 1);
+    s.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...of("CR1", []), commitPlace: 7 }]);
+    s.failedChecks.recordQueueFailures(SYNCER, DEV, [{ ...of("CR2", [id]), commitPlace: 7 }]);
+    s.recordFailedChecks(SYNCER, id, [check("CR3")]);
+    expect(["CR1", "CR2", "CR3"].map((each) => held(s, each).commitPlace)).toEqual([7, null, null]);
+    s.failedChecks.recordPasses(SYNCER, held(s, "CR1").id, { nextPass: { ...pass("n", 11), place: 9 }, lastPass: { ...pass("l", 9), place: 4 }, noPass: false });
+    expect(held(s, "CR1")).toMatchObject({ commitPlace: 7, nextPass: pass("n", 11), nextPassPlace: 9, lastPass: pass("l", 9), lastPassPlace: 4 });
+    // A nearer pass on the same commit is written whole, so its event says which pass it is.
+    s.failedChecks.recordPasses(SYNCER, held(s, "CR1").id, { nextPass: { ...pass("n", 10), place: 9 }, lastPass: null, noPass: false });
+    expect(s.history(held(s, "CR1").id).at(-1)!.data).toEqual({ next_pass_commit: "n", next_pass_at: hour(10), next_pass_place: 9 });
+    expectRebuildEqual(s);
+  });
+
+  test("the place decides what is one red stretch and the time only on one commit, and a pass read later parts it", () => {
+    const s = (store = openTestStore());
+    pullRequest(s, 1);
+    const fail = (place: number, n: number) => s.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${place}`, workflow: "CI" }), commitPlace: place }]);
+    const stretch = (n: number) => s.failedChecks.failuresOfStretch(held(s, `CR${n}`).id).map(({ remoteId }) => remoteId);
+    fail(4, 6);
+    fail(3, 12);
+    fail(4, 9);
+    expect(stretch(6)).toEqual(["CR12", "CR6", "CR9"]);
+    s.failedChecks.recordPasses(SYNCER, held(s, "CR12").id, { nextPass: { ...pass("c3", 16), place: 3 }, lastPass: null, noPass: false });
+    expect([12, 6].map(stretch)).toEqual([["CR12"], ["CR6", "CR9"]]);
+    s.failedChecks.recordPasses(SYNCER, held(s, "CR9").id, { nextPass: null, lastPass: { ...pass("c4", 7), place: 4 }, noPass: false });
+    expect([6, 9].map(stretch)).toEqual([["CR6"], ["CR9"]]);
+  });
+
   test("a failure held as one kind stays that kind, by its remote id or as a copy, whoever reads it next", () => {
     const s = (store = openTestStore());
     const [one, two] = [pullRequest(s, 1), pullRequest(s, 2)];
@@ -347,8 +377,9 @@ describe("failed checks of a base branch and of a merge queue", () => {
   test("a failure on an older commit that ends late neither ends the red stretch it falls in nor joins the one after a pass", () => {
     const s = (store = openTestStore());
     pullRequest(s, 1);
+    const pass = (commit: string, n: number) => ({ commit, at: hour(n), place: Number(commit.slice(1)) });
     const fail = (commit: number, n: number, lastPass?: CheckPass) => {
-      s.failedChecks.recordBaseFailures(SYNCER, DEV, [of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${commit}`, workflow: "CI" })]);
+      s.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${commit}`, workflow: "CI" }), commitPlace: commit }]);
       if (lastPass !== undefined) passes(s, `CR${n}`, { lastPass });
       return held(s, `CR${n}`).id;
     };
@@ -359,7 +390,7 @@ describe("failed checks of a base branch and of a merge queue", () => {
     const late = fail(2, 11, pass("c1", 1));
     passes(s, "CR11", { nextPass: pass("c4", 8) });
     const next = fail(6, 12, pass("c4", 8));
-    expect([first, late].map(stretch)).toEqual([[first, late], [first, late]]);
+    expect([first, late].map(stretch)).toEqual([[late, first], [late, first]]);
     expect([red, next].map(stretch)).toEqual([[red, next], [red, next]]);
   });
 
@@ -419,7 +450,7 @@ test("the record refuses a failed check whose place and pull request disagree", 
   s.failedChecks.recordBaseFailures(SYNCER, DEV, [of("CR1", [])]);
   const db = new Database(dbPath);
   try {
-    for (const wrong of ["branch = NULL", "remote = NULL", "pull_request_id = (SELECT id FROM pull_requests)", "ran_on = 'pull_request'", "ran_on = 'elsewhere'"]) expect(() => db.run(`UPDATE failed_checks SET ${wrong}`)).toThrow("CHECK constraint failed");
+    for (const wrong of ["branch = NULL", "remote = NULL", "pull_request_id = (SELECT id FROM pull_requests)", "ran_on = 'pull_request'", "ran_on = 'elsewhere'", "ran_on = 'merge_queue', commit_place = 1"]) expect(() => db.run(`UPDATE failed_checks SET ${wrong}`)).toThrow("CHECK constraint failed");
   } finally {
     db.close();
   }

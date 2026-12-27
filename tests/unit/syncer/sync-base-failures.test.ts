@@ -19,6 +19,8 @@ type Run = { name?: string; workflow?: string; passed?: boolean; at?: number; ev
  * which GitHub's answer shows only as the status of its suite. */
 type Commit = { running?: boolean; oid: string; runs?: Run[]; statuses?: { context: string; state: string; at: number }[]; pr?: number; parent?: string };
 
+/** How many commits of the branch the remote's history gives. */
+const HISTORY_COMMITS = 50;
 const START = Date.parse("2026-12-22T00:00:00Z");
 /** A time some minutes after the first poll; a negative one is before it. */
 const minute = (at: number): string => new Date(START + at * 60_000).toISOString().replace(".000Z", "Z");
@@ -91,7 +93,8 @@ const history = (query: string) => ({
             ...(query.includes("checkSuites") ? { checkSuites: { totalCount: suitesOf(commit).length, nodes: suitesOf(commit).slice(0, 30) } } : {}),
             ...(query.includes("associatedPullRequests") ? { associatedPullRequests: { nodes: commit.pr === undefined ? [] : [{ id: `P${commit.pr}` }] } } : {}),
           }))
-          .reverse(),
+          .reverse()
+          .slice(0, HISTORY_COMMITS),
       },
     },
   },
@@ -435,6 +438,98 @@ describe("a red stretch", () => {
   });
 });
 
+describe("the places of the branch's commits", () => {
+  /** Each failure's commit with its place, and the places of its last and next pass, in the branch's order. */
+  const places = () =>
+    allFailedChecks()
+      .map(({ headCommit, commitPlace, lastPassPlace, nextPassPlace }) => ({ commit: headCommit, last: lastPassPlace, place: commitPlace!, next: nextPassPlace }))
+      .sort((a, b) => a.place - b.place);
+  const kept = (): Record<string, number> => JSON.parse(row()!.resume!).places;
+  const loseRow = (): void => withStore((store) => store.mirror.putSyncRow({ ...row()!, resume: null, fullPassAt: null }));
+
+  test("grow by one with each newer commit and stay from poll to poll, and the passes around a failure have theirs", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    const [before] = places();
+    expect(before).toMatchObject({ commit: "m2", last: before!.place - 1, next: null });
+    merge(3);
+    merge(4, [pass(11)]);
+    await poll();
+    await poll();
+    expect(places()).toEqual([{ ...before!, next: before!.place + 2 }]);
+  });
+
+  test("keep growing when more commits landed at once than the history gives", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    for (let number = 3; number <= HISTORY_COMMITS + 10; number += 1) merge(number);
+    merge(100, [fail(11)]);
+    await poll();
+    const [older, newer] = places();
+    expect([older!.commit, newer!.commit]).toEqual(["m2", "m100"]);
+    expect(newer!.place - older!.place).toBeGreaterThan(HISTORY_COMMITS);
+  });
+
+  test("come after those of the commits a rewritten branch dropped, and one that comes back has its own again", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    merge(3, [fail(6)]);
+    await poll();
+    const [second, third] = places();
+    const dropped = base.splice(1);
+    base.push({ oid: "new", runs: [fail(11)] });
+    await poll();
+    expect(places()).toEqual([second!, third!, { commit: "new", last: second!.last, place: third!.place + 1, next: null }]);
+    base.splice(1, 1, ...dropped);
+    on("m3").runs!.push(fail(16));
+    await poll();
+    expect(places().map(({ commit, place }) => [commit, place])).toEqual([["m2", second!.place], ["m3", third!.place], ["m3", third!.place], ["new", third!.place + 1]]);
+  });
+
+  test("are the same after the row is lost, also of commits between those the record names", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    merge(3);
+    merge(4, [fail(7)]);
+    await poll();
+    const [before, held] = [kept(), places()];
+    loseRow();
+    merge(5, [fail(11)]);
+    await poll();
+    expect(kept()).toEqual({ ...before, m5: before.m4! + 1 });
+    expect(places()).toEqual([...held, { commit: "m5", last: before.m1!, place: before.m4! + 1, next: null }]);
+  });
+
+  test("a lost row with a rewritten branch gives no commit a place the record holds for another", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    base.splice(1, 1, { oid: "mid", runs: [] }, { oid: "end", runs: [fail(11)] });
+    await poll();
+    loseRow();
+    merge(7);
+    await poll();
+    const all: Record<string, number> = { ...kept(), m2: places().find(({ commit }) => commit === "m2")!.place };
+    expect(new Set(Object.values(all)).size).toBe(5);
+    expect(all.m1!).toBeLessThan(all.mid!);
+    expect(all.mid!).toBeLessThan(all.end!);
+  });
+
+  test("a pass read late on an older commit moves the last pass of a later failure, and its pull requests with it", async () => {
+    await greenBase();
+    merge(2);
+    merge(3);
+    merge(4, [fail(6)]);
+    await poll();
+    expect(held()).toEqual([{ on: "m4", next: null, last: "m1", prs: [2, 3, 4], past: false }]);
+    on("m2").runs!.push(pass(11));
+    await poll();
+    expect(held()).toEqual([{ on: "m4", next: null, last: "m2", prs: [3, 4], past: false }]);
+  });
+});
+
 describe("the first read", () => {
   test("records what failed before it as past, and one still red on the newest commit as new", async () => {
     merge(1, [pass(-60)]);
@@ -518,6 +613,20 @@ describe("the requests a poll makes for the base branch alone", () => {
     expect((await poll()).own).toEqual(["history", ["m1"]]);
     on("m1").runs!.push(fail(11, { workflow: "W31" }));
     await poll();
+    expect(allFailedChecks()).toMatchObject([{ workflow: "W31", headCommit: "m1" }]);
+  });
+
+  test("are fewer and fewer for an older commit with more suites than the history gives while one of them never ends, whose late failure is still read", async () => {
+    merge(1, Array.from({ length: 31 }, (_, at) => pass(-60, { workflow: `W${at}` })));
+    on("m1").running = true;
+    await poll();
+    merge(2, [pass(6)]);
+    const readAt: number[] = [];
+    for (let at = 0; at < 60; at += 1) if ((await poll()).own.flat().includes("m1")) readAt.push(at);
+    expect(readAt.length).toBeGreaterThan(2);
+    expect(readAt.length).toBeLessThanOrEqual(7);
+    Object.assign(on("m1"), { running: false }).runs!.push(fail(clock + 1, { workflow: "W31" }));
+    for (let at = 0; at < 70; at += 1) await poll();
     expect(allFailedChecks()).toMatchObject([{ workflow: "W31", headCommit: "m1" }]);
   });
 
@@ -679,5 +788,11 @@ describe("an answer that does not come", () => {
     const { batched, own } = await poll();
     expect([batched.length, own]).toEqual([1, []]);
     expect(allFailedChecks()).toEqual([]);
+    // Nothing else reads a push's runs there, so a release's pull request takes them.
+    release = 9;
+    await poll();
+    merge(3, [fail(16)]);
+    await poll();
+    expect(allFailedChecks().filter(({ headCommit }) => headCommit === "m3")).toMatchObject([{ name: "test", ranOn: "pull_request", commitPlace: null }]);
   });
 });

@@ -424,11 +424,12 @@ export function keepFailedChecksToAsk({ store, remote, wanted, poll, now }: { st
 
 /**
  * What is read of a pull request: all, but of one whose head is the repo's own base branch only what its own events started. The commit
- * statuses and the other suites there are the base branch's, which base-failures.ts reads. A remote that names no event cannot tell them apart.
+ * statuses and the other suites there are the base branch's, which base-failures.ts reads. A remote that names no event cannot tell them apart,
+ * and on one that cannot give the branch's history nothing else reads them, so there all of them are the pull request's.
  */
-function ownChecksOf(held: MirroredRow | null, remote: string, baseBranch: string | null, without: ReadonlySet<CheckFieldName>): Pick<ReadOptions, "isOwnSuite" | "skipsStatuses"> {
+function ownChecksOf(held: MirroredRow | null, remote: string, baseBranch: string | null, without: ReadonlySet<string>): Pick<ReadOptions, "isOwnSuite" | "skipsStatuses"> {
   const isFromBase = baseBranch !== null && held?.head_branch === baseBranch && String(held.head_remote).toLowerCase() === remote.toLowerCase();
-  return isFromBase && !without.has("workflowRun") && !without.has("runEvent") ? { isOwnSuite: isPullRequestSuite, skipsStatuses: true } : {};
+  return isFromBase && !["workflowRun", "runEvent", "baseHistory"].some((name) => without.has(name)) ? { isOwnSuite: isPullRequestSuite, skipsStatuses: true } : {};
 }
 
 /** Reads one pull request's failures, and its passes when it is linked to local work, into the record, then the passes of the failures whose ending is not known yet. */

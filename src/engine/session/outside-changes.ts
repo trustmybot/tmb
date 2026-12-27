@@ -6,7 +6,7 @@
 // merge or passes there again, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each session once of each change that routing.ts delivered to it.
-import { ABANDONED, type Actor, type Delivery, type FailedCheck, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED, readAttribution } from "../record/index.ts";
+import { ABANDONED, type Actor, type BranchPosition, compareOnBranch, type Delivery, type FailedCheck, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED, positionOf, readAttribution } from "../record/index.ts";
 import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, loginsOf, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
 import { addressOf, oneWordName } from "./addresses.ts";
 import { DAY_MS } from "../platform/index.ts";
@@ -489,26 +489,37 @@ function givenAmong(store: Store, events: readonly StoredEvent[]): StoredEvent[]
 
 /** Whether an event says that a check passed after a failure. */
 const isPass = ({ data }: StoredEvent): boolean => "next_pass_commit" in data;
+/** Where the pass that such an event tells of stands on the base branch. */
+const passPosition = ({ data }: StoredEvent): BranchPosition => ({ place: typeof data.next_pass_place === "number" ? data.next_pass_place : null, at: String(data.next_pass_at) });
 
 /**
- * Whether an event of a failure on a base branch is news, by what was told of its red stretch, whose past failures do not count: its first failure,
- * another one with a failed test new to the stretch, and the last pass read once each of its failures has one. An event given to a session once is news to each it was given to, whatever the record holds since.
+ * Whether an event of a failure on a base branch is news, by what was told of its check, past failures left out, in the order of the branch. A
+ * failure is the first of its red stretch, or one with a failed test that nothing told had named. A pass is the one after the last failure, when
+ * the planner still holds the check for red: a failure was told, and no pass after it. What comes before a pass that was told is over.
+ * An event given to a session once is news to each it was given to, whatever the record holds since.
  */
 function isBaseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, routed: ReadonlySet<string>): boolean {
   if (givenAmong(store, [event]).length > 0) return true;
-  const stretch = store.failedChecks.tellableOfStretch(check.id);
-  const events = stretch.flatMap(({ id }) => store.history(id));
+  const stretches = store.failedChecks.tellableStretches(check.id);
+  const failures = stretches.flatMap((each) => each.failures);
+  const events = failures.flatMap(({ id }) => store.history(id));
   const given = givenAmong(store, events);
   const told = [...given, ...events.filter(({ id }) => routed.has(id))];
-  // The pass of one failure may be an older commit's, run again, while a newer commit's failure still stands.
-  if (isPass(event)) return stretch.every(({ nextPass }) => nextPass !== null) && !events.some((each) => isPass(each) && each.id > event.id) && told.length > 0 && !told.some(isPass);
+  const isOver = (failure: FailedCheck): boolean => told.some((each) => isPass(each) && compareOnBranch(passPosition(each), positionOf(failure)) > 0);
+  if (isOver(check)) return false;
+  const standing = failures.filter((failure) => !isOver(failure) && told.some((each) => !isPass(each) && each.recordId === failure.id));
+  if (isPass(event)) {
+    const { pass } = stretches.at(-1)!;
+    return standing.length > 0 && pass !== null && compareOnBranch(passPosition(event), pass) === 0;
+  }
+  const { failures: stretch, pass } = stretches.find((each) => each.failures.some(({ id }) => id === check.id))!;
   const { isFirst, newFailures } = store.failedChecks.redStretchOf(check.id)!;
-  // Its last pass, when read after the failure, may show that it began a stretch of its own.
-  if (isFirst && told.length === 0) return event.type === "created" || ("last_pass_commit" in event.data && check.nextPass === null);
-  if ((event.type !== "created" && !("failures" in event.data)) || told.some(({ recordId }) => recordId === check.id)) return false;
+  // A pass read after the failure may show that it began a stretch of its own.
+  if (isFirst && !standing.some((failure) => stretch.includes(failure))) return event.type === "created" || ("last_pass_commit" in event.data && pass === null);
+  if ((event.type !== "created" && !("failures" in event.data)) || standing.some(({ id }) => id === check.id)) return false;
   // Names are read in any order, so a later failure may have been told with a name before this one's were read.
   const givenIds = new Set(given.map(({ recordId }) => recordId));
-  const toldNames = new Set(stretch.filter(({ id }) => givenIds.has(id)).flatMap(({ failures }) => failures ?? []));
+  const toldNames = new Set(standing.filter(({ id }) => givenIds.has(id)).flatMap(({ failures: names }) => names ?? []));
   return (newFailures ?? []).some((name) => !toldNames.has(name));
 }
 
@@ -572,15 +583,14 @@ function baseFailureLine(store: Store, event: StoredEvent, check: FailedCheck): 
   return `- ${baseBranchNamed(store, check)}: ${what} on commit ${quoted(check.headCommit)}, ${checkLink(check)}${passedSince(check)}; ${lastPass}; ${causes}; read by tmb's syncer at ${event.at}`;
 }
 
-/** The pass that ends a red stretch of a base branch as a line: the branch, the check, the commit of the pass that ended last, and the failure of the stretch told first, with its link and how many others passed since; one with no pass is neither named nor counted. */
+/** The pass that ends a red stretch of a base branch as a line: the branch, the check, the commit of that pass, and the failure of the stretch told first, with its link and how many others passed since; one that holds no pass itself is neither named nor counted. */
 function basePassLine(store: Store, event: StoredEvent, check: FailedCheck): string {
   const hasPassed = ({ nextPass }: FailedCheck): boolean => nextPass !== null;
   const passed = store.failedChecks.tellableOfStretch(check.id).filter(hasPassed);
-  const { commit } = passed.map(({ nextPass }) => nextPass!).reduce((last, pass) => (Date.parse(pass.at) > Date.parse(last.at) ? pass : last));
   const ended = passed.find(({ id }) => givenAmong(store, store.history(id)).some((each) => !isPass(each))) ?? passed[0]!;
   const others = store.failedChecks.failuresOfStretch(check.id).filter(hasPassed).length - 1;
   const also = others === 0 ? "" : `, and ${others} other ${others === 1 ? "failure" : "failures"} of it since the last pass`;
-  return `- ${baseBranchNamed(store, check)}: the check ${quoted(check.name)} passes again on commit ${quoted(commit)}; that ends failed check ${ended.id}, ${checkLink(ended)}${also}; read by tmb's syncer at ${event.at}`;
+  return `- ${baseBranchNamed(store, check)}: the check ${quoted(check.name)} passes again on commit ${quoted(event.data.next_pass_commit)}; that ends failed check ${ended.id}, ${checkLink(ended)}${also}; read by tmb's syncer at ${event.at}`;
 }
 
 /** The failed checks the record holds on the event's head commit, which its line names or counts. */
