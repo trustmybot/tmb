@@ -8,7 +8,7 @@ import { projectDbPath, writeSetting } from "../../../../../src/engine/index.ts"
 import { PANEL_REPORT } from "../../../../../src/engine/record/index.ts";
 import { featureStart, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { hasBaseMergeSince } from "../../../../../src/engine/tools/handlers/review-brief.ts";
+import { holdsOwnCommit } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { overTarget, reviewTookOf, shareOut } from "../../../../../src/engine/tools/handlers/review-took.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
@@ -67,7 +67,8 @@ describe("a branch's newest review", () => {
   };
   const started = (featureId: string, when: number) => at(when, () => store.appendRun(REVIEWER, { role: "reviewer", featureId, startedAt: new Date(minute(when)).toISOString() }));
   const verdict = (featureId: string, when: number, value: string, commitSha = TIP) => at(when, () => store.appendReview(REVIEWER, { featureId, commitSha, verdict: value }));
-  const took = (featureId: string, now: number, isBaseMerged = false) => reviewTookOf(store, store.getFeature(featureId)!, TIP, LIMIT, () => isBaseMerged, minute(now));
+  const took = (featureId: string, now: number, hasOwnCommit = true) => reviewTookOf(store, store.getFeature(featureId)!, TIP, LIMIT, () => hasOwnCommit, minute(now));
+  const GOING = "the reviewer's newest run has no recorded end, so it counts as still going, up to now";
 
   for (const value of ["pass", "fail"]) {
     test(`a ${value} counts from the last close to the verdict, whatever came after`, () => {
@@ -100,16 +101,36 @@ describe("a branch's newest review", () => {
     expect(took(id, 40)).toEqual({ total: 40, tests: 0, runs: 1, reviewer: 0, other: 40, note: "1 run of the tests has no recorded end, so the time is not in tests" });
   });
 
-  test("a reviewer run with no end counts up to its last sign of life and is noted, and one silent since before the review is not", () => {
+  test("an older reviewer run with no end counts up to its last sign of life and is noted, and one silent since before the review is not", () => {
     const id = newBranch();
     started(id, -20);
     close(id, 0);
     const run = started(id, 5);
     at(12, () => store.setRunFeature(PLANNER, run, id));
+    reviewed(id, 14, 14);
+    started(id, 40);
     const note = "1 run of the reviewer has no recorded end, so its time counts up to its last sign of life in the record";
-    expect(took(id, 40)).toEqual({ total: 40, tests: 0, runs: 0, reviewer: 7, other: 33, note });
+    expect(took(id, 45)).toEqual({ total: 45, tests: 0, runs: 0, reviewer: 12, other: 33, note: `${GOING}; ${note}` });
+  });
+
+  test("a reviewer still at work counts up to now, and up to its last sign of life once the review has its verdict", () => {
+    const id = newBranch();
+    close(id, 0);
+    started(id, 0);
+    expect(took(id, 60)).toEqual({ total: 60, tests: 0, runs: 0, reviewer: 60, other: 0, note: GOING });
+    expect(took(id, 70)).toEqual({ total: 70, tests: 0, runs: 0, reviewer: 70, other: 0, note: `over an hour: 70 of 70 minutes went to the reviewer; ${GOING}` });
+    verdict(id, 80, "fail", OLD);
+    expect(took(id, 90)).toEqual({ total: 10, tests: 0, runs: 0, reviewer: 0, other: 10 });
+    verdict(id, 100, "pass");
+    expect(took(id, 110)).toMatchObject({ total: 20, reviewer: 0, other: 20 });
+  });
+
+  test("a reviewer run with no end that did not give the verdict counts up to its last sign of life", () => {
+    const id = newBranch();
+    close(id, 0);
+    started(id, 5);
     verdict(id, 50, "pass");
-    expect(took(id, 90)).toEqual({ total: 50, tests: 0, runs: 0, reviewer: 7, other: 43, note });
+    expect(took(id, 90)).toEqual({ total: 50, tests: 0, runs: 0, reviewer: 0, other: 50, note: "1 run of the reviewer has no recorded end, so its time counts up to its last sign of life in the record" });
   });
 
   test("a reviewer run with no end that gave the verdict was at work until then, so there is nothing to note", () => {
@@ -120,15 +141,17 @@ describe("a branch's newest review", () => {
     expect(took(id, 90)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 15, other: 5 });
   });
 
-  test("a tip with no verdict opens a review once a task closed or the base was merged in since the last verdict or waiver", () => {
+  test("a tip past the last verdict or waiver opens a review once it holds a commit the base lacks", () => {
     const id = newBranch();
     close(id, 0);
     verdict(id, 10, "pass", OLD);
-    expect(took(id, 500)).toMatchObject({ total: 10 });
-    expect(took(id, 500, true)).toMatchObject({ total: 490 });
+    expect(took(id, 500, false)).toMatchObject({ total: 10 });
+    expect(took(id, 500)).toMatchObject({ total: 490 });
     close(id, 480);
     expect(took(id, 500)).toMatchObject({ total: 20 });
     at(490, () => store.recordWaiver(HUMAN, { featureId: id, commitSha: OLD, reason: "small" }));
+    expect(took(id, 500)).toMatchObject({ total: 20 });
+    at(495, () => store.recordWaiver(HUMAN, { featureId: id, commitSha: TIP, reason: "small" }));
     expect(took(id, 500)).toMatchObject({ total: 10 });
   });
 
@@ -149,7 +172,7 @@ describe("a branch's newest review", () => {
     suite(id, 5, 8);
     const runId = store.appendRun(REVIEWER, { role: "reviewer", featureId: id, startedAt: new Date(minute(12)).toISOString(), endedAt: new Date(minute(14)).toISOString(), outcome: "finished" });
     at(14, () => store.appendReview(REVIEWER, { featureId: id, commitSha: TIP, verdict: PANEL_REPORT, runId }));
-    expect(took(id, 30, true)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 2, other: 18 });
+    expect(took(id, 30)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 2, other: 18 });
     verdict(id, 22, "pass");
     expect(took(id, 30)).toMatchObject({ total: 12 });
   });
@@ -263,10 +286,9 @@ describe("a review through its opening and its verdict", () => {
     await expect(brief(PLANNER, { review: "standard" })).rejects.toThrow("EISDIR");
   });
 
-  test("a merged branch that is reopened keeps its last verdict's took, until the base is merged into new work", async () => {
+  test("a merged branch that is reopened keeps its last verdict's took, until it has a commit the base lacks", async () => {
     const id = await finishedBranch("true");
     const since = Date.parse(store.getReview(store.appendReview(REVIEWER, { featureId: id, commitSha: tip(), verdict: "pass" }))!.createdAt);
-    // The merge commit on the base has the branch's tip as a parent, which is no merge of the base into the branch.
     git(project, "merge", "-q", "--no-ff", "--no-edit", FEATURE);
     commitFile(project, "later.ts");
     store.updateFeature(HUMAN, id, { state: "merged" });
@@ -274,7 +296,7 @@ describe("a review through its opening and its verdict", () => {
     expect(tip()).toBe(git(project, "rev-parse", "main"));
     const totalLater = () => {
       const feature = store.getFeature(id)!;
-      return reviewTookOf(store, feature, tip(), 30 * MINUTE, (judged) => hasBaseMergeSince(store, project, feature, judged, tip()), since + 90 * MINUTE)!.total;
+      return reviewTookOf(store, feature, tip(), 30 * MINUTE, () => holdsOwnCommit(store, project, feature, tip()), since + 90 * MINUTE)!.total;
     };
     expect(totalLater()).toBe(0);
 
@@ -282,9 +304,18 @@ describe("a review through its opening and its verdict", () => {
     git(project, "worktree", "add", "-q", holder, FEATURE);
     commitFile(holder, "b.ts");
     git(project, "worktree", "remove", "--force", holder);
+    expect(totalLater()).toBe(90);
     commitFile(project, "newer.ts");
-    expect(totalLater()).toBe(0);
     mergeInto(project, holder, FEATURE);
     expect(totalLater()).toBe(90);
+  });
+
+  test("an open review is timed though the base branch is gone", async () => {
+    const id = await finishedBranch("true");
+    const feature = store.getFeature(id)!;
+    expect(holdsOwnCommit(store, project, feature, git(project, "rev-parse", "main"))).toBe(false);
+    git(project, "branch", "-m", "main", "gone");
+    expect(holdsOwnCommit(store, project, feature, tip())).toBe(true);
+    expect(reviewTookOf(store, feature, tip(), 30 * MINUTE, () => holdsOwnCommit(store, project, feature, tip()))).toMatchObject({ total: 0 });
   });
 });

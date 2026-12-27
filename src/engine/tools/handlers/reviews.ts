@@ -19,7 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { ReviewBaseRule } from "./review-base.ts";
-import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, hasBaseMergeSince, heldBaseOf, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, heldBaseOf, holdsOwnCommit, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
@@ -183,8 +183,8 @@ export class FeatureReviewService {
 
   /** The `took` of the branch's newest review, for the brief and for the verdict's answer. */
   private tookOf(feature: Feature, tip: string): Pick<FeatureBrief, "took"> {
-    const mergedSince = (commit: string) => hasBaseMergeSince(this.store, featureDir(this.store, this.context.projectDir, feature), feature, commit, tip);
-    const took = reviewTookOf(this.store, feature, tip, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, mergedSince);
+    const isAhead = () => holdsOwnCommit(this.store, featureDir(this.store, this.context.projectDir, feature), feature, tip);
+    const took = reviewTookOf(this.store, feature, tip, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, isAhead);
     return took === null ? {} : { took };
   }
 

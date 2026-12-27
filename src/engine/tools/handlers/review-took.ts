@@ -51,18 +51,16 @@ export function overTarget(shares: ReturnType<typeof shareOut>, runs: number): s
 
 /**
  * The span of the branch's newest review and the commit it judges, or null before its code was first finished. A review is open
- * when the tip has no verdict and no waiver, no task is left, and a task closed or the base was merged in since the last of them:
- * a merged branch started again has nothing to review yet.
+ * when the tip is not the commit of the last verdict or waiver, no task is left, and the tip holds a commit the base lacks: a
+ * merged branch started again has nothing to review yet.
  */
-function newestReviewOf(store: Store, feature: Feature, tip: string, hasBaseMergeSince: (commit: string) => boolean, now: number): { span: Span; commit: string; isOpen: boolean } | null {
+function newestReviewOf(store: Store, feature: Feature, tip: string, holdsOwnCommit: () => boolean, now: number): { span: Span; commit: string; isOpen: boolean } | null {
   const tasks = store.listFeatureTasks(feature.id);
   const verdicts = store.listFeatureReviews(feature.id);
   const closes = tasks.flatMap((task) => store.history(task.id)).filter((event) => event.data.state === DONE).map((event) => Date.parse(event.at));
   const judged = [...verdicts, ...store.listWaivers().filter((waiver) => waiver.featureId === feature.id)].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  const isJudged = judged.some(({ commitSha }) => commitSha === tip);
-  const last = judged.at(-1);
-  const hasNewWork = () => last === undefined || closes.some((at) => at > Date.parse(last.createdAt)) || hasBaseMergeSince(last.commitSha);
-  const isOpen = takesReview(feature) && !isJudged && tasks.every((task) => task.state === DONE || task.state === ABANDONED) && hasNewWork();
+  const isJudged = judged.at(-1)?.commitSha === tip;
+  const isOpen = takesReview(feature) && !isJudged && tasks.every((task) => task.state === DONE || task.state === ABANDONED) && holdsOwnCommit();
   const verdict = isOpen ? undefined : verdicts.at(-1);
   if (!isOpen && verdict === undefined) return null;
   const to = verdict === undefined ? now : Date.parse(verdict.createdAt);
@@ -81,11 +79,11 @@ function lastSignOf(store: Store, id: string): string {
  * How long the newest review of `feature`, whose tip is `tip`, took, or null when it has none. `limitMs` is the longest one test run
  * may take: a run with no recorded end counts as going while the review is open, until that limit or until its suite started
  * again at the same commit. After that its process died at a time nobody knows, so it counts as a run and its time as waiting.
- * A reviewer's run with no recorded end counts up to its last sign of life in the record. `hasBaseMergeSince` says whether a merge
- * of the base moved the branch from a commit to its tip.
+ * A reviewer's run with no recorded end counts up to its last sign of life in the record, but the newest one begun in an open review
+ * is taken as still at work and counts up to now. `holdsOwnCommit` says whether the tip holds a commit the base lacks.
  */
-export function reviewTookOf(store: Store, feature: Feature, tip: string, limitMs: number, hasBaseMergeSince: (commit: string) => boolean, now: number = Date.now()): ReviewTook | null {
-  const review = newestReviewOf(store, feature, tip, hasBaseMergeSince, now);
+export function reviewTookOf(store: Store, feature: Feature, tip: string, limitMs: number, holdsOwnCommit: () => boolean, now: number = Date.now()): ReviewTook | null {
+  const review = newestReviewOf(store, feature, tip, holdsOwnCommit, now);
   if (review === null) return null;
   const { span, commit, isOpen } = review;
   const recorded = store.listSuiteRuns(feature.id);
@@ -103,16 +101,21 @@ export function reviewTookOf(store: Store, feature: Feature, tip: string, limitM
     })
     .filter(({ from, to }) => from <= span.to && (to ?? from) >= span.from);
   const known = runs.flatMap(({ from, to }) => (to === null ? [] : [{ from, to }]));
-  const reviewer = store
-    .listFeatureRuns(feature.id)
-    .filter((run) => run.role === "reviewer")
-    .map((run) => ({ from: Date.parse(run.startedAt), to: Date.parse(run.endedAt ?? lastSignOf(store, run.id)), hasEnd: run.endedAt !== null }));
+  const reviewerRuns = store.listFeatureRuns(feature.id).filter((run) => run.role === "reviewer");
+  // A run begun before this review opened was at work on an earlier one.
+  const going = isOpen ? reviewerRuns.filter((run) => run.endedAt === null && Date.parse(run.startedAt) >= span.from).at(-1) : undefined;
+  const reviewer = reviewerRuns.map((run) => ({
+    from: Date.parse(run.startedAt),
+    to: run === going ? now : Date.parse(run.endedAt ?? lastSignOf(store, run.id)),
+    hasEnd: run.endedAt !== null,
+  }));
   const shares = shareOut(span, known, reviewer);
   const endless = runs.length - known.length;
   const silent = reviewer.filter(({ from, to, hasEnd }) => !hasEnd && from <= span.to && to >= span.from && to < span.to).length;
   const notes = [
     overTarget(shares, runs.length),
     endless === 0 ? null : `${runsText(endless)} of the tests ${endless === 1 ? "has" : "have"} no recorded end, so the time is not in tests`,
+    going === undefined ? null : "the reviewer's newest run has no recorded end, so it counts as still going, up to now",
     silent === 0 ? null : `${runsText(silent)} of the reviewer ${silent === 1 ? "has no recorded end, so its time counts up to its" : "have no recorded end, so their time counts up to their"} last sign of life in the record`,
   ].filter((note) => note !== null);
   return { total: shares.total, tests: shares.tests, runs: runs.length, reviewer: shares.reviewer, other: shares.other, ...(notes.length === 0 ? {} : { note: notes.join("; ") }) };
