@@ -12,7 +12,6 @@ import {
   onboardRecommended,
   type Question,
   readSettings,
-  sessionQuestions,
   SETTING_NAMES,
   SETUP_LIMITS,
   setupGroups,
@@ -50,7 +49,7 @@ function sessionCards(): Question[] {
   const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } }), { ...readSettings(store), host_roles: { "claude-code": "planner", antigravity: "planner" } } as Settings];
   const belongs = [true, false, null].map((accountBelongs) => onboardQuestionnaire(project, synced({ preset: "participating" }), { accountBelongs }));
   const logins = [["octo"], ["octo", "octo-work"]].map((known) => onboardQuestionnaire(project, readSettings(store), { logins: known }));
-  return [...states.map((settings) => cards(settings)), ...belongs, ...logins].flatMap((whole) => sessionQuestions(whole).questions);
+  return [...states.map((settings) => cards(settings)), ...belongs, ...logins].flatMap((whole) => whole.questions);
 }
 
 function sentences(text: string): string[] {
@@ -123,7 +122,7 @@ describe("onboard's questionnaire", () => {
 
   test("a session takes an answer on each of them and on no workflow; tmb recommends values for the empty settings", () => {
     const whole = onboardQuestionnaire(project, readSettings(store));
-    expect(sessionQuestions(whole).questions.map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync"]);
+    expect(whole.questions.map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync"]);
     expect(onboardRecommended(whole, readSettings(store))).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
     writeSetting(store, HUMAN, "base_branch", "release");
     writeSetting(store, HUMAN, "checks", []);
@@ -224,7 +223,6 @@ describe("in a workspace", () => {
     const ids = cards(settings).questions.map((question) => question.id);
     expect(ids).toEqual(["base_branch:api", "checks:api", "shared_folders:api", "base_branch:web", "checks:web", "shared_folders:web", "issue_sync", "role_model:worker", "role_model:reviewer"]);
     expect(byId("base_branch:api", settings).options[0]).toMatchObject({ value: "dev", stored: true });
-    expect(sessionQuestions(cards(settings)).questions.map((question) => question.id)).toEqual(ids);
     expect(onboardRecommended(onboardQuestionnaire(project, settings), settings)).toEqual({});
   });
 });
@@ -270,7 +268,7 @@ describe("every card", () => {
   });
 
   test("keeps the worker's and the reviewer's model as two separate questions", () => {
-    const models = sessionQuestions(cards()).questions.filter((question) => question.id.startsWith("role_model:"));
+    const models = cards().questions.filter((question) => question.id.startsWith("role_model:"));
     expect(models.map((question) => [question.id, question.question])).toEqual([
       ["role_model:worker", "Model and effort for the worker?"],
       ["role_model:reviewer", "Model and effort for the reviewer?"],

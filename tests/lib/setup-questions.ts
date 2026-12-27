@@ -2,7 +2,7 @@
 // session's cards hold, which setup no longer asks and settings_answer still reads.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { keepBackfillAccount, LOCAL_MODEL_CHOICE, type OnboardInputs, onboardQuestionnaire, type Question, type Questionnaire, type QuestionOption, readSettings, sessionQuestions, writeSetting } from "../../src/engine/index.ts";
+import { keepBackfillAccount, LOCAL_MODEL_CHOICE, type OnboardInputs, onboardQuestionnaire, type Question, type Questionnaire, type QuestionOption, readSettings, writeSetting } from "../../src/engine/index.ts";
 import type { Store } from "../../src/engine/record/index.ts";
 import { emptyRepo } from "./project.ts";
 
@@ -35,7 +35,7 @@ function olderModelQuestion(question: Question, { localModels = [] }: OnboardInp
 
 /** The questions on an older session's cards, which held none on a repo's own setup, as the settings now word them. */
 export function olderSessionQuestions(store: Store, project: string, inputs: OnboardInputs = {}): Questionnaire {
-  const { name, questions } = sessionQuestions(onboardQuestionnaire(project, readSettings(store), { ...inputs, answering: true }));
+  const { name, questions } = onboardQuestionnaire(project, readSettings(store), { ...inputs, answering: true });
   const older = questions.filter(({ id }) => !/^(base_branch|checks|shared_folders|local_model)\b/.test(id));
   return { name, questions: older.map((question) => (question.id.startsWith("role_model:") ? olderModelQuestion(question, inputs) : question)) };
 }

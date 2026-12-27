@@ -368,6 +368,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 - **Example.** The user answers issue sync and types a login with a space. Issue sync is stored, and only the login is asked again.
 - **An answer that needs a refused one is refused with it**, such as participating with no account.
 - **A key pasted into an answer** is refused and never repeated.
+- **Picks and a typed text that cannot be told apart** are refused, never guessed ([how they are read](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)).
 - **Edge case 1.** No answer can be stored. The call is an error, and nothing changed.
 - **Edge case 2.** Nobody can answer in the run. An account, a host's billing or the push hook's question is then refused with the whole call.
 

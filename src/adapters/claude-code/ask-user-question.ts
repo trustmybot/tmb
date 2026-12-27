@@ -87,26 +87,29 @@ function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id
   return { parts, typed };
 }
 
-/** What the Human picked in one part of `question`: the labels, as the tool gives them, joined with commas in a pick-several question, or as a list. */
+function optionOf({ labelled }: Part, given: string): QuestionOption | undefined {
+  const text = given.trim();
+  return optionNamed(labelled, text, unmarked(text));
+}
+
+/** What the Human picked or typed in one part of `question`, as the tool gives it: one text, or a list. */
 function picked(question: Question, part: Part, given: unknown): string[] {
-  return pickedTexts(question, given, (label) => isNotHere(label) || part.labelled.some((each) => each.label.toLowerCase() === label.trim().toLowerCase()));
+  return pickedTexts(question, given, (text) => (isNotHere(text) ? NOT_HERE : optionOf(part, text)), (text) => unmarked(text.trim()) !== text.trim());
 }
 
 /** What a picked label or a typed text answers: the value of the option it names, else the text itself without a mark. */
-function valueOf({ labelled }: Part, given: string): string {
-  const text = given.trim();
-  const bare = unmarked(text);
-  return optionNamed(labelled, text, bare)?.value ?? bare;
+function valueOf(part: Part, given: string): string {
+  return optionOf(part, given)?.value ?? unmarked(given.trim());
 }
 
 /**
  * The card question an answer's key names: by its text, or by its question's id, which still
- * matches when the text changed since the cards were laid out. An id names every part of a split
- * question, so its labels are read across all of them.
+ * matches when the text changed since the cards were laid out. The labels of a split question are read
+ * across all of its parts, those of the part named by its text first.
  */
 function cardPartFor(parts: Part[], key: string): Part | undefined {
   const byText = parts.find((candidate) => candidate.card.question === key);
-  if (byText !== undefined) return byText;
+  if (byText !== undefined) return { ...byText, labelled: [byText, ...parts.filter((candidate) => candidate.id === byText.id && candidate !== byText)].flatMap(({ labelled }) => labelled) };
   const byId = parts.filter((candidate) => candidate.id === key);
   if (byId.length === 0) return undefined;
   return { id: key, card: byId[0]!.card, labelled: byId.flatMap((candidate) => candidate.labelled) };

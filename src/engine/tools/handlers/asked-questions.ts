@@ -1,6 +1,6 @@
 // How a tool hands the planner a questionnaire and reads the answers back: laid out for the host's
 // question UI, answered in a form the tool server showed, or as numbered text where neither can be used.
-import { AnswerError, type Answers, askAsText, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
+import { AnswerError, type Answers, askAsText, joinedAnswer, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
 import type { Asking, FormAsking, OperationContext } from "./common.ts";
 import type { FieldSchema } from "../input.ts";
 
@@ -65,6 +65,18 @@ function numbersAsText(answer: unknown): unknown {
   return typeof answer === "number" ? String(answer) : answer;
 }
 
+/** The answers of a host with no question UI, each under its question's id, one that joins picks and typed text read apart. */
+function readWithoutUi({ questions }: Questionnaire, given: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(given).map(([id, answer]) => {
+      const question = questions.find((candidate) => candidate.id === id);
+      if (question === undefined || typeof answer !== "string") return [id, answer];
+      const texts = joinedAnswer(question, answer);
+      return [id, texts.length === 1 ? answer : texts];
+    }),
+  );
+}
+
 /**
  * The answers by question id. A number is read as an option only by the numbered text the session last
  * showed the question as. Throws AnswerError for a number with no such text, and for an answer the
@@ -72,7 +84,7 @@ function numbersAsText(answer: unknown): unknown {
  */
 export function answersById(questionnaire: Questionnaire, given: Record<string, unknown>, context: OperationContext): Record<string, unknown> {
   const texts = Object.fromEntries(Object.entries(given).map(([key, answer]) => [key, numbersAsText(answer)]));
-  const read: Record<string, unknown> | Answers = context.questionUi === undefined ? texts : context.questionUi.readAnswers(questionnaire, texts);
+  const read: Record<string, unknown> | Answers = context.questionUi === undefined ? readWithoutUi(questionnaire, texts) : context.questionUi.readAnswers(questionnaire, texts);
   const numbered = context.shownQuestions?.get(questionnaire.name)?.numbered;
   return Object.fromEntries(
     Object.entries(read).map(([id, answer]) => {

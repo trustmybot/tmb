@@ -2,7 +2,7 @@
 // the host adapter offers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
-import { type ModelAdvice, onboardQuestionnaire, readSettings, registerHostModels, sessionQuestions, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { type ModelAdvice, onboardQuestionnaire, readSettings, registerHostModels, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questions, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
 
@@ -15,7 +15,7 @@ describe("the questions on each role's model", () => {
 
   test("follow issue sync, one per role the host offers models for, with none stored the recommended pair first, then the others, then the session's", () => {
     expect(withAdvice().map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync", "role_model:worker", "role_model:reviewer"]);
-    expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host: "host-a" })).questions.map((question) => question.id)).toEqual([
+    expect(onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host: "host-a" }).questions.map((question) => question.id)).toEqual([
       "base_branch",
       "checks",
       "shared_folders",

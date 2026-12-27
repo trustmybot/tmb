@@ -1,7 +1,7 @@
 // Every tool that asks the user something, on Codex: the form a client of each protocol gets, what the
 // tool answers, and the answers stored or applied (trustmybot/tmb#1134). No codex runs; gh is a stub.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -32,7 +32,7 @@ afterEach(async () => {
 
 function toolSession(project: string, more: { unattended?: boolean; feedback?: FeedbackEnv; commandPlans?: CommandPlans; host?: string; localModels?: LocalModelsFinder } = {}): ToolSession {
   const none = undefined;
-  const session = new ToolSession(project, more.host ?? "codex", more.unattended ?? false, more.feedback, none, none, none, none, none, adapter.recommendModels, none, null, none, none, none, none, none, none, none, none, none, none, none, none, more.localModels, none, none, more.commandPlans, none, adapter.askInForms);
+  const session = new ToolSession(project, more.host ?? "codex", more.unattended ?? false, more.feedback, none, none, none, none, none, adapter.recommendModels, none, null, none, none, none, none, none, none, none, none, none, none, none, none, more.localModels, none, none, more.commandPlans, none, adapter.askInForms, false, none, () => "tmb");
   open.push(() => session.close());
   return session;
 }
@@ -99,6 +99,33 @@ describe.each(PROTOCOLS)("onboarding's questions, protocol %s", (protocol) => {
       await told(client, "settings_answer", { answers });
       expect(readSettings(store).account).toEqual([account]);
     }
+  });
+
+  test("on another tool's push hook are a yes or no that names the hook, and only a yes adds tmb's line", async () => {
+    const hook = path.join(project, "web", ".git", "hooks", "pre-push");
+    const others = "#!/bin/sh\necho lint\n";
+    writeFileSync(hook, others, { mode: 0o755 });
+    for (const [words, on] of [["No, leave the hook", false], ["Yes, add the line", true]] as const) {
+      const client = await connected(protocol, toolSession(project), filling([[/this hook/, words]]));
+      const { answers } = await told(client, "settings_questions", { ask: ["push_gate:web"] });
+      const fields = Object.values(client.forms[0]!.requestedSchema.properties);
+      expect(fields).toHaveLength(1);
+      expect(fields[0]!.description).toContain("pre-push is another tool's");
+      expect(fields[0]!.oneOf!.map(({ const: value }) => value)).toEqual(["yes", "no"]);
+      expect(answers).toEqual({ "push_gate:web": on ? "yes" : "no" });
+      expect(readFileSync(hook, "utf8")).toBe(others);
+      const { push_gate } = await told(client, "settings_answer", { answers });
+      if (on) expect(push_gate).toMatchObject([{ dir: path.join(project, "web"), on }]);
+      else expect(push_gate).toBeUndefined();
+      expect(readFileSync(hook, "utf8") === others).toBe(!on);
+    }
+  });
+
+  test("on the checks as numbered text read a label joined with a typed command apart", async () => {
+    const client = await connected(protocol, toolSession(project), declining);
+    await told(client, "settings_answer", { answers: { "checks:web": ["npm test"] } });
+    await told(client, "settings_answer", { answers: { "checks:web": "npm test, make verify" } });
+    expect(readSettings(store).repos?.web?.checks).toEqual(["npm test", "make verify"]);
   });
 
   test("open no form until the planner picks a question", async () => {

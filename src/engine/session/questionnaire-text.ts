@@ -1,6 +1,6 @@
 // A questionnaire as plain text with numbered options, for a session with no question UI, and the
 // numbers of that text read back as the options they stand for.
-import { AnswerError, foundSentence, namesOption, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
+import { AnswerError, foundSentence, namesOption, optionOf, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
 
 /** A questionnaire to show as text: what to do with it, the text, and each question's id by its sentence. */
 export type TextLayout = { how: string; text: string; ids: Record<string, string> };
@@ -63,6 +63,58 @@ function isPick(question: Question, text: string, count: number): boolean {
 
 function holdsPick(question: Question, text: string, count: number): boolean {
   return !namesOption(question, text) && text.split(",").some((part) => isPick(question, part, count));
+}
+
+/** The refusal of a text whose picks and typed text cannot be told apart. */
+export function unreadableAnswer(question: Question): AnswerError {
+  return refusedAnswer(question, "the picked options and the typed text in what was given cannot be told apart, so it does not answer");
+}
+
+type OfferedPiece = { from: number; to: number; option: unknown };
+
+/** Every run of `pieces` that names an offered option, as a label may hold a comma too. */
+function offeredIn(pieces: readonly string[], named: (text: string) => unknown): OfferedPiece[] {
+  return pieces.flatMap((_, from) =>
+    pieces.slice(from).flatMap((_piece, length): OfferedPiece[] => {
+      const to = from + length + 1;
+      const option = named(pieces.slice(from, to).join(","));
+      return option === undefined ? [] : [{ from, to, option }];
+    }),
+  );
+}
+
+/**
+ * The picks and the typed text of an answer given as one text joined with commas, in its order: each
+ * option it names, and the rest as one typed text whose own commas stay. `named` gives the option a
+ * text names, `isMarked` whether one has a question UI's mark. Throws AnswerError where another
+ * reading is as likely, as a wrong guess would store a broken value.
+ */
+export function joinedAnswer(question: Question, text: string, named: (text: string) => unknown = (part) => optionOf(question, part), isMarked: (text: string) => boolean = () => false): string[] {
+  const known = (part: string) => named(part) !== undefined;
+  if (question.kind !== "pick_several" || question.options.length === 0 || known(text)) return [text];
+  if (question.other === null) return joinedLabels(text, known) ?? [text];
+  const pieces = text.split(",");
+  const offered = offeredIn(pieces, named);
+  if (offered.length === 0) {
+    // The mark is of an option offered no more, whose label may hold the comma or end at it.
+    if (pieces.length > 1 && pieces.some(isMarked)) throw unreadableAnswer(question);
+    return [text];
+  }
+  if (offered.some(({ from }, at) => at > 0 && from < offered[at - 1]!.to)) throw unreadableAnswer(question);
+  const left = pieces.flatMap((_, at) => (offered.some(({ from, to }) => from <= at && at < to) ? [] : [at]));
+  const inOrder = (rest: { from: number; to: number }[]) => [...offered, ...rest].sort((a, b) => a.from - b.from).map(({ from, to }) => pieces.slice(from, to).join(",").trim());
+  // Numbers of the numbered text stand beside labels, each a pick of its own.
+  if (left.every((at) => isPick(question, pieces[at]!, question.options.length))) return inOrder(left.map((at) => ({ from: at, to: at + 1 })));
+  const from = left[0]!;
+  const to = left.at(-1)! + 1;
+  const typed = pieces.slice(from, to);
+  const isSplit = typed.length > left.length;
+  const isPickedTwice = new Set(offered.map(({ option }) => option)).size < offered.length;
+  const endsBlank = typed[0]!.trim() === "" || typed.at(-1)!.trim() === "";
+  // A comma with no space after it may be the typed text's own, as in "eslint src,test" where "test" is offered.
+  const mayGoOn = [from, to].some((at) => at > 0 && at < pieces.length && !/^\s/.test(pieces[at]!));
+  if (isSplit || isPickedTwice || endsBlank || mayGoOn || (typed.length > 1 && typed.some(isMarked))) throw unreadableAnswer(question);
+  return inOrder([{ from, to }]);
 }
 
 const asText = (item: unknown): unknown => (typeof item === "number" ? String(item) : item);

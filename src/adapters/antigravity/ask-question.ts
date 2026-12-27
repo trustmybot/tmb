@@ -1,6 +1,6 @@
 // "Ask the Human" on Antigravity: a questionnaire laid out as the questions agy's ask_question tool
 // takes, and that tool's answers read back by question. The tool's name and limits live in host.ts.
-import { type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi } from "../../engine/index.ts";
+import { type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi, unreadableAnswer } from "../../engine/index.ts";
 import { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, optionNamed, pickedTexts, questionText, type ShownOption, typedTexts, unknownKey } from "../common/index.ts";
 import { ASK_TOOL } from "./host.ts";
 
@@ -65,17 +65,20 @@ function valuesOf(question: Question, given: unknown): string[] {
   if (question.options.length === 0) return typedTexts(given);
   const shown = shownOptions(question);
   const named = (text: string) => optionNamed(shown, text.trim(), unmarkedText(text.trim()));
-  const namesLabel = (text: string) => question.options.some((option) => !option.whole && option.label.toLowerCase() === unmarkedText(text.trim()).toLowerCase());
-  const texts = pickedTexts(question, given, (text) => isNone(text) || named(text) !== undefined || namesLabel(text));
+  const texts = pickedTexts(question, given, (text) => (isNone(text) ? NOT_HERE : named(text)), (text) => unmarkedText(text.trim()) !== text.trim());
   const picked = texts.filter((text) => !isNone(text));
   if (picked.length > 0 && picked.length < texts.length) throw notHereAlone(question);
-  return picked.map((text) => named(text)?.value ?? unnamedValue(text.trim()));
+  return picked.map((text) => named(text)?.value ?? unnamedValue(question, text.trim()));
 }
 
 /** The value of a text no option has now: as typed, or the label alone of a marked one, an option offered when it was laid out. */
-function unnamedValue(text: string): string {
+function unnamedValue(question: Question, text: string): string {
   const bare = unmarkedText(text);
-  return bare === text ? text : bare.split(DETAIL, 1)[0]!;
+  if (bare === text) return text;
+  const label = bare.split(DETAIL, 1)[0]!;
+  // What follows a comma after the label may be another answer, which is never dropped.
+  if (question.kind === "pick_several" && bare.slice(label.length).includes(",")) throw unreadableAnswer(question);
+  return label;
 }
 
 export const askQuestion: QuestionUi = {

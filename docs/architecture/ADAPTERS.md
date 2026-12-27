@@ -526,7 +526,7 @@ flowchart TD
     P --> H
     E -- "declined, cancelled or failed" --> T
     C -- no --> T["The planner shows the engine's text, each option numbered"]
-    G --> H["The engine checks and stores them, all or none"]
+    G --> H["The engine checks each answer: onboarding stores each good one and names a refused one, and a plan is applied only when all are good"]
     T --> H
 ```
 
@@ -536,7 +536,7 @@ flowchart TD
 | Fit the questions to the host's question UI | Adapter |
 | Recommend, order, sum up long output and show the cards | Planner; on Codex the tool server shows the form |
 | Choose | User |
-| Check the answers and store them, all or none | Engine |
+| Check each answer. Onboarding stores each good one and names a refused one ([2_ONBOARD.md](../flows/2_ONBOARD.md#answers-are-stored-one-by-one)); a plan is applied only when all are good ([COMMAND_PLAN.md](COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)) | Engine |
 
 - **Example 1: in a Claude Code session.** The planner gets onboarding's questions from `settings_questions`. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once. With no question picked, there is no card.
 - **Example 4: in an Antigravity session.** The adapter lays the same questions out for agy's `ask_question`, all in one call. The planner passes the picked texts back, and tmb stores the options they name.
@@ -573,7 +573,8 @@ No role prompt or skill words a question of its own, so the card and the termina
 
 - **How the form reaches Codex.** A client of the 2025 MCP protocol is sent `elicitation/create` while the tool call stays open. One of the 2026-07-28 protocol gets the form as the call's result, `input_required`, and calls the tool again with what the user filled in. The state it hands back holds the answer the tool had made, so the second call completes that answer and runs nothing twice, also when another build of tmb took the session over in between.
 - **What an answer to `ask_question` may be.** The option's whole text, its label or its value, with or without the marks. A question to pick several of takes a list, or the texts joined with commas. A text the user wrote is read as a typed answer.
-- **An answer tmb cannot place is refused**, on both hosts, and nothing is stored. The refusal names the questions' ids for an answer under no question, and the answers the question takes for one that fits no option.
+- **Picks and a typed text joined in one answer are read apart**, on both hosts, wherever a question takes both: `npm run lint (Recommended), make verify` is the option and the typed command. The offered labels are taken out, with or without their marks and in any order, and the rest is one typed text, whose own commas stay. Where they cannot be told apart, as in `eslint a, npm test, b` with `npm test` offered, the answer is refused.
+- **An answer tmb cannot place is refused**, on both hosts, and nothing is stored for it. The refusal names the questions' ids for an answer under no question, and the answers the question takes for one that fits no option.
 - **Seen in a real session, in the Antigravity app (2026-12-27).** One card held four pick-one questions, each answered with an option. The tool returned one line per question, in order: `A1: ` and so on, then the option's whole text with its marks. A message the user sends while the card is open cancels it.
 - **Not yet seen in a real session.** A question to pick several of, a skipped question, and a text the user wrote. The tool's name, fields and rules were read in the program of agy 1.6.4 (2026-12-26).
 

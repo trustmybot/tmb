@@ -218,6 +218,46 @@ describe("reading AskUserQuestion's answers", () => {
   });
 });
 
+describe("a pick-several answer given as one text", () => {
+  const checks = (...values: string[]): Questionnaire => ({
+    name: "test",
+    questions: [question("checks", { kind: "pick_several", options: [...values.map((value, at) => option(value, { label: value, ...(at === 0 ? { recommended: true as const } : {}) })), option("none", { label: "No checks", clears: true })], other: "another command" })],
+  });
+  const read = (given: unknown, asked = checks("npm run lint", "npm test")) => askUserQuestion.readAnswers(asked, { checks: given }).checks;
+
+  test("gives the picks and the typed text apart, with or without the mark, in any order, the typed text's own commas kept", () => {
+    expect(read("npm run lint (Recommended), make verify")).toEqual(["npm run lint", "make verify"]);
+    expect(read("npm run lint, make verify")).toEqual(["npm run lint", "make verify"]);
+    expect(read("make verify, npm test, npm run lint (Recommended)")).toEqual(["make verify", "npm test", "npm run lint"]);
+    expect(read("npm test, eslint a,b, npm run lint")).toEqual(["npm test", "eslint a,b", "npm run lint"]);
+    expect(read("eslint a,b")).toEqual(["eslint a,b"]);
+  });
+
+  test("is refused, repeating nothing given, where picks and typed text cannot be told apart", () => {
+    const refused = [
+      "eslint a, npm test, b",
+      "npm test, npm test, make verify",
+      "eslint a,npm test",
+      "npm test, ",
+      "old check (Recommended), make verify",
+    ];
+    for (const given of refused) expect(() => read(given), given).toThrow(expect.objectContaining({ name: "AnswerError", message: expect.stringContaining("cannot be told apart") }));
+    expect(() => read("eslint a, eslint a, b, c", checks("eslint a", "eslint a, b"))).toThrow("cannot be told apart");
+    expect(() => read("eslint quokka, npm test, b")).toThrow(expect.objectContaining({ message: expect.not.stringContaining("quokka") }));
+  });
+
+  test("reads a list as it is given, typed commas included", () => {
+    expect(read(["npm run lint (Recommended)", "eslint a, npm test, b"])).toEqual(["npm run lint", "eslint a, npm test, b"]);
+  });
+
+  test("on one part of a split question is read against the whole question's labels", () => {
+    const asked = checks("a", "b", "c", "d", "e");
+    const [first] = (askUserQuestion.layOut(asked) as AskUserQuestionLayout).cards[0]!.questions;
+    expect(askUserQuestion.readAnswers(asked, { [first!.question]: "a (Recommended), make verify" })).toEqual({ checks: ["a", "make verify"] });
+    expect(() => askUserQuestion.readAnswers(asked, { [first!.question]: "make x, e, y" })).toThrow("cannot be told apart");
+  });
+});
+
 describe("the adapter's ask-the-Human part", () => {
   test("is the adapter's own, and tells a Claude Code session by the variable it sets", () => {
     const adapter = new ClaudeCodeAdapter();

@@ -140,9 +140,9 @@ export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDe
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./session/index.ts";
-export { askAsText, joinedLabels, numbersAsValues, questionnaireText, type TextLayout, withoutNumbers } from "./session/index.ts";
+export { askAsText, joinedAnswer, joinedLabels, numbersAsValues, questionnaireText, type TextLayout, unreadableAnswer, withoutNumbers } from "./session/index.ts";
 export { applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanEffect, type PlannedRun, type PlanOutcome } from "./session/index.ts";
-export { HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE, MAX_EXCLUDED_NAMED, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions, pickedGroups, SETUP_LIMITS, setupGroups } from "./session/index.ts";
+export { HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE, MAX_EXCLUDED_NAMED, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, pickedGroups, SETUP_LIMITS, setupGroups } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";

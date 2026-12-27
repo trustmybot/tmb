@@ -114,6 +114,21 @@ describe("onboarding's questions", () => {
     expect(readSettings(store).sync).toEqual(before.sync);
   });
 
+  test("a check picked and one typed, joined in one text, are stored apart, beside numbers too, and one that cannot be read is refused by name", async () => {
+    await called("settings_set", { checks: ["npm run lint", "npm test"] });
+    const answered = (checks: unknown) => called<{ refused?: unknown[] }>("settings_answer", { answers: { checks, shared_folders: "vendor" } });
+    await answered("(stored now) npm run lint: Runs today, make verify");
+    expect(readSettings(store).checks).toEqual(["npm run lint", "make verify"]);
+    expect(await answered("eslint a, make verify, b")).toMatchObject({ refused: [{ id: "checks", why: expect.stringContaining("cannot be told apart") }] });
+    expect(readSettings(store)).toMatchObject({ checks: ["npm run lint", "make verify"], shared_folders: ["vendor"] });
+    unsetSetting(store, { kind: "human" }, "shared_folders");
+    await called("settings_set", { checks: ["a", "b", "c"] });
+    const numbered = new Map([["checks", ["a", "b", "c"]]]);
+    session.shownQuestions.set("onboard", { asText: true, numbered });
+    await answered("1, b, 3");
+    expect(readSettings(store).checks).toEqual(["a", "b", "c"]);
+  });
+
   test("as_text gives them as numbered text, stores nothing, and its numbers answer", async () => {
     severalLogins(store, project);
     const [{ show: ask }] = (await called<{ ask: [{ show: TextLayout }] }>("settings_questions", { ask: ["account"], as_text: true })).ask;

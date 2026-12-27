@@ -95,11 +95,6 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
   return { name: ONBOARD, questions };
 }
 
-/** The questions whose answers a session takes, those only an older session's card asked included; the rest are asked only on a terminal. */
-export function sessionQuestions(questionnaire: Questionnaire): Questionnaire {
-  return { name: questionnaire.name, questions: questionnaire.questions.filter((question) => question.asked === "everywhere") };
-}
-
 /** The values tmb recommends for the settings that are still unset. */
 export type OnboardRecommended = { account?: string[]; sync?: SyncSettings; base_branch?: string; checks?: string[]; labels?: LabelList | FromRemote; types?: IssueTypes | FromRemote; fields?: IssueFields | FromRemote; repos?: RepoPolicies };
 

@@ -32,7 +32,6 @@ import {
   recommendedLists,
   refusedAnswer,
   remoteDefaults,
-  sessionQuestions,
   SETUP_LIMITS,
   type SetupGroup,
   type SetupGroupName,
@@ -389,7 +388,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
   });
   if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "settings_answer needs at least one answer; settings_questions gives the questions");
   const settings = readSettings(store);
-  const questionnaire = sessionQuestions(wholeQuestionnaire(store, settings, context, { answering: true, answered: Object.keys(given) }));
+  const questionnaire = wholeQuestionnaire(store, settings, context, { answering: true, answered: Object.keys(given) });
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
   const refused: RefusedAnswer[] = [];

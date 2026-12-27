@@ -39,9 +39,9 @@ function isOpen(question: Question, settings: Settings): boolean {
 
 const hasRemote = (dir: string): boolean => runGit(dir, ["remote"]).stdout.trim() !== "";
 
-/** The session's questions with no stored answer, by group and in rank order; a group with none is left out, as the remote's is with no remote. */
+/** The questions with no stored answer, by group and in rank order; a group with none is left out, as the remote's is with no remote. */
 export function setupGroups(questionnaire: Questionnaire, projectDir: string, settings: Settings): SetupGroup[] {
-  const open = questionnaire.questions.filter((question) => question.asked === "everywhere" && isOpen(question, settings));
+  const open = questionnaire.questions.filter((question) => isOpen(question, settings));
   let onGitHub: boolean | undefined;
   /** Whether the remote a question is about is there: the repo's own for its base branch, else one on GitHub. */
   const hasItsRemote = (question: Question): boolean => {

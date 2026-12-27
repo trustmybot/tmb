@@ -1,6 +1,6 @@
 // What the hosts' question UIs share: a question's words, the "none of these" option, and an answer's
 // key, labels and typed text read back. Each host's limits and marks stay in its own adapter.
-import { AnswerError, type Answers, joinedLabels, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "../../engine/index.ts";
+import { AnswerError, type Answers, joinedAnswer, joinedLabels, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "../../engine/index.ts";
 
 /** The option added beside those of a question that cannot be shown with its own alone. */
 export const NOT_HERE = "None of these";
@@ -27,22 +27,30 @@ export type ShownOption = { label: string; unmarked: string; option: QuestionOpt
 
 /**
  * The option a picked or typed text names: the one it matches exactly as shown, else by its value, its label
- * or its unmarked text, else one shown the same in another case. `bare` is the text without a mark.
+ * or its unmarked text, else one of those in another case. `bare` is the text without a mark.
  */
 export function optionNamed(shown: readonly ShownOption[], text: string, bare: string): QuestionOption | undefined {
+  const inAnyCase = shown.filter(({ option }) => !option.whole);
+  const lower = bare.toLowerCase();
   const named =
     shown.find(({ label }) => label === text) ??
     shown.find(({ option, unmarked }) => option.value === bare || option.label === bare || unmarked === bare) ??
-    shown.find(({ label, option }) => !option.whole && label.toLowerCase() === text.toLowerCase());
+    inAnyCase.find(({ label }) => label.toLowerCase() === text.toLowerCase()) ??
+    inAnyCase.find(({ option }) => option.value.toLowerCase() === lower) ??
+    inAnyCase.find(({ option, unmarked }) => option.label.toLowerCase() === lower || unmarked.toLowerCase() === lower);
   return named?.option;
 }
 
-/** The texts picked for a question: one, a list, or in a pick-several question the labels joined with commas, which `known` tells. */
-export function pickedTexts(question: Question, given: unknown, known: (label: string) => boolean): string[] {
-  const texts = Array.isArray(given) ? given : [given];
-  return texts.flatMap((text) => {
+/**
+ * The texts given for a question: one, a list, or in a pick-several question one text that joins the picks,
+ * and a typed text, with commas (joinedAnswer). `named` gives the option a text names, `isMarked` whether it has a mark.
+ */
+export function pickedTexts(question: Question, given: unknown, named: (text: string) => unknown, isMarked: (text: string) => boolean): string[] {
+  if (typeof given === "string") return joinedAnswer(question, given, named, isMarked);
+  if (!Array.isArray(given)) throw refusedAnswer(question);
+  return given.flatMap((text) => {
     if (typeof text !== "string") throw refusedAnswer(question);
-    return question.kind === "pick_several" && !known(text) ? (joinedLabels(text, known) ?? [text]) : [text];
+    return question.kind === "pick_several" ? (joinedLabels(text, (label) => named(label) !== undefined) ?? [text]) : [text];
   });
 }
 

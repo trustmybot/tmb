@@ -82,7 +82,7 @@ function newerRecordRefusal(name: string, error: NewerRecordError, ran: boolean)
 }
 
 /**
- * Told the project's shared folders each time a settings_set changes them, so the host's own files
+ * Told the project's shared folders each time a tool changes them, so the host's own files
  * catch up: the command line hands it to the host's adapter. The engine names no host.
  */
 export type SharedFoldersListener = (projectDir: string, folders: readonly string[]) => void;
@@ -137,13 +137,18 @@ const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) 
   team_role_create: (input) => (typeof input.name === "string" ? input.name : undefined),
   team_role_permission_set: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
 };
-/** The tools that may change a role's model or host, which reaches the hosts' agent files too. */
-const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
+/** The tools that store settings; the shared folders and a role's model or host reach the hosts' own files too. */
+const SETTINGS_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
 
 /** The settings that say which model each role runs on, on each host, and which host starts it. */
 function roleSettings(store: Store): string {
   const { role_models, role_hosts } = readSettings(store);
   return JSON.stringify({ role_models, role_hosts });
+}
+
+/** The project's shared folders as stored, to tell whether a call changed them. */
+function sharedFolders(store: Store): string {
+  return JSON.stringify(readSettings(store).shared_folders);
 }
 
 function describe(error: unknown): string {
@@ -308,7 +313,9 @@ export class ToolSession {
       const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? this.sessionRole(store, session), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
-      const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? roleSettings(store) : null;
+      const storesSettings = SETTINGS_TOOLS.includes(name);
+      const modelsBefore = storesSettings ? roleSettings(store) : null;
+      const foldersBefore = storesSettings ? sharedFolders(store) : null;
       ran = true;
       const result = await runTool(name, store, actor, input, {
         remoteLists: this.remoteLists,
@@ -339,7 +346,7 @@ export class ToolSession {
         sessionWakers: this.sessionWakers,
         onPostQueued: () => void this.recordRead(),
       });
-      if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
+      if (foldersBefore !== null && foldersBefore !== sharedFolders(store)) {
         try {
           this.onSharedFolders?.(this.projectDir, sharedFoldersOf(readSettings(store), null));
         } catch {

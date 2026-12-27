@@ -43,8 +43,8 @@ export type Question = {
   other: string | null;
   /** A step only the Human may take: with no one to answer it stays as it is, where another question takes its default. */
   humanOnly: boolean;
-  /** Where it is asked: everywhere, or only on a terminal, as a session applies tmb's recommendation for it and shows it. */
-  asked: "everywhere" | "terminal";
+  /** Where it is asked: a session and a terminal ask the same questions. */
+  asked: "everywhere";
 };
 
 /** An answer: an option's value or typed text, or a list of them for a pick-several question. */
@@ -105,7 +105,7 @@ export function foundSentence(question: Question): string {
 }
 
 /** The option a text names, by its value or its label: the one it matches exactly, else one it matches in another case. */
-function optionOf({ options }: Question, text: string): QuestionOption | undefined {
+export function optionOf({ options }: Question, text: string): QuestionOption | undefined {
   const given = text.trim();
   const wanted = given.toLowerCase();
   const inAnyCase = options.filter((option) => !option.whole);
