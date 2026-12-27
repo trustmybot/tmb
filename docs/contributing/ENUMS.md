@@ -56,6 +56,7 @@ A vocabulary is owned in one of three places:
 | `message` | `messages` |
 | `question` | `questions` |
 | `pending_post` | `pending_posts` |
+| `remote_edit` | `remote_edits` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -206,6 +207,19 @@ Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three a
 | `dropped` | It is not posted: its issue was closed first, or `sync.issues.push` no longer names its kind or the direction is `pull`, at the next sync, or at once with a write to the issue or a save on the dashboard's Sync card. Only the user's edit queues the issue again, in a new row |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay.
+
+### `remote_edits.state` — an edit on the remote of a text of the user's
+
+| Value | Meaning |
+|---|---|
+| `checking` | The remote shows another text than the record, and is still to be asked who edited it. The next poll asks again where it gave no answer |
+| `open` | Somebody else edited it, or nobody can say for sure that they did not. The record keeps its own text, and the user is to answer. It stays `open` while a later text is asked about, with `editors` NULL until then |
+| `kept` | The user [kept their own text](../architecture/TRAJECTORY.md#a-text-the-user-kept-is-put-back-on-the-remote), which the remote does not hold yet |
+| `ticked` | The edit of an issue's body [only ticked or unticked checkboxes](../architecture/TRAJECTORY.md#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation), and somebody other than the user, or nobody known, ticked a required outcome in it. The record holds the remote's text, and nobody confirmed the outcome |
+| `taken` | Only the user edited it, somebody else ticked no required outcome or one that was then confirmed, or the user [took the edit](../architecture/TRAJECTORY.md#the-user-answers-somebody-elses-edit), and the record holds the remote's text |
+| `gone` | There is nothing to answer: the remote shows the record's text again, or says that its own was never edited |
+
+Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are ends and stay. [How an edit comes to each](../architecture/TRAJECTORY.md#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it).
 
 ### `pull_requests.state` — a pull request on the remote
 

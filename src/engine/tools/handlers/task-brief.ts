@@ -11,6 +11,7 @@ export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
 import { briefQuestion, type QuestionView } from "./questions.ts";
 import { type PushOutcome } from "./fold.ts";
+import { openEditsEntry } from "./remote-edits.ts";
 import { runGit } from "../../platform/index.ts";
 import type { HostStart, StartOn } from "./start-on.ts";
 import { type CriterionMark, marksOf, storedSpec } from "./task-checklist.ts";
@@ -68,6 +69,8 @@ export type TaskBrief = {
   doc?: TaskDoc;
   /** The question that waits on the task, or an answered one the newest run never saw; absent when there is none. */
   question?: QuestionView;
+  /** One line for each issue it serves with texts of the user's that somebody else edited and that wait for the user's answer; absent when there is none. */
+  openEdits?: string[];
   /** The commits on the task's branch past its base commit; absent when there are none or git cannot read them. */
   commitsSinceBase?: CommitsSinceBase;
 };
@@ -214,6 +217,7 @@ export function briefOf(store: Store, task: Task, projectDir: string | null, tmb
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
     ...docOf(store, task),
     ...briefQuestion(store, { taskId: task.id }, tmbCommand),
+    ...openEditsEntry(store, [task.issueId]),
     ...commitsSinceBaseOf(task),
   };
 }

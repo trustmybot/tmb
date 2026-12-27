@@ -9,6 +9,7 @@
 // read the remote as its text, host/owner/name: this file finds or makes the row on a write and
 // reads its text back through a join.
 import { type Actor, SYNCER } from "./actor.ts";
+import type { AttributionColumns } from "./attribution.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
@@ -388,6 +389,19 @@ export class MirrorRepository {
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "comment" && row.kind !== "comment" && row.remote_id !== null) throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  /**
+   * Takes an edit made on the remote of a text of the user's into its row, once it is known that they made it: the one change of a note's
+   * or a decision's text that comes from its comment on the remote.
+   */
+  takeEditedText(actor: Actor, kind: "issue" | "comment", id: string, data: { title: string } | ({ body: string } & AttributionColumns), at: string | null): void {
+    const row = this.rowOf(kind, id);
+    if (row === null || row.remote_id === null) throw new Error(`no ${kind} ${id} on a remote`);
+    // An issue's time is the one its last whole read kept: a later one here would hide from the next read what else changed.
+    const isLater = kind === "comment" && at !== null && !(typeof row.remote_updated_at === "string" && row.remote_updated_at > at);
+    const time = isLater ? at : row.remote_updated_at;
+    this.log.transaction(() => this.log.update(actor, kind, id, { ...data, ...(kind === "comment" && at !== null ? { updated_at: at } : {}), ...(time === null ? {} : { remote_updated_at: time }) }));
   }
 
   private isBeingPosted(kind: "issue" | "comment", id: string): boolean {

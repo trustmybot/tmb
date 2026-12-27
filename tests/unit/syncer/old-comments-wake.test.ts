@@ -4,7 +4,8 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { type Answer, type Request, type SyncOptions, syncProject } from "../../../src/syncer/index.ts";
-import { routeOutsideChanges, wakeForComments } from "../../lib/record.ts";
+import { routeOutsideChanges, runTool, takeOutsideChanges, takePendingNews, wakeForComments } from "../../lib/record.ts";
+import { IssuesStandIn } from "./issues-stand-in.ts";
 import { dir, rawPullFields, recordedAsk, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -159,3 +160,58 @@ for (const [way, mentions, down, listenerDown] of [
     expect(isHeld(number!)).toBe(true);
   });
 }
+
+test("a listed login's edit of the user's texts wakes nobody and is told as a question, while their new comment wakes", async () => {
+  const HERS = "bro:schema @zax please redo it";
+  const later = () => void setSystemTime(new Date((clock += 3 * 60_000)));
+  set("account", "zax");
+  set("wake_from", ["octo"]);
+  set("sync", { issues: { state: "all", direction: "bidirectional", push: [] } });
+  const github = new IssuesStandIn("zax");
+  const issue = github.open({ title: "Mine", body: "Mine" });
+  const mine = github.comment(1, "Mine");
+  await github.sync();
+  const session = withStore((store) => {
+    const id = store.openSession({ host: "stub", hostSessionId: "a", role: "planner" });
+    store.sessions.setName({ kind: "agent", role: "planner", host: "stub" }, id, "schema", "user");
+    routeOutsideChanges(store, id, signs);
+    return id;
+  });
+  const wokenNow = (): string[] => {
+    const woken: string[] = [];
+    withStore((store) => wakeForComments(store, dir, new Map(), new Date(), signs, () => (id) => void woken.push(id)));
+    return woken;
+  };
+  const untoldKinds = () => withStore((store) => store.eventsById(store.deliveries.untold(session).map(({ eventId }) => eventId)).map(({ recordKind }) => recordKind));
+
+  later();
+  github.edit(mine, { body: HERS }, "octo");
+  expect(await github.sync(listenerRead())).toMatchObject([{ ok: true }]);
+  expect(wokenNow()).toEqual([]);
+  expect(untoldKinds()).toEqual(["remote_edit"]);
+
+  later();
+  github.edit(issue, { title: HERS, body: HERS }, "octo");
+  await github.sync();
+  expect(wokenNow()).toEqual([]);
+  expect(untoldKinds()).toEqual(["remote_edit", "remote_edit", "remote_edit"]);
+  withStore((store) => {
+    expect(takeOutsideChanges(store, session)).toBe("");
+    const news = takePendingNews(store, session, false);
+    expect(news).toContain('"octo" edited the text of a comment on');
+    expect(news).not.toContain("please redo it");
+    expect(store.mirror.findMirrored("comment", "C1")!.body).toBe("Mine");
+  });
+
+  await withStore(async (store) => {
+    const answers = store.remoteEdits.inState("open").map(({ id, token }) => ({ id, token, keep: "remote" }));
+    expect(answers).toHaveLength(3);
+    await runTool("issue_answer_edits", store, { kind: "human" }, { answers }, { projectDir: dir, remoteIssues: github.writer });
+  });
+  expect(wokenNow()).toEqual([]);
+
+  later();
+  github.comment(1, HERS, "octo");
+  await github.sync(listenerRead());
+  expect(wokenNow()).toEqual(["a"]);
+});
