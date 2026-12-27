@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { adapterById, readInitProblems } from "../../../src/adapters/index.ts";
+import { afterStartDone } from "../../lib/after-start.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { sessionStartHook, writeCodex } from "../../unit/adapters/codex/app-server-fixtures.ts";
 
@@ -13,6 +14,7 @@ setDefaultTimeout(30_000);
 describe.skipIf(process.platform === "win32")("the first session on Codex after init", () => {
   const processes = tmbProcesses("tmb-codex-first-");
   const { env, scratch } = processes;
+  const started: string[] = [];
 
   beforeAll(() => {
     const [home, codexHome, bin] = ["home", "codex-home", "bin"].map((name) => path.join(scratch, name)) as [string, string, string];
@@ -21,7 +23,11 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
     Object.assign(env, { HOME: home, CODEX_HOME: codexHome, PATH: `${bin}${path.delimiter}${env.PATH}` });
   });
 
-  afterAll(() => processes.cleanup());
+  afterAll(async () => {
+    // Each start leaves a process that still writes in its project.
+    for (const project of started) await afterStartDone(project);
+    processes.cleanup();
+  });
 
   /** The text the first session's start gives in `project`, which must fit Codex's budget. */
   function firstStart(project: string): string {
@@ -29,6 +35,7 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
     const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "hook", "session-start", "--host", "codex"], { cwd: project, env, input, encoding: "utf8", timeout: 30_000 });
     expect(stderr).toBe("");
     expect(status).toBe(0);
+    started.push(project);
     expect(Buffer.byteLength(stdout, "utf8")).toBeLessThanOrEqual(adapterById("codex").sessionText!.budget);
     return stdout;
   }
