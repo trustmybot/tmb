@@ -208,6 +208,10 @@ describe("the tool server", () => {
 });
 
 describe("the hooks", () => {
+  test("a model call and a tool call renew the session listener's lease, and nothing stops it", () => {
+    expect(adapter.sessionListener).toEqual({ start: ["session-start"], renew: ["pre-invocation", "pre-tool-use"], stop: [], leaseMs: 30 * 60_000 });
+  });
+
   test("setup on an empty project writes .agents/hooks.json with tmb's set under tmb, and a second setup changes nothing", () => {
     expect(adapter.setup(dir, COMMAND)).toContain("Created .agents/hooks.json with tmb's hooks.");
     expect(readHooks()).toEqual({ tmb: TMB_HOOKS });

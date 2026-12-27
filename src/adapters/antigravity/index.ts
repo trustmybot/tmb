@@ -67,8 +67,8 @@ export function defaultParts(): AntigravityParts {
 /** The session listener's hooks, typed against tmb's agy hook names. */
 const SESSION_LISTENER = {
   start: ["session-start"],
-  // A tool call shows the session is still in use.
-  renew: ["pre-tool-use"],
+  // A model call or a tool call shows the session is still in use.
+  renew: ["pre-invocation", "pre-tool-use"],
   // agy has no session end event, and its Stop ends a turn, so the lease runs out instead.
   stop: [],
   leaseMs: LISTENER_LEASE_MS,
@@ -231,7 +231,7 @@ export class AntigravityAdapter implements HostAdapter {
     return splitsOf(waiting, split);
   }
 
-  /** SessionStart starts it; PreToolUse renews it; nothing stops it, so its 30-minute lease runs out. */
+  /** SessionStart starts it; PreInvocation and PreToolUse renew it; nothing stops it, so its 30-minute lease runs out. */
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
 
   /** One Stop ends a subagent's run and the main agent's turn, which ends its session's row. */

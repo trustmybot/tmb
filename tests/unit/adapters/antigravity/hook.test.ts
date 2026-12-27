@@ -539,9 +539,9 @@ describe("before a model call", () => {
     expect(answer()).toContain("Run the billing tests");
   });
 
-  test("makes a session its last idle Stop ended active again", () => {
+  test("after an idle Stop leaves the session's row with no end time", () => {
     const endedAt = () => withStore((store) => store.sessionOf("antigravity", ROOT)!.endedAt);
-    adapter.answerHook("stop", payload("stopMain", { fullyIdle: true }), { unattended: true });
+    adapter.answerHook("stop", payload("stopMain", { fullyIdle: true }), RUN);
     expect(endedAt()).not.toBeNull();
     answer();
     expect(endedAt()).toBeNull();
