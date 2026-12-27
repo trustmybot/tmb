@@ -222,7 +222,7 @@ describe("comparePrTests", () => {
 
   test("a clean result names apart the tests failing on both and those skipped on the base", async () => {
     await comparePrTests(PR_TESTS, "tip", "base", folder, runner({ tip: { outcomes: { a: "failed", b: "failed", c: "passed" } }, base: { outcomes: { a: "failed", b: "skipped", c: "failed" } } }).runAt);
-    expect(keptCleanResult(PR_TESTS, "tip", "base", folder)).toEqual({ command: PR_TESTS.command, passed: 1, noTest: false, baseNotRun: false, failingOnBoth: ["a"], skippedOnBase: ["b"] });
+    expect(keptCleanResult(PR_TESTS, "tip", "base", folder)).toEqual({ command: PR_TESTS.command, buildsOn: null, passed: 1, noTest: false, baseNotRun: false, failingOnBoth: ["a"], skippedOnBase: ["b"] });
   });
 
   test("a run tmb cannot read names its commit, and a base it cannot read is not kept", async () => {
@@ -249,7 +249,7 @@ describe("a tip's run that is clean on its own", () => {
     const passing: SuiteRun = { outcomes: { a: "passed", b: "skipped" }, exitedZero: true };
     expect(await compare(passing)).toEqual({ ran: ["tip"], found: CLEAN });
     expect(keptOutcomes(folder, "base", SUITE)).toBeNull();
-    expect(keptCleanResult(SUITE, "tip", "base", folder)).toEqual({ command: "t", passed: 1, noTest: false, baseNotRun: true, failingOnBoth: [], skippedOnBase: [] });
+    expect(keptCleanResult(SUITE, "tip", "base", folder)).toEqual({ command: "t", buildsOn: null, passed: 1, noTest: false, baseNotRun: true, failingOnBoth: [], skippedOnBase: [] });
     expect(await compare(passing)).toEqual({ ran: [], found: CLEAN });
   });
 
@@ -299,6 +299,74 @@ describe("a tip's run that is clean on its own", () => {
     await waiting();
     withoutExit("tip", ".last", (last) => delete last.result.exitedZero);
     expect(await compare(atTip)).toEqual({ ran: ["base"], found: CLEAN });
+  });
+});
+
+describe("a later tip starts from the newest clean commit before it", () => {
+  const SUITE = { command: "t {base} {tip}", report: "out.xml" };
+  const CLEAN = { regressions: [], missing: [] };
+  const PASSING: SuiteRun = { outcomes: { a: "passed", b: "passed" }, exitedZero: true };
+  /** Compares `suite` at `tip` with the base "b", the branch holding `earlier` before it, newest first; returns each run, its commit first, and what it found. */
+  async function compare(tip: string, earlier: string[], atTip: SuiteRun, { suite = SUITE, atBase = PASSING, base = "b" } = {}) {
+    const ran: string[] = [];
+    const runAt = async (commit: string, { command }: { command: string }) => (ran.push(`${commit}: ${command}`), commit === tip ? atTip : atBase);
+    const found = await comparePrTests(suite, tip, base, folder, runAt, undefined, undefined, () => earlier);
+    return { ran, found };
+  }
+
+  test("each clean tip can be built on in turn, is found as clean at its commit, and names the commit it builds on with that one's passed tests", async () => {
+    expect(await compare("t1", [], PASSING)).toEqual({ ran: ["t1: t b t1"], found: CLEAN });
+    const one: SuiteRun = { outcomes: { a: "passed" }, exitedZero: true };
+    expect(await compare("t2", ["t1"], one)).toEqual({ ran: ["t2: t t1 t2"], found: CLEAN });
+    expect(keptCleanResult(SUITE, "t2", "b", folder)).toMatchObject({ command: "t t1 t2", passed: 1, baseNotRun: true, buildsOn: { commit: "t1", passed: 2 } });
+    expect(await compare("t2", ["t1"], one)).toEqual({ ran: [], found: CLEAN });
+    // The base moved on and was merged in since: the clean commit still takes its place.
+    expect(await compare("t3", ["t2", "t1"], one, { base: "b2" })).toEqual({ ran: ["t3: t t2 t3"], found: CLEAN });
+    expect(keptCleanResult(SUITE, "t3", "b2", folder)).toMatchObject({ buildsOn: { commit: "t2", passed: 1 } });
+  });
+
+  for (const command of ["t", "t {base}", "t {tip}", "t ${base} {tip}"]) {
+    test(`the command "${command}" does not name both commits, so it runs as before`, async () => {
+      const suite = { command, report: "out.xml" };
+      const filled = (tip: string) => command.replace(/(?<!\$)\{base\}/, "b").replace("{tip}", tip);
+      await compare("t1", [], PASSING, { suite });
+      expect((await compare("t2", ["t1"], PASSING, { suite })).ran).toEqual([`t2: ${filled("t2")}`]);
+      expect(keptCleanResult(suite, "t2", "b", folder)).toMatchObject({ buildsOn: null });
+    });
+  }
+
+  test("a run that reports no test and exits 0 is clean only when it builds on a clean result", async () => {
+    const none: SuiteRun = { outcomes: {}, exitedZero: true };
+    expect((await compare("t0", [], none)).ran).toEqual(["t0: t b t0", "b: t b t0"]);
+    await compare("t1", [], PASSING);
+    expect(await compare("t2", ["t1"], none)).toEqual({ ran: ["t2: t t1 t2"], found: CLEAN });
+    expect(keptCleanResult(SUITE, "t2", "b", folder)).toMatchObject({ noTest: true, baseNotRun: true, passed: 0 });
+    expect((await compare("t3", ["t1"], { outcomes: {}, exitedZero: false })).ran).toEqual(["t3: t t1 t3", "b: t t1 t3"]);
+  });
+
+  test("a test the change breaks, or a new one that fails, is found by the same command at the base, and the refused tip is never built on", async () => {
+    await compare("t1", [], PASSING);
+    const broken: SuiteRun = { outcomes: { a: "failed", c: "failed" }, exitedZero: false };
+    expect(await compare("t2", ["t1"], broken)).toEqual({ ran: ["t2: t t1 t2", "b: t t1 t2"], found: { regressions: ["a", "c"], missing: [] } });
+    expect(keptCleanResult(SUITE, "t2", "b", folder)).toBeNull();
+    expect((await compare("t3", ["t2", "t1"], PASSING)).ran).toEqual(["t3: t t1 t3"]);
+  });
+
+  test("a test that fails on the base too leaves the tip clean, to be built on", async () => {
+    await compare("t1", [], PASSING);
+    const failing: SuiteRun = { outcomes: { a: "failed", b: "passed" }, exitedZero: false };
+    expect(await compare("t2", ["t1"], failing, { atBase: failing })).toEqual({ ran: ["t2: t t1 t2", "b: t t1 t2"], found: CLEAN });
+    expect(keptCleanResult(SUITE, "t2", "b", folder)).toMatchObject({ failingOnBoth: ["a"], baseNotRun: false, buildsOn: { commit: "t1", passed: 2 } });
+    expect((await compare("t3", ["t2", "t1"], PASSING)).ran).toEqual(["t3: t t2 t3"]);
+  });
+
+  test("a result of another command or report, one an earlier tmb kept, and a base's own run are not built on", async () => {
+    keepOutcomes(folder, "t1", { command: "t b t1", report: "out.xml" }, { outcomes: { a: "passed" }, exitedZero: true });
+    expect(keptCleanResult(SUITE, "t1", "b", folder)).toMatchObject({ passed: 1, buildsOn: null });
+    await compare("t1", [], PASSING, { suite: { ...SUITE, command: "u {base} {tip}" } });
+    await compare("t1", [], PASSING, { suite: { ...SUITE, report: "b.xml" } });
+    await compare("other", [], { outcomes: { a: "failed" } }, { base: "t1", atBase: PASSING });
+    expect((await compare("t2", ["t1"], PASSING)).ran).toEqual(["t2: t b t2"]);
   });
 });
 

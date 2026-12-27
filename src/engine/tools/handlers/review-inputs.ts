@@ -6,7 +6,7 @@ import { ASKED_REVIEWS, type AskedReview, type LocalMerge, PR_OPEN, type ReviewP
 import type { MarkResult } from "./marks.ts";
 import type { QuestionView, TaskAnswers } from "./questions.ts";
 import type { StartOn } from "./start-on.ts";
-import type { CheckCommandResult } from "../../gates/index.ts";
+import type { BuildsOn, CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
 
 /** What a reviewer settles a branch with, and all feature_review takes; a review row may also hold PANEL_REPORT, one panel reviewer's report or answer. */
@@ -106,8 +106,9 @@ export type PanelRole = { part: PanelPart; means: string };
  * fail on both, so are not the branch's; `failingSkippedOnBase`, when there are any, those that fail at the tip and were
  * skipped on the base. `noTest` when the report at the tip held no test, so the result shows nothing. `baseNotRun` when the
  * tests did not run on the base, because every test that ran at the tip passed and the command exited 0.
+ * `buildsOn` when the run started from an earlier clean commit of the branch, not from the base: that commit, and how many tests passed in its own run.
  */
-export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
+export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; buildsOn?: BuildsOn; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
 /**
  * The review's tests at the tip: each suite with a clean result there, whichever review ran it; in `noCleanResult` the
  * strategies whose own suite has none, since it did not run or failed; and in `noTestsSet` those up to the branch's
