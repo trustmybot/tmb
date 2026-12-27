@@ -19,6 +19,7 @@ const READ_ONLY = [
   "task_history",
   "run_list",
   "failed_check_list",
+  "failed_review_list",
   "settings_get",
   "command_plan",
   "team_role_list",

@@ -72,6 +72,9 @@ export type Review = {
   createdAt: string;
 };
 
+/** A feature branch's failed review; `round` is which failed review of the branch it is, from 1. */
+export type FailedReview = { review: Review; round: number };
+
 type WaiverRow = {
   id: string;
   task_id: string | null;
@@ -221,6 +224,19 @@ export class ReviewRepository {
   listReviews(): Review[] {
     const rows = this.log.db.query(`SELECT * FROM reviews WHERE ${IS_VERDICT} ORDER BY id`).all() as ReviewRow[];
     return rows.map(toReview);
+  }
+
+  /** The fails of feature branches given from `since` on and before `until`, ISO times, newest first, without panel reports; one a rebase carried is not a review of its own. */
+  listFailedReviews({ since, until, featureId }: { since?: string; until?: string; featureId?: string }): FailedReview[] {
+    const rows = this.log.db
+      .query(
+        `SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY feature_id ORDER BY julianday(created_at), id) AS round
+                        FROM reviews WHERE feature_id IS NOT NULL AND verdict = 'fail' AND carried_from IS NULL)
+         WHERE ($feature IS NULL OR feature_id = $feature) AND ($since IS NULL OR julianday(created_at) >= julianday($since)) AND ($until IS NULL OR julianday(created_at) < julianday($until))
+         ORDER BY julianday(created_at) DESC, id DESC`,
+      )
+      .all({ $feature: featureId ?? null, $since: since ?? null, $until: until ?? null }) as (ReviewRow & { round: number })[];
+    return rows.map((row) => ({ review: toReview(row), round: row.round }));
   }
 
   recordWaiver(actor: Actor, waiver: NewWaiver): string {
