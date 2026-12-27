@@ -177,7 +177,8 @@ class ThreadReader {
   private isStrangersCode(pullRequestId: string): boolean {
     const row = this.store.mirror.rowOf("pull_request", pullRequestId);
     if (row === null || row.link_source === "tmb") return false;
-    const [login, role] = [row.author, row.author_association].map((value) => (typeof value === "string" && value !== "" ? value : null));
+    const textOf = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+    const [login, role] = [textOf(row.author), textOf(row.author_association)];
     // With neither read, the row is older than the read of writers, and not a stranger's.
     if (login === null && role === null) return false;
     this.logins ??= loginsByRepo(this.store);
