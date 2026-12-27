@@ -436,7 +436,9 @@ export class ToolSession {
 
   /** The instructions the server sends this session; none when its host runs tmb's hooks. */
   instructions(): string | undefined {
-    return this.unrunHooks === undefined ? SERVER_INSTRUCTIONS : unrunHooksInstructions(hostNameOf(this.host));
+    if (this.unrunHooks === undefined) return SERVER_INSTRUCTIONS;
+    const store = this.storeIfAny();
+    return unrunHooksInstructions(hostNameOf(this.host), store === null ? undefined : hostRole(store, this.host));
   }
 
   /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone, session_start where the host does not run tmb's hooks. */

@@ -37,6 +37,14 @@ describe("the problems of the last init", () => {
     expect(kept!.problem).not.toContain(key);
   });
 
+  test("one longer than its room is cut within its bytes, also where a character takes several", () => {
+    writeInitProblems(project, [{ problem: "长".repeat(300), fix: "x".repeat(500) }]);
+    const [kept] = readInitProblems(project);
+    expect(Buffer.byteLength(kept!.problem)).toBeLessThanOrEqual(200);
+    expect(Buffer.byteLength(kept!.fix)).toBeLessThanOrEqual(130);
+    expect(kept!.problem).toMatch(/^长+…$/);
+  });
+
   test("a file that is no such list reads as none", () => {
     mkdirSync(path.dirname(file()));
     for (const text of ["{", "{}", '[1, {"problem": 2}]']) {
@@ -72,14 +80,16 @@ describe("the planner's text on what is left", () => {
     const text = fullest(project, false);
     expect(text).toContain("problem 3.");
     expect(text).not.toContain("problem 4.");
-    expect(text).toContain("- and 2 more");
+    expect(text).toContain("- and 2 more: read them in .tmb/init-problems.json now and name them to the user.");
+    writeFileSync(path.join(project, INIT_LOG_SHOWN), "log\n");
+    expect(fullest(project, false)).toEndWith("- and 2 more: read them in .tmb/init.log now and name them to the user.");
   });
 
-  test("comes in versions that name fewer and fewer, down to the count", () => {
+  test("comes in versions that name fewer and fewer, down to the first alone", () => {
     writeInitProblems(project, problems(4));
     const texts = leftoversTexts(project, false);
-    expect(texts.map((text) => text.split("Fix:").length - 1)).toEqual([3, 2, 1, 0]);
-    expect(texts.at(-1)).toContain("- and 4 more");
+    expect(texts.map((text) => text.split("Fix:").length - 1)).toEqual([3, 2, 1]);
+    expect(texts.at(-1)).toContain("- problem 1. Fix: fix 1.\n- and 3 more: ");
   });
 
   test("leaves out what the host needs in a run with nobody to answer, and never fails over it", () => {

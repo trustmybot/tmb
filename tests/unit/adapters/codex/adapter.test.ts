@@ -135,8 +135,8 @@ describe("what is left to the Human, and what Codex can do", () => {
     const [left, ...others] = adapter.leftovers(dir);
     expect(others).toEqual([]);
     const step = left!.fix;
-    expect(step).toContain(`the absolute paths of objects, refs, logs, worktrees in this project's \`.git\` to \`writable_roots\` under \`[sandbox_workspace_write]\``);
-    expect(step).toContain("the user's Codex config.toml (`$CODEX_HOME`, else `~/.codex`)");
+    expect(step).toContain(`the absolute paths of objects, refs, logs, worktrees in \`.git\` to \`writable_roots\` under \`[sandbox_workspace_write]\``);
+    expect(step).toContain("in `config.toml` of `$CODEX_HOME`, else `~/.codex`");
     expect(left!.problem).toContain("keeps `.git` read-only");
   });
 
@@ -152,7 +152,7 @@ describe("what is left to the Human, and what Codex can do", () => {
   });
 
   test("outside a git repository the sandbox step falls back to the project's .git", () => {
-    expect(fix()).toContain(" in this project's `.git` to ");
+    expect(fix()).toContain(" in `.git` to ");
   });
 
   test("leftovers writes no sandbox lines into the user's config.toml", () => {

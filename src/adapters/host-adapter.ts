@@ -8,8 +8,8 @@ export type HostDetection = { readonly installed: boolean; readonly version?: st
 /** A file of tmb's the Human edited since tmb wrote it: its path from the project folder, and whether this version still ships it. */
 export type HostFileConflict = { readonly file: string; readonly shipped: boolean; readonly host?: string };
 
-/** One thing left from setting tmb up, which the planner settles with the user: what is wrong, and what fixes it, a sentence each. */
-export type Leftover = { readonly problem: string; readonly fix: string };
+/** One thing left from setting tmb up, which the planner settles with the user: what is wrong, and what fixes it, a sentence each. `host` is the id of the host a problem of init is about; none for one of the whole project. */
+export type Leftover = { readonly problem: string; readonly fix: string; readonly host?: string };
 
 /** One way to start the host in the project: its steps until the planner can read its prompt, with each command to run in backticks. `name` tells it from the host's other ways; null when it is the only one. */
 export type StartWay = { readonly name: string | null; readonly steps: readonly string[] };

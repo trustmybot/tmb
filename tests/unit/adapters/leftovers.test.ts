@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapterById, writeInitProblems } from "../../../src/adapters/index.ts";
+import { adapterById, readInitProblems, writeInitProblems } from "../../../src/adapters/index.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { restoreEnv, setEnv } from "../../lib/env.ts";
-import { openRecord } from "../../lib/record.ts";
+import { existingRecord, openRecord } from "../../lib/record.ts";
+import type { Leftover } from "../../../src/adapters/host-adapter.ts";
 
 setDefaultTimeout(30_000);
 isolateCodexHome();
@@ -88,7 +89,22 @@ describe("what a host still needs", () => {
     const { budget } = adapterById("codex").sessionText!;
     expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(budget);
     expect(text).toContain(HEADING);
-    expect(text).toMatch(/- and \d more/);
+    expect(text).toMatch(/- and \d more: read them in \.tmb\/init-problems\.json now and name them to the user\./);
+  });
+
+  test("the first of them is whole on Codex however little room is left, in a local session with the project frozen too", () => {
+    writeInitProblems(project, Array.from({ length: 3 }, (_, at) => ({ problem: `${at} ${"long ".repeat(200)}`, fix: "fix ".repeat(200) })));
+    const [{ problem, fix }] = readInitProblems(project) as [Leftover];
+    const { store, close } = existingRecord(project);
+    store.recordFreeze({ kind: "human" }, { reason: "a long reason ".repeat(40) });
+    close();
+    const input = JSON.stringify({ session_id: "s", cwd: project, hook_event_name: "SessionStart", source: "startup" });
+    // A local planner's command gives Codex the sandbox folders itself, so there that is not left.
+    for (const [localSession, more] of [[undefined, 3], [{ server: "http://127.0.0.1:11434", model: "gpt-oss:20b" }, 2]] as const) {
+      const text = adapterById("codex").answerHook("session-start", input, { unattended: false, localSession, doctor: () => "1 thing needs a look" }) as string;
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(adapterById("codex").sessionText!.budget);
+      expect(text).toContain(`${HEADING}\n\nSettle these with the user; never ask them to debug.\n\n- ${problem} Fix: ${fix}\n- and ${more} more: read them in `);
+    }
   });
 
   test("Antigravity has the planner offer the rule for tmb's tools, writes no settings itself, and leaves it out of an unattended run", () => {

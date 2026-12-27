@@ -35,8 +35,9 @@ export abstract class SetupRun {
     }
   }
 
-  protected problem(problem: string, fix: string = `settle what it names, then run ${this.code(`${this.programName()} init`)} again.`): void {
-    this.problems.push({ problem: /[.!?]$/.test(problem) ? problem : `${problem}.`, fix });
+  /** Keeps a problem for the planner; `host` is the id of the host it is about, when it is about one. */
+  protected problem(problem: string, fix: string = `settle what it names, then run ${this.code(`${this.programName()} init`)} again.`, host?: string): void {
+    this.problems.push({ problem: /[.!?]$/.test(problem) ? problem : `${problem}.`, fix, ...(host === undefined ? {} : { host }) });
   }
 
   /** The name of the program running setup, as the commands it names are written. */

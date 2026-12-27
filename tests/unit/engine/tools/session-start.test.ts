@@ -58,6 +58,15 @@ test("the server's instructions say who bro is, and to call it even after a bare
   );
 });
 
+test("on a host whose main agent is the reviewer, the server's instructions name that role and never the planner", () => {
+  writeSetting(record.store, HUMAN, "host_roles", { [HOST]: "reviewer" });
+  const instructions = tools.instructions()!;
+  expect(instructions).toStartWith(`You are this project's reviewer, but ${HOST} skipped tmb's hooks`);
+  expect(instructions).toContain(SESSION_START_TOOL);
+  expect(instructions).not.toMatch(/bro|planner/);
+  expect(instructions.length).toBeLessThanOrEqual(280);
+});
+
 test("its listed input schema has no field", () => {
   const listed = tools.tools().find(({ name }) => name === SESSION_START_TOOL)!;
   expect(listed.inputSchema).toEqual({ type: "object", properties: {}, required: [], additionalProperties: false });

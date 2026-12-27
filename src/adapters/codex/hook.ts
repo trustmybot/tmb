@@ -148,7 +148,8 @@ export class CodexHookTranslator {
         ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) } : { hostNote: START_SUBAGENT_NOTE }),
         hostFamily: MODEL_FAMILY,
         model: stringField(input, "model"),
-        leftovers: () => leftoversTexts(projectDir, run.unattended, this.leftovers),
+        // A local planner's command lists the commit folders as writable itself, and it starts no Codex subagent.
+        leftovers: () => leftoversTexts(projectDir, run.unattended, local ? undefined : this.leftovers),
       },
       hostSessionId: hostSessionIdOf(input),
       folder: folderOf(input),

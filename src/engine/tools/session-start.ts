@@ -2,6 +2,7 @@
 // run tmb's session start hook, and the server's instructions that name it. Listed only in that case.
 import type { Tool } from "@modelcontextprotocol/server";
 import type { InputSchema } from "./handlers/index.ts";
+import { DEFAULT_HOST_ROLE, type HostRole } from "../workspace/index.ts";
 import { validateInput } from "./input.ts";
 
 export const SESSION_START_TOOL = "session_start";
@@ -30,8 +31,11 @@ export function sessionStartDefinition(): Tool {
   };
 }
 
-/** The server's instructions on `hostName`. Codex gives its current models about 300 characters of them, so they stay under 280. */
-export function unrunHooksInstructions(hostName: string): string {
+/** The server's instructions on `hostName`, whose main agent has the role `role`. Codex gives its current models about 300 characters of them, so they stay under 280. */
+export function unrunHooksInstructions(hostName: string, role: HostRole = DEFAULT_HOST_ROLE): string {
+  if (role !== DEFAULT_HOST_ROLE) {
+    return `You are this project's ${role}, but ${hostName} skipped tmb's hooks, so your prompt is missing. At the user's first message, even a bare greeting, call the tool ${SESSION_START_TOOL} of this server before you answer. Not if you were started as a subagent.`;
+  }
   return `You are bro, this project's planner ("@bro" is you), but ${hostName} skipped tmb's hooks, so your prompt is missing. At the user's first message, even a bare greeting, call the tool ${SESSION_START_TOOL} of this server before you answer. Not if you were started as a worker or reviewer.`;
 }
 

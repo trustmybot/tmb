@@ -280,6 +280,20 @@ describe("a role on a local model server on Codex", () => {
     expect(overrides.some((o) => o.startsWith("sandbox_workspace_write.writable_roots="))).toBe(true);
   });
 
+  test("a role's start keeps the user's env_vars given as tables, each variable named once", () => {
+    writeFileSync(
+      adapter.parts.userWide.config.file,
+      '[mcp_servers.tmb]\ncommand = "/opt/tmb/bin/tmb"\nargs = ["mcp", "--host", "codex"]\nenv_vars = ["MINE", { name = "GH_TOKEN", source = "local" }, { name = "TMB_START_ID" }]\n',
+    );
+    const override = configOverrides(adapter.roleCommand({ name: "designer" }, "agent=designer", project, project).argv).find((o) => o.startsWith("mcp_servers.tmb.env_vars="))!;
+    const parsed = Bun.TOML.parse(override) as { mcp_servers: { tmb: { env_vars: unknown[] } } };
+    const [mine, token, ...own] = parsed.mcp_servers.tmb.env_vars;
+    expect([mine, token]).toEqual(["MINE", { name: "GH_TOKEN", source: "local" }]);
+    expect(own).toContain("TMB_START_LINE");
+    expect(own.filter((name) => name === "TMB_START_ID")).toHaveLength(1);
+    expect(own.every((name) => typeof name === "string")).toBe(true);
+  });
+
   test("interactiveCommand merges env_vars, omits both mcp overrides when tmb is not registered, and guards dash-prefixed prompts", () => {
     // When tmb is not registered, neither enabled_tools nor env_vars is emitted.
     const unregistered = configOverrides(adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project).argv);

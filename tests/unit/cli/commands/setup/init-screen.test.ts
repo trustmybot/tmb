@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../../../../src/adapters/index.ts";
+import { writeSettings } from "../../../../lib/config.ts";
 import { initLog, initProblems, startOf } from "../../../../lib/init-log.ts";
 import { git } from "../../../../lib/git.ts";
 import { A, B, fakeHost, init, project, screen, settings, setUpEachTest } from "../../setup-fixtures.ts";
@@ -92,7 +93,7 @@ describe("a failure that leaves a planner able to read its prompt", () => {
     await init({ adapters: [failing("a"), B] });
     expect(settings().host_roles).toEqual({ b: "planner" });
     expect(screen[0]).toBe("tmb is set up for Host B.");
-    expect(initProblems(project)).toEqual([{ problem: "tmb could not set up Host A: its config is not readable.", fix: "settle what it names, then run `tmb init --host a`." }]);
+    expect(initProblems(project)).toEqual([{ problem: "tmb could not set up Host A: its config is not readable.", fix: "settle what it names, then run `tmb init --host a`.", host: "a" }]);
     expect(initLog(project)).toContain("Problems:\n- tmb could not set up Host A: its config is not readable.");
     await init({ adapters: [A, B] });
     expect(settings().host_roles).toEqual({ b: "planner", a: "planner" });
@@ -106,6 +107,28 @@ describe("a failure that leaves a planner able to read its prompt", () => {
     expect(screen[0]).toBe("tmb is set up for Host A.");
     expect(initProblems(project)).toHaveLength(1);
     await expect(init({ adapters: [A, failing("b")], flags: { host: "b" } })).rejects.toThrow("its config is not readable");
+  });
+
+  test("an init for one host clears that host's problem and the project's, and keeps and shows another host's", async () => {
+    await init({ adapters: [failing("a"), failing("b"), fakeHost("c", true)] });
+    writeFileSync(path.join(project, ".tmb", "init-problems.json"), JSON.stringify([...initProblems(project), { problem: "of the project.", fix: "run init." }]));
+    clear();
+    await init({ adapters: [A, failing("b"), fakeHost("c", true)], flags: { host: "a" } });
+    expect(initProblems(project)).toMatchObject([{ problem: "tmb could not set up Host B: its config is not readable.", host: "b" }]);
+    expect(initLog(project)).toContain("Problems:\n- tmb could not set up Host B");
+    expect(screen.join("\n")).toContain("Some things are left");
+    await init({ adapters: [A, B, fakeHost("c", true)], flags: { host: "b" } });
+    expect(initProblems(project)).toEqual([]);
+  });
+
+  test("a workspace whose repos are all exempt has no gate to write: a line of the log, and no problem", async () => {
+    mkdirSync(path.join(project, "api"));
+    git(path.join(project, "api"), "init", "--quiet");
+    await init();
+    writeSettings(project, { repos: { api: { base_branch: "main", checks: ["true"], exempt: true } } });
+    await init();
+    expect(initLog(project)).toContain("no repo tmb works in, so no pre-push hook was written");
+    expect(initProblems(project)).toEqual([]);
   });
 
   test("the default models and the push hook", async () => {

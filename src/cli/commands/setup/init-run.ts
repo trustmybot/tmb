@@ -7,7 +7,7 @@
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, INIT_LOG_SHOWN, type Leftover, readConflictLog, roleFilesFailures, SUPPORTED_HOST_IDS, writeConflictLog, writeInitProblems, writeRoleFiles } from "../../../adapters/index.ts";
+import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, INIT_LOG_SHOWN, type Leftover, readConflictLog, readInitProblems, roleFilesFailures, SUPPORTED_HOST_IDS, writeConflictLog, writeInitProblems, writeRoleFiles } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
   defaultRoleModel,
@@ -162,6 +162,9 @@ export class InitRun extends SetupRun {
     if (init.warning) out(init.warning);
     if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts));
 
+    // An init for one host settles nothing of another's.
+    const { host } = this.flags;
+    if (host !== undefined) this.problems.push(...readInitProblems(this.projectDir).filter((problem) => problem.host !== undefined && problem.host !== host));
     await this.attempt("keep what is left for the planner", () => writeInitProblems(this.projectDir, this.problems), undefined);
     const log = this.writeLog();
     const anyLeft = this.somethingLeft || this.problems.length > 0 || init.conflicts.length > 0 || [...left.values()].some((leftovers) => leftovers.length > 0);
@@ -288,8 +291,8 @@ export class InitRun extends SetupRun {
     );
     // The hosts wrote their agent files before the record held the defaults.
     const roleFiles = await this.attempt("write the hosts' agent files", () => this.writeDefaultRoleFiles(defaults.given), { written: [], lines: [], failures: [] });
-    for (const line of [...roleFiles.lines, ...roleFiles.failures]) if (!said.has(line)) out(line);
-    for (const line of roleFiles.failures) this.problem(line);
+    for (const line of [...roleFiles.lines, ...roleFiles.failures.map((failure) => failure.line)]) if (!said.has(line)) out(line);
+    for (const { line, host } of roleFiles.failures) this.problem(line, undefined, host);
     const conflicts = await this.attempt("log the tmb files the user edited", () => this.logConflicts(new Set([...wired, ...roleFiles.written])), []);
     // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
     await this.attempt("keep tmb's files as `tmb_files` asks", () => { for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line); }, undefined);
@@ -320,7 +323,7 @@ export class InitRun extends SetupRun {
         wired.push(adapter);
       } catch (error) {
         failures.set(adapter.id, error);
-        this.problem(`tmb could not set up ${adapter.name}: ${cleanMessageOf(error)}`, `settle what it names, then run ${this.code(`${this.programName()} init --host ${adapter.id}`)}.`);
+        this.problem(`tmb could not set up ${adapter.name}: ${cleanMessageOf(error)}`, `settle what it names, then run ${this.code(`${this.programName()} init --host ${adapter.id}`)}.`, adapter.id);
       }
     }
     const earlier = this.flags.host === undefined && before.some((id) => !failures.has(id));
@@ -330,8 +333,11 @@ export class InitRun extends SetupRun {
 
   /** Writes git's pre-push hook into each repo, logs what it did, and notes each repo whose gate is off. */
   private installGates(repos: RepoPolicies | null): void {
+    const allExempt = repos !== null && workingRepos(repos).length === 0 && Object.values(repos).some(({ exempt }) => exempt === true);
     for (const line of installPushGates(this.projectDir, repos, this.options.tmbCommand)) {
       this.out(line);
+      // The user exempted every repo, so a gate that is off is what they asked for.
+      if (allExempt) continue;
       const nothing = pushGateNothingWritten(line);
       const off = nothing !== null && !nothing.gateOn;
       // The session start names another tool's hook itself, while it is there; a folder without git is a problem already.
@@ -387,14 +393,14 @@ export class InitRun extends SetupRun {
     return { models, hosts };
   }
 
-  /** Rewrites the agent files of `hosts` with the models the record now holds: the hosts written, the lines to log, and one line for each host that could not be written. */
-  private writeDefaultRoleFiles(hosts: readonly HostAdapter[]): { written: HostAdapter[]; lines: string[]; failures: string[] } {
+  /** Rewrites the agent files of `hosts` with the models the record now holds: the hosts written, the lines to log, and one line with the host's id for each that could not be written. */
+  private writeDefaultRoleFiles(hosts: readonly HostAdapter[]): { written: HostAdapter[]; lines: string[]; failures: { line: string; host: string }[] } {
     if (hosts.length === 0) return { written: [], lines: [], failures: [] };
     const writes = this.withStore("cannot write the hosts' agent files", (store) => writeRoleFiles(store, this.projectDir, hosts));
     return {
       written: writes.flatMap((write) => ("lines" in write ? [write.host] : [])),
       lines: writes.flatMap((write) => ("lines" in write ? write.lines : [])),
-      failures: roleFilesFailures(writes),
+      failures: writes.flatMap((write) => roleFilesFailures([write]).map((line) => ({ line, host: write.host.id }))),
     };
   }
 

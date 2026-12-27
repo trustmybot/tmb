@@ -466,10 +466,12 @@ class SessionStart {
 
   /**
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
-   * the normal order; when not even the shortest fits, the host's note, freeze line, attribution
-   * lines, refreshed files, doctor, unanswered questions, then as many stalled runs and as much of what init left as fit whole, then
-   * whole messages, pending news and outside changes that fit come first, and the shortest version's other lists
-   * take what is left (without repeating the questions in the settings section). Each step with an effect runs once, and
+   * the normal order; when not even the shortest fits, what is left from the setup comes before what can wait: the
+   * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
+   * unanswered questions, as many stalled runs as fit whole, then the messages, pending news and outside changes that fit
+   * whole, and the shortest version's other lists take what is left (without repeating the questions in the settings
+   * section). Of what init and the host left, it names as much as leaves the freeze and attribution lines whole, and
+   * its first item even where that cuts them. Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
    * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
    * state, a bad one a line naming the problem.
@@ -485,7 +487,7 @@ class SessionStart {
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
-    const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, leftovers[0] ?? "", told]));
+    const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, leftovers[0] ?? "", ...findings, told]));
 
     let pendingTold: readonly string[] = [];
     let messagesTold: readonly string[] = [];
@@ -509,7 +511,10 @@ class SessionStart {
         sent = fitState(candidates, budget, texts.budget, unit);
       } else {
         const contentLimit = budget - noteSize;
-        const priority = joined([hostNoteSection(hostNote), record.news.frozen, record.news.attribution, ...findings, record.news.questions]).trimEnd();
+        const { frozen, attribution, questions } = record.news;
+        const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNoteSection(hostNote), left, frozen, attribution]).trimEnd());
+        const opened = openings.find((text) => textSize(text, unit) <= contentLimit) ?? openings.at(-1)!;
+        const priority = joined([opened, ...findings, questions]).trimEnd();
         const parts: string[] = priority === "" ? [] : [priority];
         let used = priority === "" ? 0 : textSize(priority, unit);
         const roomForNext = () => (parts.length === 0 ? contentLimit : contentLimit - used - 2);
@@ -522,13 +527,6 @@ class SessionStart {
         if (stalled !== undefined && stalled !== "") {
           used += (parts.length === 0 ? 0 : 2) + textSize(stalled, unit);
           parts.push(stalled);
-        }
-
-        const leftoversRoom = roomForNext();
-        const left = leftovers.find((text) => textSize(text, unit) <= leftoversRoom);
-        if (left !== undefined) {
-          used += (parts.length === 0 ? 0 : 2) + textSize(left, unit);
-          parts.push(left);
         }
 
         const messagesRoom = roomForNext();

@@ -61,11 +61,11 @@ export function codexLeftovers(projectDir: string, { userWide, toolServer }: { u
   const granted = new Set([userWide.config.settings(), toolServer.settings(projectDir)].flatMap((config) => writableRoots(config) ?? []));
   const missing = COMMIT_FOLDERS.filter((folder) => !granted.has(path.join(common, folder)));
   if (missing.length === 0) return [];
-  const parent = common === path.join(projectDir, ".git") ? "this project's `.git`" : common;
+  const parent = common === path.join(projectDir, ".git") ? "`.git`" : common;
   return [
     {
       problem: "Codex's sandbox keeps `.git` read-only, so its workers cannot commit.",
-      fix: `on the user's yes, add the absolute paths of ${missing.join(", ")} in ${parent} to \`${ROOTS_KEY}\` under \`[${SANDBOX_TABLE}]\` in the user's Codex config.toml (\`$CODEX_HOME\`, else \`~/.codex\`).`,
+      fix: `on the user's yes, add the absolute paths of ${missing.join(", ")} in ${parent} to \`${ROOTS_KEY}\` under \`[${SANDBOX_TABLE}]\` in \`config.toml\` of \`$CODEX_HOME\`, else \`~/.codex\`.`,
     },
   ];
 }
