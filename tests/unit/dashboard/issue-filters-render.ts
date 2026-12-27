@@ -6,6 +6,7 @@
 // in the Sync filter's menu and prints that view too.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { drawnPage } from "./drawn-page.ts";
 import { pairViews, pickInPair, type PairView } from "./filter-pair-driver.ts";
 
 export type IssueListView = {
@@ -41,8 +42,6 @@ type El = {
 };
 type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string } };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
-
 async function main(): Promise<void> {
   const [rowsJson, hash, only] = process.argv.slice(2);
   if (rowsJson === undefined || hash === undefined) throw new Error("usage: bun issue-filters-render.ts '<rows>' '<hash>' [loaded]");
@@ -53,6 +52,7 @@ async function main(): Promise<void> {
   const dom = globalThis as unknown as Dom;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
+  const settle = drawnPage(root);
   createRoot(root).render(react.createElement(IssueList, { rows: JSON.parse(rowsJson) }));
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));

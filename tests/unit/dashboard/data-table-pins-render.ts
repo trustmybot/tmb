@@ -4,6 +4,7 @@
 // Usage: bun data-table-pins-render.ts '<rows as JSON>' '<pinned names as JSON>' <name of the row to toggle>
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { drawnPage } from "./drawn-page.ts";
 
 export type PinStep = { pinned: string[]; listed: string[] };
 export type PinRun = { steps: PinStep[]; toggled: Array<{ name: string; pinned: boolean }> };
@@ -16,8 +17,6 @@ type El = {
 };
 type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El } };
 type Row = Record<string, unknown>;
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 async function main(): Promise<void> {
   const [rowsJson, pinnedJson, target] = process.argv.slice(2);
@@ -43,6 +42,7 @@ async function main(): Promise<void> {
   const dom = globalThis as unknown as Dom;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
+  const settle = drawnPage(root);
   createRoot(root).render(react.createElement(DataTable, { rows, columns, pins }));
 
   const names = (selector: string) => Array.from(root.querySelectorAll(selector), (tr) => tr.querySelectorAll("td")[1]?.textContent ?? "");

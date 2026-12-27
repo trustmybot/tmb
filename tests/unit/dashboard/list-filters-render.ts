@@ -4,6 +4,7 @@
 // Usage: bun list-filters-render.ts '<file under src/dashboard/web>' '<export>' '<props as JSON>' '<hash>' '<steps as JSON>'
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { drawnPage } from "./drawn-page.ts";
 import { pairViews, pickInPair, type PairStep, type PairView, takePairStep } from "./filter-pair-driver.ts";
 
 export type ListStep = { menu: string; item: string } | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
@@ -57,8 +58,6 @@ type El = {
 };
 type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string }; HTMLInputElement: { prototype: object } };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
-
 async function main(): Promise<void> {
   const [file, exportName, propsJson, hash, stepsJson] = process.argv.slice(2);
   if (file === undefined || exportName === undefined || propsJson === undefined || hash === undefined) {
@@ -71,6 +70,8 @@ async function main(): Promise<void> {
   const dom = globalThis as unknown as Dom;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
+  // The panel behind an amount is drawn in the body, beside the list.
+  const settle = drawnPage(dom.document.body);
   createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
 
   let hashChanges = 0;
