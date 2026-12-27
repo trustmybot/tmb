@@ -107,9 +107,10 @@ export type PanelRole = { part: PanelPart; means: string };
  * skipped on the base. `noTest` when the report at the tip held no test, so the result shows nothing. `baseNotRun` when the
  * tests did not run on the base, because every test that ran at the tip passed and the command exited 0.
  * `buildsOn` when the run started from an earlier clean commit of the branch, not from the base: that commit, and how many tests passed in its own run,
- * with the same of the run the chain started with, from the base, as `start` when that is another commit.
+ * with the same of the run the chain started with, from the base, as `start` when that is another commit. `flaky` names the tests that failed
+ * first and passed when their files ran again at the tip.
  */
-export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; buildsOn?: BuildsOn; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
+export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; buildsOn?: BuildsOn; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number; flaky?: string[]; flakyLeftOut?: number };
 /**
  * The review's tests at the tip: each suite with a clean result there, whichever review ran it; in `noCleanResult` the
  * strategies whose own suite has none, since it did not run or failed; and in `noTestsSet` those up to the branch's

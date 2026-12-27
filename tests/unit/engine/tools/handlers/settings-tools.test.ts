@@ -216,6 +216,18 @@ describe("settings_set: pr_tests", () => {
     expect(readSettings(store).pr_tests).toEqual({ panel: parts.panel });
   });
 
+  test("a retry is written with its comment beside the command and in a part, and one without {files} is refused with the reason", () => {
+    const given = { ...PR_TESTS, retry: "bun test {files}", deep: { command: "deep", report: "deep.xml", retry: "deep {base} {files}" } };
+    settingsSet(store, PLANNER, { pr_tests: given }, context());
+    expect(readSettings(store).pr_tests).toEqual(given);
+    const file = readFileSync(path.join(project, ".tmb", "config.toml"), "utf8");
+    for (const line of ['pr_tests.retry = "bun test {files}"', 'pr_tests.deep.retry = "deep {base} {files}"', "the command that runs only the failed tests' files again"]) expect(file).toContain(line);
+    const error = refusal(() => settingsSet(store, PLANNER, { pr_tests: { ...PR_TESTS, retry: "bun test" } }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("pr_tests' retry must hold {files}, where tmb puts the failed tests' files");
+    expect(readSettings(store).pr_tests).toEqual(given);
+  });
+
   test("the tool says that pr_tests is replaced whole, the project's and a repo's alike", () => {
     const { pr_tests, repos } = settingsSetSchema.properties as Record<string, { description: string }>;
     expect(pr_tests!.description).toContain("Replaces the whole setting: pass each part that stays");
@@ -225,7 +237,7 @@ describe("settings_set: pr_tests", () => {
   test("refuses a table without its report, with another key, or with a report outside the checkout, writing nothing", () => {
     for (const [given, says] of [
       [{ command: "bun test" }, "pr_tests' report must be a non-empty text"],
-      [{ ...PR_TESTS, format: "junit" }, "pr_tests takes command, report, deep and panel, not format"],
+      [{ ...PR_TESTS, format: "junit" }, "pr_tests takes command, report, retry, deep and panel, not format"],
       [{ ...PR_TESTS, report: "../out.xml" }, "relative to the checkout and inside it"],
       [{ ...PR_TESTS, report: "/tmp/out.xml" }, "relative to the checkout and inside it"],
     ] as const) {
@@ -257,7 +269,7 @@ describe("settings_set: per-repo pr_tests", () => {
     for (const [given, says] of [
       [{ ...PR_TESTS, report: "../out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
       [{ ...PR_TESTS, report: "/tmp/out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
-      [{ ...PR_TESTS, format: "junit" }, "the repo tmb's pr_tests takes command, report, deep and panel, not format"],
+      [{ ...PR_TESTS, format: "junit" }, "the repo tmb's pr_tests takes command, report, retry, deep and panel, not format"],
       [{ command: "bun test" }, "the repo tmb's pr_tests' report must be a non-empty text"],
     ] as const) {
       const error = refusal(() => settingsSet(store, PLANNER, { repos: { tmb: { base_branch: "main", pr_tests: given } } }, context()));
