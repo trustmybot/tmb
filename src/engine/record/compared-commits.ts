@@ -8,7 +8,7 @@ const COMPARED_COMMITS_KEY = "compared_commits";
 export type ComparedRange = { after: string; to: string };
 
 export type RepoCompared = {
-  /** The base commit up to which nothing is left to compare for any area. */
+  /** The base commit after which commits count: up to it nothing is left to compare for any area. */
   start: string;
   /** What was compared for all areas after `start`, past a gap. */
   all: ComparedRange[];
@@ -19,7 +19,7 @@ export type RepoCompared = {
 export class ComparedCommitsRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** What was compared in the repo with this id; null before the first run that compared a base commit. */
+  /** What was compared in the repo with this id; null before anything counted its base commits. */
   of(repoId: string): RepoCompared | null {
     return this.byRepo()[repoId] ?? null;
   }
@@ -31,6 +31,17 @@ export class ComparedCommitsRepository {
       const value = JSON.stringify({ ...byRepo, [repoId]: change(byRepo[repoId] ?? null) });
       this.log.write(() => this.log.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(COMPARED_COMMITS_KEY, value));
     });
+  }
+
+  /** Runs `work` with a write that finds the record locked failing at once, for a caller that nothing may hold up. */
+  withoutWaiting<T>(work: () => T): T {
+    const { timeout } = this.log.db.query("PRAGMA busy_timeout").get() as { timeout: number };
+    this.log.db.run("PRAGMA busy_timeout = 0");
+    try {
+      return work();
+    } finally {
+      this.log.db.run(`PRAGMA busy_timeout = ${timeout}`);
+    }
   }
 
   private byRepo(): Record<string, RepoCompared> {

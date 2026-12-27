@@ -1,6 +1,6 @@
 // Which base commits were compared with a repo's areas and concepts, and which are left: `tmb index` remembers them,
-// and compares what is left with `--new`, and a planner's session start says how many are left. Base commits are the
-// first-parent commits of the base branch.
+// and compares what is left with `--new`, and a planner's session start says how many are left. Whichever of them counts
+// first stores where counting starts. Base commits are the first-parent commits of the base branch.
 import { type Area, listAreas, listConcepts } from "../graph/index.ts";
 import { baseCommit, DAY_MS, gitFailure, runGit, runningName } from "../platform/index.ts";
 import { type ComparedRange, HUMAN, type RepoCompared, type Store } from "../record/index.ts";
@@ -10,7 +10,7 @@ import type { GraphDatabase } from "./knowledge-renewal.ts";
 import { type ComparedCommits, readBaseGraph } from "./outdated-entries.ts";
 import { oneLineText } from "./one-line-text.ts";
 
-/** How far back the comparison starts in a repo where no run compared a commit yet. */
+/** How far back counting starts in a repo with no stored start. */
 export const NEVER_COMPARED_START_MS = DAY_MS;
 /** How many groups of areas a repo's line names, and how many areas in one group. */
 export const GROUPS_NAMED_MAX = 5;
@@ -27,12 +27,10 @@ type Counted = { readonly start: string; readonly commits: readonly string[]; re
  */
 export function rememberCompared(store: Store, repo: Repo, area: string | undefined, { from, to }: ComparedCommits, now: Date = new Date()): number {
   const inRange = commitsOf(repo.dir, to, from);
-  // The base branch is read under the write lock: a run that read it earlier would drop what one that saw newer commits stored.
+  // As in withStoredStart, the base branch is read under the write lock: a run that read it earlier would drop what one that saw newer commits stored.
   return store.transaction(() => {
-    const newest = newestBaseCommit(repo);
-    const base = newest === null ? null : firstParentLine(repo.dir, newest, null);
-    if (newest === null || base === null) throw new Error(BASE_UNREADABLE);
-    const held = heldWhole(repo.dir, base, from, inRange);
+    const { newest, line } = baseLine(repo);
+    const held = heldWhole(repo.dir, line, from, inRange);
     if (held.size === 0) return 0;
     store.comparedCommits.change(store.registerRepo(HUMAN, repo.name), (stored) => {
       const counted = countedCommits(repo.dir, newest, stored, now);
@@ -41,6 +39,19 @@ export function rememberCompared(store: Store, repo: Repo, area: string | undefi
     });
     return held.size;
   });
+}
+
+/** Whether `from` to `to` holds a base commit with its whole change, so that rememberCompared has something to remember. */
+export function holdsBaseCommit(repo: Repo, { from, to }: ComparedCommits): boolean {
+  return heldWhole(repo.dir, baseLine(repo).line, from, commitsOf(repo.dir, to, from)).size > 0;
+}
+
+/** Every base commit, oldest first, and the newest one. */
+function baseLine(repo: Repo): { newest: string; line: BaseCommit[] } {
+  const newest = newestBaseCommit(repo);
+  const line = newest === null ? null : firstParentLine(repo.dir, newest, null);
+  if (newest === null || line === null) throw new Error(BASE_UNREADABLE);
+  return { newest, line };
 }
 
 function commitsOf(dir: string, to: string, from: string | null): Set<string> {
@@ -104,10 +115,38 @@ function rangeReader(start: string, commits: readonly string[]): (ranges: readon
 
 const newestBaseCommit = ({ dir, baseBranch }: Repo): string | null => (baseBranch === null ? null : baseCommit(dir, baseBranch));
 
-/** What the record holds of a repo; null before the first run that compared a base commit. */
+/** What the record holds of a repo; null before anything counted its base commits. */
 function keptOf(store: Store, repo: Repo): RepoCompared | null {
   const id = store.findRepo(repo.name);
   return id === null ? null : store.comparedCommits.of(id);
+}
+
+/** What counts in a repo as the record and git stand; null when git cannot read its base branch. */
+function countedOf(store: Store, repo: Repo, now: Date): Counted | null {
+  const newest = newestBaseCommit(repo);
+  return newest === null ? null : countedCommits(repo.dir, newest, keptOf(store, repo), now);
+}
+
+/**
+ * countedOf, which first stores the start when the record holds none that still applies, with nothing marked as
+ * compared: a start that moved on with the date would drop commits nobody compared.
+ */
+function withStoredStart(store: Store, repo: Repo, now: Date): Counted | null {
+  const counted = countedOf(store, repo, now);
+  if (counted === null || counted.kept !== null) return counted;
+  // Read again under the write lock, the base branch too, so that of two at once the first one's start stays.
+  return store.transaction(() => {
+    const current = countedOf(store, repo, now);
+    if (current !== null && current.kept === null) store.comparedCommits.change(store.registerRepo(HUMAN, repo.name), () => ({ start: current.start, all: [], areas: {} }));
+    return current;
+  });
+}
+
+/** Stores where counting starts, for a run that compares commits; nothing when a start is stored, or when the graph has no area and no concept. */
+export function storeStart(projectDir: string, store: Store, repo: Repo, now: Date = new Date()): void {
+  readBaseGraph(projectDir, repo, (db) => {
+    if (hasEntries(db, writtenAreas(listAreas(db))) && withStoredStart(store, repo, now) === null) throw new Error(BASE_UNREADABLE);
+  });
 }
 
 /**
@@ -133,6 +172,8 @@ type BaseCommit = { readonly commit: string; readonly parents: readonly string[]
 /** The first-parent commits up to `newest`, oldest first: all of them, or those after `after`. Null when `after` is not one of them, or git cannot read them. */
 function firstParentLine(dir: string, newest: string, after: string | null): BaseCommit[] | null {
   const read = runGit(dir, ["rev-list", "--first-parent", "--reverse", "--parents", newest, ...(after === null ? [] : [`^${after}`])], undefined, { maxOutputBytes: Infinity });
+  // No answer, as after a timeout, does not say that `after` left the branch, for which a stored start is replaced.
+  if (read.status === null) throw new Error(BASE_UNREADABLE);
   if (!read.ok) return null;
   const line = read.stdout === "" ? [] : read.stdout.split("\n").map((each) => each.split(" ")).map(([commit, ...parents]) => ({ commit: commit!, parents }));
   const follows = line.length === 0 ? newest : line[0]!.parents[0];
@@ -155,22 +196,24 @@ function leftReader({ start, commits, kept }: Counted, areas: readonly Area[]): 
 /** The areas the project's planner wrote: the area of the tests is in every graph, before anyone described the project. */
 const writtenAreas = (areas: readonly Area[]): Area[] => areas.filter(({ builtin }) => !builtin);
 
+/** Whether the graph has anything to compare commits with. */
+const hasEntries = (db: GraphDatabase, written: readonly Area[]): boolean => written.length > 0 || listConcepts(db).length > 0;
+
 /**
  * What `tmb index --new` compares: from the commit before the first one left for `area`, or without it for any area,
  * to the newest base commit. Null when none is left, and when the graph has no base layer yet.
  */
 export function commitsLeft(projectDir: string, store: Store, repo: Repo, area: string | undefined, now: Date = new Date()): ComparedCommits | null {
   return readBaseGraph(projectDir, repo, (db) => {
-    const newest = newestBaseCommit(repo);
-    const counted = newest === null ? null : countedCommits(repo.dir, newest, keptOf(store, repo), now);
-    if (newest === null || counted === null) throw new Error(BASE_UNREADABLE);
+    const counted = countedOf(store, repo, now);
+    if (counted === null) throw new Error(BASE_UNREADABLE);
     const areas = listAreas(db);
     const leftFor = leftReader(counted, areas);
     const written = writtenAreas(areas).map(({ name }) => name);
     const asked = area !== undefined ? [area] : written.length > 0 ? written : [null];
     const left = new Set(asked.flatMap(leftFor));
     const first = counted.commits.findIndex((commit) => left.has(commit));
-    return first === -1 ? null : { from: counted.commits[first - 1] ?? counted.start, to: newest };
+    return first === -1 ? null : { from: counted.commits[first - 1] ?? counted.start, to: counted.commits.at(-1)! };
   });
 }
 
@@ -184,14 +227,16 @@ export type NotCompared = {
   readonly line: string;
 };
 
-/** What is left to compare in a repo; null when nothing is, when the graph has no area and no concept, and when git or the record cannot be read. */
+/**
+ * What is left to compare in a repo, for a session start, whose first count stores the start; null when nothing is left,
+ * when the graph has no area and no concept, and when git or the record cannot be read.
+ */
 export function notCompared(db: GraphDatabase, store: Store, repo: Repo, now: Date = new Date()): NotCompared | null {
   try {
     const areas = listAreas(db);
     const written = writtenAreas(areas);
-    if (written.length === 0 && listConcepts(db).length === 0) return null;
-    const newest = newestBaseCommit(repo);
-    const counted = newest === null ? null : countedCommits(repo.dir, newest, keptOf(store, repo), now);
+    if (!hasEntries(db, written)) return null;
+    const counted = countedAtSessionStart(store, repo, now);
     if (counted === null) return null;
 
     const { groups, others } = groupsOf(leftReader(counted, areas), written);
@@ -202,6 +247,15 @@ export function notCompared(db: GraphDatabase, store: Store, repo: Repo, now: Da
     return { repo: repo.name, most, line };
   } catch {
     return null;
+  }
+}
+
+/** withStoredStart for a session start, which a busy record must not hold up and a failed write must not cost its line: the next one stores the start then. */
+function countedAtSessionStart(store: Store, repo: Repo, now: Date): Counted | null {
+  try {
+    return store.comparedCommits.withoutWaiting(() => withStoredStart(store, repo, now));
+  } catch {
+    return countedOf(store, repo, now);
   }
 }
 

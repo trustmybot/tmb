@@ -291,18 +291,45 @@ describe("what counts as compared", () => {
   };
   const short = (commit: string) => commit.slice(0, 12);
 
-  test("a run that lists entries, one without commits and a failed one leave nothing; the --done it prints is remembered, for the area or for all", () => {
+  test("a run without commits stores nothing, one that lists entries only where counting starts; the --done it prints is remembered, for the area or for all", () => {
     const [first, second, third, newest] = commits;
+    expect(index(project).status).toBe(0);
+    expect(comparedIn(record)).toBeNull();
     const listing = index(project, "--commits", third, "--area", "billing");
     expect(listing).toMatchObject({ status: 0, stderr: "" });
     expect(index(project, "--commits", "nope").status).toBe(1);
-    expect(index(project).status).toBe(0);
-    expect(comparedIn(record)).toBeNull();
+    expect(comparedIn(record)).toEqual({ start: first, all: [], areas: {} });
 
     expect(runDone(listing.stdout)).toEqual({ status: 0, stdout: `Remembered ${short(second)}..${short(third)} as compared for the area billing.\n`, stderr: "" });
     expect(comparedIn(record)).toEqual({ start: first, all: [], areas: { billing: [{ after: second, to: third }] } });
     expect(runDone(index(project, "--commits", `${first}..main`).stdout)).toEqual({ status: 0, stdout: `Remembered ${short(first)}..${short(newest)} as compared for all areas.\n`, stderr: "" });
     expect(comparedIn(record)).toEqual({ start: newest, all: [], areas: {} });
+  });
+
+  test("--new stores where counting starts too, with nothing marked as compared", () => {
+    expect(index(project, "--new")).toMatchObject({ status: 0, stderr: "" });
+    expect(comparedIn(record)).toEqual({ start: commits[0], all: [], areas: {} });
+  });
+
+  test("a commit inside a merged branch lists its entries and prints no --done, but why there is none; the merge prints one that runs", () => {
+    git(project, "switch", "-q", "-c", "work");
+    const inside = commitFiles(project, { "billing/pay.ts": "export const pay = 4;\n" });
+    git(project, "switch", "-q", "main");
+    git(project, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "--no-ff", "-m", "merge", "work");
+
+    const listing = index(project, "--commits", inside);
+    expect(listing).toMatchObject({ status: 0, stderr: "" });
+    expect(listing.stdout).toContain("- Pay rule: ");
+    expect(listing.stdout).not.toContain("--done");
+    expect(listing.stdout).toEndWith("\nA session start does not count these commits, so there is nothing to mark as compared.\n");
+    expect(index(project, "--commits", inside, "--done").status).toBe(1);
+
+    expect(runDone(index(project, "--commits", "main").stdout).status).toBe(0);
+  });
+
+  test("the --done of an area whose name starts with a dash runs as printed", async () => {
+    await runTool("code_graph_area_set", record.store, PLANNER, { name: "-old pay", purpose: "Payments.", include: ["billing/**"] }, { projectDir: project });
+    expect(runDone(index(project, "--commits", "main", "--area=-old pay").stdout)).toMatchObject({ status: 0, stderr: "" });
   });
 
   test("a run that lists none is remembered by itself, also when it counts entries of other areas", () => {

@@ -3,7 +3,7 @@
 // compared. It starts no agent.
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
-import { baseGraphStanding, cleanMessageOf, commitsLeft, type ComparedCommits, HandlerError, type IndexLine, type IndexOutcome, namedCommits, oneLineText, openProjectStore, outdatedEntries, type OutdatedEntries, type OutdatedEntry, projectRootOf, rememberCompared, type Repo, repoOfRow, runningName, shellWord, type Store, withoutKeys, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { baseGraphStanding, cleanMessageOf, commitsLeft, type ComparedCommits, HandlerError, holdsBaseCommit, type IndexLine, type IndexOutcome, namedCommits, oneLineText, openProjectStore, outdatedEntries, type OutdatedEntries, type OutdatedEntry, projectRootOf, rememberCompared, type Repo, repoOfRow, runningName, shellWord, type Store, storeStart, withoutKeys, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, type Runtime, STOP_SIGNALS, UsageError } from "../program/index.ts";
 import { BUILD_BEHIND_ARGS, noSuchRepo } from "./graph-build.ts";
 import { cannotOpenLine } from "./record.ts";
@@ -75,15 +75,16 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
         stop.abort();
       });
     for (const signal of STOP_SIGNALS) listenFor(signal);
-    const say = options.json ? (line: IndexLine) => output.out(JSON.stringify(line)) : (line: IndexLine) => sayText(output, line, options);
-    const outcome = await new IndexRun(this.runtime, say, stop.signal).run(options);
+    const say = options.json ? (line: IndexLine) => output.out(JSON.stringify(line)) : (line: IndexLine) => sayText(output, line, options, run.canBeDone);
+    const run = new IndexRun(this.runtime, say, stop.signal);
+    const outcome = await run.run(options);
     say(outcome);
     if (stoppedBy !== null) return 128 + constants.signals[stoppedBy];
     return outcome.state === "done" ? 0 : FAILED;
   }
 }
 
-function sayText({ out, err }: Output, line: IndexLine, options: IndexOptions): void {
+function sayText({ out, err }: Output, line: IndexLine, options: IndexOptions, canBeDone: boolean): void {
   if (line.event === "step") return out("Bringing the code graph up to date.");
   if (line.state === "stopped") return err(`${COMMAND}: stopped`);
   if (line.state === "failed") return err(`${COMMAND}: ${line.reason}`);
@@ -104,15 +105,20 @@ function sayText({ out, err }: Output, line: IndexLine, options: IndexOptions): 
   if (inOtherAreas > 0) out(`Left to the planners of other areas: ${counted(inOtherAreas)}.`);
   if (outdatedBefore > 0) out(`Outdated before these commits${within}: ${counted(outdatedBefore)}.`);
   const count = areas.length + concepts.length;
+  if (count === 0) return;
+  if (!canBeDone) return out("A session start does not count these commits, so there is nothing to mark as compared.");
   if (count > ENTRIES_AT_ONCE_MAX) out(`These are ${counted(count)}. They can be worked off in parts: name a shorter range with --commits, update what it lists and run its own --done, then name the next.`);
-  if (count > 0) out(`Once they are updated, run: ${doneCommand(options, compared)}`);
+  out(`Once they are updated, run: ${doneCommand(options, compared)}`);
 }
 
 /** The command that remembers what a run compared, as a shell takes it. */
 function doneCommand({ repo, area }: IndexOptions, { from, to }: ComparedCommits): string {
-  const words = ["index", ...(repo === undefined ? [] : [repo]), "--commits", from === null ? to : `${from}..${to}`, ...(area === undefined ? [] : ["--area", area]), "--done"];
+  const words = ["index", ...(repo === undefined ? [] : [repo]), "--commits", from === null ? to : `${from}..${to}`, ...areaWords(area), "--done"];
   return `${runningName()} ${words.map(shellWord).join(" ")}`;
 }
+
+/** A name that starts with a dash is an option's value only in one word with it. */
+const areaWords = (area: string | undefined): string[] => (area === undefined ? [] : area.startsWith("-") ? [`--area=${area}`] : ["--area", area]);
 
 function sayEntries(out: Output["out"], heading: string, entries: readonly OutdatedEntry[]): void {
   if (entries.length === 0) return;
@@ -130,6 +136,8 @@ class Refusal extends Error {}
 
 class IndexRun {
   private readonly projectDir: string;
+  /** Whether `--done` takes the commits this run listed entries for. */
+  canBeDone = false;
 
   constructor(
     private readonly runtime: Runtime,
@@ -159,12 +167,24 @@ class IndexRun {
     this.say({ event: "step", step: "building" });
     await this.build(repo);
     if (this.stop.aborted) return NOTHING_COMPARED;
+    if (options.isNew || options.commits !== undefined) this.storeStart(repo);
     const left = options.isNew ? this.onRecord((store) => commitsLeft(this.projectDir, store, repo, area)) : null;
     const commits = left === null ? options.commits : `${left.from}..${left.to}`;
     const entries = outdatedEntries(this.projectDir, repo, { commits, area });
     if (entries === null) throw new Refusal("the build left no code graph to read");
-    if (entries.compared !== null && entries.areas.length + entries.concepts.length === 0) this.rememberEmpty(repo, area, entries.compared);
+    if (entries.compared === null) return entries;
+    if (entries.areas.length + entries.concepts.length === 0) this.rememberEmpty(repo, area, entries.compared);
+    else this.canBeDone = holdsBaseCommit(repo, entries.compared);
     return entries;
+  }
+
+  /** Stores where counting starts when no session start did. A failure is said beside the run's outcome instead of taking its place. */
+  private storeStart(repo: Repo): void {
+    try {
+      this.onRecord((store) => storeStart(this.projectDir, store, repo));
+    } catch (error) {
+      this.runtime.output.err(`${COMMAND}: ${withoutKeys(oneLineText(`the commit that counting starts after could not be stored: ${cleanMessageOf(error)}`))}`);
+    }
   }
 
   /** What `--done` does: the listed entries are updated, so their commits count as compared. */

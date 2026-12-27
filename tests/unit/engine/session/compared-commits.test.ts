@@ -5,11 +5,13 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { upsertArea } from "../../../../src/engine/graph/index.ts";
 import { runningName } from "../../../../src/engine/platform/index.ts";
+import { BUSY_TIMEOUT_MS } from "../../../../src/engine/record/index.ts";
 import { AREAS_NAMED_MAX, commitsLeft, GROUPS_NAMED_MAX, notCompared, rememberCompared } from "../../../../src/engine/session/compared-commits.ts";
 import { projectMapSection } from "../../../../src/engine/session/index.ts";
 import { repoOfRow } from "../../../../src/engine/workspace/index.ts";
 import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
+import { holdLocked } from "../../../lib/locked-writer.ts";
 import { CLI_ENTRY } from "../../../lib/paths.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { openRecord, runTool, type TestRecord } from "../../../lib/record.ts";
@@ -115,6 +117,79 @@ describe("with nothing remembered", () => {
     compareOne(commits[1]!, "billing");
     expect(kept()).toEqual({ start: commits[1]!, all: [], areas: {} });
     expect(counts(new Date("2027-01-01T00:00:00Z"))).toBe("2 for all areas");
+  });
+});
+
+describe("the stored start", () => {
+  const DAYS_LATER = new Date("2026-07-20T12:00:00Z");
+  const startAt = (start: string) => ({ start, all: [], areas: {} });
+  /** Runs `before` once, where the next write to the record is about to take the write lock. */
+  function beforeNextWrite(before: () => void): void {
+    const { store } = record;
+    const transaction = store.transaction.bind(store);
+    store.transaction = (work) => {
+      store.transaction = transaction;
+      before();
+      return transaction(work);
+    };
+  }
+
+  test("stays as days pass, so every commit since the first session start still counts, and is written once", () => {
+    const commits = branchOf(20, OLD, YOUNG, YOUNG);
+    withAreas({ billing: null });
+    expect(counts()).toBe("2 for all areas");
+    expect(kept()).toEqual(startAt(commits[1]!));
+    commit(-5);
+    let writes = 0;
+    beforeNextWrite(() => writes++);
+    expect(counts(DAYS_LATER)).toBe("3 for all areas");
+    expect(left("billing", DAYS_LATER)?.from).toBe(commits[1]!);
+    expect(writes).toBe(0);
+  });
+
+  test("is stored with nothing left to compare, and not for a graph with no area and no concept", () => {
+    const [only] = branchOf(OLD);
+    withAreas({});
+    expect(line()).toBeNull();
+    expect(record.store.findRepo(null)).toBeNull();
+    withAreas({ billing: null });
+    expect(line()).toBeNull();
+    expect(kept()).toEqual(startAt(only!));
+    commit();
+    expect(counts(DAYS_LATER)).toBe("1 for all areas");
+  });
+
+  test("is a new one once a rewritten base branch lost it, and that one stays too", () => {
+    const commits = branchOf(20, OLD, YOUNG);
+    withAreas({ billing: null });
+    line();
+    git(project, "reset", "-q", "--hard", commits[0]!);
+    const replaced = commit(2);
+    commit();
+    expect(counts()).toBe("1 for all areas");
+    expect(kept()).toEqual(startAt(replaced));
+    expect(counts(DAYS_LATER)).toBe("1 for all areas");
+  });
+
+  test("of two session starts at once is the first one's, which both count from", () => {
+    const commits = branchOf(OLD, YOUNG, YOUNG);
+    withAreas({ billing: null });
+    beforeNextWrite(() => expect(counts()).toBe("2 for all areas"));
+    expect(counts(DAYS_LATER)).toBe("2 for all areas");
+    expect(kept()).toEqual(startAt(commits[0]!));
+  });
+
+  test("that cannot be written costs a session start neither its line nor a wait, and the next one stores it", async () => {
+    const commits = branchOf(OLD, YOUNG);
+    withAreas({ billing: null });
+    const writer = await holdLocked(record.path, ["BEGIN IMMEDIATE"]);
+    const began = performance.now();
+    expect(counts()).toBe("1 for all areas");
+    expect(performance.now() - began).toBeLessThan(BUSY_TIMEOUT_MS);
+    expect(record.store.findRepo(null)).toBeNull();
+    await writer.release();
+    expect(counts()).toBe("1 for all areas");
+    expect(kept()).toEqual(startAt(commits[0]!));
   });
 });
 
