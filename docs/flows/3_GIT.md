@@ -191,14 +191,17 @@ The health check counts the commits on each base branch that went around tmb. It
 
 ```mermaid
 flowchart TD
-    A["The base moves while a pull request is open"] --> D["Planner merges the base into the local feature branch"]
+    A["The base moves while a pull request is open"] --> Q{"The review holds all the same?"}
+    Q -- yes --> K["The pull request stays as it is"]
+    Q -- no --> D["Planner merges the base into the local feature branch"]
     D -- conflict --> E["Merge aborted; settled in a task, or raised to the user"]
     D --> F["Kept local"]
     F --> G["The new tip is reviewed or waived"]
     G --> H["The planner or the user pushes it to the same pull request"]
 ```
 
-- **Example.** The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
+- **With a merge queue on the base.** The pull request stays as it is while its review holds without the new base ([3_WORKFLOW.md](3_WORKFLOW.md#when-the-base-moved)).
+- **Example.** The review does not hold. The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 

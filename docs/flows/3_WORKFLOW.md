@@ -31,14 +31,14 @@ flowchart TD
     E --> F["Engine pushes the feature branch as a backup, with no pull request"]
     F --> D
     F --> T["The user tries the feature branch in a separate worktree"]
-    F --> M["Topic done: the base branch is brought in, then the branch is reviewed"]
+    F --> M["Topic done: the base branch is brought in where the review asks for it, then the branch is reviewed"]
     M --> P["One pull request into the base branch"]
     P --> Z["User merges, or the planner when pr_merger is planner; tmb records the branch as merged"]
 ```
 
 - **No approval.** The planner names the branch and starts it without asking.
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
-- **One pull request per branch.** The reviewer judges the branch when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. An early pull request still needs a pass or the user's waiver at the tip; `feature_review` is refused while a task on the branch is not done or abandoned, so an early pull request with such a task is covered by the user's waiver.
+- **One pull request per branch.** The reviewer judges the branch when the topic is done and the base is brought in where [the review asks for it](#when-the-base-moved), and again at each new tip after a fail or a base merge; never mid-way. An early pull request still needs a pass or the user's waiver at the tip; `feature_review` is refused while a task on the branch is not done or abandoned, so an early pull request with such a task is covered by the user's waiver.
 - **Several branches can be open.** A session may have several branches open, each with its own topic, and `task_start` then names one.
 - **A branch's area is information.** `feature_start` records the code graph area given as `area`, and refuses one the graph does not list, naming the areas. A reopened branch keeps its area.
 - **`task_start` warns about another branch's area.** When the main area of a file in the task's `files` is held by another feature branch of the repo, open, its pull request open or approved, the answer's `areaWarnings` names the area and that branch, as information. The task still starts. The `tests` area never warns, and no code graph, or one that cannot be read, adds nothing.
