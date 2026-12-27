@@ -13,6 +13,7 @@ import {
   issueRemoteOf,
   issueRepoOf,
   loginsByRepo,
+  commentMayWake,
   loginsOf,
   syncDeciders,
   syncNoEffect,
@@ -39,6 +40,7 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
+import { isMention } from "./mentions.ts";
 import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
@@ -106,6 +108,11 @@ export type SyncOptions = {
   pageLimit?: number;
   /** Who holds the claim while the poll runs. */
   by?: string;
+  /**
+   * The comments, by remote id, whose item the remote was asked for, and answered, so that they can wake a session; the caller keeps it. With it, a read of some
+   * lists asks once for the item the record lacks of each comment that may wake one, and for no other. Without it, for none.
+   */
+  askedToWake?: Set<string>;
   /** How git runs for the fetch after a poll that records a merge; the git on this machine unless a test stands in. */
   fetchGit?: FetchGit;
   /** How long that fetch may run before it is stopped and kept as failed; FETCH_TIMEOUT_MS unless a test shortens it. */
@@ -508,7 +515,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       folder.fold(answer, first.found);
       keepFailedChecksToAsk({ store, remote, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold]), poll: true, now: clock() });
       oweComments(store, remote, folder, kept);
-      // A read of the comment lists alone asks for no item: it keeps its place, so the next whole poll reads the comment again.
+      // A read of the comment lists alone keeps no item to ask for: it keeps its place, so the next whole poll reads the comment again.
       if (!subset) {
         oweItems(store, remote, folder);
         const came = answer.pullRequests.some((pullRequest) => store.mirror.findMirrored("pull_request", pullRequest.remoteId) === null);
@@ -533,8 +540,28 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
   // Counted from the record alone: no poll runs a backfill.
   if (!subset) countBackfills(backfills);
+  // Only the claims of the lists this poll took: `by` may hold another row, as the listener that reads the comments holds its own.
+  const giveBack = (error?: string): void => {
+    for (const row of store.mirror.syncRows(remote)) if ((lists as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, ...(error === undefined ? {} : { lastError: error }) });
+  };
   if (subset) {
-    for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
+    try {
+      // The comment itself comes with the next read, as its list keeps its place.
+      const mayWake = commentMayWake(settings, clock());
+      const asked = options.askedToWake;
+      const failed = new Set<string>();
+      for (const { comment, owed } of asked === undefined ? [] : folder.skipped) {
+        if (asked!.has(comment.remoteId) || !mayWake(comment, isMention(comment, loginsOf(settings.account)))) continue;
+        const item = `${comment.on.kind} ${comment.on.number}`;
+        if (failed.has(item)) continue;
+        if (waiting()) break;
+        // A failed ask is made again by the next read.
+        if (await takeOwedItems({ store, remote, repo, ask, folder, clock }, owed)) asked!.add(comment.remoteId);
+        else failed.add(item);
+      }
+    } finally {
+      giveBack();
+    }
     return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
   }
   // Once per poll, never per merge, and only after the fold is kept, so its failure loses nothing.
@@ -618,11 +645,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     if (pulls) await askFailures({ store, repo, ask, clock });
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
-    for (const row of store.mirror.syncRows(remote)) if ((LISTS as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, lastError: failed });
+    giveBack(failed);
     return { repo: path, remote, ok: false, cannot: "failed", why: failed };
   }
   // The claim is given back, and its end stays as the floor.
-  for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
+  giveBack();
   // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is
   // recorded, so the session start must not say it was unread; the refusal stays in lastError.
   if (lookupHeld && lookupRefused !== null) return { repo: path, remote, ok: false, cannot: lookupRefused.cannot, why: lookupRefused.why };

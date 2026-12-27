@@ -28,7 +28,7 @@ export const SESSION_START_SYNC_WAIT_MS = 5_000;
 export type SessionStartSync = (projectDir: string, waitMs: number) => Promise<BriefSync>;
 
 /** The process seams of the listener controls and the price copy: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
-export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; now?: () => Date };
+export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; commandOf?: (pid: number) => string | null; now?: () => Date };
 
 type HookOptions = { readonly event: string; readonly host: string | undefined; readonly shared: boolean };
 
@@ -135,7 +135,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // inherits TMB_HANDED_OVER=1 from a front's engine, so it too never moves the installed file;
     // the spawned process is the listener, whose pid the start's claim names.
     if (event === SESSION_START_EVENT && !opensPlanner) return exitCode;
-    followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
+    followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams, this.runtime.version);
     // What renews the listener shows the session in use, as the first prompt after a pause; a session's start has its front look.
     if (adapter.sessionListener?.renew.includes(event)) startLookWhenDue(this.runtime.updater(), this.runtime.env);
     if ((event === SESSION_START_EVENT || adapter.endHooks?.includes(event)) && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
@@ -215,9 +215,9 @@ function inNoProject(adapter: HostAdapter, stdinText: string): boolean {
  * listener; a renew hook renews it, only from a session the record holds as open; a stop hook stops
  * it once no other session of the project is open, after this session's end is recorded. An
  * adapter without the part never runs a listener. `command` is the command of the build running
- * the hook, so the listener runs the same build. Never throws: the hook's answer is already given.
+ * the hook, so the listener runs the same build, and `build` its version, by which it replaces an older build's. Never throws: the hook's answer is already given.
  */
-export function followSession(adapter: HostAdapter, event: string, stdinText: string, command: readonly string[], seams: ListenerSeams = {}): void {
+export function followSession(adapter: HostAdapter, event: string, stdinText: string, command: readonly string[], seams: ListenerSeams = {}, build?: string): void {
   try {
     const hooks = adapter.sessionListener;
     if (hooks === undefined) return;
@@ -225,7 +225,7 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
     if (action === null) return;
     const projectDir = adapter.sessionProject?.(stdinText) ?? null;
     if (projectDir === null) return;
-    const controls = { leaseMs: hooks.leaseMs, command, ...seams };
+    const controls = { leaseMs: hooks.leaseMs, command, build, ...seams };
     if (action === "start") {
       startListener(projectDir, controls);
       return;

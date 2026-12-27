@@ -2,6 +2,7 @@
 // outside calls a test replaces (trustmybot/tmb#160). The runtime builds it; doctor's checks read it.
 import type { HostAdapter } from "../../adapters/index.ts";
 import type { CodeGraphPorts } from "../code-graph-command/index.ts";
+import type { Updater } from "../updates/index.ts";
 import type { GhResult, GithubRepo, Program } from "../../engine/index.ts";
 
 export type DoctorEnv = {
@@ -29,6 +30,8 @@ export type DoctorEnv = {
   /** Whether `gh` is installed and signed in to github.com. */
   gh: () => { installed: boolean; signedIn: boolean };
   now: () => Date;
+  /** What the running tool servers of a project say of its sessions; left out, only recent activity shows a session as open. */
+  connections?: Updater["connections"];
   /**
    * The pull requests merged in the repo at `repoDir` since `since`, by number, as GitHub says; `why`
    * when GitHub cannot be asked. Left out, doctor uses git alone (trustmybot/tmb#257).
