@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toDetails, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type Changes, Folder, lacksProjectScope, PROJECT_SCOPE_ROW, readDetails, type RemoteComment, type RemoteDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { takeOutsideChanges } from "../../lib/outside-changes.ts";
 import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -14,10 +15,10 @@ type Raw = Record<string, any>;
 const LATER = "2026-12-25T00:00:00Z";
 const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
 
-/** The saved nodes, issue 525 and pull request 964, with the changes laid over them. */
+/** The saved nodes, issue 525 and pull request 964, with the changes laid over them. The pull request, merged when it was saved, is open here, as `lists` gives it. */
 function nodes(over: { issue?: Raw; pull_request?: Raw } = {}): { issue: Raw; pull_request: Raw } {
   const saved = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "details-fields.json"), "utf8")) as { issue: Raw; pull_request: Raw };
-  return { issue: { ...saved.issue, ...over.issue }, pull_request: { ...saved.pull_request, ...over.pull_request } };
+  return { issue: { ...saved.issue, ...over.issue }, pull_request: { ...saved.pull_request, state: "OPEN", ...over.pull_request } };
 }
 const SAVED = nodes();
 const ISSUE: string = SAVED.issue.id;
@@ -96,6 +97,42 @@ describe("the fields of a saved batched answer", () => {
     expect(rows()).toEqual(held);
     fold();
     expect(rows()).toMatchObject(KEPT);
+  });
+
+  describe("a pull request in the merge queue that ends between the list's read and the ask", () => {
+    const inQueue = { isInMergeQueue: true, mergeQueueEntry: { position: 1 } };
+    const outOfQueue = { isInMergeQueue: false, mergeQueueEntry: null };
+    const place = () => withStore((store) => { const row = store.mirror.findMirrored("pull_request", PULL)!; return [row.state, row.in_merge_queue, row.merge_queue_position]; });
+    const told = () => withStore((store) => takeOutsideChanges(store));
+    const listed = (state: "open" | "closed" | "merged", remoteUpdatedAt: string): Changes => {
+      const answer = lists([]);
+      return { ...answer, pullRequests: [{ ...answer.pullRequests[0]!, state, remoteUpdatedAt }] };
+    };
+    /** The pull request of tmb's own work, held open and in the queue, with nothing left to tell. */
+    function held(): void {
+      fold(nodes({ pull_request: { state: "OPEN", ...inQueue } }), listed("open", LATER));
+      withStore((store) => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "pull_request", String(store.mirror.findMirrored("pull_request", PULL)!.id), { link_source: "tmb" }));
+      told();
+      expect(place()).toEqual(["open", 1, 1]);
+    }
+
+    test.each([["merged", "MERGED"], ["closed", "CLOSED"]] as const)("is never told as having left the queue when it %s, and leaves it with the fold that records that", (state, raw) => {
+      held();
+      const ended = nodes({ pull_request: { state: raw, ...outOfQueue } });
+      fold(ended, listed("open", "2026-12-25T00:01:00Z"));
+      expect(place()).toEqual(["open", 1, 1]);
+      expect(told()).not.toContain("left the merge queue");
+      fold(ended, listed(state, "2026-12-25T00:02:00Z"));
+      expect(place()).toEqual([state, 0, null]);
+      expect(told()).not.toContain("left the merge queue");
+    });
+
+    test("one still open there is told as having left it", () => {
+      held();
+      fold(nodes({ pull_request: { state: "OPEN", ...outOfQueue } }), listed("open", "2026-12-25T00:01:00Z"));
+      expect(place()).toEqual(["open", 0, null]);
+      expect(told()).toContain("left the merge queue without merging");
+    });
   });
 
   test("an item new in the lists gets them from the ask after the fold", () => {
