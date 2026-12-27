@@ -608,10 +608,10 @@ describe("tests of each strategy's own", () => {
     for (const review of ["standard", "deep", undefined]) {
       for (const panel of [null, opened]) {
         const openedBefore = review === "deep" ? "standard" : "deep";
-        /** The answer to `extra` beside the review, and the row it leaves, from the same row each time. */
+        /** The answer to `extra` beside the review, and the row it leaves, from the same row each time; without the review's time, which grows while the calls run. */
         const outcomeOf = async (extra: Record<string, unknown>) => {
           store.updateFeature(PLANNER, feature().id, { panel, openedReview: openedBefore });
-          const answer = await brief(PLANNER, { feature: FEATURE, ...(review === undefined ? {} : { review }), ...extra });
+          const { took: _took, ...answer } = await brief(PLANNER, { feature: FEATURE, ...(review === undefined ? {} : { review }), ...extra });
           const { updatedAt: _, ...row } = feature();
           return { answer, row };
         };
