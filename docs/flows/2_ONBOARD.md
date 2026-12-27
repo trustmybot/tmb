@@ -92,6 +92,35 @@ One line names the repos the process builds, and `tmb doctor` shows each graph's
 - **Edge case.** A graph that is only behind is still brought forward by the lookup itself.
 - **Edge case.** `task_start` and a review brief go on without a graph, also after a failed first build. A graph file that is there but cannot be used [refuses them](../architecture/ENGINE.md#a-code-graph-that-cannot-be-built).
 
+## What setup may ask
+
+**Setup asks only what tmb cannot settle, and at most four questions in total. Everything else is set, and the planner tells the user what was set and that they can change it by asking.**
+
+| Rule | Why |
+|---|---|
+| **A good default is set, not asked.** It comes from tmb, or from the planner once it has read the project. | A question the user would answer with the recommendation costs time and adds nothing. |
+| **At most four questions in total**, whatever they are about and however many hosts, repos and local models there are. When more apply, the first four in the order below are asked and a later run asks the rest. | Four is the most one call of Claude Code's question tool takes ([its docs](https://code.claude.com/docs/en/agent-sdk/user-input)). A host sets no limit on calls in a row, so tmb sets one. |
+| **At most two groups**, the remote's and the workspace's. A project with no remote gets no remote group. | A new local project is not asked about something it does not have. |
+| **The most harmful first.** Within a group, questions go in the order of the harm a wrong value does when nobody is asked. | When the user stops halfway, the answers that matter most are in. |
+| **One choice is one question.** It is never split over several because its options do not fit. | Two parts can get two answers that contradict each other. |
+| **A notice is enough where nothing happens without a later yes.** The feedback program is on by default. The website's install page and init's output say so and how to turn it off, and each report still goes out [only on the user's yes](1_INSTALL.md#bug-reports). | Such a question protects nothing, and it takes the place of one that does. |
+| **An answer is not asked again.** When one cannot be used, that question alone is repeated and the others are stored. | The user answered the rest already. |
+
+The questions, in order:
+
+| Group | Question | Asked only when | Harm of a wrong value |
+|---|---|---|---|
+| Remote | Which branch do pull requests merge into? | The remote's default and recent pull requests disagree | Work goes into the wrong branch, such as the release branch |
+| Remote | Which GitHub login is yours? | `gh` is signed in as several | Issues go to the wrong person |
+| Workspace | Add tmb's line to another tool's pre-push hook? | There is such a hook | Unreviewed work can reach the base branch |
+| Workspace | Which commands must pass before a task closes? | None is found | Broken work passes as done |
+
+A new question needs all three: tmb and the planner cannot settle it, a wrong value does harm that is hard to undo, and it has a place in this table. Else it gets a default.
+
+- **Example 1.** The project's remote names `main` as its default and recent pull requests merge into it, `gh` is signed in as one login, and the project names its checks. Setup asks nothing.
+- **Example 2.** A computer has three hosts and five local models. Setup still asks nothing about models or billing.
+- **Edge case.** Nobody can answer, as in an unattended run. Setup asks nothing, and the planner names each value it left open.
+
 ## A repo with no commit
 
 **Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.**
