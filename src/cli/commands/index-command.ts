@@ -48,8 +48,9 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
                             --done lists and builds nothing: it remembers the range of --commits as
                             compared for the area of --area, or for all areas without it. A run that
                             lists no entry is remembered by itself.
-                            --area lists only the entries of that area and those nested in it, and
-                            the concepts in no area, and counts the others.
+                            --area lists only the entries of that area and those nested in it, the
+                            built-in tests area, and the concepts in no area or only in tests, and
+                            counts the others.
                             Exits 0 also when it lists entries.
                             --json prints one JSON object per line on stdout: the building step as
                             it starts, and last the outcome`;
