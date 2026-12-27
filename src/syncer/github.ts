@@ -658,7 +658,8 @@ function listFieldsOf(raw: Json): Pick<RemoteDetails, "listed"> {
 
 /** What a pull request node says of its size, its merge, its reactions, its reviews and their threads; a field the answer leaves out is left out. */
 function pullRequestMarks(raw: Json): Partial<RemoteDetails> {
-  const queued = flagOrNull(raw.isInMergeQueue);
+  // One that ended after the lists were read is still held as open: the fold that records its end takes its place away.
+  const queued = raw.state === "OPEN" ? flagOrNull(raw.isInMergeQueue) : null;
   const threads = pageOf(raw.reviewThreads, toThread);
   const reactions = reactionGroupsOf(raw);
   return {

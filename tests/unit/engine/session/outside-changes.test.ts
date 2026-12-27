@@ -488,6 +488,50 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  describe("the merge queue", () => {
+    /** A pull request the last read found in the queue, linked to tmb's own work unless `link_source` says otherwise. */
+    function inQueue(link_source = "tmb"): string {
+      const { pull } = rows(true);
+      update("pull_request", pull, { link_source, in_merge_queue: true, merge_queue_position: 1 });
+      expect(takeOutsideChanges(store)).toBe("");
+      return pull;
+    }
+    const LEFT = { in_merge_queue: false, merge_queue_position: null };
+
+    test("an open pull request of tmb's work that left the queue is told once, and again when it leaves it again", () => {
+      const pull = inQueue();
+      for (const _round of [1, 2]) {
+        update("pull_request", pull, LEFT);
+        expect(told()).toEqual([expect.stringContaining("/pull/2 (no feature branch is open for it): left the merge queue without merging, by the remote")]);
+        expect(takeOutsideChanges(store)).toBe("");
+        update("pull_request", pull, { in_merge_queue: true, merge_queue_position: 3 });
+        expect(takeOutsideChanges(store)).toBe("");
+      }
+    });
+
+    test.each([
+      ["moves in the queue", [{ merge_queue_position: 2 }]],
+      ["merges in the same change", [{ ...LEFT, state: "merged" }]],
+      ["is closed in the same change", [{ ...LEFT, state: "closed" }]],
+      ["merged in an earlier change", [{ state: "merged" }, LEFT]],
+    ])("one that %s is not told", (_what, changes) => {
+      const pull = inQueue();
+      for (const change of changes) update("pull_request", pull, change);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("a first read that finds it out of the queue is not told", () => {
+      const { pull } = rows(false);
+      update("pull_request", pull, { ...LEFT, link_source: "tmb" });
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("one linked by evidence is not told", () => {
+      update("pull_request", inQueue("commit"), LEFT);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+  });
+
   test("a milestone's counts are not told", () => {
     const id = store.mirror.createMirrored(SYNCER, "milestone", { title: "v1", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), open_issues: 1, closed_issues: 0, ...on("M1") });
     takeOutsideChanges(store);
