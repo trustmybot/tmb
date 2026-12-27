@@ -6,6 +6,8 @@ import { firstLine, Label, type LabelVariant, Markdown, RelativeTime } from '../
 import { Section } from '../tasks/index.ts';
 import { openedAt } from './remote.tsx';
 
+/** The id of the description's entry, which is no comment of the record. */
+export const DESCRIPTION = 'description';
 const SHORT_NOTE = 90;
 const NO_DESCRIPTION = 'No description provided.';
 const NO_TEXT = 'No text to show';
@@ -33,13 +35,14 @@ export const isCompactNote = (row: Row): boolean => {
 
 const byTime = (a: Row, b: Row) => Date.parse(String(openedAt(a))) - Date.parse(String(openedAt(b))) || (String(a['id']) < String(b['id']) ? -1 : 1);
 
-function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId, rail }: { comment: Comment; issueId: string; rail: boolean }) {
+function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId, rail, below }: { comment: Comment; issueId: string; rail: boolean; below: ReactNode }) {
   return (
     <EntryRow
       data-comment
       entryId={id}
       oneLine
       rail={rail}
+      below={below}
       marker={<Avatar author={author} size={MARKER.avatar} />}
       summary={
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
@@ -61,12 +64,12 @@ function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId,
   );
 }
 
-/** `children` stand after the entries: the box that adds one. */
-export function Comments({ issue, comments, inForce, children }: { issue: Row; comments: readonly Row[]; inForce: unknown; children: ReactNode }) {
+/** `below` gives what stands under an entry, by its id; `children` stand after the entries: the box that adds one. */
+export function Comments({ issue, comments, inForce, below, children }: { issue: Row; comments: readonly Row[]; inForce: unknown; below: (entryId: string) => ReactNode; children: ReactNode }) {
   const issueId = String(issue['id']);
   const description = String(issue['body'] ?? '');
   const entries: Comment[] = [
-    { id: 'description', kind: <Label variant="secondary">Description</Label>, author: String(issue['author'] ?? ''), at: openedAt(issue), body: description, folds: description.trim() !== '' },
+    { id: DESCRIPTION, kind: <Label variant="secondary">Description</Label>, author: String(issue['author'] ?? ''), at: openedAt(issue), body: description, folds: description.trim() !== '' },
     ...[...comments].sort(byTime).map((row) => ({
       id: String(row['id']),
       kind: <Kind of={row} inForce={inForce} />,
@@ -80,7 +83,7 @@ export function Comments({ issue, comments, inForce, children }: { issue: Row; c
     <Section title="Comments" total={`${exactCount(entries.length)} ${entries.length === 1 ? 'entry' : 'entries'}`}>
       <ol>
         {entries.map((comment, i) => (
-          <CommentEntry key={comment.id} comment={comment} issueId={issueId} rail={i < entries.length - 1} />
+          <CommentEntry key={comment.id} comment={comment} issueId={issueId} rail={i < entries.length - 1} below={below(comment.id)} />
         ))}
       </ol>
       {children}

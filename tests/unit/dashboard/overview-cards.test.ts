@@ -83,6 +83,17 @@ describe("Needs attention", () => {
     expect(textOf(html)).toMatch(/Needs Attention\s*2/);
   });
 
+  test("an edit or a tick by somebody else tells the user to open the issue, and names no tool; another cause keeps the engine's words", () => {
+    const resolvedBy = "show both versions from issue_get, then issue_answer_edits with the user's words";
+    const lineOf = (cause: string) => textOf(renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("issue", cause, "I1"), resolved_by: resolvedBy }], error: null } })));
+    const edited = lineOf("text_edited");
+    const ticked = lineOf("ticks_unconfirmed");
+    expect(edited).toContain("Issue · open the issue to compare the texts and choose one");
+    expect(ticked).toContain("Issue · open the issue to confirm the ticked outcomes, or untick them on GitHub");
+    for (const line of [edited, ticked]) expect(line).not.toMatch(/issue_get|issue_answer_edits|resolve with/);
+    expect(lineOf("outcomes_unmet")).toContain("Issue · resolve with show both versions from issue_get, then issue_answer_edits");
+  });
+
   test("says in words that nothing needs attention, rather than disappearing", () => {
     const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [], error: null } }));
     expect(textOf(html)).toContain("Needs Attention");
