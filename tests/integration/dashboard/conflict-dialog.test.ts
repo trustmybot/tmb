@@ -387,11 +387,11 @@ describe("a body edited in a form that stays open while the issue changes", () =
   const MINE = "Mine\nTwo\nThree";
   const [open, ...typeAndSave] = edit({ body: MINE }) as [ConflictStep, ...ConflictStep[]];
   const FORM_GONE = { gone: "form textarea.h-40" };
-  let acts: { url: string; stop: () => Promise<void> } | undefined;
+  let servers: { stop: (force: boolean) => Promise<void> }[] = [];
 
   afterEach(async () => {
-    await acts?.stop();
-    acts = undefined;
+    await Promise.all(servers.map((server) => server.stop(true)));
+    servers = [];
   });
   /** A step at which the test does `work` while the page waits. */
   const meanwhile = (work: () => unknown): { asksTest: string } => {
@@ -403,9 +403,23 @@ describe("a body edited in a form that stays open while the issue changes", () =
         return new Response("ok", { headers: { "access-control-allow-origin": "*" } });
       },
     });
-    acts = { url: String(server.url), stop: () => server.stop(true) };
-    return { asksTest: acts.url };
+    servers.push(server);
+    return { asksTest: String(server.url) };
   };
+  /** Presses `answer` and closes the dialog while that answer is being sent, does `before`, and lets the answer go. */
+  const escapeDuring = (answer: ConflictStep, ...before: ConflictStep[]): ConflictStep[] => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    return [{ ...meanwhile(() => promise), beforeNextSend: true }, answer, { shows: `${DIALOG} [role=status]`, text: "Sending your choice" }, { key: "Escape" }, { gone: DIALOG }, ...before, meanwhile(resolve), { answered: true }];
+  };
+  const SAVING = { shows: "form [role=status]", text: "Saving…" };
+  /** Presses Save, does `before` while that save is being sent, and lets it go. */
+  const duringSave = (...before: ConflictStep[]): ConflictStep[] => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    return [{ ...meanwhile(() => promise), beforeNextSend: true }, { press: "form button[type=submit]" }, SAVING, ...before, meanwhile(resolve), { answered: true }];
+  };
+  const TYPE_LATE: ConflictStep = { type: "form label input", text: "Typed late" };
+  const HELD = { readOnly: [true, true, true], saveDisabled: true, status: expect.arrayContaining(["Saving…"]) };
+  const FREE = { readOnly: [false, false, false], saveDisabled: false, status: expect.not.arrayContaining(["Saving…"]) };
   const recorded = () => onRecord((store) => store.getIssue(issueId)!);
   const syncIn = (fields: Record<string, unknown>) => onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, fields));
   const mirrored = () => {
@@ -599,6 +613,15 @@ describe("a body edited in a form that stays open while the issue changes", () =
       expect(last.waiting["body"]).toStartWith("BodyConflict");
       expect(last.focus).toMatch(/^(Take back: Title|Choose: Body)$/);
     });
+
+    test("Escape while Keep mine is being sent, which then meets another text on GitHub: the form closes and the issue lists what waits", async () => {
+      const { writer, steps } = keepMineMeetsAnn();
+      const { last } = await onPage([...steps.slice(0, -2), ...escapeDuring(keep("mine", "body")), FORM_GONE], writer);
+      expect(last).toMatchObject({ dialog: null, form: null });
+      expect(last.alerts.join()).not.toContain("Nothing was saved");
+      expect(last.waiting["title"]).toStartWith("TitlePending");
+      expect(last.waiting["body"]).toStartWith("BodyConflict");
+    });
   });
 
   describe("on a local issue where both changed the same line", () => {
@@ -655,6 +678,57 @@ describe("a body edited in a form that stays open while the issue changes", () =
       expect(closed.alerts.join()).toContain("Nothing was saved");
       expect(fieldsOf(posts[1]!)).toEqual(fieldsOf(posts[0]!));
       expect(recorded()).toMatchObject({ title: "Local", body: THEIRS });
+    });
+
+    test("Escape while Keep mine is being sent, which is then stored: the form closes", async () => {
+      const { last } = await onPage([...clash("Retitled"), ...escapeDuring(keep("mine", "body")), FORM_GONE]);
+      expect(last).toMatchObject({ title: "Retitled", dialog: null, form: null });
+      expect(last.alerts.join()).not.toContain("Nothing was saved");
+      expect(recorded()).toMatchObject({ title: "Retitled", body: MINE });
+    });
+
+    test("the form is held while its own save is being sent, and takes no word that the save would lose", async () => {
+      const { views, last } = await onPage([open, { type: "form label input", text: "Retitled" }, ...duringSave(TYPE_LATE), FORM_GONE]);
+      expect(views[5]).toMatchObject({ form: ["Retitled", TEXT, ""], formHold: HELD });
+      expect(last).toMatchObject({ title: "Retitled", form: null });
+    });
+
+    test("the form is held while an answer is being sent after Escape, and takes no word that the answer would lose", async () => {
+      const { views, last } = await onPage([...clash("Retitled"), ...escapeDuring(keep("mine", "body"), SAVING, TYPE_LATE), FORM_GONE]);
+      expect(views.at(-4)).toMatchObject({ dialog: null, form: ["Retitled", MINE, ""], formHold: HELD, alerts: [] });
+      expect(last).toMatchObject({ title: "Retitled", form: null });
+    });
+
+    test("the form takes typing again once its own save is refused with nothing kept", async () => {
+      const { last } = await onPage([open, { type: "form label input", text: "Retitled" }, ...duringSave({ otherTabEdits: { title: "Their title" } }), { shows: "form [role=alert]" }, TYPE_LATE]);
+      expect(last).toMatchObject({ form: ["Typed late", TEXT, ""], formHold: FREE });
+      expect(recorded().title).toBe("Their title");
+    });
+
+    test("a form opened anew while the save of a cancelled one is being sent is neither held nor closed by the answer to that save", async () => {
+      const reopen: ConflictStep[] = [{ press: "form button", text: "Cancel" }, open, { type: "form label input", text: "Typed anew" }];
+      const { views, last } = await onPage([...clash("Retitled").slice(0, -2), ...duringSave(...reopen), { shows: DIALOG }, ...escapeDuring(keep("mine", "body"))]);
+      expect(views.at(-3)).toMatchObject({ dialog: null, formHold: FREE });
+      expect(last).toMatchObject({ form: ["Typed anew", THEIRS, ""], formHold: FREE });
+      expect(recorded()).toMatchObject({ title: "Retitled", body: MINE });
+    });
+
+    test("Escape while Keep mine is being sent, which is then refused: the form keeps what was typed, says nothing was saved and takes typing again", async () => {
+      const { views, last, posts } = await onPage([...clash("Retitled"), ...escapeDuring(keep("mine", "body"), { otherTabEdits: { title: "Their title" } }), TYPE_LATE]);
+      expect(posts).toHaveLength(2);
+      expect(views.at(-4)).toMatchObject({ formHold: HELD, alerts: [] });
+      expect(views.at(-2)).toMatchObject({ form: ["Retitled", MINE, ""], formHold: FREE, alerts: [expect.stringContaining("Nothing was saved")] });
+      expect(last).toMatchObject({ dialog: null, form: ["Typed late", MINE, ""] });
+      expect(last.alerts.join()).toContain("Nothing was saved");
+      expect(recorded()).toMatchObject({ title: "Their title", body: THEIRS });
+    });
+
+    test("Escape while Keep mine is being sent, then a form opened anew: that form is not held, and the stored answer leaves it open", async () => {
+      const reopen: ConflictStep[] = [{ press: "form button", text: "Cancel" }, open, { type: "form label input", text: "Typed anew" }];
+      const { views, last } = await onPage([...clash("Retitled"), ...escapeDuring(keep("mine", "body"), ...reopen)]);
+      expect(views.at(-3)).toMatchObject({ dialog: null, formHold: FREE });
+      expect(last.form![0]).toBe("Typed anew");
+      expect(recorded()).toMatchObject({ title: "Retitled", body: MINE });
     });
 
     test("a text saved after the question was shown is asked about anew, and the title still goes with the answer", async () => {
