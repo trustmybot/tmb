@@ -8,6 +8,7 @@ import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { continueCleared, messageActs, routeOutsideChanges, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { randomFrom } from "../../../lib/random.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -336,22 +337,14 @@ describe("the count of a workflow's line", () => {
   });
 });
 
-/** Numbers from 0 up to 1 that a seed fixes (mulberry32). */
-const randomOf = (seed: number) => (): number => {
-  seed = (seed + 0x6d2b79f5) | 0;
-  let mixed = Math.imul(seed ^ (seed >>> 15), seed | 1);
-  mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)) ^ mixed;
-  return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
-};
-
-/** One result of a check on the branch; `id` is a failure's record id once it is read, and `names` what is read of its failed tests. */
+/** One result of a check on the branch; `id` is a failure's record id once it is read, and `names` what is read of its failed tests, late when the check had passed by then. */
 type Result = { check: string; isPass: boolean; place: number; at: number; tests: string[]; id: string | null; names: string[] | null; isPast: boolean; isNamedLate: boolean };
 type Stretch = { failures: Result[]; pass: Result | null; before: Result | null };
 
 /** The branch as the remote has it, and the syncer that reads it into the record. */
 class Branch {
   readonly results: Result[] = [];
-  /** How many of the results were read. */
+  /** The results that no poll read yet. */
   private unread: Result[] = [];
 
   add(result: Pick<Result, "check" | "isPass" | "place" | "at" | "tests">): void {
@@ -541,7 +534,7 @@ describe("random histories", () => {
 
   /** Goes through a history: results come, polls read them, and sessions open, close and ask. `isLate` lets results come for older commits. */
   function history(seed: number, isLate: boolean, onAsk: (name: string, heard: string[], text: string[], log: string[], branch: Branch, model: Model) => void): void {
-    const random = randomOf(seed);
+    const random = randomFrom(seed);
     const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!;
     const branch = new Branch();
     const model = new Model(branch, CHECKS);
