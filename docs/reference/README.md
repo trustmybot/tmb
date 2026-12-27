@@ -406,28 +406,22 @@ Unlike the agents' tools, the command cannot read the code as a task or a featur
 
 #### The lines of `tmb index --json`
 
-Stdout holds one JSON object per line and nothing else; the agent's report and every message go to stderr. `event` says which line it is, and the outcome is the last. A stream that ends without an outcome is a crash: tmb could not run at all, as when code-graph does not load, or the process was killed. The reason is on stderr where there is one. A usage mistake, exit code 2, prints no line either. The type is `IndexLine` in [knowledge-renewal.ts](../../src/engine/session/knowledge-renewal.ts).
+Stdout holds one JSON object per line and nothing else; every message goes to stderr. `event` says which line it is, and the outcome is the last. A stream that ends without an outcome is a crash: tmb could not run at all, as when code-graph does not load, or the process was killed. The reason is on stderr where there is one. A usage mistake, exit code 2, prints no line either. The type is `IndexLine` in [outdated-entries.ts](../../src/engine/session/outdated-entries.ts).
 
 ```json
 {"event":"step","step":"building"}
-{"event":"step","step":"writing","areas":2,"concepts":2}
-{"event":"run","runId":"01MAS3K7Q2V9X4B8N6T1C5D0EF"}
-{"event":"outcome","state":"done","runId":"01MAS3K7Q2V9X4B8N6T1C5D0EF","nothingOutOfDate":false,"renewed":1,"removed":1,"left":2,"leftNames":{"areas":["billing","shop"],"concepts":[]},"removedUnasked":{"areas":[],"concepts":[]},"failedStep":null,"reason":null}
+{"event":"outcome","state":"done","compared":{"from":"3712593cc26882cf166b158c9b5b2e483bda7bcf","to":"4f518c79bd66932be35f694fe329e7369c7141c9"},"areas":[],"concepts":[{"name":"Price rule","reason":"changed in place: src/price.ts#priceOf; its text may still be true","files":["src/price.ts"]}],"inOtherAreas":2,"outdatedBefore":5,"reason":null}
 ```
 
 | `event` | Field | Holds |
 |---|---|---|
-| `step` | `step` | The step that starts: `building` the graph, or `writing` the entries. The `writing` line comes when the agent is about to start: none comes when nothing is out of date, another curator runs or the start is refused |
-| `step` | `areas`, `concepts` | With `writing` alone: how many of each are out of date |
-| `run` | `runId` | The agent's run in the record, printed once its session claimed it. No such line comes when no session did |
-| `outcome` | `state` | `done`; `busy` when another curator runs already, so none was started; `failed`; or `stopped` after a signal |
-| `outcome` | `runId` | The run of the agent this call started. For `busy`, the run that is in the way. `null` when no agent ran, or the record holds no run of it |
-| `outcome` | `nothingOutOfDate` | `true` when the graph was read and nothing was out of date, so no agent started |
-| `outcome` | `renewed`, `removed`, `left` | How many of the entries given to the agent are no longer out of date, are gone, and are still out of date. When no agent ran, `left` counts what is out of date. All 0 when it ended before the graph was read |
-| `outcome` | `leftNames` | The names `left` counts, as `areas` and `concepts` |
-| `outcome` | `removedUnasked` | The names of entries that are gone since the agent started although it was not given them, as `areas` and `concepts` |
-| `outcome` | `failedStep` | The step that failed, `building` or `writing`, a refused start of the agent among the latter; `null` unless `state` is `failed`, and for a call refused before its first step, such as one from a worker's session or with a wrong repo name |
-| `outcome` | `reason` | Why it failed, or what it is busy with, in one line; `null` unless `state` is `failed` or `busy` |
+| `step` | `step` | The step that starts: `building` the graph |
+| `outcome` | `state` | `done`, also when it lists entries; `failed`; or `stopped` after a signal |
+| `outcome` | `compared` | The two commits compared, `from` and `to`; `from` is `null` before a repo's first commit. `null` without `--commits`. A range is compared from where its two ends part, so only commits of the newer end count |
+| `outcome` | `areas`, `concepts` | The entries the commits made outdated, each with its `name`, `reason` and changed `files`; empty without `--commits` |
+| `outcome` | `inOtherAreas` | With `--area`, how many more entries the commits made outdated in other areas |
+| `outcome` | `outdatedBefore` | How many entries the graph marks that the commits did not touch, in the area asked for when one is |
+| `outcome` | `reason` | Why it failed, in one line; `null` unless `state` is `failed` |
 
 ### Closing a task
 
