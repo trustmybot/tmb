@@ -58,6 +58,8 @@ function putListenerRow(fields: Partial<SyncRow>): void {
   opened.putSyncRow(REMOTE, LISTENER_ROW, fields);
   opened.close();
 }
+/** A listener of the running build, alive and with a minute of its lease left. */
+const putLiveRow = (): void => putListenerRow({ tag: `${new Runtime(process as unknown as ProcessPorts).version} ${listenerId(4000)}`, claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
 const openSession = (hostSessionId: string, host = HOST): string => withStore((store) => store.openSession({ host, hostSessionId, role: "planner" }));
 const endSession = (hostSessionId: string): boolean => withStore((store) => store.endSession(HOST, hostSessionId));
 
@@ -69,6 +71,7 @@ function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
   const seams: ListenerSeams = {
     now: () => T0,
     alive: () => fields.alive ?? true,
+    commandOf: () => "/opt/bun /opt/tmb/src/cli/index.ts sync listen",
     kill: (target) => {
       killed.push(target);
     },
@@ -115,7 +118,7 @@ describe("Claude Code's hooks drive the listener", () => {
 
   test("a renew hook from an open session moves the lease of a live listener", async () => {
     openSession("s1");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
     expect(fake.spawned).toHaveLength(0);
@@ -167,7 +170,7 @@ describe("Claude Code's hooks drive the listener", () => {
 
   test("a session's end stops the listener when no other session of the project is open", async () => {
     openSession("s1");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
     expect(withStore((store) => store.sessionOf(HOST, "s1")!.endedAt)).not.toBeNull();
@@ -178,7 +181,7 @@ describe("Claude Code's hooks drive the listener", () => {
   test("a session's end leaves the listener running while another session of the project is open", async () => {
     openSession("s1");
     openSession("s2");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
     expect(fake.killed).toHaveLength(0);
@@ -189,7 +192,7 @@ describe("Claude Code's hooks drive the listener", () => {
     openSession("s1");
     openSession("s2");
     endSession("s2");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
     expect(fake.killed).toEqual([4000]);
@@ -221,7 +224,7 @@ describe("Claude Code's hooks drive the listener", () => {
     const started = await hook("session-start", { hook_event_name: "SessionStart", source: "startup", session_id: "s1" }, throwing);
     expect(started.code).toBe(0);
     expect(JSON.parse(started.out).hookSpecificOutput.hookEventName).toBe("SessionStart");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     expect((await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, throwing)).code).toBe(0);
     expect((await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, throwing)).code).toBe(0);
   });
@@ -268,14 +271,14 @@ describe("a pinned session's hook spawns the listener with its own build (trustm
     expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
   });
 
-  test("a renew from a newer build only moves the lease of a live listener an older build started", async () => {
+  test("a renew stops a live listener an older build started and spawns the running build's, once", async () => {
     openSession("s1");
     putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
     const fake = standIns();
-    await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
-    expect(fake.spawned).toHaveLength(0);
-    expect(fake.killed).toHaveLength(0);
-    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 30 * 60_000).toISOString() });
+    for (let call = 0; call < 2; call++) await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams, handedOver);
+    expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
+    expect(fake.killed).toEqual([4000]);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + 30 * 60_000).toISOString() });
   });
 });
 
@@ -415,12 +418,12 @@ describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
 
   test("a tool call and a prompt from an open session renew the lease; the session's end stops the listener", async () => {
     openSession("c1", "codex");
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     const fake = standIns();
     const call = await hook("pre-tool-use", codexInput("PreToolUse", { turn_id: "t1", tool_name: "shell", tool_input: { command: ["ls"] }, tool_use_id: "u1" }), fake.seams, undefined, CODEX);
     expect(call).toEqual({ code: 0, out: "", err: "" });
     expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
-    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    putLiveRow();
     await hook("user-prompt-submit", codexInput("UserPromptSubmit", { turn_id: "t2", prompt: "go on" }), fake.seams, undefined, CODEX);
     expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
 
