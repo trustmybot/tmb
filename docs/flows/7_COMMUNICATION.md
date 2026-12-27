@@ -44,7 +44,7 @@ flowchart TD
 - **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and claims the change before it acts, as any session would. The others hear of the claim.
 - **Edge case 3.** The session is open when the change comes and closes before its next turn. When another session next asks for its news, the change is offered to each open one, once.
 - **Edge case 4.** The user clears the conversation of the session that should hear. The session that the clear starts is told, under the same address.
-- **Edge case 5.** The session that should hear is on Antigravity, which raises no turn. The other open sessions get their line at once. With no other session open, `session_message` with `list` shows the change.
+- **Edge case 5.** The session that should hear is on Antigravity, which raises no event for a prompt. It hears before its next model call, [by a hook not yet tried live](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered).
 - **Edge case 6.** The session hands the change to a name that no session has. The handover is refused and names the open sessions.
 - **Edge case 7.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.
 
@@ -72,7 +72,7 @@ sequenceDiagram
 - **Edge case 2.** The sender's session ended. The notice stays active, and another planner session lifts it on the user's word.
 - **Edge case 3.** The user sent the notice. No session lifts it, open or not: the user ends it on the dashboard, or replaces it there: a session that read the old one is told of the new one first, as that one wakes it, then of the old one's end.
 - **Edge case 4.** A session reads the notice in the middle of a step it forbids. It stops where that is safe, and tells the user what is half done.
-- **Edge case 5.** A session is idle. Another session's notice does not wake it: it reads the notice at its next turn. The user's own, sent from the dashboard, [wakes each idle one](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered) where its host has a way; any other hears at its next turn, or on Antigravity at its start or when it lists its messages.
+- **Edge case 5.** A session is idle. Another session's notice does not wake it: it reads the notice at its next turn. The user's own, sent from the dashboard, [wakes each idle one](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered) where its host has a way; any other hears at its next turn.
 
 ## A request that one session claims
 

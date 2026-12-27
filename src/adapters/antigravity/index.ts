@@ -87,8 +87,6 @@ export class AntigravityAdapter implements HostAdapter {
     namesAgentOnToolCall: false,
     events: ANTIGRAVITY_EVENTS,
   };
-  /** agy has no prompt hook, and tmb wires none that runs before each model call. */
-  readonly newsAtStartOnly = true;
 
   /** A project skill sits where agy reads tmb's own, .agents/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
   readonly projectSkills: ProjectSkillHost;

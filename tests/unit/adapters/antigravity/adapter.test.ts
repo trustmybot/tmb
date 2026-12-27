@@ -42,6 +42,7 @@ const HUMAN_HOOKS = { mine: { SessionStart: [{ type: "command", command: "echo m
 const hookLine = (name: string) => `"${COMMAND[0]}" hook --host antigravity ${name}`;
 const TMB_HOOKS = {
   SessionStart: [{ type: "command", command: hookLine("session-start") }],
+  PreInvocation: [{ type: "command", command: hookLine("pre-invocation") }],
   PreToolUse: [{ matcher: "invoke_subagent|define_subagent|edit_file|write_file|call_mcp_tool", hooks: [{ type: "command", command: hookLine("pre-tool-use") }] }],
   PostToolUse: [{ matcher: "invoke_subagent", hooks: [{ type: "command", command: hookLine("post-tool-use") }] }],
   Stop: [{ type: "command", command: hookLine("stop") }],
