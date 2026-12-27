@@ -133,7 +133,8 @@ export class RemoteEditRepository {
   /**
    * Takes note of a text the remote shows, and answers whether it is another than the record's, which the record then keeps. Another
    * text makes the live row, or takes its place in the one there is, to be asked about; the same text as the record's ends that row. One
-   * noted already, or found before to be no edit, writes nothing.
+   * noted already, or found before to be no edit, writes nothing. A comment found blank at another time than the one it was settled at was
+   * blanked anew, maybe by somebody else; an issue's time moves with each comment on it, so it says nothing of the text.
    */
   arrive(actor: Actor, owner: TextOwner, { field, inForce, theirs, attribution, address, remoteUpdatedAt }: ArrivedText): boolean {
     return this.log.transaction(() => {
@@ -144,7 +145,7 @@ export class RemoteEditRepository {
       const newest = this.newestOf(owner, field);
       const live = newest !== null && isLive(newest) ? newest : null;
       const token = textToken(address, field, theirs);
-      const isKnown = newest?.token === token && (live !== null || isNoEdit(newest));
+      const isKnown = newest?.token === token && (live !== null || (isNoEdit(newest) && (!isBlankComment(newest) || newest.remoteUpdatedAt === remoteUpdatedAt)));
       if (isKnown) return true;
       const text = { theirs, ...attribution, token, remote_updated_at: remoteUpdatedAt };
       if (live === null) this.log.create(actor, "remote_edit", { issue_id: owner.issueId ?? null, comment_id: owner.commentId ?? null, field, ...text, state: "checking" });
