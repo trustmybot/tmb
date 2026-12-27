@@ -21,11 +21,9 @@ Call MCP tool: `issue_form_list`
 Parameters: none
 Wait for: the project's issue forms and their fields
 Call MCP tool: `issue_create`
-Parameters: title (as agreed, by the rule below); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
+Parameters: title (as agreed, by `references/titles.md`); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
-An issue's or a task's title has about 50 characters, 72 at most; a type emoji or prefix the project uses comes before it. An issue's names the problem or the result; a task's starts with a verb and names one change.
-- Long: A role started with `tmb role start` can ask the planner a question midway, and goes on in the same conversation once it is answered.
-- Short: Let a running role ask the planner a question
+An issue's title states the problem; a task's and a pull request's starts with a verb; 3 to 7 words each: `references/titles.md`.
 
 With `posting` in the answer, tmb creates it on GitHub: don't. One you create there gets a type its organization defines.
 Before you file an issue or open a pull request, read the repo's `required` with `settings_get` and fill it, with any tool, from the project's labels, types, fields and milestones; ask the user before you make a new label or milestone. When an answer has `lacks`, fill those.
@@ -94,15 +92,15 @@ When the task adds a file or a folder, say in the intent which existing folder i
 
 | `task_start` field | What goes in it |
 |---|---|
-| `title` | The task's title, by Step 1's rule. |
+| `title` | The task's title, by `references/titles.md`. |
 | `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
-| `criteria` | The task's checklist: 2 to 5 testable statements the worker ticks one by one at its close. Each breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
+| `criteria` | The task's checklist, ticked by the worker at its close, in two parts (`references/acceptance.md`). **Code:** 2 to 5 testable statements, then "Scope: only ... changed". **Tests:** "Tests: <file>: <cases>", then "Test scope: only ... written, changed or run". Each scope is an item of its own. Each statement breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
 | `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it. |
-| `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, the tests Step 4's draft and `code_graph_symbol` name as covering each symbol or file it changes, wherever they live, and the type check or lint where the project has one. Prefer the project's own scripts. |
+| `checks` | Commands this task adds to the project's checks: the test files the checklist's tests part names, and the type check or lint where the project has one. Never the whole suite. Prefer the project's own scripts. |
 | `review`, `review_reason` | The review you picked, `standard` or `deep`, and why in one line (`references/review-strategy.md`). |
 
-Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, this one's or a later one's you name on the issue.
+Treat 8 files, 8 checks, 5 code criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, this one's or a later one's you name on the issue.
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
@@ -153,10 +151,11 @@ A panel review takes the user's yes and your ruling: `references/review-strategy
 Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the user the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it (or `lacksBase.reviewHolds`) and a pass or the user's waiver covers that tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
+One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it (or `lacksBase.reviewHolds`) and a pass or the user's waiver covers that tip. Its title follows `references/titles.md`. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
-The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: write its checklist if it has none, from its own goal, undone parts included; tick each item you verified, with its evidence; move work left to a new issue (strike its outcome only on the user's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.
+The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers.
+After each merge, yours or the user's, settle each issue it served, then run `tmb index` without asking, both as `references/acceptance.md`, "After a merge", says.
 
 ### The product check and the delivery report
 Read `references/acceptance.md` before you report a goal met or recommend delivery or merge.
@@ -172,7 +171,7 @@ Actions:
 Result: one pull request with the button and its tests, from this spec:
 
 ```text
-title: Add a CSV download to the orders report
+title: Add CSV download to orders report
 intent: Add a "Download CSV" button to the orders report, so finance can open the rows in a spreadsheet. The file holds the rows the report shows, with its current filters, one column per visible column, in the same order.
   Assumptions: use the CSV library the project already depends on; the file name is orders-<YYYY-MM-DD>.csv.
   Out of scope: other reports, scheduled exports, Excel files.
@@ -180,6 +179,9 @@ files: src/reports/orders/, tests/reports/orders/
 criteria:
   - The button downloads a CSV of exactly the filtered rows shown on the page [outcome on the issue: the file matches the page].
   - Columns and their order match the visible table [decision on the issue: same columns as the screen].
+  - Scope: only src/reports/orders/ changed.
+  - Tests: tests/reports/orders/csv.test.ts: the filter, the column order, an empty report.
+  - Test scope: only tests/reports/orders/ written, changed or run.
 checks:
   - npm test -- tests/reports/orders
   - npm run typecheck

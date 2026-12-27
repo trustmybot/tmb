@@ -170,7 +170,7 @@ flowchart LR
 - **A server that lacks a field.** An older GitHub Enterprise Server refuses the whole query for one field it does not have. A check run's start, its workflow run's attempt number and its workflow's name are each left out alone: the syncer asks again without the refused one, so the checks are still read and only that value stays NULL. The `failed_checks_fields` row of `sync_state` remembers it for the remote, and no later poll asks for that field, also after the server is upgraded. A server that lacks the workflow run altogether gives neither of its values, and `workflow` then names the app.
 - **A first sync leaves the past of others alone.** A pull request that had ended before the first poll, and that tmb linked to no feature branch or task, is not read, whichever poll brings it in. One that changes after that is read, whoever opened it.
 - **The past is read once.** The first poll lists the pull requests tmb linked to a feature branch or a task, of any age and not those [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), and polls ask about them newest first, after what each poll itself needs and within the same 10. The `failed_checks_past` row of `sync_state` keeps the ones still to ask. Once it is empty, nothing more is asked. A failure that ended before the first poll is marked `past` in its event, and the planner is not told of it.
-- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, and says how to list them with [`failed_check_list`](../reference/README.md#tools). In a cut text, when that line would name a failed check whose own event is still after the cut, it gives the head commit's count of failed checks instead (unless that would be longer) and keeps the `failed_check_list` end, so each failure after the cut is told by its own line. Any other new failure on an open pull request that tmb linked to a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on an ended one or on abandoned work is kept and not told.
+- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, whether [a failure came back](#each-failure-is-settled-once-per-cause), and says how to list them with [`failed_check_list`](../reference/README.md#tools). In a cut text, when that line would name a failed check whose own event is still after the cut, it gives the head commit's count of failed checks instead (unless that would be longer) and keeps the `failed_check_list` end, so each failure after the cut is told by its own line. Any other new failure on an open pull request that tmb linked to a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on an ended one or on abandoned work is kept and not told.
 
 - **Example 1.** `test` fails on a commit, and a fix is pushed before the next poll. That poll reads the older commit too, and records the failure.
 - **Example 2.** A contributor's pull request is open and its checks are pending. `test` fails and nothing else changes. The next poll records the failure. It is not tied to local work, so the planner is not told.
@@ -207,7 +207,7 @@ flowchart LR
 
 - **Example.** `test` fails on a pull request. The next poll reads the job's log, and the planner's line names the failed test.
 - **Edge case 1.** `gh api` holds back a log that has colour codes unless it is told to print them: it prints the 200 and its headers and exits 1. That is no answer, never an empty list.
-- **Edge case 2.** An older `gh` does not know the flag that prints them. The asking for logs stops for that poll, the names stay null, and annotations are still read. `tmb doctor` says to update `gh`.
+- **Edge case 2.** An older `gh` does not know the flag that prints them. The log is asked for again without the flag, as such a `gh` prints the codes unasked, and the names are read as usual. Only when that is refused too do the names stay null, and `tmb doctor` says to update `gh`.
 - **Edge case 3.** Bun calls a failure outside any test, such as in a hook at the top of a file, `(unnamed)`. It names nothing, so it is left out.
 - **Edge case 4.** The planner is told of a failure before its names are read. The line then names none, and `failed_check_list` shows them later.
 
@@ -226,6 +226,39 @@ flowchart LR
 - **Edge case 1.** A pull request merges and its last read fails. The ending is null until a later poll reads it.
 - **Edge case 2.** Two workflows each have a check named `test`. GitHub's name does not tell them apart, so a pass of one counts for the other.
 - **Edge case 3.** A commit status that failed on a commit and passed there later shows its pass only while it is the latest state.
+
+### What the review's tests said of a failure
+
+**`failed_check_list` says in `reviewTests` how the review's own tests ([`pr_tests`](CONFIG.md#pr_tests)) ended, at the failed commit, for each name in `failures`. It is worked out on each read from the results tmb keeps on this machine, and never stored.**
+
+- **The endings.** `passed`, `failed`, `skipped`, `not_in_run`, or `not_known` when two tests of that name ended differently. `rest` is the ending most names share; the other names are listed under theirs.
+- **When nothing is known.** `no_result`: no result of that commit is kept, as when no review's tests ran there or a test newly failed. `no_names`: the names were not read, or there are none.
+- **Which results.** Any kept for that commit, also one made with a command the project no longer sets.
+- **How a name is matched.** The remote's log often names a test without its file. So a test matches when its kept name is the same or ends with the log's name after a ` > `. A name of 300 characters, the most the record keeps, may be cut, so it also matches a longer name that goes on from there.
+- **What it does not say.** Whether a task's own checks ran the test: the record holds their commands, not the tests in them.
+
+- **Example.** Three tests fail on the remote. Two passed in the review's tests and one was not in them: `{"rest": "passed", "not_in_run": ["cart > pays"]}`.
+
+### Each failure is settled once per cause
+
+**Once the fix of a failed check is started, the planner settles why it was not caught before the push, and records the answer as a note on the issue the fix serves.**
+
+The cheapest answer comes first, as most failures have no kept result:
+
+1. What only the remote can run is settled by its link, whatever `reviewTests` says of it.
+2. Then counts what the fix's worker found when it reproduced the failure, or how the failed test ended in [`reviewTests`](#what-the-reviews-tests-said-of-a-failure).
+3. `no_result`, `no_names` and `not_known` settle nothing. Only then is the failed test run at that commit, in the fix task's worktree. With no names, the failure's link says what failed.
+
+| What the failure was | What changes |
+|---|---|
+| Only the remote can run it: another system, a secret, a code scan | Nothing |
+| It can run locally and did not: `not_in_run`, or a check nobody runs here | A quick check, one of seconds, joins the project's [`checks`](CONFIG.md#checks). A slower one is proposed for [`pr_tests`](CONFIG.md#pr_tests), which takes the user's yes |
+| `skipped`: something here kept it from running | Find out what, then as the row above |
+| `failed`: the review's tests saw it fail and let it pass, as it fails or is skipped on the base too | The base is broken, so its fix goes first, and no new check |
+| It passed locally (`passed`), or passes when the same commit runs again: a flaky test, or a difference between the machines | It gets a fix task of its own, and no new check |
+
+- **When it comes back.** The planner's line on a failed check says so, with on how many other pull requests of the repo the same check failed with a failure in common ([repeats](#how-a-failed-check-ended)). The check's name alone in common is none. After such a note it means the lesson did not hold, so the planner says so and settles it again. A code scan's failure is named by the title of its rule, so there it means only that the rule was broken again, at this place or another.
+- **tmb changes no setting by itself.** It gives the facts; the planner and the user decide.
 
 ### A failed check leads to the work it may come from
 
@@ -717,7 +750,7 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Example, an older issue.** `issues` is added to the setting while the project has 800 local issues. None goes up. An agent assigns one, and its answer says that it stays in tmb. The user edits its title on the dashboard, and the next sync posts it.
 - **Example, access lost.** The token may not write to the repo, and five notes wait with GitHub's words. The access is given back, and the next sync posts all five.
 - **Example, one post refused.** GitHub answers the first of three issues with "User is blocked" at every try. The first sync ends there, and the other two say what holds them back. The next sync opens those two, then tries the first again. The session start names the first until GitHub takes it.
-- **Example, two notes.** GitHub answers the first of two notes on an issue with an error. The second waits. The next sync does not find the first on GitHub, sends it again, and then posts the second.
+- **Example, two notes.** GitHub answers the first of two notes on an issue with a server error. The second waits. A sync at least two minutes on does not find the first on GitHub, sends it again, and then posts the second.
 - **Example, a note.** Under `push = ["notes"]` an agent writes a note on a mirrored issue. It is a comment there after the next sync. A note on a local issue stays local, as nothing puts that issue on GitHub.
 - **Edge case, closed first.** A local issue closed before it is posted is not posted, nor are the notes and decisions that waited with it. When the user opens it again, the issue is queued, not those. When an agent does, it stays local, and the answer says why.
 - **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one whose text GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so a refused one stays local and is written again.
@@ -731,15 +764,17 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Edge case, a renamed repo.** While tmb still reads the repo's old name, its posts wait and say so, until tmb is pointed at the new one.
 - **What waits is told.** `tmb sync` counts the posts that wait or were refused, and `tmb sync pending` lists each with why. `tmb doctor` warns of a refused one and of one that waited more than a day, and the session start names the refused ones and those that wait as GitHub refuses access.
 
-**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. The next whole read that began after the send looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. Only when that read holds none is it sent again.
+**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. Each whole read that began after the send was over looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. It is sent again only when a whole read that began at least two minutes after the send was over holds none. GitHub's list shows a new issue some seconds late, so an earlier read may find the post but never tells that it is missing. So that a later change to another issue does not hide it, each read takes in every issue changed since the send began, until one that began at least those two minutes after the send was over was read whole. Later reads start from the newest change seen again, also when the post stays `sending` for good. A read that goes on from one cut short starts from its own place instead.
 
 - **Example.** GitHub opens the issue and the connection is lost. The next sync reads the new issue, knows its text and ties the local issue to it.
+- **Example, listed late.** The answer is lost, and a sync 3 seconds later does not see the new issue. The post stays `sending`. The sync two minutes on sees it and ties the local issue to it. Had GitHub still not shown it, that sync would have opened the issue again.
 - **Edge case, the issue's address no longer answers.** A lost note on it stays `sending` and says so, since sending it again could make a second comment.
-- **Limit.** After a lost answer, a second one can appear when, before that next read:
+- **Limit.** After a lost answer, a second one can appear when, before a read finds it:
     - somebody changes the text on GitHub or deletes the post;
     - the issue is moved to another repository;
     - the login is renamed;
-    - or GitHub's list does not show the post yet when it is read.
+    - GitHub's list still does not show the post two minutes after the send was over;
+    - or a read is cut short after about 10,000 changed items and had passed the time of the send before the list showed the post.
 
   Nothing GitHub offers tells tmb that a request is a repeat.
 - **Limit.** A comment on an issue that moved can end as one comment on GitHub and two in the record, when tmb reads the new repository before it learns of the move.

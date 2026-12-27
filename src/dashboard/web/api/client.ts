@@ -423,8 +423,8 @@ export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withd
 /** `place` orders the thread's messages and events together, by when each was recorded. */
 export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
 
-/** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = MessageSession & { hears_at: 'turn' | 'start' | null };
+/** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
+export type UnreadSession = MessageSession & { hears_at: 'woken' | 'turn' | 'start' | null };
 
 export type ReadSession = MessageSession & { read_at: string };
 
@@ -445,14 +445,23 @@ export type ThreadMessage = {
 };
 
 /** GET /api/messages/:id. */
-export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
+export type MessageThreadDetail = {
+  thread: MessageThread;
+  messages: ThreadMessage[];
+  /** Of a message of the user's, the newest active one the user sent after it. */
+  newer_active: { id: string; text: string } | null;
+};
+
+/** How many threads the search leaves hold these values, for the menus to count; `sessions` has the value the session filter takes for each session in them. */
+export type OfferedThreads = Pick<MessageThread, 'kind' | 'state'> & { sessions: string[]; count: number };
 
 /**
- * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `from_user` every message of the user's
- * that the filters keep, the active ones first, then the newest. `total` counts both, and `offered` has the values of each that the search
- * and the issue leave, for the menus to count.
+ * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `total` counts these and the user's
+ * messages before the search and the menus' filters. The first page alone has `from_user`, every message of the user's that the filters keep,
+ * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
+ * whose page has none of these, they are empty, and only the threads about it are read and counted.
  */
-export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, 'kind' | 'state' | 'to' | 'sessions'>> };
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: MessageSession[] };
 
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {

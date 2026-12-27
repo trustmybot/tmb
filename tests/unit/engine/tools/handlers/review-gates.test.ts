@@ -10,7 +10,7 @@ import { featureBrief, featureList, featureStart, featureWaive, reviewRecord, ta
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { type PrTests, readSettings, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER, featureWithWork } from "./feature-branch-fixtures.ts";
+import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, preparedProject, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER, featureWithWork } from "./feature-branch-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
@@ -110,6 +110,9 @@ describe("a close with no remote", () => {
 describe("no review unless the tip holds the base", () => {
   test("feature_review refuses a tip that does not hold the local base, and says to bring the base in", async () => {
     const goal = await featureWithWork();
+    // A review opened before the base moved, as every review is, excuses nothing.
+    featureBrief(store, PLANNER, { feature: FEATURE, review: "standard" }, context());
+    expect(store.findFeature(FEATURE)!.openedReview).toBe("standard");
     const base = commitFile(project, "base.txt");
     const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(base);
@@ -307,12 +310,14 @@ describe("a pass and a waiver run pr_tests on the tip, and on the base when that
    * the report, logging each run in `runs.log` outside the worktrees.
    */
   async function featureWithResults(base: Record<string, "passed" | "failed">, atTip: Record<string, "passed" | "failed">, setPrTests = true): Promise<{ runs: () => number }> {
-    commitFile(project, "results.xml", report(base));
-    featureStart(store, HUMAN, { name: FEATURE }, context());
-    const started = startTask(["results.xml"], { feature: FEATURE });
-    // A newline more, so the task commits a change even when the outcomes are the same.
-    commitFile(started.worktree, "results.xml", `${report(atTip)}\n`);
-    await taskClose(store, WORKER, allDone(store, started.id), context());
+    await preparedProject("review-gates' feature with results", [base, atTip], async () => {
+      commitFile(project, "results.xml", report(base));
+      featureStart(store, HUMAN, { name: FEATURE }, context());
+      const started = startTask(["results.xml"], { feature: FEATURE });
+      // A newline more, so the task commits a change even when the outcomes are the same.
+      commitFile(started.worktree, "results.xml", `${report(atTip)}\n`);
+      await taskClose(store, WORKER, allDone(store, started.id), context());
+    });
     const log = path.join(scratch, "runs.log");
     if (setPrTests) writeSetting(store, HUMAN, "pr_tests", { command: `cp results.xml out.xml && echo run >> '${log}'`, report: "out.xml" });
     return { runs: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "").length : 0) };

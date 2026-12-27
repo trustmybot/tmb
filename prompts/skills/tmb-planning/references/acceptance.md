@@ -19,7 +19,19 @@ Each item says what someone can see or run to tell it is met, never the work to 
 - **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
 
 ## The task's checklist
-It is the spec's `criteria`, written at Step 5. Whoever closes the task marks each item done, with one line of proof, or not done, with why.
+It is the spec's `criteria`, written at Step 5. You set the task's scope and its test scope in advance, as only you have the full context: your judgment and the code graph say what the change needs. The worker keeps to both and asks you when they do not fit. The list has two parts, in this order:
+
+| Part | Its items | Its last item |
+|---|---|---|
+| Code | What the change must do, each with its source | "Scope: only <the spec's files that are no tests> changed" |
+| Tests | "Tests: <test file>: <the cases to write or change>", one item per file or module, or "Tests: none", with why | "Test scope: only <test files or folders> written, changed or run" |
+
+- **Draw the test scope from the graph.** Start with the unit tests of the modules the task changes, narrowed to the files `code_graph_scope` and `code_graph_tests_for` name. Add another module's test only when the change alters what that module gets, and say why in the item. A shared test helper is in scope only when tests of several modules need the change, as it reaches the tests of all of them.
+- **A bug fix names its failing test.** The worker writes it first.
+- **The checks are not the test scope.** The project's checks and the task's always run at the close, whatever tests they hold, and never count against it.
+- **What the review runs is not the task's.** Leave the wider tests to the review's own (`pr_tests`).
+
+Whoever closes the task marks each item done, with one line of proof, or not done, with why.
 
 - **All done.** The task is done, and nobody questions its list. Go on to the issue's checklist.
 - **An item not actionable, or not done.** The worker marks either one not done with `task_close`, the first before it codes. Either way nothing was merged and the task stays in progress. Judge the reason:
@@ -28,11 +40,12 @@ It is the spec's `criteria`, written at Step 5. Whoever closes the task marks ea
 |---|---|
 | The item is unclear, or nothing could show it is done | Rewrite it so both are plain |
 | The item is wrong, impossible or not needed | Change or remove it |
+| The code or a test it needs lies outside the scope | Widen that scope, with `files` and `checks` to match, or give the work to another task |
 | The item belongs to other work | Remove it here and give it to another task |
 | Only that it is hard or was left out | Keep it, and write how to do it into the item or the intent: the next worker reads the spec, not the note |
 
 Then Call MCP tool: `task_start`
-Parameters: reopen (the task), criteria (the whole list, corrected), intent (when it changed), note (what changed and why)
+Parameters: reopen (the task), criteria (the whole list, corrected), intent, files and checks (each when it changed), note (what changed and why)
 Wait for: the task's brief, then start a worker again.
 
 What the issue's checklist still needs of a changed or removed item stays owed: another task takes it. Only the user removes it from the issue.
@@ -63,3 +76,33 @@ At a significant delivery, such as a feature branch's pull request or a slice th
 - **Recommendation.** One, explicit: ready for final acceptance, ready for intermediate delivery, further validation required, architecture reassessment recommended, blocked by an external dependency, or stop or redirect.
 
 An intermediate delivery names the outcomes it leaves open: it claims no goal met, and open outcomes do not hold back a valid slice. Specs, docs, issue notes and prompts to agents keep precise terms whatever the user's style.
+
+## After a merge
+
+Do both steps after each merge of a feature branch into the base branch, whether you or the user merged it.
+
+### Settle each issue the branch served
+
+- Write the issue's checklist if it has none, from its own goal, undone parts included.
+- Tick each item you verified, with its evidence.
+- Move work left to a new issue, or note why it stays open. Strike its outcome only on the user's recorded removal.
+
+tmb closes the issue once every outcome is ticked or struck out.
+
+### Renew the code graph's areas and concepts
+
+A merge that renames, moves or removes code leaves the areas and concepts that name it out of date. No lookup renews them.
+
+1. Run `git fetch` in the repo: the graph is read at the newest base commit the clone holds. With no remote there is nothing to fetch: skip this.
+2. Run `tmb index` in the background, with the repo's name in a workspace, such as `tmb index shop`. Do not ask the user first. One run covers every merge fetched.
+3. Read how it ended. A run that failed, or found a curator running, may also name entries out of date: take its own row.
+
+| It says | What you do |
+|---|---|
+| Every area and concept still matches code that exists | Nothing: no agent was started |
+| All were renewed or removed | Nothing |
+| Some are still out of date | Run it once more; tell the user what is left after that |
+| A curator is already running | Run it again once that one ends |
+| It failed | Tell the user the reason it gives |
+
+None of these holds up other work. tmb never runs the command by itself: when you skip it, the entries stay out of date until a session start names them.

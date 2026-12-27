@@ -39,6 +39,18 @@ describe("tmb's own skills", () => {
     expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup"]);
   });
 
+  test("tmb-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
+    const planning = SKILLS.find((skill) => skill.name === "tmb-planning")!;
+    const file = readFileSync(path.join(SKILLS_DIR, "tmb-planning", "references", "titles.md"), "utf8");
+    expect(planning.references).toContainEqual({ path: "references/titles.md", text: file });
+    expect(file).toContain("3 to 7 words, 10 at most");
+    const lines = planning.prompt.split("\n");
+    for (const start of ["Parameters: title (as agreed", "| `title` |", "One pull request per feature branch."]) {
+      expect(lines.find((line) => line.startsWith(start)), start).toContain("`references/titles.md`");
+    }
+    expect(planning.prompt).not.toMatch(/title[^\n]*\d+ characters/);
+  });
+
   test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {
     for (const skill of SKILLS) {
       expect(skill.name).toMatch(/^tmb-[a-z0-9-]+$/);
