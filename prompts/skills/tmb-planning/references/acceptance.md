@@ -79,7 +79,7 @@ An intermediate delivery names the outcomes it leaves open: it claims no goal me
 
 ## After a merge
 
-Do both steps after each merge of a feature branch into the base branch, whether you or the user merged it.
+Do these steps after each merge of a feature branch into the base branch, whether you or the user merged it.
 
 ### Settle each issue the branch served
 
@@ -88,6 +88,10 @@ Do both steps after each merge of a feature branch into the base branch, whether
 - Move work left to a new issue, or note why it stays open. Strike its outcome only on the user's recorded removal.
 
 tmb closes the issue once every outcome is ticked or struck out.
+
+### Look at the base branch's checks
+
+Some projects run more tests on the base branch after a merge, and tmb does not tell you when one fails. When the project has such a run, look at its result for the merge once it ends, at the latest before your next pull request. A failure is a fix task or a revert: `references/review-strategy.md`, "Three scopes, two stages".
 
 ### Renew the code graph's areas and concepts
 
