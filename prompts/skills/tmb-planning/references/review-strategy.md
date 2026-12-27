@@ -1,6 +1,6 @@
 # The review strategy
 
-Read from the tmb-planning skill, Steps 1, 5, 9 and 12. You pick how a change is reviewed while you plan it, before `task_start`, and say why. The user's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up, each answering the others, and then your ruling, needs the user's yes each time.
+Read from the tmb-planning skill, Steps 1, 4, 9 and 12. You pick how a change is reviewed while you plan it, before `task_start`, and say why. The user's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up, each answering the others, and then your ruling, needs the user's yes each time.
 
 **A branch that changes only docs, prompts, skills or images gets the doc review alone**, whatever was picked: no code review, no system review, no tests and no doc review of your own before it. Open the review as usual ("Open the review"): the brief says `docsOnly`, and the reviewer does the doc review. One file of any other type, a data file such as `package.json` or a `.txt` file such as `requirements.txt` included, brings the picked review back at the next tip. For every other branch:
 
@@ -25,17 +25,17 @@ Each scope holds the one before it:
 | Full suite | Every test, whatever changed |
 
 1. **Before the merge, and it blocks.** The task's own tests at its close, then the scope of the review you picked.
-2. **After the merge, and it blocks nothing.** The affected tests a standard review left out, on the remote. The project's own remote checks run them: tmb starts none, and does not tell you when one fails, so look at the base branch's checks after a merge. A failure is a fix task or a revert, whichever is sooner, for the merge that changed what the failed test depends on. A project with no such run learns of a break in another module only at its next full suite: weigh that in the pick.
+2. **After the merge, and it blocks nothing.** The affected tests a standard review left out, on the remote. The project's own remote checks run them: tmb starts none, and does not tell you when one fails, so look yourself (`references/acceptance.md`, "After a merge"). A failure is a fix task or a revert, whichever is sooner, for the merge that changed what the failed test depends on. A project with no such run learns of a break in another module only at its next full suite: weigh that in the pick.
 
 When a full suite runs without a panel, such as at a release, is the project's own rule. Never add one to the base branch's checks unasked.
 
 ## Find the reach
-Do it while you scope the task (tmb-planning, Step 4), before you write the spec. For each symbol or file the task will change, `code_graph_impact` lists its callers and the tests that reach them; `code_graph_edges` shows which modules depend on which.
+Do it while you scope the task (tmb-planning, Step 4), before you write the spec. For each symbol or file the task will change, `code_graph_impact` lists its callers and the tests that reach them; `code_graph_edges` shows which modules depend on which. For stored data, such as a table or a file's format, search the code for its name too: the graph may show no reader of it.
 
 | What you find | Reach | Review | Tests in the task's checklist |
 |---|---|---|---|
 | No caller in another module | Local | Standard | The module's |
-| Callers in another module, and what they get stays the same | Local | Standard | The module's; theirs run after the merge |
+| Callers in another module, and what they get stays the same | Local | Standard | The module's; theirs run after the merge, where the project has such a run |
 | Callers in another module, and what they get changes: a signature, a result, an error, stored data | Crosses modules | Deep | The module's, and the tests of those callers |
 
 - **Stop at a hub.** Some code reaches nearly everything, such as a table that lists every command. Count the callers before it. Behind it the list says nothing about your change, unless the hub itself changes, which crosses modules.
