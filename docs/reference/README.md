@@ -395,7 +395,7 @@ Unlike the agents' tools, the command cannot read the code as a task or a featur
 - **`--commits <commit>`** compares what one commit changed, such as the merge of a pull request. **`--commits <old>..<new>`** compares a range, such as the one `git pull` prints. The end may be older than the newest base commit, but must be on the base branch. tmb does not remember which commits were compared: several planner sessions share a clone, and a commit one of them compared may still be news to another.
 - **What it lists.** Each entry comes with its reason and the changed files behind it:
   - **Marked by the graph:** code, a design page or every file it names is gone, or an area's size moved by more than a quarter, and the commits touched what it names.
-  - **Changed in place:** the commits changed lines inside a function or a file the concept is anchored to, and the concept was not written again since. Its text may still be true.
+  - **Changed in place:** the commits changed lines inside a function or a file the concept is anchored to. Its text may still be true. When the concept was written again after the last of these commits to touch each changed file, the reason says so with the time, as in `written again since, at 2026-12-27 07:19 UTC: check that it covers this change`: its writer may have seen only a later change.
 - **What it counts only.** Entries the graph marked before these commits, and with `--area` those of other areas. Files in no area and code in no concept do not count.
 - **`--area <name>`** lists the entries of that area and those nested in it, and those that belong to no area.
 - **Without `--commits`** it brings the graph up to date and counts the marked entries.

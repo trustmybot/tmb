@@ -115,18 +115,20 @@ function outdatedArea(db: GraphDatabase, { name, statusReason, symbols }: Area, 
   return entryOf(name, [statusReason ?? "marked outdated"], [...covered, ...placed]);
 }
 
-/** A concept the graph marks for what the commits touched, or one whose code they changed and whose text was not written again since. */
+/** A concept the graph marks for what the commits touched, or one whose code they changed. A text written again since is listed too: its writer may have seen only a later change. */
 function outdatedConcept(concept: Concept, isMarked: boolean, change: CommitChange, symbolsAt: SymbolReader): OutdatedEntry | null {
   const inPlace = concept.anchors.flatMap((anchor) => {
     const file = anchor.present ? change.inPlace(anchor.path) : undefined;
-    if (file === undefined || isWrittenAfter(concept.updatedAt, change.lastTouchedAt(file.path))) return [];
+    if (file === undefined) return [];
     if (anchor.qualifiedName === "") return [{ at: anchor.path, file: file.path }];
     const isChanged = symbolsAt(anchor.path).some((symbol) => symbol.qualifiedName === anchor.qualifiedName && file.lines.some((lines) => overlaps(symbol, lines)));
     return isChanged ? [{ at: `${anchor.path}#${anchor.qualifiedName}`, file: file.path }] : [];
   });
   const gone = isMarked ? goneFiles(concept).filter((path) => change.touched.has(path)) : [];
   const places = inPlace.length === 0 ? [] : [`changed in place: ${inPlace.map(({ at }) => at).join(", ")}`];
-  const reasons = isMarked ? [concept.statusReason ?? "marked outdated", ...places] : places.map((text) => `${text}; its text may still be true`);
+  const isWrittenSince = inPlace.every(({ file }) => isWrittenAfter(concept.updatedAt, change.lastTouchedAt(file)));
+  const advice = isWrittenSince ? `written again since, at ${utcMinute(concept.updatedAt)}: check that it covers this change` : "its text may still be true";
+  const reasons = isMarked ? [concept.statusReason ?? "marked outdated", ...places] : places.map((text) => `${text}; ${advice}`);
   return entryOf(concept.name, reasons, [...gone, ...inPlace.map(({ file }) => file)]);
 }
 
@@ -141,6 +143,8 @@ function goneFiles({ anchors, designPage, statusReason }: Concept): string[] {
 const SECOND_MS = 1000;
 /** Whether a text was written after a commit. git keeps whole seconds, so a text of the commit's own second may be older and counts as not after it. */
 const isWrittenAfter = (written: string, committed: number): boolean => Math.floor(Date.parse(written) / SECOND_MS) > committed / SECOND_MS;
+
+const utcMinute = (written: string): string => `${new Date(written).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 type SymbolReader = (path: string) => ReturnType<typeof symbolsInFile>;
 

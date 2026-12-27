@@ -13,6 +13,7 @@ import { CLI_ENTRY } from "../../lib/paths.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { openRecord, runTool, type TestRecord } from "../../lib/record.ts";
 import { until } from "../../lib/stand-in-process.ts";
+import { TEST_AUTHOR } from "../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
@@ -26,6 +27,12 @@ function index(project: string, ...args: string[]) {
 const linesOf = (stdout: string) => stdout.trimEnd().split("\n").map((line) => JSON.parse(line) as IndexLine);
 const outcomeOf = (project: string, ...args: string[]) => linesOf(index(project, ...args, "--json").stdout).at(-1) as IndexOutcome;
 const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null, ...over });
+
+const WRITTEN_SINCE = (name: string, at: string, written: string, files: string[]) => ({
+  name,
+  reason: `changed in place: ${at}; written again since, at ${written} UTC: check that it covers this change`,
+  files,
+});
 
 const priceFile = ({ price = "1", tax = ["  const share = 2;", "  const extra = 3;"], rate = "4" } = {}) =>
   ["export function priceOf() {", `  return ${price};`, "}", "", "export function taxOf() {", ...tax, "  return share;", "}", "", `export const RATE = ${rate};`, ""].join("\n");
@@ -99,9 +106,13 @@ describe("the entries commits made outdated", () => {
   const MARKED = 5;
   const CHANGED = (name: string, at: string, file: string) => ({ name, reason: `changed in place: ${at}; its text may still be true`, files: [file] });
 
-  test("a merge older than the tip lists the concept whose symbol it changed, not one written again since, and no later merge's change", () => {
+  test("a merge older than the tip lists the concepts whose symbol it changed, one written again since with that time, and no later merge's change", () => {
     expect(outcomeOf(project, "--commits", commits.inside)).toEqual(
-      outcome({ compared: { from: commits.beside, to: commits.inside }, concepts: [CHANGED("Price rule", "price.ts#priceOf", "price.ts")], outdatedBefore: MARKED }),
+      outcome({
+        compared: { from: commits.beside, to: commits.inside },
+        concepts: [CHANGED("Price rule", "price.ts#priceOf", "price.ts"), WRITTEN_SINCE("Price rule, written again", "price.ts#priceOf", "2100-01-01 00:00", ["price.ts"])],
+        outdatedBefore: MARKED,
+      }),
     );
   });
 
@@ -147,7 +158,7 @@ describe("the entries commits made outdated", () => {
     const { areas, concepts, inOtherAreas, outdatedBefore, compared } = outcomeOf(project, "--commits", `${commits.first}..main`, "--area", "billing");
     expect(compared).toEqual({ from: commits.first, to: commits.later });
     expect(areas.map(({ name }) => name)).toEqual(["billing", "refunds"]);
-    expect(concepts.map(({ name }) => name).sort()).toEqual(["Kept file", "Old rule", "Paid page", "Pay rule", "Price rule", "Tax rule"]);
+    expect(concepts.map(({ name }) => name).sort()).toEqual(["Kept file", "Old rule", "Paid page", "Pay rule", "Price rule", "Price rule, written again", "Tax rule"]);
     expect({ inOtherAreas, outdatedBefore }).toEqual({ inOtherAreas: 2, outdatedBefore: 0 });
     expect(index(project, "--commits", commits.grown, "--area", "billing").stdout).toContain("\nLeft to the planners of other areas: 2 entries.\nOutdated before these commits in the area billing: 4 entries.\n");
   });
@@ -183,6 +194,61 @@ describe("the entries commits made outdated", () => {
     const { status } = spawnSync(process.execPath, [CLI_ENTRY, "index"], { cwd: project, env: { ...process.env, CLAUDE_CODE_SESSION_ID: "inside" } });
     expect(status).toBe(0);
     expect(record.store.unendedRuns()).toEqual([]);
+  });
+});
+
+describe("concepts written after a later merge", () => {
+  let project: string;
+  let record: TestRecord;
+  let first: string;
+  let second: string;
+  const source = (name: string, value: number) => `export function ${name}() {\n  return ${value};\n}\n`;
+  const mergeAt = (at: string, files: Record<string, string>) => {
+    git(project, "switch", "-q", "-c", "work");
+    commitFiles(project, files, "work");
+    git(project, "switch", "-q", "main");
+    const { name, email } = TEST_AUTHOR;
+    const env = { ...process.env, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email, GIT_COMMITTER_DATE: at };
+    expect(spawnSync("git", ["-c", "commit.gpgsign=false", "merge", "-q", "--no-ff", "-m", "merge", "work"], { cwd: project, env }).status).toBe(0);
+    git(project, "branch", "-q", "-D", "work");
+    return git(project, "rev-parse", "HEAD");
+  };
+
+  beforeAll(async () => {
+    project = newFolder();
+    gitRepo(project, { ".gitignore": RECORD_IGNORE, "price.ts": source("priceOf", 1), "tax.ts": source("taxOf", 1) });
+    first = mergeAt("2026-01-01T00:00:00Z", { "price.ts": source("priceOf", 2) });
+    second = mergeAt("2026-01-03T00:00:00Z", { "price.ts": source("priceOf", 3) });
+    mergeAt("2026-01-05T00:00:00Z", { "tax.ts": source("taxOf", 2) });
+    record = openRecord({ base_branch: "main" }, project);
+    await buildFirstGraph(project, record.store);
+    const conceptAt = async (name: string, updatedAt: string, anchors: string[]) => {
+      await runTool("code_graph_concept_set", record.store, PLANNER, { name, kind: "rule", body: "A rule.", anchors }, { projectDir: project });
+      const db = record.openGraph();
+      db.query("UPDATE concepts SET updated_at = ? WHERE name = ?").run(updatedAt, name);
+      db.close();
+    };
+    await conceptAt("Price rule", "2026-01-04T07:19:42.000Z", ["price.ts#priceOf"]);
+    await conceptAt("Total, after one file", "2026-01-04T07:19:42.000Z", ["price.ts#priceOf", "tax.ts#taxOf"]);
+    await conceptAt("Total, after both files", "2026-01-06T23:59:59.000Z", ["price.ts#priceOf", "tax.ts#taxOf"]);
+  });
+  afterAll(() => {
+    record.close();
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  test("of two merges that change one symbol, each lists the concept written after both", () => {
+    for (const merged of [first, second]) {
+      expect(outcomeOf(project, "--commits", merged).concepts).toContainEqual(WRITTEN_SINCE("Price rule", "price.ts#priceOf", "2026-01-04 07:19", ["price.ts"]));
+    }
+  });
+
+  test("a concept of several changed files is written again since only when its text is newer than the change of each", () => {
+    const { concepts } = outcomeOf(project, "--commits", `${first}..main`);
+    const [after, one] = ["Total, after both files", "Total, after one file"].map((name) => concepts.find((each) => each.name === name));
+    const files = ["price.ts", "tax.ts"];
+    expect(after).toEqual(WRITTEN_SINCE("Total, after both files", "price.ts#priceOf, tax.ts#taxOf", "2026-01-06 23:59", files));
+    expect(one).toEqual({ name: "Total, after one file", reason: "changed in place: price.ts#priceOf, tax.ts#taxOf; its text may still be true", files });
   });
 });
 
