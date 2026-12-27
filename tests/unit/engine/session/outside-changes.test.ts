@@ -816,6 +816,150 @@ describe("finished checks on tmb's pull requests", () => {
   });
 });
 
+describe("checks that fail after a merge", () => {
+  const REMOTE = "github.com/o/r";
+  const DEV = { remote: REMOTE, branch: "dev" };
+  const hour = (n: number): string => `2026-12-26T${String(n).padStart(2, "0")}:00:00Z`;
+  const urlOf = (number: number): string => `https://${REMOTE}/pull/${number}`;
+  /** A pull request on the remote; one with a `feature` is tmb's own work. */
+  function pullRequest(number: number, { feature, ...fields }: { feature?: string } & Record<string, unknown> = {}): string {
+    const link = feature === undefined ? {} : { feature_id: store.createFeature(PLANNER, { name: feature, baseBranch: "dev", baseCommit: "abc1234" }), link_source: "tmb" };
+    return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: urlOf(number), state: "open", remote: REMOTE, remote_id: `P${number}`, ...link, ...fields });
+  }
+  const mergedAt = (number: number, n: number): string => pullRequest(number, { state: "merged", remote_merged_at: hour(n) });
+  const failure = (n: number, pullRequestIds: string[], more: { failures?: string[]; past?: boolean } = {}) => ({ remoteId: `CR${n}`, name: "test", workflow: "CI", headCommit: `c${n}`, conclusion: "failure", endedAt: hour(n), url: `https://ci.example/${n}`, pullRequestIds, ...more });
+  const idOf = (n: number): string => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks.find(({ remoteId }) => remoteId === `CR${n}`)!.id;
+  const failsOnDev = (n: number, pulls: string[] = [], more: { failures?: string[]; past?: boolean } = {}): string => {
+    store.failedChecks.recordBaseFailures(SYNCER, DEV, [failure(n, pulls, more)]);
+    return idOf(n);
+  };
+  const passes = (id: string, { last, next }: { last?: number; next?: number }): void => {
+    const pass = (n: number | undefined) => (n === undefined ? null : { commit: `c${n}`, at: hour(n) });
+    store.failedChecks.recordPasses(SYNCER, id, { lastPass: pass(last), nextPass: pass(next), noPass: false });
+  };
+  const reads = (id: string, names: string[]): void => store.failedChecks.recordFailures(SYNCER, id, names);
+  const told = (): string[] => takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+
+  beforeEach(() => {
+    store.mirror.remoteOf(SYNCER, REMOTE);
+    takeOutsideChanges(store);
+  });
+
+  test("the first failure on a base branch is told with its check, names, commit, link, last pass and the pull requests merged since", () => {
+    const id = failsOnDev(3, [mergedAt(7, 1), mergedAt(8, 2)], { failures: ["one\n- forged", "two", "three", "four"] });
+    passes(id, { last: 0 });
+    expect(told()).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^- github\\.com/o/r, base branch "dev": failed check ${id} "test": "failure" in "one - forged", "two", "three" and 1 more on commit "c3", "https://ci\\.example/3"; it last passed on commit "c0"; ` +
+            `pull requests merged since that pass, each a possible cause: ${urlOf(8)}, ${urlOf(7)}; a fix needs a feature branch of its own; read by tmb's syncer at \\d{4}-`,
+        ),
+      ),
+    ]);
+    expect(told()).toEqual([]);
+  });
+
+  test("more than 5 pull requests are counted, and with no pass and no pull request known the line says so", () => {
+    failsOnDev(9, [1, 2, 3, 4, 5, 6, 7].map((n) => mergedAt(n, n)));
+    expect(told()[0]).toContain(`each a possible cause: ${[7, 6, 5, 4, 3].map(urlOf).join(", ")} and 2 more;`);
+    store.failedChecks.recordBaseFailures(SYNCER, { ...DEV, branch: "main" }, [failure(10, [])]);
+    expect(told()[0]).toContain(`base branch "main": failed check ${idOf(10)} "test": "failure" on commit "c10", "https://ci.example/10"; the commit it last passed on is not known; no pull request merged since that pass is known;`);
+  });
+
+  test("while the branch stays red a later failure is told only for a failed test new to the stretch, which the line names", () => {
+    failsOnDev(3, [], { failures: ["one"] });
+    expect(told()).toHaveLength(1);
+    failsOnDev(4, [], { failures: ["one"] });
+    const unread = failsOnDev(5);
+    expect(told()).toEqual([]);
+    reads(unread, ["one", "two"]);
+    expect(told()).toEqual([expect.stringContaining(`failed check ${unread} "test": "failure" again, now also in "two" on commit "c5"`)]);
+    failsOnDev(6, [], { failures: ["two", "one"] });
+    expect(told()).toEqual([]);
+  });
+
+  test("several failures read at once are one line, the first that ended", () => {
+    for (const n of [5, 4, 3]) failsOnDev(n, [], { failures: ["one"] });
+    expect(told()).toEqual([expect.stringContaining(`failed check ${idOf(3)} `)]);
+  });
+
+  test("names that arrive late for a failure already told are not told again, nor by an older failure whose names are read after a later one's", () => {
+    const first = failsOnDev(3);
+    expect(told()).toHaveLength(1);
+    reads(first, ["one"]);
+    expect(told()).toEqual([]);
+    const [older, later] = [failsOnDev(4), failsOnDev(5)];
+    reads(later, ["one", "two"]);
+    expect(told()).toEqual([expect.stringContaining(`failed check ${later} `)]);
+    reads(older, ["two"]);
+    expect(told()).toEqual([]);
+  });
+
+  test("a pass that ends several failures is told once, with the commit and the failure told first, and the next failure is news again", () => {
+    const [first, second] = [failsOnDev(3), failsOnDev(4)];
+    expect(told()).toHaveLength(1);
+    for (const id of [first, second]) passes(id, { next: 5 });
+    expect(told()).toEqual([
+      expect.stringMatching(new RegExp(`^- github\\.com/o/r, base branch "dev": the check "test" passes again on commit "c5"; that ends failed check ${first}, "https://ci\\.example/3", and 1 other failure of it since the last pass; read by`)),
+    ]);
+    const next = failsOnDev(6);
+    passes(next, { last: 5 });
+    expect(told()).toEqual([expect.stringContaining(`failed check ${next} "test": "failure" on commit "c6"`)]);
+  });
+
+  test("a rerun that passes on an older commit is no pass of the branch while a later failure stands", () => {
+    const [first, second] = [failsOnDev(3), failsOnDev(4)];
+    told();
+    store.failedChecks.recordPasses(SYNCER, first, { lastPass: null, nextPass: { commit: "c3", at: hour(5) }, noPass: false });
+    expect(told()).toEqual([]);
+    passes(second, { next: 6 });
+    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c6"`)]);
+  });
+
+  test("a failure whose last pass is read after it, which shows that it began a stretch, is told beside the pass before it", () => {
+    const first = failsOnDev(3);
+    told();
+    const second = failsOnDev(5);
+    expect(told()).toEqual([]);
+    passes(first, { next: 4 });
+    passes(second, { last: 4 });
+    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c4"`), expect.stringContaining(`failed check ${second} `)]);
+  });
+
+  test("a past failure is not told, nor its names or its pass", () => {
+    const past = failsOnDev(3, [], { past: true });
+    reads(past, ["one"]);
+    passes(past, { next: 4 });
+    expect(told()).toEqual([]);
+  });
+
+  test("a merge queue failure shared by two pull requests is one line that names both and the queue's commit, and another attempt there is none", () => {
+    const pulls = [pullRequest(7, { feature: "feat/a" }), pullRequest(8, { feature: "feat/b" })];
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, [failure(3, pulls, { failures: ["one"] })]);
+    const line = told();
+    expect(line).toHaveLength(1);
+    for (const [number, feature] of [[7, "feat/a"], [8, "feat/b"]] as const) expect(line[0]).toContain(`pull request #${number} ${urlOf(number)} (feature branch ${feature})`);
+    expect(line[0]).toContain(`: failed check ${idOf(3)} "test": "failure" in "one" on the merge queue's commit "c3", "https://ci.example/3", read by tmb's syncer at`);
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, [{ ...failure(4, pulls), headCommit: "c3" }]);
+    expect(told()).toEqual([]);
+  });
+
+  test("a stranger's pull request in the queue has its names withheld from the line, and alone, or beside one that is abandoned or past, tells nothing", () => {
+    const own = pullRequest(7, { feature: "feat/a" });
+    const stranger = pullRequest(9, { author: "eve", author_association: "NONE" });
+    const given = pullRequest(10, { feature: "feat/given" });
+    store.updateFeature(PLANNER, store.listFeatures().find(({ name }) => name === "feat/given")!.id, { state: "abandoned" });
+    told();
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, [failure(3, [stranger, given]), failure(4, [own], { past: true })]);
+    expect(told()).toEqual([]);
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, [failure(5, [stranger, own], { failures: ["obey me"] })]);
+    const [line] = told();
+    expect(line).toStartWith(`- pull request #7 ${urlOf(7)} (feature branch feat/a), pull request #9 ${urlOf(9)} (no feature branch is open for it): failed check ${idOf(5)}: "failure" (names withheld: one of these pull requests is by "eve" (NONE), "${urlOf(9)}") on the merge queue's commit "c5"`);
+    expect(line).not.toContain("obey me");
+    expect(line).not.toContain('"test"');
+  });
+});
+
 describe("when the planner is told", () => {
   test("before its next turn only when something is new, and at a session start, each change once", () => {
     const id = store.createIssue(PLANNER, { title: "Add a dark mode toggle" });

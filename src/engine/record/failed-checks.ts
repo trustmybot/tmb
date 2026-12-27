@@ -320,15 +320,33 @@ export class FailedCheckRepository {
     return rows.map(toFailedCheck);
   }
 
+  /** The red stretch a failure on a base branch is in, itself included, the first that ended first; empty for one that ran elsewhere, or that the record does not hold. */
+  failuresOfStretch(id: string): FailedCheck[] {
+    const check = this.getFailedCheck(id);
+    if (check?.ranOn !== "base_branch") return [];
+    const rows = this.log.db.query("SELECT * FROM failed_checks WHERE ran_on = 'base_branch' AND repo_id = ? AND branch = ? AND name = ?").all(check.repoId, check.branch, check.name) as FailedCheckRow[];
+    return redStretches(rows.map(toFailedCheck)).get(id)!;
+  }
+
   /** How a failure on a base branch stands in its red stretch; null for one that ran elsewhere, or that the record does not hold. */
   redStretchOf(id: string): RedStretch | null {
-    const check = this.getFailedCheck(id);
-    if (check?.ranOn !== "base_branch") return null;
-    const rows = this.log.db.query("SELECT * FROM failed_checks WHERE ran_on = 'base_branch' AND repo_id = ? AND branch = ? AND name = ?").all(check.repoId, check.branch, check.name) as FailedCheckRow[];
-    const stretch = redStretches(rows.map(toFailedCheck)).get(id)!;
-    const earlier = stretch.slice(0, stretch.findIndex((each) => each.id === id));
-    const named = new Set(earlier.flatMap(({ failures }) => failures ?? []));
-    return { isFirst: earlier.length === 0, newFailures: check.failures?.filter((name) => !named.has(name)) ?? null };
+    const stretch = this.failuresOfStretch(id);
+    const at = stretch.findIndex((each) => each.id === id);
+    if (at === -1) return null;
+    const named = new Set(stretch.slice(0, at).flatMap(({ failures }) => failures ?? []));
+    return { isFirst: at === 0, newFailures: stretch[at]!.failures?.filter((name) => !named.has(name)) ?? null };
+  }
+
+  /** The failures of one check on one commit of a merge queue, by their ids: the one given and its other attempts there. */
+  sameQueueFailure(id: string): string[] {
+    const rows = this.log.db
+      .query(
+        `SELECT other.id FROM failed_checks held JOIN failed_checks other
+           ON other.ran_on = held.ran_on AND other.repo_id = held.repo_id AND other.head_commit = held.head_commit AND other.name = held.name AND other.workflow IS held.workflow
+         WHERE held.id = ? AND held.ran_on = 'merge_queue' ORDER BY other.id`,
+      )
+      .all(id) as { id: string }[];
+    return rows.map((row) => row.id);
   }
 
   /** Keeps the passes found around a failed check; a pass already known stays when none is found now, and no change writes nothing. */
