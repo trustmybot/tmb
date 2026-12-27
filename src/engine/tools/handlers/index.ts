@@ -1,6 +1,6 @@
 // The entry point to the record's operations: the operation table and every handler's exports. A file
 // outside tools/handlers imports this folder only through this file.
-export { inputFieldsOf, isOperationName, isToolName, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, repeatsOutsideOf, runTool, type ToolAnnotations, toolCatalog, toolsOutOfReach } from "./operation-table.ts";
+export { inputFieldsOf, isOperationName, isToolName, needsForms, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, repeatsOutsideOf, runTool, type ToolAnnotations, toolCatalog, toolsOutOfReach } from "./operation-table.ts";
 export { CODE_GRAPH_TITLES, type CodeGraphListing, codeGraphListingOf, codeGraphTools, EXCLUDED_CODE_GRAPH_TOOLS, NO_GRAPH_LISTING, isServedCodeGraphTool, projectListing, servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph-passthrough.ts";
 export { adoptWorktree } from "./adopt.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type JudgeEdits, type LocalRoleStart, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./common.ts";
@@ -45,6 +45,7 @@ export { PANEL_REVIEW, REVIEW_STRATEGIES } from "./common.ts";
 export { beginHostStart, DEFAULT_MAX_USD, type HostStart, type HostStartPlan, hostStartPlan, hostStartToRun, requireStartsRoles, type RoleStartRequest } from "./role-start.ts";
 export { continueStartPlan, reserveContinuation, type RoleContinueRequest } from "./continue-start.ts";
 export * from "./questions.ts";
+export * from "./user-questions.ts";
 export { panelWaitsAt } from "./panel-review.ts";
 export { agentNameInPrompt, agentStartLine, startOnCommandPrefix } from "./start-on.ts";
 export * from "./rules-scan.ts";

@@ -173,6 +173,15 @@ describe("a failure that leaves a planner able to read its prompt", () => {
     expect(initProblems(project)).toEqual([]);
   });
 
+  test("an init for one host keeps another host's long problem whole, in the file and in its new log", async () => {
+    const long = `EACCES: permission denied, open '/${"folder/".repeat(100)}config.toml'`;
+    const denied = { ...B, setup: () => { throw new Error(long); } };
+    await init({ adapters: [A, denied] });
+    await init({ adapters: [A, denied], flags: { host: "a" } });
+    expect(initProblems(project)).toMatchObject([{ problem: `tmb could not set up Host B: ${long}.`, host: "b" }]);
+    expect(initLog(project)).toContain(`- tmb could not set up Host B: ${long}. Fix: `);
+  });
+
   describe("a host's agent files that could not be written after its default models were stored", () => {
     let writeError: string | null;
     let writes: string[];
