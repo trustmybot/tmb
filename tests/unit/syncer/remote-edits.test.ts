@@ -55,6 +55,18 @@ async function textOf(name: (typeof TEXTS)[number]): Promise<Text> {
   await syncLater();
   return { on: github.comments[1]!, field: "body", row: () => mirrored("comment", "C2") };
 }
+/** The user blanks a comment, which a poll settles, and puts its text back, which a poll sees only where `isPolled`. */
+async function blankAndRestore({ on }: Text, isPolled: boolean): Promise<void> {
+  const { body } = on;
+  later();
+  github.edit(on, { body: "" });
+  await syncLater();
+  expect(editRows()).toMatchObject([{ state: "gone" }]);
+  later();
+  github.edit(on, { body });
+  if (isPolled) await syncLater();
+}
+const openEdits = async () => (await tool("issue_get", { id: mirrored("issue", "I1").id })).remote_edits ?? [];
 const inForce = ({ row, field }: Text) => ({ text: row()[field], decided_by: row().decided_by, agent_family: row().agent_family });
 
 describe("the user's own edit", () => {
@@ -84,6 +96,19 @@ describe("the user's own edit", () => {
     later(WEEK_MS);
     expect(await github.sync()).toMatchObject([{ ok: true, fullPass: true }]);
     expect([editAsks(), editRows()]).toMatchObject([asks, [{ state: "gone" }]]);
+  });
+
+  test("that blanks a posted decision's comment again, after they restored it, asks them nothing", async () => {
+    const text = await textOf("a posted decision");
+    await blankAndRestore(text, true);
+    later();
+    github.edit(text.on, { body: "" });
+    await syncLater();
+    expect([text.row().body, editRows().map(({ state }) => state)]).toEqual(["Mine", ["gone", "gone"]]);
+    expect(await openEdits()).toEqual([]);
+    const [events, asks] = [eventCount(), editAsks()];
+    await syncLater();
+    expect([eventCount(), editAsks()]).toEqual([events, asks]);
   });
 
   test("counts by the login gh is signed in as where no account is set, and with neither known an edit comes in as it did before", () => {
@@ -191,6 +216,19 @@ describe("somebody else's edit", () => {
     await tool("issue_answer_edits", { answers: [{ id, token, keep: "mine" }] });
     await syncLater();
     expect([String(text.on.body).split("\n")[0]!.trim(), inForce(text), editRows()[0]!.state]).toEqual([expect.stringContaining("Mine"), before, "gone"]);
+  });
+
+  test.each([
+    ["with a poll", true],
+    ["with no poll", false],
+  ])("that blanks a posted decision's comment, which the user blanked and restored before, asks and names them, %s in between", async (_, isPolled) => {
+    const text = await textOf("a posted decision");
+    await blankAndRestore(text, isPolled);
+    later();
+    github.edit(text.on, { body: "" }, "ann");
+    await syncLater();
+    expect(text.row().body).toBe("Mine");
+    expect(await openEdits()).toMatchObject([{ target: { kind: "decision" }, mine: "Mine", theirs: "", state: "open", editors: [{ login: "ann" }] }]);
   });
 
   test("of a comment that comes in by a listener's event is one open row at the end of it", async () => {
