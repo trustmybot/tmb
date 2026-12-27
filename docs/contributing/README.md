@@ -87,7 +87,7 @@ flowchart LR
 
 | When | What runs |
 |---|---|
-| A review opens, on the developer's machine | The lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs); a deep review also runs the integration and workflow tests ([Reviews](#reviews)). |
+| A review opens, on the developer's machine | The lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs); a deep review also runs the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form) ([Reviews](#reviews)). |
 | A pull request | `test`: typecheck, the component boundary lint, the link lint and the lint tests. It is the one required check. |
 | Its group in the merge queue | `test` with the unit tests of the modules it changes, on the combined result on Linux. The queue refuses a group that fails, so nothing reaches `dev` untested. |
 | A push to `dev` | `test`, as on a pull request. |
@@ -123,7 +123,7 @@ What each review reads, and the risks that call for a deep one, are in [the revi
 | Review | Command |
 |---|---|
 | Standard and deep | `bun run test:changed <base> <tip> --report <path>`: the lint tests and the unit tests of the modules the branch changes. A changed shared test helper adds [no other module's tests](../../tests/README.md#what-a-change-runs), unless the preload in `bunfig.toml` uses it: then all of `tests/unit` runs |
-| Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: all the integration and workflow tests, and nothing the first command ran |
+| Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: the workflow tests, the integration tests of the command line and those of the modules the branch changes ([what the deep form runs](../../tests/README.md#the-deep-form)), and nothing the first command ran |
 
 A doc review alone runs none of them; the merge queue still runs the first command's tests.
 

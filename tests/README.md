@@ -73,7 +73,7 @@ One more folder runs beside the layers:
 | When | Layers |
 |---|---|
 | Every standard review of a feature branch in this repo, as it opens | On the developer's machine: Lint and the Unit tests of [the modules it changes](#what-a-change-runs), by `test:changed` |
-| Every deep review of a feature branch in this repo, as it opens | On the developer's machine: what a standard review runs, then all of Integration and Workflow simulation, by [`test:changed --deep`](#what-a-change-runs) |
+| Every deep review of a feature branch in this repo, as it opens | On the developer's machine: what a standard review runs, then Workflow simulation, the Integration tests of the command line and those of the modules it changes, by [`test:changed --deep`](#the-deep-form) |
 | Every pull request | On Linux: the static checks and Lint |
 | Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows at the rc. |
 | Every push to `dev` | On Linux: the static checks and Lint |
@@ -88,7 +88,7 @@ One more folder runs beside the layers:
 
 **A review tests the modules a branch changes on the developer's machine, the merge queue tests them once more, and so can you: `bun run test:changed <base ref>`.** The pull request itself does not run them. A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. Without `--deep` it never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine. With both commits, `bun run test:changed <base> <tip> --report <path>`, it picks the tests from the tip's files whatever is checked out, runs those that exist there without stopping at a failure, and writes their JUnit XML report, so a checkout of either commit reports the same tests: a command for `pr_tests` ([CONFIG.md](../docs/architecture/CONFIG.md#pr_tests)). A test file that did not load is in that report once, as a failing test named `the test file did not load`, whatever bun's version.
 
-**The deep form, `bun run test:changed <base> <tip> --deep --report <path>`, runs all of `tests/integration` and `tests/workflow` and nothing else,** since they start a built tmb and imports cannot narrow them. It takes both commits. A deep review runs the command without `--deep` first, then this one, so no test file runs twice. The table says what the command without `--deep` runs. A file that is not code is any but `.ts` and `.tsx`.
+The table says what the command without `--deep` runs. A file that is not code is any but `.ts` and `.tsx`.
 
 | Changed | Runs |
 |---|---|
@@ -111,6 +111,23 @@ One more folder runs beside the layers:
 - **Example.** A skill's text changes. A test that names `SKILLS`, which the engine builds from the skill files, is selected, though it never names the skill's path.
 - **Edge case.** A test that sees a prompt's words only in the output of a function is not selected by a change to that prompt's text, since functions that use the values are not followed.
 - **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
+
+### The deep form
+
+**`bun run test:changed <base> <tip> --deep --report <path>` runs the Integration tests of the changed modules, those of the command line and Workflow simulation, and nothing else.** These tests start the whole program, so imports cannot narrow them and the folder decides. It takes both commits. A deep review runs the command without `--deep` first, then this one, so no test file runs twice.
+
+| Changed | Runs |
+|---|---|
+| Anything, or nothing | `tests/integration/cli`, `tests/workflow` and the test files directly under `tests/integration` |
+| A file of `src/<module>` or of `tests/integration/<module>` | Also all of `tests/integration/<module>` |
+| A helper under `tests/lib`, or one directly under `tests/integration` | Nothing more: its users in the changed modules and in the folders that always run are in already |
+| What runs all of `tests/unit` in the table above, or a file under `scripts/` that one of these tests uses | All of `tests/integration` and `tests/workflow`, with a line that says why |
+
+A line names the folders left out, which run at a version tag.
+
+- **Example.** A change in `src/syncer` runs `tests/integration/syncer` and what always runs, and leaves out the folders of the adapters, the dashboard and the engine.
+- **Edge case.** A break in one module that only another module's Integration test sees shows at the version tag, unless a command line or workflow test sees it too.
+- **Edge case.** A change under `prompts/` adds no folder. `tests/integration/adapters` holds tests that read the shipped prompts: they run at the version tag, or when `src/adapters` changes too.
 
 ## Rules for every test
 
