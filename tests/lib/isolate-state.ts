@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { refusingGh } from "./fake-gh.ts";
 import { fakeClaudeFolder } from "./fake-host.ts";
-import { NO_CODE_GRAPH_RELEASES } from "./values.ts";
+import { NO_CODE_GRAPH_RELEASES } from "./no-code-graph-releases.ts";
 
 if (process.env.TMB_STATE_DIR === undefined) {
   const stateDir = mkdtempSync(path.join(tmpdir(), "tmb-test-state-"));

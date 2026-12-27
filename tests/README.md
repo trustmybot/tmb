@@ -49,6 +49,7 @@ One more folder runs beside the layers:
 |---|---|
 | [paths.ts](lib/paths.ts) | The repo's root, `src/`, and tmb run from source |
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
+| [no-code-graph-releases.ts](lib/no-code-graph-releases.ts) | The code-graph release address where nothing answers, apart from `values.ts` as the preload loads it |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
 | [project.ts](lib/project.ts) | Files written and committed, a new repo with or without its first commit and with git's background maintenance off, and a record broken on purpose |
 | [made-once.ts](lib/made-once.ts) | A state many tests start from, made once per test process by the code under test and copied for each test; the feature-branch tests' `preparedProject` ([feature-branch-fixtures.ts](unit/engine/tools/handlers/feature-branch-fixtures.ts)) does so for a project with work on it |
