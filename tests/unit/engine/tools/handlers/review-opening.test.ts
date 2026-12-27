@@ -111,6 +111,39 @@ describe("opening a review", () => {
     }
   });
 
+  test("a later tip runs from the last clean one, a test it breaks refuses, and the pass, the waiver and every brief find the result", async () => {
+    await branch({ greets: "passed", waves: "passed" }, { greets: "passed", waves: "passed" });
+    const base = git(project, "rev-parse", "main");
+    const named = `cp results.xml out.xml; echo "$(git rev-parse HEAD) {base} {tip}" >> '${logged()}'`;
+    writeSetting(store, HUMAN, "pr_tests", { command: named, report: "out.xml" });
+    const ran = () => readFileSync(logged(), "utf8").trim().split("\n");
+    /** Lands a task that sets the suite's outcomes; returns the new tip. */
+    const land = async (cases: Outcomes) => {
+      const task = startTask(["results.xml"], { feature: FEATURE });
+      commitFile(task.worktree, "results.xml", report(cases));
+      await taskClose(store, WORKER, allDone(store, task.id), context());
+      return tip();
+    };
+    const first = tip();
+    expect((await open("standard")).tests!.results[0]).not.toHaveProperty("buildsOn");
+    const broken = await land({ greets: "failed" });
+    expect((await asyncRefusal(() => open("standard"))).message).toContain('"suite.test.ts > greets"');
+    const fixed = await land({ greets: "passed" });
+    const { tests } = await open("standard");
+    expect(tests!.results).toMatchObject([{ commit: fixed, base, passed: 1, baseNotRun: true, buildsOn: { commit: first, passed: 2 } }]);
+    expect(tests!.means).toContain("started from an earlier clean commit of the branch (buildsOn)");
+    const unreached = await land({});
+    const last = await open("standard");
+    expect(last.tests!.results).toMatchObject([{ commit: unreached, passed: 0, noTest: true, buildsOn: { commit: fixed, passed: 1, start: { commit: first, passed: 2 } } }]);
+    expect(last.tests!.means).toContain("buildsOn.start");
+    expect(last.tests!.means).toContain("nothing they can reach changed since that commit");
+    expect(last.tests!.means).not.toContain("shows nothing");
+    expect((await brief(reviewer())).tests).toEqual(last.tests!);
+    expect((await hand()).covered).toBe(true);
+    await featureWaive(store, HUMAN, { feature: FEATURE, reason: "seen" }, context());
+    expect(ran()).toEqual([`${first} ${base} ${first}`, `${broken} ${first} ${broken}`, `${base} ${first} ${broken}`, `${fixed} ${first} ${fixed}`, `${unreached} ${fixed} ${unreached}`]);
+  });
+
   test("the answers of a panel carry the result too", async () => {
     await clean();
     const { tests } = await open("panel");
