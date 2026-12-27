@@ -20,12 +20,30 @@ Anthropic's skill-creator walks an agent through every part of a run by hand: sp
 | Part | Who |
 |---|---|
 | Checking the folder: frontmatter as strict YAML, name, description length, size, at least one case | `skill_eval`, refusing with the file, the problem and the fix |
-| A fresh copy of the project's base branch with tmb set up, per case | `skill_eval`: `tmb init`, then the project's own settings written to the copy's `.tmb/config.toml`, then the case's own scaffold |
+| One copy of the project per run, shared by every case of both arms | `skill_eval`, in the run's folder, before the first case starts; deleted when the run ends. What it holds: [The copy](#the-copy) |
+| A fresh folder with tmb set up, per case | `skill_eval`: the shared copy's files, cloned where the file system can, then `tmb init`, then the project's own settings written to the folder's `.tmb/config.toml`, then the case's own scaffold. A case never changes the shared copy |
+| Running the cases | `skill_eval`: one `claude plugin eval` per case and arm, the two arms beside each other, each one case at a time, so each case's result is there as soon as it ends |
 | Both arms with tmb present: the skill, and the same plugin without it | `skill_eval`. `claude plugin eval`'s default baseline drops the whole plugin, tmb's server included, which would measure tmb rather than the skill |
 | Keeping the report local | `skill_eval` passes `--no-publish`; results go under `.tmb/skill-evals/<run>/`, never into the skill folder |
 | Writing the cases, reading the report, changing the skill | The agent, with tmb-skill-creator |
 
-The planner holds both tools (`skill.eval` in the [permission table](../architecture/PERMISSIONS.md)). A run takes minutes, so `skill_eval` starts it and returns a run id, and `skill_eval_report` reads it: running, done with each case's score in both arms and the difference, or failed with the error.
+The planner holds both tools (`skill.eval` in the [permission table](../architecture/PERMISSIONS.md)). A run takes minutes, so `skill_eval` starts it and returns a run id, and `skill_eval_report` reads it:
+
+- **Running**: `cases`, each case that ended in both arms with its scores and the difference, and `case_count`, how many the run has.
+- **Done**: every case's scores, and the overall ones, the mean of the cases' scores. `report_path` is a page that links to each case's report in both arms.
+- **Failed**: the error, when the copy could not be built or a case's evaluation ended with no result. The other cases still run to their end, and `cases` keeps their scores.
+
+## The copy
+
+For a single repo, the copy is its base branch's tree, committed. For a workspace, it is each managed repo's base branch tree, committed in the repo's folder, and the root's own files:
+
+| At the workspace root | Copied |
+|---|---|
+| Git tracks files there | The files git tracks, as they are on disk |
+| Git tracks none | The text files of at most 1 MB each. A file is text when it has no NUL byte near its start, as git judges it |
+| A host's own folder (`.claude`, `.codex`, `.agents`, `.gemini`), at any depth | Of those files, only what the project gives the host: skills, agents, commands, rules, output styles, its settings and its instruction files. The state a host or a tool keeps there (caches, sessions, databases, logs) is not |
+| `.mcp.json` | Without its servers' `env` and `headers` |
+| Repo folders, `.git`, `node_modules`, `.tmb`, `.env` and `.env.*`, `.claude/settings.local.json`, `.claude/hooks`, `.claude/worktrees` | Never |
 
 ## The cases
 
