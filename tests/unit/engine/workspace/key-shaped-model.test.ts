@@ -237,6 +237,7 @@ const TAKEN: [SettingName, string, unknown][] = [
   ["pr_tests", "pr_tests.report", { command: "bun test", report: `${KEY}/out.xml` }],
   ["pr_tests", "pr_tests.deep.command", { deep: { command: `KEY='${KEY}' bun test`, report: "out.xml" } }],
   ["account", "account", ["octo", ["gh" + "p", KEYS[10]!.slice(4)].join("_")]],
+  ["wake_from", "wake_from", ["octo", ["gh" + "p", KEYS[10]!.slice(4)].join("_")]],
   ["issue_remote", "issue_remote", `octo/${KEY}`],
   ["types", "types.Bug", { Bug: `Broken ${KEY}` }],
   ["types", "a name in types", { [KEY]: "Broken" }],
