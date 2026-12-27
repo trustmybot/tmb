@@ -541,7 +541,7 @@ pr_tests.report = "out.xml" # the path of the JUnit XML report it writes
 pr_tests.retry = "pytest --junitxml=out.xml {files}"
 ```
 
-  `tests/test_a.py` and `tests/test_b.py` each have a failed test at the tip, so tmb runs `pytest --junitxml=out.xml 'tests/test_a.py' 'tests/test_b.py'` there. The test in `test_a.py` passes now, so it is flaky. The one in `test_b.py` fails again, so the command runs at the base with `'tests/test_b.py'` alone: when the test passes there or does not exist, the review is refused. pytest reports a file that does not load as an error, which counts as a failed test, so the condition holds.
+  `test_a.py` and `test_b.py` each have a failed test at the tip, so tmb runs `pytest --junitxml=out.xml 'test_a.py' 'test_b.py'` there. The test in `test_a.py` passes now, so it is flaky. The one in `test_b.py` fails again, so the command runs at the base with `'test_b.py'` alone: when the test passes there or does not exist, the review is refused. pytest reports a file that does not load as an error, which counts as a failed test, so the condition holds.
 
 - **Example:** the command installs the dependencies only when the folder is missing:
 
