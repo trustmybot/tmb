@@ -79,7 +79,7 @@ For each claim a changed line makes:
    Wait for: the issue's decisions, the newest one in force
 3. Judge three things: whether another page now says otherwise (a contradiction), whether a rule the change adds leaves a case unsaid that a reader meets (a gap), and whether the line departs from a decision (drift).
 
-A contradiction, gap or drift that this range introduced is blocking. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", and the architecture page still says "checks run before the rebase". Both pages state the order, so this is a blocking contradiction.
+A contradiction, gap or drift that this range introduced is blocking. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", while the architecture page still says "checks run before the rebase": a blocking contradiction.
 
 ### Phase 4: Before a model check or an audit
 
@@ -98,7 +98,7 @@ Read the docs folder and README too: a page that states rules is in scope whethe
 For each subject, find the decisions it rests on:
 Call MCP tool: `issue_search`
 Parameters: query (the subject in a few words)
-Wait for: the issues; read each with `issue_get`. A decision stays in force until a later decision says it replaces it, within the scope that one names; decisions on different scopes both stand. A later decision that conflicts with an earlier one without saying it replaces it is an unresolved conflict: a question for the user (Step 14), never settled by date. A decision in force beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
+Wait for: the issues; read each with `issue_get`. A decision stays in force until a later one says it replaces it, within the scope that one names; decisions on different scopes both stand. A later one that conflicts without saying so is a question for the user (Step 14), never settled by date. A decision in force beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
 
 ### Phase 5: A focused check
 
