@@ -1,5 +1,6 @@
 // Prints the job summary, in Markdown, of a failed run of .github/workflows/after-merge.yml: the
-// commits the push brought to dev, and the tests that failed.
+// commits the push brought to dev, and the tests that failed. When the clone lacks the commit before the
+// push, as after a forced or a first push, it names the pushed commit alone.
 //
 //   bun scripts/after-merge-summary.ts <before> <sha> <JUnit report>
 import { spawnSync } from "node:child_process";
@@ -34,9 +35,11 @@ if (import.meta.main) {
     console.error("after-merge-summary: name the commit before the push, the pushed commit and the JUnit report");
     process.exit(1);
   }
-  const log = spawnSync("git", ["log", "--format=%h %s", `${before}..${sha}`], { encoding: "utf8" });
+  const known = spawnSync("git", ["cat-file", "-e", `${before}^{commit}`]).status === 0;
+  const range = known ? [`${before}..${sha}`] : ["-1", sha];
+  const log = spawnSync("git", ["log", "--format=%h %s", ...range], { encoding: "utf8" });
   if (log.status !== 0) {
-    console.error(`after-merge-summary: git log ${before}..${sha} failed: ${log.stderr?.trim() || log.error?.message}`);
+    console.error(`after-merge-summary: git log ${range.join(" ")} failed: ${log.stderr?.trim() || log.error?.message}`);
     process.exit(1);
   }
   process.stdout.write(summary(log.stdout.trim().split("\n"), report));
