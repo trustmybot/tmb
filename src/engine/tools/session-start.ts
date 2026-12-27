@@ -18,15 +18,15 @@ export type UnrunHooks = {
 
 const INPUT_SCHEMA: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
-/** session_start as tools/list gives it. It opens the session in the record and reads the project's remote, as the hook does. */
-export function sessionStartDefinition(roleField: object): Tool {
+/** session_start as tools/list gives it, with the input `fields` the server adds: none, as its caller does not know its role yet. It opens the session in the record and reads the project's remote, as the hook does. */
+export function sessionStartDefinition(fields: object): Tool {
   return {
     name: SESSION_START_TOOL,
     title: "Start the session",
     description:
       "Your role and the project's state, which this host's session start did not give you, as it does not run tmb's hooks. Use it once, before you answer the user's first message, and follow what it returns. It is the main session's alone: never call it when you were started as a worker, a reviewer or another subagent.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    inputSchema: { ...INPUT_SCHEMA, properties: { role: roleField }, required: [] } as Tool["inputSchema"],
+    inputSchema: { ...INPUT_SCHEMA, properties: { ...fields }, required: [] } as Tool["inputSchema"],
   };
 }
 
@@ -35,7 +35,7 @@ export function unrunHooksInstructions(hostName: string): string {
   return `${hostName} did not run tmb's hooks, so your role is missing. Unless you were started as a worker or reviewer: before you answer the user's first message, whatever it says, call the tool ${SESSION_START_TOOL} of this server and follow what it returns.`;
 }
 
-/** Throws a HandlerError for any input: session_start takes none but the role. */
+/** Throws a HandlerError for any input: session_start takes none. The server reads a role sent all the same before this. */
 export function checkSessionStartInput(given: unknown): void {
   validateInput(SESSION_START_TOOL, INPUT_SCHEMA, given);
 }

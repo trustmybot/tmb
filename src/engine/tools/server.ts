@@ -4,7 +4,7 @@ import { type CallToolResult, CLIENT_CAPABILITIES_META_KEY, type ClientCapabilit
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, CommandPlans, FormUi, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
-import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, TOOL_CALL } from "../team/index.ts";
+import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
@@ -394,7 +394,8 @@ export class ToolSession {
       const store = this.openStore();
       const hostSessionId = this.hostSessionId ?? this.metaSessionId(meta);
       const held = hostSessionId === null ? null : store.sessionOf(this.host, hostSessionId);
-      const isAnotherRole = role !== undefined && role !== hostRole(store, this.host);
+      // The caller calls to learn its role, so a word that names no subagent's role says nothing of who it is.
+      const isAnotherRole = role !== hostRole(store, this.host) && [...SUBAGENT_ROLES, ...store.listRoles()].some(({ name }) => name === role);
       if (isAnotherRole || isSubagentCall(meta) || (held !== null && store.claimedRun(store.sessions.newestOf(held.id)) !== null)) return textResult(NOT_THE_MAIN_SESSION, true);
       return textResult(sessionStartAnswer(hostNameOf(this.host), remedy, await startText(meta)));
     } catch (error) {
@@ -440,7 +441,7 @@ export class ToolSession {
 
   /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone, session_start where the host does not run tmb's hooks. */
   tools(): Tool[] {
-    const listed = [...listTools(this.listing()), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition(ROLE_FIELD)])];
+    const listed = [...listTools(this.listing()), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition({})])];
     if (this.localSession === undefined) return listed;
     const names = this.namesInToolCall ? namesByToolCall(listed.map((tool) => tool.name), this.storeIfAny()) : [];
     return [...listed, toolCallDefinition(ROLE_FIELD, names)];
