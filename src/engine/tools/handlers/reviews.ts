@@ -410,7 +410,7 @@ export class FeatureReviewService {
    * The pr_tests gate, before a review of `tip` opens and before a pass or a waiver of it is recorded: each of `suites`, in order,
    * runs in a throwaway worktree at the tip and, unless that run is clean on its own, in one at the base commit it holds (the
    * outcomes kept for either reused; a command that names both commits starts from the branch's last clean one), and a test that fails on the tip and passed on the base, or is new, refuses
-   * the call, so no later suite runs. With a `retry`, the failed tests' files alone run again in place of the base's whole run. A report tmb cannot read refuses too. Returns false when there is no suite.
+   * the call, so no later suite runs. With a `retry`, the failed tests' files run again first, and the base's whole run is left for what that does not settle. A report tmb cannot read refuses too. Returns false when there is no suite.
    */
   private async runPrTests(suites: readonly ReviewSuite[], feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
     for (const suite of suites) await this.runSuite(suite, feature, dir, tip, base, refusal);

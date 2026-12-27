@@ -32,7 +32,7 @@ test("the flaky tests are named up to 20, then counted", () => {
     const suite = { command: "run the suite", report: "out.xml" };
     set("pr_tests", suite);
     const flaky = Array.from({ length: 23 }, (_, index) => `t${index}`);
-    keepOutcomes(store.folder, "the tip", suite, { outcomes: Object.fromEntries(flaky.map((name) => [name, "passed" as const])), exitedZero: true }, { setting: suite.command, buildsOn: null, retried: { flaky } });
+    keepOutcomes(store.folder, "the tip", suite, { outcomes: Object.fromEntries(flaky.map((name) => [name, "passed" as const])), exitedZero: true }, { setting: suite.command, buildsOn: null, flaky });
     const { tests } = reviewTestsAt(store, dir, { repo: null, name: "feat/x", baseBranch: "main" } as Partial<Feature> as Feature, "standard", "the tip", "the base");
     expect(tests.results).toMatchObject([{ passed: 23, flaky: flaky.slice(0, 20), flakyLeftOut: 3 }]);
   } finally {
