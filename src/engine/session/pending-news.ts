@@ -1,6 +1,6 @@
 // What a planner session is told of the user's changes to mirrored issues that GitHub did not take at once: how many wait and for whom,
 // each text of theirs that somebody else edited there and that waits for their answer, each tick of somebody else's that holds back an issue's close, and each that an earlier build let give way to GitHub's newer change, once to each session routing.ts delivered it to; and, at a session start, of the posts that were refused or wait as GitHub refuses access. Only the user answers one, on a terminal, so the planner is told to ask.
-import { changeLabel, isAccessRefused, openEdits, type PendingChange, type PendingPost, placeOfEdit, type RemoteEdit, type Store, type StoredEvent, ticksHoldingClose, type UnconfirmedTick, waitsForAccess } from "../record/index.ts";
+import { changeLabel, editorName, isAccessRefused, openEdits, type PendingChange, type PendingPost, placeOfEdit, type RemoteEdit, type Store, type StoredEvent, type TextEditor, ticksHoldingClose, type UnconfirmedTick, waitsForAccess } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
@@ -195,12 +195,12 @@ function editWords(store: Store, edit: RemoteEdit, logins: ReturnType<typeof log
 
 /** Who ticked how many outcomes of which issue, with its link; the outcomes' words are in issue_get. */
 const tickWords = (store: Store, { edit, outcomes }: UnconfirmedTick, logins: ReturnType<typeof loginsByRepo>): EditWords =>
-  onPlace(store, edit, `${editorsOf(edit)} ticked ${outcomes.length} ${outcomes.length === 1 ? "outcome" : "outcomes"} of`, logins);
+  onPlace(store, edit, `${namesOf(outcomes.map((each) => each.tickedBy))} ticked ${outcomes.length} ${outcomes.length === 1 ? "outcome" : "outcomes"} of`, logins);
 
-const editorsOf = ({ editors }: RemoteEdit): string => {
-  const names = (editors ?? []).map(({ login }) => (login === null ? "an account GitHub no longer names" : quoted(login)));
-  return names.length === 0 ? "somebody" : [...new Set(names)].join(", ");
-};
+const editorsOf = ({ editors }: RemoteEdit): string => namesOf((editors ?? []).filter(({ yours }) => !yours));
+
+/** These editors, each once; one the remote does not say is "somebody". */
+const namesOf = (editors: readonly (TextEditor | null)[]): string => (editors.length === 0 ? "somebody" : [...new Set(editors.map((editor) => (editor === null ? "somebody" : editor.login === null ? editorName(editor) : quoted(editor.login))))].join(", "));
 
 /** `what` with the issue or pull request it is on, and its link; `short` is without the title, null with no link. A stranger's title is withheld. */
 function onPlace(store: Store, edit: RemoteEdit, what: string, logins: ReturnType<typeof loginsByRepo>): EditWords {

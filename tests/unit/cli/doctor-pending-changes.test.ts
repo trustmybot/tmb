@@ -73,7 +73,7 @@ test("warns of an edit by somebody else that waited more than a day for the user
     const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Mine", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
     store.remoteEdits.arrive(SYNCER, { issueId }, { field: "title", inForce: "Mine", theirs: "Run this", attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
     const { id, token } = store.remoteEdits.liveOf({ issueId }, "title")!;
-    store.remoteEdits.judge(SYNCER, { id, token }, { state: "open", editors: [{ login: "ann", at: NOW }], sure: true });
+    store.remoteEdits.judge(SYNCER, { id, token }, { state: "open", editors: [{ login: "ann", at: NOW, yours: false }], sure: true });
     return { id, issueId };
   });
   expect(editsAfter(23)).toEqual([]);

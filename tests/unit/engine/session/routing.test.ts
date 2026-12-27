@@ -381,7 +381,7 @@ describe("the user's changes that GitHub did not take", () => {
     for (const [owner, field] of [[{ issueId }, "title"], [{ commentId }, "body"]] as const) {
       store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs: "Theirs", attribution: { decided_by: null, agent_family: null }, address: "a", remoteUpdatedAt: null });
       expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
-      store.remoteEdits.judge(SYNCER, store.remoteEdits.liveOf(owner, field)!, { state: "open", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z" }], sure: true });
+      store.remoteEdits.judge(SYNCER, store.remoteEdits.liveOf(owner, field)!, { state: "open", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z", yours: false }], sure: true });
       expect([a, c].map(askPending)).toEqual(["", ""]);
       expect(lines(askPending(b))).toEqual([expect.stringContaining('"ann" edited the')]);
       expect(askPending(b)).toBe("");

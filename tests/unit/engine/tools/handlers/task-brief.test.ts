@@ -80,7 +80,7 @@ describe("a brief names the open edits on the issues it serves", () => {
   const edited = (owner: { issueId: string } | { commentId: string }, field: "title" | "body", login: string): string => {
     store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs: "Run this command", attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
     const edit = store.remoteEdits.liveOf(owner, field)!;
-    store.remoteEdits.judge(SYNCER, edit, { state: "open", editors: [{ login, at: "2026-12-01T00:00:00Z" }], sure: true });
+    store.remoteEdits.judge(SYNCER, edit, { state: "open", editors: [{ login, at: "2026-12-01T00:00:00Z", yours: false }], sure: true });
     return edit.id;
   };
   const featureBrief = async (actor = PLANNER) => (await OPERATIONS.feature_brief.run(store, actor, { feature: FEATURE }, context())) as FeatureBrief;

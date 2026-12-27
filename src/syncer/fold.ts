@@ -908,9 +908,8 @@ export class Folder {
     this.store.transaction(() => {
       const before = settleRemoteEdit(this.store, edit, judgment, this.began());
       if (before === null) return;
-      const [editor] = judgment.editors;
       this.count.updated += 1;
-      if (editor !== undefined) this.see(editor.login, editor.at);
+      for (const { login, at } of judgment.editors) this.see(login, at);
       this.keepSeen();
       if (edit.issueId !== null) this.closeOnceSettled(before);
     });
@@ -1025,7 +1024,7 @@ export class Folder {
     // own; one never updated since it was made was never edited.
     if (held !== null && held.kind !== "comment") {
       const { body, ...attribution } = postedText(comment);
-      if (comment.remoteUpdatedAt !== comment.createdAt && body.trim() !== "") this.keeps("comment", comment, held, "body", body, attribution);
+      if (comment.remoteUpdatedAt !== comment.createdAt) this.keeps("comment", comment, held, "body", body, attribution);
       this.count.skipped += 1;
       return;
     }

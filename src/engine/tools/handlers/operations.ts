@@ -33,6 +33,7 @@ import {
   issueRefOf,
   outcomeState,
   othersAssignees,
+  ownNewestNote,
   type PullRequest,
   pullRequestRefOf,
   type PullRequestReview,
@@ -112,9 +113,10 @@ function shownValue(value: FieldConflict["mine"]): string {
 
 /** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `pending` is the change as it is kept, `waiting` its other fields, with what becomes of them. `outcomes` says what else became of the call, each as a sentence. */
 function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], asRead: ReadonlySet<string>, given: Readonly<Record<string, unknown>>, pending: readonly ShownPendingChange[], waiting: ReturnType<typeof outlooks>, outcomes: readonly string[]): ConflictError {
-  const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy }) => {
+  const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy, editors = [] }) => {
+    const note = ownNewestNote(editors, "change");
     const when = changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
-    return `- ${changeLabel({ field, value: theirs })}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.`;
+    return `- ${changeLabel({ field, value: theirs })}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.${note === null ? "" : ` ${note}.`}`;
   });
   const tokens = JSON.stringify({ ...given, ...Object.fromEntries(conflicts.map(({ field, token }) => [field, token])) });
   const replaced = [

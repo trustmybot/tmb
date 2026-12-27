@@ -74,6 +74,18 @@ describe("the user's own edit", () => {
     expect([eventCount(), editAsks()]).toEqual([events, asks]);
   });
 
+  test("that blanks a posted decision's comment leaves the decision with its text, and is asked about once", async () => {
+    const text = await textOf("a posted decision");
+    later();
+    github.edit(text.on, { body: "" });
+    expect(await syncLater()).toMatchObject([{ ok: true }]);
+    expect([text.row().body, editRows().map(({ state }) => state)]).toEqual(["Mine", ["gone"]]);
+    const asks = editAsks();
+    later(WEEK_MS);
+    expect(await github.sync()).toMatchObject([{ ok: true, fullPass: true }]);
+    expect([editAsks(), editRows()]).toMatchObject([asks, [{ state: "gone" }]]);
+  });
+
   test("counts by the login gh is signed in as where no account is set, and with neither known an edit comes in as it did before", () => {
     const [issue] = changes().issues;
     const fold = (title: string, remoteUpdatedAt?: string) => {
@@ -130,7 +142,55 @@ describe("somebody else's edit", () => {
     github.edit(text.on, { [text.field]: "Mine over theirs" });
     await syncLater();
     expect(inForce(text)).toEqual(before);
-    expect(editRows()).toMatchObject([{ theirs: "Mine over theirs", state: "open", editors: [{ login: "ann", at: first }] }]);
+    expect(editRows()).toMatchObject([{ theirs: "Mine over theirs", state: "open", editors: [{ login: "me", yours: true }, { login: "ann", at: first, yours: false }] }]);
+  });
+
+  test("under a later one by the user is named with it in order, in issue_get and in tmb's list, which say what keeping one's own replaces", async () => {
+    later();
+    github.edit(github.issues[0]!, { body: "Theirs" }, "ann");
+    const first = iso();
+    later();
+    github.edit(github.issues[0]!, { body: "Mine over theirs" });
+    const second = iso();
+    await syncLater();
+    const editors = [{ login: "me", at: second, yours: true }, { login: "ann", at: first, yours: false }];
+    const { remote_edits: shown, untrusted } = await tool("issue_get", { id: mirrored("issue", "I1").id });
+    expect(shown).toMatchObject([{ theirs: "Mine over theirs", editors, sure: true }]);
+    expect(shown[0].note).toBe(`ann edited it at ${first}, then the user at ${second}. The newest edit is the user's own: keeping mine replaces it too, with the text from before both`);
+    expect(untrusted).toContain("where an edit has a note, tell them what it says");
+    const { answers } = await tool("issue_answer_edits", { answers: [{ id: shown[0].id, token: shown[0].token, keep: "mine" }] });
+    expect(answers).toMatchObject([{ result: "kept", edit: { editors, note: shown[0].note } }]);
+  });
+
+  test("with a later one by the user is one conflict with a change of the user's, which names both in order", async () => {
+    const { id } = mirrored("issue", "I1");
+    later();
+    github.edit(github.issues[0]!, { body: "Theirs" }, "ann");
+    const first = iso();
+    later();
+    github.edit(github.issues[0]!, { body: "Mine over theirs" });
+    const second = iso();
+    const editors = [{ login: "me", at: second, yours: true }, { login: "ann", at: first, yours: false }];
+    const refused = await tool("issue_update", { id, body: "In tmb" }).catch((error) => error);
+    expect(refused.message).toContain(`ann edited it at ${first}, then you at ${second}. The newest edit is your own: keeping yours replaces it too, with your change.`);
+    expect(refused.conflicts).toMatchObject([{ field: "body", theirs: "Mine over theirs", changedBy: "ann", changedAt: first, editors, sure: true }]);
+    await syncLater();
+    expect((await tool("issue_get", { id })).pending).toMatchObject([{ state: "conflict", theirsEditors: editors, theirsSure: true }]);
+  });
+
+  test("that blanks the comment of a posted decision leaves the decision as it was and asks", async () => {
+    const text = await textOf("a posted decision");
+    const before = inForce(text);
+    later();
+    github.edit(text.on, { body: "" }, "ann");
+    await syncLater();
+    expect(inForce(text)).toEqual(before);
+    expect((await tool("issue_get", { id: mirrored("issue", "I1").id })).remote_edits).toMatchObject([{ target: { kind: "decision" }, mine: "Mine", theirs: "", state: "open", editors: [{ login: "ann" }] }]);
+    const [{ id, token }] = editRows() as [Record<string, any>];
+    expect((await tool("issue_answer_edits", { answers: [{ id, token, keep: "remote" }] })).answers).toMatchObject([{ result: "refused", why: expect.stringContaining("the comment has no text on GitHub") }]);
+    await tool("issue_answer_edits", { answers: [{ id, token, keep: "mine" }] });
+    await syncLater();
+    expect([String(text.on.body).split("\n")[0]!.trim(), inForce(text), editRows()[0]!.state]).toEqual([expect.stringContaining("Mine"), before, "gone"]);
   });
 
   test("of a comment that comes in by a listener's event is one open row at the end of it", async () => {
@@ -386,12 +446,34 @@ describe("what GitHub's answer says of an edit", () => {
     ["the user alone since the text in force", [version("me", "Theirs", 1), version("me", `Mine\n\n${LINE}`)], false, { state: "taken", editors: [{ login: "me" }], sure: true }],
     ["an earlier edit of somebody else's, under the text in force", [version("me", "Theirs", 2), version("me", "Mine", 1), version("ann", "Older")], false, { state: "taken" }],
     ["every version the user's, none as the record holds it", [version("me", "Theirs", 1), version("me", "Another form")], false, { state: "taken" }],
-    ["the same with versions left out", [version("me", "Theirs", 1), version("me", "Another form")], true, { state: "open", editors: [], sure: false }],
+    ["the same with versions left out", [version("me", "Theirs", 1), version("me", "Another form")], true, { state: "open", editors: [{ login: "me" }, { login: "me" }], sure: false }],
     ["an account GitHub no longer names", [version(null, "Theirs", 1), version("me", "Mine")], false, { state: "open", editors: [{ login: null }], sure: true }],
     ["the text in force again since it was read", [version("ann", "Mine", 2), version("ann", "Theirs", 1), version("me", "Mine")], false, { state: "gone", editors: [{ login: "ann" }] }],
-    ["the user's own later text, which the next poll reads", [version("me", "Later", 1), version("me", "Mine")], false, { state: "open", editors: [], sure: false }],
+    ["the user's own later text, which the next poll reads", [version("me", "Later", 1), version("me", "Mine")], false, { state: "open", editors: [{ login: "me" }], sure: false }],
   ] as const)("%s", (_name, versions, more, expected) => {
     expect(judge([...versions], more)).toMatchObject(expected as object);
+  });
+
+  const outcomes = (...met: string[]) => `## Required outcomes\n\n${["A", "B"].map((name) => `- [${met.includes(name) ? "x" : " "}] ${name}`).join("\n")}`;
+  const tickers = (versions: TextVersion[], more = false) => {
+    const judgment = judgeEdit({ field: "body", theirs: versions[0]!.text! } as RemoteEdit, outcomes(), { kind: "read", versions, more }, new Set(["me"]));
+    return [...(judgment!.tickers ?? [])].map(([outcome, { login }]) => [outcome, login]).sort();
+  };
+  test.each([
+    ["each by its own", [version("bob", outcomes("A", "B"), 2), version("ann", outcomes("A"), 1), version("me", outcomes())], [["A", "ann"], ["B", "bob"]]],
+    ["the user's under somebody else's", [version("ann", outcomes("A", "B"), 2), version("me", outcomes("A"), 1), version("me", outcomes())], [["A", "me"], ["B", "ann"]]],
+    ["the last to tick it again", [version("me", outcomes("A", "B"), 3), version("ann", outcomes("B"), 2), version("ann", outcomes("A"), 1), version("me", outcomes())], [["A", "me"], ["B", "ann"]]],
+    ["nobody where the version before is not known", [version("ann", outcomes("A", "B"), 3), version("me", outcomes("A"), 2), version("ann", null, 1), version("me", outcomes())], [["B", "ann"]]],
+    ["the first shown after a known one, though the text in force is not among them", [version("me", outcomes("A"), 1), version("ann", "Another text")], [["A", "me"]]],
+    ["nobody for what the oldest version read shows", [version("ann", `${outcomes("A", "B")}\n`, 2), version("me", outcomes("A"), 1)], [["B", "ann"]]],
+  ] as const)("a tick is the one's who made it: %s", (_name, versions, expected) => {
+    expect(tickers([...versions], true)).toEqual(expected as unknown as string[][]);
+  });
+
+  test("an outcome listed twice is somebody else's where they ticked it either time", () => {
+    const twice = (one: string, other: string) => `## Required outcomes\n\n- [${one}] A\n- [${other}] A`;
+    const { tickers } = judgeEdit({ field: "body", theirs: twice("x", "x") } as RemoteEdit, twice(" ", " "), { kind: "read", versions: [version("me", twice("x", "x"), 2), version("ann", twice("x", " "), 1), version("me", twice(" ", " "))], more: false }, new Set(["me"]))!;
+    expect(tickers!.get("A")).toMatchObject({ login: "ann" });
   });
 
   test("a server that does not say leaves it open, and no answer leaves it to be asked again", () => {

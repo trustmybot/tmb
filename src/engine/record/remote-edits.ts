@@ -14,8 +14,10 @@ import { LIVE_REMOTE_EDIT_STATES, type RemoteEditState } from "./values.ts";
 export type TextField = "title" | "body";
 /** What a text is on: an issue, or a comment, a note or a decision by its comment's id. */
 export type TextOwner = { issueId: string; commentId?: undefined } | { commentId: string; issueId?: undefined };
-/** One edit of a text by somebody: the login, null for an account the remote no longer names, and when. */
-export type TextEditor = { login: string | null; at: string };
+/** One edit of a text: the login, null for an account the remote no longer names, when, and whether it is one of the user's own logins. */
+export type TextEditor = { login: string | null; at: string; yours: boolean };
+/** An edit as its row keeps it; `ticked` has the required outcomes it ticked, on a `ticked` row alone. */
+type KeptEditor = TextEditor & { ticked?: readonly string[] };
 
 /** A blank title on the remote still makes an issue the record can show. */
 export const UNTITLED = "(untitled)";
@@ -53,7 +55,7 @@ export type RemoteEdit = {
   /** What that line says, for the row to take with the text. */
   attribution: AttributionColumns;
   /** Who made the edits the state was judged by, newest first; null while the remote is still to be asked about this text. */
-  editors: readonly TextEditor[] | null;
+  editors: readonly KeptEditor[] | null;
   /** Whether those are all of them; null with `editors`. */
   sure: boolean | null;
   /** Stands for `theirs`, for the user's answer. */
@@ -74,8 +76,8 @@ export type RemoteEdit = {
 /** A text as the remote shows it now, and the record's own. `address` is the item's on the remote. */
 export type ArrivedText = { field: TextField; inForce: string; theirs: string; attribution: AttributionColumns; address: string; remoteUpdatedAt: string | null };
 
-/** How a text that was asked about is settled. */
-export type RemoteEditJudgment = { state: "open" | "ticked" | "taken" | "gone"; editors: readonly TextEditor[]; sure: boolean };
+/** How a text that was asked about is settled. `tickers` has which of `editors` ticked each required outcome, where that is known. */
+export type RemoteEditJudgment = { state: "open" | "ticked" | "taken" | "gone"; editors: readonly TextEditor[]; sure: boolean; tickers?: ReadonlyMap<string, TextEditor> };
 
 type RemoteEditRow = AttributionColumns & {
   id: string;
@@ -95,6 +97,9 @@ type RemoteEditRow = AttributionColumns & {
   updated_at: string;
 };
 
+/** The editors of a row; one an older tmb kept does not say whose it is, and was somebody else's. */
+export const keptEditors = (json: string): KeptEditor[] => (JSON.parse(json) as (Omit<KeptEditor, "yours"> & { yours?: boolean })[]).map((editor) => ({ ...editor, yours: editor.yours === true }));
+
 const toRemoteEdit = (row: RemoteEditRow): RemoteEdit => ({
   id: row.id,
   issueId: row.issue_id,
@@ -102,7 +107,7 @@ const toRemoteEdit = (row: RemoteEditRow): RemoteEdit => ({
   field: row.field,
   theirs: row.theirs,
   attribution: { decided_by: row.decided_by, agent_family: row.agent_family },
-  editors: row.editors === null ? null : (JSON.parse(row.editors) as TextEditor[]),
+  editors: row.editors === null ? null : keptEditors(row.editors),
   sure: row.sure === null ? null : row.sure === 1,
   token: row.token,
   state: row.state,
@@ -157,11 +162,13 @@ export class RemoteEditRepository {
   }
 
   /** Settles the row whose text was asked about, and answers whether it still was the one to settle: a text that arrived since, or an end, makes it another. */
-  judge(actor: Actor, { id, token }: Pick<RemoteEdit, "id" | "token">, { state, editors, sure }: RemoteEditJudgment): boolean {
+  judge(actor: Actor, { id, token }: Pick<RemoteEdit, "id" | "token">, { state, editors, sure, tickers }: RemoteEditJudgment): boolean {
     return this.log.transaction(() => {
       const now = this.get(id);
       if (now === null || !isLive(now) || now.token !== token || now.editors !== null) return false;
-      this.log.update(actor, "remote_edit", id, { ...(now.state === state ? {} : { state }), editors: JSON.stringify(editors), sure });
+      const tickedBy = ({ login, at }: TextEditor): string[] => [...(tickers ?? [])].flatMap(([outcome, by]) => (by.login === login && by.at === at ? [outcome] : []));
+      const kept = state !== "ticked" ? editors : editors.map((editor): KeptEditor => ({ ...editor, ticked: tickedBy(editor) }));
+      this.log.update(actor, "remote_edit", id, { ...(now.state === state ? {} : { state }), editors: JSON.stringify(kept), sure });
       return true;
     });
   }
@@ -234,16 +241,16 @@ export class RemoteEditRepository {
     return (this.log.db.query("SELECT * FROM remote_edits WHERE state = ? ORDER BY id").all(state) as RemoteEditRow[]).map(toRemoteEdit);
   }
 
-  /** The live rows whose editors the remote is still to be asked for, of every repo or of one by its `repos` row, the oldest first; not those of an item gone from the remote. */
-  toAsk(repoId: string | null = null): RemoteEdit[] {
+  /** The live rows whose editors the remote is still to be asked for, the oldest first; not those of an item gone from the remote. */
+  toAsk(): RemoteEdit[] {
     const rows = this.log.db
       .query(
         `SELECT remote_edits.* FROM remote_edits LEFT JOIN comments ON comments.id = remote_edits.comment_id
          LEFT JOIN issues ON issues.id = coalesce(remote_edits.issue_id, comments.issue_id) LEFT JOIN pull_requests ON pull_requests.id = comments.pull_request_id
-         WHERE remote_edits.${LIVE} AND remote_edits.editors IS NULL AND (?1 IS NULL OR coalesce(issues.repo_id, pull_requests.repo_id) = ?1)
+         WHERE remote_edits.${LIVE} AND remote_edits.editors IS NULL
          AND coalesce(comments.remote_gone_at, issues.remote_gone_at, pull_requests.remote_gone_at) IS NULL ORDER BY remote_edits.id`,
       )
-      .all(repoId) as RemoteEditRow[];
+      .all() as RemoteEditRow[];
     return rows.map(toRemoteEdit);
   }
 
@@ -254,6 +261,9 @@ export class RemoteEditRepository {
     return row === null ? null : toRemoteEdit(row);
   }
 }
+
+/** Whether an edit left a comment with no text, which the record cannot hold. */
+export const isBlankComment = ({ commentId, theirs }: Pick<RemoteEdit, "commentId" | "theirs">): boolean => commentId !== null && theirs.trim() === "";
 
 /** Whether an edit waits for the user: the remote said of its text who made it, and nobody answered. */
 export const isOpenEdit = ({ state, editors }: Pick<RemoteEdit, "state" | "editors">): boolean => state === "open" && editors !== null;

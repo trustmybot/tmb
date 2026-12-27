@@ -364,7 +364,8 @@ describe("somebody else's edits on the remote", () => {
   const edit = (owner: { issueId: string } | { commentId: string }, field: "title" | "body", state: "open" | "ticked", theirs = "Theirs"): string => {
     store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs, attribution: { decided_by: null, agent_family: null }, address: "a", remoteUpdatedAt: null });
     const { id, token } = store.remoteEdits.liveOf(owner, field)!;
-    store.remoteEdits.judge(SYNCER, { id, token }, { state, editors: [{ login: "ann", at: "2026-12-01T00:00:00Z" }], sure: true });
+    const ann = { login: "ann", at: "2026-12-01T00:00:00Z", yours: false };
+    store.remoteEdits.judge(SYNCER, { id, token }, { state, editors: [ann], sure: true, tickers: new Map([["done", ann]]) });
     return id;
   };
 

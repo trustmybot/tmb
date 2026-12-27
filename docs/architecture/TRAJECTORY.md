@@ -807,8 +807,8 @@ It holds for every way in: a poll, a listener's event, an item read late and Git
 
 - **Example 1: the user's own edit.** The user fixes a typo in their issue on GitHub. The next poll takes the text, by an event that names their login and carries GitHub's time.
 - **Example 2: somebody else's.** Ann rewrites the user's issue on GitHub. The record keeps the user's text and its attribution, and one `open` row holds Ann's text, her login and the time. The issue's other fields, such as its labels, come in as ever.
-- **Example 3: an edit under a later one by the user.** Ann adds a line, then the user fixes a typo below it before a poll ran. The text now on GitHub is the user's newest, but holds Ann's line too: the row is `open` and names Ann.
-- **Example 4: a posted decision.** The user edits the comment of a decision on GitHub, and the decision in the record gets the new text. When Ann edits it, the decision stands as the user made it, and a row is `open`.
+- **Example 3: an edit under a later one by the user.** Ann adds a line, then the user fixes a typo below it before a poll ran. The text now on GitHub is the user's newest, but holds Ann's line too: the row is `open` and names both, the user last. Each place that asks says that the newest edit is the user's own, which keeping the record's text replaces too: "ann edited it at 10:02, then you at 10:15. The newest edit is your own: keeping yours replaces it too, with the text from before both".
+- **Example 4: a posted decision.** The user edits the comment of a decision on GitHub, and the decision in the record gets the new text. When Ann edits it, or blanks it, the decision stands as the user made it, and a row is `open`. The record holds no comment without a text, so a blank can only be answered with `mine`, and one the user made themselves leaves the record's text as it is.
 - **Example 5: GitHub does not answer.** The request for the versions fails. The record keeps its text, the row stays `checking`, and the next poll asks again.
 - **Edge case.** GitHub answers but does not say who, as when a version names no account, the versions left out hold the record's text, or an older server lacks the fields. Nobody else is proven and neither is the user: the row is `open`.
 - **Edge case.** The text changes on GitHub again. The one row takes the newer text with a new token and is asked about again; an `open` one stays open meanwhile. When GitHub shows the record's text again, the row is `gone`.
@@ -825,21 +825,24 @@ Three edits come in as the user's though somebody else, or an agent, made them:
 
 **An edit by somebody else that only ticks or unticks checkboxes is taken unasked, and a required outcome it ticks closes no issue until the user or the planner confirms it.** Whoever may tick on GitHub is trusted for what the record shows, not for the close. It holds for the body of an issue and of a comment: the same lines in the same order, each changed one an item of a list whose `[ ]` or `[x]` alone differs. With any other change of the text, or another attribution line, the whole edit asks as before.
 
-The row is `taken`, or `ticked` where it ticks a [required outcome](ISSUES.md#closing-an-issue) of an issue. The text comes in by an event that names the editor.
+The row is `taken`, or `ticked` where somebody else, or nobody known, ticked a [required outcome](ISSUES.md#closing-an-issue) of an issue in it. The text comes in by an event that names the newest editor who is not the user.
+
+**A tick is its ticker's.** The versions' texts say who ticked which outcome: the first version that shows it met since it was last unmet. One that the user ticked needs no confirmation, whoever else edited the text. Where the versions do not say, the outcome waits and names nobody.
 
 - **What it holds back.** While the body shows an outcome as met whose newest tick is a `ticked` row's, no close of tmb's own goes out. Once the issue's work is merged and its outcomes are settled, the row's `why` says who ticked it and what it waits for, the planner is told, and the issue is under [Needs attention](ROLES.md#parallel-sessions).
-- **The confirmation.** issue_get shows such ticks in `ticks_to_confirm`: the row's id, the outcomes, and who ticked them when. `issue_confirm_ticks` confirms them by that id, by the user, or by the planner once it checked the evidence itself, as ticking an outcome is the planner's work. An outcome that is not met is unticked on GitHub, as `issue_update` refuses an agent the body of a mirrored issue. `tmb sync pending` asks the user on a terminal. The row is then `taken`, and an issue nothing else keeps open closes.
+- **The confirmation.** issue_get shows such ticks in `ticks_to_confirm`: the row's id and each outcome with who ticked it when. `issue_confirm_ticks` confirms them by that id, by the user, or by the planner once it checked the evidence itself, as ticking an outcome is the planner's work. An outcome that is not met is unticked on GitHub, as `issue_update` refuses an agent the body of a mirrored issue. `tmb sync pending` asks the user on a terminal. The row is then `taken`, and an issue nothing else keeps open closes.
 - **None is needed** for an outcome that was unticked again, that a later text ticked, or that was reworded, nor for a comment's ticks, as they close nothing.
 
 - **Example 1.** Ann ticks the last outcome of an issue whose work is merged. The record shows it ticked, by her. The issue stays open, and closes once the planner checked the outcome and confirmed it.
 - **Example 2.** Ann ticks an outcome and corrects a word below it. The whole edit is `open`, and the user is asked.
 - **Example 3.** Ann ticks an outcome, unticks it, and the user ticks it. The issue closes with no confirmation.
-- **Edge case.** Ann ticks one outcome and Bob another. Each is a row of its own, and the issue waits for both.
+- **Example 4.** Between two polls Ann ticks one outcome and the user the other. One row is `ticked`, and only Ann's outcome waits for a confirmation, with her name.
+- **Edge case.** Ann ticks one outcome and Bob another. The issue waits for both, each with its own name, whether one poll finds them or two.
 - **Edge case.** GitHub does not say who ticked. The ticks are taken and wait for a confirmation, as by somebody else.
 
 ### The user answers somebody else's edit
 
-**Each `open` row is a question to the user: GitHub's text, or their own.** issue_get shows it in `remote_edits`, with both texts, who edited it and when, beside the rows that are answered and not on GitHub yet. `tmb sync pending` lists them across issues and asks on a terminal. The answer names the row, its token and whose text to keep, `remote` or `mine`, for many rows in one call of issue_answer_edits.
+**Each `open` row is a question to the user: GitHub's text, or their own.** issue_get shows it in `remote_edits`, with both texts, every edit since the text in force and when, those by the user's logins as `yours`, beside the rows that are answered and not on GitHub yet. `tmb sync pending` lists them across issues and asks on a terminal. The answer names the row, its token and whose text to keep, `remote` or `mine`, for many rows in one call of issue_answer_edits.
 
 - **How it is asked.** The planner is [told of each edit that opened](#a-change-the-remote-did-not-take-yet-is-kept), shows the user both texts and asks. `tmb doctor` warns of one that waited more than a day.
 - **Who works by the text meanwhile.** The answers of `task_start`, `task_brief` and `feature_brief` hold `openEdits`, one line for each issue they serve that has such an edit, also one that [meets a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own). It says how many texts were edited and by whom, never the new text. Example: "Issue 01K…: 1 text was edited on GitHub by ann. The text in force stands until the user answers; issue_get shows both."
@@ -874,7 +877,7 @@ Where nothing is sent, the row stays `kept`, and its `why` says the reason, whic
 
 ### An edit that meets a change of the user's own
 
-**When a change of the user's own waits on a text that somebody else edited, the user is asked one question.** While GitHub is still to say who edited it, the change waits. Once the row is `open`, the change is in [`conflict`](#a-change-the-remote-did-not-take-yet-is-kept) with GitHub's text, its editors and time beside it, and it takes the answers of any conflict; `remote_edits` leaves the row out. The two texts are never [merged](#both-sides-changes-are-merged), since a merge would send Ann's words as the user's.
+**When a change of the user's own waits on a text that somebody else edited, the user is asked one question.** While GitHub is still to say who edited it, the change waits. Once the row is `open`, the change is in [`conflict`](#a-change-the-remote-did-not-take-yet-is-kept) with GitHub's text and every edit of it beside it, the user's own among them, and it takes the answers of any conflict; `remote_edits` leaves the row out. The two texts are never [merged](#both-sides-changes-are-merged), since a merge would send Ann's words as the user's.
 
 **An edit no poll has seen is held to the same rule.** Each send of a title or a body reads the issue first. Where GitHub shows a text that is neither the record's nor the one asked for, tmb notes it and asks GitHub who made it, before anything is merged or sent:
 
@@ -1540,7 +1543,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `field` | TEXT | NOT NULL | `title` or `body`; a comment has only a `body` |
 | `theirs` | TEXT | NOT NULL | The remote's text, a body without its attribution line |
 | `decided_by`, `agent_family` | TEXT | nullable | What that line says, for the row to take with the text ([ENUMS.md](../contributing/ENUMS.md#issuesdecided_by--whose-decision-a-post-carries)) |
-| `editors` | TEXT | nullable | CHECK valid JSON when set. The edits it was judged by, newest first, each with the `login`, `null` for an account the remote no longer names, and the time, `at`: those of others, or on a `taken` row the user's own. NULL while the remote is still to be asked about this text |
+| `editors` | TEXT | nullable | CHECK valid JSON when set. The edits it was judged by, newest first: every one since the text in force, the user's own among them, or on a `taken` row the one the user alone made. Each has the `login`, `null` for an account the remote no longer names, the time, `at`, and `yours`, whether it is one of the user's logins; without `yours` it is somebody else's. On a `ticked` row each has `ticked` too, the required outcomes it ticked. NULL while the remote is still to be asked about this text |
 | `sure` | INTEGER | nullable | CHECK 0 or 1, and NULL with `editors`. 1 when `editors` are all there were |
 | `token` | TEXT | NOT NULL | Stands for `theirs`, for the user's answer; another text has another |
 | `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users) |

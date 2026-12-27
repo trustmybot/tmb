@@ -2,7 +2,7 @@
 // It lists the issues, notes and decisions queued for GitHub too, and asks nothing about them. First come the edits somebody else made on
 // GitHub of the Human's own texts, each open one with its question.
 // An answer is the same issue_update or issue_answer_edits the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
-import { type ConfirmedTicks, changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, type ListedRemoteEdit, listPending, listPosts, listRemoteEdits, type ListedTicks, listTicksToConfirm, type PendingItem, type PendingPostItem, REMOTE_EDITS_NOTE, type RemoteEditAnswers, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
+import { type ConfirmedTicks, changeLabel, ConflictError, editorName, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, type ListedRemoteEdit, listPending, listPosts, listRemoteEdits, type ListedTicks, listTicksToConfirm, ownNewestNote, type PendingItem, type PendingPostItem, REMOTE_EDITS_NOTE, type RemoteEditAnswers, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
 import { type Ask, HUMAN, type Output } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 
@@ -217,22 +217,27 @@ const placeText = ({ title, url, textWithheld }: ListedRemoteEdit["on"]): string
 
 /** Who made an edit, each with the time. */
 function editorsText({ editors, sure }: Pick<ListedRemoteEdit["edit"], "editors" | "sure">): string {
-  const who = editors.map(({ login, at }) => `${login ?? "an account GitHub no longer names"} at ${at}`).join(", ");
+  const who = editors.map((editor) => `${editorName(editor)} at ${editor.at}`).join(", ");
   return who === "" ? "someone GitHub does not name" : `${who}${sure ? "" : " and maybe others"}`;
 }
 
 /** The outcomes somebody else ticked, as the Human reads them. */
-const ticksText = ({ on, ticks }: ListedTicks): string => [placeText(on), `  ticked by ${editorsText(ticks)}:`, ...ticks.outcomes.map((outcome) => `    ${oneLine(outcome)}`)].join("\n");
+function ticksText({ on, ticks }: ListedTicks): string {
+  const byTicker = Map.groupBy(ticks.outcomes, ({ tickedBy }) => editorsText({ editors: tickedBy === null ? [] : [tickedBy], sure: true }));
+  return [placeText(on), ...[...byTicker].flatMap(([who, outcomes]) => [`  ticked by ${who}:`, ...outcomes.map(({ outcome }) => `    ${oneLine(outcome)}`)])].join("\n");
+}
 
 /** An edit as the Human reads it: what it is on and its link, then both texts, who edited it when, and what becomes of theirs. */
 function editText({ on, edit }: ListedRemoteEdit): string {
   const { target, field, mine, theirs, state, why } = edit;
   const what = target.kind === "issue" ? field : `the text of your ${target.kind}`;
+  const note = state === "open" ? ownNewestNote(edit.editors, "text") : null;
   return [
     placeText(on),
     `  ${what}: ${state === "open" ? "waits for your answer" : "you kept yours"}`,
     ...valueLines("yours", mine),
     ...valueLines(`GitHub's, edited by ${editorsText(edit)}`, theirs),
+    ...(note === null ? [] : [`    ${printable(note)}`]),
     ...(state === "kept" ? [`    why it is not on GitHub: ${printable(why ?? "the next sync puts it there")}`] : why === null ? [] : [`    if you keep yours: ${printable(why)}`]),
   ].join("\n");
 }
@@ -252,13 +257,15 @@ function itemText({ issue, change }: PendingItem): string {
 }
 
 function changeLines(change: ListedPendingChange, waits: string, issue: PendingItem["issue"]): string[] {
-  const { field, value, held, theirs, theirsChangedAt, theirsChangedBy, askedAt, why } = change;
+  const { field, value, held, theirs, theirsChangedAt, theirsChangedBy, theirsEditors = [], theirsSure = false, askedAt, why } = change;
   const withheld = issue.textWithheld !== undefined && (field === "title" || field === "body");
   const reason = why ?? (change.state === "conflict" ? "GitHub's value is not the one tmb last read" : undefined);
-  const when = theirsChangedAt === undefined ? ", as last synced" : `, changed ${theirsChangedBy ? `at ${theirsChangedAt} by ${theirsChangedBy}` : `at ${theirsChangedAt} or before`}`;
+  const note = ownNewestNote(theirsEditors, "change");
+  const when = theirsChangedAt === undefined ? ", as last synced" : theirsEditors.length > 0 ? `, edited by ${editorsText({ editors: theirsEditors, sure: theirsSure })}` : `, changed ${theirsChangedBy ? `at ${theirsChangedAt} by ${theirsChangedBy}` : `at ${theirsChangedAt} or before`}`;
   return [
     `  ${changeLabel(change)}, since ${askedAt}: ${waits}`,
     ...(withheld ? ["    yours: (text left out: it may repeat GitHub's)", `    GitHub's: ${leftOut("text", issue, null)}`] : [...valueLines("yours", value ?? null), ...valueLines(`GitHub's${when}`, theirsChangedAt === undefined ? (held ?? null) : (theirs ?? null))]),
+    ...(note === null ? [] : [`    ${printable(note)}`]),
     ...(reason === undefined ? [] : [`    why: ${printable(reason)}`]),
   ];
 }

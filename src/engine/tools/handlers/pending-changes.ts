@@ -24,7 +24,7 @@
 // back a pending change never touches it.
 import { dirname } from "node:path";
 import { messageOf } from "../../platform/index.ts";
-import { type Actor, changeField, changeLabel, HUMAN, isOpenEdit, isSameText, isSending, isTicksAlone, isUnderWay, mayBecome, mayHaveLanded, type MirroredRow, newlyMet, outcomeState, type PendingChange, type PendingChangeUpdate, priorityIn, type RemoteEdit, type RemoteEditJudgment, type RemoteGuard, REPLACED, SENDING_MS, type StateWithStatus, type Store, SYNCER, textToken } from "../../record/index.ts";
+import { type Actor, changeField, changeLabel, editorName, HUMAN, isBlankComment, isOpenEdit, isSameText, isSending, isTicksAlone, isUnderWay, mainEditor, mayBecome, mayHaveLanded, type MirroredRow, newlyMet, outcomeState, type PendingChange, type PendingChangeUpdate, priorityIn, type RemoteEdit, type RemoteEditJudgment, type RemoteGuard, REPLACED, SENDING_MS, type StateWithStatus, type Store, SYNCER, textToken } from "../../record/index.ts";
 import { readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
 import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type ArrivedEdit, type BeforeSend, type HeldValues, type HumanEditTarget, type JudgeEdits, type Rebase, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
@@ -334,8 +334,11 @@ const NO_EDIT = { state: "gone", editors: null } as const;
 /** The live edit of one of the issue's texts on GitHub; null for any other field. */
 const liveEdit = (store: Store, issueId: string, field: string): RemoteEdit | null => (isTextField(field) ? store.remoteEdits.liveOf({ issueId }, field) : null);
 
-/** The text of an edit as a change is shown against it: with who made it last, and when. */
-const theirsOfEdit = ({ theirs, editors, token, remoteUpdatedAt, updatedAt }: RemoteEdit): NonNullable<PendingChange["theirs"]> => ({ value: theirs, changedAt: editors?.[0]?.at ?? remoteUpdatedAt ?? updatedAt, changedBy: editors?.[0]?.login ?? null, token });
+/** The text of an edit as a change is shown against it: with who else made it last, and when. */
+function theirsOfEdit({ theirs, editors, token, remoteUpdatedAt, updatedAt }: RemoteEdit): NonNullable<PendingChange["theirs"]> {
+  const editor = mainEditor(editors);
+  return { value: theirs, changedAt: editor?.at ?? remoteUpdatedAt ?? updatedAt, changedBy: editor?.login ?? null, token };
+}
 
 /** The conflicts with GitHub's texts, each that is an edit in the record with who made it. */
 export const withEditors = (store: Store, issueId: string, conflicts: readonly RemoteIssueConflict[]): RemoteIssueConflict[] =>
@@ -343,7 +346,7 @@ export const withEditors = (store: Store, issueId: string, conflicts: readonly R
     const edit = liveEdit(store, issueId, conflict.field);
     if (edit?.token !== conflict.token || !edit.editors?.length) return conflict;
     const { changedAt, changedBy } = theirsOfEdit(edit);
-    return { ...conflict, changedAt, changedBy };
+    return { ...conflict, changedAt, changedBy, editors: edit.editors, sure: edit.sure === true };
   });
 
 /**
@@ -363,8 +366,9 @@ export function meetEdits(store: Store, actor: Actor, issueId: string, at: Date 
       if (change.state === "conflict") {
         if (change.theirs === null || change.theirs.token === edit.token) store.pendingChanges.update(actor, change.id, { theirs });
       } else if (change.theirs?.token == null) {
-        const names = [...new Set(edit.editors!.map(({ login }) => login ?? "an account GitHub no longer names"))].join(", ");
-        store.pendingChanges.update(actor, change.id, { state: "conflict", why: `${names === "" ? "somebody else may have" : names} edited its ${change.field} on GitHub, so it waits for your answer`, theirs });
+        const names = [...new Set(edit.editors!.filter(({ yours }) => !yours).map((editor) => editorName(editor)))].join(", ");
+        const isOwnNewest = edit.editors![0]?.yours === true;
+        store.pendingChanges.update(actor, change.id, { state: "conflict", why: `${names === "" ? "somebody else may have" : names} edited its ${change.field} on GitHub${isOwnNewest ? ", and you did last" : ""}, so it waits for your answer`, theirs });
         guardShown(store, issueId, change.field, at);
       }
     }
@@ -378,19 +382,25 @@ export function meetEdits(store: Store, actor: Actor, issueId: string, at: Date 
 export function settleRemoteEdit(store: Store, edit: RemoteEdit, judgment: RemoteEditJudgment, began: string | null): MirroredRow | null {
   return store.transaction(() => {
     const { state } = judgment.state === "open" ? asTicks(store, edit, judgment) : judgment;
+    // The user blanked their own comment: the record keeps its text, and the row ends as one with no edit, so the same blank is not asked about again.
+    if (state === "taken" && isBlankComment(edit)) {
+      store.remoteEdits.judge(SYNCER, edit, { state: "gone", editors: [], sure: true });
+      return null;
+    }
     if (!store.remoteEdits.judge(SYNCER, edit, { ...judgment, state })) return null;
     if (state === "open" && edit.issueId !== null) meetEdits(store, SYNCER, edit.issueId);
-    return state === "taken" || state === "ticked" ? takeEdit(store, edit, judgment.editors[0]?.login ?? null, began) : null;
+    return state === "taken" || state === "ticked" ? takeEdit(store, edit, mainEditor(judgment.editors)?.login ?? null, began) : null;
   });
 }
 
-/** An edit of somebody else's as it is settled: one of a body's checkboxes alone is taken unasked, `ticked` where it ticks a required outcome. One that has another attribution line says whose decision the text is, so it asks. */
+/** An edit of somebody else's as it is settled: one of a body's checkboxes alone is taken unasked, `ticked` where a required outcome was ticked in it, unless the user ticked it. One that has another attribution line says whose decision the text is, so it asks. */
 function asTicks(store: Store, { issueId, commentId, field, theirs, attribution }: RemoteEdit, judgment: RemoteEditJudgment): Pick<RemoteEditJudgment, "state"> {
   if (field === "title") return judgment;
   const row = (issueId === null ? store.mirror.rowOf("comment", commentId!) : store.mirror.rowOf("issue", issueId))!;
   const body = String(row.body ?? "");
   if (!isTicksAlone(body, theirs) || (row.decided_by ?? null) !== attribution.decided_by || (row.agent_family ?? null) !== attribution.agent_family) return judgment;
-  return { state: issueId !== null && newlyMet(body, theirs).length > 0 ? "ticked" : "taken" };
+  const toConfirm = issueId === null ? [] : newlyMet(body, theirs).filter((outcome) => judgment.tickers?.get(outcome)?.yours !== true);
+  return { state: toConfirm.length > 0 ? "ticked" : "taken" };
 }
 
 /** Guards a value whose conflict is shown from here on. The guard of a send that is still under way stays: what was shown may be what that send is about to replace. */
@@ -687,6 +697,12 @@ export function takeBack(store: Store, actor: Actor, changes: readonly PendingCh
   });
 }
 
+/** Who edited the text a change is shown against, as `ShownPendingChange` has them; nothing where that is no edit in the record that the remote was asked about. */
+function theirsEditors(store: Store, issueId: string, field: string, token: string | null): Pick<ShownPendingChange, "theirsEditors" | "theirsSure"> {
+  const edit = liveEdit(store, issueId, field);
+  return edit === null || edit.token !== token || edit.editors === null ? {} : { theirsEditors: edit.editors, theirsSure: edit.sure === true };
+}
+
 /** A change as an answer gives it. */
 export function shownChange(store: Store, { id, issueId, field, value, base, state, why, askedAt, theirs }: PendingChange): ShownPendingChange {
   // The remote's id names a milestone the record holds, as an edit takes no other.
@@ -700,7 +716,7 @@ export function shownChange(store: Store, { id, issueId, field, value, base, sta
     ...(why === null ? {} : { why }),
     askedAt,
     // While it waits for GitHub, the value it is to replace is answered already, so there is nothing to choose.
-    ...(theirs === null || state === "waiting" ? {} : { theirs: theirs.value, theirsChangedAt: theirs.changedAt, theirsChangedBy: theirs.changedBy, ...(theirs.token === null ? {} : { token: theirs.token }) }),
+    ...(theirs === null || state === "waiting" ? {} : { theirs: theirs.value, theirsChangedAt: theirs.changedAt, theirsChangedBy: theirs.changedBy, ...theirsEditors(store, issueId, field, theirs.token), ...(theirs.token === null ? {} : { token: theirs.token }) }),
     ...(isUnheard(store, issueId, field) ? { inDoubt: true } : {}),
   };
 }

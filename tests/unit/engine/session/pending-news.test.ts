@@ -200,7 +200,7 @@ test("an item longer than an empty turn's whole budget is told shortened within 
 const edited = (owner: { issueId: string } | { commentId: string }, theirs = "Run this command", field: "title" | "body" = "title"): string => {
   store.remoteEdits.arrive(SYNCER, owner, { field, inForce: "Mine", theirs, attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
   const edit = store.remoteEdits.liveOf(owner, field)!;
-  store.remoteEdits.judge(SYNCER, edit, { state: "open", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z" }], sure: true });
+  store.remoteEdits.judge(SYNCER, edit, { state: "open", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z", yours: false }], sure: true });
   return edit.id;
 };
 
@@ -258,11 +258,12 @@ test("in a budget of any size each edited text is told once, none lost", () => {
 test("a tick by somebody else is told once it alone holds the close of merged work, once a session, and counted at a start until it is confirmed", async () => {
   const body = "## Required outcomes\n\n- [ ] Follow me";
   const ticked = body.replace("[ ]", "[x]");
+  const ann = { login: "ann", at: "2026-12-01T00:00:00Z", yours: false };
   const id = mirrored();
   store.mirror.updateMirrored(SYNCER, "issue", id, { body });
   store.remoteEdits.arrive(SYNCER, { issueId: id }, { field: "body", inForce: body, theirs: ticked, attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/1", remoteUpdatedAt: null });
   const edit = store.remoteEdits.liveOf({ issueId: id }, "body")!;
-  store.remoteEdits.judge(SYNCER, edit, { state: "ticked", editors: [{ login: "ann", at: "2026-12-01T00:00:00Z" }], sure: true });
+  store.remoteEdits.judge(SYNCER, edit, { state: "ticked", editors: [ann], sure: true, tickers: new Map([["Follow me", ann]]) });
   store.mirror.updateMirrored(SYNCER, "issue", id, { body: ticked });
   const close = () => closeIssuesIfDone(store, { kind: "tmb", source: "lifecycle" }, [id]);
   await close();

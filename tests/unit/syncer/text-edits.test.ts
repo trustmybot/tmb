@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Answer, Ask, Request } from "../../../src/syncer/index.ts";
-import { othersSince, readTextEdits, type TextEdits, type TextVersion } from "../../../src/syncer/text-edits.ts";
+import { editsSince, readTextEdits, type TextEdits, type TextVersion } from "../../../src/syncer/text-edits.ts";
 import { graphqlStandIn } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -120,46 +120,46 @@ describe("the read of a text's edits", () => {
   });
 });
 
-describe("who else edited a text since the one in force", () => {
+describe("who edited a text since the one in force", () => {
   const USER = new Set(["zaxshen", "Zax-TMB"]);
   const version = (login: string | null, text: string | null, minute: number): TextVersion => ({ login, at: `2026-12-26T20:0${minute}:00Z`, text });
-  const at = (login: string | null, minute: number) => ({ login, at: `2026-12-26T20:0${minute}:00Z` });
+  const at = (login: string | null, minute: number) => ({ login, at: `2026-12-26T20:0${minute}:00Z`, yours: login !== null && login !== "mallory" });
 
-  test("names somebody else whose edit lies under a later edit by the user", () => {
+  test("names somebody else whose edit lies under a later edit by the user, and that one first", () => {
     const versions = [version("ZaxShen", "c", 3), version("mallory", "b", 2), version("ZaxShen", "a", 1)];
-    expect(othersSince("body", "a", versions, USER)).toEqual({ others: [at("mallory", 2)], sure: true });
+    expect(editsSince("body", "a", versions, USER)).toEqual({ edits: [at("ZaxShen", 3), at("mallory", 2)], sure: true });
   });
 
-  test("names nobody when only the user's logins edited since, in any letter case, whoever edited before", () => {
+  test("names the user alone when only their logins edited since, in any letter case, whoever edited before", () => {
     const versions = [version("ZaxShen", "d", 4), version("zax-tmb", "c", 3), version("ZaxShen", "b\r\n", 2), version("mallory", "a", 1)];
-    expect(othersSince("body", "b", versions, USER)).toEqual({ others: [], sure: true });
+    expect(editsSince("body", "b", versions, USER)).toEqual({ edits: [at("ZaxShen", 4), at("zax-tmb", 3)], sure: true });
   });
 
   test("an account the remote no longer names is somebody else", () => {
-    expect(othersSince("body", "a", [version(null, "b", 2), version("ZaxShen", "a", 1)], USER)).toEqual({ others: [at(null, 2)], sure: true });
+    expect(editsSince("body", "a", [version(null, "b", 2), version("ZaxShen", "a", 1)], USER)).toEqual({ edits: [at(null, 2)], sure: true });
   });
 
   test("is not sure when the text in force is not among the versions, and counts every one read", () => {
     const versions = [version("ZaxShen", "c", 3), version("mallory", "b", 2)];
-    expect(othersSince("body", "a", versions, USER)).toEqual({ others: [at("mallory", 2)], sure: false });
-    expect(othersSince("body", "a", [], USER)).toEqual({ others: [], sure: false });
+    expect(editsSince("body", "a", versions, USER)).toEqual({ edits: [at("ZaxShen", 3), at("mallory", 2)], sure: false });
+    expect(editsSince("body", "a", [], USER)).toEqual({ edits: [], sure: false });
   });
 
   test("is not sure when a version before the text in force was deleted, and counts every one read", () => {
     const versions = [version("ZaxShen", "d", 4), version("ZaxShen", null, 3), version("ZaxShen", "a", 2), version("mallory", "z", 1)];
-    expect(othersSince("body", "a", versions, USER)).toEqual({ others: [at("mallory", 1)], sure: false });
+    expect(editsSince("body", "a", versions, USER)).toEqual({ edits: [at("ZaxShen", 4), at("ZaxShen", 3), at("ZaxShen", 2), at("mallory", 1)], sure: false });
   });
 
   test("a version deleted before the text in force was written changes nothing", () => {
-    expect(othersSince("body", "a", [version("ZaxShen", "a", 2), version("mallory", null, 1)], USER)).toEqual({ others: [], sure: true });
+    expect(editsSince("body", "a", [version("ZaxShen", "a", 2), version("mallory", null, 1)], USER)).toEqual({ edits: [], sure: true });
   });
 
   test("answers for a title's renames as for a body's versions", async () => {
     const renames = SAVED[0]!.renames;
     const { edits } = await read(answering({ [ISSUE]: { renames: { ...renames, nodes: [{ ...renames.nodes[0], actor: { login: "mallory" } }] } } }));
     const versions = versionsOf(edits.get(ISSUE)!.title);
-    expect(othersSince("title", " 🔬 Posting test from tmb ", versions, USER)).toEqual({ others: [{ login: "mallory", at: EDITED_AT }], sure: true });
-    expect(othersSince("title", "🔬 Posting test, renamed on GitHub", versions, USER)).toEqual({ others: [], sure: true });
-    expect(othersSince("title", "another title", versions, USER)).toEqual({ others: [{ login: "mallory", at: EDITED_AT }], sure: false });
+    expect(editsSince("title", " 🔬 Posting test from tmb ", versions, USER)).toEqual({ edits: [{ login: "mallory", at: EDITED_AT, yours: false }], sure: true });
+    expect(editsSince("title", "🔬 Posting test, renamed on GitHub", versions, USER)).toEqual({ edits: [], sure: true });
+    expect(editsSince("title", "another title", versions, USER)).toEqual({ edits: [{ login: "mallory", at: EDITED_AT, yours: false }, { login: "ZaxShen", at: POSTED_AT, yours: true }], sure: false });
   });
 });

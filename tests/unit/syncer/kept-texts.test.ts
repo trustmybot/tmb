@@ -316,7 +316,7 @@ test("a pull request's comments, one on its change too, are shown with it and pu
     const id = String(mirrored("comment", remoteId).id);
     store.remoteEdits.arrive({ kind: "tmb", source: "syncer" }, { commentId: id }, { field: "body", inForce: "Mine", theirs: "Theirs", attribution: { decided_by: null, agent_family: null }, address: String(mirrored("comment", remoteId).url), remoteUpdatedAt: "2026-12-02T00:00:00Z" });
     const edit = store.remoteEdits.liveOf({ commentId: id }, "body")!;
-    store.remoteEdits.judge({ kind: "tmb", source: "syncer" }, edit, { state: "open", editors: [{ login: "ann", at: "2026-12-02T00:00:00Z" }], sure: true });
+    store.remoteEdits.judge({ kind: "tmb", source: "syncer" }, edit, { state: "open", editors: [{ login: "ann", at: "2026-12-02T00:00:00Z", yours: false }], sure: true });
   }
   const shown = remoteEditsOfPullRequest(store, pullRequestId);
   expect(shown).toMatchObject([{ target: { kind: "comment" }, mine: "Mine", theirs: "Theirs" }, { target: { kind: "comment" } }]);
@@ -527,7 +527,7 @@ describe("a tick by somebody else", () => {
     expect(mirrored("issue", "I1").body).toContain("- [x] It works");
     expect(store.history(issueId()).findLast(({ data }) => "body" in data)!.actor).toEqual({ kind: "tmb", source: "syncer", remote: "ann" });
     expect([offered(), rows()]).toEqual([[], ["taken", "ticked"]]);
-    expect(ticks()).toEqual([{ id: expect.any(String), outcomes: ["It works"], editors: [{ login: "ann", at: expect.any(String) }], sure: true }]);
+    expect(ticks()).toEqual([{ id: expect.any(String), outcomes: [{ outcome: "It works", tickedBy: { login: "ann", at: expect.any(String), yours: false } }] }]);
     await editAs("ann", BOTH.replace("fast", "very fast"));
     expect(mirrored("issue", "I1").body).toContain("- [ ] It is fast");
     expect(offered()).toMatchObject([{ field: "body", state: "open" }]);
@@ -539,6 +539,53 @@ describe("a tick by somebody else", () => {
     await syncLater();
     expect(mirrored("comment", "C1").body).toBe("- [x] One\n- [ ] Two");
     expect(offered()).toHaveLength(1);
+  });
+
+  test("beside one of the user's needs a confirmation for its own outcome alone, and closes the issue with it", async () => {
+    mergeWork();
+    later();
+    github.edit(github.issues[0]!, { body: OPEN.replace("[ ] It works", "[x] It works") }, "ann");
+    await editAs(undefined, BOTH);
+    expect(ticks()).toMatchObject([{ outcomes: [{ outcome: "It works", tickedBy: { login: "ann" } }] }]);
+    expect(ticks()[0]!.outcomes).toHaveLength(1);
+    expect(isClosed()).toBe(false);
+    await confirm();
+    expect(isClosed()).toBe(true);
+  });
+
+  test("of no required outcome, over the user's own ticks of them, holds nothing back", async () => {
+    await editAs(undefined, `- [ ] Aside\n\n${OPEN}`);
+    mergeWork();
+    later();
+    github.edit(github.issues[0]!, { body: `- [ ] Aside\n\n${BOTH}` });
+    await editAs("ann", `- [x] Aside\n\n${BOTH}`);
+    expect([ticks(), offered(), isClosed()]).toEqual([[], [], true]);
+  });
+
+  test("where GitHub does not say who, waits for a confirmation and names nobody", async () => {
+    mergeWork();
+    // Every version since is one whose text GitHub no longer gives.
+    github.inTheWay.asking = async (request) => {
+      if (!asksEdits(request)) return undefined;
+      const { asking } = github.inTheWay;
+      github.inTheWay = {};
+      const answer = await github.ask(request);
+      github.inTheWay = { asking };
+      return answer.sent ? { ...answer, body: answer.body.replace(/"diff":"[^"]*\[x\][^"]*"/g, '"diff":null') } : answer;
+    };
+    await editAs("ann", BOTH);
+    expect(ticks()).toMatchObject([{ outcomes: [{ outcome: "It works", tickedBy: null }, { outcome: "It is fast", tickedBy: null }] }]);
+    expect(isClosed()).toBe(false);
+  });
+
+  test("the user's own ticks over somebody else's words close the issue once the text is taken", async () => {
+    mergeWork();
+    later();
+    github.edit(github.issues[0]!, { body: OPEN.replace("fast", "very fast") }, "ann");
+    await editAs(undefined, BOTH.replace("fast", "very fast"));
+    expect([offered().length, isClosed()]).toEqual([1, false]);
+    await answer(offered(), "remote");
+    expect([ticks(), isClosed()]).toEqual([[], true]);
   });
 
   test("with another attribution line asks, as that line says whose decision the text is", async () => {
@@ -655,8 +702,8 @@ describe("where it is shown", () => {
     const at = new Date(github.issues[0]!.updated_at).toISOString().replace(".000Z", "Z");
     const { remote_edits, untrusted } = await tool("issue_get", { id: issueId() });
     expect(remote_edits).toEqual([
-      { id: expect.any(String), target: { kind: "issue", id: issueId() }, field: "title", mine: "Mine", theirs: "Theirs", editors: [{ login: "ann", at }], sure: true, token: expect.any(String), state: "open", why: null },
-      { id: expect.any(String), target: { kind: "comment", id: mirrored("comment", "C1").id }, field: "body", mine: "Mine", theirs: "Their comment", editors: [{ login: "ann", at: expect.any(String) }], sure: true, token: expect.any(String), state: "open", why: null },
+      { id: expect.any(String), target: { kind: "issue", id: issueId() }, field: "title", mine: "Mine", theirs: "Theirs", editors: [{ login: "ann", at, yours: false }], sure: true, token: expect.any(String), state: "open", why: null },
+      { id: expect.any(String), target: { kind: "comment", id: mirrored("comment", "C1").id }, field: "body", mine: "Mine", theirs: "Their comment", editors: [{ login: "ann", at: expect.any(String), yours: false }], sure: true, token: expect.any(String), state: "open", why: null },
     ]);
     expect(untrusted).toContain("In remote_edits, theirs is");
     await answer(remote_edits.slice(0, 1), "mine");

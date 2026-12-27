@@ -187,6 +187,25 @@ describe("somebody else's edit no poll has seen", () => {
     expect(usersTexts().filter(holdsHers)).toEqual([]);
   });
 
+  test("that a send whose answer was lost replaced does not come back into the user's side of the next conflict", async () => {
+    editedBy("ann", { body: HERS });
+    await update({ body: MINE });
+    const keepMine = async () => update({ body: MINE, replace_remote: { body: changes()[0]!.theirs!.token } });
+    github.inTheWay.editing = () => timedOut;
+    await keepMine();
+    github.inTheWay = { edited: () => timedOut };
+    await poll();
+    await keepMine();
+    github.inTheWay = {};
+    for (let round = 0; round < 3; round += 1) {
+      await poll();
+      if (changes()[0]?.state === "conflict") await keepMine();
+    }
+    const sides = store.pendingChanges.list(id()).flatMap((change) => store.history(change.id)).flatMap(({ data }) => ("value" in data ? [data.value] : []));
+    expect([plain(issue.body), body(), changes()]).toEqual([MINE, MINE, []]);
+    expect([...sides, ...usersTexts()].filter(holdsHers)).toEqual([]);
+  });
+
   test("that GitHub's answer to the user's change shows is noted, not taken", async () => {
     github.inTheWay.edited = () => {
       github.inTheWay = {};
@@ -248,7 +267,7 @@ describe("an outcome ticked on GitHub that no poll has seen", () => {
     await poll();
     expect([issue.state, row().state]).toEqual(["open", "open"]);
     const [ticks] = ticksToConfirm(store, id());
-    expect(ticks).toMatchObject({ outcomes: ["It works"], editors: [{ login: "ann" }] });
+    expect(ticks).toMatchObject({ outcomes: [{ outcome: "It works", tickedBy: { login: "ann" } }] });
     await runTool("issue_confirm_ticks", store, HUMAN, { ids: [ticks!.id] }, { projectDir: dir, remoteIssues: github.writer });
     expect([issue.state, row().state]).toEqual(["closed", "closed"]);
   });

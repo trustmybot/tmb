@@ -6,7 +6,7 @@ import type { ActivityProbe, CommandPlans, ProjectConnections, Questionnaire, Qu
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
-import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type RemoteEdit, type RemoteEditJudgment, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type RemoteEdit, type RemoteEditJudgment, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task, type TextEditor } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
@@ -199,7 +199,7 @@ export type RemoteIssueTarget = HumanEditTarget | OwnMoveTarget;
  * `changedBy` the login that set it, null when the remote names none; `token` stands for the value, to replace it once shown. `asRead`: it
  * is the value the record read, so only a guard on it makes it a conflict.
  */
-export type RemoteIssueConflict = { field: RemoteIssueField; theirs: FieldValue; changedAt: string; changedBy: string | null; token: string; asRead?: true };
+export type RemoteIssueConflict = { field: RemoteIssueField; theirs: FieldValue; changedAt: string; changedBy: string | null; token: string; asRead?: true; editors?: readonly TextEditor[]; sure?: boolean };
 
 /** A list of label names or logins as one text, whatever its order and letter case, as GitHub reads a label's name and a login. */
 export const namesKey = (names: readonly string[]): string => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());

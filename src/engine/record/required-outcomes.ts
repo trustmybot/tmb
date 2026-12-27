@@ -54,10 +54,13 @@ export function requiredOutcomes(body: string): RequiredOutcomes | null {
   return outcomes.sections === 0 ? null : outcomes;
 }
 
+/** The outcomes `body` lists as met. */
+export const metOutcomes = (body: string): string[] => requiredOutcomes(body)?.met ?? [];
+
 /** The outcomes `after` shows as met that `before` does not, or shows less often. */
 export function newlyMet(before: string, after: string): string[] {
-  const left = [...(requiredOutcomes(before)?.met ?? [])];
-  return (requiredOutcomes(after)?.met ?? []).filter((outcome) => {
+  const left = metOutcomes(before);
+  return metOutcomes(after).filter((outcome) => {
     const at = left.indexOf(outcome);
     if (at >= 0) left.splice(at, 1);
     return at < 0;

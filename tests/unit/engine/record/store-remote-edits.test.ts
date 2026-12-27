@@ -54,7 +54,7 @@ test("a text has one live row, which a later text takes over with a new token, t
   expect(arrive(store, owner, "Theirs")).toBe(true);
   const first = remoteEdits.liveOf(owner, "body")!;
   expect(first).toMatchObject({ issueId: owner.issueId, commentId: null, theirs: "Theirs", state: "checking", editors: null, sure: null, remoteUpdatedAt: AT });
-  expect(remoteEdits.judge(SYNCER, first, { state: "open", editors: [{ login: "ann", at: AT }], sure: true })).toBe(true);
+  expect(remoteEdits.judge(SYNCER, first, { state: "open", editors: [{ login: "ann", at: AT, yours: false }], sure: true })).toBe(true);
   const events = store.history(first.id).length;
   expect(arrive(store, owner, "Theirs\r\n")).toBe(true);
   expect(store.history(first.id)).toHaveLength(events);
@@ -67,7 +67,7 @@ test("a text has one live row, which a later text takes over with a new token, t
   expect(remoteEdits.judge(SYNCER, first, { state: "taken", editors: [], sure: true })).toBe(false);
 
   arrive(store, owner, "Another title", "title");
-  expect(remoteEdits.toAsk(String(store.mirror.rowOf("issue", owner.issueId)!.repo_id)).map(({ field }) => field)).toEqual(["body", "title"]);
+  expect(remoteEdits.toAsk().map(({ field }) => field)).toEqual(["body", "title"]);
   expectRebuildEqual(store);
 });
 
@@ -97,16 +97,15 @@ test("a text found to be no edit is not noted again, and one on an item gone fro
   store = openTestStore();
   const { remoteEdits } = store;
   const owner = mirroredIssue(store);
-  const repoId = String(store.mirror.rowOf("issue", owner.issueId)!.repo_id);
   arrive(store, owner, "Older form");
   remoteEdits.judge(SYNCER, remoteEdits.liveOf(owner, "body")!, { state: "gone", editors: [], sure: true });
   expect(arrive(store, owner, "Older form")).toBe(true);
   expect(remoteEdits.liveOf(owner, "body")).toBeNull();
 
   arrive(store, owner, "An edit");
-  expect(remoteEdits.toAsk(repoId)).toHaveLength(1);
+  expect(remoteEdits.toAsk()).toHaveLength(1);
   store.mirror.updateMirrored(SYNCER, "issue", owner.issueId, { remote_gone_at: AT });
-  expect(remoteEdits.toAsk(repoId)).toEqual([]);
+  expect(remoteEdits.toAsk()).toEqual([]);
 });
 
 test("the user's answer settles the row, with their words on its event alone; why a kept text was not sent is noted once and ends with the next answer", () => {
@@ -151,21 +150,22 @@ test("an outcome's tick is that of the text that ticked it last, and waits until
   const body = (...ticked: string[]) => `## Required outcomes\n\n${["A", "B"].map((name) => `- [${ticked.includes(name) ? "x" : " "}] ${name}`).join("\n")}`;
   const owner = { issueId: mirror.createMirrored(SYNCER, "issue", { title: "Mine", body: body(), remote: "github.com/acme/app", remote_id: "I_7", remote_url: ADDRESS }) };
   const write = (text: string) => mirror.updateMirrored(SYNCER, "issue", owner.issueId, { body: text });
-  const tick = (login: string, before: string, after: string): string => {
+  const tick = (login: string, before: string, after: string, outcome: string): string => {
+    const editor = { login, at: AT, yours: false };
     remoteEdits.arrive(SYNCER, owner, { field: "body", inForce: before, theirs: after, attribution: NO_LINE, address: ADDRESS, remoteUpdatedAt: AT });
     const edit = remoteEdits.liveOf(owner, "body")!;
-    remoteEdits.judge(SYNCER, edit, { state: "ticked", editors: [{ login, at: AT }], sure: true });
+    remoteEdits.judge(SYNCER, edit, { state: "ticked", editors: [editor], sure: true, tickers: new Map([[outcome, editor]]) });
     write(after);
     return edit.id;
   };
-  const waiting = () => unconfirmedTicks(store!, owner.issueId).map(({ edit, outcomes }) => [edit.editors![0]!.login, outcomes]);
-  const first = tick("ann", body(), body("A"));
-  tick("bob", body("A"), body("A", "B"));
-  expect(waiting()).toEqual([["ann", ["A"]], ["bob", ["B"]]]);
+  const waiting = () => unconfirmedTicks(store!, owner.issueId).map(({ outcomes }) => outcomes.map(({ outcome, tickedBy }) => [tickedBy!.login, outcome]));
+  const first = tick("ann", body(), body("A"), "A");
+  tick("bob", body("A"), body("A", "B"), "B");
+  expect(waiting()).toEqual([[["ann", "A"]], [["bob", "B"]]]);
   write(`${body("A", "B")}\n\nMore`);
   expect(waiting()).toHaveLength(2);
   remoteEdits.confirm(HUMAN, first);
-  expect(waiting()).toEqual([["bob", ["B"]]]);
+  expect(waiting()).toEqual([[["bob", "B"]]]);
   write(body("A"));
   expect(waiting()).toEqual([]);
   write(body("A", "B"));

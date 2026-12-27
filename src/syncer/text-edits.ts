@@ -1,5 +1,6 @@
 // Who edited an issue's title or text, or a comment's text: the versions GitHub keeps of each, asked for by the item's
-// id, and who other than the user made one since a given text. Writes nothing to the record.
+// id, and who made one since a given text. Writes nothing to the record.
+import type { TextEditor } from "../engine/index.ts";
 import { itemType, type LackableFields, lackedOf, login, type Repo, text, textOrNull } from "./github.ts";
 import { isByAccount } from "./mentions.ts";
 import { askNodes, type NodesAnswer } from "./reader.ts";
@@ -101,18 +102,18 @@ export async function readTextEdits(options: { repo: Repo; ask: Ask; ids: readon
   return { edits, requests, failure, rejected };
 }
 
-/** Who else edited a text: each edit by somebody other than the user, newest first. Not `sure` when there may be others the remote did not tell of. */
-export type OtherEdits = { others: Omit<TextVersion, "text">[]; sure: boolean };
+/** Who edited a text, newest first, the user among them. Not `sure` when there may be other edits, which the remote did not tell of. */
+export type EditsSince = { edits: TextEditor[]; sure: boolean };
 
 /**
- * The edits made by anybody but `logins` since the text in force, by its `versions`, newest first: those newer than the
+ * The edits made since the text in force, by its `versions`, newest first, those by `logins` as the user's: the ones newer than the
  * newest version that says the same as `inForce`. Where none read does, or a version whose text is not known comes before
  * it, every version read counts and the answer is not sure. An account the remote no longer names is somebody else.
  */
-export function othersSince(field: "title" | "body", inForce: string, versions: readonly TextVersion[], logins: ReadonlySet<string>): OtherEdits {
+export function editsSince(field: "title" | "body", inForce: string, versions: readonly TextVersion[], logins: ReadonlySet<string>): EditsSince {
   const wanted = keyOf(field, inForce);
   const end = versions.findIndex((version) => version.text === null || keyOf(field, version.text) === wanted);
   const sure = end !== -1 && versions[end]!.text !== null;
-  const others = (sure ? versions.slice(0, end) : versions).filter(({ login: author }) => !isByAccount({ author }, logins)).map(({ login: author, at }) => ({ login: author, at }));
-  return { others, sure };
+  const edits = (sure ? versions.slice(0, end) : versions).map(({ login: author, at }) => ({ login: author, at, yours: isByAccount({ author }, logins) }));
+  return { edits, sure };
 }

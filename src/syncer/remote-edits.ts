@@ -1,14 +1,33 @@
 // Who made the edits found on the remote of the user's own texts, which the fold noted and did not take: it asks for the versions
-// of each, takes those that only the user made, and leaves any other open for the user to answer.
-import { isSameText, loginsByRepo, loginsOfText, type RemoteEdit, type RemoteEditJudgment, repoOfPost, type Store, unattributed, userLogins } from "../engine/index.ts";
+// of each, takes those that only the user made, and leaves any other open for the user to answer, with who made each and who ticked what.
+import { isSameText, loginsByRepo, loginsOfText, metOutcomes, newlyMet, type RemoteEdit, type RemoteEditJudgment, repoOfPost, type Store, type TextEditor, unattributed, userLogins } from "../engine/index.ts";
 import type { Folder } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
+import { isByAccount } from "./mentions.ts";
 import { isAskedOn } from "./posts.ts";
-import { othersSince, readTextEdits, type TextEdits } from "./text-edits.ts";
+import { editsSince, readTextEdits, type TextEdits, type TextVersion } from "./text-edits.ts";
 import type { Ask } from "./transport.ts";
 
 const NOT_THEIRS: RemoteEditJudgment = { state: "taken", editors: [], sure: false };
-const editorOf = ({ login, at }: { login: string | null; at: string }) => ({ login, at });
+
+/**
+ * Who ticked each required outcome that the newest of `versions` shows met and the text in force does not, where the versions tell: the first of
+ * them to show it met since it was last unmet. `editors` has who made each, newest first as they are, and `inForce` is null where it is not
+ * known to be the text right before them. One listed twice is somebody else's where they ticked it either time.
+ */
+function tickersOf(versions: readonly TextVersion[], editors: readonly TextEditor[], inForce: string | null): Map<string, TextEditor> {
+  const tickers = new Map<string, TextEditor | null>();
+  let before = inForce;
+  for (const [at, { text }] of [...versions.entries()].reverse()) {
+    const met = new Set(text === null ? [] : metOutcomes(text));
+    for (const outcome of tickers.keys()) if (text !== null && !met.has(outcome)) tickers.delete(outcome);
+    for (const outcome of text === null ? [] : before === null ? met : newlyMet(before, text)) {
+      if (!tickers.has(outcome) || tickers.get(outcome)?.yours === true) tickers.set(outcome, before === null ? null : editors[at]!);
+    }
+    before = text;
+  }
+  return new Map([...tickers].filter((each): each is [string, TextEditor] => each[1] !== null));
+}
 
 /**
  * What the remote's answer on the versions of a text says of the edit `theirs` over the text in force; null where it gave none, so it is
@@ -23,13 +42,20 @@ export function judgeEdit({ field, theirs }: Pick<RemoteEdit, "field" | "theirs"
   if (newest === undefined) return edits.more ? { state: "open", editors: [], sure: false } : { state: "gone", editors: [], sure: true };
   const isTextOf = (text: string) => (version: { text: string | null }) => version.text !== null && isSameText(field, version.text, text);
   // It was put back since it was read.
-  if (isTextOf(inForce)(newest)) return { state: "gone", editors: [editorOf(newest)], sure: true };
-  const { others, sure } = othersSince(field, unattributed(field, inForce), versions, logins);
+  if (isTextOf(inForce)(newest)) return { state: "gone", editors: [{ login: newest.login, at: newest.at, yours: isByAccount({ author: newest.login }, logins) }], sure: true };
+  const { edits: since, sure } = editsSince(field, unattributed(field, inForce), versions, logins);
+  const shownAt = versions.slice(0, since.length).findIndex(isTextOf(theirs));
+  const isAllOwn = since.every(({ yours }) => yours);
   // Where every version there ever was is the user's own, it does not matter which of them the record holds.
-  if (others.length > 0 || !(sure || !edits.more)) return { state: "open", editors: others, sure };
-  const since = sure ? versions.slice(0, versions.findIndex(isTextOf(inForce))) : versions;
-  const own = newest.text === null ? newest : since.find(isTextOf(theirs));
-  return own === undefined ? { state: "open", editors: [], sure: false } : { state: "taken", editors: [editorOf(own)], sure: true };
+  if (isAllOwn && (sure || !edits.more)) {
+    const own = newest.text === null ? 0 : shownAt;
+    if (own !== -1) return { state: "taken", editors: [since[own]!], sure: true };
+    return { state: "open", editors: since, sure: false };
+  }
+  // The version a text was first written with is no edit of it.
+  const isFirstOwn = !sure && !edits.more && since.at(-1)!.yours;
+  const tickers = field === "title" || shownAt === -1 ? undefined : tickersOf(versions.slice(shownAt, since.length), since.slice(shownAt), sure ? inForce : null);
+  return { state: "open", editors: isFirstOwn ? since.slice(0, -1) : since, sure, ...(tickers === undefined ? {} : { tickers }) };
 }
 
 /**

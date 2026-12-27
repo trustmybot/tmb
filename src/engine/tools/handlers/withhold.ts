@@ -1,7 +1,7 @@
 // What a tool's answer gives of a post by a stranger (`PostRow` 4 in record/post-row.ts): who wrote it,
 // their role, the link and the facts the remote sets, and none of the words the stranger chose. The
 // record keeps every word, and the code's own logic reads it there; only the answers go through here.
-import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store, TextEditor } from "../../record/index.ts";
+import { type Comment, type FailedCheck, type Issue, type IssueProgress, type IssueSummary, keptEditors, type PullRequest, type PullRequestReview, type SearchHit, type StoredEvent, type Store } from "../../record/index.ts";
 import { postRow, repoOfPost, reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
 import { type LoginsByRepo, loginsByRepo, type Settings } from "../../workspace/index.ts";
 import type { ShownPendingChange } from "../errors.ts";
@@ -193,9 +193,9 @@ export class TextWithholder {
         isNamed = false;
       }
       if (typeof data.editors !== "string") continue;
-      const editors = JSON.parse(data.editors) as TextEditor[];
+      const editors = keptEditors(data.editors);
       const stranger = editors.map(({ login }) => writer(login)).find((each) => each.row === 4);
-      if (stranger !== undefined || (editors.length === 0 && data.sure !== true)) return stranger ?? writer(null);
+      if (stranger !== undefined || (data.sure !== true && editors.every(({ yours }) => yours))) return stranger ?? writer(null);
       isNamed = true;
     }
     return isNamed ? null : writer(null);
