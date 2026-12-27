@@ -13,7 +13,7 @@ setUpEachTest();
 
 const CHECK = "github guards";
 const PROTECTION = "repos/acme/app/branches/main/protection";
-const RULES = "repos/acme/app/rules/branches/main";
+const RULES = "repos/acme/app/rules/branches/main?per_page=100";
 
 /** A fake GitHub that answers each endpoint from `answers`, and keeps what was asked. */
 function fakeGithub(answers: Record<string, GhResult>): { asked: string[]; githubApi: (repoDir: string, repo: GithubRepo, endpoint: string) => GhResult } {

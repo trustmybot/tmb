@@ -18,7 +18,8 @@ import { addDetachedWorktree, type DetachedWorktree, removeDetachedWorktree } fr
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
-import { behindBase, checksOf, docReviewOf, docsOnlyAt, featureBriefOf, heldBaseOf, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { ReviewBaseRule } from "./review-base.ts";
+import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, heldBaseOf, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
@@ -47,11 +48,15 @@ import { PANEL_REPORT, panelAt, PLANNER_ROLE } from "../../record/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
 export class FeatureReviewService {
+  private readonly baseRule: ReviewBaseRule;
+
   constructor(
     private readonly store: Store,
     private readonly actor: Actor,
     private readonly context: OperationContext,
-  ) {}
+  ) {
+    this.baseRule = new ReviewBaseRule(store, context.githubApi);
+  }
 
   /**
    * Keeps the standard or deep review that the planner's or the user's call asks for as the branch's, in place of the one
@@ -64,7 +69,7 @@ export class FeatureReviewService {
     const feature = this.requireFeature(name);
     const { review } = asked;
     if (review === undefined || review === PANEL_REVIEW || !opensReviews(actor) || !takesReview(feature)) return;
-    panelChangeOf(store, this.context.projectDir, actor, feature, featureTip(featureDir(store, this.context.projectDir, feature), feature), asked);
+    panelChangeOf(store, this.baseRule, this.context.projectDir, actor, feature, featureTip(featureDir(store, this.context.projectDir, feature), feature), asked);
     if (review !== feature.openedReview) store.updateFeature(actor, feature.id, { openedReview: review });
   }
 
@@ -86,7 +91,7 @@ export class FeatureReviewService {
       const feature = this.requireOpenFeature(name, `it takes no review, so ${REVIEW_NOT_OPENED.notDone}`);
       const dir = featureDir(store, projectDir, feature);
       const tip = featureTip(dir, feature);
-      panelChangeOf(store, projectDir, actor, feature, tip, asked);
+      panelChangeOf(store, this.baseRule, projectDir, actor, feature, tip, asked);
       return { feature, dir, tip };
     };
     const checked = () => {
@@ -95,7 +100,7 @@ export class FeatureReviewService {
       if (review === PANEL_REVIEW && panelAt(feature, tip) !== null) return { feature, dir, tip, base: heldBaseOf(store, dir, feature, tip, REVIEW_NOT_OPENED.notDone) };
       refuseReviewWithOpenTasks(store, feature, REVIEW_NOT_OPENED.notDone, "opens the review again");
       requireTipTmbMade(store, dir, feature, tip, REVIEW_NOT_OPENED);
-      return { feature, dir, tip, base: requireTipHoldsBase(store, dir, feature, tip, REVIEW_NOT_OPENED.notDone) };
+      return { feature, dir, tip, base: this.baseRule.require(dir, feature, tip, REVIEW_NOT_OPENED.notDone) };
     };
     const now = read();
     const strategy = stricterReview(review, reviewPicksOf(store, now.feature).value);
@@ -123,8 +128,9 @@ export class FeatureReviewService {
     const facts = featureBriefOf(store, this.context.projectDir, named);
     const featureRepo = featureDir(store, this.context.projectDir, named);
     const docsOnly = docsOnlyAt(store, featureRepo, named, facts.tip) ? { docsOnly: true as const, docsOnlyMeans: DOCS_ONLY_MEANS } : {};
-    const brief = { ...facts, ...docsOnly, ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
-    const change = panelChangeOf(store, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
+    const lacksBase = facts.base !== null && !facts.holdsBase && takesReview(named) ? this.lacksBaseOf(featureRepo, named, facts.tip) : {};
+    const brief = { ...facts, ...lacksBase, ...docsOnly, ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
+    const change = panelChangeOf(store, this.baseRule, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
     const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase);
     // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
     const strategy = asked.review !== undefined && opensReviews(actor) ? stricterReview(asked.review, brief.review.value) : brief.review.value;
@@ -140,7 +146,7 @@ export class FeatureReviewService {
     if (blockedBy !== undefined) {
       const dir = featureDir(store, this.context.projectDir, found);
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
-      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
+      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, this.baseRule, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
     const { open, tests } = testsOf(panel === null ? strategy : PANEL_REVIEW);
     if (panel !== null) return this.panelBrief(found, open ? brief : unopened(brief), panel, open, tests);
@@ -165,6 +171,14 @@ export class FeatureReviewService {
     return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 
+  /** What the brief says of a tip that lacks its base's: whether a review of it holds all the same, and why. */
+  private lacksBaseOf(dir: string, feature: Feature, tip: string): Pick<FeatureBrief, "lacksBase"> {
+    const standing = this.baseRule.standingOf(dir, feature, tip);
+    if (!standing.lacks) return {};
+    const { holds: reviewHolds, why } = standing;
+    return { lacksBase: { reviewHolds, why: why === "" ? `${hasOrigin(dir) ? `GitHub names no merge queue on ${feature.baseBranch}` : "the repository has no remote named origin, so no merge queue merges the branch"}, so a review takes only a tip that holds the base's` : why } };
+  }
+
   /**
    * The brief at a tip that holds a panel, which judges the whole branch: the reviewer's own part, in its own
    * worktree, or for anyone else the panel as it stands, the starts to make and, once it is open, the ruling's checklist. While its
@@ -179,7 +193,7 @@ export class FeatureReviewService {
       return { ...brief, ...checksOf(store, found, brief.tip), tests, reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
     };
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
-      const status = panelStatusOf(store, dir, state, actor.kind === "agent" && open ? panelStartsOf(store, actor, context, state) : undefined);
+      const status = panelStatusOf(store, this.baseRule, dir, state, actor.kind === "agent" && open ? panelStartsOf(store, actor, context, state) : undefined);
       const ruling = rulingOpen(state);
       const review = ruling ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
       return { ...sharedFor(ruling ? "checklist" : "range"), panel: status, checklist: ruling ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
@@ -247,7 +261,7 @@ export class FeatureReviewService {
       requireTipTmbMade(store, dir, feature, tip);
       // A ruling is on the panel's own commit, against the base that commit holds, wherever the base went since; the commit the suite compared with stays.
       const heldBase = (): string => before?.base ?? heldBaseOf(store, dir, feature, tip, "the verdict was not recorded");
-      const base = part !== null ? null : ruling ? heldBase() : requireTipHoldsBase(store, dir, feature, tip, "the verdict was not recorded");
+      const base = part !== null ? null : ruling ? heldBase() : this.baseRule.require(dir, feature, tip, "the verdict was not recorded");
       if (!ruling) refuseReviewerWhoWrote(store, actor, feature);
       // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
       // names the branch, since a branch review's start prompt may not name it (trustmybot/tmb#135, trustmybot/tmb#459).
@@ -300,8 +314,8 @@ export class FeatureReviewService {
     // The verdict is recorded, so the review worktree has done its work.
     const cleanupProblem = removeReviewWorktree(store, this.context.projectDir, feature);
     const covered = given.verdict === "pass";
-    // Only a ruling can be on a tip behind its base; a pass there says so in what it waits for.
-    const behind = covered || !ruling ? null : behindBase(store, dir, feature, tip);
+    // Only a ruling can be on a tip whose base must be merged in; a pass there says so in what it waits for.
+    const behind = covered || !ruling ? null : this.baseRule.behind(dir, feature, tip);
     const { localMerge, next } = covered
       ? this.afterCoverage(feature, dir, tip)
       : { localMerge: null, next: `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again${behind?.moved === true ? `. The base moved: ${behind.why}` : ""}` };
@@ -315,7 +329,7 @@ export class FeatureReviewService {
   private afterCoverage(feature: Feature, dir: string, tip: string): { localMerge: LocalMerge | null; next: string } {
     const open = this.store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
     // The verdict or waiver is already recorded, so a base that cannot be read is a reason to wait, not a refusal.
-    const waits = open.length > 0 ? `${open.length} task(s) on ${feature.name} are not done yet` : (behindBase(this.store, dir, feature, tip)?.why ?? null);
+    const waits = open.length > 0 ? `${open.length} task(s) on ${feature.name} are not done yet` : (this.baseRule.behind(dir, feature, tip)?.why ?? null);
     if (hasOrigin(dir)) {
       const next = waits === null ? `push ${feature.name} at ${tip} to origin; its pull request into ${feature.baseBranch} may then open, and one already open takes the push` : `the pull request waits: ${waits}`;
       return { localMerge: null, next };
@@ -339,7 +353,7 @@ export class FeatureReviewService {
       requireTipTmbMade(store, dir, feature, commit, WAIVER_NOT_RECORDED);
       // A waived review drops what its strategy adds, so only the tests every review runs count; they may compare the tip with the base it holds.
       const suites = suitesOfReview(store, dir, feature, LOWEST_REVIEW, commit);
-      const base = suites.length === 0 ? null : requireTipHoldsBase(store, dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
+      const base = suites.length === 0 ? null : this.baseRule.require(dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
       const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED).map((task) => task.id);
       return { feature, dir, commit, suites, base, open };
     };

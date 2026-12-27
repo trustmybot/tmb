@@ -63,7 +63,7 @@ Tick each in your working notes; the delivery report names one you could not tic
 
 ```markdown
 - [ ] Every task on the branch done or abandoned, its unfinished items settled
-- [ ] The base branch merged in, and a pass or the user's waiver on the pushed tip
+- [ ] The base branch merged in, or the brief's `lacksBase.reviewHolds` true, and a pass or the user's waiver on the pushed tip
 - [ ] The design fit judged; in a deep review of a branch that is not `docsOnly`, the system review run
 - [ ] Each item of the issue's checklist ticked with evidence, or named as left open
 - [ ] The docs say what the branch now does
