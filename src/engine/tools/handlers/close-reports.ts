@@ -9,6 +9,7 @@ import { isDocsFile, lacksBaseGraph, noGraph, openView, repoOfRow } from "../../
 import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, notReadNote, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
+import { changesAtClose, CLOSE_READ_MAX_OUTPUT_BYTES } from "./changed-files.ts";
 import { projectPrefix } from "./task-brief.ts";
 
 /** The changelog a repo keeps, at its root; another name or place is not looked for. */
@@ -21,14 +22,9 @@ const MARKDOWN_PATHSPECS = ["*.md", "*.markdown", ":(exclude,glob)**/node_module
 /** A Markdown file at the task's commit that still names a path the commit deleted or renamed, both relative to the repo's top. */
 export type StaleDoc = { doc: string; path: string };
 
-// A task's diff, `diff -U0` above all, can pass spawnSync's default buffer of about 1 MB, and a read
-// over it fails with ENOBUFS and the close skips its reports (trustmybot/tmb#684). 64 MB, as
-// file-issues.ts allows for the files its commits changed.
-const GIT_READ_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
-
 /** Runs a git read in the worktree with room for a large diff. */
 function gitRead(worktree: string, args: readonly string[]) {
-  return runGit(worktree, args, undefined, { maxOutputBytes: GIT_READ_MAX_OUTPUT_BYTES });
+  return runGit(worktree, args, undefined, { maxOutputBytes: CLOSE_READ_MAX_OUTPUT_BYTES });
 }
 
 function gitOut(worktree: string, args: readonly string[]): string {
@@ -43,7 +39,7 @@ function nulSeparated(output: string): string[] {
 
 /** Every path the commit changed, relative to the repo's top, both sides of a rename included. */
 function changedPaths(worktree: string, base: string, head: string): string[] {
-  return nulSeparated(gitOut(worktree, ["diff", "--name-only", "--no-renames", "-z", base, head]));
+  return changesAtClose(worktree, base, head).map(({ file }) => file);
 }
 
 /** The repo whose code graph says which of a close's files are tests: `repo` null for the project folder's own graph. */
@@ -90,16 +86,7 @@ export function changelogUntouched(task: Task, base: string, head: string, repoD
 
 /** The old side of each path the commit deleted or renamed. */
 function deletedOrRenamed(worktree: string, base: string, head: string): string[] {
-  // With -z, a record is "status\0path\0", and a rename or copy "status\0old\0new\0".
-  const fields = nulSeparated(gitOut(worktree, ["diff", "--name-status", "-M", "-z", base, head]));
-  const gone: string[] = [];
-  for (let at = 0; at < fields.length; ) {
-    const status = fields[at]!;
-    const twoPaths = status.startsWith("R") || status.startsWith("C");
-    if (status === "D" || status.startsWith("R")) gone.push(fields[at + 1]!);
-    at += twoPaths ? 3 : 2;
-  }
-  return gone;
+  return changesAtClose(worktree, base, head).filter(({ isDeleted }) => isDeleted).map(({ file }) => file);
 }
 
 /** The Markdown files at `head` holding `text`, relative to the repo's top. */

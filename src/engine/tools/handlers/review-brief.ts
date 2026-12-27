@@ -13,6 +13,7 @@ import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, re
 import { shortTaskId, specOf, WORKTREES_DIR } from "./task-brief.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { HandlerError } from "../errors.ts";
+import { changesBetween, WHOLE_LIST } from "./changed-files.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type BaseMerge, type BriefCheck, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
@@ -187,23 +188,6 @@ export function holdsOwnCommit(store: Store, dir: string, feature: Feature, tip:
     throw error;
   }
   return !isAncestor(dir, tip, base);
-}
-
-/** What keeps a list of changed files whole whatever git settings the repo or the user has, as one that hides submodules. */
-const WHOLE_LIST = ["--no-renames", "--ignore-submodules=none", "--no-relative", "-z"];
-
-/** Git's file modes of a path that does not exist on a side, and the start of an ordinary file's; a symlink's or a submodule's is neither. */
-const [NO_FILE_MODE, ORDINARY_FILE_MODE] = ["000000", "100"];
-
-/** The paths `from`..`to` changes, a rename as its two paths, each with whether it is an ordinary file on each side it exists; null when git cannot say. */
-export function changesBetween(dir: string, from: string, to: string): { file: string; isOrdinary: boolean }[] | null {
-  const diff = runGit(dir, ["diff", "--raw", ...WHOLE_LIST, from, to, "--"]);
-  if (!diff.ok) return null;
-  // Each entry is two fields: ":<old mode> <new mode> <old id> <new id> <status>", then the path.
-  return [...diff.stdout.matchAll(/:(\d+) (\d+) [^\0]*\0([^\0]+)\0/gu)].map(([, before, after, file]) => ({
-    file: file!,
-    isOrdinary: [before!, after!].every((mode) => mode === NO_FILE_MODE || mode.startsWith(ORDINARY_FILE_MODE)),
-  }));
 }
 
 /** The paths of changesBetween; empty when git cannot say. */
