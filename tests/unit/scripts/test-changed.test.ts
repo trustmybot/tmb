@@ -925,15 +925,64 @@ process.exit(first ? 1 : status!);
         });
       });
 
-      test("runs the wide pick for a file whose tests only reach it, through another file or by no import", () => {
-        const run = fixed(() => write("src/a/deep.ts", "export const deep = 2;\n"), {
-          before: () => {
-            around();
-            write("src/a/deep.ts", "export const deep = 1;\n");
-            write("src/a/mid.ts", `export { deep as a } from "./deep.ts";\n`);
-          },
+      describe("for a changed code file that no unit test touches directly", () => {
+        const editDeep = () => write("src/a/deep.ts", "export const deep = 2;\n");
+        const said = (output: string) => output.split("\n").filter((line) => line.includes("no unit test touches src/a/deep.ts directly"));
+        /** deep.ts, which mid.ts imports, which outer.ts imports, and a file that imports only its type. */
+        function chain(): void {
+          around();
+          write("src/a/deep.ts", "export const deep = 1;\n");
+          write("src/a/mid.ts", `export const a = 1;\nexport const load = () => import("./deep.ts");\n`);
+          write("src/b/outer.ts", `export { a } from "../a/mid.ts";\n`);
+          stub("tests/unit/b/outer.test.ts", "outer", `import { a } from "../../../src/b/outer.ts";`, "a;");
+          write("src/b/typed.ts", `import type { deep } from "../a/deep.ts";\nexport const typed: typeof deep | 0 = 0;\n`);
+          stub("tests/unit/b/typed.test.ts", "typed", `import { typed } from "../../../src/b/typed.ts";`, "typed;");
+        }
+
+        test("runs the tests of the nearest files that import it, none from further out, and says how many", () => {
+          const run = fixed(editDeep, { before: chain });
+          expect(run.ran).toEqual(["lint", "mid"]);
+          expect(said(run.output)).toEqual([expect.stringMatching(/nearest tests run.*: 1 test files\.$/)]);
         });
-        expect(run.ran).toEqual(["by-path", "deeper", "lint", "mid", "named"]);
+
+        test("goes outwards past an importer with no test, one in a circle included", () => {
+          const run = fixed(editDeep, {
+            before: () => {
+              chain();
+              rmSync(path.join(repo, "tests/unit/a/mid.test.ts"));
+              write("src/a/deep.ts", `export const deep = 1;\nexport const back = () => import("./mid.ts");\n`);
+            },
+          });
+          expect(run.ran).toEqual(["lint", "outer"]);
+        });
+
+        test("runs the wide pick when no importer's test reaches it, beside the nearest tests of another file", () => {
+          const run = fixed(() => (editDeep(), write("src/b/far.ts", "export const far = 2;\n")), {
+            before: () => {
+              around();
+              write("src/a/deep.ts", "export const deep = 1;\n");
+              write("src/a/lonely.ts", `export { deep } from "./deep.ts";\n`);
+              write("src/b/far.ts", "export const far = 1;\n");
+              write("src/b/near.ts", `export { far } from "./far.ts";\n`);
+              stub("tests/unit/b/near.test.ts", "near", `import { far } from "../../../src/b/near.ts";`, "far;");
+            },
+          });
+          expect(run.ran).toEqual(["by-path", "deeper", "lint", "named", "near"]);
+          expect(said(run.output)).toEqual([expect.stringMatching(/wide pick runs: 3 test files\.$/)]);
+        });
+
+        test("runs the wide pick when it was deleted, though a file still imports it", () => {
+          const run = fixed(() => rmSync(path.join(repo, "src/a/deep.ts")), {
+            // In dev, as a file that only the branch had counts for nothing once it is gone.
+            dev: () => {
+              chain();
+              git(repo, "add", "-A");
+              git(repo, "commit", "-qm", "on dev");
+              git(repo, "update-ref", DEV, "HEAD");
+            },
+          });
+          expect(run.ran).toEqual(["a", "a-other", "by-path", "deeper", "lint", "mid", "named"]);
+        });
       });
 
       test("runs the tests that use a changed helper through another when none uses it itself", () => {
