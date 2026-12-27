@@ -906,6 +906,46 @@ process.exit(first ? 1 : status!);
         expect(run.ran).toEqual(["joins", "lint"]);
       });
 
+      describe("in a folder whose tests load their file by a computed path", () => {
+        const PANEL = "src/dashboard/web/shared/Panel.tsx";
+        const loads = () => {
+          write(PANEL, "export const Panel = 1;\n");
+          write("src/dashboard/web/shared/Card.tsx", "export const Card = 1;\n");
+          stub("tests/unit/dashboard/pins.test.ts", "pins", `import path from "node:path";\nconst PANEL = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "Panel.tsx");`, "import(PANEL);");
+        };
+
+        test("runs the test that names the changed code file by its path, and no other", () => {
+          expect(fixed(() => write(PANEL, "export const Panel = 2;\n"), { before: loads }).ran).toEqual(["lint", "pins"]);
+        });
+
+        test("runs the wide pick for the changed file that no test touches directly, and says so", () => {
+          const run = fixed(() => (write("src/dashboard/web/shared/Card.tsx", "export const Card = 2;\n"), editA()), { before: () => (loads(), around()) });
+          expect(run.ran).toEqual(["a", "dashboard", "direct", "lint", "named", "pins"]);
+          expect(run.output).toContain("no unit test touches src/dashboard/web/shared/Card.tsx directly");
+        });
+      });
+
+      test("runs the wide pick for a file whose tests only reach it, through another file or by no import", () => {
+        const run = fixed(() => write("src/a/deep.ts", "export const deep = 2;\n"), {
+          before: () => {
+            around();
+            write("src/a/deep.ts", "export const deep = 1;\n");
+            write("src/a/mid.ts", `export { deep as a } from "./deep.ts";\n`);
+          },
+        });
+        expect(run.ran).toEqual(["by-path", "deeper", "lint", "mid", "named"]);
+      });
+
+      test("runs the tests that use a changed helper through another when none uses it itself", () => {
+        const run = fixed(() => (write("tests/lib/helper.ts", "export const helper = 2;\n"), editA()), {
+          before: () => {
+            write("tests/lib/wraps.ts", `export { helper } from "./helper.ts";\n`);
+            stub("tests/unit/a/wrapped.test.ts", "wrapped", `import { helper } from "../../lib/wraps.ts";`, "helper;");
+          },
+        });
+        expect(run.ran).toEqual(["a", "lint", "wrapped"]);
+      });
+
       test("runs the tests that use a changed helper themselves, one under tests/lib in the changed modules only", () => {
         const run = fixed(
           () => {

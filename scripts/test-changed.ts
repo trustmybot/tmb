@@ -33,9 +33,10 @@
 // A later review round names the branch's last clean commit as <base>, which is not in origin/dev as a first round's
 // base is. The change is then a fix, and only the unit tests it touches directly run beside tests/lint, unless it
 // reaches every test: each changed test file, the tests that import a changed file themselves, those named after one
-// (tests/unit/engine/graph/find*.test.ts for src/engine/graph/find.ts), and those that name a changed file that is not
-// code or use a changed helper, themselves. A file that the tip holds as its merge base with origin/dev does came in
-// with a merge of dev and does not count. A line says so. The merge queue runs the wide pick on the combined result.
+// (tests/unit/engine/graph/find*.test.ts for src/engine/graph/find.ts), and those that name a changed file by its path
+// or use a changed helper, themselves. A changed file with no such test takes the wide pick, a first round's, for that
+// file, and a line names it. A file that the tip holds as its merge base with origin/dev does came in with a merge of
+// dev and does not count. A line says so. The merge queue runs the wide pick on the combined result.
 // When origin/dev cannot be read, the pick is the wide one.
 //
 // --deep, which takes both commits, runs integration and workflow tests and nothing else. They start the
@@ -244,14 +245,20 @@ const inside = (file: string, folders: string[]): boolean => folders.some((folde
 
 /**
  * The users of the changed helpers in `folders`, those the rest of the change selects, and in tests/unit/lib when no
- * module changed. A line counts them and the others.
+ * module changed. A line counts them and the others. With `direct`, what usersOf gives for the tests that use a helper
+ * themselves, only those count for each helper that has one to run.
  */
-function testsOfHelpers(changes: Change[], folders: string[], orders: Orders): string[] {
+function testsOfHelpers(changes: Change[], folders: string[], orders: Orders, direct?: Map<string, string[]>): string[] {
   const helpers = helpersIn(changes);
   if (helpers.length === 0) return [];
-  const users = [...new Set(helpers.flatMap((helper) => orders.users.get(helper) ?? []))];
   const near = changes.some(({ file }) => moduleTests(file)) ? folders : [...folders, `${UNIT}/lib`];
-  const run = users.filter((test) => orders.run.includes(test) || (inside(test, near) && !orders.leftOut.includes(test)));
+  const runs = (test: string) => orders.run.includes(test) || (inside(test, near) && !orders.leftOut.includes(test));
+  const usersFor = (helper: string) => {
+    const themselves = direct?.get(helper) ?? [];
+    return themselves.some(runs) ? themselves : (orders.users.get(helper) ?? []);
+  };
+  const users = [...new Set(helpers.flatMap(usersFor))];
+  const run = users.filter(runs);
   console.log(`test:changed: ${helpers.join(", ")} changed: ${run.length} test files under ${UNIT} that use it run, and ${users.length - run.length} in other modules are left out.`);
   return run;
 }
@@ -331,19 +338,17 @@ function valuesBuiltFrom(files: string[], root: string): Set<string> {
 /**
  * The unit test files that name a changed file that is not code by its path, or an exported value built from it, themselves
  * or through files under tests/, and a line that says how many. The path of a file at the repo's top counts for none: tests
- * write files of such a bare name, as README.md, in projects of their own. With `direct`, only the tests that name the
- * path themselves.
+ * write files of such a bare name, as README.md, in projects of their own.
  */
-function testsThatName(changes: Change[], root: string, direct = false): string[] {
+function testsThatName(changes: Change[], root: string): string[] {
   const files = changes.map(({ file }) => file).filter((file) => !CODE.test(file) && !file.startsWith(HELPERS));
   const inFolders = files.filter((file) => file.includes("/"));
-  const values = direct ? new Set<string>() : valuesBuiltFrom(files, root);
+  const values = valuesBuiltFrom(files, root);
   if (inFolders.length === 0 && values.size === 0) return [];
   const named = inFolders.length > 0 ? namePattern(inFolders) : undefined;
   const names = (code: string) => named?.test(code) || (code.match(/[\w$]+/g) ?? []).some((word) => values.has(word));
-  const tests = testFiles(UNIT, root);
-  const users = direct ? tests.filter((test) => names(codeOf(path.join(root, test)))) : testsWhoseCode(names, tests, root);
-  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code${direct ? "" : ", or a value built from it"}.`);
+  const users = testsWhoseCode(names, testFiles(UNIT, root), root);
+  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code, or a value built from it.`);
   return users;
 }
 
@@ -376,16 +381,19 @@ interface Orders {
   users: Map<string, string[]>;
 }
 
-/** Which of ORDER_TESTS run: all for a change to src/syncer, else each that changed itself or uses a changed file under tests/ that only they use. */
+/** Which of ORDER_TESTS a change runs: all for a change to src/syncer, else each that changed itself or uses a changed file under tests/ that only they use. */
 function orderTests(changes: Change[], root: string): Orders {
   const users = usersOf(changes, root);
   const there = ORDER_TESTS.filter((test) => existsSync(path.join(root, test)));
   if (changes.some(({ file }) => file.startsWith("src/syncer/"))) return { run: there, leftOut: [], users };
   const own = [...users.values()].filter((tests) => tests.every((test) => ORDER_TESTS.includes(test))).flat();
   const run = there.filter((test) => own.includes(test) || changes.some(({ file }) => file === test));
-  const leftOut = there.filter((test) => !run.includes(test));
+  return { run, leftOut: there.filter((test) => !run.includes(test)), users };
+}
+
+/** Says which of ORDER_TESTS the whole change leaves out. */
+function reportLeftOut({ leftOut }: Orders): void {
   if (leftOut.length > 0) console.log(`test:changed: left out ${leftOut.join(", ")}: neither src/syncer nor what only they use changed.`);
-  return { run, leftOut, users };
 }
 
 /** Keeps bun from running `files` within the folders it is given. */
@@ -455,45 +463,64 @@ function fixSince(base: string, tip: string, changes: Change[], root: string): C
   return changes.filter(({ file }) => own.has(file));
 }
 
-/** The unit test files that `changes` touch directly: changed themselves, importing, naming or using a changed file themselves, or named after one. */
+/**
+ * The unit test files that `changes` touch directly: changed themselves, importing, naming or using a changed file
+ * themselves, or named after one. A changed file that touches none adds its wide pick, and a line names it.
+ */
 function testsTouched(changes: Change[], tree: string, orders: Orders): string[] {
-  const files = changes.map(({ file }) => file);
-  // Those that use a changed helper under tests/lib are kept to the changed modules, by testsOfHelpers.
-  const imported = new Set(files.filter((file) => !file.startsWith(HELPERS)).map((file) => path.join(tree, file)));
-  const stems = files.filter(moduleTests).map((file) => `${UNIT}/${file.slice(0, file.length - path.extname(file).length).replace(/^src\//, "")}`);
+  const tests = testFiles(UNIT, tree)
+    .filter((test) => !orders.leftOut.includes(test))
+    .map((test) => ({ test, code: codeOf(path.join(tree, test)), imports: new Set(importsOf(path.join(tree, test))) }));
   const users = usersOf(changes, tree, true);
-  const using = new Set([
-    ...testsOfHelpers(changes, files.flatMap((file) => moduleTests(file) ?? []), { ...orders, users }),
-    ...[...users].flatMap(([file, tests]) => (file.startsWith(HELPERS) ? [] : tests)),
-    ...testsThatName(changes, tree, true),
-  ]);
-  const isNamedAfter = (test: string, stem: string) => test.startsWith(stem) && !test.slice(stem.length).includes("/");
-  return testFiles(UNIT, tree).filter(
-    (test) => files.includes(test) || using.has(test) || stems.some((stem) => isNamedAfter(test, stem)) || importsOf(path.join(tree, test)).some((file) => imported.has(file)),
-  );
+  const touchedBy = (file: string): string[] => {
+    const stem = moduleTests(file) && `${UNIT}/${file.slice(0, file.length - path.extname(file).length).replace(/^src\//, "")}`;
+    const isNamedAfter = (test: string) => stem !== undefined && test.startsWith(stem) && !test.slice(stem.length).includes("/");
+    // As in testsThatName, the bare name of a file at the repo's top counts for none.
+    const name = file.includes("/") ? namePattern([file]) : undefined;
+    const using = users.get(file) ?? [];
+    return tests.filter(({ test, code, imports }) => test === file || isNamedAfter(test) || imports.has(path.join(tree, file)) || using.includes(test) || name?.test(code)).map(({ test }) => test);
+  };
+  // Those that use a changed helper under tests/lib are kept to the changed modules, by testsOfHelpers.
+  const touched = new Set(testsOfHelpers(changes, changes.flatMap(({ file }) => moduleTests(file) ?? []), orders, users));
+  const untouched = changes.filter(({ file }) => {
+    if (file.startsWith(HELPERS)) return false;
+    const found = touchedBy(file);
+    for (const test of found) touched.add(test);
+    return found.length === 0;
+  });
+  if (untouched.length > 0) {
+    const wide = widePick(untouched, tree, orderTests(untouched, tree));
+    if (wide.length > 0) console.log(`test:changed: no unit test touches ${untouched.map(({ file }) => file).join(", ")} directly, so the wide pick for that runs too: ${wide.length} test files.`);
+    for (const test of wide) touched.add(test);
+  }
+  return [...touched];
 }
 
-/**
- * The test files that `changes` reach or, when `direct`, touch directly, tests/lint's included, read from `tree`, a checkout
- * of the tip. `--changed` compares with the checked-out files, so the narrowing is done here.
- */
-function testsReached(changes: Change[], tree: string, direct: boolean): string[] {
-  const always = testFiles("tests/lint", tree);
-  const orders = orderTests(changes, tree);
-  const isIn = (test: string) => !orders.leftOut.includes(test);
-  const reason = reasonForAll(changes, tree);
-  if (reason) {
-    console.log(`test:changed: running all of ${UNIT}: ${reason}.`);
-    return [...always, ...testFiles(UNIT, tree).filter(isIn)];
-  }
-  if (direct) return [...always, ...testsTouched(changes, tree, orders).filter(isIn)];
+/** The unit test files that `changes` reach, read from `tree`. `--changed` compares with the checked-out files, so the narrowing is done here. */
+function widePick(changes: Change[], tree: string, orders: Orders): string[] {
   const { narrowed, byPath, whole } = select(changes, tree, orders);
   const changed = new Set(changes.map(({ file }) => path.join(tree, file)));
   const read = new Map<string, string[]>();
   const imports = (file: string) => read.get(file) ?? read.set(file, importsOf(file)).get(file)!;
   const near = narrowed.flatMap((folder) => testFiles(folder, tree)).filter((test) => !byPath.includes(test) && reachesChange(path.join(tree, test), changed, imports));
   const all = whole.flatMap((target) => (TEST_FILE.test(target) ? [target] : testFiles(target, tree)));
-  return [...new Set([...always, ...[...near, ...all].filter(isIn)])];
+  return [...new Set([...near, ...all])].filter((test) => !orders.leftOut.includes(test));
+}
+
+/**
+ * The test files that `changes` reach or, when `direct`, touch directly, tests/lint's included, read from `tree`, a checkout
+ * of the tip.
+ */
+function testsReached(changes: Change[], tree: string, direct: boolean): string[] {
+  const always = testFiles("tests/lint", tree);
+  const orders = orderTests(changes, tree);
+  reportLeftOut(orders);
+  const reason = reasonForAll(changes, tree);
+  if (reason) {
+    console.log(`test:changed: running all of ${UNIT}: ${reason}.`);
+    return [...always, ...testFiles(UNIT, tree).filter((test) => !orders.leftOut.includes(test))];
+  }
+  return [...always, ...(direct ? testsTouched : widePick)(changes, tree, orders)];
 }
 
 /** Why every test of the deep layers must run, or undefined when the changed folders say which do. `tests` are all of them. */
@@ -780,6 +807,7 @@ const changes = changesSince(mergeBase, root);
 // The bun test runs, cheapest first; a failure stops there.
 const runs = [["./tests/lint"]];
 const orders = orderTests(changes, root);
+reportLeftOut(orders);
 const leaveOut = ignoring(orders.leftOut);
 const reason = reasonForAll(changes, root);
 if (reason) {

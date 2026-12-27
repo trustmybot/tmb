@@ -122,14 +122,15 @@ The table says what the command without `--deep` runs. A file that is not code i
 | A unit test file | That file |
 | Any file but a helper under `tests/lib` | The unit tests of any module that import it themselves; a type-only import does not count |
 | `src/<path>.ts`, or a file under `scripts/` or `prompts/` | The unit tests named after it: `tests/unit/<path>*.test.ts`, such as `tests/unit/scripts/labels*.test.ts` for `scripts/labels.ts` |
-| A file that is not code | The unit tests that name its path themselves, not those that name a value built from it |
-| A helper under `tests/lib` | Its users in the changed modules, as in the table above, but only those that use it themselves |
+| Any file but a helper under `tests/lib` or one at the repo's top | The unit tests that name its path themselves, as in the table above for a file that is not code, not those that name a value built from it. So a test that loads a file by a path it builds, as many in `tests/unit/dashboard` do, runs |
+| A file for which no row above gives a unit test | What the table above runs for that file, all of `tests/unit/dashboard` for one under `src/dashboard`. A line names the file |
+| A helper under `tests/lib` | Its users in the changed modules, as in the table above, but only those that use it themselves, unless there are none |
 | A file that the tip holds as its merge base with `origin/dev` does, such as one that only a merge of `dev` changed | Nothing |
 | What runs all of `tests/unit` in the table above | All of `tests/unit` |
 
 - **Example.** A fix changes `src/engine/gates/pr-tests.ts`. A test that imports only `src/engine/gates/index.ts` does not run, and the merge queue runs it.
 - **Edge case.** `origin/dev` cannot be read, as in a clone without it. The pick is the wide one.
-- **Edge case.** The narrow run is not clean. tmb compares the tip with the base in `dev`, and that run takes the wide pick.
+- **Edge case.** The narrow run is not clean. tmb runs the same narrow command in a checkout of the base commit in `dev` too and compares the two. That comparison can refuse the branch, as for a test that fails on the tip and passed on the base. Only when it finds nothing does tmb run the wide pick, from that base, and that result decides.
 
 ### A test file that fails is tried again alone
 
