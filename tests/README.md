@@ -108,6 +108,9 @@ The table says what the command without `--deep` runs. A file that is not code i
 - **Example.** A change in `src/engine` runs engine unit tests only, though the CLI imports the engine.
 - **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
 - **Edge case.** A docs page that no unit test names changes. The review and the merge queue run the lint tests and no unit test.
+- **Example.** A skill's text changes. A test that names `SKILLS`, which the engine builds from the skill files, is selected, though it never names the skill's path.
+- **Edge case.** A test that sees a prompt's words only in the output of a function is not selected by a change to that prompt's text, since functions that use the values are not followed.
+- **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
 
 ### The deep form
 
@@ -124,9 +127,7 @@ A line names the folders left out, which run at a version tag.
 
 - **Example.** A change in `src/syncer` runs `tests/integration/syncer` and what always runs, and leaves out the folders of the adapters, the dashboard and the engine.
 - **Edge case.** A break in one module that only another module's Integration test sees shows at the version tag, unless a command line or workflow test sees it too.
-- **Example.** A skill's text changes. A test that names `SKILLS`, which the engine builds from the skill files, is selected, though it never names the skill's path.
-- **Edge case.** A test that sees a prompt's words only in the output of a function is not selected by a change to that prompt's text, since functions that use the values are not followed.
-- **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
+- **Edge case.** A change under `prompts/` adds no folder. `tests/integration/adapters` holds tests that read the shipped prompts: they run at the version tag, or when `src/adapters` changes too.
 
 ## Rules for every test
 
