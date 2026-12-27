@@ -127,7 +127,7 @@ export class Store {
   readonly audit: AuditRepository;
   /** The rows mirrored from the remote and where each poll stopped: the syncer writes them, and a change tmb first made on the remote. */
   readonly mirror: MirrorRepository;
-  /** The failed checks of pull requests (trustmybot/tmb#864): the syncer adds them. */
+  /** The failed checks of pull requests, base branches and merge queues (trustmybot/tmb#864): the syncer adds them. */
   readonly failedChecks: FailedCheckRepository;
   /** The passed checks of pull requests linked to local work: the syncer adds them. */
   readonly passedChecks: PassedCheckRepository;

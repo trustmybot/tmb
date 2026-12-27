@@ -326,7 +326,7 @@ A record from before schema version 31 named these states `open`, `closed`, `rea
 | `human_feedback` | The pull request's id, or the id of the comment, note or decision on the task's issue that holds the user's words |
 
 - **Given together or not at all.** One without the other is refused, and so is an id of another kind of record. The refusal says what to pass.
-- **Of the same work.** The pull request must be the one of the task's feature branch, or an old task's own. Anything else is refused.
+- **Of the same work.** The pull request must be the one of the task's feature branch, or an old task's own. A failed check on a merge queue's commit must be of such a pull request, one of those the commit held. One on a base branch may be the cause of any task, as its pull requests merged already. Anything else is refused.
 - **Example.** `test` fails on the pull request of `feat/login`. The planner starts a task on that branch with cause `failed_check` and the check's id.
 - **Edge case 1.** A check fails on a pull request that no feature branch or task of the record opened. No task can name it as its cause; the task starts without one.
 - **Edge case 2.** One task fixes two failed checks. It names one of them.

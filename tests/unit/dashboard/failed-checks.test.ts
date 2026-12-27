@@ -339,3 +339,45 @@ test("each way a failed check ended, and one not known yet, has its own words an
   expect(looks.map((look) => look?.word)).toEqual([...Object.values(words), "not known yet"]);
   expect(new Set(looks.map((look) => look.icon)).size).toBe(looks.length);
 });
+
+describe("a failure on a base branch or in a merge queue", () => {
+  const DEV = { remote: "github.com/o/r", branch: "dev" };
+  /** One of each kind, tied to a merged pull request whose head our review had passed. */
+  const failures = () => {
+    const made = branch(1, ["aaa"]);
+    review(made.feature, "aaa", "pass", ended(0));
+    // The syncer polls the remote for this repo.
+    store.mirror.remoteOf(SYNCER, DEV.remote, "tools");
+    store.mirror.updateMirrored(SYNCER, "pull_request", made.pullRequest, { remote_id: "R1", remote: DEV.remote, head_commit: "aaa", state: "merged" });
+    const failure = (name: string, headCommit: string, hour: number) => [{ remoteId: name, name, headCommit, conclusion: "failure", endedAt: ended(hour), url: null, pullRequestIds: [made.pullRequest] }];
+    store.failedChecks.recordBaseFailures(SYNCER, DEV, failure("base", "mmm", 1));
+    store.failedChecks.recordQueueFailures(SYNCER, DEV, failure("queue", "qqq", 2));
+    const [queue, base] = queries.failedChecks(300);
+    return { ...made, queue: queue!, base: base! };
+  };
+
+  test("is on the lists and its tasks' pages with where it ran, its pull requests and its commit's page", () => {
+    const { tasks, pullRequest, queue, base } = failures();
+    const tied = { pull_request_id: null, pull_request_url: null, pull_requests: [{ id: pullRequest, url: url(1), head_commit: "aaa" }], branch: "dev", may_come_from: [{ id: tasks[0] }] };
+    expect(base).toMatchObject({ ...tied, ran_on: "base_branch", ending: "open", head_commit: "mmm", commit_url: "https://github.com/o/r/commit/mmm" });
+    expect(queue).toMatchObject({ ...tied, ran_on: "merge_queue", ending: null, commit_url: "https://github.com/o/r/commit/qqq" });
+    expect(idsOf(queries.taskDetail(tasks[0]!)!.failed_checks)).toEqual([queue.id, base.id]);
+    expect(remoteChecks()).toEqual({ [tasks[0]!]: ["may_come_from"] });
+    const searched = (q: string) => {
+      const params = new URLSearchParams(q);
+      return queries.runList({ filters: parseRunFilters(params), sort: parseRunSort(params), offset: 0 }).rows.map(({ row }) => row.id);
+    };
+    expect(searched("kind=remote_check")).toEqual([queue.id, base.id]);
+    expect(queries.failedChecks(300, "shop")).toEqual([]);
+    expect(queries.failedChecks(300, "tools")).toHaveLength(2);
+    expect([queries.runTotals(0, "shop").failedChecks, queries.runTotals(0, "tools").failedChecks]).toEqual([0, 2]);
+  });
+
+  test("the Quality section counts it, under the pull request whose review had passed", () => {
+    const { pullRequest, queue, base } = failures();
+    const { escapes, passedReview, pullRequestReviews } = quality("2099-01-01", "2099-01-01").remoteFailures;
+    expect(passedReview).toMatchObject({ count: 2, total: 2 });
+    expect(escapes).toMatchObject([{ id: pullRequest, url: url(1), checks: [{ id: queue.id }, { id: base.id }] }]);
+    expect(pullRequestReviews).toMatchObject({ failed: { count: 1, total: 1 }, failedAfter: { count: 1, total: 1 } });
+  });
+});

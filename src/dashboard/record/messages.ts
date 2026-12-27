@@ -1,8 +1,8 @@
 // The reads behind the Messages page: the threads of the messages between planner sessions, the user's own to all of them, and one thread as a conversation. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { type ChangeFacts, changeFacts, type Hearing, hearsAtTurns, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
-import { changeSentence } from "./change-sentences.ts";
+import { type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
+import { branchCheckSentence, changeSentence, inOneLine } from "./change-sentences.ts";
 import { type MessageSession, MessageSessions } from "./message-sessions.ts";
 
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
@@ -10,6 +10,11 @@ export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_us
 const THE_USER = { is_user: true, address: null, host: null, name: null, model: null, told_by: null } as const satisfies MessageParty;
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: "issue" | "pull_request"; id: string; title: string };
+/**
+ * What a claimed failed check that ran on no pull request of its own is about: the base branch, with the page of the check that failed there, null
+ * for a pass or where the remote gives none; or the pull requests of the merge queue's commit, the first few, with how many `more` there are.
+ */
+export type CheckedBranch = { kind: "base_branch"; title: string; url: string | null } | { kind: "merge_queue"; pull_requests: ChangedItem[]; more: number };
 
 export type MessageThread = {
   id: string;
@@ -55,8 +60,8 @@ export type ThreadMessage = {
   at: string;
   /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
   text: string;
-  /** What a request that claims an outside change is about; null for a message with a text of its own. */
-  changed: ChangedItem | null;
+  /** What a request that claims an outside change is about; null for a message with a text of its own, and for a change the record lacks. */
+  changed: ChangedItem | CheckedBranch | null;
   /** The sessions it went to, but for its sender, who is told only of what others do with it. */
   read_by: ReadSession[];
   unread_by: UnreadSession[];
@@ -87,6 +92,14 @@ export type MessageFilters = { session: string[]; kind: string[]; state: string[
 const PAGE_SIZE = 50;
 const LOST_CHANGE = "A change the record no longer holds";
 const HOST_PREFIX = "host:";
+/** The most pull requests of a merge queue's commit that are named; the rest are counted. */
+const PULL_REQUESTS_MAX = 3;
+
+/** The words that end a claimed change's sentence. */
+function changedWords(changed: ChangedItem | CheckedBranch): string {
+  if (changed.kind !== "merge_queue") return changed.title;
+  return inOneLine([...changed.pull_requests.map(({ title }) => title), ...(changed.more > 0 ? [`${changed.more} more`] : [])]);
+}
 
 /** The value the session filter holds for a session: an address has no colon, so none is read as a host. */
 const filterValue = ({ address, host }: MessageSession): string => address ?? `${HOST_PREFIX}${host}`;
@@ -109,6 +122,7 @@ const firstLineOf = (text: string): string => text.split("\n").map((line) => lin
 class ThreadReader {
   private readonly sessions: MessageSessions;
   private readonly changes: ReadonlyMap<string, ChangeFacts>;
+  private logins: ReturnType<typeof loginsByRepo> | null = null;
   private openNow: ReadonlyMap<string, Session> | null = null;
 
   constructor(
@@ -154,20 +168,54 @@ class ThreadReader {
     return this.db.query("SELECT id, title FROM issues WHERE id = ?").get(id) as { id: string; title: string } | null;
   }
 
+  private pullRequest(id: string): ChangedItem | null {
+    const found = this.db.query("SELECT title, url FROM pull_requests WHERE id = ?").get(id) as { title: string | null; url: string } | null;
+    return found && { kind: "pull_request", id, title: found.title || `Pull request #${found.url.split("/").at(-1)}` };
+  }
+
+  /** Whether a stranger's code may have chosen the names of the checks on this pull request. One tmb linked to its own work runs the project's. */
+  private isStrangersCode(pullRequestId: string): boolean {
+    const row = this.store.mirror.rowOf("pull_request", pullRequestId);
+    if (row === null || row.link_source === "tmb") return false;
+    const textOf = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+    const [login, role] = [textOf(row.author), textOf(row.author_association)];
+    // With neither read, the row is older than the read of writers, and not a stranger's.
+    if (login === null && role === null) return false;
+    this.logins ??= loginsByRepo(this.store);
+    return postRow(login, role, this.logins(row.repo_id), null) === 4;
+  }
+
+  /** A failed check on a base branch or in a merge queue, or the pass that ended it. */
+  private branchCheck({ event }: ChangeFacts, check: FailedCheck): { changed: CheckedBranch; text: string } {
+    const isPass = "next_pass_commit" in event.data;
+    const repo = this.store.repoNameById(check.repoId);
+    const branch = repo === null ? check.branch! : `${check.branch} of ${repo}`;
+    if (check.ranOn === "base_branch") {
+      const changed: CheckedBranch = { kind: "base_branch", title: branch, url: isPass ? null : check.url };
+      return { changed, text: branchCheckSentence(check.name, { ranOn: check.ranOn, branch, hasPullRequests: false }, isPass) };
+    }
+    const tied = this.store.failedChecks.pullRequestsTiedTo(check.id);
+    const shown = tied.slice(0, PULL_REQUESTS_MAX).flatMap((id) => this.pullRequest(id) ?? []);
+    const name = tied.some((id) => this.isStrangersCode(id)) ? null : check.name;
+    return {
+      changed: { kind: "merge_queue", pull_requests: shown, more: tied.length - shown.length },
+      text: branchCheckSentence(name, { ranOn: check.ranOn, branch, hasPullRequests: tied.length > 0 }, isPass),
+    };
+  }
+
   /** The issue or the pull request the event changed, itself or through a comment, a check or a review on it. */
   private changedItem({ event }: ChangeFacts): ChangedItem | null {
     const row: Record<string, unknown> = Object.assign({}, ...this.store.history(event.recordId).map(({ data }) => data));
     const pullRequestId = event.recordKind === "pull_request" ? event.recordId : row.pull_request_id;
-    if (typeof pullRequestId === "string") {
-      const found = this.db.query("SELECT title, url FROM pull_requests WHERE id = ?").get(pullRequestId) as { title: string | null; url: string } | null;
-      return found && { kind: "pull_request", id: pullRequestId, title: found.title || `Pull request #${found.url.split("/").at(-1)}` };
-    }
+    if (typeof pullRequestId === "string") return this.pullRequest(pullRequestId);
     const issue = this.issue(event.recordKind === "issue" ? event.recordId : String(row.issue_id));
     return issue && { kind: "issue", ...issue };
   }
 
-  private change(eventId: string): { changed: ChangedItem | null; text: string } {
+  private change(eventId: string): { changed: ChangedItem | CheckedBranch | null; text: string } {
     const facts = this.changes.get(eventId);
+    const check = facts?.event.recordKind === "failed_check" ? this.store.getFailedCheck(facts.event.recordId) : null;
+    if (facts !== undefined && check !== null && check.ranOn !== "pull_request") return this.branchCheck(facts, check);
     const changed = facts === undefined ? null : this.changedItem(facts);
     return { changed, text: facts === undefined || changed === null ? LOST_CHANGE : changeSentence(facts) };
   }
@@ -183,7 +231,7 @@ class ThreadReader {
   thread(messages: readonly Message[]): { thread: MessageThread; searched: string } {
     const first = messages[0]!;
     const change = first.aboutEvent === null ? null : this.change(first.aboutEvent);
-    const title = change === null ? firstLineOf(first.body!) : change.changed === null ? change.text : `${change.text} ${change.changed.title}`;
+    const title = change === null ? firstLineOf(first.body!) : change.changed === null ? change.text : `${change.text} ${changedWords(change.changed)}`.trimEnd();
     const holders = this.steps(first).flatMap(({ heldBy }) => (heldBy === undefined ? [] : [this.store.sessions.newestOf(heldBy)]));
     const members = new Set([...messages.flatMap(({ fromSession }) => fromSession ?? []), ...holders]);
     const issue = first.issueId === null ? (change?.changed?.kind === "issue" ? change.changed : null) : this.issue(first.issueId);

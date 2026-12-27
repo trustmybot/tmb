@@ -23,6 +23,9 @@ const QUIET_HOST = "host-quiet";
 registerNewsAtStartOnly(QUIET_HOST);
 const STORED_WORDS = /submitted|working|completed|canceled|rejected|lifted|bro2bro/i;
 
+const SYNCER = { kind: "tmb", source: "syncer" } as const;
+const DEV = { remote: "github.com/o/r", branch: "dev" };
+
 const globals = globalThis as { window?: unknown };
 let record: MessagesRecord;
 
@@ -283,6 +286,35 @@ describe("an open thread", () => {
     expect(first).toMatch(new RegExp(`octocat commented on <a href="#/issues/${issue}"[^>]*>Export is slow</a></p>`));
     expect(words(page(id))).not.toMatch(/OWNER|on the remote|comment added/);
     expect(words(thread(page(id)))).toContain("Request from dashboard about a change on GitHub");
+  });
+
+  test("links a claimed failure on a base branch to the check's page on the remote, and its pass to nothing", () => {
+    const pull = record.ownPullRequest("Add prices", 8);
+    const url = "https://github.com/o/r/actions/runs/5/job/6";
+    record.store.failedChecks.recordBaseFailures(SYNCER, DEV, [{ remoteId: "CR-1", name: "lint", headCommit: "bbb2222", conclusion: "failure", endedAt: null, url, pullRequestIds: [pull] }]);
+    const check = record.store.failedChecks.unendedBaseFailures(DEV)[0]!.id;
+    const claimed = () => {
+      record.open("code graph");
+      return page(record.as("dashboard").claim({ change: record.store.history(check).at(-1)!.id }).id);
+    };
+    const failure = claimed();
+    expect(entries(failure)[0]).toMatch(new RegExp(`The check lint failed on the base branch <a href="${url}" target="_blank"[^>]*>dev<svg`));
+    expect(words(thread(failure))).not.toMatch(RECORD_ID);
+    record.store.failedChecks.recordPasses(SYNCER, check, { nextPass: { commit: "ccc3333", at: "2099-01-01T02:00:00Z" }, lastPass: null, noPass: false });
+    const pass = entries(claimed())[0]!;
+    expect(words(pass)).toContain("The check lint passes again on the base branch dev");
+    expect(pass).not.toContain("<a ");
+  });
+
+  test("links each named pull request of a claimed merge queue failure, and counts the rest", () => {
+    const pulls = [1, 2, 3, 4, 5].map((number) => record.ownPullRequest(`Change ${number}`, number));
+    record.store.failedChecks.recordQueueFailures(SYNCER, DEV, [{ remoteId: "CR-1", name: "lint", headCommit: "bbb2222", conclusion: "failure", endedAt: null, url: null, pullRequestIds: pulls }]);
+    const change = record.store.history(record.store.failedChecks.unendedQueueFailures(DEV.remote)[0]!.id)[0]!.id;
+    record.open("code graph");
+    const { id } = record.as("dashboard").claim({ change });
+    const [first] = entries(page(id));
+    expect(words(first!)).toContain("The check lint failed in the merge queue of dev on Change 5, Change 4, Change 3 and 2 more");
+    expect([...first!.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href)).toEqual([pulls[4], pulls[3], pulls[2]].map((pull) => `#/pulls/${pull}`));
   });
 
   test("shows no record id and no state's stored name in its words", () => {

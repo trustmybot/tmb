@@ -1,8 +1,9 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file, in the paths below and in text-edits.ts; nothing past them names the vendor.
+import { createHash } from "node:crypto";
 import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type RemoteRelease, type RemoteReview, type RemoteTag } from "../engine/index.ts";
 import { RELEASE_LISTS } from "./types.ts";
-import type { ListFields, ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread, TimelineItem } from "./types.ts";
+import type { BaseCommit, ListFields, ListName, QueueDrop, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread, TimelineItem } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -360,12 +361,18 @@ const askTimeline = (types: readonly string[], alias = "timeline", more: (type: 
 const SET_VALUE: Readonly<Record<string, string>> = { IssueFieldAddedEvent: " value", IssueFieldChangedEvent: " newValue" };
 const fieldEvent = (type: string): string => ` issueField { ... on IssueFieldCommon { name } }${SET_VALUE[type] ?? ""}`;
 
+/** The event of a pull request taken out of a merge queue, merged or not. */
+const QUEUE_DROP_EVENT = "RemovedFromMergeQueueEvent";
+/** How many of a pull request's newest such events one batched ask reads: about 4 rate-limit points for DETAILS_BATCH pull requests. */
+export const QUEUE_DROPS_PAGE = 3;
+
 /**
  * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
  * that lacks one field rejects the whole query, so its group is left out and the others are still read. `fields`
  * are the group's own on `on`, `types` the types only it reads, and `argument` the one a server refuses when it lacks a value the group gives it.
+ * A refusal repeats those values: one that holds `ownValue` is of this group's alone.
  */
-export type LackableFields = { on: string; fields: readonly string[]; types?: readonly string[]; argument?: string };
+export type LackableFields = { on: string; fields: readonly string[]; types?: readonly string[]; argument?: string; ownValue?: string };
 type FieldGroup = LackableFields & { on: "Issue" | "PullRequest"; ask: (linked: string) => string };
 const FIELD_GROUPS = {
   // An issue's parent and its first 50 blocked-by issues, with whether the list goes on past them.
@@ -385,12 +392,23 @@ const FIELD_GROUPS = {
     fields: [],
     types: [...ISSUE_FIELD_EVENTS, "IssueFieldCommon"],
     argument: "itemTypes",
+    ownValue: "ISSUE_FIELD_",
     ask: () => askTimeline(ISSUE_FIELD_EVENTS, "fieldTimeline", fieldEvent),
   },
   pullRequestTimeline: { on: "PullRequest", fields: [], types: PULL_REQUEST_EVENTS, argument: "itemTypes", ask: () => askTimeline(PULL_REQUEST_EVENTS) },
   size: { on: "PullRequest", fields: ["additions", "deletions", "changedFiles"], ask: () => "additions deletions changedFiles" },
   merge: { on: "PullRequest", fields: ["mergeable", "mergeStateStatus"], ask: () => "mergeable mergeStateStatus" },
   queue: { on: "PullRequest", fields: ["isInMergeQueue", "mergeQueueEntry"], types: ["MergeQueueEntry"], ask: () => "isInMergeQueue mergeQueueEntry { position }" },
+  // Newer than the queue itself, so left out alone.
+  queueDrops: {
+    on: "PullRequest",
+    fields: [],
+    types: [QUEUE_DROP_EVENT],
+    argument: "itemTypes",
+    ownValue: itemType(QUEUE_DROP_EVENT),
+    ask: () =>
+      `queueDrops: timelineItems(itemTypes: [${itemType(QUEUE_DROP_EVENT)}], last: ${QUEUE_DROPS_PAGE}) { nodes { ... on ${QUEUE_DROP_EVENT} { reason createdAt beforeCommit { id oid parents(first: 2) { nodes { oid } } statusCheckRollup { state } } } } }`,
+  },
   reactions: { on: "PullRequest", fields: ["reactionGroups"], types: ["ReactionGroup"], ask: () => "reactionGroups { content reactors { totalCount } }" },
   reviews: {
     on: "PullRequest",
@@ -441,14 +459,14 @@ export const ALL_BUT_LIST_FIELDS: ReadonlySet<FieldGroupName> = new Set(GROUPS.m
  * head commit, the ids of its first commits, and the field groups but those `without` names. With `linkState` it also reads each linked issue's
  * number, state and repository, which taking one by itself needs: asked only where the `sync` setting leaves open issues out.
  * `viewer` is the login the ask is signed in as (signed-in.ts). With `listFields` it also reads what the REST lists give of an item, in
- * groups that `without` leaves out as any other.
+ * groups that `without` leaves out as any other. With `history` it also reads the base branch's newest commits, by the variables of `historyVariables`.
  */
-export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupName> = new Set(), listFields = false): string {
+export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupName | HistoryFieldName> = new Set(), listFields = false, history = false): string {
   const linked = linkState ? "{ id number state repository { nameWithOwner } }" : "{ id }";
   const read = listFields ? [...GROUPS, ...LIST_GROUPS] : GROUPS;
   const groups = (on: FieldGroup["on"]): string => read.filter(([name, group]) => group.on === on && !without.has(name)).map(([, group]) => `\n      ${group.ask(linked)}`).join("");
-  return `query($ids: [ID!]!) {
-  viewer { login }
+  return `query($ids: [ID!]!${history ? HISTORY_VARIABLES : ""}) {
+  viewer { login }${history ? `\n  ${historyFields(without)}` : ""}
   nodes(ids: $ids) {
     ... on Issue {
       id
@@ -469,6 +487,85 @@ export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupN
 }`;
 }
 
+/** What a check suite says of itself that a GitHub Enterprise Server may lack, each left out alone, also of the reads of a commit's checks. */
+const SUITE_FIELDS = {
+  workflowRun: { on: "CheckSuite", fields: ["workflowRun"] },
+  suiteStatus: { on: "CheckSuite", fields: ["status"] },
+  runEvent: { on: "WorkflowRun", fields: ["event"] },
+} satisfies Record<string, LackableFields>;
+/** How many of the base branch's newest commits one ask reads the results of, those a merge brought from its pull request's own branch included: about 1 rate-limit point. */
+export const BASE_HISTORY_COMMITS = 50;
+/** How many check suites of each of those commits the ask reads. */
+const HISTORY_SUITES = 30;
+/** What the read of the base branch's history needs and a server may lack: without `baseHistory` nothing of it is asked, and without another only what that one says is left out. */
+const HISTORY_FIELDS = {
+  baseHistory: { on: "Commit", fields: ["history", "parents"] },
+  commitPullRequests: { on: "Commit", fields: ["associatedPullRequests"] },
+  commitSuites: { on: "Commit", fields: ["checkSuites"] },
+  suiteConclusion: { on: "CheckSuite", fields: ["conclusion"] },
+  suiteUpdatedAt: { on: "CheckSuite", fields: ["updatedAt"] },
+  ...SUITE_FIELDS,
+} satisfies Record<string, LackableFields>;
+export type HistoryFieldName = keyof typeof HISTORY_FIELDS;
+export const isHistoryField = (name: string): name is HistoryFieldName => Object.hasOwn(HISTORY_FIELDS, name);
+/** The fields of the base branch's history that an answer's errors say the remote lacks. */
+export const lackedHistoryFields = (errors: readonly unknown[]): HistoryFieldName[] => lackedOf(Object.entries(HISTORY_FIELDS) as [HistoryFieldName, LackableFields][], errors);
+
+const HISTORY_VARIABLES = ", $owner: String!, $repo: String!, $ref: String!";
+export const historyVariables = (repo: Repo, branch: string): Record<string, string> => ({ owner: repo.owner, repo: repo.name, ref: `refs/heads/${branch}` });
+/** The suites of a commit in the history: how each stands, and the event that started it. */
+function historySuites(without: ReadonlySet<string>): string {
+  if (without.has("commitSuites")) return "";
+  const own = [...(without.has("suiteStatus") ? [] : ["status"]), ...(without.has("suiteConclusion") ? [] : ["conclusion"]), ...(without.has("suiteUpdatedAt") ? [] : ["updatedAt"]), ...(without.has("workflowRun") ? [] : [`workflowRun { ${without.has("runEvent") ? "id" : "event"} }`])];
+  return ` checkSuites(first: ${HISTORY_SUITES}) { totalCount nodes { ${own.length === 0 ? "id" : own.join(" ")} } }`;
+}
+const historyFields = (without: ReadonlySet<string>): string =>
+  `repository(owner: $owner, name: $repo) { ref(qualifiedName: $ref) { target { ... on Commit { history(first: ${BASE_HISTORY_COMMITS}) { nodes { id oid parents(first: 1) { nodes { oid } } status { contexts { context state createdAt } }${historySuites(without)}${without.has("commitPullRequests") ? "" : " associatedPullRequests(first: 1) { nodes { id } }"} } } } } } }`;
+/** The base branch's newest commits alone, for a poll that makes no batched ask. */
+export const historyQuery = (without: ReadonlySet<string>): string => `query(${HISTORY_VARIABLES.slice(2)}) { ${historyFields(without)} }`;
+
+/**
+ * The commits the base branch itself was at, newest first, from the `repository` of an answer: along each commit's first parent, so the
+ * commits a merge brought from its pull request's own branch, whose checks ran there, are left out. None when the remote has no such branch,
+ * and null when the answer does not say.
+ */
+export function toHistory(repository: unknown): BaseCommit[] | null {
+  const ref = (repository as Json | null | undefined)?.ref;
+  if (ref === null) return [];
+  const nodes = ref?.target?.history?.nodes as (Json | null)[] | undefined;
+  if (!Array.isArray(nodes)) return null;
+  const byCommit = new Map(nodes.flatMap((node) => (node === null || text(node.oid) === "" ? [] : [[text(node.oid), node] as const])));
+  const commits: BaseCommit[] = [];
+  let node = byCommit.values().next().value;
+  while (node !== undefined) {
+    commits.push({ id: text(node.id), commit: text(node.oid), ...checksIn(node), pullRequest: textOrNull(node.associatedPullRequests?.nodes?.[0]?.id) });
+    node = byCommit.get(text(node.parents?.nodes?.[0]?.oid));
+  }
+  return commits;
+}
+
+/**
+ * How the checks of a commit in the history stand, from its suites that the branch's own events started and its commit statuses. The combined
+ * result GitHub gives says less: it leaves scheduled runs out, and counts those of a pull request from the branch.
+ */
+function checksIn(node: Json): Pick<BaseCommit, "checks" | "isGreen" | "isWhole"> {
+  const suites = ((node.checkSuites?.nodes ?? []) as (Json | null)[]).filter((suite): suite is Json => suite !== null && isBranchSuite(suiteSource(suite)) && !isIdleApp(suite));
+  const statuses = ((node.status?.contexts ?? []) as (Json | null)[]).filter((status): status is Json => status !== null && status.context !== MARK_CONTEXT);
+  const total: unknown = node.checkSuites?.totalCount;
+  const isWhole = typeof total !== "number" || total <= (node.checkSuites?.nodes ?? []).length;
+  if (isWhole && suites.length === 0 && statuses.length === 0) return { checks: null, isGreen: false, isWhole };
+  const stands = [
+    ...suites.map((suite) => JSON.stringify([suite.status, suite.conclusion, suite.updatedAt, suite.workflowRun?.event])),
+    ...statuses.map((status) => JSON.stringify([status.context, status.state, status.createdAt])),
+  ].sort();
+  const passed = [...suites.map((suite) => word(suite.conclusion)), ...statuses.map((status) => word(status.state))];
+  return {
+    checks: createHash("sha256").update(JSON.stringify([stands, isWhole ? null : total])).digest("hex").slice(0, 16),
+    isGreen: isWhole && passed.every((result) => (PASSED_CONCLUSIONS as readonly (string | null)[]).includes(result)),
+    isWhole,
+  };
+}
+
 /** Whether a GraphQL answer's errors say the sign-in lacks the scope a Project needs; one such error comes for each refused field. */
 export const refusesProjectScope = (errors: readonly unknown[]): boolean =>
   errors.some((error) => (error as Json | null)?.type === "INSUFFICIENT_SCOPES" && text((error as Json).message).includes(PROJECT_SCOPE));
@@ -479,20 +576,25 @@ export const grantsProjectScope = (headers: Readonly<Record<string, string>>): b
 
 /** Of these groups, those a GraphQL answer's errors say the remote lacks a field of, as a GitHub Enterprise Server without it answers: by each error's `extensions`, or by its message. */
 export function lackedOf<Name extends string>(groups: readonly (readonly [Name, LackableFields])[], errors: readonly unknown[]): Name[] {
-  const lacked = errors.flatMap((error): { type?: string; field?: string; argument?: string; ofIssueFields?: boolean }[] => {
+  const lacked = errors.flatMap((error): { type?: string; field?: string; argument?: string; said?: string }[] => {
     if (error === null || typeof error !== "object") return [];
     const { extensions, message } = error as Json;
     // A type or a value of an enum it does not know, as an older server lacks a newer timeline event.
     const unknownType = extensions?.code === "undefinedType" ? text(extensions.typeName) : /^No such type (\w+)/.exec(text(message))?.[1];
     if (unknownType !== undefined) return [{ type: unknownType }];
     const argument = extensions?.code === "argumentLiteralsIncompatible" ? text(extensions.argumentName) : /^Argument '(\w+)' on Field '\w+' has an invalid value/.exec(text(message))?.[1];
-    // The message repeats the values given, so one of an issue field's says that only those are unknown.
-    if (argument !== undefined) return [{ argument, ofIssueFields: text(message).includes("ISSUE_FIELD_") }];
+    if (argument !== undefined) return [{ argument, said: text(message) }];
     if (extensions?.code === "undefinedField") return [{ type: text(extensions.typeName), field: text(extensions.fieldName) }];
     const said = /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(text(message));
     return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
-  return groups.filter(([name, group]) => lacked.some(({ type = "", field = "", argument, ofIssueFields }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument && (!ofIssueFields || name === "issueFieldTimeline")))).map(([name]) => name);
+  const ownValues = groups.flatMap(([, { ownValue }]) => ownValue ?? []);
+  const refusesValue = ({ ownValue }: LackableFields, said: string): boolean => (ownValues.some((value) => said.includes(value)) ? ownValue !== undefined && said.includes(ownValue) : true);
+  return groups
+    .filter(([, group]) =>
+      lacked.some(({ type = "", field = "", argument, said = "" }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument && refusesValue(group, said))),
+    )
+    .map(([name]) => name);
 }
 
 /** The field groups of the batched ask that an answer's errors say the remote lacks a field of. The Projects too, when the sign-in lacks their scope. */
@@ -656,6 +758,14 @@ function listFieldsOf(raw: Json): Pick<RemoteDetails, "listed"> {
   return Object.keys(listed).length === 0 ? {} : { listed };
 }
 
+/** The times a pull request node says it was taken out of a merge queue, each with the queue's commit; one that names no commit is left out. */
+const queueDropsOf = (raw: Json): QueueDrop[] | null =>
+  pageOf(raw.queueDrops, (one) => {
+    const [commit, at] = [one.beforeCommit as Json | null | undefined, text(one.createdAt)];
+    if (text(commit?.id) === "" || text(commit?.oid) === "" || at === "") return null;
+    return { reason: word(one.reason), at, id: text(commit!.id), commit: text(commit!.oid), parents: names(commit!.parents?.nodes, "oid"), checks: word(commit!.statusCheckRollup?.state) };
+  })?.items ?? null;
+
 /** What a pull request node says of its size, its merge, its reactions, its reviews and their threads; a field the answer leaves out is left out. */
 function pullRequestMarks(raw: Json): Partial<RemoteDetails> {
   // One that ended after the lists were read is still held as open: the fold that records its end takes its place away.
@@ -669,6 +779,7 @@ function pullRequestMarks(raw: Json): Partial<RemoteDetails> {
     ...(raw.mergeable === undefined ? {} : { mergeable: word(raw.mergeable) }),
     ...(raw.mergeStateStatus === undefined ? {} : { mergeState: word(raw.mergeStateStatus) }),
     ...given("mergeQueue", queued === null ? null : { queued, position: wholeOrNull(raw.mergeQueueEntry?.position) }),
+    ...given("queueDrops", queueDropsOf(raw)),
     ...given("reactions", reactions),
     ...given("reviews", pageOf(raw.reviews, toReview)),
     ...given("threads", threads === null ? null : { items: threads.items.map(({ cut: _, ...thread }) => thread), cut: threads.cut || threads.items.some((thread) => thread.cut) }),
@@ -725,7 +836,7 @@ const CHECK_FIELDS = {
   startedAt: { on: "CheckRun", fields: ["startedAt"] },
   runAttempt: { on: "WorkflowRun", fields: ["runAttempt"] },
   workflow: { on: "WorkflowRun", fields: ["workflow"], types: ["Workflow"] },
-  workflowRun: { on: "CheckSuite", fields: ["workflowRun"] },
+  ...SUITE_FIELDS,
 } satisfies Record<string, LackableFields>;
 export type CheckFieldName = keyof typeof CHECK_FIELDS;
 /** The fields of a finished check that an answer's errors say the remote lacks. */
@@ -734,10 +845,10 @@ export const lackedCheckFields = (errors: readonly unknown[]): CheckFieldName[] 
 type Without = ReadonlySet<CheckFieldName>;
 const runFields = (names: readonly string[] | null, without: Without): string =>
   `pageInfo { hasNextPage endCursor } nodes { id name conclusion ${names === null && !without.has("startedAt") ? "startedAt " : ""}completedAt detailsUrl }`;
-/** Which workflow, or else which app, a suite's runs belong to. With neither of its fields, the workflow run's id still says that there is one. */
+/** Which workflow, or else which app, a suite's runs belong to, and the event that started them. With none of its fields, the workflow run's id still says that there is one. */
 function suiteSourceFields(without: Without): string {
   if (without.has("workflowRun")) return "app { name }";
-  const read = [...(without.has("runAttempt") ? [] : ["runAttempt"]), ...(without.has("workflow") ? [] : ["workflow { name }"])];
+  const read = [...(without.has("runAttempt") ? [] : ["runAttempt"]), ...(without.has("workflow") ? [] : ["workflow { name }"]), ...(without.has("runEvent") ? [] : ["event"])];
   return `app { name } workflowRun { ${read.length === 0 ? "id" : read.join(" ")} }`;
 }
 /** The most commits one page of a pull request's checks holds. */
@@ -761,8 +872,8 @@ function runLists(names: readonly string[] | null): { declared: string; lists: {
     variables: Object.fromEntries(names.map((name, index) => [`name${index}`, name])),
   };
 }
-const suiteFields = (names: readonly string[] | null, without: Without): string =>
-  `pageInfo { hasNextPage endCursor } nodes { id ${names === null ? `${suiteSourceFields(without)} ` : ""}${runLists(names).lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 20, ${filter}) { ${runFields(names, without)} }`).join(" ")} }`;
+const suiteFields = (names: readonly string[] | null, without: Without, runs = 20): string =>
+  `pageInfo { hasNextPage endCursor } nodes { id ${names === null ? `${without.has("suiteStatus") ? "" : "status "}${suiteSourceFields(without)} ` : without.has("workflowRun") || without.has("runEvent") ? "" : "workflowRun { event } "}${runLists(names).lists.map(({ alias, filter }) => `${alias}: checkRuns(first: ${runs}, ${filter}) { ${runFields(names, without)} }`).join(" ")} }`;
 
 /** The names under which a suite's answer holds its check runs, each with the names to ask that list's next page for. */
 export const runAliases = (names: readonly string[] | null): { alias: string; names: readonly string[] | null }[] =>
@@ -788,6 +899,16 @@ export function checksQuery(names: readonly string[] | null, without: Without = 
 }`;
   return { query, variables };
 }
+/** The most commits one query of `commitChecksQuery` reads. */
+export const COMMIT_CHECKS_BATCH = 10;
+/**
+ * The finished checks of some commits and the state of each, whether or not a pull request holds them: by their node ids, or of one commit by
+ * its id in git. GitHub counts about 2 rate-limit points for COMMIT_CHECKS_BATCH of them.
+ */
+export function commitChecksQuery(by: "ids" | "oid", without: Without = new Set()): string {
+  const fields = `... on Commit { id oid statusCheckRollup { state } status { contexts { id context state createdAt targetUrl } } checkSuites(first: 20) { ${suiteFields(null, without, 100)} } }`;
+  return by === "ids" ? `query($commits: [ID!]!) { nodes(ids: $commits) { ${fields} } }` : `query($owner: String!, $repo: String!, $oid: GitObjectID!) { repository(owner: $owner, name: $repo) { object(oid: $oid) { ${fields} } } }`;
+}
 /** The check suites of one commit past the first page. */
 export function moreSuitesQuery(names: readonly string[] | null, without: Without = new Set()): ChecksQuery {
   const { declared, variables } = runLists(names);
@@ -809,14 +930,37 @@ function failedCheck(id: unknown, name: unknown, headCommit: string, ended: unkn
 }
 
 /**
- * What a check suite says of its runs: its workflow, or its app when it has none, and that workflow run's newest attempt.
+ * What a check suite says of its runs: its workflow, or its app when it has none, that workflow run's newest attempt, and the event that
+ * started it: null for a suite with no workflow run, and left out when the remote does not say.
  * A workflow run whose workflow the remote cannot name leaves it null: its app is no stand-in for it.
  */
-export type SuiteSource = { workflow: string | null; attempt: number | null };
+export type SuiteSource = { workflow: string | null; attempt: number | null; event?: string | null };
 export function suiteSource(suite: Json | null | undefined): SuiteSource {
   const workflowRun = (suite?.workflowRun ?? null) as Json | null;
   const attempt = workflowRun?.runAttempt;
-  return { workflow: textOrNull(workflowRun === null ? suite?.app?.name : workflowRun.workflow?.name), attempt: typeof attempt === "number" ? attempt : null };
+  const event = suite?.workflowRun === null ? null : (word(workflowRun?.event) ?? undefined);
+  return { workflow: textOrNull(workflowRun === null ? suite?.app?.name : workflowRun.workflow?.name), attempt: typeof attempt === "number" ? attempt : null, event };
+}
+
+/** The events whose workflow runs are a branch's own: they run on its commits. A run of an issue, a comment or a release only names one of them, and a pull request's is that pull request's. */
+const BRANCH_EVENTS: readonly string[] = ["push", "schedule", "merge_group", "workflow_dispatch", "repository_dispatch", "workflow_run", "dynamic"];
+/** The events of a pull request that start a workflow run. */
+const PULL_REQUEST_EVENTS_OF_RUNS: readonly string[] = ["pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment"];
+/** Whether a suite is of the branch its commit is on: one of its events started it, or it has no workflow run, as another CI's. One the remote names no event of counts. */
+export const isBranchSuite = ({ event }: SuiteSource): boolean => event === undefined || event === null || BRANCH_EVENTS.includes(event);
+/** Whether an event of a pull request started a suite. One the remote names no event of counts. */
+export const isPullRequestSuite = ({ event }: SuiteSource): boolean => event === undefined || (event !== null && PULL_REQUEST_EVENTS_OF_RUNS.includes(event));
+
+/** Whether an overall result, or the state of one commit status, says that a check has not ended. */
+export const isPendingResult = (result: string | null): boolean => result === "pending" || result === "expected";
+/** Whether a commit status is still to come; tmb's own mark of the local review is no check. */
+export const isStatusRunning = (status: Json | null): boolean => status?.context !== MARK_CONTEXT && isPendingResult(word(status?.state));
+/** Whether a suite is one GitHub makes for every installed app at each push, whose app started no run: it stays queued for good, and no check runs in it. */
+const isIdleApp = (suite: Json): boolean => ["queued", null].includes(word(suite.status)) && textOrNull(suite.conclusion) === null && (suite.workflowRun ?? null) === null && (suite.checkRuns?.nodes ?? []).length === 0;
+/** Whether a check of this suite still runs: the read asks for ended runs alone, so the suite's own status says it. */
+export function isSuiteRunning(suite: Json | null): boolean {
+  const status = word(suite?.status);
+  return status !== null && status !== "completed" && !isIdleApp(suite!);
 }
 
 /** A check run on `headCommit` as a failed check, or null when it did not fail. */

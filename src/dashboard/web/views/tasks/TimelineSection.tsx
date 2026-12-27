@@ -1,7 +1,7 @@
 import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskAmountTotal, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, hostAndModel, isExplained, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, branchPlace, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, hostAndModel, isExplained, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
@@ -167,6 +167,7 @@ function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
 
 function drawnRemoteCheck(check: FailedRemoteCheck, taskId: string): Drawn {
   const others = check.may_come_from.filter((task) => task.id !== taskId);
+  const place = branchPlace(check);
   return {
     marker: <MarkerTile icon={CloudIcon} />,
     head: (
@@ -176,7 +177,7 @@ function drawnRemoteCheck(check: FailedRemoteCheck, taskId: string): Drawn {
         <Badge value={endingStatus(check.ending)} />
       </>
     ),
-    facts: [others.length === 0 ? 'may come from this task' : `may come from this task or ${counted(others.length, 'other')}`],
+    facts: [...(place === null ? [] : [`ran on ${place}`]), others.length === 0 ? 'may come from this task' : `may come from this task or ${counted(others.length, 'other')}`],
     details: <RemoteCheckDetails check={check} others={others} />,
   };
 }

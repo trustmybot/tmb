@@ -39,7 +39,7 @@ import {
 } from "../engine/index.ts";
 import { type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS } from "./reader.ts";
-import { foldPullRequest, listsSynced, type PullRequestFold, type SyncOutcome, syncProject } from "./sync.ts";
+import { baseBranchOf, foldPullRequest, listsSynced, type PullRequestFold, type SyncOutcome, syncProject } from "./sync.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 
@@ -528,7 +528,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
       const opened = openProjectStore(projectDir, { create: false });
       if (!opened.ok) return;
       try {
-        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, issueWriter: options.askFor === undefined ? remoteIssueWriter(child.dir) : undefined });
+        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, issueWriter: options.askFor === undefined ? remoteIssueWriter(child.dir) : undefined, baseBranch: () => baseBranchOf(opened.store, projectDir, child.path, child.dir) });
       } finally {
         opened.store.close();
       }

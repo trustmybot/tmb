@@ -8,7 +8,7 @@ import path from "node:path";
 import type { CodeGraphPorts, Install } from "../../../../src/cli/code-graph-command/bring.ts";
 import { codeGraphState, placeCodeGraph, releaseCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
 import { codeGraphAddonFile, CodeGraphReleases, codeGraphTarget } from "../../../lib/code-graph-release.ts";
-import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
+import { NO_CODE_GRAPH_RELEASES } from "../../../lib/no-code-graph-releases.ts";
 
 setDefaultTimeout(30_000);
 
