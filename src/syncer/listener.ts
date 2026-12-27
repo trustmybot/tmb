@@ -61,7 +61,7 @@ export const LISTENED_EVENTS = [
 ] as const;
 
 /** Starts `command` detached in `cwd`, its output to `logFile`; returns its pid, or null when it did not start. */
-export type SpawnListener = (command: readonly string[], options: { cwd: string; logFile: string }) => number | null;
+export type SpawnListener = (command: readonly string[], options: { cwd: string; logFile: string; env?: NodeJS.ProcessEnv }) => number | null;
 
 export type ListenerControlOptions = {
   /** How long a start or a renew holds the lease; the host adapter names it. */
@@ -157,12 +157,12 @@ function ownCommand(): string[] {
   return main === "" || isCompiledEntry(main) ? [process.execPath] : [process.execPath, main];
 }
 
-/** Starts a command of tmb's, the listener or the price copy, detached and unref'd, its stdout and stderr to the log file, so this process holds neither. */
-export const spawnDetached: SpawnListener = (command, { cwd, logFile }) => {
+/** Starts a command of tmb's, such as the listener or the price copy, detached and unref'd, its stdout and stderr to the log file, so this process holds neither. */
+export const spawnDetached: SpawnListener = (command, { cwd, logFile, env }) => {
   mkdirSync(path.dirname(logFile), { recursive: true });
   const out = openSync(logFile, "a");
   try {
-    const child = spawn(command[0]!, command.slice(1), { cwd, detached: true, stdio: ["ignore", out, out] });
+    const child = spawn(command[0]!, command.slice(1), { cwd, env, detached: true, stdio: ["ignore", out, out] });
     // A command that cannot start reports it here; the row's missing pid already says so.
     child.on("error", () => undefined);
     child.unref();
