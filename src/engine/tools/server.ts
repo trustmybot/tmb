@@ -7,7 +7,7 @@ import type { ActivityProbe, CommandPlans, FormUi, ProjectConnections, QuestionU
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, needsForms, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { type FormClient, FormNeeded, FormRounds } from "./form-rounds.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
 import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
@@ -449,9 +449,9 @@ export class ToolSession {
     return unrunHooksInstructions(hostNameOf(this.host), store === null ? undefined : hostRole(store, this.host));
   }
 
-  /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone, session_start where the host does not run tmb's hooks. */
+  /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone, session_start where the host does not run tmb's hooks, and a tool that needs forms where the host has them. */
   tools(): Tool[] {
-    const listed = [...listTools(this.listing()), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition()])];
+    const listed = [...listTools(this.listing()).filter(({ name }) => this.formUi !== undefined || !needsForms(name)), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition()])];
     if (this.localSession === undefined) return listed;
     const names = this.namesInToolCall ? namesByToolCall(listed.map((tool) => tool.name), this.storeIfAny()) : [];
     return [...listed, toolCallDefinition(ROLE_FIELD, names)];

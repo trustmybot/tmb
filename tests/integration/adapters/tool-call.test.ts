@@ -132,7 +132,7 @@ describe.each(HOSTS)("tool_call in a local planner's session on %s", (host) => {
   });
 
   test("names the tools the role may use and does not start with, which follow the role's permissions", () => {
-    const names = toolsByToolCall(project);
+    const names = toolsByToolCall(project, true);
     const loaded = localRoleTools("planner", true)!;
     const outOfReach = toolsOutOfReach(defaultPermissions("planner"));
     const listed = toolSession(host).tools().map((tool) => tool.name);
@@ -184,7 +184,7 @@ test("a local planner's list adds tool_call alone, whose description names the t
   expect(plain.slice(0, -1)).toEqual(listTools(toolSession("claude-code").listing()));
   expect(plain.at(-1)!.name).toBe("tool_call");
   expect(plain.at(-1)!.description).not.toContain("team_role_list");
-  expect(toolSession("codex", "planner", true).tools().at(-1)!.description).toEndWith(` The names: ${toolsByToolCall(project).join(", ")}.`);
+  expect(toolSession("codex", "planner", true).tools().at(-1)!.description).toEndWith(` The names: ${toolsByToolCall(project, true).join(", ")}.`);
 });
 
 test("Claude Code's command gives the planner the names in its instruction, and hides none of tool_call", () => {

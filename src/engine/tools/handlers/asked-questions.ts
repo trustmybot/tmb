@@ -1,7 +1,9 @@
 // How a tool hands the planner a questionnaire and reads the answers back: laid out for the host's
 // question UI, answered in a form the tool server showed, or as numbered text where neither can be used.
 import { AnswerError, type Answers, askAsText, joinedAnswer, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
+import { KEY_BELONGS, keyShapeRefusal, NOT_REPEATED } from "../../workspace/index.ts";
 import type { Asking, FormAsking, OperationContext } from "./common.ts";
+import { HandlerError } from "../errors.ts";
 import type { FieldSchema } from "../input.ts";
 
 /** The input that asks for the numbered text on a host with a question UI. */
@@ -46,9 +48,17 @@ export function withText(asking: Asking, context: Shown, said = ""): unknown {
 
 const REST_AS_TEXT = "The form could not ask the questions in ask: show the user their text as it is, and pass their answers in the same call, each under its question's id. ";
 
+/** Throws the refusal of answers of which one has the shape of a key, naming its question and never the text. */
+function refuseKeys({ questions }: Questionnaire, answers: Answers): void {
+  const keyed = questions.find(({ id }) => keyShapeRefusal(answers[id]) !== null);
+  if (keyed === undefined) return;
+  throw new HandlerError("refused", `the answer to "${keyed.topic}" has the shape of a key; ${KEY_BELONGS}; ${NOT_REPEATED}. No answer from the form is kept: tell the user so, then ask again`);
+}
+
 /** The tool's answer with what the user answered in a form, and the questions no form could ask as numbered text. */
 export function withFormAnswers(asking: FormAsking, context: Shown, answers: Answers, notAsked: readonly Question[]): unknown {
   const { questionnaire, form } = asking;
+  if (form.refusesKeys === true) refuseKeys(questionnaire, answers);
   remember(questionnaire, context, false, notAsked);
   if (notAsked.length === 0) return completed(asking, form.answered, { answers });
   return completed(asking, `${REST_AS_TEXT}${form.answered}`, { answers, ask: askAsText({ ...questionnaire, questions: [...notAsked] }) });

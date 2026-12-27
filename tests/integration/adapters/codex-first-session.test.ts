@@ -69,8 +69,7 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
       for (const { problem, fix } of problems) expect(text).toContain(`- ${problem} Fix: ${fix}\n`);
       // The checks run after the first start, so doctor has no count yet.
       expect(text).toContain("## What `tmb doctor` finds\n\nNot checked yet: run it.");
-      expect(text).toContain("Issue sync is not set yet");
-      expect(text).toContain("Unset: base branch, checks. Load tmb-onboarding.");
+      expect(text).toContain("Unset: base branch, checks, issue sync. Load tmb-onboarding.");
       expect(text).toContain("Code graph incomplete (`tmb doctor`): tell the user.");
       expect(text).toContain("Posted by Codex via");
     });

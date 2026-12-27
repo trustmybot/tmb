@@ -550,7 +550,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_abandon`, `feature_review`, `feature_waive` |
 | `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_history` |
 | `run_` | `run_list` |
-| `question_` | `question_ask`, for a role that needs an answer midway, and `question_answer`, for the planner, which gives the command that continues the role |
+| `question_` | `question_ask`, for a role that needs an answer midway; `question_answer`, for the planner, which gives the command that continues the role, and `question_ask_user`, for the planner on a host asked in forms, today Codex: one to four questions of its own to you, answered in a form or, where none can be shown, in text ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)) |
 | `failed_check_` | `failed_check_list` |
 | `failed_review_` | `failed_review_list` |
 | `check_` | `check_dry_run` |
