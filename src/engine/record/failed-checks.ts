@@ -196,9 +196,11 @@ const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
   createdAt: row.created_at,
 });
 
-/** The GitHub Actions run a check's page belongs to, as its repo's address and the run's number, which is unique only within the repo; null when it names none. */
-const actionsRunOf = (url: string | null): string | null =>
-  /^https?:\/\/([^/?#]+\/[^/?#]+\/[^/?#]+\/actions\/runs\/\d+)(?![^/?#])/i.exec(url ?? "")?.[1]?.toLowerCase() ?? null;
+/** The address of the GitHub Actions run a check's page belongs to; null when it names none. */
+const runPageOf = (url: string | null): string | null => /^(https?:\/\/[^/?#]+\/[^/?#]+\/[^/?#]+\/actions\/runs\/\d+)(?![^/?#])/i.exec(url ?? "")?.[1] ?? null;
+
+/** That run as its repo's address and the run's number, which is unique only within the repo. */
+const actionsRunOf = (url: string | null): string | null => runPageOf(url)?.replace(/^https?:\/\//i, "").toLowerCase() ?? null;
 
 type HeldCheck = { id: string };
 
@@ -439,6 +441,35 @@ export class FailedCheckRepository {
       )
       .all(id) as { id: string }[];
     return rows.map((row) => row.id);
+  }
+
+  /**
+   * The events of the failed checks of one workflow at one place, by the check they are of, oldest first. The place is that of the failed check
+   * `id`: its pull request, or its branch and whether the merge queue ran it. With `passCommit` they are those that tell of a pass on that
+   * commit, else all others of the failures on the commit of `id`. None for a check with no workflow.
+   */
+  eventsOfWorkflow(id: string, passCommit: string | null): { id: string; checkId: string }[] {
+    return this.log.db
+      .query(
+        `SELECT events.id, other.id AS checkId FROM failed_checks held
+         JOIN failed_checks other ON other.workflow = held.workflow AND other.repo_id = held.repo_id AND other.ran_on = held.ran_on
+           AND other.pull_request_id IS held.pull_request_id AND other.remote IS held.remote AND other.branch IS held.branch
+           AND ($passCommit IS NOT NULL OR other.head_commit = held.head_commit)
+         JOIN events ON events.record_id = other.id AND json_extract(events.data, '$.next_pass_commit') IS $passCommit
+         WHERE held.id = $id ORDER BY events.id`,
+      )
+      .all({ $id: id, $passCommit: passCommit }) as { id: string; checkId: string }[];
+  }
+
+  /** The ids of the requests ever made about these events of failed checks, those that ended included, oldest first. */
+  requestsAbout(eventIds: readonly string[]): string[] {
+    return (this.log.db.query("SELECT id FROM messages WHERE kind = 'request' AND about_event IN (SELECT value FROM json_each(?)) ORDER BY id").all(JSON.stringify(eventIds)) as { id: string }[]).map(({ id }) => id);
+  }
+
+  /** The page of the GitHub Actions run that all these checks belong to; null when they share none. */
+  runPageOf(checks: readonly Pick<FailedCheck, "url">[]): string | null {
+    const [first = null, ...others] = new Set(checks.map(({ url }) => actionsRunOf(url)));
+    return first === null || others.length > 0 ? null : runPageOf(checks[0]!.url);
   }
 
   /** Keeps the passes found around a failed check, with their places on a base branch; a pass already known stays when none is found now, and no change writes nothing. */
