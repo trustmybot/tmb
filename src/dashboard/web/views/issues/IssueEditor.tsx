@@ -83,7 +83,7 @@ export function IssueEditor({ id, detail, isAnswering, onRefused, onDone }: Issu
           {detail.milestones.map((m) => <option key={m} value={m} />)}
         </datalist>
       </label>
-      <WriteError error={write.error} />
+      {!isSaving && <WriteError error={write.error} />}
       <div className="flex items-center gap-2">
         <Button type="submit" variant="primary" size="small" disabled={isSaving}>Save</Button>
         <Button size="small" onClick={onDone}>Cancel</Button>

@@ -695,7 +695,7 @@ describe("a body edited in a form that stays open while the issue changes", () =
 
     test("the form is held while an answer is being sent after Escape, and takes no word that the answer would lose", async () => {
       const { views, last } = await onPage([...clash("Retitled"), ...escapeDuring(keep("mine", "body"), SAVING, TYPE_LATE), FORM_GONE]);
-      expect(views.at(-4)).toMatchObject({ dialog: null, form: ["Retitled", MINE, ""], formHold: HELD });
+      expect(views.at(-4)).toMatchObject({ dialog: null, form: ["Retitled", MINE, ""], formHold: HELD, alerts: [] });
       expect(last).toMatchObject({ title: "Retitled", form: null });
     });
 
@@ -716,7 +716,8 @@ describe("a body edited in a form that stays open while the issue changes", () =
     test("Escape while Keep mine is being sent, which is then refused: the form keeps what was typed, says nothing was saved and takes typing again", async () => {
       const { views, last, posts } = await onPage([...clash("Retitled"), ...escapeDuring(keep("mine", "body"), { otherTabEdits: { title: "Their title" } }), TYPE_LATE]);
       expect(posts).toHaveLength(2);
-      expect(views.at(-2)).toMatchObject({ form: ["Retitled", MINE, ""], formHold: FREE });
+      expect(views.at(-4)).toMatchObject({ formHold: HELD, alerts: [] });
+      expect(views.at(-2)).toMatchObject({ form: ["Retitled", MINE, ""], formHold: FREE, alerts: [expect.stringContaining("Nothing was saved")] });
       expect(last).toMatchObject({ dialog: null, form: ["Typed late", MINE, ""] });
       expect(last.alerts.join()).toContain("Nothing was saved");
       expect(recorded()).toMatchObject({ title: "Their title", body: THEIRS });
