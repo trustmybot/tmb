@@ -9,6 +9,9 @@ setDefaultTimeout(30_000);
 
 const { groupsOf } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "GraphSearch.tsx"));
 
+/** The script waits for its page to rest after some seventy steps, which takes long on a process that is held up. */
+const RENDER_TIMEOUT_MS = 120_000;
+
 let report: GraphSearchReport;
 
 beforeAll(async () => {
@@ -16,7 +19,7 @@ beforeAll(async () => {
   const [out, err, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (exit !== 0) throw new Error(`graph-search-render.ts exited ${exit}: ${err}`);
   report = JSON.parse(out) as GraphSearchReport;
-});
+}, RENDER_TIMEOUT_MS);
 
 const SEARCHING = { isOpen: true, statuses: ["Searching…"], alerts: [] };
 const ONLY_SEARCHING = { ...SEARCHING, groups: [], options: [], dimmed: false };
