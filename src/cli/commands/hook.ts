@@ -4,13 +4,13 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
 import { GITHUB_BEING_READ, hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
-import { LISTS, listsSynced, pollRunsOrIsDue, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, unreadReason } from "../../syncer/index.ts";
+import { briefSyncedAt, FLOOR_MS, LISTS, listsSynced, pollRunsOrIsDue, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, unreadReason } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { lastSynced, sessionStartLine, startAfterStart } from "./doctor/index.ts";
+import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
 const SESSION_START_EVENT = "session-start";
@@ -124,7 +124,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
     // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
-    const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), briefAgeLine(projectDir, (this.listenerSeams.now ?? (() => new Date()))())];
+    const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), briefAgeLine(projectDir, this.listenerSeams.now)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
@@ -285,20 +285,21 @@ export function missingSkillsLine(projectDir: string, adapter: HostAdapter, adap
 }
 
 /**
- * The session start's one line on how old its brief is, from what the last poll kept in the record, at `now`.
- * While GitHub is read, by the poll this start leaves to its own process or by another's: that it is, and when
- * the record was last synced. Else only when the last poll could not read a repo's remote, such as with no
- * network. Nothing for a repo whose sync is off, or whose lists come from no GitHub repository. Never throws.
+ * The session start's one line on how old its brief is, from what the polls kept in the record: when the oldest
+ * list the brief rests on was read, once that is past a finished poll's floor. It says GitHub is being read only
+ * while a poll runs or can start, and why the last poll could not read a repo's remote, such as with no network.
+ * Nothing for a repo whose sync is off, or whose lists come from no GitHub repository. Never throws, a `clock` that does included.
  */
-function briefAgeLine(projectDir: string, now: Date): string | null {
+function briefAgeLine(projectDir: string, clock: () => Date = () => new Date()): string | null {
   try {
+    const now = clock();
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return null;
     const { store } = opened;
     try {
       const settings = readSettings(store);
       const synced = settingsSynced(projectDir, settings);
-      const remotes = new Map<string, { why: string | null; last: string; read: boolean }>();
+      const remotes = new Map<string, { why: string | null; last: string; read: boolean; old: boolean }>();
       for (const name of settings.repos === null ? [null] : workingRepos(settings.repos)) {
         const inForce = name === null ? settings : synced(name);
         if (!syncerRuns(inForce)) continue;
@@ -306,14 +307,17 @@ function briefAgeLine(projectDir: string, now: Date): string | null {
         if (remote === null || remotes.has(remote)) continue;
         const rows = store.mirror.syncRows(remote);
         const lists = listsSynced(inForce, LISTS);
-        const at = lastSynced(rows);
-        remotes.set(remote, { why: unreadReason(rows, lists), last: at === null ? "never synced" : `last synced ${at}`, read: pollRunsOrIsDue(rows, lists, now) });
+        if (lists.length === 0) continue;
+        const at = briefSyncedAt(rows, lists);
+        remotes.set(remote, { why: unreadReason(rows, lists), last: at === null ? "never synced" : `last synced ${at}`, read: pollRunsOrIsDue(rows, lists, now), old: at === null || now.getTime() - Date.parse(at) >= FLOOR_MS });
       }
-      const said = [...remotes].filter(([, { why, read }]) => read || why !== null);
+      const said = [...remotes].filter(([, { why, read, old }]) => read || old || why !== null);
       if (said.length === 0) return null;
-      if (!said.some(([, { read }]) => read)) return `The remote could not be read at the last try, so this brief is from the record as it is: ${said.map(([remote, { why, last }]) => `${remote} (${why}; ${last})`).join("; ")}.`;
-      const each = said.map(([remote, { why, last }]) => `${remote} (${why === null ? "" : `not read at the last try, ${why}; `}${last})`);
-      return `${GITHUB_BEING_READ}, so this brief is the record as of the last sync: ${each.join("; ")}. Read an issue again before you act on it.`;
+      if (said.every(([, { why, read }]) => !read && why !== null)) return `The remote could not be read at the last try, so this brief is from the record as it is: ${said.map(([remote, { why, last }]) => `${remote} (${why}; ${last})`).join("; ")}.`;
+      const reading = said.some(([, { read }]) => read);
+      const unread = (why: string | null, read: boolean): string => (why !== null ? `not read at the last try, ${why}; ` : reading && !read ? "not read again yet; " : "");
+      const each = said.map(([remote, { why, last, read }]) => `${remote} (${unread(why, read)}${last})`);
+      return `${reading ? `${GITHUB_BEING_READ}, so this` : "This"} brief is the record as of the last sync: ${each.join("; ")}. Read an issue again before you act on it.`;
     } finally {
       store.close();
     }

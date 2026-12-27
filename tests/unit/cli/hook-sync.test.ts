@@ -225,6 +225,7 @@ test("a merge the process fetched is recorded and told once, by the next start",
 const REMOTE = "github.com/trustmybot/tmb";
 const READING = "GitHub is being read now";
 const UNREAD = "The remote could not be read";
+const HELD = "This brief is the record as of the last sync";
 const LISTS = ["issues", "comments", "review_comments", "pull_requests", "milestones", "releases", "tags"];
 
 /** A time a minute after the start, inside the floor of the poll that kept it. */
@@ -241,7 +242,7 @@ function lastPoll(lastError: string | null, syncedAt: string | null = null, clai
   for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError, syncedAt, claimUntil });
 }
 
-const linesOf = (context: string) => context.split("\n").filter((line) => line.includes(UNREAD) || line.includes(READING));
+const linesOf = (context: string) => context.split("\n").filter((line) => [UNREAD, READING, HELD].some((opening) => line.includes(opening)));
 const unreadLines = async () => linesOf((await hook()).context);
 
 const PAST_FLOOR = "2026-12-26T08:02:00.000Z";
@@ -262,12 +263,32 @@ test("a last poll that could not read and a poll left to the process are one lin
   expect(await unreadLines()).toEqual([`${READING}, so this brief is the record as of the last sync: ${REMOTE} (not read at the last try, no_network: offline; last synced 2026-11-29T08:00:00.000Z). ${AGAIN}`]);
 });
 
+/** A whole poll at 23:00, then the listener's read of the comment lists alone at `at`, whose floor ends two minutes later. */
+function commentsReadAt(at: string): void {
+  lastPoll(null, "2026-12-25T23:00:00.000Z", "2026-12-25T23:02:00.000Z");
+  const claimUntil = new Date(Date.parse(at) + 2 * 60_000).toISOString();
+  for (const list of ["comments", "review_comments"]) record.putSyncRow(REMOTE, list, { syncedAt: at, claimUntil });
+}
+
+test("a later read of the comments alone does not make the brief younger than its issues", async () => {
+  commentsReadAt("2026-12-26T08:50:00.000Z");
+  expect(await unreadLines()).toEqual([`${READING}, so this brief is the record as of the last sync: ${REMOTE} (last synced 2026-12-25T23:00:00.000Z). ${AGAIN}`]);
+});
+
+test("a start held back by the comments' floor, or by the listener's claim on them, gives the age and does not say GitHub is being read", async () => {
+  const held = [`${HELD}: ${REMOTE} (last synced 2026-12-25T23:00:00.000Z). ${AGAIN}`];
+  commentsReadAt("2026-12-26T08:59:00.000Z");
+  expect(await unreadLines()).toEqual(held);
+  for (const list of ["comments", "review_comments"]) record.putSyncRow(REMOTE, list, { syncedAt: "2026-12-26T08:57:00.000Z", claimedBy: "listener@host", claimUntil: IN_FLOOR });
+  expect(await unreadLines()).toEqual(held);
+});
+
 test("a start while another process reads the remote says so too, and one the remote asked to wait does not", async () => {
   lastPoll(null, "2026-12-26T08:00:00.000Z");
   for (const list of LISTS) record.putSyncRow(REMOTE, list, { syncedAt: "2026-12-26T08:00:00.000Z", claimedBy: "other@host", claimUntil: IN_FLOOR });
   expect(await unreadLines()).toHaveLength(1);
-  for (const list of LISTS) record.putSyncRow(REMOTE, list, { claimUntil: PAST_FLOOR, waitUntil: "2026-12-26T10:00:00.000Z" });
-  expect(await unreadLines()).toEqual([]);
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { syncedAt: "2026-12-26T08:00:00.000Z", claimUntil: PAST_FLOOR, waitUntil: "2026-12-26T10:00:00.000Z" });
+  expect(await unreadLines()).toEqual([`${HELD}: ${REMOTE} (last synced 2026-12-26T08:00:00.000Z). ${AGAIN}`]);
 });
 
 test("a last poll that could not reach the remote adds one line naming the reason and the last sync, not the listener's start", async () => {
@@ -283,7 +304,7 @@ test("a remote never synced is said to be never synced", async () => {
 
 test("a last poll that read, sync turned off or no GitHub origin adds no line", async () => {
   expect(await unreadLines()).toEqual([]);
-  lastPoll(null, "2026-12-26T08:00:00.000Z");
+  lastPoll(null, "2026-12-26T08:59:00.000Z");
   expect(await unreadLines()).toEqual([]);
   for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError: "no_network: offline", claimUntil: IN_FLOOR });
   expect(await unreadLines()).toHaveLength(1);

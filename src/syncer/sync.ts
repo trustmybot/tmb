@@ -1041,14 +1041,27 @@ const CLAIM_CHECK_MS = 100;
 const isClaimed = (rows: readonly SyncRow[], now: number): boolean =>
   rows.some((row) => (LISTS as readonly string[]).includes(row.list) && row.claimedBy !== null && row.claimUntil !== null && Date.parse(row.claimUntil) > now);
 
+/** The synced lists a session start's brief rests on: the issues and pull requests, or every one of `lists` with neither synced. */
+const briefLists = (lists: readonly ListName[]): readonly ListName[] => {
+  const state = lists.filter((list) => list === "issues" || list === "pull_requests");
+  return state.length > 0 ? state : lists;
+};
+
+/** How old a brief from the record is: when the least recently read of the lists it rests on was read; null when one of them never was. */
+export function briefSyncedAt(rows: readonly SyncRow[], lists: readonly ListName[]): string | null {
+  const read = briefLists(lists).map((list) => rows.find((row) => row.list === list)?.syncedAt ?? null);
+  return read.includes(null) ? null : (read.sort()[0] ?? null);
+}
+
 /**
- * Whether GitHub is being read, or will be by the poll that follows a session start at `now`, from the rows of
- * the `lists` it polls: another poll holds its claim, or neither a floor nor the remote's wait holds the next one back.
+ * Whether a poll of `lists` runs at `now`, or can start: another process holds the claim on a list the brief rests
+ * on, or no list's claim, floor or wait holds the next poll back. The listener's claim on the comments is no poll.
  */
 export function pollRunsOrIsDue(rows: readonly SyncRow[], lists: readonly ListName[], now: Date): boolean {
   if (lists.length === 0) return false;
   const later = (at: string | null): boolean => at !== null && Date.parse(at) > now.getTime();
-  return !rows.some((row) => (lists as readonly string[]).includes(row.list) && (later(row.waitUntil) || (later(row.claimUntil) && row.claimedBy === null)));
+  const rowsOf = (names: readonly string[]): SyncRow[] => rows.filter((row) => names.includes(row.list));
+  return isClaimed(rowsOf(briefLists(lists)), now.getTime()) || !rowsOf(lists).some((row) => later(row.waitUntil) || later(row.claimUntil));
 }
 
 /** Resolves once no other process's poll holds a claim on the lists of `remotes`; a claim whose process died runs out by itself. */

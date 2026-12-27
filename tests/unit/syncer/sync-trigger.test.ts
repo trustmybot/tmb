@@ -1,6 +1,6 @@
 // When the syncer runs, and what a poll that could not read the remote leaves in the record; no real `gh`.
 import { describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { type Ask, LISTS, listsSynced, syncProject, syncTrigger, unreadReason } from "../../../src/syncer/index.ts";
+import { type Ask, briefSyncedAt, type ListName, LISTS, listsSynced, pollRunsOrIsDue, syncProject, syncTrigger, unreadReason } from "../../../src/syncer/index.ts";
 import { dir, emptySyncRow, everyList, listRows, recordedAsk, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
@@ -105,6 +105,30 @@ describe("a read while another process polls", () => {
     // The first is held by the floor; the second does not even try.
     expect(await endsSoon(trigger(dir))).toBe(true);
     expect(await endsSoon(trigger(dir))).toBe(true);
+  });
+});
+
+describe("the age of a brief from the record", () => {
+  const NOW = new Date("2026-11-28T09:00:00.000Z");
+  const row = (list: ListName, syncedAt: string | null, fields = {}) => ({ ...emptySyncRow(REMOTE, list), syncedAt, ...fields });
+
+  test("is the oldest read of the issues and pull requests, never synced when one was not read, and that of the other lists with neither synced", () => {
+    const rows = [row("issues", "2026-11-28T08:00:00.000Z"), row("pull_requests", "2026-11-28T07:00:00.000Z"), row("comments", "2026-11-28T08:50:00.000Z"), row("releases", "2026-11-28T05:00:00.000Z"), row("tags", "2026-11-28T06:00:00.000Z")];
+    expect(briefSyncedAt(rows, LISTS)).toBe("2026-11-28T07:00:00.000Z");
+    expect(briefSyncedAt(rows, ["issues", "comments"])).toBe("2026-11-28T08:00:00.000Z");
+    expect(briefSyncedAt(rows.filter(({ list }) => list !== "pull_requests"), LISTS)).toBeNull();
+    expect(briefSyncedAt(rows, ["releases", "tags"])).toBe("2026-11-28T05:00:00.000Z");
+  });
+
+  test("goes with a poll that runs or can start, which another list's floor, claim or wait holds back", () => {
+    const later = "2026-11-28T09:01:00.000Z";
+    const due = (list: ListName, fields = {}) => pollRunsOrIsDue([row(list, null, fields)], LISTS, NOW);
+    expect(due("comments")).toBe(true);
+    expect(due("comments", { claimUntil: NOW.toISOString() })).toBe(true);
+    expect(due("comments", { claimUntil: later })).toBe(false);
+    expect(due("comments", { claimUntil: later, claimedBy: "listener@host" })).toBe(false);
+    expect(due("comments", { waitUntil: later })).toBe(false);
+    expect(due("issues", { claimUntil: later, claimedBy: "other@host" })).toBe(true);
   });
 });
 
