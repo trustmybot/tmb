@@ -31,9 +31,10 @@ export type Asking = {
   /**
    * For a form, which shows before the planner can say anything: what the user must read whole `before` the
    * questions, and what the planner does next once they are `answered`. Null where no form may ask, as
-   * the user must read the whole of a text of any length first.
+   * the user must read the whole of a text of any length first. `refusesKeys` where no later tool checks the
+   * answers: one with the shape of a key is then refused, not handed to the planner.
    */
-  form: { before: string; answered: string } | null;
+  form: { before: string; answered: string; refusesKeys?: true } | null;
   /** Where the answer stands inside another: under `field`, beside the rest. */
   within?: { field: string; beside: Record<string, unknown> };
 };

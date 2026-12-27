@@ -8,7 +8,9 @@ import path from "node:path";
 import { featureStart, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
-import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { type Actor, panelAt, type Store } from "../../../../../src/engine/record/index.ts";
+import { ordinaryItemsOf, panelItemsOf, panelStateOf, partOf, rulingItemsOf } from "../../../../../src/engine/tools/handlers/panel-review.ts";
+import { numbered } from "../../../../../src/engine/tools/handlers/review-checklist.ts";
 import { git } from "../../../../lib/git.ts";
 import { madeOnce } from "../../../../lib/made-once.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
@@ -211,4 +213,16 @@ export function featureWithWork(): Promise<{ featureId: string; tip: string }> {
 export async function passFeature(commit: string) {
   store.appendRun(REVIEWER, { role: "reviewer" });
   return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass", checklist: reviewTicks(store, project, FEATURE, commit) }, context());
+}
+
+/**
+ * The items the next verdict of `host`, or with none the planner's ruling, marks: asked of the functions the brief and the
+ * verdict take them from, since a whole brief starts some forty git processes and most tests only need a verdict to be in.
+ */
+export function verdictItems(host?: string): string[] {
+  const [branch, at] = [store.findFeature(FEATURE)!, tip()];
+  const panel = panelAt(branch, at);
+  if (panel === null) return numbered(ordinaryItemsOf(store, project, branch, at));
+  const state = panelStateOf(store, branch, panel);
+  return numbered(host === undefined ? rulingItemsOf(state) : panelItemsOf(store, project, state, partOf(state, host), host));
 }

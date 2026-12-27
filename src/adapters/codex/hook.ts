@@ -6,7 +6,7 @@ import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, 
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
-import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { ASK_USER_NOTE, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -145,7 +145,7 @@ export class CodexHookTranslator {
         withRole: true,
         budget: SESSION_TEXT_BUDGET_BYTES,
         budgetUnit: "bytes",
-        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) } : { hostNote: START_SUBAGENT_NOTE }),
+        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) } : { hostNote: run.unattended ? START_SUBAGENT_NOTE : `${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}` }),
         hostFamily: MODEL_FAMILY,
         model: stringField(input, "model"),
         // A local planner's command lists the commit folders as writable itself, and it starts no Codex subagent.

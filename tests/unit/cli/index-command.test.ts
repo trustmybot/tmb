@@ -1,10 +1,12 @@
 // `tmb index` as a person, the planner's shell or the dashboard runs it: the real command brings the graph up to date
-// and lists what the named commits made outdated. The runs only read, so most share one project, built once.
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+// and lists what the named commits made outdated. The runs only read, so most share one project, built once,
+// and the command runs in this process; the tests of its own process, such as its signals, start it.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ENTRIES_AT_ONCE_MAX } from "../../../src/cli/commands/index-command.ts";
 import type { IndexLine, IndexOutcome } from "../../../src/engine/index.ts";
 import { buildFirstGraph } from "../../lib/first-graph.ts";
 import { git } from "../../lib/git.ts";
@@ -14,18 +16,27 @@ import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { openRecord, runTool, type TestRecord } from "../../lib/record.ts";
 import { until } from "../../lib/stand-in-process.ts";
 import { TEST_AUTHOR } from "../../lib/values.ts";
+import { programThatEnds, tmbHere } from "./graph-project-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
 const newFolder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-index-")));
 
-function index(project: string, ...args: string[]) {
+const index = (project: string, ...args: string[]) => tmbHere(project, ["index", ...args]);
+/** The same command as a process of its own. */
+function indexChild(project: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI_ENTRY, "index", ...args], { cwd: project, encoding: "utf8" });
   return { status, stdout, stderr };
 }
+/** What the record remembers as compared in the project's one repo. */
+const comparedIn = ({ store }: TestRecord) => {
+  const repo = store.findRepo(null);
+  return repo === null ? null : store.comparedCommits.of(repo);
+};
 const linesOf = (stdout: string) => stdout.trimEnd().split("\n").map((line) => JSON.parse(line) as IndexLine);
-const outcomeOf = (project: string, ...args: string[]) => linesOf(index(project, ...args, "--json").stdout).at(-1) as IndexOutcome;
+/** The last line of a run on a project whose graph is current: a program that only ends stands in for its build, which has nothing to do; the runs of `index` start the real one. */
+const outcomeOf = async (project: string, ...args: string[]) => linesOf((await tmbHere(project, ["index", ...args, "--json"], { main: programThatEnds() })).stdout).at(-1) as IndexOutcome;
 const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null, ...over });
 
 const WRITTEN_SINCE = (name: string, at: string, written: string, files: string[]) => ({
@@ -106,8 +117,8 @@ describe("the entries commits made outdated", () => {
   const MARKED = 5;
   const CHANGED = (name: string, at: string, file: string) => ({ name, reason: `changed in place: ${at}; its text may still be true`, files: [file] });
 
-  test("a merge older than the tip lists the concepts whose symbol it changed, one written again since with that time, and no later merge's change", () => {
-    expect(outcomeOf(project, "--commits", commits.inside)).toEqual(
+  test("a merge older than the tip lists the concepts whose symbol it changed, one written again since with that time, and no later merge's change", async () => {
+    expect(await outcomeOf(project, "--commits", commits.inside)).toEqual(
       outcome({
         compared: { from: commits.beside, to: commits.inside },
         concepts: [CHANGED("Price rule", "price.ts#priceOf", "price.ts"), WRITTEN_SINCE("Price rule, written again", "price.ts#priceOf", "2100-01-01 00:00", ["price.ts"])],
@@ -116,20 +127,20 @@ describe("the entries commits made outdated", () => {
     );
   });
 
-  test("a line deleted inside a symbol is a change of it", () => {
-    expect(outcomeOf(project, "--commits", commits.deletion).concepts).toEqual([CHANGED("Tax rule", "price.ts#taxOf", "price.ts")]);
+  test("a line deleted inside a symbol is a change of it", async () => {
+    expect((await outcomeOf(project, "--commits", commits.deletion)).concepts).toEqual([CHANGED("Tax rule", "price.ts#taxOf", "price.ts")]);
   });
 
-  test("a change beside every anchored symbol of a file outdates nothing, which the text says, and earlier marks are a count", () => {
-    expect(index(project, "--commits", commits.beside)).toEqual({
+  test("a change beside every anchored symbol of a file outdates nothing, which the text says, and earlier marks are a count", async () => {
+    expect(await index(project, "--commits", commits.beside)).toEqual({
       status: 0,
       stdout: `Bringing the code graph up to date.\nCompared ${commits.first.slice(0, 12)}..${commits.beside.slice(0, 12)}.\nThese commits made no area or concept outdated.\nOutdated before these commits: ${MARKED} entries.\n`,
       stderr: "",
     });
   });
 
-  test("a gone anchor, a gone design page and an area whose file was deleted are listed with the graph's reason", () => {
-    const { status, stdout } = index(project, "--commits", commits.gone);
+  test("a gone anchor, a gone design page and an area whose file was deleted are listed with the graph's reason", async () => {
+    const { status, stdout } = await index(project, "--commits", commits.gone);
     expect(status).toBe(0);
     const tip = commits.later.slice(0, 12);
     expect(stdout).toEndWith(
@@ -139,53 +150,54 @@ describe("the entries commits made outdated", () => {
         "Concepts outdated by these commits:\n" +
         `- Old rule: gone at ${tip}: old.ts#oldRule\n  Files: old.ts\n` +
         `- Paid page: design page gone at ${tip}: no file docs/pay.md\n  Files: docs/pay.md\n` +
-        "Outdated before these commits: 1 entry.\n",
+        "Outdated before these commits: 1 entry.\n" +
+        `Once they are updated, run: tmb index --commits ${commits.deletion}..${commits.gone} --done\n`,
     );
   });
 
-  test("an area for review is listed with the files that came, and a file anchor with any change of its file", () => {
-    const grown = outcomeOf(project, "--commits", commits.grown);
+  test("an area for review is listed with the files that came, and a file anchor with any change of its file", async () => {
+    const grown = await outcomeOf(project, "--commits", commits.grown);
     expect(grown.areas).toEqual([{ name: "shop", reason: expect.stringMatching(/\S/) as unknown as string, files: ["shop/b.ts"] }]);
     expect(grown.concepts.map(({ name }) => name)).toEqual(["Pay rule", "Shop rule"]);
     // The mark of Paid page is an earlier one, but these commits changed its anchor, so it is listed with both.
-    expect(outcomeOf(project, "--commits", commits.later).concepts).toEqual([
+    expect((await outcomeOf(project, "--commits", commits.later)).concepts).toEqual([
       { name: "Paid page", reason: expect.stringMatching(/^design page gone .*; changed in place: kept\.ts#kept$/) as unknown as string, files: ["kept.ts"] },
       CHANGED("Kept file", "kept.ts", "kept.ts"),
     ]);
   });
 
-  test("--area lists its own entries, those nested in it and those in no area, and counts the others", () => {
-    const { areas, concepts, inOtherAreas, outdatedBefore, compared } = outcomeOf(project, "--commits", `${commits.first}..main`, "--area", "billing");
+  test("--area lists its own entries, those nested in it and those in no area, and counts the others", async () => {
+    const { areas, concepts, inOtherAreas, outdatedBefore, compared } = await outcomeOf(project, "--commits", `${commits.first}..main`, "--area", "billing");
     expect(compared).toEqual({ from: commits.first, to: commits.later });
     expect(areas.map(({ name }) => name)).toEqual(["billing", "refunds"]);
     expect(concepts.map(({ name }) => name).sort()).toEqual(["Kept file", "Old rule", "Paid page", "Pay rule", "Price rule", "Price rule, written again", "Tax rule"]);
     expect({ inOtherAreas, outdatedBefore }).toEqual({ inOtherAreas: 2, outdatedBefore: 0 });
-    expect(index(project, "--commits", commits.grown, "--area", "billing").stdout).toContain("\nLeft to the planners of other areas: 2 entries.\nOutdated before these commits in the area billing: 4 entries.\n");
+    expect((await index(project, "--commits", commits.grown, "--area", "billing")).stdout).toContain("\nLeft to the planners of other areas: 2 entries.\nOutdated before these commits in the area billing: 4 entries.\n");
   });
 
-  test("a root commit is compared against the empty tree", () => {
-    const { compared, concepts } = outcomeOf(project, "--commits", commits.first);
+  test("a root commit is compared against the empty tree", async () => {
+    const { compared, concepts } = await outcomeOf(project, "--commits", commits.first);
     expect(compared).toEqual({ from: null, to: commits.first });
     expect(concepts.map(({ name }) => name)).toContain("Price rule");
   });
 
-  test("with no commits it counts what is marked, in the whole repo or the area, and says how to name commits", () => {
+  test("with no commits it counts what is marked, in the whole repo or the area, and says how to name commits", async () => {
     const HOW = "To list what commits made outdated, name them: tmb index --commits <commit>, or <old>..<new>.\n";
-    expect(index(project)).toEqual({ status: 0, stdout: `Bringing the code graph up to date.\n${MARKED} entries are marked outdated.\n${HOW}`, stderr: "" });
-    expect(index(project, "--area", "shop").stdout).toEndWith(`\n3 entries in the area shop are marked outdated.\n${HOW}`);
-    expect(linesOf(index(project, "--json").stdout)).toEqual([{ event: "step", step: "building" }, outcome({ outdatedBefore: MARKED })]);
+    expect(indexChild(project)).toEqual({ status: 0, stdout: `Bringing the code graph up to date.\n${MARKED} entries are marked outdated.\n${HOW}`, stderr: "" });
+    expect((await index(project, "--area", "shop")).stdout).toEndWith(`\n3 entries in the area shop are marked outdated.\n${HOW}`);
+    expect(linesOf((await index(project, "--json")).stdout)).toEqual([{ event: "step", step: "building" }, outcome({ outdatedBefore: MARKED })]);
   });
 
-  test("a commit git does not know, one that is not on the base branch and an unknown area are refused in one line", () => {
-    const refused = (reason: string, ...args: string[]) => {
-      const { status, stderr } = index(project, ...args);
+  test("a commit git does not know, one that is not on the base branch and an unknown area are refused in one line", async () => {
+    const refused = async (reason: string, ...args: string[]) => {
+      const { status, stderr } = await index(project, ...args);
       expect({ status, stderr }).toEqual({ status: 1, stderr: `tmb index: ${reason}\n` });
     };
-    refused('git knows no commit "nope" in this repo', "--commits", "nope");
-    refused('git knows no commit "nope" in this repo', "--commits", "nope..main");
-    refused(`the commit "unmerged" is not on the base branch as the code graph holds it, at ${commits.later.slice(0, 12)}`, "--commits", "main..unmerged");
-    refused('no area "nope" in the code graph; its areas are tests, billing, refunds, shop', "--area", "nope");
-    const { stdout } = index(project, "--commits", "nope", "--json");
+    await refused('git knows no commit "nope" in this repo', "--commits", "nope");
+    await refused('git knows no commit "nope" in this repo', "--commits", "nope..main");
+    await refused(`the commit "unmerged" is not on the base branch as the code graph holds it, at ${commits.later.slice(0, 12)}`, "--commits", "main..unmerged");
+    await refused('no area "nope" in the code graph; its areas are tests, billing, refunds, shop', "--area", "nope");
+    const { stdout } = await index(project, "--commits", "nope", "--json");
     expect(linesOf(stdout)).toEqual([{ event: "step", step: "building" }, outcome({ state: "failed", reason: 'git knows no commit "nope" in this repo' })]);
   });
 
@@ -237,18 +249,163 @@ describe("concepts written after a later merge", () => {
     rmSync(project, { recursive: true, force: true });
   });
 
-  test("of two merges that change one symbol, each lists the concept written after both", () => {
+  test("of two merges that change one symbol, each lists the concept written after both", async () => {
     for (const merged of [first, second]) {
-      expect(outcomeOf(project, "--commits", merged).concepts).toContainEqual(WRITTEN_SINCE("Price rule", "price.ts#priceOf", "2026-01-04 07:19", ["price.ts"]));
+      expect((await outcomeOf(project, "--commits", merged)).concepts).toContainEqual(WRITTEN_SINCE("Price rule", "price.ts#priceOf", "2026-01-04 07:19", ["price.ts"]));
     }
   });
 
-  test("a concept of several changed files is written again since only when its text is newer than the change of each", () => {
-    const { concepts } = outcomeOf(project, "--commits", `${first}..main`);
+  test("a concept of several changed files is written again since only when its text is newer than the change of each", async () => {
+    const { concepts } = await outcomeOf(project, "--commits", `${first}..main`);
     const [after, one] = ["Total, after both files", "Total, after one file"].map((name) => concepts.find((each) => each.name === name));
     const files = ["price.ts", "tax.ts"];
     expect(after).toEqual(WRITTEN_SINCE("Total, after both files", "price.ts#priceOf, tax.ts#taxOf", "2026-01-06 23:59", files));
     expect(one).toEqual({ name: "Total, after one file", reason: "changed in place: price.ts#priceOf, tax.ts#taxOf; its text may still be true", files });
+  });
+});
+
+describe("what counts as compared", () => {
+  let project: string;
+  let record: TestRecord;
+  let commits: [string, string, string, string];
+  const SHOP = "the shop's";
+  const PRICE = "export const price = 1;\n";
+
+  beforeEach(async () => {
+    project = newFolder();
+    const first = gitRepo(project, { ".gitignore": RECORD_IGNORE, "billing/pay.ts": "export const pay = 0;\n", "shop/price.ts": PRICE });
+    const pay = (value: number) => commitFiles(project, { "billing/pay.ts": `export const pay = ${value};\n` });
+    commits = [first, pay(1), pay(2), pay(3)];
+    record = openRecord({ base_branch: "main" }, project);
+    await buildFirstGraph(project, record.store);
+    const call = (name: string, input: Record<string, unknown>) => runTool(name, record.store, PLANNER, input, { projectDir: project });
+    await call("code_graph_area_set", { name: "billing", purpose: "Payments.", include: ["billing/**"] });
+    await call("code_graph_area_set", { name: SHOP, purpose: "The shop.", include: ["shop/**"] });
+    await call("code_graph_concept_set", { name: "Pay rule", kind: "rule", body: "A rule.", anchors: ["billing/pay.ts"] });
+  });
+  afterEach(() => {
+    record.close();
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  /** Runs the last line's command in a shell, as printed but for the program, which is this checkout. */
+  const runDone = (stdout: string) => {
+    const [, args] = /\nOnce they are updated, run: tmb (index .* --done)\n$/.exec(stdout)!;
+    const { status, stdout: said, stderr } = spawnSync("sh", ["-c", `"$0" "$1" ${args}`, process.execPath, CLI_ENTRY], { cwd: project, encoding: "utf8" });
+    return { status, stdout: said, stderr };
+  };
+  const short = (commit: string) => commit.slice(0, 12);
+
+  test("a run without commits stores nothing, one that lists entries only where counting starts; the --done it prints is remembered, for the area or for all", async () => {
+    const [first, second, third, newest] = commits;
+    expect((await index(project)).status).toBe(0);
+    expect(comparedIn(record)).toBeNull();
+    const listing = await index(project, "--commits", third, "--area", "billing");
+    expect(listing).toMatchObject({ status: 0, stderr: "" });
+    expect((await index(project, "--commits", "nope")).status).toBe(1);
+    expect(comparedIn(record)).toEqual({ start: first, all: [], areas: {} });
+
+    expect(runDone(listing.stdout)).toEqual({ status: 0, stdout: `Remembered ${short(second)}..${short(third)} as compared for the area billing.\n`, stderr: "" });
+    expect(comparedIn(record)).toEqual({ start: first, all: [], areas: { billing: [{ after: second, to: third }] } });
+    expect(runDone((await index(project, "--commits", `${first}..main`)).stdout)).toEqual({ status: 0, stdout: `Remembered ${short(first)}..${short(newest)} as compared for all areas.\n`, stderr: "" });
+    expect(comparedIn(record)).toEqual({ start: newest, all: [], areas: {} });
+  });
+
+  test("--new stores where counting starts too, with nothing marked as compared", async () => {
+    expect(await index(project, "--new")).toMatchObject({ status: 0, stderr: "" });
+    expect(comparedIn(record)).toEqual({ start: commits[0], all: [], areas: {} });
+  });
+
+  test("a commit inside a merged branch lists its entries and prints no --done, but why there is none; the merge prints one that runs", async () => {
+    git(project, "switch", "-q", "-c", "work");
+    const inside = commitFiles(project, { "billing/pay.ts": "export const pay = 4;\n" });
+    git(project, "switch", "-q", "main");
+    git(project, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "--no-ff", "-m", "merge", "work");
+
+    const listing = await index(project, "--commits", inside);
+    expect(listing).toMatchObject({ status: 0, stderr: "" });
+    expect(listing.stdout).toContain("- Pay rule: ");
+    expect(listing.stdout).not.toContain("--done");
+    expect(listing.stdout).toEndWith("\nA session start does not count these commits, so there is nothing to mark as compared.\n");
+    expect((await index(project, "--commits", inside, "--done")).status).toBe(1);
+
+    expect(runDone((await index(project, "--commits", "main")).stdout).status).toBe(0);
+  });
+
+  test("the --done of an area whose name starts with a dash runs as printed", async () => {
+    await runTool("code_graph_area_set", record.store, PLANNER, { name: "-old pay", purpose: "Payments.", include: ["billing/**"] }, { projectDir: project });
+    expect(runDone((await index(project, "--commits", "main", "--area=-old pay")).stdout)).toMatchObject({ status: 0, stderr: "" });
+  });
+
+  test("a run that lists none is remembered by itself, also when it counts entries of other areas", async () => {
+    const [first, , , newest] = commits;
+    const { status, stdout, stderr } = await index(project, "--commits", `${first}..${newest}`, "--area", SHOP);
+    expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+    expect(stdout).toEndWith("Left to the planners of other areas: 1 entry.\n");
+    expect(comparedIn(record)!.areas).toEqual({ [SHOP]: [{ after: first, to: newest }] });
+  });
+
+  test("what lies in no area but the built-in tests area is listed for every area, and its commit counts for each until its own --done", async () => {
+    const call = (name: string, input: Record<string, unknown>) => runTool(name, record.store, PLANNER, input, { projectDir: project });
+    const server = (port: number) => ({ "tests/lib/server.ts": `export function standIn() {\n  return ${port};\n}\n` });
+    const before = commitFiles(project, { ...server(1), "qa/a.ts": "export function a() {}\n" });
+    await buildFirstGraph(project, record.store);
+    await call("code_graph_concept_set", { name: "Stand-in server", kind: "rule", body: "A rule.", anchors: ["tests/lib/server.ts#standIn"] });
+    await call("code_graph_area_set", { name: "tests", purpose: "The tests.", include: [], symbols: [{ path: "qa/a.ts", name: "a" }] });
+    expect((await index(project, "--commits", `${commits[0]}..${before}`, "--done")).status).toBe(0);
+    git(project, "rm", "-q", "qa/a.ts");
+    const changed = commitFiles(project, server(2));
+
+    for (const area of ["billing", SHOP]) {
+      const listing = await index(project, "--new", "--area", area);
+      expect(listing.stdout).toContain("\n- tests: ");
+      expect(listing.stdout).toContain("\n- Stand-in server: changed in place: tests/lib/server.ts#standIn;");
+      expect(listing.stdout).not.toContain("Left to the planners");
+      expect((await outcomeOf(project, "--new", "--area", area)).compared).toEqual({ from: before, to: changed });
+      expect(runDone(listing.stdout)).toMatchObject({ status: 0, stderr: "" });
+      expect((await outcomeOf(project, "--new", "--area", area)).compared).toBeNull();
+    }
+    expect((await outcomeOf(project, "--new")).compared).toBeNull();
+  });
+
+  test("--new compares from the first commit left for the area, or for any area, to the newest, and says when none is left", async () => {
+    const [first, second, , newest] = commits;
+    expect((await index(project, "--commits", second, "--area", "billing", "--done")).status).toBe(0);
+    expect((await outcomeOf(project, "--new", "--area", "billing")).compared).toEqual({ from: second, to: newest });
+    const all = await index(project, "--new");
+    expect(all.stdout).toContain(`Compared ${short(first)}..${short(newest)}.\n`);
+
+    expect(runDone(all.stdout).status).toBe(0);
+    expect(await index(project, "--new")).toEqual({ status: 0, stdout: "Bringing the code graph up to date.\nNo base commit is left to compare.\n", stderr: "" });
+    expect((await index(project, "--new", "--area", "billing")).stdout).toEndWith("\nNo base commit is left to compare for the area billing.\n");
+    expect(linesOf((await index(project, "--new", "--json")).stdout)).toEqual([{ event: "step", step: "building" }, outcome({})]);
+    expect((await index(project, "--new", "--area", "nope")).status).toBe(1);
+  });
+
+  test("--done lists and builds nothing, and refuses an unknown area or commit and a range with no base commit", async () => {
+    const [first, , , newest] = commits;
+    const refused = async (reason: string, ...args: string[]) => expect(await index(project, ...args, "--done")).toEqual({ status: 1, stdout: "", stderr: `tmb index: ${reason}\n` });
+    await refused('git knows no commit "nope" in this repo', "--commits", "nope");
+    await refused(`no area "nope" in the code graph; its areas are tests, billing, ${SHOP}`, "--commits", newest, "--area", "nope");
+    await refused(`nothing to remember: "${newest}..${newest}" holds no base commit with its whole change`, "--commits", `${newest}..${newest}`);
+    expect(comparedIn(record)).toBeNull();
+    expect(linesOf((await index(project, "--commits", `${first}..main`, "--done", "--json")).stdout)).toEqual([outcome({ compared: { from: first, to: newest } })]);
+    expect(comparedIn(record)).toEqual({ start: newest, all: [], areas: {} });
+  });
+
+  test("--done without --commits or with --new, and --new with --commits, are usage errors", async () => {
+    for (const args of [["--done"], ["--new", "--done"], ["--new", "--commits", "main"]]) expect(await index(project, ...args)).toMatchObject({ status: 2, stdout: "" });
+  });
+
+  test("a list over the limit says that it can be worked off in parts, before its --done", async () => {
+    const PARTS = "They can be worked off in parts:";
+    expect((await index(project, "--commits", "main")).stdout).not.toContain(PARTS);
+    for (let count = 0; count < ENTRIES_AT_ONCE_MAX; count++) {
+      await runTool("code_graph_concept_set", record.store, PLANNER, { name: `Rule ${count}`, kind: "rule", body: "A rule.", anchors: ["billing/pay.ts"] }, { projectDir: project });
+    }
+    const lines = (await index(project, "--commits", "main")).stdout.trimEnd().split("\n");
+    expect(lines.at(-2)).toStartWith(`These are ${ENTRIES_AT_ONCE_MAX + 1} entries. ${PARTS}`);
+    expect(lines.at(-1)).toEndWith(" --done");
   });
 });
 
@@ -264,7 +421,7 @@ describe("the build", () => {
     project = newFolder();
     git(project, "init", "-q", "-b", "main");
     record = openRecord({ base_branch: "main" }, project);
-    const { status, stdout } = index(project, "--json");
+    const { status, stdout } = indexChild(project, "--json");
     expect(status).toBe(1);
     expect(linesOf(stdout)).toEqual([{ event: "step", step: "building" }, outcome({ state: "failed", reason: expect.stringMatching(/\S/) as unknown as string })]);
   });
@@ -275,7 +432,7 @@ describe("the build", () => {
     record = openRecord({ base_branch: "main" }, project);
     // Another process holds the claim, so the build waits for it until it is stopped.
     writeFileSync(path.join(project, ".tmb", "graph-tools.claim"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-    const child = spawn(process.execPath, [CLI_ENTRY, "index", "--json"], { cwd: project, stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(process.execPath, [CLI_ENTRY, "index", "--commits", "main", "--json"], { cwd: project, stdio: ["ignore", "pipe", "ignore"] });
     let stdout = "";
     child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += text));
     const ended = new Promise<number | null>((resolve) => child.once("close", resolve));
@@ -283,9 +440,10 @@ describe("the build", () => {
     child.kill(signal);
     expect(await ended).toBe(code);
     expect(linesOf(stdout)).toEqual([{ event: "step", step: "building" }, outcome({ state: "stopped" })]);
+    expect(comparedIn(record)).toBeNull();
   });
 
-  test("a workspace needs a repo's name and builds that one alone; a project of one repo takes none", () => {
+  test("a workspace needs a repo's name and builds that one alone; a project of one repo takes none", async () => {
     project = newFolder();
     const files = { "a.ts": "export const a = 1;\n" };
     for (const name of ["api", "web"]) mkdirSync(path.join(project, name));
@@ -293,10 +451,10 @@ describe("the build", () => {
     gitRepo(path.join(project, "web"), files);
     const policy = { base_branch: "main", checks: [] };
     record = openRecord({ repos: { api: policy, web: policy } }, project);
-    expect(index(project)).toMatchObject({ status: 1, stderr: expect.stringContaining("name one of its repos: api, web") });
-    expect(index(project, "nope")).toMatchObject({ status: 1, stderr: expect.stringContaining('no repo "nope" in this workspace; its repos are api, web') });
-    expect(index(project, "api", "web").status).toBe(2);
-    expect(index(project, "api")).toMatchObject({ status: 0, stdout: expect.stringContaining("No area or concept is marked outdated.") });
+    expect(await index(project)).toMatchObject({ status: 1, stderr: expect.stringContaining("name one of its repos: api, web") });
+    expect(await index(project, "nope")).toMatchObject({ status: 1, stderr: expect.stringContaining('no repo "nope" in this workspace; its repos are api, web') });
+    expect((await index(project, "api", "web")).status).toBe(2);
+    expect(await index(project, "api")).toMatchObject({ status: 0, stdout: expect.stringContaining("No area or concept is marked outdated.") });
     expect(knowledgeOf(record, "api").commit).toBe(head);
     expect(knowledgeOf(record, "web").commit).toBeUndefined();
   });

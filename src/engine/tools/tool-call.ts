@@ -7,7 +7,7 @@ import { PLANNER_ROLE, type Store } from "../record/index.ts";
 import { localRoleTools, TOOL_CALL } from "../team/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { currentToolName } from "./former-names.ts";
-import { changesInForce, codeGraphListingOf, codeGraphTools, HandlerError, type InputSchema, isToolName, NO_GRAPH_LISTING, OPERATIONS, toolsOutOfReach } from "./handlers/index.ts";
+import { changesInForce, codeGraphListingOf, codeGraphTools, HandlerError, type InputSchema, isToolName, needsForms, NO_GRAPH_LISTING, OPERATIONS, toolsOutOfReach } from "./handlers/index.ts";
 import { NOT_BLANK, validateInput } from "./input.ts";
 
 const INPUT_SCHEMA: InputSchema = {
@@ -70,13 +70,13 @@ export function namesByToolCall(listed: readonly string[], store: Store | null):
   return listed.filter((name) => !left.has(name));
 }
 
-/** The names namesByToolCall gives of the tools the server lists for the project now, for the planner's instruction. */
-export function toolsByToolCall(projectDir?: string): string[] {
+/** The names namesByToolCall gives of the tools the server lists for the project now, for the planner's instruction; `forms` on a host the tool server asks in forms. */
+export function toolsByToolCall(projectDir?: string, forms = false): string[] {
   const opened = projectDir === undefined ? null : openProjectStore(projectDir, { create: false });
   const store = opened?.ok === true ? opened.store : null;
   try {
     const listing = projectDir === undefined ? NO_GRAPH_LISTING : codeGraphListingOf(store, projectDir);
-    return namesByToolCall([...Object.keys(OPERATIONS), ...codeGraphTools(listing, {}).map((tool) => tool.name)], store);
+    return namesByToolCall([...Object.keys(OPERATIONS).filter((name) => forms || !needsForms(name)), ...codeGraphTools(listing, {}).map((tool) => tool.name)], store);
   } finally {
     store?.close();
   }
