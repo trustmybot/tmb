@@ -20,7 +20,7 @@ export const HOST_COMMAND = "codex";
  */
 export const START_WAYS: readonly StartWay[] = [
   { name: "Command line", steps: [`Run \`${HOST_COMMAND}\` in this folder.`, "Trust the folder, then trust all hooks, when it asks."] },
-  { name: "ChatGPT desktop app", steps: ["Open this folder and trust it.", "Trust tmb's hooks under Settings > Hooks, as the app does not ask for them."] },
+  { name: "ChatGPT desktop app", steps: ["Open this folder and trust it.", 'Open Settings > Hooks > User config and choose "Trust all", as the app does not ask, then start a new session.'] },
 ];
 export const START_NOTES: readonly string[] = [
   "Codex keeps trust per path, so each worktree is trusted on its own.",
@@ -30,8 +30,8 @@ export const START_NOTES: readonly string[] = [
 export const RESTART_HOST = "quit Codex and start it again in this folder";
 /** What the user does so that Codex runs tmb's hooks, in the ChatGPT desktop app, which never asks, and in the command line. tmb never trusts them itself. */
 export const TRUST_HOOKS =
-  "in the ChatGPT desktop app, open Settings > Hooks, trust tmb's hooks and turn on any that is off; in the command line, " +
-  `start \`${HOST_COMMAND}\` in the project folder and trust all hooks when it asks. Then start a new session.`;
+  "in the ChatGPT desktop app, open Settings > Hooks > User config, choose \"Trust all\" and turn on any of tmb's hooks that is off; in the command line, " +
+  `start \`${HOST_COMMAND}\` in the project folder and trust all hooks when it asks. Then start a new session: one opened before does not run them, and the app needs no restart.`;
 /** Codex's docs name nothing that reloads a server's tools in a running session: `/mcp` lists them and signs in (developer-commands and extend/mcp, read 2026-12-23). */
 export const RELOAD_TOOLS = "A new Codex session";
 

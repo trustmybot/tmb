@@ -33,7 +33,7 @@ describe("init's screen", () => {
     expect(screen.filter((line) => line.endsWith("Send `@bro`."))).toHaveLength(2);
     const said = screen.join("\n");
     expect(said).toContain("Command line:");
-    expect(said).toContain("Settings > Hooks");
+    expect(said).toContain('Settings > Hooks > User config and choose "Trust all"');
     expect(said).toContain("Some things are left; bro settles them with the user at the first session.");
     // No detail on the screen; the log has it.
     expect(said).not.toContain("the sandbox.");

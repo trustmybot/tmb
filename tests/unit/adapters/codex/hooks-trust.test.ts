@@ -92,7 +92,7 @@ describe.skipIf(process.platform === "win32")("Codex's program", () => {
     expect(await adapter.hooksNotRun(project)).toBeNull();
     expect(starts()).toEqual([]);
     adapter.parts.userWide.config.put(["/opt/tmb/bin/tmb"]);
-    expect(await adapter.hooksNotRun(project)).toContain("Settings > Hooks");
+    expect(await adapter.hooksNotRun(project)).toContain('Settings > Hooks > User config, choose "Trust all"');
   });
 });
 

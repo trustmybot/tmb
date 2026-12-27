@@ -84,7 +84,7 @@ describe.skipIf(process.platform === "win32")("tmb mcp where Codex may not run t
     expect(isError).toBe(false);
     const [first, ...rest] = text.split("\n\n");
     expect(first).toStartWith("Tell the user in your first answer: Codex is not running tmb's hooks");
-    expect(first).toContain("Settings > Hooks");
+    expect(first).toContain("Settings > Hooks > User config");
     expect(first).toContain("start `codex` in the project folder");
     expect(rest.join("\n\n")).toContain(PLANNER);
     expect(text).toContain("## Open work in the record");

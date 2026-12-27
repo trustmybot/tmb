@@ -159,7 +159,7 @@ An adapter gives the first as `startWays`, one or more ways to start the host, a
 |---|---|
 | Claude Code | Run `claude` in the folder, trust it if it asks, send `@bro` |
 | Codex, command line | Run `codex` in the folder, trust the folder, then all hooks, when it asks, send `@bro` |
-| Codex, in the ChatGPT desktop app | Open the folder, trust it, then trust tmb's hooks under Settings > Hooks, as the app does not ask for them, send `@bro` |
+| Codex, in the ChatGPT desktop app | Open the folder, trust it, then open Settings > Hooks > User config and choose "Trust all", as the app does not ask, start a new session, send `@bro` |
 | Antigravity | Run `agy` in the folder or open it in the app, trust it if it asks, send `@bro` |
 
 | Host | What setup writes | What is left to the user |
@@ -179,7 +179,7 @@ An adapter gives the first as `startWays`, one or more ways to start the host, a
 
 1. **Ask.** Before it serves, `tmb mcp` has the adapter ask Codex itself: it starts `codex app-server`, calls `hooks/list` for the project, and looks at tmb's own session start hook alone. Not trusted, changed since it was trusted, disabled or not listed means that the hook does not run. The program is the `codex` command on the PATH, else the copy inside the ChatGPT desktop app on macOS, in `/Applications` or `~/Applications`; `tmb init` detects Codex by the same rule.
 2. **Name it.** The instructions tell the model that it is bro, the planner, or, where the project has Codex as its reviewer, that it is the reviewer, and to call `session_start` before it answers the first message, even a bare greeting. Codex passes about 300 characters of them to its current models, so they are at most 280.
-3. **Give the text.** `session_start` runs tmb's session start hook for the session the call names, so the record's session opens and the text and its [budget](#cold-start) are the hook's. A first paragraph has the planner tell the user that tmb's checks before a tool call do not run in this session, and how to trust the hooks: under Settings > Hooks in the desktop app, or by starting `codex` in the project folder and trusting all hooks when it asks, then in a new session. tmb never trusts them itself and writes no trust into Codex's config.
+3. **Give the text.** `session_start` runs tmb's session start hook for the session the call names, so the record's session opens and the text and its [budget](#cold-start) are the hook's. A first paragraph has the planner tell the user that tmb's checks before a tool call do not run in this session, and how to trust the hooks: with "Trust all" under Settings > Hooks > User config in the desktop app, where the hooks of the user's Codex folder are listed, or by starting `codex` in the project folder and trusting all hooks when it asks. Then a new session runs them; one opened before does not run them, and the app needs no restart. tmb never trusts them itself and writes no trust into Codex's config.
 
 - **Example.** The user has the desktop app alone, runs `tmb init` and opens the project there. The planner calls `session_start`, says in its first answer that the hooks do not run and where to trust them, and works on. After the user trusts them, a new session starts by the hook, and the tool is not listed.
 - **Edge case 1.** Codex fails, is too old to know `hooks/list`, or has not answered in 3 seconds. tmb ends it and serves as if the hooks run, since it cannot tell. The same holds when no Codex config tmb can see registers the server, as with a `CODEX_HOME` that Codex does not pass on.

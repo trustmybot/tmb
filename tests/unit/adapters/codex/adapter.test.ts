@@ -127,7 +127,7 @@ describe("what is left to the Human, and what Codex can do", () => {
     expect(adapter.startWays.map(({ name }) => name)).toEqual(["Command line", "ChatGPT desktop app"]);
     const [cli, app] = adapter.startWays;
     expect(cli!.steps.join(" ")).toContain("trust all hooks, when it asks");
-    expect(app!.steps.join(" ")).toContain("Trust tmb's hooks under Settings > Hooks, as the app does not ask");
+    expect(app!.steps.join(" ")).toContain('Open Settings > Hooks > User config and choose "Trust all", as the app does not ask, then start a new session');
   });
 
   test("the sandbox step names the objects, refs, logs and worktrees folders under the git common dir, and why", () => {
