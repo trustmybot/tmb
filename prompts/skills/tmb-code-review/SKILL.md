@@ -19,7 +19,7 @@ The brief's `checklist` (Step 1) is yours. Copy it into your working notes, tick
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
 Wait for: the tip, `review` (standard or deep; your prompt may raise it to deep, never lower it), `panel` when you are part of a panel review, `tests`, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder. When the brief carries `notLinkedStale`, install the dependencies there with the project's own command before you run a test. When `answer_cut` names a `from`, call again with it, then with each `next`, until you have the whole `checklist`.
-`tests` holds the result of each suite tmb ran once when the planner opened the review, or says that the project names none. `noCleanResult` names the strategies whose tests did not run or failed, `noTestsSet` those with none set. A result with `noTest` shows nothing; one with `baseNotRun` skipped the base. Those in `failingOnBoth` fail on the base too, so are not the branch's; judge yourself those in `failingSkippedOnBase`, which the base skipped. When `projectFolder` is null and `tests` says that the review is not opened, stop: judge nothing, record nothing, and tell the planner to open it.
+`tests` holds the result of each suite tmb ran once when the planner opened the review, or says that the project names none. `noCleanResult` names the strategies whose tests did not run or failed, `noTestsSet` those with none set. A result with `buildsOn` ran only what changed since that earlier clean commit reaches, so read the two together; without it, one with `noTest` shows nothing. One with `baseNotRun` skipped the base. Those in `failingOnBoth` fail on the base too, so are not the branch's; judge yourself those in `failingSkippedOnBase`, which the base skipped. When `projectFolder` is null and `tests` says that the review is not opened, stop: judge nothing, record nothing, and tell the planner to open it.
 
 With `docsOnly`, the branch changes only docs, prompts, skills or images, and its review is the doc review alone: read each task's spec and the range (Steps 2 and 3), then skip to Step 8, load the tmb-doc-review skill and follow its feature-branch phase, then Steps 9 to 11. Look up no callers, run no probe, and leave the Code graph section out of the report unless you made a lookup.
 
@@ -161,7 +161,7 @@ Cause: the review was started mid-way.
 Solution: report it; the planner closes or abandons each task and starts you again.
 
 Error: `the feature branch <name> at <tip> does not hold the tip of its base branch <base> (…), so …`
-Cause: the base moved since the branch last took it in, and no merge queue on it lets the review hold; with a queue, the refusal ends with why: a conflict, or files both changed.
+Cause: the base moved since the branch last took it in, and no merge queue on it lets the review hold; with a queue, the refusal ends with why, such as a conflict.
 Solution: report it; the planner merges the base in and starts you again at the new tip.
 
 Error: the refusal names a file in the folder under review as untracked or staged

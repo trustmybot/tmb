@@ -5,10 +5,7 @@ import type { Feature, Store } from "../../record/index.ts";
 import { issueRemoteOf, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { hasOrigin, holdsPush, isAncestor } from "./fold.ts";
-import { baseOf, changesBetween, commitSharedWith } from "./review-brief.ts";
-
-/** The most shared files a refusal names. */
-const NAMED_SHARED_FILES = 5;
+import { baseOf, commitSharedWith } from "./review-brief.ts";
 
 /**
  * How a tip stands to its base branch, whose tip is `base`: it holds it; it lacks it and the review `holds` all
@@ -42,15 +39,7 @@ export class ReviewBaseRule {
     // git exits 1 on a conflict; any other failure is its own, as from a git before 2.38.
     if (!merged.ok) return refused(merged.status === 1 ? "the two merge with a conflict" : `git could not try to merge the two: ${gitFailure(merged)}`);
     const heldBase = commitSharedWith(dir, feature, base, tip, "the two cannot be compared");
-    const [ofBase, ofBranch] = [base, tip].map((commit) => changesBetween(dir, heldBase, commit));
-    if (ofBase == null || ofBranch == null) return refused(`git could not list the files each changed since ${heldBase}`);
-    const branchFiles = new Set(ofBranch.map(({ file }) => file));
-    const shared = ofBase.map(({ file }) => file).filter((file) => branchFiles.has(file)).sort();
-    if (shared.length > 0) {
-      const more = shared.length - NAMED_SHARED_FILES;
-      return refused(`both changed ${shared.slice(0, NAMED_SHARED_FILES).join(", ")}${more > 0 ? ` and ${more} more` : ""}`);
-    }
-    return { base, lacks: true, holds: true, heldBase, why: `${name} has a merge queue on GitHub, which tests the two together before it merges them; they merge without a conflict, and no file changed on both since ${heldBase}, the commit of ${name} the branch holds and is reviewed against` };
+    return { base, lacks: true, holds: true, heldBase, why: `${name} has a merge queue on GitHub, which tests the two together before it merges them; they merge without a conflict, and the branch is reviewed against ${heldBase}, the commit of ${name} it holds` };
   }
 
   /** The commit of the base branch a review of `tip` goes by; refuses when the base must be merged in first. `doing` names what was refused. */
