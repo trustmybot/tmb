@@ -375,7 +375,7 @@ const DEFINITIONS = {
     title: "Change the settings",
     permission: "settings.set",
     description:
-      "Set the project's settings; only those you pass change. Use it to fill empty ones with your recommendations, and when the user asks for a change.",
+      "Set the project's settings; only those you pass change. Use it to fill unset ones with your recommendations and settings_questions' `recommended`, which needs no word of the user's, and when the user asks for a change.",
     inputSchema: settings.settingsSetSchema,
     run: settings.settingsSet,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -384,8 +384,8 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read the user's onboarding questions for your host's question UI, or their answers where a form asked: the account, issue sync, whose mentions count, the remote's issue lists, role models and how each host is billed, plus tmb's values for unasked empty settings. " +
-      "Use it when settings are unset or an answer changes; then settings_answer.",
+      "Read tmb's `recommended` values for the unset settings, to set without asking (the account, issue sync, whose mentions count, the issue lists, base branch, checks), and `may_ask`, the ranked questions you may pick from, often none. Called with the ids you pick in `ask`, it lays those out for your host's question UI, or gives the user's answers where a form asked. " +
+      "Use it when settings are unset; then settings_set, and settings_answer for answers.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
     annotations: { readOnlyHint: false, openWorldHint: true },

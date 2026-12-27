@@ -14,6 +14,7 @@ import type { Store } from "../../../src/engine/record/index.ts";
 import { TOOL_ANSWER_CAP } from "../../../src/engine/tools/index.ts";
 import { listTools, ToolSession } from "../../../src/engine/tools/server.ts";
 import { formClient, modernClient, PROTOCOLS } from "../../lib/form-client.ts";
+import { severalLogins } from "../../lib/setup-questions.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 import { readSessionId } from "../../lib/session-meta.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
@@ -144,12 +145,13 @@ describe.each(HOSTS)("tool_call in a local planner's session on %s", (host) => {
 
 describe.each(PROTOCOLS)("a tool that asks in a form, reached by tool_call, protocol %s", (protocol) => {
   test("shows the form and completes the answer as a direct call does", async () => {
+    severalLogins(store, project);
     const session = toolSession("codex");
     const decline = () => ({ action: "decline" }) as const;
     const client = await formClient(protocol, session, decline);
     try {
-      const direct = await client.call("settings_questions", { role: "planner" });
-      const byName = await client.call("tool_call", { name: "settings_questions", input: {}, role: "planner" });
+      const direct = await client.call("settings_questions", { ask: ["account"], role: "planner" });
+      const byName = await client.call("tool_call", { name: "settings_questions", input: { ask: ["account"] }, role: "planner" });
       expect(client.forms).toHaveLength(2);
       expect(client.forms[1]).toEqual(client.forms[0]!);
       expect(byName).toEqual(direct);

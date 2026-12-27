@@ -1,4 +1,4 @@
-// A key pasted by mistake where tmb asks how a host is billed, in every shape and through every input that
+// A key pasted by mistake on an older session's card that asks how a host is billed, in every shape and through every input that
 // reaches those paths (trustmybot/tmb#838): no answer, no recorded change and no config file holds it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import "../../../src/adapters/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { configFilePath, readSettings, writeSetting } from "../../../src/engine/workspace/index.ts";
+import { olderSessionQuestions } from "../../lib/setup-questions.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -119,15 +120,14 @@ describe.each([["with cards", true], ["with no card", false]] as const)("setting
   });
 });
 
-test("the cards' own answers are still taken, and the refusal of a normal mistake names the question and its choices", async () => {
+test("an older card's own answers are still taken, and the refusal of a normal mistake names the question and its choices", async () => {
   const session = new ToolSession(project, "claude-code", false, undefined, undefined, undefined, undefined, undefined, askUserQuestion);
   try {
     const mistaken = await session.call("settings_answer", { answers: { [CARD]: "monthly" }, role: "planner" });
     expect((mistaken.content[0] as { text: string }).text).toBe(
       `Billing: what was given is not an answer to "${CARD}" ${CHOICES} What was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key. Nothing was stored.`,
     );
-    const asked = JSON.parse(((await session.call("settings_questions", { role: "planner" })).content[0] as { text: string }).text) as { ask: AskUserQuestionLayout };
-    expect(Object.keys(asked.ask.ids)).toContain(CARD);
+    expect(Object.keys((askUserQuestion.layOut(olderSessionQuestions(store, project)) as AskUserQuestionLayout).ids)).toContain(CARD);
     expect((await session.call("settings_answer", { answers: { [CARD]: "API key" }, role: "planner" })).isError).toBeUndefined();
     expect(readSettings(store).host_billing).toEqual({ codex: "api" });
   } finally {

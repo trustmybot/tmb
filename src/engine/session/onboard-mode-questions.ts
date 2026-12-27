@@ -48,6 +48,11 @@ export function accountQuestion(logins: readonly string[]): Question | null {
   };
 }
 
+/** Whether nothing says yet how much comes in, so setup sets the default preset. A covered key written by hand, which makes the preset `custom`, says it. */
+export function syncUnset(sync: SyncSettings | null): boolean {
+  return !syncAnswered(sync) && syncPresetOf(sync) !== "custom";
+}
+
 /** How much of the repo comes in. `custom` is no choice to start from, so it is offered only while it is in force. */
 export function issueSyncQuestion(sync: SyncSettings | null): Question {
   const inForce = syncPresetOf(sync);

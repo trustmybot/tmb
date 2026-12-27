@@ -9,12 +9,13 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { adapter } from "../../../src/adapters/codex/index.ts";
 import { plannedDoctor } from "../../../src/cli/commands/doctor/index.ts";
-import { type Answers, type CommandPlan, type CommandPlans, type FeedbackEnv, type PlannedRun, type Question, type QuestionForm, type QuestionOption, readSettings, type TextLayout } from "../../../src/engine/index.ts";
+import { type Answers, type CommandPlan, type CommandPlans, DEFAULT_LABEL_LIST, type FeedbackEnv, type PlannedRun, type Question, type QuestionForm, type QuestionOption, readSettings, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
+import { LOGINS, severalLogins, type Shown } from "../../lib/setup-questions.ts";
 import * as feedback from "../../lib/feedback.ts";
 import { type Fill, formClient, modernClient, type Protocol, PROTOCOLS, type TestClient } from "../../lib/form-client.ts";
-import { openCopiedProjectStore } from "../../lib/record.ts";
+import { openCopiedProjectStore, withRecordAt } from "../../lib/record.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { buildDir, endedSession, oldBuild, sessionFile } from "../../unit/cli/doctor-fixable.ts";
 import * as doctor from "../../unit/cli/doctor-fixtures.ts";
@@ -42,7 +43,11 @@ async function connected(protocol: Protocol, session: ToolSession, fill: Fill, c
   return client;
 }
 
+const ASK = { ask: ["account"] };
+
 type Told = { ask?: TextLayout; answers?: Record<string, unknown>; then: string; next: string; [field: string]: unknown };
+/** The text of the one group a call lays out. */
+const shownText = (ask: unknown): TextLayout => (ask as Shown<TextLayout>)[0]!.show;
 async function told(client: TestClient, tool: string, args: Record<string, unknown> = {}): Promise<Told> {
   const { isError, text } = await client.call(tool, { ...args, role: "planner" });
   if (isError) throw new Error(text);
@@ -76,66 +81,84 @@ describe.each(PROTOCOLS)("onboarding's questions, protocol %s", (protocol) => {
     const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     store = opened.store;
+    severalLogins(store, project);
     open.push(() => rmSync(project, { recursive: true, force: true }), () => store.close());
   });
 
-  test("are asked in one form in tmb's order, a typed model in a second, and the answers are stored as they are", async () => {
-    const session = toolSession(project);
-    const { ask } = await told(await connected(protocol, session, declining), "settings_questions", { as_text: true });
-    const first = filling([[/GitHub repo/, "Ignore"], [/for the worker\?/, "Luna"], [/for the reviewer\?/, "Something else"]]);
-    const client = await connected(protocol, session, (form) => (Object.keys(form.requestedSchema.properties).length === 1 ? filling([[/reviewer/, "gpt-6.2-sol:high"]])(form) : first(form)));
-    const { answers, ask: left, then } = await told(client, "settings_questions");
+  test("are the account alone, picked in a form or typed in a second, and the answers are stored as they are", async () => {
+    for (const [words, forms, account] of [[LOGINS[1], 1, LOGINS[1]], ["Something else", 2, "ann"]] as const) {
+      unsetSetting(store, { kind: "human" }, "account");
+      const client = await connected(protocol, toolSession(project), (form) => filling([[/./, Object.values(form.requestedSchema.properties)[0]!.oneOf === undefined ? "ann" : words]])(form));
+      const { answers, ask, then } = await told(client, "settings_questions", ASK);
+      expect(client.forms).toHaveLength(forms);
+      expect(Object.values(client.forms[0]!.requestedSchema.properties).map(({ description }) => description)).toEqual([expect.stringContaining("Which GitHub login is yours?")]);
+      expect(ask).toBeUndefined();
+      expect(answers).toEqual({ account });
+      expect(then).toContain("Pass it to settings_answer as it is");
+      expect(readSettings(store).account).toBeNull();
+      await told(client, "settings_answer", { answers });
+      expect(readSettings(store).account).toEqual([account]);
+    }
+  });
+
+  test("open no form until the planner picks a question", async () => {
+    const client = await connected(protocol, toolSession(project), declining);
+    const { ask, may_ask } = await told(client, "settings_questions");
+    expect(ask).toBeUndefined();
+    expect(may_ask).toMatchObject([{ group: "remote" }, { group: "workspace" }]);
+    expect(client.forms).toEqual([]);
+  });
+
+  test("of two groups come in a form each: the first call asks the remote's and says to call again for the workspace's", async () => {
+    const client = await connected(protocol, toolSession(project), filling([[/login is yours/, LOGINS[0]], [/Something else/, "No"]]));
+    const { answers, then } = await told(client, "settings_questions", { ask: ["checks:web", "account"] });
+    expect(client.forms).toHaveLength(1);
+    expect(answers).toEqual({ account: LOGINS[0] });
+    expect(then).toContain('call settings_questions again with ask ["checks:web"]');
+    const second = await told(client, "settings_questions", { ask: ["checks:web"] });
     expect(client.forms).toHaveLength(2);
-    const fields = client.forms[0]!.requestedSchema.properties;
-    expect(Object.keys(fields).toSorted()).toEqual(Object.keys(fields));
-    expect(Object.values(fields).map(({ description }) => Object.entries(ask!.ids).find(([sentence]) => description.includes(sentence))?.[1])).toEqual(Object.values(ask!.ids));
-    expect(left).toBeUndefined();
-    expect(answers).toMatchObject({ "role_model:reviewer": "gpt-6.2-sol:high" });
-    expect(then).toContain("Pass it to settings_answer as it is");
-    expect(readSettings(store).sync?.preset).toBeUndefined();
-    await told(client, "settings_answer", { answers });
-    expect(readSettings(store).sync).toMatchObject({ preset: "ignore" });
-    expect(readSettings(store).role_models?.codex).toMatchObject({ worker: { model: "gpt-6-luna", effort: "medium" }, reviewer: { model: "gpt-6.2-sol", effort: "high" } });
+    expect(Object.keys(second.answers!)).toEqual(["checks:web"]);
+    expect(second.then).not.toContain("again with ask");
   });
 
   test("come whole as numbered text when the form is declined, cancelled, fails or cannot be read, and store nothing", async () => {
     const session = toolSession(project);
     const before = readSettings(store);
-    const { ask } = await told(await connected(protocol, session, declining), "settings_questions", { as_text: true });
-    const typing = filling([[/for the worker\?/, "Something else"]]);
-    const secondCancelled: Fill = (form) => (Object.keys(form.requestedSchema.properties).length === 1 ? { action: "cancel" } : typing(form));
+    const { ask } = await told(await connected(protocol, session, declining), "settings_questions", { ...ASK, as_text: true });
+    const typing = filling([[/login is yours/, "Something else"]]);
+    const secondCancelled: Fill = (form) => (Object.values(form.requestedSchema.properties)[0]!.oneOf === undefined ? { action: "cancel" } : typing(form));
     for (const [fill, why, forms] of [[declining, "declined", 1], [cancelling, "cancelled", 1], [broken, "could not be shown", 1], [garbled, "could not be shown or read", 1], [secondCancelled, "cancelled", 2]] as const) {
       const client = await connected(protocol, session, fill);
-      const answer = await told(client, "settings_questions");
+      const answer = await told(client, "settings_questions", ASK);
       expect(client.forms).toHaveLength(forms);
-      expect(answer.ask).toEqual(ask!);
+      expect(answer.ask).toEqual(shownText(ask));
       expect(answer.answers).toBeUndefined();
       expect(answer.then).toMatch(new RegExp(`was not answered: it .*${why}`));
       expect(readSettings(store)).toEqual(before);
     }
     const client = await connected(protocol, session, declining);
-    await told(client, "settings_questions");
-    await told(client, "settings_answer", { answers: { "role_model:worker": "3" } });
-    expect(readSettings(store).role_models?.codex?.worker).toMatchObject({ model: "gpt-6-luna" });
+    await told(client, "settings_questions", ASK);
+    await told(client, "settings_answer", { answers: { account: "2" } });
+    expect(readSettings(store).account).toEqual([LOGINS[1]]);
   });
 
   test("open no form for a client without forms, in an unattended run or with as_text", async () => {
     const attended = toolSession(project);
-    const plain = await told(await connected(protocol, attended, declining, {}), "settings_questions");
-    expect(plain.ask!.text).toContain("1. ");
+    const plain = await told(await connected(protocol, attended, declining, {}), "settings_questions", ASK);
+    expect(shownText(plain.ask).text).toContain("1. ");
     expect(plain.then).not.toContain("form");
     const urlOnly = await connected(protocol, attended, declining, { elicitation: { url: {} } });
-    expect(await told(urlOnly, "settings_questions")).toEqual(plain);
+    expect(await told(urlOnly, "settings_questions", ASK)).toEqual(plain);
     const asText = await connected(protocol, attended, declining);
-    expect(await told(asText, "settings_questions", { as_text: true })).toEqual(plain);
+    expect(await told(asText, "settings_questions", { ...ASK, as_text: true })).toEqual(plain);
     const unattended = await connected(protocol, toolSession(project, { unattended: true }), declining);
-    expect((await told(unattended, "settings_questions")).ask as unknown).toEqual([]);
+    expect((await told(unattended, "settings_questions", ASK)).ask).toBeUndefined();
     for (const { forms } of [urlOnly, asText, unattended]) expect(forms).toEqual([]);
   });
 
   test("open a form for a client that names no mode of elicitation", async () => {
     const client = await connected(protocol, toolSession(project), declining, { elicitation: {} });
-    await told(client, "settings_questions");
+    await told(client, "settings_questions", ASK);
     expect(client.forms).toHaveLength(1);
   });
 });
@@ -290,6 +313,7 @@ test("server/discover is answered with 2026-07-28, and a client that then sends 
   const project = mkdtempSync(path.join(tmpdir(), "tmb-codex-questions-"));
   const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
+  severalLogins(opened.store, project);
   opened.store.close();
   open.push(() => rmSync(project, { recursive: true, force: true }));
   const elicited: QuestionForm[] = [];
@@ -303,20 +327,26 @@ test("server/discover is answered with 2026-07-28, and a client that then sends 
   expect(discovered).toMatchObject({ supportedVersions: ["2026-07-28"] });
   const { result: initialized } = await client.send("initialize", { protocolVersion: "2025-06-18", capabilities: { elicitation: { form: {}, url: {} } }, clientInfo: { name: "codex", version: "0.179.0" } }, null);
   expect(initialized).toMatchObject({ protocolVersion: "2025-06-18" });
-  const { result } = await client.send("tools/call", { name: "settings_questions", arguments: { role: "planner" } }, null);
+  const { result } = await client.send("tools/call", { name: "settings_questions", arguments: { ...ASK, role: "planner" } }, null);
   expect(elicited).toHaveLength(1);
   expect(JSON.parse(result!.content![0]!.text)).toMatchObject({ then: expect.stringContaining("it was declined") });
 });
 
 test("a session's own `tmb mcp` asks Codex in a form, and another host's in none", async () => {
   const project = processes.setUpProject("true");
+  withRecordAt(project, (store) => {
+    severalLogins(store, project);
+    // Nothing is read from the remote: no poll, and no repo without a list.
+    writeSetting(store, { kind: "human" }, "sync", { enabled: false });
+    writeSetting(store, { kind: "human" }, "labels", DEFAULT_LABEL_LIST);
+  });
   for (const [host, forms] of [["codex", 1], ["antigravity", 0]] as const) {
     const client = new Client({ name: "form-client", version: "1" }, { capabilities: { elicitation: { form: {}, url: {} } } });
     let shown = 0;
     client.setRequestHandler(ElicitRequestSchema, () => (shown++, { action: "cancel" as const }));
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, "mcp", "--host", host, "--project", project], env: processes.env, stderr: "pipe" }));
     open.push(() => client.close());
-    const { content } = (await client.callTool({ name: "settings_questions", arguments: { role: "planner" } })) as { content: { text: string }[] };
+    const { content } = (await client.callTool({ name: "settings_questions", arguments: { ...ASK, role: "planner" } })) as { content: { text: string }[] };
     expect(shown, host).toBe(forms);
     expect(content[0]!.text.includes("it was cancelled"), host).toBe(forms === 1);
   }

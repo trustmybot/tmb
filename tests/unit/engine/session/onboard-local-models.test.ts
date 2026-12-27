@@ -1,13 +1,12 @@
-// Local model discovery during onboarding: offering local models on hosts that take a local server,
-// keeping them out on hosts that do not, reading answers back after the server stops, and skipping
-// discovery in unattended runs or when no server answers.
+// Local models on each role's model question: offering them on hosts that take a local server, keeping them
+// out on hosts that do not, and reading the answers of an older session's card back after the server stops.
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer as createTcpServer, type Socket } from "node:net";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { hostStartPlan, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
+import { olderSessionQuestions } from "../../../lib/setup-questions.ts";
+import { hostStartPlan, onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
 import { hostStartOf } from "../../../../src/engine/tools/handlers/start-on.ts";
-import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
-import { ADVICE, context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
+import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
+import { ADVICE, context, HUMAN, PLANNER, project, questionUi, setUpEachTest, store } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -172,58 +171,7 @@ describe("the model question's hint for a typed answer", () => {
   });
 });
 
-describe("settings_questions and settings_answer with local servers", () => {
-  test("unattended runs search no local server", async () => {
-    registerHostModels("host-a", { takesServer: true });
-    try {
-      let calls = 0;
-      const ctx = {
-        ...context({ ui: false, unattended: true }),
-        localModels: async () => {
-          calls++;
-          return [];
-        },
-      };
-      const result = await onboardQuestions(store, PLANNER, {}, ctx);
-      expect(result.ask).toEqual([]);
-      expect(calls).toBe(0);
-    } finally {
-      registerHostModels("host-a", {});
-    }
-  });
-
-  test("with no server running or a server that accepts and never answers, questions are unchanged and search ends within its limit", async () => {
-    registerHostModels("host-a", { takesServer: true });
-    const sockets: Socket[] = [];
-    const silent = createTcpServer((socket) => {
-      sockets.push(socket);
-    });
-    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
-    const silentPort = (silent.address() as { port: number }).port;
-    try {
-      const baseline = (await onboardQuestions(store, PLANNER, {}, { ...context({ ui: "as-given" }), modelAdvice: ADVICE })).ask as Question[];
-      const started = Date.now();
-      const withSilent = (
-        await onboardQuestions(store, PLANNER, {}, {
-          ...context({ ui: "as-given" }),
-          modelAdvice: ADVICE,
-          localModels: (roleModels) =>
-            findLocalModels({
-              roleModels,
-              candidates: [{ name: "Silent", url: `http://127.0.0.1:${silentPort}` }],
-              timeoutMs: 150,
-            }),
-        })
-      ).ask as Question[];
-      expect(Date.now() - started).toBeLessThan(800);
-      expect(withSilent).toEqual(baseline);
-    } finally {
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) => silent.close(() => resolve()));
-      registerHostModels("host-a", {});
-    }
-  });
-
+describe("settings_answer with local servers", () => {
   test("answering by label or value works after the stub server has stopped, the host's default is no pair, and role start names that server", async () => {
     registerHostModels("host-a", { takesServer: true });
     registerRoleCommand("host-a", (role, prompt) => ({ argv: ["host-a", role.model ?? "", role.server ?? ""], stdin: prompt }));
@@ -234,12 +182,9 @@ describe("settings_questions and settings_answer with local servers", () => {
       { id: "nomic-embed-text", capabilities: ["embedding"] },
     ]);
     try {
-      const ctx = {
-        ...context({ ui: "as-given" }),
-        localModels: (roleModels: ReturnType<typeof readSettings>["role_models"]) =>
-          findLocalModels({ roleModels, candidates: [{ name: "Ollama", url: stub.url }] }),
-      };
-      const asked = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as Question[];
+      const ctx = context({ ui: "as-given" });
+      const localModels = await findLocalModels({ roleModels: null, candidates: [{ name: "Ollama", url: stub.url }] });
+      const asked = olderSessionQuestions(store, project, { host: "host-a", localModels }).questions;
       const workerQ = asked.find((q) => q.id === "role_model:worker")!;
       const reviewerQ = asked.find((q) => q.id === "role_model:reviewer")!;
       expect(workerQ.options.map((o) => o.label)).toEqual(["Use host-a's default", `qwen3:8b at ${stub.url}`]);
@@ -302,13 +247,9 @@ describe("settings_questions and settings_answer with local servers", () => {
       { id: "nomic-embed-text", capabilities: ["embedding"] },
     ]);
     try {
-      const ctx = {
-        ...context({ ui: true }),
-        modelAdvice: ADVICE,
-        localModels: (roleModels: ReturnType<typeof readSettings>["role_models"]) =>
-          findLocalModels({ roleModels, candidates: [{ name: "Ollama", url: stub.url }] }),
-      };
-      const layout = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as { cards: { questions: { header: string; question: string; options: { label: string }[] }[] }[] };
+      const ctx = { ...context({ ui: true }), modelAdvice: ADVICE };
+      const localModels = await findLocalModels({ roleModels: null, candidates: [{ name: "Ollama", url: stub.url }] });
+      const layout = questionUi.layOut(olderSessionQuestions(store, project, { models: ADVICE, host: "host-a", localModels })) as { cards: { questions: { header: string; question: string; options: { label: string }[] }[] }[] };
       const workerCard = layout.cards.flatMap((c) => c.questions).find((q) => q.header === "Worker model")!;
       expect(workerCard.options.map((o) => o.label)).toContain(`qwen3:8b at ${stub.url}`);
       expect(workerCard.options.map((o) => o.label).join()).not.toContain("gemma:2b");
@@ -355,26 +296,6 @@ describe("settings_questions and settings_answer with local servers", () => {
       expect(() => answer("qwen3:8b")).toThrow("host-a knows the models model-c");
     } finally {
       registerHostModels("host-a", {});
-    }
-  });
-
-  test("host that takes no local server searches nothing and offers no local model", async () => {
-    registerHostModels("host-no-srv", { takesServer: false });
-    try {
-      let searches = 0;
-      const ctx = {
-        ...context({ ui: "as-given" }),
-        host: "host-no-srv",
-        localModels: async () => {
-          searches++;
-          return [{ name: "Ollama", url: "http://127.0.0.1:11434", models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
-        },
-      };
-      const asked = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as Question[];
-      expect(searches).toBe(0);
-      expect(asked.some((q) => q.id.startsWith("role_model:"))).toBe(false);
-    } finally {
-      registerHostModels("host-no-srv", {});
     }
   });
 

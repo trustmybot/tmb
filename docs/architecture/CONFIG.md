@@ -164,21 +164,21 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** string: a branch name
 - **Default:** unset. Onboarding offers the branch origin names as its default, else the current branch, else `main`
-- **Set by:** the planner via `settings_set`
+- **Set by:** the planner via `settings_set`, or the user's answer when the planner [picks its question](../flows/2_ONBOARD.md#what-setup-may-ask)
 - **Effect:** The branch pull requests merge into. Not used in a multi-repo workspace, where each repo has its own in `repos`.
 
 ### `checks`
 
 - **Type:** string[]: commands run at each task's close, in a shell
 - **Default:** unset. Onboarding offers the commands it finds in the project
-- **Set by:** the planner via `settings_set`
+- **Set by:** the planner via `settings_set`, or the user's answer when the planner [picks its question](../flows/2_ONBOARD.md#what-setup-may-ask)
 - **Effect:** The commands that must pass before a task closes. The list given replaces the old one; `[]` means none. Each command gets 10 minutes. Not used in a multi-repo workspace.
 
 ### `shared_folders`
 
 - **Type:** string[]: folders inside the repo
 - **Default:** unset, read as none. tmb detects none
-- **Set by:** the planner via `settings_set`, named from the repo's toolchain
+- **Set by:** the planner via `settings_set`, named from the repo's toolchain, or the user's answer when the planner [picks its question](../flows/2_ONBOARD.md#what-setup-may-ask)
 - **Effect:** The folders every task worktree links from the main folder ([Shared folders are linked](#shared-folders-are-linked-not-installed)). The list given replaces the old one. Not used in a multi-repo workspace.
 
 ## Remote
@@ -187,7 +187,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** string[]: your logins on the remote, at least one, each a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`. A single login as a string is read as a list of one, in the file and in `settings_set`; tmb always writes the list
 - **Default:** unset: every issue is the user's
-- **Set by:** the planner via `settings_set` on the user's word, or the user's answer to [onboarding's card](../flows/2_ONBOARD.md#the-account-is-proposed-from-ghs-login), which proposes the login `gh` is signed in as, and is not asked while that login is not known or the setting is set
+- **Set by:** the planner via `settings_set`: at [onboarding](../flows/2_ONBOARD.md#the-account-is-ghs-login), while it is unset, to the one login `gh` is signed in as, with no question, or to the user's answer when it asks, as with several; later on the user's word
 - **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Case is ignored. Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. Whom the planner assigns and asks for a review, and how a list counts: [ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review).
 - **The login the sync signs in as.** `settings_get` gives it as `detected.account`, null until a poll's batched ask or a backfill has read it. When `account` does not include it, `tmb doctor` warns and names both.
 - **Example.** `account = ["ann", "ann-work"]`: an issue assigned to either login is the user's.
@@ -218,7 +218,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** object: `enabled`, `preset` and `mentions_from`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`; in the file [dotted keys](#dotted-keys-or-tables), such as `sync.issues.state`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
-- **Set by:** the user, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-users-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the user's word, which replaces the keys and the tables of the kinds it gives and keeps the others; the user, on the Sync card of the dashboard's Manage drawer, which writes `sync.issues.push`, with the `sync.issues.direction` it needs, for the project and no repo's own, and keeps every other key; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
+- **Set by:** the planner via `settings_set`: at onboarding, while they are unset, the default of [issue sync](../flows/2_ONBOARD.md#issue-sync-starts-at-all-activity) and of [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count), with no question; later on the user's word. It replaces the keys and the tables of the kinds it gives and keeps the others; the user, on the Sync card of the dashboard's Manage drawer, which writes `sync.issues.push`, with the `sync.issues.direction` it needs, for the project and no repo's own, and keeps every other key; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
 - **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `enabled = false`, or every kind disabled, is called sync off below; otherwise the syncer runs. The user's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type, assignees or priority is too only while `sync.enabled` is not `false`, with `sync.issues.direction = "bidirectional"` and `fields` in `sync.issues.push`. What is written in tmb is posted only while `sync.issues.push` names its kind.
 
 | Key | Values | Default |
@@ -246,7 +246,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **`sync.enabled`** (trustmybot/tmb#1040) turns all of sync off with one key and keeps every other setting.
     - **`false`:** nothing comes in, releases included, whatever the other keys say; the syncer does not run and `sync.issues.push` sends nothing. The keys keep their values and the preset keeps its name.
     - **Turned on again,** the same choice is in force, and what was skipped comes in ([Widening the setting](TRAJECTORY.md#widening-the-setting)).
-    - **Who changes it.** Only a change to the key itself, or the user picking a preset on the issue sync card, which drops a `false`. A preset given to `settings_set` leaves it as it is.
+    - **Who changes it.** Only a change to the key itself, or an answer to an older session's issue sync card, which drops a `false`. A preset given to `settings_set` leaves it as it is.
     - **Example.** `sync.enabled = false` stands beside `sync.preset = "participating"`. Nothing comes in. The user deletes the line, and participating is in force again.
     - **Edge case.** `sync.enabled = true` beside every kind disabled turns nothing on: the other keys still decide.
     - **Not the same as `ignore`.** `sync.preset = "ignore"` still brings in [the least](#the-presets); only `sync.enabled = false` brings in nothing with one key.
@@ -285,7 +285,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
         - **Example.** `push = ["issues", "decisions"]`: an agent files an issue, then a note and a decision on it. The issue and the decision are posted; the note stays in tmb.
         - **Two repos on one remote** must both allow it, as for [`fields`](#sync).
     - **Risk.** A change made here is public on the remote at once, under the account `gh` is signed in to, and tmb cannot take it back; a watcher of the issue may be notified.
-- **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: every preset, `ignore` included, leaves the table as it is.
+- **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). Setup leaves them off: every preset, `ignore` included, leaves the table as it is.
 - **`authored`** matches an item one of the logins in `account` opened.
 - **`commented`** matches an item one of the logins in `account` commented on or, for a pull request, reviewed, a review with only a verdict included ([TRAJECTORY.md](TRAJECTORY.md#a-comment-or-a-review-by-the-projects-account)).
 - **`review-requested`** matches a review asked of a login in `account`, or of [a team it is in](TRAJECTORY.md#a-team-of-the-projects-account).
@@ -385,7 +385,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Example.** From `participating`, the user asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["assigned", "authored", "commented"]`. The preset is now `custom`, and pull requests keep their six values.
 - **Edge case 1.** The covered key says what the preset says already, such as `sync.labels.enabled = true` beside `all-activity`. It was set by itself, so the preset is `custom` all the same.
 - **Edge case 2.** `ignore` becomes `custom`. The keys have no word for the issues tmb is asked to work on, so it starts from the nearest: issues off, pull requests by `authored`, labels and milestones off. With `sync.issues.enabled = true` written beside `ignore`, every issue `state` takes comes in, and the other kinds stay so.
-- **Edge case 3.** The issue sync card is answered. Its answer is stored as `settings_set` stores a named preset. `custom` is on the card only while it is in force, and picking it changes no value but a `sync.enabled = false`, which it drops. The card does not ask for `sync.issues.state`, which keeps its value, `open` by default.
+- **Edge case 3.** Onboarding sets the default preset with `settings_set`, and only where no preset, `sync.enabled`, `issues` table or covered key is set. `sync.issues.state` keeps its value, `open` by default. An answer to an older session's issue sync card is stored the same way, and `custom` there changes no value but a `sync.enabled = false`, which it drops.
 
 ## Hosts
 
@@ -407,9 +407,9 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 ### `host_billing`
 
 - **Type:** object: `{"<host id>": "subscription" | "api" | "unknown"}`, each host: `subscription` | `api` | `unknown`
-- **Default:** unset: a host not in it is not asked about yet and reads as `unknown`
-- **Set by:** the user's answer alone: [onboarding's card](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), or the planner via `settings_set` on the user's word, which keeps the answers of the hosts it leaves out. An unattended run sets none
-- **Effect:** Each run and session starts with the answer of the host it runs on, and keeps it unless [the host's own session file](ADAPTERS.md#how-a-run-was-billed) says how it was billed, which wins ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)). A later answer changes no earlier run or session. The answer `unknown` is "Not sure", and is not asked again. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
+- **Default:** unset: a host not in it reads as `unknown`
+- **Set by:** the user alone, by hand or through the planner's `settings_set` on their word, which keeps the values of the hosts it leaves out. tmb asks for it nowhere. An unattended run sets none
+- **Effect:** Each run and session starts with the value of the host it runs on, and keeps it unless [the host's own session file](ADAPTERS.md#how-a-run-was-billed) says how it was billed, which wins ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)). A later change changes no earlier run or session. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
 - **A role's own `billing`** in [`role_models`](#role_models), or `--billing api` on `tmb role start`, wins for that role's runs and their sessions, which record `api`. The other sessions on the host, the planner's among them, are billed as said above.
 - **It holds no key.** tmb writes an API key nowhere, reads one only from [the variable of a role paid by it](ADAPTERS.md#a-role-on-the-users-own-api-key), and looks at no login, credential file or environment variable to find out how a host is billed: it reads only [what the host wrote of it in its own session file](ADAPTERS.md#how-a-run-was-billed). [No setting takes one](#no-setting-holds-a-key). Here no text is free, so the refusal is stricter. A value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed.
 
@@ -424,8 +424,8 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 - **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string, "server"?: string, "billing"?: "api", "max_usd"?: number}}}`, each role: a model, and an effort, server or billing if any; in the file one `[role_models.<host>]` table per host
 - **Default:** `tmb init` writes [each host's default pair](#the-default-models) for the worker and the reviewer. A pair stored for the curator, a role earlier versions had, is still read, runs nothing and is dropped at the next write of the setting. A role with no pair, such as one whose pair was taken out by hand, runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: for `opus`, `gpt-6.2-sol` in Codex and, in Antigravity, `gemini-4-neon` in tmb's own command and `pro` in a subagent started inside agy ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model))
-- **Set by:** `tmb init`, for a role with no pair; the user, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the user's word, which replaces the maps of the hosts it names and leaves the others
-- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. `billing = "api"` is optional: the user's own API key pays for the role's runs, each up to `max_usd` US dollars, or $5 when the pair has none ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). It is refused beside `server` or `session` and on a host whose adapter takes no key, which today is Antigravity alone, and such a pair too is left out of the agent files and runs through `tmb role start`. Left out, a run is paid as its host is. The model cards change the model alone, so a hosted model picked there keeps the pair's `billing`. The model `session` runs the role on the session's model and effort. A role left out runs as the Default line says, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+- **Set by:** `tmb init`, for a role with no pair; the planner via `settings_set` on the user's word, which replaces the maps of the hosts it names and leaves the others
+- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. `billing = "api"` is optional: the user's own API key pays for the role's runs, each up to `max_usd` US dollars, or $5 when the pair has none ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). It is refused beside `server` or `session` and on a host whose adapter takes no key, which today is Antigravity alone, and such a pair too is left out of the agent files and runs through `tmb role start`. Left out, a run is paid as its host is. The model `session` runs the role on the session's model and effort. A role left out runs as the Default line says, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
 
 ```toml
 # each role: a model, and an effort, server or billing if any
@@ -458,7 +458,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 
 
 #### The default models
 
-**`tmb init` writes a worker and a reviewer pair for every host set up in the project, one set up earlier included, wherever that host has none for the role.** A host's default is the first pair its adapter recommends, the one onboarding recommends too.
+**`tmb init` writes a worker and a reviewer pair for every host set up in the project, one set up earlier included, wherever that host has none for the role.** A host's default is the first pair its adapter recommends.
 
 | Host | Default for the worker and the reviewer |
 |---|---|
@@ -466,9 +466,9 @@ worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 
 | Codex | `gpt-6.2-sol` at `medium` effort |
 | Antigravity | `gemini-4-neon-medium`, whose id holds the effort |
 
-- **To change one,** ask the planner, answer the model cards at [onboarding](../flows/2_ONBOARD.md#steps), or edit `role_models` in `.tmb/config.toml`.
+- **To change one,** ask the planner, or edit `role_models` in `.tmb/config.toml`.
 - **A stored pair stays.** Init never changes one, be it a hosted model, `session` or a local model.
-- **A stored default does not move.** When a later tmb recommends another pair, the project keeps the one it has, and onboarding's card offers both.
+- **A stored default does not move.** When a later tmb recommends another pair, the project keeps the one it has.
 
 ## Dashboard
 
@@ -560,7 +560,7 @@ pr_tests.report = ".tmb-pr-tests.xml"
 
 - **Type:** object: groups of labels, each label with a description, or `"remote"`: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "other"?: {"<label>": description}, "mapping"?: {"<project's label>": "<label in the list>"}}`; `"remote"` is the list [last read from the repo's issue remote](TRAJECTORY.md#the-read-of-a-remotes-lists), its triage label mapped
 - **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
-- **Set by:** the user, by hand or on the dashboard's Labels page, which edits this list and no repo's own, and whose Back to tmb's defaults takes the key out of the file; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set` on the user's word; `settings_answer`, with the user's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
+- **Set by:** the user, by hand or on the dashboard's Labels page, which edits this list and no repo's own, and whose Back to tmb's defaults takes the key out of the file; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set`: at onboarding, while it is unset, [the project's own lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-follow-the-project), with no question, and `types` and `fields` with it; later on the user's word. The syncer writes none of the three
 - **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). A repo of a workspace may name its own in `repos`, which replaces this one whole. Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
 
 ### The labels list

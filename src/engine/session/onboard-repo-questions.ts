@@ -10,73 +10,73 @@ import { inOrder } from "./onboard-options.ts";
 export function baseBranchQuestion(dir: string, repo: string | null, stored: string | null, fallback: string | null): Question {
   const detected = detectBaseBranchWithEvidence(dir);
   const options: QuestionOption[] = [];
-  if (stored !== null) options.push({ value: stored, label: stored, detail: "The branch pull requests merge into today.", stored: true });
+  if (stored !== null) options.push({ value: stored, label: stored, detail: "Where pull requests go today", stored: true });
   if (detected !== null && detected.branch !== stored) {
-    options.push({ value: detected.branch, label: detected.branch, detail: "The branch git points at.", recommended: true, reason: `it is ${detected.from}` });
+    options.push({ value: detected.branch, label: detected.branch, detail: "The branch git points at", recommended: true, reason: `it is ${detected.from}` });
   } else if (detected !== null) {
     options[0] = { ...options[0]!, recommended: true, reason: `git points at it too: it is ${detected.from}` };
   }
   if (options.length === 0 && fallback !== null) {
-    options.push({ value: fallback, label: fallback, detail: "The usual name of a repo's main line.", recommended: true, reason: "git names no branch here, and this is the usual name" });
+    options.push({ value: fallback, label: fallback, detail: "The usual name of a main branch", recommended: true, reason: "git names no branch here, and this is the usual name" });
   }
-  const where = repo === null ? "" : ` in the repo ${repo}`;
+  const where = repo === null ? "" : ` in ${repo}`;
   return {
     id: onboardQuestionId("base_branch", repo),
     topic: repo === null ? "Base branch" : `${repo} base`,
-    leadIn: `tmb starts every piece of work${where} from one branch, and its pull requests go into the same branch: the base branch.`,
+    leadIn: "",
     question: `Which branch do pull requests${where} merge into?`,
     kind: "pick_one",
     options: inOrder(options),
-    found: detected === null ? [] : [`git points at the branch ${detected.branch} (${detected.from})`],
+    found: [],
     other: "another branch's name",
     humanOnly: false,
-    asked: "terminal",
+    asked: "everywhere",
   };
 }
 
 export function checksQuestion(dir: string, repo: string | null, stored: string[] | null): Question {
   const detected = detectChecks(dir);
-  const options: QuestionOption[] = (stored ?? []).map((check) => ({ value: check, label: check, detail: "Runs today before a piece of work is accepted.", stored: true as const }));
+  const options: QuestionOption[] = (stored ?? []).map((check) => ({ value: check, label: check, detail: "Runs today", stored: true as const }));
   for (const check of detected) {
     if (stored?.includes(check)) continue;
-    options.push({ value: check, label: check, detail: "A command the project's own files name.", recommended: true, reason: "the project already runs it" });
+    options.push({ value: check, label: check, detail: "The project's own files name it", recommended: true, reason: "the project already runs it" });
   }
   options.push({
     value: "none",
     label: "No checks",
-    detail: "tmb accepts work without running anything, so nothing catches a broken change before the review.",
+    detail: "Nothing catches broken work before the review",
     clears: true,
     ...(stored !== null && stored.length === 0 ? { stored: true as const } : {}),
   });
-  const where = repo === null ? "" : ` in the repo ${repo}`;
+  const where = repo === null ? "" : ` in ${repo}`;
   return {
     id: onboardQuestionId("checks", repo),
     topic: repo === null ? "Checks" : `${repo} checks`,
-    leadIn: `Checks are the shell commands, such as the tests and the linter, that must pass before tmb accepts a piece of work${where}.`,
-    question: `Which commands should run as checks${where}?`,
+    leadIn: "",
+    question: `Which commands must pass before work${where} is accepted?`,
     kind: "pick_several",
     options: inOrder(options),
-    found: detected.length === 0 ? ["no command in the project's files"] : detected.map((check) => `the command \`${check}\``),
+    found: [],
     other: "another shell command",
     humanOnly: false,
-    asked: "terminal",
+    asked: "everywhere",
   };
 }
 
 export function sharedFoldersQuestion(repo: string | null, stored: string[] | null): Question {
-  const where = repo === null ? "" : ` in the repo ${repo}`;
+  const where = repo === null ? "" : ` in ${repo}`;
   return {
     id: onboardQuestionId("shared_folders", repo),
     topic: repo === null ? "Shared folders" : `${repo} folders`,
-    leadIn: `Each piece of work${where} is done in its own copy of the repo. Shared folders are the folders, such as the dependency folders node_modules or .venv, that every copy links from the main folder instead of installing them again.`,
-    question: `Which folders${where} should every copy link from the main folder?`,
+    leadIn: "",
+    question: `Which folders${where} should each copy of the code share?`,
     kind: "pick_several",
     options: inOrder([
-      ...(stored ?? []).map((folder) => ({ value: folder, label: folder, detail: "Linked into every copy today.", stored: true as const })),
+      ...(stored ?? []).map((folder) => ({ value: folder, label: folder, detail: "Shared today", stored: true as const })),
       {
         value: "none",
         label: "No shared folders",
-        detail: "Every copy starts without the dependencies, and each piece of work installs them again.",
+        detail: "Each piece of work installs its dependencies again",
         clears: true as const,
         ...(stored !== null && stored.length === 0 ? { stored: true as const } : {}),
       },
@@ -84,7 +84,7 @@ export function sharedFoldersQuestion(repo: string | null, stored: string[] | nu
     found: [],
     other: "a folder's path inside the repo",
     humanOnly: false,
-    asked: "terminal",
+    asked: "everywhere",
   };
 }
 

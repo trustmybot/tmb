@@ -14,6 +14,8 @@ import {
   readSettings,
   sessionQuestions,
   SETTING_NAMES,
+  SETUP_LIMITS,
+  setupGroups,
   type Settings,
   writeSetting,
 } from "../../../../src/engine/index.ts";
@@ -36,14 +38,14 @@ const MODELS: ModelAdvice = {
   startOn: "Name the model on that one start.",
 };
 
-const cards = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: MODELS });
+const cards = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: MODELS, answering: true });
 const card = (id: string, settings?: Settings) => cards(settings).questions.find((question) => question.id === id)!;
 const workspace = (): Settings => ({ ...readSettings(store), repos: { api: { base_branch: "dev" }, web: { base_branch: "main" } } });
 
 /** The project's settings with `sync` as given, and an account, which `participating` needs. */
 const synced = (sync: Settings["sync"]): Settings => ({ ...readSettings(store), account: ["octo"], sync });
 
-/** Every card a session shows: issue sync, whose mentions count, each role's model and how each host is billed, in a project of one repo and in a workspace, under each preset. */
+/** Every card a session showed, those only an older one did included: issue sync, whose mentions count, each role's model and how each host is billed, in a project of one repo and in a workspace, under each preset. */
 function sessionCards(): Question[] {
   const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } }), { ...readSettings(store), host_roles: { "claude-code": "planner", antigravity: "planner" } } as Settings];
   const belongs = [true, false, null].map((accountBelongs) => onboardQuestionnaire(project, synced({ preset: "participating" }), { accountBelongs }));
@@ -56,13 +58,12 @@ function sentences(text: string): string[] {
 }
 
 describe("onboard's questionnaire", () => {
-  test("is one list of every question, each a question with options, the recommended one first and its reason; a terminal question has a lead-in", () => {
+  test("is one list of every question, each a question with options, the recommended one first and its reason", () => {
     const all = questions();
     expect(all.map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync"]);
     for (const question of all) {
-      if (question.asked === "terminal") expect(question.leadIn.length).toBeGreaterThan(40);
       expect(question.question.endsWith("?")).toBe(true);
-      for (const option of question.options) expect(option.detail.length).toBeGreaterThan(10);
+      for (const option of question.options) expect(option.detail).not.toBe("");
     }
     const sync = byId("issue_sync");
     expect(sync.options.map((option) => option.value)).toEqual(["all-activity", "participating", "ignore"]);
@@ -73,12 +74,10 @@ describe("onboard's questionnaire", () => {
 
   test("carries the actual values tmb found: the branch git points at and the commands the project's files name", () => {
     const base = byId("base_branch");
-    expect(base.found).toEqual(["git points at the branch trunk (the current branch, as origin names no default branch)"]);
-    expect(base.options[0]).toMatchObject({ value: "trunk", recommended: true });
+    expect(base.options[0]).toMatchObject({ value: "trunk", recommended: true, reason: "it is the current branch, as origin names no default branch" });
     expect(base.other).toBe("another branch's name");
     const checks = byId("checks");
     expect(checks.kind).toBe("pick_several");
-    expect(checks.found).toEqual(["the command `cargo test`"]);
     expect(checks.options.map((option) => option.value)).toEqual(["cargo test", "none"]);
     expect(checks.options[0]).toMatchObject({ recommended: true, reason: "the project already runs it" });
     expect(checks.options[1]!.clears).toBe(true);
@@ -120,15 +119,12 @@ describe("onboard's questionnaire", () => {
       for (const key of SETTING_NAMES.filter((name) => name.includes("_"))) expect(text).not.toContain(key);
       expect(text).not.toMatch(/\b(planner|worker|worktree|settings?|bro|onboard)\b/i);
     }
-    expect(byId("base_branch").leadIn).toContain("the base branch");
-    expect(byId("checks").leadIn).toStartWith("Checks are the shell commands");
-    expect(byId("shared_folders").leadIn).toContain("Shared folders are the folders");
     expect(questions().at(-1)!.leadIn).toStartWith("tmb's push gate stops a push");
   });
 
-  test("a session asks issue sync and no workflow; tmb recommends values for the empty settings with no card", () => {
+  test("a session takes an answer on each of them and on no workflow; tmb recommends values for the empty settings", () => {
     const whole = onboardQuestionnaire(project, readSettings(store));
-    expect(sessionQuestions(whole).questions.map((question) => question.id)).toEqual(["issue_sync"]);
+    expect(sessionQuestions(whole).questions.map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync"]);
     expect(onboardRecommended(whole, readSettings(store))).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
     writeSetting(store, HUMAN, "base_branch", "release");
     writeSetting(store, HUMAN, "checks", []);
@@ -140,6 +136,28 @@ describe("onboard's questionnaire", () => {
     expect(() => onboardAnswers({ "workflow:api": "one-per-task" })).toThrow("an answer is under an id that is not one of onboard's questions");
     expect(() => onboardAnswers({ review_mode: "agile" })).toThrow("an answer is under an id that is not one of onboard's questions");
     expect(() => onboardAnswers({ repo_modes: ["api"] })).toThrow("an answer is under an id that is not one of onboard's questions");
+  });
+});
+
+describe("what setup may ask", () => {
+  const ranked = (whole = onboardQuestionnaire(project, readSettings(store), { models: MODELS, logins: ["octo", "octo-work"] }), settings = readSettings(store)) =>
+    setupGroups(whole, project, settings).map(({ group, questions }) => [group, questions.map(({ id }) => id)]);
+
+  test("is two groups of at most four questions, ranked, with no model, billing or terminal question", () => {
+    expect(SETUP_LIMITS).toEqual({ groups: 2, questions: 4 });
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/me/app.git"]);
+    writeFileSync(path.join(project, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    expect(ranked()).toEqual([["remote", ["base_branch", "account", "issue_sync"]], ["workspace", ["checks", "shared_folders"]]]);
+    const settings = synced({ preset: "participating" });
+    expect(ranked(onboardQuestionnaire(project, settings), settings)[0]).toEqual(["remote", ["base_branch", "mentions_from"]]);
+  });
+
+  test("leaves out what is stored, and a repo with no remote's base branch", () => {
+    writeSetting(store, HUMAN, "checks", []);
+    writeSetting(store, HUMAN, "sync", { enabled: false });
+    expect(ranked()).toEqual([["workspace", ["shared_folders"]]]);
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "/srv/app.git"]);
+    expect(ranked()).toEqual([["remote", ["base_branch"]], ["workspace", ["shared_folders"]]]);
   });
 });
 
@@ -207,12 +225,12 @@ describe("in a workspace", () => {
     const ids = cards(settings).questions.map((question) => question.id);
     expect(ids).toEqual(["base_branch:api", "checks:api", "shared_folders:api", "base_branch:web", "checks:web", "shared_folders:web", "issue_sync", "role_model:worker", "role_model:reviewer"]);
     expect(byId("base_branch:api", settings).options[0]).toMatchObject({ value: "dev", stored: true });
-    expect(sessionQuestions(cards(settings)).questions.map((question) => question.id)).toEqual(["issue_sync", "role_model:worker", "role_model:reviewer"]);
+    expect(sessionQuestions(cards(settings)).questions.map((question) => question.id)).toEqual(ids);
     expect(onboardRecommended(onboardQuestionnaire(project, settings), settings)).toEqual({});
   });
 });
 
-// trustmybot/tmb#441, as the Human's decision of 2026-12-18 shortens it: one test per rule, over every card a session shows.
+// trustmybot/tmb#441, as the Human's decision of 2026-12-18 shortens it: one test per rule, over every card a session showed.
 describe("every card", () => {
   test("asks in one line, with no lead-in and no list of what tmb found", () => {
     for (const question of sessionCards()) {

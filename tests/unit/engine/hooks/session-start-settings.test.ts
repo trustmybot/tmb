@@ -91,7 +91,7 @@ describe("empty settings", () => {
     const text = contextWith(false);
     expect(text).toContain(
       `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, checks. ` +
-        "Issue sync is not answered yet (all-activity, participating or ignore); until it is, all-activity is in force. The planner changes the settings when the user asks, or the user edits .tmb/config.toml.",
+        "Issue sync is not set yet (all-activity, participating or ignore); until it is, all-activity is in force. The planner changes the settings when the user asks, or the user edits .tmb/config.toml.",
     );
     expect(text).toContain("What tmb found in the project:");
     expect(text).toContain("- checks: `go test ./...`");
@@ -124,7 +124,7 @@ describe("empty settings", () => {
     expect(section(contextWith(true))).toBe(attended);
   });
 
-  test("once issue sync is chosen, it is not named again", () => {
+  test("once issue sync is set, it is not named again", () => {
     withStore((store) => writeSetting(store, HUMAN, "sync", { issues: { state: "all" } }));
     const text = contextWith(false);
     expect(text).toContain(EMPTY_SETTINGS_HEADING);
@@ -143,10 +143,10 @@ describe("empty settings", () => {
   });
 });
 
-// Finding 26: issue sync is the Human's own question, so an unattended onboarding that set the rest
-// leaves it named at each session start until the Human answers.
-describe("issue sync unanswered with the other settings set", () => {
-  const unansweredLine = "Issue sync is not answered yet (all-activity, participating or ignore); until it is, all-activity is in force.";
+// Finding 26: an unattended onboarding that set the rest leaves issue sync named at each session start
+// until it is set.
+describe("issue sync unset with the other settings set", () => {
+  const unsetLine = "Issue sync is not set yet (all-activity, participating or ignore); until it is, all-activity is in force.";
   function setTheRest(store: Parameters<typeof onboarded>[0]): void {
     writeSetting(store, HUMAN, "base_branch", "main");
     writeSetting(store, HUMAN, "checks", ["bun test"]);
@@ -157,10 +157,10 @@ describe("issue sync unanswered with the other settings set", () => {
       withStore(setTheRest);
       const text = handleEvent({ type: "session-start", projectDir: project, unattended }).context;
       expect(text).not.toContain(EMPTY_SETTINGS_HEADING);
-      expect(text).toContain(`\n\n${unansweredLine}`);
-      expect(text.split("Issue sync is not answered yet").length).toBe(2);
-      const line = text.slice(text.indexOf(unansweredLine)).split("\n")[0];
-      expect(line).toBe(unansweredLine);
+      expect(text).toContain(`\n\n${unsetLine}`);
+      expect(text.split("Issue sync is not set yet").length).toBe(2);
+      const line = text.slice(text.indexOf(unsetLine)).split("\n")[0];
+      expect(line).toBe(unsetLine);
       for (const tool of ["settings_set", "settings_questions", "settings_answer"]) expect(line).not.toContain(tool);
     });
   }
@@ -172,10 +172,10 @@ describe("issue sync unanswered with the other settings set", () => {
     });
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget: 4_000 } }).context;
     expect(text.length).toBeLessThanOrEqual(4_000);
-    expect(text).toContain(unansweredLine);
+    expect(text).toContain(unsetLine);
   });
 
-  test("no unanswered question is said twice in a cut start with settings unset", () => {
+  test("no unset setting is said twice in a cut start with settings unset", () => {
     withStore((store) => {
       for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(160)}` });
     });
@@ -183,12 +183,12 @@ describe("issue sync unanswered with the other settings set", () => {
     expect(text.length).toBeLessThanOrEqual(600);
     expect(text).toContain("cut to fit");
     expect(text).toContain(EMPTY_SETTINGS_HEADING);
-    expect(text.split("Issue sync is not answered yet")).toHaveLength(2);
+    expect(text.split("Issue sync is not set yet")).toHaveLength(2);
   });
 
-  const answered: [string, SyncSettings][] = [["a preset alone", { preset: "all-activity" }], ["the old card's open", { issues: { state: "open" } }], ["the old card's off", SYNC_OFF]];
-  for (const [name, sync] of answered) {
-    test(`once answered by ${name}, the line is gone`, () => {
+  const set: [string, SyncSettings][] = [["a preset alone", { preset: "all-activity" }], ["the old card's open", { issues: { state: "open" } }], ["the old card's off", SYNC_OFF]];
+  for (const [name, sync] of set) {
+    test(`once set by ${name}, the line is gone`, () => {
       withStore((store) => {
         setTheRest(store);
         writeSetting(store, HUMAN, "sync", sync);
@@ -209,13 +209,15 @@ describe("issue sync unanswered with the other settings set", () => {
     });
   }
 
-  test("a sync table with neither leaves the line, naming the preset in force", () => {
+  test("a sync table with a separate key alone leaves the line, and one with a kind's own keys does not", () => {
+    const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
     withStore((store) => {
       setTheRest(store);
-      writeSetting(store, HUMAN, "sync", { pull_requests: { enabled: false } });
+      writeSetting(store, HUMAN, "sync", { mentions_from: "members" });
     });
-    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
-    expect(text).toContain("Issue sync is not answered yet (all-activity, participating or ignore); until it is, custom is in force.");
+    expect(start()).toContain(unsetLine);
+    withStore((store) => writeSetting(store, HUMAN, "sync", { pull_requests: { enabled: false } }));
+    expect(start()).not.toContain("Issue sync");
   });
 });
 
@@ -252,27 +254,12 @@ describe("in a workspace, what each repo's own account decides (trustmybot/tmb#1
   });
 });
 
-describe("how a host is billed, while not answered (trustmybot/tmb#838)", () => {
-  const told = (unattended = false) => handleEvent({ type: "session-start", projectDir: project, unattended }).context;
-  const line = "How host-a is billed is not answered yet; until it is, new runs there say unknown unless the host's session file says.";
-
-  test("a project set up before the setting is told once per start, until the Human answers, Not sure included", () => {
+describe("how a host is billed (trustmybot/tmb#1275)", () => {
+  test("is not named, attended or not, while no host has an answer", () => {
     withStore((store) => {
       onboarded(store);
-      writeSetting(store, HUMAN, "host_roles", { "host-a": "planner" });
+      writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", "host-b": "planner" });
     });
-    expect(told().split(line)).toHaveLength(2);
-    expect(told(true)).toBe(`${UNATTENDED_SECTION}\n\n${told()}`);
-    withStore((store) => writeSetting(store, HUMAN, "host_billing", { "host-a": "unknown" }));
-    expect(told()).not.toContain("billed");
-  });
-
-  test("names every host with no answer in one line", () => {
-    withStore((store) => {
-      onboarded(store);
-      writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", "host-b": "planner", "host-c": "planner" });
-      writeSetting(store, HUMAN, "host_billing", { "host-b": "api" });
-    });
-    expect(told()).toContain("How host-a, host-c are billed is not answered yet; until it is, new runs there say unknown unless the host's session file says.");
+    for (const unattended of [false, true]) expect(handleEvent({ type: "session-start", projectDir: project, unattended }).context).not.toContain("billed");
   });
 });

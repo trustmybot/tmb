@@ -1,9 +1,10 @@
 // The numbered text a questionnaire is shown as where no question UI can be used, and the numbers read
 // back, by settings_questions and settings_answer (trustmybot/tmb#594).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { numbersAsValues, type Question, questionnaireText, type QuestionOption, readSettings, registerHostModels, type TextLayout, withoutNumbers } from "../../../../src/engine/index.ts";
+import { numbersAsValues, type Question, questionnaireText, type QuestionOption, readSettings, registerHostModels, type TextLayout, unsetSetting, withoutNumbers } from "../../../../src/engine/index.ts";
 import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
-import { context, PLANNER, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
+import { LOGINS, olderSessionQuestions, severalLogins, type Shown } from "../../../lib/setup-questions.ts";
+import { context, PLANNER, project, refusal, setUpEachTest, store, HUMAN } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -63,52 +64,57 @@ describe("a questionnaire as text", () => {
 });
 
 describe("the settings questions as text", () => {
+  const ASK = { ask: ["account"] };
+
   test("come with as_text on a host with a question UI, and as cards without it", async () => {
-    const plain = (await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).ask as TextLayout;
-    expect((await onboardQuestions(store, PLANNER, { as_text: true }, context())).ask).toEqual(plain);
-    const cards = await onboardQuestions(store, PLANNER, {}, context());
-    expect(await onboardQuestions(store, PLANNER, { as_text: false }, context())).toEqual(cards);
+    severalLogins(store, project);
+    const plain = (await onboardQuestions(store, PLANNER, ASK, context({ ui: false }))).ask;
+    expect((await onboardQuestions(store, PLANNER, { ...ASK, as_text: true }, context())).ask).toEqual(plain);
+    const cards = await onboardQuestions(store, PLANNER, ASK, context());
+    expect(await onboardQuestions(store, PLANNER, { ...ASK, as_text: false }, context())).toEqual(cards);
     expect(cards.ask).not.toEqual(plain);
   });
 
   test("an answer by number, value or label is stored the same, on a host with a question UI and without", async () => {
+    severalLogins(store, project);
     for (const ui of [true, false]) {
       const on = { ...context({ ui }), shownQuestions: new Map() };
-      const { text } = (await onboardQuestions(store, PLANNER, { as_text: true }, on)).ask as TextLayout;
-      expect(text).toContain("  1. All activity");
-      for (const given of ["1", 1, "all-activity", "All activity"]) {
-        onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore" } }, on);
-        onboardAnswer(store, PLANNER, { answers: { issue_sync: given } }, on);
-        expect(readSettings(store).sync?.preset, String(given)).toBe("all-activity");
+      for (const given of ["2", 2, LOGINS[1], LOGINS[1].toUpperCase()]) {
+        unsetSetting(store, HUMAN, "account");
+        const { text } = ((await onboardQuestions(store, PLANNER, { ...ASK, as_text: true }, on)).ask as Shown<TextLayout>)[0]!.show;
+        expect(text).toContain(`  2. ${LOGINS[1]}`);
+        onboardAnswer(store, PLANNER, { answers: { account: given } }, on);
+        expect(readSettings(store).account, String(given)).toEqual([LOGINS[1]]);
       }
     }
   });
 
-  test("a number is refused and stores nothing where cards were shown last or nothing is known to be, and a label and a value are stored", async () => {
+  test("a number is refused and stores nothing where cards were shown last or nothing is known to be, and a label is stored", async () => {
+    severalLogins(store, project);
     for (const ui of [true, false]) {
+      unsetSetting(store, HUMAN, "account");
       const on = { ...context({ ui }), shownQuestions: new Map() };
       if (ui) {
-        await onboardQuestions(store, PLANNER, { as_text: true }, on);
-        await onboardQuestions(store, PLANNER, {}, on);
+        await onboardQuestions(store, PLANNER, { ...ASK, as_text: true }, on);
+        await onboardQuestions(store, PLANNER, ASK, on);
       }
-      onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore" } }, on);
-      for (const given of ["1", 1, ["1"], "9"]) {
-        expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: given } }, on)).message, String(given)).toMatch(/option's label.*as_text.*Nothing was stored/);
-        expect(readSettings(store).sync?.preset).toBe("ignore");
+      for (const given of ["1", 1, ["1"]]) {
+        expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { account: given } }, on)).message, String(given)).toMatch(/option's label.*as_text.*Nothing was stored/);
+        expect(readSettings(store).account).toBeNull();
       }
-      for (const given of ["all-activity", "Ignore"]) {
-        onboardAnswer(store, PLANNER, { answers: { issue_sync: given } }, on);
-        expect(readSettings(store).sync?.preset).toBe(given.toLowerCase() as "ignore");
-      }
+      onboardAnswer(store, PLANNER, { answers: { account: LOGINS[0] } }, on);
+      expect(readSettings(store).account).toEqual([LOGINS[0]]);
     }
   });
 
-  test("a number for a model stands for the option the session showed, and is refused where none was shown", async () => {
+  test("a number for a model stands for the option an older session's text showed, and is refused where none was shown", () => {
     registerHostModels("host-a", { takesServer: true });
     try {
       const url = "http://127.0.0.1:11434";
-      const on = { ...context({ ui: false }), shownQuestions: new Map(), localModels: async () => [{ name: "Ollama", url, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }] };
-      await onboardQuestions(store, PLANNER, {}, on);
+      const localModels = [{ name: "Ollama", url, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
+      const { name, questions } = olderSessionQuestions(store, project, { host: "host-a", localModels });
+      const numbered = new Map(questions.map(({ id, options }) => [id, options.map(({ value }) => value)]));
+      const on = { ...context({ ui: false }), shownQuestions: new Map([[name, { asText: true, numbered }]]) };
       onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "2" } }, on);
       expect(readSettings(store).role_models?.["host-a"]?.worker).toEqual({ model: "qwen3:8b", server: url });
       expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "9" } }, context({ ui: false }))).message).toContain("model");

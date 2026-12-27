@@ -9,10 +9,10 @@ import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview,
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
+import { attributionOn, billingOf, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -34,25 +34,23 @@ export const ATTRIBUTION_HEADING = "## Attribution lines";
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
-/** The one-line questions the Human has not answered yet: issue sync, issue lists, and host billing. */
-function unansweredQuestionLines(store: Store, projectDir: string): string[] {
+/** One line for each setting on the remote that setup sets a default for and is not set yet: issue sync and the issue lists. */
+function unsetRemoteLines(store: Store, projectDir: string): string[] {
   const settings = readSettings(store);
-  const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
-  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
-  const billing = billingUnansweredLines(settings);
-  return [...sync, ...lists, ...billing];
+  const sync = syncUnset(settings.sync) ? [ISSUE_SYNC_UNSET_LINE] : [];
+  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNSET_LINE] : [];
+  return [...sync, ...lists];
 }
 
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
  * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
- * all are set, only the lines of the questions the Human has not answered, `unanswered`, else empty.
+ * all are set, only the lines of the unset settings on the remote, `unsetRemote`, else empty.
  */
-function emptySettingsSection(store: Store, projectDir: string, unanswered: readonly string[]): string {
+function emptySettingsSection(store: Store, projectDir: string, unsetRemote: readonly string[]): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
-  if (empty.length === 0) return unanswered.map((line) => `\n\n${line}`).join("");
-  const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
+  if (empty.length === 0) return unsetRemote.map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -60,33 +58,21 @@ function emptySettingsSection(store: Store, projectDir: string, unanswered: read
     ...(detected.repos === undefined
       ? [`base branch: ${detected.base_branch === null ? "none found, as this is not a git work tree" : branch(detected.base_branch)}`, `checks: ${checks}`]
       : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}`)),
-    ...(sync.length === 0 ? [] : [ISSUE_SYNC_FACT]),
+    ...(syncUnset(settings.sync) ? [ISSUE_SYNC_FACT] : []),
   ];
-  const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`, ...unanswered];
+  const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`, ...unsetRemote];
   facts.push("The planner changes the settings when the user asks, or the user edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 
-/**
- * Issue sync is the Human's own question with no default of theirs, so it stays named at each
- * session start until they answer, even once the other settings are set (finding 26). A fact
- * only, as the rest of the section: acting on it is the onboarding skill's.
- */
-function issueSyncUnansweredLine(sync: SyncSettings | null): string {
-  return `Issue sync is not answered yet (${NAMED_PRESETS.slice(0, -1).join(", ")} or ${NAMED_PRESETS.at(-1)}); until it is, ${syncPresetOf(sync)} is in force.`;
-}
+/** Named at each session start until it is set, even once the other settings are (finding 26). A fact only, as the rest of the section: acting on it is the onboarding skill's. */
+const ISSUE_SYNC_UNSET_LINE = `Issue sync is not set yet (${NAMED_PRESETS.slice(0, -1).join(", ")} or ${NAMED_PRESETS.at(-1)}); until it is, ${DEFAULT_SYNC_PRESET} is in force.`;
 
-/** The answers to issue sync, beside what tmb found in the project. */
+/** The presets issue sync takes, beside what tmb found in the project. */
 const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (the least: the user's own pull requests and the issues tmb is asked to work on)";
 
-/** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
-const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
-
-/** The Human's answer on how a host is billed stands where its session file does not say, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
-function billingUnansweredLines(settings: Settings): string[] {
-  const hosts = hostsWithNoBilling(settings).map(hostNameOf);
-  return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown unless the host's session file says.`];
-}
+/** Lists were read from a remote, and no label list is set for that repo. */
+const LISTS_UNSET_LINE = "Which issue lists to use, the remote's or tmb's, is not set yet; until it is, tmb's default labels are in force.";
 
 /** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */
 function incompleteGraphSection(projectDir: string, store: Store): string {
@@ -420,7 +406,7 @@ type RecordStates = {
     outsideFull: { text: string; told: readonly string[] };
     frozen: string;
     attribution: string;
-    questions: string;
+    unsetLines: string;
     /** The part on the runs that may have stalled, with at most `max` listed. */
     stalled: (max: number) => string;
     /** The shortest version's lists, without the stalled runs. */
@@ -459,9 +445,9 @@ class SessionStart {
   /**
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
    * the normal order; when not even the shortest fits, the host's note, freeze line, attribution
-   * lines, refreshed files, doctor, unanswered questions, then as many stalled runs as fit whole, then
+   * lines, refreshed files, doctor, the unset settings on the remote, then as many stalled runs as fit whole, then
    * whole messages, pending news and outside changes that fit come first, and the shortest version's other lists
-   * take what is left (without repeating the questions in the settings section). Each step with an effect runs once, and
+   * take what is left (without repeating those lines of the settings section). Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
    * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
    * state, a bad one a line naming the problem.
@@ -499,7 +485,7 @@ class SessionStart {
         sent = fitState(candidates, budget, texts.budget, unit);
       } else {
         const contentLimit = budget - noteSize;
-        const priority = joined([hostNoteSection(hostNote), record.news.frozen, record.news.attribution, ...findings, record.news.questions]).trimEnd();
+        const priority = joined([hostNoteSection(hostNote), record.news.frozen, record.news.attribution, ...findings, record.news.unsetLines]).trimEnd();
         const parts: string[] = priority === "" ? [] : [priority];
         let used = priority === "" ? 0 : textSize(priority, unit);
         const roomForNext = () => (parts.length === 0 ? contentLimit : contentLimit - used - 2);
@@ -608,9 +594,9 @@ class SessionStart {
       // Judged from the record as it is: the poll of the remote runs after this start (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName(), refs);
       const changed = drift === "" ? "" : `\n\n${drift}`;
-      const unanswered = unansweredQuestionLines(opened.store, projectDir);
-      const settings = emptySettingsSection(opened.store, projectDir, unanswered);
-      const questions = unanswered.join("\n\n");
+      const unsetRemote = unsetRemoteLines(opened.store, projectDir);
+      const settings = emptySettingsSection(opened.store, projectDir, unsetRemote);
+      const unsetLines = unsetRemote.join("\n\n");
       const unsetSettings = emptySettingsSection(opened.store, projectDir, []);
       const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
       this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
@@ -659,7 +645,7 @@ class SessionStart {
       const shortestRest = `${shortestHead}${shortest.withheld}${shortest.workWithoutStalled}${unsetSettings}${fromRemote}${backfills}${shortest.map}`;
       return {
         states,
-        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, questions, stalled, shortestRest },
+        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetLines, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

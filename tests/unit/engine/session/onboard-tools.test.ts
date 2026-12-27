@@ -1,46 +1,161 @@
-// The two tools the planner reads onboard's questionnaire and answers it with (trustmybot/tmb#535):
-// settings_questions and settings_answer. The workflow is no question: the planner applies it with
+// The two tools of onboard's questionnaire (trustmybot/tmb#535): settings_questions, which gives tmb's
+// defaults and the questions the planner may pick, and settings_answer, which takes older cards' answers too. The workflow is no question: the planner applies it with
 // settings_set (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { DEFAULT_LABEL_LIST, keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
 import { emptyRepo } from "../../../lib/project.ts";
+import { LOGINS, olderSessionQuestions, severalLogins, type Shown, signedIn as signedInTo } from "../../../lib/setup-questions.ts";
 import { registerHostModels } from "../../../../src/engine/workspace/index.ts";
-import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
+import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, questionUi, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
 
 describe("settings_questions", () => {
-  test("returns the Human's questions as one document, laid out for the host's question UI, with the recommended values and no workflow card", async () => {
-    const result = await onboardQuestions(store, PLANNER, {}, context());
-    const layout = result.ask as CardLayout;
-    expect(layout.tool).toBe("made_up_question_tool");
-    expect(layout.cards).toHaveLength(1);
-    expect(layout.cards[0]!.questions.map((question) => question.header)).toEqual(["Issue sync"]);
-    expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
-    expect(result.no_question).toContain("Apply `recommended` with settings_set");
-    expect(result.no_question).not.toMatch(/branching|workflow/);
+  const LISTS: RemoteLists = { labels: [{ name: "own", description: null }], types: null, fields: null, openMilestone: null };
+
+  test("gives no card in a new project with one login, five local models and three hosts, searches no model server, and recommends the account, sync and lists", async () => {
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
+    writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", "host-b": "planner", "host-c": "planner" });
+    registerHostModels("host-a", { takesServer: true });
+    try {
+      let searches = 0;
+      const models = Array.from({ length: 5 }, (_, at) => ({ model: `m-${at}`, toolsKnown: true }));
+      const on = {
+        ...context(),
+        modelAdvice: ADVICE,
+        localModels: async () => (searches++, [{ name: "Ollama", url: "http://127.0.0.1:11434", models, excluded: [] }]),
+        remoteLists: async () => ({ ok: true as const, lists: { ...LISTS, viewer: { login: "octo", belongs: true } } }),
+      };
+      const result = await onboardQuestions(store, PLANNER, {}, on);
+      expect(result.ask).toBeUndefined();
+      expect(result.may_ask!.map(({ group, questions }) => [group, questions.map(({ id }) => id)])).toEqual([
+        ["remote", ["base_branch", "account", "issue_sync", "lists"]],
+        ["workspace", ["checks", "shared_folders"]],
+      ]);
+      expect(result.then).toContain("Else ask nothing, and never fill a group for its own sake");
+      expect(result.recommended).toEqual({ account: ["octo"], sync: { preset: "all-activity" }, labels: "remote", base_branch: "trunk", checks: ["cargo test"] });
+      expect(result.no_question).toContain("Set `account`, `sync`, `labels` as given");
+      expect(result.no_question).toContain("Tell the user what you applied and why, and that you change any of it when they ask.");
+      expect(searches).toBe(0);
+      expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+
+      settingsSet(store, PLANNER, { ...result.recommended }, context());
+      const again = await onboardQuestions(store, PLANNER, {}, on);
+      expect(again).toMatchObject({ may_ask: [{ group: "workspace", questions: [{ id: "shared_folders" }] }], recommended: {} });
+      expect(again.no_question).toBeUndefined();
+    } finally {
+      registerHostModels("host-a", {});
+    }
+  });
+
+  test("says of each question what tmb sets, null for no value, and what it found", async () => {
+    severalLogins(store, project);
+    const [remote] = (await onboardQuestions(store, PLANNER, {}, context())).may_ask!;
+    expect(remote!.questions.slice(0, 2)).toEqual([
+      { id: "account", question: "Which GitHub login is yours?", sets: null, found: [`gh is signed in as several logins: ${LOGINS.join(", ")}`] },
+      { id: "issue_sync", question: "How much of the GitHub repo should tmb bring in?", sets: "all-activity", found: [expect.any(String)] },
+    ]);
+  });
+
+  test("says that the planner is to name the shared folders", async () => {
+    const [workspace] = (await onboardQuestions(store, PLANNER, {}, context())).may_ask!;
+    expect(workspace).toEqual({
+      group: "workspace",
+      questions: [
+        { id: "checks", question: "Which commands must pass before work is accepted?", sets: ["cargo test"], found: ["the project already runs it"] },
+        { id: "shared_folders", question: "Which folders should each copy of the code share?", sets: null, found: [expect.stringContaining("install step")] },
+      ],
+    });
+  });
+
+  test("a project with no remote has no remote group, and one of its ids is refused", async () => {
+    const { may_ask } = await onboardQuestions(store, PLANNER, {}, context());
+    expect(may_ask!.map(({ group }) => group)).toEqual(["workspace"]);
+    await expect(onboardQuestions(store, PLANNER, { ask: ["base_branch"] }, context())).rejects.toThrow("base_branch: no question that may be asked now. They are checks, shared_folders.");
+  });
+
+  test("lays out the ids picked in their groups, the remote's first and in rank order, and keeps recommending the rest", async () => {
+    severalLogins(store, project);
+    const result = await onboardQuestions(store, PLANNER, { ask: ["checks:web", "issue_sync", "account"] }, context());
+    expect(result.may_ask).toBeUndefined();
+    const ask = result.ask as Shown<CardLayout>;
+    expect(ask.map(({ group, show }) => [group, show.cards.flatMap((card) => card.questions).map((question) => question.header)])).toEqual([
+      ["remote", ["Account", "Issue sync"]],
+      ["workspace", ["web checks"]],
+    ]);
+    expect(ask[0]!.show.tool).toBe("made_up_question_tool");
+    expect(result.no_question).toContain("Apply `recommended` with settings_set, without what you ask the user.");
     expect(result.then).toContain("settings_answer in one call");
     // It is one JSON document: what the tool server sends is its text.
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
 
-  test("with no question UI, gives the questions as tmb words them, answered by id", async () => {
-    const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
-    const { how, text, ids } = result.ask as TextLayout;
-    expect(how).toBe("Show the user the text as it is.");
-    expect(Object.values(ids)).toEqual(["issue_sync"]);
-    expect(text).toContain("  1. All activity");
-    expect(result.then).toContain("each under its question's id");
+  test("takes four of each group, and refuses a fifth of one and an unknown id", async () => {
+    severalLogins(store, project);
+    const remote = ["account", "issue_sync"];
+    const four = ["checks:api", "checks:web", "shared_folders:api", "shared_folders:web"];
+    const { ask } = await onboardQuestions(store, PLANNER, { ask: [...four, ...remote] }, context({ ui: "as-given" }));
+    expect((ask as Shown<Question[]>).map(({ show }) => show.map(({ id }) => id))).toEqual([remote, four]);
+    for (const id of ["workflow", "role_model:worker", "host_billing:host-a", "push_gate"]) {
+      await expect(onboardQuestions(store, PLANNER, { ask: [id] }, context())).rejects.toThrow(`${id}: no question that may be asked now. They are account, issue_sync, checks:api`);
+    }
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" }, docs: { base_branch: "main" } });
+    await expect(onboardQuestions(store, PLANNER, { ask: [...four, "checks:docs"] }, context())).rejects.toThrow("the workspace group takes at most 4 questions, and 5 are picked");
   });
 
-  test("the tool's description, the reference, the flow and the skill name the same cards", () => {
-    const CARDS = [/account/i, /issue sync/i, /whose mentions count/i, /issue lists/i, /role( models|'s model)/i, /how each host is billed/i];
-    /** The one line of a doc that starts with, or holds, `mark`. */
+  test("the base branch, checks and shared folders picked are stored by settings_answer, for the project or for a repo of a workspace", async () => {
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
+    const ids = ["base_branch", "checks", "shared_folders"];
+    const { ask } = await onboardQuestions(store, PLANNER, { ask: ids }, context({ ui: false }));
+    expect((ask as Shown<TextLayout>).flatMap(({ show }) => Object.values(show.ids))).toEqual(ids);
+    const given = { base_branch: "release", checks: ["cargo test", "make lint"], shared_folders: ["node_modules"] };
+    expect(onboardAnswer(store, PLANNER, { answers: given }, context({ ui: false }))).toEqual({ stored: ["Base branch", "Checks", "Shared folders"], unchanged: [] });
+    expect(readSettings(store)).toMatchObject(given);
+    expect(onboardAnswer(store, PLANNER, { answers: { base_branch: "release", checks: "No checks" } }, context({ ui: false }))).toEqual({ stored: ["Checks"], unchanged: ["Base branch"] });
+    expect(readSettings(store).checks).toEqual([]);
+
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "dev", account: "ann" }, web: { base_branch: "dev" } });
+    onboardAnswer(store, PLANNER, { answers: { "base_branch:web": "main", "checks:web": ["make"], "shared_folders:api": ["node_modules"] } }, context({ ui: false }));
+    expect(readSettings(store).repos).toEqual({ api: { base_branch: "dev", account: ["ann"], shared_folders: ["node_modules"] }, web: { base_branch: "main", checks: ["make"] } });
+  });
+
+  test("an unattended run is asked nothing, whatever it picks", async () => {
+    severalLogins(store, project);
+    for (const input of [{}, { ask: ["account"] }]) {
+      const result = await onboardQuestions(store, PLANNER, input, context({ unattended: true }));
+      expect(result).toMatchObject({ may_ask: [], recommended: {} });
+      expect(result.ask).toBeUndefined();
+    }
+  });
+
+  test("keeps a sync the user set, by a preset, sync off or a kind's own keys", async () => {
+    for (const sync of [{ preset: "ignore" }, { enabled: false }, { pull_requests: { enabled: false } }] as const) {
+      writeSetting(store, HUMAN, "sync", sync as never);
+      expect((await onboardQuestions(store, PLANNER, {}, context())).recommended.sync).toBeUndefined();
+    }
+    writeSetting(store, HUMAN, "sync", { mentions_from: "members" });
+    const { sync } = (await onboardQuestions(store, PLANNER, {}, context())).recommended;
+    settingsSet(store, PLANNER, { sync }, context());
+    expect(readSettings(store).sync).toEqual({ preset: "all-activity", mentions_from: "members" });
+  });
+
+  test("recommends tmb's own lists where the remote holds only stock ones, as settings_set takes them", async () => {
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
+    const stock = { ...LISTS, labels: [{ name: "bug", description: null }] };
+    const { labels } = (await onboardQuestions(store, PLANNER, {}, { ...context(), remoteLists: async () => ({ ok: true, lists: stock }) })).recommended;
+    expect(labels).toEqual(DEFAULT_LABEL_LIST);
+    settingsSet(store, PLANNER, { labels }, context());
+    expect(readSettings(store).labels).toEqual(DEFAULT_LABEL_LIST);
+  });
+
+  test("the tool's description, the reference, the flow and the skill name the same defaults, and none names billing as asked", () => {
+    const DEFAULTS = [/account/i, /issue sync/i, /whose mentions count/i, /issue lists/i];
+    /** The one line of a doc that holds `mark`. */
     const line = (file: string, mark: string): string => {
       const found = readFileSync(path.resolve(import.meta.dir, "../../../..", file), "utf8").split("\n").filter((each) => each.includes(mark));
       expect(found, `${file}: ${mark}`).toHaveLength(1);
@@ -48,23 +163,26 @@ describe("settings_questions", () => {
     };
     const texts = {
       description: OPERATIONS.settings_questions.description,
-      "the reference's list": line("docs/reference/README.md", "**It asks you "),
-      "the reference's table": line("docs/reference/README.md", "| `settings_questions` | The onboarding questions"),
-      flow: line("docs/flows/2_ONBOARD.md", "Planner asks the account"),
-      skill: line("prompts/skills/tmb-onboarding/SKILL.md", "Wait for: the cards for the user"),
+      "the reference's list": line("docs/reference/README.md", "**It sets without asking "),
+      "the reference's table": line("docs/reference/README.md", "| `settings_questions` | "),
+      flow: line("docs/flows/2_ONBOARD.md", "Planner sets the defaults"),
+      skill: line("prompts/skills/tmb-onboarding/SKILL.md", "Wait for: tmb's `recommended` values"),
     };
-    for (const [where, text] of Object.entries(texts)) expect(CARDS.filter((card) => !card.test(text)).map(String), where).toEqual([]);
+    for (const [where, text] of Object.entries(texts)) {
+      expect(DEFAULTS.filter((one) => !one.test(text)).map(String), where).toEqual([]);
+      expect(text, where).not.toMatch(/billed|billing/);
+    }
   });
 
-  test("takes as_text alone: no recommend and no repos", async () => {
-    expect(Object.keys(OPERATIONS.settings_questions.inputSchema.properties ?? {})).toEqual(["as_text"]);
+  test("takes the ids to ask and as_text: no recommend and no repos", async () => {
+    expect(Object.keys(OPERATIONS.settings_questions.inputSchema.properties ?? {})).toEqual(["ask", "as_text"]);
     await expect(onboardQuestions(store, PLANNER, { recommend: { workflow: { preset: "one-per-task", why: "x" } } }, context())).rejects.toMatchObject({ code: "invalid_input" });
     await expect(onboardQuestions(store, PLANNER, { repos: ["api"] }, context())).rejects.toMatchObject({ code: "invalid_input" });
   });
 
   test("in an unattended run, gives nothing to ask, and still has the planner apply the recommended values", async () => {
     const result = await onboardQuestions(store, PLANNER, {}, context({ unattended: true }));
-    expect(result.ask).toEqual([]);
+    expect(result.ask).toBeUndefined();
     expect(result.then).toContain("No one can answer in this run");
     expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
     expect(result.no_question).toContain("Apply `recommended`");
@@ -72,9 +190,9 @@ describe("settings_questions", () => {
 });
 
 describe("settings_answer", () => {
-  /** The Human's picks on the cards: each question's text with the label picked. */
+  /** The Human's picks on an older session's cards: each question's text with the label picked. */
   async function picks(labels: Record<string, string>): Promise<Record<string, string>> {
-    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as CardLayout;
+    const layout = questionUi.layOut(olderSessionQuestions(store, project)) as CardLayout;
     const answers: Record<string, string> = {};
     for (const question of layout.cards.flatMap((card) => card.questions)) {
       const topic = Object.keys(labels).find((name) => question.header === name || question.header.startsWith(`${name} `));
@@ -128,7 +246,7 @@ describe("settings_answer", () => {
     expect(store.listSettingChanges()).toEqual([]);
     // A question that is not on the cards, and a call with no answer, are refused the same way.
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue", issue_sync: "ignore" } }, context())).code).toBe("invalid_input");
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: "main", issue_sync: "ignore" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "base_branch:api": "main", issue_sync: "ignore" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: {} }, context())).message).toContain("needs at least one answer");
     expect(readSettings(store).sync).toBeNull();
   });
@@ -147,7 +265,7 @@ describe("how much of the remote comes in", () => {
   const plain = () => context({ ui: false });
   const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
   const sync = () => readSettings(store).sync;
-  const ids = async () => ((await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" }))).ask as Question[]).map((question) => question.id);
+  const recommendedSync = async () => (await onboardQuestions(store, PLANNER, {}, plain())).recommended.sync;
 
   test("a named preset is stored as settings_set stores it: the covered keys go, the separate ones stay", () => {
     const before = { mentions_from: "members", issues: { enabled: false, filter: ["assigned"], state: "all" }, labels: { enabled: false }, releases: { enabled: true } } as const;
@@ -192,12 +310,6 @@ describe("how much of the remote comes in", () => {
     }
   });
 
-  test("the planner is told that ignore brings in the least, and that sync.enabled = false brings in nothing", async () => {
-    const { then } = await onboardQuestions(store, PLANNER, {}, plain());
-    expect(then).toContain("ignore brings in the least, not nothing: the pull requests the user or tmb opened, and the issues tmb is asked to work on with their open parents and blockers.");
-    expect(then).toContain("sync.enabled = false brings in nothing");
-  });
-
   test("ignore is stored with no account, and an enabled = true stays whatever is picked", () => {
     expect(answer({ issue_sync: "ignore" }).stored).toEqual(["Issue sync"]);
     expect(syncerRuns(readSettings(store))).toBe(true);
@@ -214,7 +326,7 @@ describe("how much of the remote comes in", () => {
     expect(syncOf(readSettings(store))).toEqual(before);
   });
 
-  test("participating with no account stores nothing, the other answers included, and says what to set", async () => {
+  test("participating with no account stores nothing, the other answers included, and says what to set", () => {
     const ui = { ...plain(), modelAdvice: ADVICE };
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-b", issue_sync: "participating" } }, ui));
     expect(refused.code).toBe("invalid_input");
@@ -223,25 +335,21 @@ describe("how much of the remote comes in", () => {
     );
     expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
     expect(store.listSettingChanges()).toEqual([]);
-    const { then } = await onboardQuestions(store, PLANNER, {}, plain());
-    expect(then).toContain("If the user picks participating, settle their GitHub login first");
-    writeSetting(store, HUMAN, "account", "octo");
-    expect((await onboardQuestions(store, PLANNER, {}, plain())).then).not.toContain("GitHub login first");
   });
 
-  test("participating stored says to ask whose mentions count, which settings_questions then holds", async () => {
+  test("participating stored says that settings_questions then recommends whose mentions count", async () => {
     writeSetting(store, HUMAN, "account", "octo");
-    expect(await ids()).toEqual(["issue_sync"]);
     const stored = answer({ issue_sync: "participating" });
     expect(stored).toMatchObject({ stored: ["Issue sync"], unchanged: [] });
-    expect(stored.next).toBe("Call settings_questions again: it now also asks whose mentions count.");
-    expect(await ids()).toEqual(["issue_sync", "mentions_from"]);
+    expect(stored.next).toBe("Call settings_questions again: its `recommended` now holds whose mentions count.");
+    expect(await recommendedSync()).toEqual({ mentions_from: "anyone" });
     expect(answer({ mentions_from: "members" })).toEqual({ stored: ["Mentions"], unchanged: [] });
     expect(sync()).toEqual({ preset: "participating", mentions_from: "members" });
+    expect(await recommendedSync()).toBeUndefined();
     expect(answer({ issue_sync: "participating" })).toEqual({ stored: [], unchanged: ["Issue sync"] });
   });
 
-  test("with no one to answer, participating stored asks for no second question", () => {
+  test("with no one to answer, participating stored says nothing more", () => {
     writeSetting(store, HUMAN, "account", "octo");
     expect(answer({ issue_sync: "participating" }, { unattended: true })).toEqual({ stored: ["Issue sync"], unchanged: [] });
   });
@@ -251,12 +359,11 @@ describe("whose mentions tmb recommends", () => {
   const LISTS = { labels: [{ name: "own", description: null }], types: null, fields: null, openMilestone: null };
   const seen = (repo: string, login: string, role: string | null) =>
     store.accounts.recordSeen(HUMAN, store.mirror.repoId(HUMAN, repo), [{ login, role, at: "2026-12-01T00:00:00Z", readAt: "2026-12-01T00:00:00Z", news: true }], null);
-  /** The recommended answer, and what the planner is told of it; `viewer` is the sign-in the lists' read names. */
+  /** The recommended value, and why, as the planner is told; `viewer` is the sign-in the lists' read names. */
   async function recommended(viewer?: RemoteLists["viewer"]) {
     const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: "as-given" }), remoteLists: async () => ({ ok: true, lists: { ...LISTS, ...(viewer === undefined ? {} : { viewer }) } }) });
-    const option = (result.ask as Question[]).find((question) => question.id === "mentions_from")!.options.find((each) => each.recommended)!;
-    expect(result.then).toContain(`tmb recommends ${option.value} for whose mentions count, because ${option.reason}.`);
-    return [option.value, option.reason];
+    expect(result.ask).toBeUndefined();
+    return [result.recommended.sync?.mentions_from, /mentions_from is so because (.*?)\./.exec(result.no_question!)?.[1]];
   }
   const MEMBERS = ["members", "the account belongs to the project"];
   const OUTSIDE = ["anyone", "the account does not belong to the project"];
@@ -321,49 +428,29 @@ describe("whose mentions tmb recommends", () => {
 describe("in a workspace", () => {
   const workspace = () => writeSetting(store, HUMAN, "repos", { api: { base_branch: "dev" }, web: { base_branch: "main" } });
 
-  test("settings_questions gives no repos card and no repo's workflow card", async () => {
+  test("settings_questions lays out no card and recommends no project-wide base branch", async () => {
     workspace();
     const result = await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" }));
-    expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
-    expect(result.no_question).toBeUndefined();
+    expect(result.ask).toBeUndefined();
+    expect(result.recommended).toEqual({ sync: { preset: "all-activity" } });
   });
 });
 
-describe("how each host is billed (trustmybot/tmb#838)", () => {
+describe("how each host is billed, which only an older session's card asks (trustmybot/tmb#1275)", () => {
   const setUp = (...hosts: string[]) => writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
-  const asked = async () => ((await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" }))).ask as Question[]).filter((question) => question.topic === "Billing");
   const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
 
-  test("asks once for each host set up, with Subscription, API key and Not sure and none recommended", async () => {
-    expect(await asked()).toEqual([]);
+  test("is asked of no host, and an answer to an older card is stored beside the other hosts", async () => {
     setUp("host-a", "host-b");
-    const cards = await asked();
-    expect(cards.map((question) => [question.id, question.question])).toEqual([
-      ["host_billing:host-a", "How is host-a billed?"],
-      ["host_billing:host-b", "How is host-b billed?"],
-    ]);
-    for (const question of cards) {
-      expect(question.options.map((option) => [option.value, option.label])).toEqual([["subscription", "Subscription"], ["api", "API key"], ["unknown", "Not sure"]]);
-      expect(question.options.some((option) => option.recommended)).toBe(false);
-    }
-  });
-
-  test("Not sure is an answer, so only a host set up later is asked about", async () => {
-    setUp("host-a", "host-b");
-    expect(answer({ "host_billing:host-a": "unknown" }).stored).toEqual(["Billing"]);
-    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown" });
-    expect((await asked()).map((question) => question.id)).toEqual(["host_billing:host-b"]);
+    expect(JSON.stringify(await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" })))).not.toMatch(/billing|billed/);
+    expect(answer({ "host_billing:host-a": "Not sure" }).stored).toEqual(["Billing"]);
     answer({ "host_billing:host-b": "api" });
-    expect(await asked()).toEqual([]);
-    setUp("host-a", "host-b", "host-c");
-    expect((await asked()).map((question) => question.id)).toEqual(["host_billing:host-c"]);
-    answer({ "host_billing:host-c": "subscription" });
-    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown", "host-b": "api", "host-c": "subscription" });
+    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown", "host-b": "api" });
   });
 
   test("an unattended run asks nothing and stores no answer", async () => {
     setUp("host-a");
-    expect((await onboardQuestions(store, PLANNER, {}, context({ unattended: true }))).ask).toEqual([]);
+    expect((await onboardQuestions(store, PLANNER, {}, context({ unattended: true }))).may_ask).toEqual([]);
     expect(refusal(() => answer({ "host_billing:host-a": "api", issue_sync: "ignore" }, { unattended: true })).code).toBe("refused");
     expect(readSettings(store)).toMatchObject({ host_billing: null, sync: null });
   });
@@ -391,45 +478,41 @@ describe("how each host is billed (trustmybot/tmb#838)", () => {
   });
 });
 
-describe("the account card", () => {
-  /** An origin on GitHub, and the login a poll's batched ask named for it. */
-  function signedIn(login: string, repo = project, remote = "octo/shop"): void {
-    execFileSync("git", ["-C", repo, "remote", "add", "origin", `https://github.com/${remote}.git`]);
-    keepBackfillAccount(store, `github.com/${remote}`, login);
-  }
-  const asked = async (more: { unattended?: boolean } = {}) => (await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given", ...more }))).ask as Question[];
-  const accountCard = async () => (await asked()).find((question) => question.id === "account");
+describe("the account", () => {
+  const signedIn = (login: string, repo = project, remote = "octo/shop") => signedInTo(store, repo, remote, login);
+  const listed = async () => (await onboardQuestions(store, PLANNER, {}, context())).may_ask!.flatMap(({ questions }) => questions).find(({ id }) => id === "account");
+  const recommended = async (more: { unattended?: boolean } = {}) => (await onboardQuestions(store, PLANNER, {}, context(more))).recommended.account;
+  const accountCard = async () => ((await onboardQuestions(store, PLANNER, { ask: ["account"] }, context({ ui: "as-given" }))).ask as Shown<Question[]>)[0]!.show[0]!;
 
-  test("is not asked while no login is known", async () => {
+  test("is neither listed nor recommended while no login is known", async () => {
     execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
-    expect(await accountCard()).toBeUndefined();
+    expect(await listed()).toBeUndefined();
+    expect(await recommended()).toBeUndefined();
   });
 
-  test("at a first onboarding, before any poll, proposes the login the same call's read of the lists names", async () => {
+  test("at a first onboarding, before any poll, is the login the same call's read of the lists names", async () => {
     execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
     const lists: RemoteLists = { labels: [], types: null, fields: null, openMilestone: null };
     const first = async (viewer?: RemoteLists["viewer"]) => {
       const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: "as-given" }), remoteLists: async () => ({ ok: true, lists: { ...lists, ...(viewer === undefined ? {} : { viewer }) } }) });
-      return (result.ask as Question[]).find((question) => question.id === "account")?.options.map((option) => option.value);
+      expect(result.ask).toBeUndefined();
+      return result.recommended.account;
     };
     expect(await first()).toBeUndefined();
-    expect(await first({ login: "octo", belongs: true })).toEqual(["octo", "none"]);
+    expect(await first({ login: "octo", belongs: true })).toEqual(["octo"]);
     // A poll's login is the newer word on who gh is signed in as.
     keepBackfillAccount(store, "github.com/octo/shop", "octo-work");
-    expect(await first({ login: "octo", belongs: true })).toEqual(["octo-work", "none"]);
+    expect(await first({ login: "octo", belongs: true })).toEqual(["octo-work"]);
   });
 
-  test("proposes the login gh is signed in as, says what unset means, and taking it stores it", async () => {
+  test("is the one login gh is signed in as, recommended with no question, and an older card's answer stores it", async () => {
     signedIn("Octo-Cat");
-    const card = (await asked())[0]!;
-    expect(card).toMatchObject({ id: "account", kind: "pick_one", humanOnly: true, asked: "everywhere" });
-    expect(card.options.map((option) => [option.value, option.recommended ?? false, option.detail])).toEqual([
-      ["Octo-Cat", true, "The login gh is signed in as"],
-      ["none", false, "Every issue counts as yours"],
-    ]);
+    expect(await listed()).toMatchObject({ sets: "Octo-Cat", found: ["gh is signed in as it"] });
+    expect(await recommended()).toEqual(["Octo-Cat"]);
+    expect(await recommended({ unattended: true })).toBeUndefined();
     expect(onboardAnswer(store, PLANNER, { answers: { account: "Octo-Cat" } }, context({ ui: false }))).toEqual({ stored: ["Account"], unchanged: [] });
     expect(readSettings(store).account).toEqual(["Octo-Cat"]);
-    expect(await accountCard()).toBeUndefined();
+    expect(await recommended()).toBeUndefined();
   });
 
   test("takes other logins, stored before the preset that needs them in the same call", () => {
@@ -459,27 +542,20 @@ describe("the account card", () => {
     expect(readSettings(store)).toMatchObject({ account: null, sync: null });
   });
 
-  test("tells the planner to pass the card's answer with participating, and with no card to settle the login first", async () => {
-    const then = async () => (await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).then;
-    expect(await then()).toContain("If the user picks participating, settle their GitHub login first");
-    signedIn("octo");
-    expect(await then()).toContain("pass the account card's answer in the same settings_answer call");
-    expect(await then()).not.toContain("settle their GitHub login first");
-  });
-
   test("an unattended run stores no account it is given", () => {
     signedIn("octo");
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { account: "octo", issue_sync: "ignore" } }, context({ ui: false, unattended: true }))).code).toBe("refused");
     expect(readSettings(store)).toMatchObject({ account: null, sync: null });
   });
 
-  test("recommends none of several logins, and in a workspace stores the default beside a repo's own", async () => {
+  test("is listed with no value with several logins, none recommended, and in a workspace stores the default beside a repo's own", async () => {
     for (const repo of ["api", "web", "docs"]) emptyRepo(path.join(project, repo), "main");
     signedIn("api-login", path.join(project, "api"), "octo/api");
     signedIn("web-login", path.join(project, "web"), "octo/web");
     const repos = { api: { base_branch: "main" }, web: { base_branch: "main" }, docs: { base_branch: "main", account: "ann" } };
     writeSetting(store, HUMAN, "repos", repos);
-    expect((await accountCard())!.options.map((option) => [option.value, option.recommended ?? false, option.detail])).toEqual([
+    expect(await recommended()).toBeUndefined();
+    expect((await accountCard()).options.map((option) => [option.value, option.recommended ?? false, option.detail])).toEqual([
       ["api-login", false, "One of the logins gh is signed in as"],
       ["web-login", false, "One of the logins gh is signed in as"],
       ["none", false, "Every issue counts as yours"],
@@ -489,20 +565,21 @@ describe("the account card", () => {
     expect(readSettings(store).repos!.api!.account).toBeUndefined();
   });
 
-  test("is not asked when account is set, or in an unattended run", async () => {
+  test("is not listed when account is set", async () => {
     signedIn("octo");
-    expect(await asked({ unattended: true })).toEqual([]);
     writeSetting(store, HUMAN, "account", "ann");
-    expect(await accountCard()).toBeUndefined();
+    expect(await listed()).toBeUndefined();
   });
 
-  test("in a workspace a repo's own account stands: only the logins of the repos without one are proposed", async () => {
+  test("in a workspace a repo's own account stands: only the logins of the repos without one count", async () => {
     for (const repo of ["api", "web"]) emptyRepo(path.join(project, repo), "main");
     signedIn("api-login", path.join(project, "api"), "octo/api");
     signedIn("web-login", path.join(project, "web"), "octo/web");
     writeSetting(store, HUMAN, "repos", { api: { base_branch: "main", account: "ann" }, web: { base_branch: "main" } });
-    expect((await accountCard())!.options.map((option) => option.value)).toEqual(["web-login", "none"]);
+    expect(await listed()).toMatchObject({ sets: "web-login" });
+    expect(await recommended()).toEqual(["web-login"]);
     writeSetting(store, HUMAN, "repos", { api: { base_branch: "main", account: "ann" }, web: { base_branch: "main", account: "bo" } });
-    expect(await accountCard()).toBeUndefined();
+    expect(await listed()).toBeUndefined();
+    expect(await recommended()).toBeUndefined();
   });
 });

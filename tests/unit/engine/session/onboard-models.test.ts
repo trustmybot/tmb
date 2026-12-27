@@ -16,6 +16,9 @@ describe("the questions on each role's model", () => {
   test("follow issue sync, one per role the host offers models for, the recommended pair first, then the others, then the session's", () => {
     expect(withAdvice().map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync", "role_model:worker", "role_model:reviewer"]);
     expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host: "host-a" })).questions.map((question) => question.id)).toEqual([
+      "base_branch",
+      "checks",
+      "shared_folders",
       "issue_sync",
       "role_model:worker",
       "role_model:reviewer",
