@@ -6,7 +6,7 @@ import { BASE_FAILURES_ROW } from "../../../src/syncer/base-failures.ts";
 import { CHECK_FIELDS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { COMMIT_CHECKS_BATCH } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
@@ -152,14 +152,13 @@ const held = () =>
         past: store.history(check.id)[0]!.data.past === true,
       })),
   );
-const checks = () => withStore((store) => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks);
 const row = () => withStore((store) => store.mirror.syncRows(REMOTE).find((each) => each.list === BASE_FAILURES_ROW));
 
 /** A base branch that passed on pull request 1, already polled. */
 const greenBase = async (): Promise<void> => {
   merge(1, [pass(-60)]);
   await poll();
-  expect(checks()).toEqual([]);
+  expect(allFailedChecks()).toEqual([]);
 };
 
 describe("a check that failed on the base branch", () => {
@@ -167,7 +166,7 @@ describe("a check that failed on the base branch", () => {
     await greenBase();
     merge(2, [fail(6)]);
     await poll();
-    expect(checks()).toMatchObject([{ ranOn: "base_branch", branch: "dev", pullRequestId: null, name: "test", workflow: "CI", headCommit: "m2", conclusion: "failure", endedAt: minute(6), url: "https://ci.example/m2-CI-test-6", failures: ["a test broke"], lastPass: { commit: "m1", at: minute(-60) } }]);
+    expect(allFailedChecks()).toMatchObject([{ ranOn: "base_branch", branch: "dev", pullRequestId: null, name: "test", workflow: "CI", headCommit: "m2", conclusion: "failure", endedAt: minute(6), url: "https://ci.example/m2-CI-test-6", failures: ["a test broke"], lastPass: { commit: "m1", at: minute(-60) } }]);
     expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
     const events = eventCount();
     await poll();
@@ -181,7 +180,7 @@ describe("a check that failed on the base branch", () => {
     await poll();
     on("m3").runs!.push(fail(7, { workflow: "Nightly soak" }));
     await poll();
-    expect(checks()).toMatchObject([{ workflow: "Nightly soak", headCommit: "m3" }]);
+    expect(allFailedChecks()).toMatchObject([{ workflow: "Nightly soak", headCommit: "m3" }]);
     expect(held()).toEqual([{ on: "m3", next: null, last: "m1", prs: [2, 3], past: false }]);
   });
 
@@ -223,7 +222,7 @@ describe("a check that failed on the base branch", () => {
     merged.push(2);
     base.push({ oid: "m2", pr: 2, runs: [pass(8)], parent: "m1" });
     const { own } = await poll();
-    expect(checks()).toEqual([]);
+    expect(allFailedChecks()).toEqual([]);
     expect(own).toEqual([]);
   });
 });
@@ -236,7 +235,7 @@ describe("a red commit with other checks still running", () => {
     merge(2, [fail(6, { name: "lint" })]);
     on("m2").running = true;
     await poll();
-    expect(checks()).toMatchObject([{ name: "lint", headCommit: "m2" }]);
+    expect(allFailedChecks()).toMatchObject([{ name: "lint", headCommit: "m2" }]);
     merge(3, [pass(11, { name: "lint" })]);
     expect((await poll()).own.flat()).toContain("m2");
   };
@@ -246,7 +245,7 @@ describe("a red commit with other checks still running", () => {
     expect((await poll()).own).toEqual(["history", ["m2"]]);
     Object.assign(on("m2"), { running: false }).runs!.push(fail(21));
     await poll();
-    expect(checks().map(({ name, headCommit }) => [name, headCommit]).sort()).toEqual([["lint", "m2"], ["test", "m2"]]);
+    expect(allFailedChecks().map(({ name, headCommit }) => [name, headCommit]).sort()).toEqual([["lint", "m2"], ["test", "m2"]]);
     expect(held()).toEqual([
       { on: "m2", next: "m3", last: "m1", prs: [2], past: false },
       { on: "m2", next: null, last: "m1", prs: [2], past: false },
@@ -261,10 +260,10 @@ describe("a red commit with other checks still running", () => {
     Object.assign(on("m2"), { running: false }).runs!.push(fail(16));
     instead = (request) => (Array.isArray(request.graphql?.variables.commits) ? down : null);
     await poll();
-    expect(checks()).toHaveLength(1);
+    expect(allFailedChecks()).toHaveLength(1);
     instead = () => null;
     await poll();
-    expect(checks()).toHaveLength(2);
+    expect(allFailedChecks()).toHaveLength(2);
   });
 
   test("is given up after a day when one never ends", async () => {
@@ -292,7 +291,7 @@ describe("a red stretch", () => {
     merge(6, [pass(21)]);
     await poll();
     expect(held().map(({ next }) => next)).toEqual(["m6", "m6", "m6", "m6"]);
-    withStore((store) => expect(checks().map(({ id }) => store.failedChecks.redStretchOf(id)!.isFirst)).toEqual([false, false, false, true]));
+    withStore((store) => expect(allFailedChecks().map(({ id }) => store.failedChecks.redStretchOf(id)!.isFirst)).toEqual([false, false, false, true]));
   });
 
   test("a rerun that passes on the same commit ends it there, also when the commit is no longer the newest", async () => {
@@ -368,7 +367,7 @@ describe("the first read", () => {
     await poll();
     merge(2, [fail(6)]);
     await poll();
-    expect(checks()).toMatchObject([{ branch: "main", headCommit: "m2" }]);
+    expect(allFailedChecks()).toMatchObject([{ branch: "main", headCommit: "m2" }]);
     expect(held()).toMatchObject([{ past: false }]);
   });
 });
@@ -423,7 +422,7 @@ describe("an answer that does not come", () => {
     merge(2, [fail(6)]);
     instead = (request) => (isRead(request) ? down : null);
     await poll();
-    expect(checks()).toEqual([]);
+    expect(allFailedChecks()).toEqual([]);
     expect(row()!.lastError).toStartWith("failed: the base branch's failed checks: the remote answered 502");
     withStore((store) => {
       expect(store.mirror.pullRequestAt(PR(2))).toMatchObject({ state: "merged", checks: "success" });
@@ -461,7 +460,7 @@ describe("an answer that does not come", () => {
     instead = () => null;
     expect((await poll()).own).toEqual([]);
     await poll();
-    expect(checks()).toMatchObject([{ headCommit: "m2" }]);
+    expect(allFailedChecks()).toMatchObject([{ headCommit: "m2" }]);
   });
 
   test("when the remote rejects the batched ask with the history, the pull requests are read without it, and the next poll asks for it apart", async () => {
@@ -500,6 +499,6 @@ describe("an answer that does not come", () => {
     merge(2, [fail(6)]);
     const { batched, own } = await poll();
     expect([batched.length, own]).toEqual([1, []]);
-    expect(checks()).toEqual([]);
+    expect(allFailedChecks()).toEqual([]);
   });
 });

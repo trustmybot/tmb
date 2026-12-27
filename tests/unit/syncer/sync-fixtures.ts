@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Store, SyncRow } from "../../../src/engine/index.ts";
+import type { FailedCheck, Store, SyncRow } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Changes, LISTS, type Request, type SyncOptions, syncProject } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -71,6 +71,9 @@ export async function pollGivenUp(waitMs: number, options: SyncOptions): Promise
 }
 
 export const eventCount = (): number => withStore((store) => store.recentEventKinds(10_000).length);
+
+/** The failed checks the record holds, wherever they ran, the newest first. */
+export const allFailedChecks = (): FailedCheck[] => withStore((store) => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks);
 
 /** A recording: what gh printed, an answer as the transport gives it, or one made from the request. */
 export type Recording = string | Answer | ((request: Request) => Answer);

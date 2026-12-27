@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { QUEUE_FAILURES_ROW } from "../../../src/syncer/queue-failures.ts";
 import { type Answer, type Ask, foldPullRequest, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
@@ -92,9 +92,8 @@ const queued = (...numbers: number[]): void => { for (const number of numbers) p
 const drop = (number: number, commit: string, at: number, reason?: string): void => { Object.assign(pulls[number]!, { changedAt: at }).drops.push({ commit, at, ...(reason === undefined ? {} : { reason }) }); };
 const end = (number: number, state: "merged" | "closed", at: number, mergeCommit?: string): void => void Object.assign(pulls[number]!, { state, changedAt: at, mergeCommit });
 
-const checks = () => withStore((store) => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks);
 const held = () =>
-  withStore((store) => checks().map((check) => ({ on: check.headCommit, next: check.nextPass?.commit ?? null, noPass: check.noPass, prs: store.failedChecks.pullRequestsTiedTo(check.id).map((id) => Number(String(store.mirror.rowOf("pull_request", id)!.url).split("/").at(-1))).sort() })));
+  withStore((store) => allFailedChecks().map((check) => ({ on: check.headCommit, next: check.nextPass?.commit ?? null, noPass: check.noPass, prs: store.failedChecks.pullRequestsTiedTo(check.id).map((id) => Number(String(store.mirror.rowOf("pull_request", id)!.url).split("/").at(-1))).sort() })));
 const row = () => withStore((store) => store.mirror.syncRows(REMOTE).find((each) => each.list === QUEUE_FAILURES_ROW));
 
 describe("a pull request dropped from a merge queue", () => {
@@ -104,14 +103,14 @@ describe("a pull request dropped from a merge queue", () => {
     commits.q7 = { parents: ["base"], runs: [{ at: 6 }, { name: "lint", passed: true, at: 6 }] };
     drop(7, "q7", 7);
     expect((await poll()).read).toEqual([["q7"]]);
-    expect(checks()).toMatchObject([{ ranOn: "merge_queue", branch: "dev", pullRequestId: null, name: "test", workflow: "CI", headCommit: "q7", conclusion: "failure", failures: ["a test broke"], noPass: false }]);
+    expect(allFailedChecks()).toMatchObject([{ ranOn: "merge_queue", branch: "dev", pullRequestId: null, name: "test", workflow: "CI", headCommit: "q7", conclusion: "failure", failures: ["a test broke"], noPass: false }]);
     expect(held()).toEqual([{ on: "q7", next: null, noPass: false, prs: [7] }]);
-    withStore((store) => expect(store.history(checks()[0]!.id)[0]!.data.past).toBeUndefined());
+    withStore((store) => expect(store.history(allFailedChecks()[0]!.id)[0]!.data.past).toBeUndefined());
     // It changes again, and its old drop comes with the answer.
     pulls[7]!.changedAt = 11;
     const events = eventCount();
     expect((await poll()).read).toEqual([]);
-    expect(checks()).toHaveLength(1);
+    expect(allFailedChecks()).toHaveLength(1);
     expect(eventCount()).toBe(events + 1);
   });
 
@@ -133,7 +132,7 @@ describe("a pull request dropped from a merge queue", () => {
     drop(7, "q7", 7);
     drop(8, "q8", 7);
     expect((await fold(8)).read).toEqual([["q8"]]);
-    expect(checks()).toMatchObject([{ failures: ["a test broke"] }]);
+    expect(allFailedChecks()).toMatchObject([{ failures: ["a test broke"] }]);
     expect(held()).toMatchObject([{ prs: [8] }]);
     expect((await fold(7)).read).toEqual([]);
     expect(held()).toMatchObject([{ prs: [7, 8] }]);
@@ -144,7 +143,7 @@ describe("a pull request dropped from a merge queue", () => {
     commits.q7 = { runs: [{ passed: true, at: 1 }] };
     drop(7, "q7", 2, "manual");
     expect((await poll()).read).toEqual([]);
-    expect(checks()).toEqual([]);
+    expect(allFailedChecks()).toEqual([]);
   });
 
   test("while its commit still runs is read again until it ended", async () => {
@@ -172,7 +171,7 @@ describe("a pull request dropped from a merge queue", () => {
     expect(eventCount()).toBe(events);
     commits.q7 = { runs: [{ name: "lint", at: 6 }, { name: "test", at: 16 }] };
     expect((await poll()).read).toEqual([["q7"]]);
-    expect(checks().map(({ name }) => name).sort()).toEqual(["lint", "test"]);
+    expect(allFailedChecks().map(({ name }) => name).sort()).toEqual(["lint", "test"]);
     expect(held()).toEqual([{ on: "q7", next: null, noPass: false, prs: [7, 8] }, { on: "q7", next: null, noPass: false, prs: [7, 8] }]);
     expect((await poll()).read).toEqual([]);
   });
@@ -188,7 +187,7 @@ describe("a pull request dropped from a merge queue", () => {
     // The first read past the day is the last one.
     expect((await poll()).read).toEqual([["q7"]]);
     expect((await poll()).read).toEqual([]);
-    expect(checks()).toHaveLength(1);
+    expect(allFailedChecks()).toHaveLength(1);
   });
 
   test("before the first poll has its failure recorded as past", async () => {
@@ -196,7 +195,7 @@ describe("a pull request dropped from a merge queue", () => {
     commits.q7 = { runs: [{ at: -10 }] };
     drop(7, "q7", -9);
     await poll();
-    withStore((store) => expect(store.history(checks()[0]!.id)[0]!.data.past).toBe(true));
+    withStore((store) => expect(store.history(allFailedChecks()[0]!.id)[0]!.data.past).toBe(true));
   });
 });
 
@@ -286,7 +285,7 @@ describe("a merge queue that cannot be read", () => {
     drop(7, "q7", 7);
     instead = (request) => (request.graphql?.variables.commits === undefined ? null : down);
     await poll();
-    expect(checks()).toEqual([]);
+    expect(allFailedChecks()).toEqual([]);
     expect(row()!.lastError).toStartWith("failed: the merge queue's failed checks: the remote answered 502");
     withStore((store) => { for (const each of store.mirror.syncRows(REMOTE)) if (each.list !== QUEUE_FAILURES_ROW) expect(each.lastError).toBeNull(); });
     instead = () => null;
