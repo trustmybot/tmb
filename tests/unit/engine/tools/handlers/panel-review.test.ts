@@ -804,6 +804,18 @@ describe("a panel, its base and the branch's open tasks", () => {
       });
     }
 
+    test("its last one, with a merge queue: lacksBase names the same base as mergeBase", async () => {
+      const { judged } = await mergedInto("last");
+      const url = "https://github.com/octo/shop.git";
+      git(scratch, "init", "-q", "--bare", path.join(scratch, "origin.git"));
+      git(project, "config", `url.${path.join(scratch, "origin.git")}.insteadOf`, url);
+      git(project, "remote", "add", "origin", url);
+      git(project, "push", "-q", "origin", "main");
+      const githubApi = () => ({ ok: true as const, stdout: JSON.stringify([{ type: "merge_queue", parameters: { merge_method: "MERGE" } }]) });
+      const brief = await featureBriefOnGraph(store, PLANNER, { feature: FEATURE }, { ...hostContext(), githubApi });
+      expect(brief).toMatchObject({ mergeBase: judged, reviewRange: { from: judged }, lacksBase: { reviewHolds: true, why: expect.stringContaining(`reviewed against ${judged}, `) } });
+    });
+
     test("and lets it go when it ends, as one recorded with no base never had it", async () => {
       const { judged, merged } = await mergedInto("earlier");
       const { base, ...unbased } = feature().panel!;

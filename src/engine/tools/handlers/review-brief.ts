@@ -132,18 +132,19 @@ export function mergeBaseOf(store: Store, dir: string, feature: Feature, tip: st
   }
 }
 
-/**
- * The commit of its base branch that `tip` is judged against: the one a panel at `tip` opened against, else the one `tip`
- * holds. A merge of the branch into its base moves what the two share to a commit of the branch itself, so a panel keeps its own.
- * `doing` names what was refused. A base git cannot read refuses with why, with a panel too.
- */
+/** heldBaseAt the base branch's present tip. A base git cannot read refuses with why, with a panel too. */
 export function heldBaseOf(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
-  const base = baseOf(store, dir, feature);
-  return panelAt(feature, tip)?.base ?? commitSharedWith(dir, feature, base, tip, doing);
+  return heldBaseAt(dir, feature, baseOf(store, dir, feature), tip, doing);
 }
 
-/** The commit that `tip` shares with `base`, a commit of the feature's base branch, refusing with why when git finds none. `doing` names what was refused. */
-export function commitSharedWith(dir: string, feature: Feature, base: string, tip: string, doing: string): string {
+/**
+ * The commit of its base branch, whose tip is `base`, that `tip` is judged against: the one a panel at `tip` opened against,
+ * else the one the two share, refusing with why when git finds none. A merge of the branch into its base moves what they
+ * share to a commit of the branch itself, so a panel keeps its own. `doing` names what was refused.
+ */
+export function heldBaseAt(dir: string, feature: Feature, base: string, tip: string, doing: string): string {
+  const panelBase = panelAt(feature, tip)?.base;
+  if (panelBase !== undefined) return panelBase;
   const merged = runGit(dir, ["merge-base", base, tip]);
   if (merged.ok) return merged.stdout;
   throw new HandlerError("refused", `git finds no commit that the feature branch ${feature.name} at ${tip} shares with its base branch ${feature.baseBranch} (${base}), so ${doing}: ${gitFailure(merged)}`);

@@ -5,11 +5,11 @@ import type { Feature, Store } from "../../record/index.ts";
 import { issueRemoteOf, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { hasOrigin, holdsPush, isAncestor } from "./fold.ts";
-import { baseOf, commitSharedWith } from "./review-brief.ts";
+import { baseOf, heldBaseAt } from "./review-brief.ts";
 
 /**
  * How a tip stands to its base branch, whose tip is `base`: it holds it; it lacks it and the review `holds` all
- * the same, against `heldBase`, the commit of the base that the tip holds; or the base must be merged in first.
+ * the same, against `heldBase` (heldBaseAt); or the base must be merged in first.
  * `why` gives the reason, empty where there is no queue. `known` is false when GitHub could not say whether there is a queue.
  */
 export type BaseStanding =
@@ -41,7 +41,7 @@ export class ReviewBaseRule {
     const merged = runGit(dir, ["merge-tree", "--write-tree", "--no-messages", base, tip]);
     // git exits 1 on a conflict; any other failure is its own, as from a git before 2.38.
     if (!merged.ok) return refused(merged.status === 1 ? "the two merge with a conflict" : `git could not try to merge the two: ${gitFailure(merged)}`);
-    const heldBase = commitSharedWith(dir, feature, base, tip, "the two cannot be compared");
+    const heldBase = heldBaseAt(dir, feature, base, tip, "the two cannot be compared");
     return { base, lacks: true, holds: true, heldBase, why: `${name} has a merge queue on GitHub, which tests the two together before it merges them; they merge without a conflict, and the branch is reviewed against ${heldBase}, the commit of ${name} it holds` };
   }
 
