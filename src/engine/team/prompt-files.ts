@@ -31,6 +31,9 @@ import planningReviewStrategy from "../../../prompts/skills/tmb-planning/referen
 import planningTitles from "../../../prompts/skills/tmb-planning/references/titles.md" with { type: "text" };
 import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
 import recovery from "../../../prompts/skills/tmb-recovery/SKILL.md" with { type: "text" };
+import selfImprovingCodeReview from "../../../prompts/skills/tmb-self-improving/references/code-review.md" with { type: "text" };
+import selfImprovingTests from "../../../prompts/skills/tmb-self-improving/references/tests.md" with { type: "text" };
+import selfImproving from "../../../prompts/skills/tmb-self-improving/SKILL.md" with { type: "text" };
 import recoveryFailedCheckLesson from "../../../prompts/skills/tmb-recovery/references/failed-check-lesson.md" with { type: "text" };
 import skillCreatorChecklist from "../../../prompts/skills/tmb-skill-creator/references/checklist.md" with { type: "text" };
 import skillCreatorEvaluation from "../../../prompts/skills/tmb-skill-creator/references/evaluation.md" with { type: "text" };
@@ -121,6 +124,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-system-review", main: systemReview, references: {} },
   { name: "tmb-paper-review", main: paperReview, references: {} },
   { name: "tmb-code-cleanup", main: codeCleanup, references: {} },
+  { name: "tmb-self-improving", main: selfImproving, references: { "references/code-review.md": selfImprovingCodeReview, "references/tests.md": selfImprovingTests } },
 ];
 
 /** The rules, in file order. */
