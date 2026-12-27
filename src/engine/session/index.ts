@@ -23,7 +23,7 @@ export { ADDRESS_MAX, continueCleared, keepHostName, type ListedSession, listSes
 export { type ActAnswer, type ListAnswer, MESSAGE_TEXT_MAX, messageActs, type Named, type ShownMessage, type ThreadAnswer } from "./message-acts.ts";
 export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.ts";
 export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";
-export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages } from "./message-news.ts";
+export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages, wokenBy } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor } from "./wake.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";

@@ -74,7 +74,7 @@ function repo(tags: Record<string, string>, published: string[], runs: Run[] = g
     },
     ({ program, args }) => {
       if (program !== "git" || args[0] !== "tag" || args[1] !== "--list") return undefined;
-      const pattern = new RegExp(`^${args[2]!.replace(/[.]/g, "\\.").replace(/\*/g, ".*")}$`);
+      const pattern = new RegExp(`^${args[2]!.split("*").map(RegExp.escape).join(".*")}$`);
       return ok(Object.keys(tags).filter((t) => pattern.test(t)).join("\n") + "\n");
     },
     ({ program, args }) => {
