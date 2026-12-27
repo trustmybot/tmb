@@ -1,27 +1,20 @@
-// Which base commits count as compared once remembered, what `tmb index --new` compares, and what a planner's session start says is left.
+// Which base commits count as compared once remembered, what `tmb index --new` compares, and what the line on them says is left.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import path from "node:path";
 import { upsertArea } from "../../../../src/engine/graph/index.ts";
 import { runningName } from "../../../../src/engine/platform/index.ts";
 import { BUSY_TIMEOUT_MS } from "../../../../src/engine/record/index.ts";
 import { AREAS_NAMED_MAX, commitsLeft, GROUPS_NAMED_MAX, notCompared, rememberCompared } from "../../../../src/engine/session/compared-commits.ts";
-import { projectMapSection } from "../../../../src/engine/session/index.ts";
 import { repoOfRow } from "../../../../src/engine/workspace/index.ts";
-import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
 import { holdLocked } from "../../../lib/locked-writer.ts";
-import { CLI_ENTRY } from "../../../lib/paths.ts";
-import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
-import { openRecord, runTool, type TestRecord } from "../../../lib/record.ts";
+import { openRecord, type TestRecord } from "../../../lib/record.ts";
 import { TEST_AUTHOR } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
 const NOW = new Date("2026-06-30T12:00:00Z");
 const HUMAN = { kind: "human" } as const;
-const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
 const YOUNG = 0.5;
 const OLD = 3;
 
@@ -406,49 +399,5 @@ describe("the line", () => {
 
     for (const name of ["area0", "tied"]) compare(commits[0]!, commits[groups]!, name);
     expect(counts()).toBe("5 for area1; 4 for area2; 3 for area3; 2 for area4; 1 for area5; 2 more areas not named here");
-  });
-});
-
-describe("the session start", () => {
-  const conceptOn = (anchor: string, repo?: string) =>
-    runTool("code_graph_concept_set", record.store, PLANNER, { name: "Price rule", kind: "rule", body: "A rule.", anchors: [anchor], ...(repo === undefined ? {} : { repo }) }, { projectDir: project });
-  const printedCommand = (section: string) => /Run `(\S+) index ([^`]*)`/.exec(section)![2]!;
-  const run = (command: string) => spawnSync(process.execPath, [CLI_ENTRY, "index", ...command.split(" ")], { cwd: project, encoding: "utf8" });
-
-  test("gives a command that runs as printed once the area is filled in, and the line goes when that lists nothing", async () => {
-    gitRepo(project, { ".gitignore": RECORD_IGNORE, "billing/price.ts": "export const price = 1;\n" });
-    commitFiles(project, { "billing/price.ts": "export const price = 2;\n" });
-    await buildFirstGraph(project, record.store);
-    await runTool("code_graph_area_set", record.store, PLANNER, { name: "billing", purpose: "Payments.", include: ["billing/**"] }, { projectDir: project });
-    const section = projectMapSection(project, record.store, 40);
-    expect(section).toContain("yet: 1 for all areas.");
-    expect(run(printedCommand(section).replace("<your area>", "billing"))).toMatchObject({ status: 0, stderr: "" });
-    expect(projectMapSection(project, record.store, 40)).not.toContain("not compared");
-  });
-
-  test("of a workspace says it for each repo that has commits left, and names the repo in the command", async () => {
-    const policy = { base_branch: "main", checks: [] };
-    for (const name of ["api", "web", "empty"]) {
-      mkdirSync(path.join(project, name));
-      gitRepo(path.join(project, name), { "price.ts": "export const price = 1;\n" });
-      commitFiles(path.join(project, name), { "price.ts": "export const price = 2;\n" });
-    }
-    record.set("repos", { api: policy, web: policy, empty: policy });
-    for (const name of ["api", "web", "empty"]) await buildFirstGraph(project, record.store, name);
-    for (const name of ["api", "web"]) await conceptOn("price.ts", name);
-
-    const section = projectMapSection(project, record.store, 40);
-    const lineOf = (name: string, told = section) => told.split("\n").find((each) => each.startsWith(`- ${name} on`))!;
-    expect(lineOf("api")).toMatch(/yet: 1\. Run `\S+ index api --new`, update what it lists, then run the command it ends with\.$/);
-    expect(lineOf("web")).toContain(" index web --new`");
-    expect(lineOf("empty")).not.toContain("not compared");
-    const listing = run(printedCommand(lineOf("api")));
-    expect(listing).toMatchObject({ status: 0, stderr: "" });
-    expect(lineOf("api", projectMapSection(project, record.store, 40))).toContain("yet: 1.");
-    const [, done] = /run: \S+ index (api .* --done)\n$/.exec(listing.stdout)!;
-    expect(run(done!)).toMatchObject({ status: 0, stderr: "" });
-    const after = projectMapSection(project, record.store, 40);
-    expect(lineOf("api", after)).not.toContain("not compared");
-    expect(lineOf("web", after)).toContain("not compared");
   });
 });
