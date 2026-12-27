@@ -17,11 +17,13 @@ import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { onboardAnswer, onboardQuestions } from "../../../src/engine/tools/handlers/index.ts";
 import { type HostRoleModels, type Question, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { isolateCodexProgram } from "../../lib/codex-home.ts";
 import { initLogLines } from "../../lib/init-log.ts";
 import { questionsAsGiven } from "../../lib/questions-as-given.ts";
 import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
+isolateCodexProgram();
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 

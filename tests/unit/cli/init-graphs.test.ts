@@ -12,7 +12,7 @@ import { startAlone } from "../../../src/cli/updates/index.ts";
 import { initLog, initLogLines } from "../../lib/init-log.ts";
 import { type BackgroundBuilds, watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
-import { fakeClaudeFolder } from "../../lib/fake-host.ts";
+import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { git } from "../../lib/git.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { commitFiles } from "../../lib/project.ts";
@@ -34,7 +34,7 @@ beforeEach(() => {
   writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
   builds = watchBackgroundBuilds(path.join(scratch, "builds"));
   env = {
-    PATH: [signedOutGh(scratch).bin, fakeClaudeFolder(scratch), process.env.PATH].join(path.delimiter),
+    PATH: [signedOutGh(scratch).bin, pathWithFakeClaude(scratch)].join(path.delimiter),
     HOME: path.join(scratch, "home"),
     XDG_CONFIG_HOME: path.join(scratch, "xdg-config"),
     CLAUDE_CONFIG_DIR: path.join(scratch, "claude-config"),

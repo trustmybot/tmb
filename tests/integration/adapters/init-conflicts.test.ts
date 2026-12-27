@@ -8,7 +8,7 @@ import path from "node:path";
 import { type HostAdapter, HOST_ADAPTERS, readConflictLog } from "../../../src/adapters/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
-import { isolateCodexHome } from "../../lib/codex-home.ts";
+import { isolateCodexHome, isolateCodexProgram } from "../../lib/codex-home.ts";
 import { initLogLines } from "../../lib/init-log.ts";
 
 setDefaultTimeout(30_000);
@@ -28,6 +28,7 @@ const LOG = () => path.join(project, ".tmb", "init-conflicts.log");
 
 describe("an edited file a session start logged, settled by the next init", () => {
   isolateCodexHome();
+  isolateCodexProgram();
 
   const CODEX_WORKER = ".codex/agents/worker.toml";
   const CODEX_REVIEWER = ".codex/agents/reviewer.toml";

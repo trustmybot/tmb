@@ -3,12 +3,12 @@
 // re-run of init changes no file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { initLog } from "../../lib/init-log.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { pathWithFakeClaude, userConfigFile } from "../../lib/fake-host.ts";
+import { codexNotInstalledFolder, pathWithFakeClaude, userConfigFile } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { stdoutOf } from "../../lib/tmb-command.ts";
 import { buildGraphsAt } from "../../lib/first-graph.ts";
@@ -115,9 +115,8 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
 
   test("init with no host installed exits non-zero naming the supported hosts and writes nothing", () => {
     const project = newBunProject();
-    const emptyPath = path.join(scratch, "empty-path");
-    mkdirSync(emptyPath, { recursive: true });
-    const result = run(["init"], project, { PATH: emptyPath });
+    // Only a Codex that is not installed: with none on PATH, tmb would run the copy in the machine's ChatGPT app.
+    const result = run(["init"], project, { PATH: codexNotInstalledFolder(scratch) });
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("no supported host is installed; tmb supports Claude Code (claude-code), Codex (codex) and Antigravity (antigravity). Install one, then run tmb init again.");
     expect(readdirSync(project).sort()).toEqual([".git", "bun.lock", "package.json"]);

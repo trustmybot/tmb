@@ -11,7 +11,7 @@ import { compileTmb } from "../../../scripts/build.ts";
 import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
-import { codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
+import { antigravityNotInstalledFolder, codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
 import { buildGraphsAt } from "../../lib/first-graph.ts";
 import { initLog } from "../../lib/init-log.ts";
 
@@ -28,9 +28,9 @@ const bin = path.join(root, "bin");
 const home = path.join(root, "home");
 const program = path.join(bin, WINDOWS ? `${NAME}.exe` : NAME);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
-// The machine's PATH behind a Codex that is not installed: init and doctor detect hosts, and must never run a real Codex.
+// The machine's PATH behind a Codex and an Antigravity that are not installed: init and doctor detect hosts, and must never run a real one.
 // doctor asks gh, which answers as a signed-out one.
-const machinePath = `${signedOutGh(root).bin}${path.delimiter}${codexNotInstalledFolder(root)}${path.delimiter}${process.env.PATH ?? ""}`;
+const machinePath = `${signedOutGh(root).bin}${path.delimiter}${codexNotInstalledFolder(root)}${path.delimiter}${antigravityNotInstalledFolder(root)}${path.delimiter}${process.env.PATH ?? ""}`;
 
 const env = {
   ...process.env,
@@ -105,13 +105,14 @@ describe(`a tmb installed as ${NAME}`, () => {
     mkdirSync(here);
     git(here, "init", "-q");
     for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["config"], ["doctor"]]) run(here, args);
-    // No host on PATH, only git: a link to it alone, as a host such as Codex may share git's folder.
+    // No host on PATH, only git and a Codex that is not installed, or tmb would run the copy in the machine's ChatGPT app.
+    // git is a link to it alone, as a host such as Codex may share git's folder.
     const pathOnlyGit = path.join(root, "git-only");
     mkdirSync(pathOnlyGit);
     const gitProgram = spawnSync(WINDOWS ? "where" : "which", ["git"], { encoding: "utf8" }).stdout.split(/\r?\n/)[0]!;
     // Windows links need extra rights, so there git's own folder goes on PATH.
     if (!WINDOWS) symlinkSync(gitProgram, path.join(pathOnlyGit, "git"));
-    const searchPath = WINDOWS ? `${pathOnlyGit}${path.delimiter}${path.dirname(gitProgram)}` : pathOnlyGit;
+    const searchPath = [codexNotInstalledFolder(root), pathOnlyGit, ...(WINDOWS ? [path.dirname(gitProgram)] : [])].join(path.delimiter);
     expect(run(here, ["init"], searchPath)).toContain(`${NAME} init`);
   });
 
