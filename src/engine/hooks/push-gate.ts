@@ -7,8 +7,8 @@
 // one is never deleted. Every other push, a feature branch's fast-forward or a task branch's backup
 // among them, goes freely.
 import type { Decision } from "./decide.ts";
-import { type Git, SYSTEM_GIT } from "../platform/index.ts";
-import { coveredCommits, lastTipTmbMade, replacedTip } from "../tools/handlers/index.ts";
+import { type Git, githubRepoOf, SYSTEM_GIT } from "../platform/index.ts";
+import { commitsWithUnsentMark, coveredCommits, lastTipTmbMade, replacedTip, type WaitingMarks } from "../tools/handlers/index.ts";
 import { runningName, withoutCredentials } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoOf } from "../workspace/index.ts";
@@ -167,9 +167,10 @@ function denied(remote: string, why: string): Decision {
  * the pusher's session and the one open run of the pusher's role that session started, when there
  * is one; a push typed by hand names neither (trustmybot/tmb#406). `pushDir`
  * is the folder git runs the hook in; in a workspace its repo's base branch is the one judged, and
- * a repo the record does not register, or registers as exempt, is not judged at all.
+ * a repo the record does not register, or registers as exempt, is not judged at all. An allowed push
+ * of a tip whose review mark is not sent yet names it in `marks`, for the hook to have it sent.
  */
-export function judgePush(projectDir: string, remote: string, stdin: string, pushDir: string = projectDir, pusher: Actor = { kind: "human" }): Decision {
+export function judgePush(projectDir: string, remote: string, stdin: string, pushDir: string = projectDir, pusher: Actor = { kind: "human" }): Decision & { marks?: WaitingMarks } {
   // git passes an address as it was typed, and what follows records and prints it.
   remote = withoutCredentials(remote);
   const opened = openProjectStore(projectDir, { create: false });
@@ -192,11 +193,24 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
       decision = denied(remote, `tmb could not judge or record the push: ${error instanceof Error ? error.message : String(error)}`);
     }
     store.answerGateDecision(pusher, asked, decision.decision, decision.reason ?? "no rule denies it", runOfPusher(store, pusher));
-    return decision;
+    const marks = decision.decision === "allow" ? waitingMarks(store, refs, repo, pushDir) : null;
+    return marks === null ? decision : { ...decision, marks };
   } catch (error) {
     return denied(remote, `tmb could not judge or record the push: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     store.close();
+  }
+}
+
+/** The pushed tips whose newest review mark is not sent; null when there is none or origin is not on GitHub. Never throws: a mark never costs a push. */
+function waitingMarks(store: Store, refs: readonly PushRef[] | null, repo: ReturnType<typeof repoOf>, pushDir: string): WaitingMarks | null {
+  if (refs === null || repo === null) return null;
+  try {
+    const commits = commitsWithUnsentMark(store, refs.map((ref) => ref.localSha));
+    // Asked in the folder git runs the hook in, as the GIT_DIR a hook is given may be relative to it.
+    return commits.length === 0 || githubRepoOf(pushDir) === null ? null : { dir: repo.dir, commits };
+  } catch {
+    return null;
   }
 }
 

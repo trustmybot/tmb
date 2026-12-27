@@ -2,7 +2,7 @@
 // is open"): its controls start, renew and stop one detached `tmb sync listen`, and its body follows
 // the open pull requests of tmb's own work through `gh event listen`. Every process is a stand-in:
 // no real gh, no detached process and no network.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -28,8 +28,6 @@ import {
 } from "../../../src/syncer/index.ts";
 import { changes, dir, graphqlStandIn, item, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set, settings } from "./sync-fixtures.ts";
 import { OldItems } from "../../../src/syncer/old-items.ts";
-import { git } from "../../lib/git.ts";
-import { githubStandIn, REMOTE as STAND_IN_REMOTE } from "../../lib/github-stand-in.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { routeOutsideChanges, syncRowOf, takeOutsideChanges } from "../../lib/record.ts";
 import { jsonAnswer } from "../../lib/sync-answer.ts";
@@ -676,101 +674,6 @@ describe("runListener", () => {
     holdRow();
     const refused = withStore((store) => store.mirror.claim(REMOTE, ["issues", "comments"], "poll", new Date(T0.getTime() + 120_000).toISOString(), T0.toISOString(), false));
     expect(refused).toBeNull();
-  });
-});
-
-describe("runListener sends the review marks that waited for a push", () => {
-  let github: ReturnType<typeof githubStandIn>;
-  let path0: string | undefined;
-
-  beforeEach(() => {
-    git(dir, "init", "-q", "--bare", join(dir, "origin.git"));
-    git(dir, "remote", "set-url", "origin", join(dir, "origin.git"));
-    // Every `gh` call of a mark reaches the stand-in, never GitHub.
-    path0 = process.env.PATH;
-    const env = { PATH: process.env.PATH! };
-    github = githubStandIn(dir, env, git);
-    github.point(dir);
-    process.env.PATH = env.PATH;
-    withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(STAND_IN_REMOTE, LISTENER_ROW), claimedBy: OWN_ID, claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString(), syncedAt: T0.toISOString() }));
-  });
-
-  afterEach(() => {
-    process.env.PATH = path0;
-  });
-
-  /** A reviewed commit on a feature branch of its own, its mark not sent. */
-  function unsentMark(name: string): string {
-    git(dir, "checkout", "-q", "--orphan", name);
-    git(dir, "commit", "-q", "--allow-empty", "-m", name);
-    const commit = git(dir, "rev-parse", "HEAD");
-    withStore((store) => {
-      const featureId = store.createFeature(PLANNER, { name, baseBranch: "dev", baseCommit: commit });
-      store.recordReviewMark(PLANNER, { featureId, commitSha: commit, kind: "pass", state: "success", sentAt: null, description: "Passed" });
-    });
-    return commit;
-  }
-  const sentAt = (commit: string): string | null => withStore((store) => store.listReviewMarks().find((mark) => mark.commitSha === commit)!.sentAt);
-  const asks = (): number => github.log().split("\n").filter((line) => line !== "").length;
-
-  for (const [what, enabled] of [["synced", true], ["off, as wake_from keeps the listener", false]] as const) {
-    test(`with pull requests ${what}, the next check after the push sends the mark once and records it as sent`, async () => {
-      if (!enabled) {
-        set("sync", { pull_requests: { enabled: false } });
-        set("wake_from", ["octo"]);
-      }
-      const commit = unsentMark("feat/late");
-      const listener = listen();
-      listener.timer.tick();
-      expect(asks()).toBe(0);
-      expect(sentAt(commit)).toBeNull();
-
-      git(dir, "push", "-q", "origin", "feat/late");
-      listener.timer.tick();
-      expect(github.statuses(commit)).toEqual([{ state: "success", context: "tmb/review", description: "Passed" }]);
-      expect(sentAt(commit)).not.toBeNull();
-
-      // With no mark left unsent, a check asks GitHub nothing.
-      listener.timer.tick();
-      expect(asks()).toBe(1);
-      listener.stop.abort();
-      await listener.run;
-    });
-  }
-
-  test("a mark GitHub refuses is tried once and logged, and the listener goes on to send the others", async () => {
-    const refused = unsentMark("feat/refused");
-    git(dir, "push", "-q", "origin", "feat/refused");
-    const listener = listen();
-    github.down(true);
-    listener.timer.tick();
-    listener.timer.tick();
-    expect(asks()).toBe(1);
-    expect(listener.logs.filter((line) => line.includes("mark"))).toEqual([`${refused.slice(0, 12)}: its review mark was not sent (HTTP 502: Bad Gateway)`]);
-
-    github.down(false);
-    const next = unsentMark("feat/next");
-    git(dir, "push", "-q", "origin", "feat/next");
-    listener.timer.tick();
-    expect(sentAt(next)).not.toBeNull();
-    expect(sentAt(refused)).toBeNull();
-    expect(asks()).toBe(2);
-    listener.stop.abort();
-    expect(await listener.run).toMatchObject({ end: "stopped" });
-  });
-
-  test("a mark GitHub has no commit for yet, though a remote-tracking branch does, is tried again at the next check", async () => {
-    const commit = unsentMark("feat/slow");
-    git(dir, "update-ref", "refs/remotes/origin/feat/slow", commit);
-    const listener = listen();
-    listener.timer.tick();
-    expect(asks()).toBe(1);
-    expect(listener.logs.filter((line) => line.includes("mark"))).toEqual([]);
-    git(dir, "push", "-q", "origin", "feat/slow");
-    listener.timer.tick();
-    expect(sentAt(commit)).not.toBeNull();
-    listener.stop.abort();
-    await listener.run;
   });
 });
 
