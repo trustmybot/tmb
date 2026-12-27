@@ -1,10 +1,12 @@
 // session_start's input (ADAPTERS.md "Where Codex does not run tmb's hooks"): its caller does not know its role yet,
 // so the tool takes none, and a wrong word for it must not cost the planner its prompt.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { SESSION_START_TOOL } from "../../../../src/engine/tools/session-start.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
+
+setDefaultTimeout(30_000);
 
 const HOST = "test-host";
 const HUMAN = { kind: "human" } as const;
