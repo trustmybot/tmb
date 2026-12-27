@@ -72,7 +72,7 @@ One more folder runs beside the layers:
 
 | When | Layers |
 |---|---|
-| Every standard review of a feature branch in this repo, as it opens | On the developer's machine: Lint and the Unit tests of [the modules it changes](#what-a-change-runs), by `test:changed` |
+| Every standard review of a feature branch in this repo, as it opens | On the developer's machine: Lint and the Unit tests of [the modules it changes](#what-a-change-runs), by `test:changed`. A later round runs only [the tests its fix touches directly](#a-later-review-round) |
 | Every deep review of a feature branch in this repo, as it opens | On the developer's machine: what a standard review runs, then Workflow simulation, the Integration tests of the command line and those of the modules it changes, by [`test:changed --deep`](#the-deep-form) |
 | Every pull request | On Linux: the static checks and Lint |
 | Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows at the rc. |
@@ -112,6 +112,24 @@ The table says what the command without `--deep` runs. A file that is not code i
 - **Example.** A skill's text changes. A test that names `SKILLS`, which the engine builds from the skill files, is selected, though it never names the skill's path.
 - **Edge case.** A test that sees a prompt's words only in the output of a function is not selected by a change to that prompt's text, since functions that use the values are not followed.
 - **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
+
+### A later review round
+
+**In a later round of a review, the command with both commits and without `--deep` runs only `tests/lint` and the unit tests that the fix touches directly.** tmb then names the branch's last clean commit as `<base>`, and the script can tell, since that commit is not in `origin/dev` while a first round's base is. A line says that the pick is narrow and from which commit. The merge queue runs the wide pick, the table above, on the combined result.
+
+| Changed since the last clean commit | Runs |
+|---|---|
+| A unit test file | That file |
+| Any file but a helper under `tests/lib` | The unit tests of any module that import it themselves; a type-only import does not count |
+| `src/<path>.ts`, or a file under `scripts/` or `prompts/` | The unit tests named after it: `tests/unit/<path>*.test.ts`, such as `tests/unit/scripts/labels*.test.ts` for `scripts/labels.ts` |
+| A file that is not code | The unit tests that name its path themselves, not those that name a value built from it |
+| A helper under `tests/lib` | Its users in the changed modules, as in the table above, but only those that use it themselves |
+| A file that the tip holds as its merge base with `origin/dev` does, such as one that only a merge of `dev` changed | Nothing |
+| What runs all of `tests/unit` in the table above | All of `tests/unit` |
+
+- **Example.** A fix changes `src/engine/gates/pr-tests.ts`. A test that imports only `src/engine/gates/index.ts` does not run, and the merge queue runs it.
+- **Edge case.** `origin/dev` cannot be read, as in a clone without it. The pick is the wide one.
+- **Edge case.** The narrow run is not clean. tmb compares the tip with the base in `dev`, and that run takes the wide pick.
 
 ### A test file that fails is tried again alone
 

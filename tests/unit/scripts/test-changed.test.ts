@@ -827,6 +827,138 @@ process.exit(first ? 1 : status!);
       expect(base.output).not.toContain("RAN");
     });
 
+    describe("in a later review round, whose base is a commit of the branch", () => {
+      const DEV = "refs/remotes/origin/dev";
+      const NARROW = "test:changed: narrow pick:";
+      /** What the change from one branch commit to the next picks; `dev` sets origin/dev, before the branch's first commit. */
+      function fixed(change: () => void, { before = () => {}, dev = () => void git(repo, "update-ref", DEV, "base"), flags = [] }: { before?: () => void; dev?: () => void; flags?: string[] } = {}) {
+        dev();
+        try {
+          const { tip, base } = compared(change, before, { flags });
+          expect(base.tests).toEqual(tip.tests!.filter((test) => base.tests!.includes(test)));
+          return { ran: tip.tests!.map((test) => test.split(" > ").at(-1)!).sort(), output: tip.output, code: tip.code };
+        } finally {
+          git(repo, "update-ref", "-d", DEV);
+          git(repo, "checkout", "-q", "main");
+        }
+      }
+      const editA = () => write("src/a/a.ts", "export const a = 2;\n");
+      /** Tests of module a that the wide pick takes for a change to a.ts, and some of module b. */
+      function around(): void {
+        write("src/a/mid.ts", `export { a } from "./a.ts";\n`);
+        stub("tests/unit/a/mid.test.ts", "mid", `import { a } from "../../../src/a/mid.ts";`, "a;");
+        stub("tests/unit/a/by-path.test.ts", "by-path");
+        stub("tests/unit/a/a-named.test.ts", "named");
+        stub("tests/unit/a/deeper/a.test.ts", "deeper");
+        stub("tests/unit/b/types.test.ts", "types", `import type { a } from "../../../src/a/a.ts";`);
+        stub("tests/unit/b/direct.test.ts", "direct", `import { a } from "../../../src/a/a.ts";`, "a;");
+      }
+
+      test("runs the tests that import the changed file themselves or are named after it, and says so in one line", () => {
+        const run = fixed(editA, { before: around });
+        expect(run).toMatchObject({ code: 0, ran: ["a", "direct", "lint", "named"] });
+        const lines = run.output.split("\n").filter((line) => line.startsWith(NARROW));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/narrow pick: [0-9a-f]{40} is not in origin\/dev.*The merge queue runs the rest\./);
+      });
+
+      test.each<[string, () => void]>([
+        // HEAD is the round's base when this runs.
+        ["the base is in origin/dev", () => void git(repo, "update-ref", DEV, "HEAD")],
+        ["there is no origin/dev", () => {}],
+      ])("takes the wide pick when %s", (_what, setDev) => {
+        const run = fixed(() => (setDev(), editA()), { before: around, dev: () => {} });
+        expect(run.ran).toEqual(["a", "by-path", "deeper", "lint", "mid", "named"]);
+        expect(run.output).not.toContain(NARROW);
+      });
+
+      test("runs a changed test file, and those named after a script or a deleted file", () => {
+        const run = fixed(
+          () => {
+            stub("tests/unit/b/b.test.ts", "b");
+            write("scripts/tool.ts", "export const tool = 2;\n");
+            rmSync(path.join(repo, "src/a/gone.ts"));
+          },
+          {
+            dev: () => {
+              write("src/a/gone.ts", "export const gone = 1;\n");
+              stub("tests/unit/a/gone-late.test.ts", "gone");
+              stub("tests/unit/scripts/other.test.ts", "other");
+              git(repo, "add", "-A");
+              git(repo, "commit", "-qm", "on dev");
+              git(repo, "update-ref", DEV, "HEAD");
+            },
+          },
+        );
+        expect(run.ran).toEqual(["b", "gone", "lint", "script"]);
+      });
+
+      test("runs the tests that name a changed text file themselves, not through a helper or a value built from it", () => {
+        const run = fixed(() => write("prompts/greet/hello.md", "changed\n"), {
+          before: () => {
+            write("src/a/prompt.ts", `import text from "../../prompts/greet/hello.md" with { type: "text" };\nexport const prompt = text;\n`);
+            write("tests/unit/b/hello.ts", `export const hello = "prompts/greet/hello.md";\n`);
+            stub("tests/unit/b/value.test.ts", "value", `import { prompt } from "../../../src/a/prompt.ts";`, "prompt;");
+            stub("tests/unit/b/through.test.ts", "through", `import { hello } from "./hello.ts";`, "hello;");
+            stub("tests/unit/b/joins.test.ts", "joins", "", `String(["prompts", "greet", "hello.md"]);`);
+          },
+        });
+        expect(run.ran).toEqual(["joins", "lint"]);
+      });
+
+      test("runs the tests that use a changed helper themselves, one under tests/lib in the changed modules only", () => {
+        const run = fixed(
+          () => {
+            write("tests/lib/helper.ts", "export const helper = 2;\n");
+            write("tests/unit/b/setup.ts", "export const setup = 2;\n");
+            write("src/a/other.ts", "export const other = 2;\n");
+          },
+          {
+            before: () => {
+              write("tests/lib/wraps.ts", `export { helper } from "./helper.ts";\n`);
+              write("tests/unit/b/setup.ts", "export const setup = 1;\n");
+              stub("tests/unit/a/uses.test.ts", "uses", `import { helper } from "../../lib/helper.ts";`, "helper;");
+              stub("tests/unit/a/wrapped.test.ts", "wrapped", `import { helper } from "../../lib/wraps.ts";`, "helper;");
+              stub("tests/unit/b/elsewhere.test.ts", "elsewhere", `import { helper } from "../../lib/helper.ts";`, "helper;");
+              stub("tests/unit/b/set-up.test.ts", "set-up", `import { setup } from "./setup.ts";`, "setup;");
+            },
+          },
+        );
+        expect(run.ran).toEqual(["a-other", "lint", "set-up", "uses"]);
+      });
+
+      test("counts no file that only a merge of dev changed, not even one that reaches every test", () => {
+        const run = fixed(
+          () => {
+            git(repo, "merge", "-q", "--no-edit", DEV);
+            write("src/a/other.ts", "export const other = 2;\n");
+          },
+          {
+            before: () => write("src/b/own.ts", "export const own = 1;\n"),
+            dev: () => {
+              git(repo, "checkout", "-q", "--detach", "base");
+              editA();
+              write("package.json", "{}\n\n");
+              git(repo, "commit", "-qam", "dev moves");
+              git(repo, "update-ref", DEV, "HEAD");
+              git(repo, "checkout", "-q", "main");
+            },
+          },
+        );
+        expect(run.ran).toEqual(["a-other", "lint"]);
+      });
+
+      test("still runs every unit test for the branch's own change to a file that reaches them all", () => {
+        expect(fixed(() => write("package.json", "{}\n\n")).ran).toEqual(EVERY_UNIT);
+      });
+
+      test("picks the same deep tests as from any base", () => {
+        const run = fixed(editA, { flags: ["--deep"] });
+        expect(run.ran).toEqual(["integration", "workflow"]);
+        expect(run.output).not.toContain(NARROW);
+      });
+    });
+
     test("a change that reaches every test runs them all", () => {
       const { tip, base } = compared(() => write("package.json", "{}\n\n"));
       expect(tip.tests).toHaveLength(EVERY_UNIT.length);
