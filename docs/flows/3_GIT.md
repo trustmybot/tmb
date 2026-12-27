@@ -189,10 +189,10 @@ The health check counts the commits on each base branch that went around tmb. It
 
 **When the push gate allows a push and a pushed tip's newest mark is not sent, the hook starts a process of its own that sends it, and the push goes on at once.** It works in every repo whose pre-push hook asks tmb, in a workspace too, with or without an open session. It covers only the pushed tips, because GitHub judges a pull request by its tip.
 
-- **It waits for the push.** GitHub has the commit only once the push ends. While GitHub lacks it or cannot be reached (no network, a server error, a rate limit), the process tries again with growing pauses, for about two minutes. A refusal, such as no permission, ends it at once. A mark it leaves waits for the other occasions.
+- **It waits for the push.** GitHub has the commit only once the push ends. While GitHub lacks it or cannot be reached (no network, a server error, a rate limit), the process tries again with growing pauses, for about two minutes. The two minutes start with the hook: when the push, or the rest of another tool's hook, takes longer, the mark is left unsent. A refusal, such as no permission, ends it at once. A mark it leaves waits for the other occasions.
 - **The newest verdict lands last.** The process reads the commit's newest mark before each send and after it. When a newer one was recorded meanwhile, it sends that one too.
 - **It never costs a push.** The process neither refuses, delays nor fails a push, and prints nothing on it. It writes what became of each mark to `.tmb/review-marks.log`.
-- **Edge case.** No pushed tip has a waiting mark, the push is refused, or origin is not on GitHub: no process starts, and nobody asks GitHub.
+- **Edge case.** No pushed tip has a waiting mark, the push is refused, or origin is not on GitHub: no process starts, and nobody asks GitHub. A push to another remote starts one all the same: it asks origin's repo, and leaves the mark when that lacks the commit.
 
 #### With a merge queue
 
