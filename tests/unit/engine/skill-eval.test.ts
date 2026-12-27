@@ -19,7 +19,7 @@ const SKILL = ".claude/skills/my-skill";
 
 type FakeEvaluator = SkillEvaluator & { started: SkillEvalStart[]; state: SkillEvalState };
 
-function fakeEvaluator(state: SkillEvalState = { state: "running", startedAt: new Date().toISOString() }): FakeEvaluator {
+function fakeEvaluator(state: SkillEvalState = { state: "running", startedAt: new Date().toISOString(), cases: [], caseCount: 1 }): FakeEvaluator {
   const fake: FakeEvaluator = {
     started: [],
     state,
@@ -165,10 +165,10 @@ describe("skill_eval", () => {
 });
 
 describe("skill_eval_report", () => {
-  test("returns a running run with how long it has run", async () => {
+  test("returns a running run with how long it has run, the cases that ended so far and how many there are", async () => {
     const startedAt = new Date(Date.now() - 90_000).toISOString();
-    const result = (await report(fakeEvaluator({ state: "running", startedAt }), { run_id: "run-1" })) as { state: string; started_at: string; running_seconds: number };
-    expect(result).toMatchObject({ run_id: "run-1", state: "running", started_at: startedAt });
+    const result = (await report(fakeEvaluator({ state: "running", startedAt, cases: [{ name: "first-case", withSkill: 0.9, withoutSkill: 0.4, delta: 0.5 }], caseCount: 3 }), { run_id: "run-1" })) as { state: string; started_at: string; running_seconds: number };
+    expect(result).toMatchObject({ run_id: "run-1", state: "running", started_at: startedAt, cases: [{ name: "first-case", with_skill: 0.9, without_skill: 0.4, delta: 0.5 }], case_count: 3 });
     expect(result.running_seconds).toBeGreaterThanOrEqual(90);
     expect(result.running_seconds).toBeLessThan(120);
   });
@@ -201,6 +201,16 @@ describe("skill_eval_report", () => {
 
   test("returns a failed run's error", async () => {
     expect(await report(fakeEvaluator({ state: "failed", error: "the judge timed out" }), { run_id: "run-1" })).toEqual({ run_id: "run-1", state: "failed", error: "the judge timed out" });
+  });
+
+  test("returns a failed run's cases that ended with scores beside its error", async () => {
+    const failed: SkillEvalState = { state: "failed", error: "case two wrote no result", cases: [{ name: "one", withSkill: 1, withoutSkill: 0, delta: 1 }] };
+    expect(await report(fakeEvaluator(failed), { run_id: "run-1" })).toEqual({
+      run_id: "run-1",
+      state: "failed",
+      error: "case two wrote no result",
+      cases: [{ name: "one", with_skill: 1, without_skill: 0, delta: 1 }],
+    });
   });
 
   test("needs a run id", async () => {

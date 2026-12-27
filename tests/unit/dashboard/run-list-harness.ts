@@ -48,7 +48,7 @@ const listedRemote = (row: Row): ListedRun => ({
   host: null,
   startedAt: textOrNull(row.ended_at),
   durationMs: null,
-  texts: [`remote_check:${String(row.id)}`, row.name, row.pull_request_url],
+  texts: [`remote_check:${String(row.id)}`, row.name, row.branch, ...(row.pull_requests as { url: string }[]).map((held) => held.url)],
 });
 
 /** The answers of the first `pages` reads of the list at an address. */

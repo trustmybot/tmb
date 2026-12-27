@@ -1,6 +1,7 @@
 import { ArrowRightIcon, CheckCircleIcon, CircleIcon, type Icon } from '@primer/octicons-react';
-import type { MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage, UnreadSession } from '../../api/index.ts';
-import { ENTITY_LINK, hrefFor } from '../../shared/index.ts';
+import { Fragment } from 'react';
+import type { ChangedItem, MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage, UnreadSession } from '../../api/index.ts';
+import { ENTITY_LINK, hrefFor, RemoteLink } from '../../shared/index.ts';
 import { Markdown } from '../../ui/index.ts';
 import { hearsWords, MessageTime, partyName, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle } from './looks.tsx';
 import { MessageFrame } from './MessageFrame.tsx';
@@ -51,6 +52,30 @@ function Readers({ icon: ReadIcon, words, sessions, then = '' }: { icon: Icon; w
   );
 }
 
+const ItemLink = ({ item }: { item: ChangedItem }) => (
+  <a href={hrefFor(item.kind, item.id)} className={LINK}>
+    {item.title}
+  </a>
+);
+
+/** What a claimed change was made to, which ends its sentence. */
+function Changed({ changed }: { changed: NonNullable<ThreadMessage['changed']> }) {
+  if (changed.kind === 'base_branch') return <RemoteLink href={changed.url}>{changed.title}</RemoteLink>;
+  if (changed.kind !== 'merge_queue') return <ItemLink item={changed} />;
+  const { pull_requests: pulls, more } = changed;
+  return (
+    <>
+      {pulls.map((pull, index) => (
+        <Fragment key={pull.id}>
+          {index > 0 && (index === pulls.length - 1 && more === 0 ? ' and ' : ', ')}
+          <ItemLink item={pull} />
+        </Fragment>
+      ))}
+      {more > 0 && ` and ${more} more`}
+    </>
+  );
+}
+
 function Message({ message }: { message: ThreadMessage }) {
   const { sender, changed } = message;
   return (
@@ -61,9 +86,7 @@ function Message({ message }: { message: ThreadMessage }) {
         ) : (
           <p className="text-sm break-words">
             {`${message.text} `}
-            <a href={hrefFor(changed.kind, changed.id)} className={LINK}>
-              {changed.title}
-            </a>
+            <Changed changed={changed} />
           </p>
         )}
         <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-fg-muted empty:hidden">

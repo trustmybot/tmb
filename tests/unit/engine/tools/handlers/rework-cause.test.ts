@@ -79,6 +79,26 @@ describe("a new task", () => {
   });
 });
 
+describe("a failure on a base branch or in a merge queue", () => {
+  /** The failure on `dev` with these pull requests, by its record id. */
+  const failure = (kind: "recordBaseFailures" | "recordQueueFailures", remoteId: string, pullRequestIds: string[]): string => {
+    store.failedChecks[kind](SYNCER, { remote: "github.com/o/r", branch: "dev" }, [{ remoteId, name: "build", headCommit: "abc", conclusion: "failure", endedAt: "2026-01-01T00:00:00Z", url: null, pullRequestIds }]);
+    return store.failedChecks.pageFailedChecks({ limit: 9, offset: 0 }).checks.find((check) => check.remoteId === remoteId)!.id;
+  };
+  const foreign = (number: number) => store.mirror.createMirrored(SYNCER, "pull_request", { url: url(number), repo_id: store.mirror.repoId(SYNCER, "."), state: "open", remote: "github.com/o/r", remote_id: `P${number}` });
+
+  test("a base branch's is the cause of any task, as its pull requests merged; a queue's that of a task of one of them, and is refused for another, naming them", () => {
+    const pr = branchPullRequest(FEATURE, 31);
+    const [one, two] = [foreign(33), foreign(34)];
+    for (const cause_ref of [failure("recordBaseFailures", "B1", [one]), failure("recordBaseFailures", "B2", []), failure("recordQueueFailures", "Q1", [one, pr])]) {
+      expect(store.history(start({ feature: FEATURE, cause: "failed_check", cause_ref }).id)[0]!.data).toMatchObject({ cause: "failed_check", cause_ref });
+    }
+    const refused = refusal(() => start({ feature: FEATURE, cause: "failed_check", cause_ref: failure("recordQueueFailures", "Q2", [one, two]) }));
+    expect(refused.code).toBe("refused");
+    for (const number of [33, 34]) expect(refused.message).toContain(url(number));
+  });
+});
+
 describe("a reopen", () => {
   test("records the exact evidence with its note, and rejects unrelated or mismatched references", () => {
     const [started, other] = [start(), start()];

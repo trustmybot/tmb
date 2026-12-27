@@ -119,8 +119,26 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 
 /** Turns a current database back into what version 73 stored: no edit on the remote was noted, in rows or in events. The caller sets the user_version. */
 export function downgradeRemoteEditsToV73(db: Database): void {
+  downgradeFailedCheckPlacesToV74(db);
   db.run("DROP TABLE remote_edits");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'remote_edit'"));
+}
+
+/** Turns a current database, whose failed checks all ran on a pull request, back into what version 74 stored: none says where it ran, and none is tied to more pull requests. The caller sets the user_version. */
+export function downgradeFailedCheckPlacesToV74(db: Database): void {
+  db.run(`
+    CREATE TABLE failed_checks_before (
+      id TEXT PRIMARY KEY, pull_request_id TEXT NOT NULL REFERENCES pull_requests(id), remote_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, head_commit TEXT NOT NULL,
+      conclusion TEXT NOT NULL, ended_at TEXT, url TEXT, next_pass_commit TEXT, next_pass_at TEXT, last_pass_commit TEXT, last_pass_at TEXT,
+      no_pass INTEGER NOT NULL DEFAULT 0, failures TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, workflow TEXT);
+    INSERT INTO failed_checks_before
+      SELECT id, pull_request_id, remote_id, name, head_commit, conclusion, ended_at, url, next_pass_commit, next_pass_at, last_pass_commit, last_pass_at, no_pass, failures, created_by, created_at, workflow
+      FROM failed_checks ORDER BY id;
+    DROP TABLE failed_check_pull_requests;
+    DROP TABLE failed_checks;
+    ALTER TABLE failed_checks_before RENAME TO failed_checks;
+    CREATE INDEX idx_failed_checks_pull_request ON failed_checks(pull_request_id, id);
+  `);
 }
 
 /** Turns a current database back into what version 72 stored: nothing is to be posted, in rows or in events. The caller sets the user_version. */
@@ -207,8 +225,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71, 73 and 74 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question, no post and no edit on the remote. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [] };
+/** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71, 73, 74 and 75 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question, no post, no edit on the remote and no pull request tied to a failed check. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [], failed_check_pull_requests: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };

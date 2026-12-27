@@ -88,8 +88,8 @@ Wait for: the run_id. A refusal names the file, the problem and the fix: fix it 
 #### Step 6: Read the result
 Call MCP tool: `skill_eval_report`
 Parameters: run_id (from Step 5)
-Wait for: state `done`. While it is `running`, work on something else and call again in a few minutes; a run takes minutes per case.
-Read each case's with_skill, without_skill and delta, then the report at report_path for the failing graders and the transcripts.
+Wait for: state `done`. While it is `running`, `cases` holds the scores of each case that ended both with and without the skill, out of `case_count`: work on something else and call again in a few minutes; a run takes minutes per case.
+Read each case's with_skill, without_skill and delta, then the page at report_path, which links to each case's report, for the failing graders and the transcripts.
 
 #### Step 7: Improve, and run again
 Decide from the report, in this order:
@@ -159,5 +159,5 @@ Cause: Step 4 is not done, or a case is missing a file.
 Solution: copy the templates in `references/evaluation.md`.
 
 Error: skill_eval_report returns state `failed`
-Cause: the error names it: a case that does not load, a scaffold that failed, or the host's evaluator stopped.
+Cause: the error names it: the copy of the project could not be built, a case that does not load, or the host's evaluator stopped. `cases` keeps the scores of the cases that ended.
 Solution: fix a case's files yourself; anything else is tmb's: the tmb-feedback skill.

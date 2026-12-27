@@ -28,7 +28,7 @@ import {
   modelTokensCell,
   NO_MODEL_CELL,
   MayComeFrom,
-  PullRequestLink,
+  RanOn,
   RemoteLink,
   readChoice,
   repoRead,
@@ -140,6 +140,10 @@ export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remo
       url: c.url,
       pull_request_id: c.pull_request_id,
       pull_request_url: c.pull_request_url,
+      ran_on: c.ran_on,
+      branch: c.branch,
+      head_commit: c.head_commit,
+      commit_url: c.commit_url,
       may_come_from: c.may_come_from,
       ending: c.ending,
       status: endingStatus(c.ending),
@@ -225,13 +229,13 @@ const durationMs = (r: Row) => {
   return Number.isNaN(ms) ? undefined : ms;
 };
 
-/** A remote check's name, a link to the remote, its pull request, a link to its page here, and the tasks it may come from. */
+/** A remote check's name, a link to the remote, where it ran (RanOn), and the tasks it may come from. */
 const remoteCheckCell = (r: Row) => (
   <>
     <RemoteLink href={r['url'] as string | null}>{String(r['task_title'])}</RemoteLink>
     <span className="text-fg-muted">
       {' on '}
-      <PullRequestLink id={String(r['pull_request_id'])} url={String(r['pull_request_url'])} />
+      <RanOn check={r as unknown as FailedRemoteCheck} />
     </span>
     <div className="mt-1 max-w-md text-xs whitespace-normal empty:hidden">
       <MayComeFrom tasks={r['may_come_from'] as LinkedTask[]} />

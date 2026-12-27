@@ -6,7 +6,7 @@ import { DAY_MS } from "../platform/index.ts";
 import { hearsAtTurns, type LoginsByRepo, type Settings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
-import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, mayName, namesTyped, outsideNews } from "./outside-changes.ts";
+import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, mayName, namesTyped, outsideNews, pullRequestsConcerned } from "./outside-changes.ts";
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { lastActive } from "./stalled-runs.ts";
@@ -14,33 +14,46 @@ import { lastActive } from "./stalled-runs.ts";
 /** The newest of these works; undefined for none. */
 const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
 
-/** What a change is about, read from its record; null when the record no longer says. */
-function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> = event.data): WorkItem | null {
+const ofPullRequest = (store: Store, id: string): WorkItem => ({ issueIds: store.sessionWork.issuesOfPullRequest(id), pullRequestId: id });
+
+/** What a change is about: one item, or for a failure on a merge queue's commit one for each of its pull requests; none when the record no longer says, or for a failure on a base branch. */
+function itemsOf(store: Store, event: StoredEvent, data: Record<string, unknown> = event.data): WorkItem[] {
+  if (event.recordKind === "failed_check") {
+    const check = store.getFailedCheck(event.recordId);
+    return check === null ? [] : pullRequestsConcerned(store, check).map((id) => ofPullRequest(store, id));
+  }
+  const item = itemOf(store, event, data);
+  return item === null ? [] : [item];
+}
+
+/** What a change of any other kind is about, read from its record; null when the record no longer says. */
+function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown>): WorkItem | null {
   const ofIssue = (id: unknown): WorkItem | null => (typeof id === "string" ? { issueIds: [id], pullRequestId: null } : null);
-  const ofPullRequest = (id: unknown): WorkItem | null => (typeof id === "string" ? { issueIds: store.sessionWork.issuesOfPullRequest(id), pullRequestId: id } : null);
+  const ofPull = (id: unknown): WorkItem | null => (typeof id === "string" ? ofPullRequest(store, id) : null);
   switch (event.recordKind) {
     case "issue":
       return ofIssue(event.recordId);
     case "comment": {
       const row = store.mirror.rowOf("comment", event.recordId);
-      return ofPullRequest(row?.pull_request_id) ?? ofIssue(row?.issue_id);
+      return ofPull(row?.pull_request_id) ?? ofIssue(row?.issue_id);
     }
     case "pull_request":
-      return ofPullRequest(event.recordId);
+      return ofPull(event.recordId);
     case "pull_request_review":
-      return ofPullRequest(data.pull_request_id);
+      return ofPull(data.pull_request_id);
     case "pending_change":
       return ofIssue(store.pendingChanges.get(event.recordId)?.issueId);
     case "remote_edit": {
       const place = placeOfEdit(store, store.remoteEdits.get(event.recordId)!);
-      return "issueId" in place ? ofIssue(place.issueId) : ofPullRequest(place.pullRequestId);
+      return "issueId" in place ? ofIssue(place.issueId) : ofPull(place.pullRequestId);
     }
-    case "failed_check":
-      return ofPullRequest(store.getFailedCheck(event.recordId)?.pullRequestId);
     default:
       return null;
   }
 }
+
+/** The rules in the order in which the first that fits a session names its delivery. */
+const RULE_ORDER: readonly DeliveryRule[] = ["only_open", "named", "doing", "worked", "label", "waits_for_other", "all"];
 
 /** The rules over one set of news, with the sessions as they are now. */
 class Router {
@@ -62,8 +75,8 @@ class Router {
     this.countedLabels = labelReader(store, settings);
     this.held = store.messages.held().flatMap(({ id, heldBy, issueId, aboutEvent }) => {
       const about = aboutEvent === null ? undefined : store.eventsById([aboutEvent])[0];
-      const items = [issueId === null ? null : { issueIds: [issueId], pullRequestId: null }, about === undefined ? null : itemOf(store, about, { ...store.history(about.recordId)[0]?.data, ...about.data })];
-      return items.flatMap((item) => (item === null ? [] : [{ sessionId: heldBy!, eventId: id, item }]));
+      const items = [...(issueId === null ? [] : [{ issueIds: [issueId], pullRequestId: null }]), ...(about === undefined ? [] : itemsOf(store, about, { ...store.history(about.recordId)[0]?.data, ...about.data }))];
+      return items.map((item) => ({ sessionId: heldBy!, eventId: id, item }));
     });
   }
 
@@ -74,11 +87,28 @@ class Router {
     return [{ sessionId: this.open.reduce((held, session) => (at.get(session)! >= at.get(held)! ? session : held)).id, rule: "counted" }];
   }
 
-  /** The deliveries of one change: one for each open session that a rule picks, under the first rule in their order that does; with none, for a closed one the change waits for, else for all. */
+  /** The deliveries of one change. A failure on a merge queue's commit goes to the sessions of each of its pull requests, but for those that heard of that commit and check already. */
   pick(change: Change): NewDelivery[] {
+    const { event } = change;
+    const items = itemsOf(this.store, event, change.data);
+    const picked = items.length < 2 ? this.pickFor(change, items[0] ?? null) : this.combined(items.map((item) => this.pickFor(change, item)));
+    const same = event.recordKind === "failed_check" ? this.store.failedChecks.sameQueueFailure(event.recordId) : [];
+    const heard = new Set(this.store.deliveries.ofEvents(same.flatMap((id) => this.store.history(id)).map(({ id }) => id)).map(({ sessionId }) => sessionId));
+    return picked.filter(({ sessionId }) => !heard.has(sessionId));
+  }
+
+  /** One delivery for each session picked for any of several items, under the first rule in their order; one that no rule fits adds nobody when another has its sessions. */
+  private combined(each: readonly NewDelivery[][]): NewDelivery[] {
+    const all = RULE_ORDER.flatMap((rule) => each.flat().filter((delivery) => delivery.rule === rule));
+    const fitted = all.filter(({ rule }) => rule !== "all");
+    const picked = fitted.length > 0 ? fitted : all;
+    return picked.filter(({ sessionId }, at) => picked.findIndex((other) => other.sessionId === sessionId) === at);
+  }
+
+  /** The deliveries of a change about one item, or about none: one for each open session that a rule picks, under the first rule in their order that does; with none, for a closed one the change waits for, else for all. */
+  private pickFor(change: Change, item: WorkItem | null): NewDelivery[] {
     if (this.open.length === 1) return this.each("only_open", this.open);
     const named = this.named(change);
-    const item = itemOf(this.store, change.event, change.data);
     const doing = item === null ? [] : this.doing(item);
     const worked = item === null ? [] : this.store.sessionWork.worked(item.issueIds);
     const among = (works: readonly SessionWork[], sessions: readonly Session[]) => works.filter(({ sessionId }) => sessions.some(({ id }) => id === sessionId));

@@ -3,7 +3,7 @@
 // minutes. The host does the evaluating; the engine checks the folder, as an install does, so no checker
 // script ships.
 import { ValueError, type Actor, type Store } from "../../record/index.ts";
-import { type OperationContext, type SkillEvaluator } from "./common.ts";
+import { type OperationContext, type SkillEvalCase, type SkillEvaluator } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { checkSkillFolder } from "../../team/index.ts";
@@ -69,9 +69,12 @@ export const skillEvalReportSchema: InputSchema = {
 type SkillEvalCaseResult = { name: string; with_skill: number; without_skill: number; delta: number };
 
 export type SkillEvalReportResult =
-  | { run_id: string; state: "running"; started_at: string; running_seconds: number | null }
+  | { run_id: string; state: "running"; started_at: string; running_seconds: number | null; cases: SkillEvalCaseResult[]; case_count: number }
   | { run_id: string; state: "done"; cases: SkillEvalCaseResult[]; with_skill: number; without_skill: number; delta: number; report_path: string }
-  | { run_id: string; state: "failed"; error: string };
+  | { run_id: string; state: "failed"; error: string; cases?: SkillEvalCaseResult[] };
+
+const caseResults = (cases: readonly SkillEvalCase[]): SkillEvalCaseResult[] =>
+  cases.map((one) => ({ name: one.name, with_skill: one.withSkill, without_skill: one.withoutSkill, delta: one.delta }));
 
 /** Whole seconds since `startedAt`, or null when it is no time. */
 function secondsSince(startedAt: string, now: number): number | null {
@@ -85,18 +88,18 @@ export async function skillEvalReport(_store: Store, _actor: Actor, input: unkno
   const read = await evaluator.read(run_id);
   switch (read.state) {
     case "running":
-      return { run_id, state: "running", started_at: read.startedAt, running_seconds: secondsSince(read.startedAt, Date.now()) };
+      return { run_id, state: "running", started_at: read.startedAt, running_seconds: secondsSince(read.startedAt, Date.now()), cases: caseResults(read.cases), case_count: read.caseCount };
     case "done":
       return {
         run_id,
         state: "done",
-        cases: read.cases.map((one) => ({ name: one.name, with_skill: one.withSkill, without_skill: one.withoutSkill, delta: one.delta })),
+        cases: caseResults(read.cases),
         with_skill: read.withSkill,
         without_skill: read.withoutSkill,
         delta: read.delta,
         report_path: read.reportPath,
       };
     case "failed":
-      return { run_id, state: "failed", error: read.error };
+      return { run_id, state: "failed", error: read.error, ...(read.cases === undefined ? {} : { cases: caseResults(read.cases) }) };
   }
 }

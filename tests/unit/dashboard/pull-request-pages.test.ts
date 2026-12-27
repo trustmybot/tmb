@@ -165,6 +165,16 @@ describe("the Pull Requests list", () => {
 });
 
 describe("a pull request's page", () => {
+  test("shows the queue failures it was dropped with beside its own, and counts them; one of the base branch after its merge is on neither", () => {
+    const failure = (name: string) => [{ remoteId: name, name, headCommit: "qqq1234", conclusion: "failure", endedAt: "2026-12-21T10:00:00Z", url: null, pullRequestIds: [ids.task] }];
+    store.failedChecks.recordQueueFailures(SYNCER, { remote: REMOTE, branch: "dev" }, failure("in the queue"));
+    store.failedChecks.recordBaseFailures(SYNCER, { remote: REMOTE, branch: "dev" }, failure("after the merge"));
+    expect(queries.pullRequests().find((row) => row.id === ids.task)!.failed_checks).toBe(3);
+    const markup = page(ids.task);
+    for (const text of ["in the queue", "the merge queue of dev", 'title="qqq1234"', "lint"]) expect(markup).toContain(text);
+    expect(markup).not.toContain("after the merge");
+  });
+
   test("shows its failed checks with the commit each ran on, the issues it closes and its task", () => {
     const markup = page(ids.task);
     for (const text of ["lint", "Failure", "Timed out", "View on GitHub", "Own pull request", "The goal", "#99, not in this record"]) expect(markup).toContain(text);

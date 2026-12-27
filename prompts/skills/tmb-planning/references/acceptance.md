@@ -93,7 +93,7 @@ tmb closes the issue once every outcome is ticked or struck out. One that somebo
 
 ### Look at the base branch's checks
 
-Some projects run more tests on the base branch after a merge, and tmb does not tell you when one fails. When the project has such a run, look at its result for the merge once it ends, at the latest before your next pull request. A failure is a fix task or a revert: `references/review-strategy.md`, "Three scopes, two stages".
+Some projects run more tests on the base branch after a merge, or on a schedule. While tmb syncs the repo's pull requests, it tells every open planner session when one fails there and when it passes again, among the changes made outside this chat; without that, look at the result once the run ends, at the latest before your next pull request. When several sessions were told, claim the failure first. It is a fix task on a new feature branch, or a revert: `references/review-strategy.md`, "Three scopes, two stages".
 
 ### Update the code graph's areas and concepts
 
