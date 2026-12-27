@@ -23,6 +23,7 @@ import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, heldBaseOf, mergeBas
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
+import { reviewTookOf } from "./review-took.ts";
 import { briefQuestion } from "./questions.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
@@ -129,7 +130,7 @@ export class FeatureReviewService {
     const featureRepo = featureDir(store, this.context.projectDir, named);
     const docsOnly = docsOnlyAt(store, featureRepo, named, facts.tip) ? { docsOnly: true as const, docsOnlyMeans: DOCS_ONLY_MEANS } : {};
     const lacksBase = facts.base !== null && !facts.holdsBase && takesReview(named) ? this.lacksBaseOf(featureRepo, named, facts.tip) : {};
-    const brief = { ...facts, ...lacksBase, ...docsOnly, ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
+    const brief = { ...facts, ...lacksBase, ...docsOnly, ...this.tookOf(named, facts.tip), ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
     const change = panelChangeOf(store, this.baseRule, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
     const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase);
     // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
@@ -171,6 +172,12 @@ export class FeatureReviewService {
     return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 
+  /** The `took` of the branch's newest review, for the brief and for the verdict's answer. */
+  private tookOf(feature: Feature, tip: string): Pick<FeatureBrief, "took"> {
+    const took = reviewTookOf(this.store, feature, tip, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS);
+    return took === null ? {} : { took };
+  }
+
   /** What the brief says of a tip that lacks its base's: whether a review of it holds all the same, and why. */
   private lacksBaseOf(dir: string, feature: Feature, tip: string): Pick<FeatureBrief, "lacksBase"> {
     const standing = this.baseRule.standingOf(dir, feature, tip);
@@ -199,9 +206,9 @@ export class FeatureReviewService {
       return { ...sharedFor(ruling ? "checklist" : "range"), panel: status, checklist: ruling ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
     }
     const part = partOf(state, actor.host);
-    // An earlier verdict names what the hosts of its panel found, so a panel reviewer's brief holds none, nor whether one covers the tip.
+    // An earlier verdict names what the hosts of its panel found, so a panel reviewer's brief holds none, nor whether one covers the tip, nor how long one took.
     const waived = brief.coveredBy === "waiver";
-    const apart: Partial<FeatureBrief> = { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null };
+    const apart: Partial<FeatureBrief> = { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null, took: undefined };
     if (!open) return { ...sharedFor("range"), ...apart, ...NOTHING_TO_REVIEW };
     const review = openReviewWorktree(store, context.projectDir, found, brief.tip, actor.host);
     if (isReviewerHost(store, actor.host)) {
@@ -319,7 +326,7 @@ export class FeatureReviewService {
     const { localMerge, next } = covered
       ? this.afterCoverage(feature, dir, tip)
       : { localMerge: null, next: `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again${behind?.moved === true ? `. The base moved: ${behind.why}` : ""}` };
-    return { review, feature: feature.name, covered, next, localMerge, mark, ...(cleanupProblem === null ? {} : { cleanupProblem }) };
+    return { review, feature: feature.name, covered, next, localMerge, mark, ...this.tookOf(feature, tip), ...(cleanupProblem === null ? {} : { cleanupProblem }) };
   }
 
   /**
@@ -410,10 +417,17 @@ export class FeatureReviewService {
       const added = addDetachedWorktree(dir, worktree, commit, shared);
       if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
       try {
-        const ran = await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables);
+        const by = lifecycleActor(this.actor);
+        const runId = this.store.startSuiteRun(by, feature.id, { strategy: suite.strategy, commit, at: commit === tip ? "tip" : "base" });
+        const ended = (problem: string | null) => this.store.endSuiteRun(by, feature.id, runId, problem);
+        const ran = await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables).catch((error: unknown) => {
+          ended(error instanceof Error ? error.message : String(error));
+          throw error;
+        });
         const missing = stillMissing(added, setting);
-        if (missing === null) return ran;
-        return { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing };
+        const result = missing === null ? ran : { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing };
+        ended("problem" in result ? result.problem : null);
+        return result;
       } finally {
         removeDetachedWorktree(dir, worktree, shared);
       }

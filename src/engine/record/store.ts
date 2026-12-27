@@ -33,7 +33,7 @@ import { PullRequestCommitRepository } from "./pull-request-commits.ts";
 import { PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
 import { ReleaseRepository } from "./releases.ts";
-import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
+import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature, type NewSuiteRun, type RecordedSuiteRun } from "./features.ts";
 import {
   type Comment,
   type Issue,
@@ -389,6 +389,9 @@ export class Store {
   listClosedTaskCommits(repo: string | null, limit: number): ClosedTaskCommit[] { return this.tasks.listClosedTaskCommits(repo, limit); }
   createFeature(actor: Actor, feature: NewFeature): string { return this.features.createFeature(actor, feature); }
   updateFeature(actor: Actor, id: string, changes: FeatureChanges, detail?: EntryDetail): void { this.features.updateFeature(actor, id, changes, detail); }
+  startSuiteRun(actor: Actor, featureId: string, run: NewSuiteRun): string { return this.features.startSuiteRun(actor, featureId, run); }
+  endSuiteRun(actor: Actor, featureId: string, id: string, problem: string | null): void { this.features.endSuiteRun(actor, featureId, id, problem); }
+  listSuiteRuns(featureId: string): RecordedSuiteRun[] { return this.features.listSuiteRuns(featureId); }
   getFeature(id: string): Feature | null { return this.features.getFeature(id); }
   findFeature(name: string): Feature | null { return this.features.findFeature(name); }
   listFeatures(state?: string): Feature[] { return this.features.listFeatures(state); }

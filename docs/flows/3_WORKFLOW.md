@@ -118,6 +118,24 @@ flowchart TD
 - **Example 3.** The branch does not hold the base, and no merge queue lets the review hold ([When the base moved](#when-the-base-moved)). The engine refuses the verdict and says to merge the base in; the brief says whether the branch holds the base, so the planner brings it in before it starts the reviewer.
 - **Edge case.** The branch moves while the reviewer reads. tmb takes a verdict only on the branch's current tip, so the reviewer reads again.
 
+### How long a review took
+
+**`feature_brief` says in `took` how long the branch's newest review took, in whole minutes, and which part took it.** `feature_review` answers a verdict with the same `took`. It is worked out from [the record](../architecture/TRAJECTORY.md#2-a-start-and-an-end-are-two-events) on each read. It tells, and refuses nothing.
+
+| Field | Holds |
+|---|---|
+| `total` | From the last close of a task on the branch, or from the verdict before when that is later, to the verdict. While the tip has no verdict and no waiver and no task is left open, to now |
+| `tests` | The time at least one run of the review's tests was going, overlaps counted once |
+| `runs` | How many such runs there were |
+| `reviewer` | The time a reviewer of the branch ran outside of the tests |
+| `other` | The rest, which is waiting. `tests`, `reviewer` and `other` add up to `total` |
+| `note` | Over an hour, the largest part. Also what the record does not know. Absent when there is nothing to say |
+
+- **Example.** The last task closed at 10:00 and the pass came at 11:35. `took` holds a total of 95, 72 of tests in 3 runs, 13 of the reviewer and 10 of other, and its `note` says "over an hour: 72 of 95 minutes went to tests, in 3 runs". At 60 minutes or less it names no part.
+- **Edge case: a run with no recorded end.** While the review is open, it counts as going until its time limit, or until the same suite starts again at that commit. After that it died at a time nobody knows: it counts in `runs`, its time does not count in `tests`, and `note` says so.
+- **Edge case: a review from before tmb recorded the runs.** `took` holds `total` alone, and `note` says that its test runs were not recorded.
+- **A panel.** The report or the answer of a panel's reviewer is no verdict, so neither it nor that reviewer's brief carries `took`. The planner's brief and ruling do.
+
 ### When the base moved
 
 **A review takes a tip that holds the base branch's tip, as last fetched. With a merge queue on the base, it also takes one that lacks it, as long as the base moved elsewhere.** The queue tests the combined result before it merges, so a merge by one session makes no other session merge the base in, run its tests and review again. The queue tests only what the base branch requires as checks.
