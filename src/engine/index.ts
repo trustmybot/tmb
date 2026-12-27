@@ -3,7 +3,7 @@ import type { ModelUsage } from "./record/index.ts";
 import type { LocalSession } from "./team/index.ts";
 import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, sessionWake, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow, repoOfPost } from "./session/index.ts";
-export { type IndexLine, type IndexOutcome, type IndexStep, type KnowledgeNames, type KnowledgeNow, oneLineText, readKnowledge, type Renewal, renewalOf, unendedRunStillRuns } from "./session/index.ts";
+export { type IndexLine, type IndexOutcome, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry } from "./session/index.ts";
 import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/index.ts";
 
 /**
@@ -164,7 +164,7 @@ export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCh
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, isPullRequestDetail, type PullRequestDetail, type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, type IssueList, type IssueUpdateResult, markLine, type OperationName, type PanelStatus, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
 export { type CodeSearchAnswer, type CodeSearchQuestion, SEARCHED_KINDS, type SearchedKind, searchCode, searchWhole, type TopicFound } from "./tools/handlers/index.ts";
-export { beginHostStart, continueStartPlan, curatorStart, reserveContinuation, DEFAULT_MAX_USD, type HostStart, hostStartPlan, type HostStartPlan, hostStartToRun, PANEL_REVIEW, requireStartsRoles, REVIEW_STRATEGIES, type RoleContinueRequest, type RoleStartRequest, startOnCommandPrefix, waitingQuestionText } from "./tools/handlers/index.ts";
+export { beginHostStart, continueStartPlan, reserveContinuation, DEFAULT_MAX_USD, type HostStart, hostStartPlan, type HostStartPlan, hostStartToRun, PANEL_REVIEW, requireStartsRoles, REVIEW_STRATEGIES, type RoleContinueRequest, type RoleStartRequest, startOnCommandPrefix, waitingQuestionText } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";

@@ -4,7 +4,6 @@ import { existsSync } from "node:fs";
 import { hasNoCommit, runningName } from "../platform/index.ts";
 import { type AreaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
 import { readSettings, repoDirOf, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
-import { shellWord } from "../team/index.ts";
 import type { Store } from "../record/index.ts";
 import { knowledgeFlags } from "./knowledge-renewal.ts";
 
@@ -45,7 +44,7 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
         return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
       });
       if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; code_graph_map shows them.`);
-      const areas = graphFlagLine(db, null);
+      const areas = graphFlagLine(db);
       return (
         `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
         `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
@@ -59,18 +58,17 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
 }
 
 /** The one line on what the base layer's last index flagged, areas and concepts; null when nothing is. */
-function graphFlagLine(db: ReturnType<typeof openGraphDb>, repo: string | null): string | null {
+function graphFlagLine(db: ReturnType<typeof openGraphDb>): string | null {
   const { areas, brokenConcepts } = knowledgeFlags(db);
-  return areaLine(areas, brokenConcepts, repo);
+  return areaLine(areas, brokenConcepts);
 }
 
 /**
  * The one line on the areas the last index flagged: files in no area, and areas marked broken or
  * for review, then the concepts the re-check marked broken; null when every file is placed and
- * nothing is marked. The planner places files itself (trustmybot/tmb#465); `index` renews what is
- * marked, in the workspace's `repo`, null in a project of one repo.
+ * nothing is marked. The planner places files (trustmybot/tmb#465) and updates marked entries itself.
  */
-export function areaLine(flags: AreaFlags, brokenConcepts: string[], repo: string | null): string | null {
+export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | null {
   const parts: string[] = [];
   if (flags.unplaced > 0) parts.push(`${flags.unplaced} file${flags.unplaced === 1 ? " is" : "s are"} in no area`);
   if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
@@ -84,10 +82,8 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[], repo: strin
     const more = unnamed > 0 ? `, and ${unnamed} more, which code_graph_concept_list has` : "";
     sentences.push(`Concepts broken for review: ${named}${more}.`);
   }
-  const outOfDate = [...(flags.broken.length > 0 ? ["broken areas"] : []), ...(flags.review.length > 0 ? ["areas for review"] : []), ...(brokenConcepts.length > 0 ? ["broken concepts"] : [])];
-  if (outOfDate.length > 0) {
-    const command = [runningName(), "index", ...(repo === null ? [] : [shellWord(oneLineText(repo))])].join(" ");
-    sentences.push(`Run \`${command}\` to have a curator renew the ${outOfDate.join(", ")}; you may run it without asking the user.`);
+  if (flags.broken.length + flags.review.length + brokenConcepts.length > 0) {
+    sentences.push("Update the marked ones of your own area yourself, with the tmb-code-graph-knowledge skill; you may do so without asking the user.");
   }
   return sentences.length === 0 ? null : sentences.join(" ");
 }
@@ -101,7 +97,7 @@ function indexedLine(projectDir: string, repo: string): string {
     try {
       const layer = layerRow(db, BASE_LAYER);
       if (layer === null) return "not indexed yet";
-      const areas = graphFlagLine(db, repo);
+      const areas = graphFlagLine(db);
       return `indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols${areas === null ? "" : `. ${areas}`}`;
     } finally {
       db.close();
