@@ -18,6 +18,7 @@ import { onboardAnswer } from "../../../src/engine/tools/handlers/index.ts";
 import { type HostRoleModels, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { isolateCodexProgram } from "../../lib/codex-home.ts";
+import { fakeEnv } from "../../lib/feedback.ts";
 import { initLogLines } from "../../lib/init-log.ts";
 import { questionsAsGiven } from "../../lib/questions-as-given.ts";
 import { olderSessionQuestions } from "../../lib/setup-questions.ts";
@@ -185,7 +186,7 @@ describe("the default pairs tmb init writes", () => {
         return initOptions(["codex"]);
       }
     }
-    expect(await new OnCodex({ attended: false } as Runtime).run([])).toBe(1);
+    expect(await new OnCodex({ attended: false, feedbackEnvironment: () => fakeEnv({ env: { TMB_NO_FEEDBACK: "1" } }) } as unknown as Runtime).run([])).toBe(1);
   });
 });
 
