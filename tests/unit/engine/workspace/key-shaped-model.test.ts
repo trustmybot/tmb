@@ -310,9 +310,9 @@ describe("a key in any setting", () => {
     expectKeyRefused(await refusedAndNowhere("settings_set", { [KEY]: "x" }, PIECE), "a setting's name");
   });
 
-  test("beside a setting that is right leaves both unset", async () => {
+  test("beside a setting that is right leaves both as they were", async () => {
     await refusedAndNowhere("settings_set", { pr_merger: "planner", checks: [KEY] }, PIECE);
-    expect(readSettings(store).pr_merger).toBeNull();
+    expect(readSettings(store).pr_merger).not.toBe("planner");
   });
 
   test.each(TAKEN)("is refused by a read of config.toml, at its line: %s, %s (%#)", async (name, place, value) => {

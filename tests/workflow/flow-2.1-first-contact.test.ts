@@ -3,7 +3,7 @@
 // recommends.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
-import { CLAUDE_CODE_DEFAULT_MODELS } from "../lib/values.ts";
+import { CLAUDE_CODE_DEFAULT_MODELS, WRITTEN_DEFAULTS } from "../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,7 +27,7 @@ describe("onboarding at the first session", () => {
     } finally {
       await client.close();
     }
-    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", checks: ["bun run test"], shared_folders: null, graph_resolution: null, sync: null, role_models: CLAUDE_CODE_DEFAULT_MODELS, labels: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, account: null, wake_from: null, issue_remote: null, attribution: null, types: null, fields: null, required: null });
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", checks: ["bun run test"], shared_folders: null, graph_resolution: "type-based", sync: null, role_models: CLAUDE_CODE_DEFAULT_MODELS, labels: null, pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, tmb_files: "private", role_hosts: {}, account: null, wake_from: [], issue_remote: null, attribution: true, types: null, fields: null, required: null });
     expect(sessionStart(project)).not.toContain("## The project's settings are not set");
   });
 });

@@ -105,9 +105,9 @@ describe("retired and unknown config keys", () => {
       `# a scan for ${header} holds no key`,
       "# plain",
     ];
-    const rest = before.split("\n").filter((line) => !/^(account|checks)\b/.test(line)).join("\n");
-    writeFileSync(file(), `${above.join("\n")}\n${rest}\n[dashboard] # ${key}\n`);
-    const last = above.length + rest.split("\n").length + 1;
+    const rest = before.split("\n").filter((line) => !/^(account|checks)\b/.test(line)).join("\n").replace("[dashboard]", `[dashboard] # ${key}`);
+    writeFileSync(file(), `${above.join("\n")}\n${rest}`);
+    const last = above.length + rest.split("\n").findIndex((line) => line.startsWith("[dashboard]")) + 1;
     const findings = keysFindings();
     expect(findings.map((finding) => [finding.status, finding.summary])).toEqual([1, 2, 4, 6, last].map((line) => ["warn", `${file()}:${line}: a comment has the shape of an API key or a private key`]));
     for (const args of [[], ["--json"], ["--fix"]]) {

@@ -10,12 +10,15 @@ import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers
 import { billingOf, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
+import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
 
 let dir: string;
+/** The lines of the config file that set a key of sync. */
+const syncKeysSet = (): string[] => readFileSync(configFilePath(dir), "utf8").split("\n").filter((line) => line.startsWith("sync."));
 let store: Store;
 
 beforeEach(() => {
@@ -33,7 +36,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(readSettings(store)).toEqual(NO_SETTINGS);
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -41,7 +44,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: "develop", checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS, ...WRITTEN_DEFAULTS, base_branch: "develop", checks: ["bun run lint", "bun test"] });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -146,7 +149,7 @@ describe("the config file and the record's setting rows", () => {
     expect(existsSync(configFilePath(dir))).toBe(false);
     // The next write starts from the defaults, not from the old rows.
     writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" });
-    expect(readSettings(store)).toEqual({ ...NO_SETTINGS, host_roles: { "claude-code": "planner" } });
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS, ...WRITTEN_DEFAULTS, host_roles: { "claude-code": "planner" } });
   });
 
   test("a record that never had the file reads its rows and writes no file; its first write writes the rows' values plus the new one", () => {
@@ -176,7 +179,7 @@ describe("the config file and the record's setting rows", () => {
     const written = readFileSync(configFilePath(dir), "utf8");
     expect(written).not.toContain("develop");
     expect(written).not.toContain("bun test");
-    expect(readSettings(store)).toEqual({ ...NO_SETTINGS, host_roles: { "claude-code": "planner" } });
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS, ...WRITTEN_DEFAULTS, host_roles: { "claude-code": "planner" } });
   });
 
   test("a read whose marker write fails, as on a busy record, still returns the file's settings and leaves the marker for later", () => {
@@ -434,7 +437,7 @@ describe("role_hosts", () => {
     expect(() => writeSetting(store, HUMAN, "role_hosts", { worker: "host-b" })).toThrow('must be a host set up in the project, and none is, got "host-b"');
     setUp();
     expect(() => writeSetting(store, HUMAN, "role_hosts", { reviewer: "host-c" })).toThrow('the role reviewer\'s host must be a host set up in the project, host-a or host-b, got "host-c"');
-    expect(readSettings(store).role_hosts).toBeNull();
+    expect(readSettings(store).role_hosts).toEqual({});
   });
 });
 
@@ -515,7 +518,7 @@ describe("dashboard", () => {
     expect(settingLines(readSettings(store))).toContain("dashboard: each Theme setting on its default (not set)");
     writeSetting(store, HUMAN, "dashboard", { font: "system", color_mode: "dark" });
     expect(themeOf(readSettings(store))).toEqual({ ...defaults, color_mode: "dark", font: "system" });
-    expect(settingLines(readSettings(store))).toContain("dashboard: color_mode dark, font system");
+    expect(settingLines(readSettings(store))).toContain("dashboard: color_mode dark, background static, font system, docks shown, identity shown");
   });
 });
 
@@ -832,9 +835,7 @@ describe("sync", () => {
   test("the file holds dotted keys, those a preset sets before the others, each with its values behind it", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["sync.issues.enabled = true # true | false", '# assigned | authored | commented | mentioned | team-mentioned', 'sync.issues.filter = ["assigned"]', "", "# The preset never changes the keys in this group.", 'sync.labels.direction = "pull" # pull'].join("\n"),
-    );
+    expect(syncKeysSet()).toEqual(["sync.issues.enabled = true # true | false", 'sync.issues.filter = ["assigned"]', 'sync.labels.direction = "pull" # pull']);
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});
   });
@@ -1089,9 +1090,7 @@ describe("sync", () => {
       account();
       const sync = { issues: { state: "all" }, mentions_from: "members", preset: "participating" } as const;
       writeSetting(store, HUMAN, "sync", sync);
-      expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-        ['sync.preset = "participating" # all-activity | participating | ignore | custom', "", "# The preset never changes the keys in this group.", 'sync.mentions_from = "members" # anyone | members', 'sync.issues.state = "all" # open | closed | all'].join("\n"),
-      );
+      expect(syncKeysSet()).toEqual(['sync.preset = "participating" # all-activity | participating | ignore | custom', 'sync.mentions_from = "members" # anyone | members', 'sync.issues.state = "all" # open | closed | all']);
       expect(readSettings(store).sync).toEqual(sync);
     });
 
@@ -1353,7 +1352,7 @@ describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#
 
   test("with nothing set in the workspace, a repo's own values are in force and the rest is tmb's default", () => {
     given({}, { own: { account: ["bob"], sync: { issues: { state: "all" } } } });
-    expect(inForce("own")).toMatchObject({ account: ["bob"], attribution: null, pr_merger: null });
+    expect(inForce("own")).toMatchObject({ account: ["bob"], attribution: true, pr_merger: "human" });
     expect(syncOf(inForce("own"))).toEqual({ ...SYNC_DEFAULTS, issues: { ...SYNC_DEFAULTS.issues, state: "all" } });
     expect(syncOf(inForce(null))).toEqual(SYNC_DEFAULTS);
   });

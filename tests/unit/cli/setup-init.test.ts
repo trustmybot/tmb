@@ -10,7 +10,7 @@ import type { Runtime } from "../../../src/cli/program/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { fakeEnv } from "../../lib/feedback.ts";
 import { git } from "../../lib/git.ts";
-import { TEST_AUTHOR } from "../../lib/values.ts";
+import { TEST_AUTHOR, WRITTEN_DEFAULTS } from "../../lib/values.ts";
 import { A, auditCount, B, fakeHost, init, MISSING, output, project, screen, settings, setUpEachTest, setUpWith, withoutGitIdentity } from "./setup-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -203,7 +203,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: { a: "planner" }, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "planner" }, base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-4)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -238,7 +238,7 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"], shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");

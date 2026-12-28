@@ -18,12 +18,6 @@ function setTmbFiles(value: string | null): void {
   writeFileSync(path.join(project, ".tmb", "config.toml"), value === null ? "" : `tmb_files = "${value}"\n`);
 }
 
-/** A line added to the config file tmb wrote, as a hand edit adds it. */
-function appendToConfig(line: string): void {
-  const config = path.join(project, ".tmb", "config.toml");
-  writeFileSync(config, `${readFileSync(config, "utf8")}${line}`);
-}
-
 function editConfig(from: string, to: string): void {
   const config = path.join(project, ".tmb", "config.toml");
   writeFileSync(config, readFileSync(config, "utf8").replace(from, to));
@@ -67,7 +61,7 @@ describe("tmb_files", () => {
     projectSetUpForClaude();
     expect(excludeLines(project)).toContain("/.claude/agents/worker.md");
 
-    appendToConfig('tmb_files = "shared"\n');
+    editConfig('tmb_files = "private"', 'tmb_files = "shared"');
     const toShared = applyTmbFiles(project, HOST_ADAPTERS);
     expect(toShared.join("\n")).toContain("tmb_files is shared");
     expect(excludeLines(project)).not.toContain("/.claude/agents/worker.md");
@@ -81,7 +75,7 @@ describe("tmb_files", () => {
 
   test("back to private with committed files leaves them tracked, names them once with the git rm --cached command, and runs nothing", () => {
     projectSetUpForClaude();
-    appendToConfig('tmb_files = "shared"\n');
+    editConfig('tmb_files = "private"', 'tmb_files = "shared"');
     applyTmbFiles(project, HOST_ADAPTERS);
     git(project, "add", ".claude/agents/worker.md", ".claude/skills");
     git(project, "commit", "-q", "-m", "share tmb's files");
@@ -106,7 +100,7 @@ describe("the refresh at a session start and after settings_set", () => {
     projectSetUpForClaude();
     expect(refreshTmbFiles(project, HOST_ADAPTERS)).toEqual([]);
 
-    appendToConfig('tmb_files = "shared"\n');
+    editConfig('tmb_files = "private"', 'tmb_files = "shared"');
     expect(refreshTmbFiles(project, HOST_ADAPTERS).join("\n")).toContain("tmb_files is shared");
     expect(statusLines(project)).toContain("?? .claude/agents/worker.md");
     expect(refreshTmbFiles(project, HOST_ADAPTERS)).toEqual([]);
@@ -118,16 +112,16 @@ describe("the refresh at a session start and after settings_set", () => {
 
   test("a config file that does not read changes nothing in git's view", () => {
     projectSetUpForClaude();
-    appendToConfig('tmb_files = "shared"\n');
+    editConfig('tmb_files = "private"', 'tmb_files = "shared"');
     applyTmbFiles(project, HOST_ADAPTERS);
-    appendToConfig("not toml [\n");
+    editConfig("[dashboard]", "not toml [");
     expect(refreshTmbFiles(project, HOST_ADAPTERS)).toEqual([]);
     expect(statusLines(project)).toContain("?? .claude/agents/worker.md");
   });
 
   test("a setup that runs before the refresh, as a version refresh does, does not lose the line on tracked files", () => {
     projectSetUpForClaude();
-    appendToConfig('tmb_files = "shared"\n');
+    editConfig('tmb_files = "private"', 'tmb_files = "shared"');
     applyTmbFiles(project, HOST_ADAPTERS);
     git(project, "add", ".claude/agents/worker.md");
     git(project, "commit", "-q", "-m", "share one");
@@ -138,7 +132,7 @@ describe("the refresh at a session start and after settings_set", () => {
 
   test("applyTmbFiles puts the files in git's view for the hosts the project is set up for", () => {
     projectSetUpForClaude();
-    appendToConfig('tmb_files = "shared"\n');
+    editConfig('tmb_files = "private"', 'tmb_files = "shared"');
     applyTmbFiles(project, HOST_ADAPTERS);
     expect(statusLines(project)).toContain("?? .claude/agents/worker.md");
   });

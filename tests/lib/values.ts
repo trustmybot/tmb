@@ -1,6 +1,6 @@
 // Fixed values the tests share, kept in one place so no test spells its own copy.
 
-import type { HostRoleModels, SyncSettings } from "../../src/engine/workspace/setting-types.ts";
+import type { HostRoleModels, Settings, SyncSettings } from "../../src/engine/workspace/setting-types.ts";
 
 /** The author of every commit a test makes. */
 export const TEST_AUTHOR = { name: "t", email: "t@example.com" } as const;
@@ -21,3 +21,14 @@ export const CLAUDE_CODE_DEFAULT_MODELS = {
     reviewer: { model: "claude-opus-5-6", effort: "medium" },
   },
 } satisfies HostRoleModels;
+
+/** What each setting left unset reads as once tmb wrote the file: the defaults it writes there. */
+export const WRITTEN_DEFAULTS = {
+  pr_merger: "human",
+  wake_from: [],
+  attribution: true,
+  tmb_files: "private",
+  role_hosts: {},
+  graph_resolution: "type-based",
+  dashboard: { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "shown", identity: "shown" },
+} satisfies Partial<Settings>;
