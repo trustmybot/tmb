@@ -145,7 +145,7 @@ describe("the lists", () => {
       { hash: "#/runs", texts: ["Lone task"], press: [menu], selectors: ['[role="menuitemcheckbox"]'] },
       { hash: "#/tasks", texts: ["Clear filters"], press: [menu, '[role="menuitemcheckbox"]'], selectors: ["[data-filter-chip]"] },
     ]);
-    expect(opened!.found['[role="menuitemcheckbox"]']).toEqual(["Agent run5", "Check1", "Remote check1", "Goal4", "Past goal (Closed)1", "No intent2"]);
+    expect(opened!.found['[role="menuitemcheckbox"]']).toEqual(["Agent run5", "Check1", "Remote check1", "Not recorded5", "Goal4", "Past goal (Closed)1", "No intent2"]);
     expect(picked!.hash).toMatch(/^#\/tasks\?intent=/);
     expect(picked!.found["[data-filter-chip]"]).toHaveLength(1);
   });

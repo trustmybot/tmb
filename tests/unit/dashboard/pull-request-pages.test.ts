@@ -123,9 +123,16 @@ describe("the Pull Requests list", () => {
     const row = queries.pullRequests().find((pull) => pull.id === titled)!;
     const remote = PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "url");
     expect(remote.hideBelow).toBe("md");
-    expect(cellWords(PULL_REQUEST_COLUMNS, "url", row)).toContain("o/r#20");
+    expect(cellWords(PULL_REQUEST_COLUMNS, "url", row)).toBe("o/r|#20");
     const title = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "title").cell(row));
     expect(title).toMatch(/<span class="[^"]*@min-\[48rem\]:hidden[^"]*">o\/r#20<\/span>/);
+  });
+
+  test("cuts a long repo name in the Remote column, whole on hover, and never its number", () => {
+    const url = "https://github.com/trustmybot/marketplace-dev/pull/12";
+    const markup = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "url").cell({ url }));
+    expect(markup).toContain(`<a href="${url}" title="trustmybot/marketplace-dev#12"`);
+    expect(markup).toContain('<span class="min-w-0 truncate">trustmybot/marketplace-dev</span><span class="shrink-0">#12</span>');
   });
 
   test("each filter keeps the right rows, alone and combined", () => {

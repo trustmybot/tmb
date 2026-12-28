@@ -56,10 +56,10 @@ const field = (key: string) => narrowing.find((f) => f.key === key)!;
 const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, narrowing, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers status, author, milestone, intent, type, label, assignee, priority and sync filters, status straight after the state's tabs, and no State filter", () => {
+  test("the Issues page offers status, author, milestone, intent, billing, type, label, assignee, priority and sync filters, status straight after the state's tabs, and no State filter", () => {
     expect(narrowing.slice(0, 2).map((f) => f.key)).toEqual(["state", "status"]);
-    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "intent", "type", "label", "assignee", "priority", "sync"]);
-    expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["intent", "label", "assignee"]);
+    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "intent", "billing", "type", "label", "assignee", "priority", "sync"]);
+    expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["intent", "billing", "label", "assignee"]);
   });
 
   test("the Status filter has no default, says No status for an issue without one and words statuses with spaces", () => {
@@ -109,6 +109,19 @@ describe("the Issues page's filters", () => {
     const chosen = facets.chosenValues(new URLSearchParams("author=human"), field("author"));
     expect(chosen).toEqual(["human"]);
     expect(ids({ author: chosen })).toEqual(["a"]);
+  });
+
+  test("the Billing filter keeps an issue under each billing its agent runs had, any of those chosen, and one with no run only while nothing is chosen", () => {
+    const rows: Row[] = [
+      { id: "both", state: "open", billings: ["OpenRouter API", "Subscription"] },
+      { id: "local", state: "open", billings: ["Local"] },
+      { id: "none", state: "open", billings: [] },
+    ];
+    const under = (choice: Record<string, string[]>) => facets.applyFilters(rows, narrowing, choice).map((r) => r.id);
+    expect(facets.facetOptions(rows, narrowing, {}, field("billing")).map((o) => [o.name, o.count])).toEqual([["Local", 1], ["OpenRouter API", 1], ["Subscription", 1]]);
+    expect(["Subscription", "OpenRouter API", "Local", "Not recorded", facets.NO_VALUE].map((billing) => under({ billing: [billing] }))).toEqual([["both"], ["both"], ["local"], [], []]);
+    expect(under({ billing: ["Subscription", "Local"] })).toEqual(["both", "local"]);
+    expect(under({})).toEqual(["both", "local", "none"]);
   });
 
   test("each field filters alone", () => {
@@ -340,7 +353,7 @@ describe("the Issues page in a browser", () => {
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.selects).toBe(0);
     expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual(["sync"]);
+    expect(Object.keys(loaded.menus)).toEqual(["billing", "sync"]);
     expect(Object.keys(loaded.pairs)).toEqual(["status+priority", "author+assignee", "milestone+intent", "type+label"]);
     expect(loaded.tabs).toEqual([
       { text: "Open 3", checked: "true", bold: true, outlined: true },

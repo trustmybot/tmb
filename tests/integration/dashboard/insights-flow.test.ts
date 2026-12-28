@@ -246,7 +246,7 @@ describe("the flow read", () => {
     store.close();
     const db = new Database(path.join(folder, ".tmb", "trajectory.db"), { readonly: true });
     const backlog = (repo?: string, tzOffset = 0, from = "2026-11-02") => {
-      const read = new RecordQueries(db).insightFlow(folder, { period: { from, to: "2026-11-22" }, granularity: "week", filters: { role: [], vendor: [], family: [], model: [], effort: [], intent: [] }, tzOffset, ...(repo === undefined ? {} : { repo }) }).backlog;
+      const read = new RecordQueries(db).insightFlow(folder, { period: { from, to: "2026-11-22" }, granularity: "week", filters: { role: [], vendor: [], family: [], model: [], effort: [], billing: [], intent: [] }, tzOffset, ...(repo === undefined ? {} : { repo }) }).backlog;
       return { weeks: read.buckets.map((b) => [b.from, b.opened, b.closed]), openAtEnd: read.buckets.at(-1)!.open, issues: read.issues, milestones: Object.fromEntries(read.milestones.map((m) => [m.title ?? "none", { opened: m.opened, closed: m.closed, open: m.open.at(-1), issues: m.issues }])) };
     };
     const beta = { opened: [1, 0, 1], closed: [0, 1, 0], open: 1, issues: 2 };
@@ -279,7 +279,7 @@ describe("the flow read", () => {
     held.close();
     const copy = new Database(file);
     copy.exec("ALTER TABLE issues DROP COLUMN status");
-    const read = new RecordQueries(copy).insightFlow(scratch, { period: { from: dayBack(6), to: dayBack(0) }, filters: { role: [], vendor: [], family: [], model: [], effort: [], intent: [] }, tzOffset: 0 });
+    const read = new RecordQueries(copy).insightFlow(scratch, { period: { from: dayBack(6), to: dayBack(0) }, filters: { role: [], vendor: [], family: [], model: [], effort: [], billing: [], intent: [] }, tzOffset: 0 });
     expect(read.statusToday).toEqual({ held: false, open: 3, closed: 6 });
     copy.close();
   });
@@ -420,7 +420,7 @@ describe("the page", () => {
       { hash: "#/insights/flow?days=7&repo=lint", texts: ["Lead time per pull request", "Lint triage"], selectors: [`${SECTION} [data-card-state="empty"]`] },
       { hash: "#/insights/work-mix?days=7&repo=lint", texts: ["Output tokens per closed issue"], selectors: [`${WORK_MIX} [data-card-state="empty"]`] },
     ]);
-    for (const words of ["a pull request has no one role, model or effort", "what waits on the user names no agent run", "an issue opened or closed names no agent run"]) expect(filtered!.found[SECTION]![0]).toContain(words);
+    for (const words of ["a pull request has no one role, model, effort or billing", "what waits on the user names no agent run", "an issue opened or closed names no agent run"]) expect(filtered!.found[SECTION]![0]).toContain(words);
     const empty = [...lint!.found[`${SECTION} [data-card-state="empty"]`]!, ...lintMix!.found[`${WORK_MIX} [data-card-state="empty"]`]!];
     for (const title of ["Lead time per pull request", "Output tokens per closed issue"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
   });

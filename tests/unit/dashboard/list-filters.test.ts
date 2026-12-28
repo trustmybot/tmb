@@ -68,11 +68,21 @@ describe("the Tasks page", () => {
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(TASKS, fields, choice));
 
   test("filters by state, kind and issue, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "delivery", "issue", "intent", "remote_check", "closed", "agent_runs"]);
+    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "delivery", "issue", "intent", "billing", "remote_check", "closed", "agent_runs"]);
     expect(filtered({ state: ["done"] })).toEqual(["t2", "t4"]);
     expect(filtered({ kind: ["docs"] })).toEqual(["t2"]);
     expect(filtered({ issue: ["i2"] })).toEqual(["t3", "t4"]);
     expect(filtered({ state: ["done"], kind: ["code"], issue: ["i2"] })).toEqual(["t4"]);
+  });
+
+  test("Billing keeps a task under each billing its agent runs had, in the address and a chip, and one with no run only while nothing is chosen", async () => {
+    const rows = TASKS.map((task, i) => ({ ...task, billings: [["OpenRouter API", "Subscription"], [], ["Local"], ["Not recorded"]][i] }));
+    const [, chosen, cleared] = await render("views/tasks/TasksView.tsx", "TaskList", { rows }, "#/tasks", [{ menu: "billing", item: "OpenRouter API" }, { clear: true }]);
+    expect(chosen!.menus["billing"]!.items.map(({ name }) => name).toSorted()).toEqual(["Local", "Not recorded", "OpenRouter API", "Subscription"]);
+    expect([chosen!.hash, chosen!.chips, cell(chosen!, "Title")]).toEqual(["#/tasks?billing=OpenRouter+API", ["Billing: OpenRouter API|Remove filter Billing: OpenRouter API"], ["Alpha task"]]);
+    expect(cleared!.rows).toHaveLength(4);
+    const [several] = await render("views/tasks/TasksView.tsx", "TaskList", { rows }, "#/tasks?billing=Subscription&billing=Local");
+    expect(cell(several!, "Title")).toEqual(["Alpha task", "Charlie task"]);
   });
 
   test("names an issue by its title, not its id", () => {
@@ -129,7 +139,7 @@ describe("the Tasks page", () => {
     test("shows every task, most recently updated first, with menus and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Title")).toEqual(["Delta task", "Alpha task", "Charlie task", "Bravo task"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "delivery", "issue", "intent"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "delivery", "issue", "intent", "billing"]);
       expect(Object.keys(loaded.pairs)).toEqual(["state+remote_check"]);
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
@@ -330,11 +340,17 @@ describe("the Pull Requests page", () => {
     const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue" }]);
     expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Planner", "Author", "Checks", "Linked to", "Opened"]);
     expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
-    expect(Object.keys(loaded!.menus)).toEqual(["author"]);
+    expect(Object.keys(loaded!.menus)).toEqual(["author", "billing"]);
     expect(Object.keys(loaded!.pairs)).toEqual(["state+failed_check", "linked_to+intent"]);
     expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
     expect(cleared!.rows).toEqual(loaded!.rows);
     expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
+  });
+
+  test("Billing keeps a pull request under each billing of its tasks' runs, and one with no run only while nothing is chosen", async () => {
+    const rows = [pull(1, { billings: ["Local", "Subscription"] }), pull(2, { billings: [] }), pull(3, { billings: ["Custom endpoint"] })];
+    const kept = async (hash: string) => cell((await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows }, hash))[0]!, "Title");
+    expect(await Promise.all(["#/pulls", "#/pulls?billing=Subscription", "#/pulls?billing=Local&billing=Custom+endpoint"].map(kept))).toEqual([["o/r#3", "o/r#2", "o/r#1"], ["o/r#1"], ["o/r#3", "o/r#1"]]);
   });
 
   // The card's width in rem at each window's width, as a browser lays it out.
@@ -460,7 +476,7 @@ describe("the Runs & Gates page", () => {
   });
 
   test("filters by kind, role, outcome and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "intent", "stop_cause", "started"]);
+    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "billing", "intent", "stop_cause", "started"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ kind: ["run", "check"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
@@ -678,7 +694,7 @@ describe("the Runs & Gates page", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
       expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "outcome", "ended_as", "intent"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "outcome", "ended_as", "billing", "intent"]);
       expect(Object.keys(loaded.pairs)).toEqual(["role+host"]);
       expect(loaded.modelMenu!.text).toBe("Model: All models");
       expect(loaded.selects).toBe(0);

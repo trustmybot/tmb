@@ -173,7 +173,8 @@ import {
 import type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
 import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
 import { type NamedSession, NamedSessions, type WorkPlanner } from "./named-sessions.ts";
-import { NOT_RECORDED, ranAnotherModel, type RanOn, ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
+import { billedName, billedOf, type BillingSource, NOT_RECORDED, ranAnotherModel, type RanOn, ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
+import { workBillings } from "./work-billings.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, type OpenerReader, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
@@ -571,7 +572,7 @@ const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
 
 /** The sessions that started or were read between two times, each with all its usage readings, a row per reading, or one with none. */
 const SESSION_USAGE_SQL = `
-SELECT s.id, s.host, s.role, s.started_at, s.cost, s.amount, s.billing, e.at, json_extract(e.data, '$.usage_delta') AS delta
+SELECT s.id, s.host, s.role, s.started_at, s.cost, s.amount, s.billing, s.provider, e.at, json_extract(e.data, '$.usage_delta') AS delta
 FROM sessions s LEFT JOIN events e ON e.record_kind = 'session' AND e.record_id = s.id
   AND json_type(e.data, '$.usage_delta') = 'array'
 WHERE (s.started_at >= ?1 AND s.started_at < ?2)
@@ -923,11 +924,13 @@ function placeIn(window: InsightWindow, instant: string): string | null {
 
 const isInWindow = (window: InsightWindow, instant: string): boolean => placeIn(window, instant) !== null;
 
-/** The columns that give a row its run's role, model and effort, from the run aliased `alias`. */
-const dimensionColumns = (alias: string) => RUN_DIMENSIONS.map((d) => `${alias}.${d} AS run_${d}`).join(", ");
+/** The columns that give a row its run's role, model, effort and billing, from the run aliased `alias`. */
+const dimensionColumns = (alias: string) => [...RUN_DIMENSIONS, "billing", "provider"].map((d) => `${alias}.${d} AS run_${d}`).join(", ");
+/** The billing of a row's run, null for a row that names no run. */
+const runBilling = (row: Row): string | null => (row.run_role === null ? null : billedName(billedOf({ billing: row.run_billing, provider: row.run_provider } as BillingSource)));
 const dimensionValues = (row: Row): DimensionValues => {
   const valueOf = (d: RunDimension) => (row[`run_${d}`] === null || row[`run_${d}`] === undefined || row[`run_${d}`] === "" ? null : String(row[`run_${d}`]));
-  return dimensionValuesOf({ role: valueOf("role"), model: valueOf("model"), effort: valueOf("effort") });
+  return dimensionValuesOf({ role: valueOf("role"), model: valueOf("model"), effort: valueOf("effort"), billing: runBilling(row) });
 };
 
 /** The values of a JSON list given as a parameter. */
@@ -954,7 +957,7 @@ const listedRunOf = (run: Row, intents: WorkIntents, names: NamedSessions): List
   texts: [`run:${String(run.id)}`, run.task_title, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
 });
 
-const NO_MODEL = { vendor: null, family: null, model: null, effort: null };
+const NO_MODEL = { vendor: null, family: null, model: null, effort: null, billing: null };
 const NO_USAGE = { tokens: () => null, amount: () => [] };
 
 const LISTED_CHECK_SQL = `
@@ -1276,7 +1279,7 @@ export class RecordQueries {
   }
 
   issues(repo?: string): Row[] {
-    return this.listedIssues(this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id")).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id })));
+    return this.listedIssues(this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id")).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id }))).map(this.withBillings("issue"));
   }
 
   private listedIssues(issues: Row[]): Row[] {
@@ -1303,6 +1306,12 @@ export class RecordQueries {
   private withIntents<T extends object>(refOf: (row: T) => WorkRef): (row: T) => T & { intents: Intent[] } {
     const intents = workIntents(this.db);
     return (row) => ({ ...row, intents: intents.of(refOf(row)) });
+  }
+
+  /** Gives a list's row its `billings`, those of its agent runs. */
+  private withBillings(of: "task" | "issue"): <T extends object>(row: T) => T & { billings: string[] } {
+    const billingsOf = workBillings(this.db, of);
+    return (row) => ({ ...row, billings: billingsOf([(row as Row).id]) });
   }
 
   /** What an issue can name in `repo`: its milestones, each with whether it is open, closed or gone from the remote, and the types and assignees its issues use. */
@@ -1400,7 +1409,7 @@ export class RecordQueries {
       const delivery = deliveryOf(String(task.state), boundTo.get(String(task.id)) ?? null);
       return deliveries.length === 0 || (delivery !== null && deliveries.includes(delivery));
     });
-    return this.listedTasks(kept, failedRemoteChecks(this.store), closings, boundTo).map(this.withIntents((task) => ({ issue: task.issue_id })));
+    return this.listedTasks(kept, failedRemoteChecks(this.store), closings, boundTo).map(this.withIntents((task) => ({ issue: task.issue_id }))).map(this.withBillings("task"));
   }
 
   /** How many tasks the Tasks list keeps under the delivery `none`, in a fixed number of reads. */
@@ -1492,7 +1501,7 @@ export class RecordQueries {
   }
 
   /** The Pull Requests list, each with the issues it is linked to, once each: those it closes, then those of the tasks bound to it. */
-  pullRequests(repo?: string): Array<PullRequestRow & { intents: Intent[]; linked_issues: IssueOfPullRequest[]; planners: WorkPlanner[] }> {
+  pullRequests(repo?: string): Array<PullRequestRow & { intents: Intent[]; billings: string[]; linked_issues: IssueOfPullRequest[]; planners: WorkPlanner[] }> {
     const tasks = this.all("SELECT t.id, t.issue_id, t.feature_id, t.commit_sha, t.created_by, i.title AS issue_title FROM tasks t JOIN issues i ON i.id = t.issue_id ORDER BY t.id");
     const boundTo = this.bindings(tasks, this.closings(undefined));
     const served = Map.groupBy(tasks, (task) => boundTo.get(String(task.id))?.id ?? null);
@@ -1504,10 +1513,11 @@ export class RecordQueries {
     const names = new NamedSessions(this.store);
     const features = new Map(this.all("SELECT f.id, f.created_by FROM features f").map((feature) => [feature.id, feature]));
     const taskOf = new Map(tasks.map((task) => [task.id, task]));
-    const planners = ({ id, task_id, feature_id }: PullRequestRow) => plannersOfPullRequest(names, [served.get(id) ?? [], taskOf.get(task_id) ?? []].flat(), features.get(feature_id) ?? null);
+    const tasksOf = ({ id, task_id }: PullRequestRow) => [served.get(id) ?? [], taskOf.get(task_id) ?? []].flat();
+    const billingsOf = workBillings(this.db, "task");
     return pullRequestRows(this.db, repo ?? null, this.openerReader(names))
       .map(this.withIntents((pullRequest) => ({ pullRequest: pullRequest.id })))
-      .map((pullRequest) => ({ ...pullRequest, linked_issues: linkedIssues(pullRequest.id), planners: planners(pullRequest) }));
+      .map((pullRequest) => ({ ...pullRequest, linked_issues: linkedIssues(pullRequest.id), billings: billingsOf(tasksOf(pullRequest).map((task) => task.id)), planners: plannersOfPullRequest(names, tasksOf(pullRequest), features.get(pullRequest.feature_id) ?? null) }));
   }
 
   /** Reads who a pull request's row says made it, in which session when that was a planner, and what any other agent ran on. */
@@ -1871,16 +1881,16 @@ export class RecordQueries {
     const { filters } = window;
     if (repo !== undefined || filters.effort.length > 0) return [];
     const rows = this.all(SESSION_USAGE_SQL, window.since, window.until);
-    const recorded = new Map<string, { host: string; role: string; startedAt: string; cost: ModelUsage[] | null; amount: BilledAmount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
+    const recorded = new Map<string, { host: string; role: string; billing: string; startedAt: string; cost: ModelUsage[] | null; amount: BilledAmount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
     for (const row of rows) {
       const id = String(row.id);
       let session = recorded.get(id);
-      if (session === undefined) recorded.set(id, (session = { host: String(row.host), role: String(row.role), startedAt: String(row.started_at), cost: measuredCost(row), amount: storedAmount(row), readings: [] }));
+      if (session === undefined) recorded.set(id, (session = { host: String(row.host), role: String(row.role), billing: billedName(billedOf(row as BillingSource)), startedAt: String(row.started_at), cost: measuredCost(row), amount: storedAmount(row), readings: [] }));
       const added = measuredCost({ cost: row.delta });
       if (added !== null && typeof row.at === "string") session.readings.push({ at: row.at, cost: added });
     }
-    return [...recorded.values()].flatMap(({ host, role, startedAt, cost, amount, readings }): SessionUsage[] => {
-      const keeps = (...models: string[]) => sessionPassesFilters({ role, models }, filters);
+    return [...recorded.values()].flatMap(({ host, role, billing, startedAt, cost, amount, readings }): SessionUsage[] => {
+      const keeps = (...models: string[]) => sessionPassesFilters({ role, billing, models }, filters);
       const chosen = (usage: ModelUsage) => keeps(usage.model);
       const keepsUnnamed = keeps();
       const used: SessionUsage["used"] = [];
@@ -1894,14 +1904,14 @@ export class RecordQueries {
       const unused = startDay !== null && usedNone && keepsUnnamed;
       if (unused && cost !== null) used.push({ day: startDay, cost: [] });
       if (used.length === 0 && !unused) return [];
-      return [{ host, role, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used, amount: amountOnDays(amount, used, window.tzOffset) }];
+      return [{ host, role, billing, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used, amount: amountOnDays(amount, used, window.tzOffset) }];
     });
   }
 
   /**
    * The values each filter offers: those the period's runs in the repo and its main sessions hold,
    * with how many of each hold them under the other filters, and every chosen value even when none
-   * holds it. A session that used no tokens has a role and no model. A choice of vendor, family or model narrows what the filters after it offer, and a
+   * holds it. A session that used no tokens has a role, a billing and no model. A choice of vendor, family or model narrows what the filters after it offer, and a
    * chosen value it excludes is not offered: an effort only when the period's runs under that choice
    * hold others instead, as none at all exclude nothing. A session has no effort, so it offers none.
    */
@@ -1932,7 +1942,7 @@ export class RecordQueries {
       for (const { values, kept } of runs) if (offered(values)) optionOf(values[dimension]).runs += kept && passesFilters(values, scope.filters, dimension) ? 1 : 0;
       if (dimension !== "effort") {
         for (const { session, held } of sessions) {
-          if (dimension !== "role" && session.models.length === 0) continue;
+          if (dimension !== "role" && dimension !== "billing" && session.models.length === 0) continue;
           const values = new Set(held.filter(offered).map((of) => of[dimension]));
           for (const value of values) {
             const models = held.filter((of) => of[dimension] === value).flatMap((of) => of.model ?? []);
@@ -1952,7 +1962,7 @@ export class RecordQueries {
       const withSessions = sessions.filter(({ session }) => sessionPassesFilters(session, scope.filters, "intent")).length;
       return mostHeldFirst([...new Set([null, ...ofIssues, ...ofRuns, ...scope.filters.intent])].map((value) => ({ value, runs: ofRuns.filter((id) => id === value).length, sessions: value === null ? withSessions : 0 })));
     };
-    return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), effort: optionsOf("effort"), intent: intentOptions(), intents: intents.all };
+    return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), effort: optionsOf("effort"), billing: optionsOf("billing"), intent: intentOptions(), intents: intents.all };
   }
 
   /** The slot of every token series, and of every role, the record holds in the scope's repo, whatever the period and filters. */
@@ -3669,8 +3679,8 @@ export class RecordQueries {
     const names = new NamedSessions(this.store);
     const found = this.all(sql, JSON.stringify(ids)).map(row(names));
     const completed: Record<PagePinKind, () => Row[]> = {
-      task: () => this.listedTasks(found, failedRemoteChecks(this.store), this.closingsOf(found)).map(this.withIntents((task) => ({ issue: task.issue_id }))),
-      issue: () => this.withPlanners(found, names).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id }))),
+      task: () => this.listedTasks(found, failedRemoteChecks(this.store), this.closingsOf(found)).map(this.withIntents((task) => ({ issue: task.issue_id }))).map(this.withBillings("task")),
+      issue: () => this.withPlanners(found, names).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id }))).map(this.withBillings("issue")),
       run: () => this.withDeliveries(this.withAmounts(found)),
       check: () => found,
     };

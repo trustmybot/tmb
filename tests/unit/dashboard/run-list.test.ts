@@ -9,7 +9,7 @@ const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): Lis
   kind: "run",
   id,
   title: null,
-  dimensions: { role: "worker", vendor: null, family: null, model: null, effort: null },
+  dimensions: { role: "worker", vendor: null, family: null, model: null, effort: null, billing: null },
   outcome: "finished",
   ending: null,
   host: "codex",
@@ -23,8 +23,8 @@ const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): Lis
   ...more,
 });
 const usd = (low: number) => () => [{ currency: "USD", low, high: low }];
-const opus = { role: "worker", vendor: "Anthropic", family: "Claude Opus", model: "opus", effort: "high" };
-const NO_ROLE = { role: null, vendor: null, family: null, model: null, effort: null };
+const opus = { role: "worker", vendor: "Anthropic", family: "Claude Opus", model: "opus", effort: "high", billing: "Subscription" };
+const NO_ROLE = { role: null, vendor: null, family: null, model: null, effort: null, billing: null };
 
 const ROWS = [
   row("old", 1, { title: "Task 10", tokens: () => 5, amount: usd(3), dimensions: opus }),

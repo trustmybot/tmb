@@ -1,4 +1,4 @@
-import { GitPullRequestIcon, IssueOpenedIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
+import { GitPullRequestIcon, IssueOpenedIcon, LinkExternalIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { IssueOfPullRequest, Row } from '../../api/index.ts';
 import {
@@ -36,6 +36,7 @@ import {
   useRepoRead,
   useSelectedAccount,
 } from '../../shared/index.ts';
+import { BILLING_FIELD } from '../../shared/filters/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { ChecksCell, NOT_READ, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
@@ -59,6 +60,7 @@ const pullRequestFilters = (rows: readonly Row[], account: string | null): reado
   { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
   { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
   intentField(intentsIn(rows)),
+  BILLING_FIELD,
 ];
 
 export const PULL_REQUEST_FILTERS = pullRequestFilters([], null);
@@ -98,6 +100,24 @@ function LinkedCell({ row }: { row: Row }) {
   );
 }
 
+/** As wide as this name and the icon need in the skin's own font, whatever repo a row names, so that the longest one never makes the list scroll sideways. */
+const REMOTE_WIDTH = "inline-grid before:invisible before:h-0 before:pr-4 before:content-['trustmybot/tmb#1345']";
+
+/** Its repo, cut when it is long and whole on hover, and its number, never cut. */
+function RemoteCell({ row }: { row: Row }) {
+  const name = pullRequestName(row);
+  const [repo, number] = name.split(/(?=#\d+$)/);
+  return (
+    <a href={String(row['url'])} title={name} target="_blank" rel="noreferrer noopener" className={`${ENTITY_LINK} ${REMOTE_WIDTH} whitespace-nowrap text-fg-muted`} onClick={(e) => e.stopPropagation()}>
+      <span className="flex w-0 min-w-full items-center">
+        <span className="min-w-0 truncate">{repo}</span>
+        {number !== undefined && <span className="shrink-0">{number}</span>}
+        <LinkExternalIcon size={12} className="ml-1 shrink-0" aria-label="opens on the remote" />
+      </span>
+    </a>
+  );
+}
+
 export const PULL_REQUEST_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: (r) => rank(STATE_ORDER, stateWord(r)), cell: (r) => <StatusWord value={pullRequestStatus(r)} /> },
   {
@@ -115,7 +135,7 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
       </>
     ),
   },
-  { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: pullRequestName, hideBelow: 'md', cell: (r) => <span className="text-fg-muted"><RemoteLink href={String(r['url'])}>{pullRequestName(r)}</RemoteLink></span> },
+  { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: pullRequestName, hideBelow: 'md', cell: (r) => <RemoteCell row={r} /> },
   plannerColumn('lg'),
   {
     key: 'author',

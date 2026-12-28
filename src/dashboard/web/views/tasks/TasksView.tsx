@@ -45,6 +45,7 @@ import {
   useListQuery,
   useRepoRead,
 } from '../../shared/index.ts';
+import { BILLING_FIELD } from '../../shared/filters/index.ts';
 
 export const TASK_STATES = ['in_progress', 'in_review', 'approved', 'failed', 'done', 'abandoned'] as const;
 
@@ -96,6 +97,7 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
     DELIVERY_FIELD,
     { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
     intentField(intentsIn(rows)),
+    BILLING_FIELD,
     { key: 'remote_check', label: 'Remote check', icon: CloudIcon, values: listValues('remote_checks'), name: (v) => REMOTE_CHECK_NAME[v] ?? v, order: Object.keys(REMOTE_CHECK_NAME) },
     timeRangeField({ key: 'closed', label: 'Closed', icon: CalendarIcon }, (r) => (typeof r['closed_at'] === 'string' ? r['closed_at'] : null)),
     { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },

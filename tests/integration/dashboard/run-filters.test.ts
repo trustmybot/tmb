@@ -1,12 +1,15 @@
 // Runs & Gates' list, Per Session and Per Day under every filter of the page and its search, run as
 // `tmb dashboard`: the three count the same agent runs, in their reads and on the page.
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
+import { parseRunFilters, parseRunSort, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Row } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { renderSteps } from "./api-fixtures.ts";
@@ -201,4 +204,46 @@ describe("the page", () => {
     const [none] = render([{ hash: "#/runs?role=reviewer&outcome=stopped&q=checkout", texts: ["No sessions match these filters", "No agent runs match these filters"] }]);
     expect(none!.text.split("Filters in force: Role: reviewer, Outcome: Stopped, search “checkout”.")).toHaveLength(4);
   });
+});
+
+test("a billing keeps the agent runs billed so, a custom endpoint and a local model never under Subscription, and no check or remote check", () => {
+  const BILLED: ReadonlyArray<[name: string, billing: string | null, provider: string | null]> = [
+    ["Subscription", "subscription", "anthropic"],
+    ["Anthropic API", "api", "anthropic"],
+    ["OpenRouter API", null, "openrouter"],
+    ["API", "api", null],
+    ["Custom endpoint", "subscription", "customEndpoint"],
+    ["Local", "subscription", "local"],
+    ["Not recorded", null, null],
+  ];
+  const record = openRecord();
+  const db = new Database(record.path);
+  try {
+    const { store } = record;
+    const repo_id = store.registerRepo({ kind: "human" }, ".");
+    const taskId = store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "Shop" }), title: "Checkout", state: "in_progress" });
+    const named = new Map(BILLED.map(([name, billing, provider]) => {
+      const id = store.appendRun(PLANNER, { role: "worker", taskId, startedAt: "2026-01-01T12:00:00.000Z" });
+      db.query("UPDATE runs SET billing = ?, provider = ? WHERE id = ?").run(billing, provider, id);
+      return [id, name] as const;
+    }));
+    store.appendCheckRun(PLANNER, { taskId, commitSha: COMMIT, startedAt: "2026-01-01T12:00:00.000Z" });
+    const syncer: Actor = { kind: "tmb", source: "syncer" };
+    const pull = store.mirror.createMirrored(syncer, "pull_request", { url: "https://github.com/o/r/pull/1", repo_id, state: "open", remote: "github.com/o/r", remote_id: "P1" });
+    store.recordFailedChecks(syncer, pull, [{ remoteId: "lint", name: "lint", headCommit: COMMIT, conclusion: "failure", endedAt: "2026-01-01T12:00:00.000Z", url: null }]);
+    const queries = new RecordQueries(db);
+    const list = (query: string) => {
+      const params = new URLSearchParams(query);
+      return queries.runList({ filters: parseRunFilters(params), sort: parseRunSort(params), offset: 0 });
+    };
+    const kept = (query: string) => list(query).rows.map(({ kind, row }) => (kind === "run" ? named.get(String(row.id)) : kind));
+    expect(kept("").toSorted()).toEqual([...named.values(), "check", "remote_check"].toSorted());
+    for (const [name] of BILLED) expect(kept(new URLSearchParams({ billing: name }).toString())).toEqual([name]);
+    expect(kept("billing=Local&billing=API").toSorted()).toEqual(["API", "Local"]);
+    expect(kept("billing=~none")).toEqual([]);
+    expect(list("billing=Local").offered.flatMap(({ billings }) => billings).toSorted()).toEqual([...named.values()].toSorted());
+  } finally {
+    db.close();
+    record.close();
+  }
 });

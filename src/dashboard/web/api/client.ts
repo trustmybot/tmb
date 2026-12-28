@@ -569,7 +569,7 @@ export interface RunListPage {
   matching: number;
   total: number;
   /** What the menus count: how many of the rows the search and the Model menu leave hold these values together. */
-  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; intents: Intent[]; count: number }>;
+  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; billings: string[]; intents: Intent[]; count: number }>;
   /** Every intent of the record, for the filter to name. */
   intents: Intent[];
 }
@@ -603,6 +603,8 @@ export interface InsightFilterOptions {
   family: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
+  /** By name, such as "Subscription" or "OpenRouter API". */
+  billing: InsightFilterOption[];
   /** By issue id, every intent of the repo's issues, those with no run included. */
   intent: InsightFilterOption[];
   /** Every intent of the record, for the filter to name. */

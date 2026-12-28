@@ -64,6 +64,7 @@ import {
   useRepoFilter,
   useRepoRead,
 } from '../../shared/index.ts';
+import { BILLING_FIELD } from '../../shared/filters/index.ts';
 
 export const GATE_DECISION_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },
@@ -174,6 +175,7 @@ const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
   ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
+  BILLING_FIELD,
   { ...intentField(intents), filteredByRead: true },
   { key: 'stop_cause', label: 'Stop cause', icon: StopIcon, values: textValues('stop_cause'), name: capitalized, chipOnly: true, filteredByRead: true },
   timeRangeField({ key: 'started', label: 'Started', icon: CalendarIcon, filteredByRead: true }, (r) => (typeof r['started_at'] === 'string' ? r['started_at'] : null)),
@@ -185,7 +187,7 @@ export const RUN_FILTERS = runFilters([]);
 export const RUN_FILTER_PAIRS: readonly FilterPair[] = [['role', 'host']];
 
 /** The filters whose choice narrows what the Model menu counts. */
-const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
+const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'billing' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 

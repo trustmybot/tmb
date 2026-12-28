@@ -192,6 +192,6 @@ test("both tabs draw them: a panel per measure and role with the change in words
   expect(prompts!.labels.join("\n")).toContain("reviews until first pass 2, 95% interval 1 to 3, on 2 reviewed pull requests and tasks, too few to compare, of 14 runs; against the version before: too few to compare");
   expect(quality!.found[STRIPS]).toEqual(["Tasks", "Pull requests"]);
   expect(quality!.text).toContain("13 of 25 tasks · 95% interval 33% to 70%");
-  expect(quality!.text).toContain("a task or a pull request has no one role, model or effort");
+  expect(quality!.text).toContain("a task or a pull request has no one role, model, effort or billing");
   expect(quality!.labels.join("\n")).toContain("New 0: 2 runs, 105 output tokens, failed its first check or was reopened");
 });

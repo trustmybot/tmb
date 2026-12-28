@@ -486,9 +486,10 @@ describe("the filters", () => {
   });
 
   test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
-    type Options = Record<"role" | "vendor" | "family" | "model" | "effort", Array<{ value: string | null; runs: number; sessions: number }>>;
+    type Options = Record<"role" | "vendor" | "family" | "model" | "effort" | "billing", Array<{ value: string | null; runs: number; sessions: number }>>;
     expect(await read<Options & { intent: Options["role"]; intents: Intent[]; granularity: string }>("filters")).toEqual({
       granularity: "week",
+      billing: [{ value: "Not recorded", runs: 5, sessions: 0 }],
       role: [
         { value: "worker", runs: 3, sessions: 0 },
         { value: "planner", runs: 1, sessions: 0 },
