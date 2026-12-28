@@ -1,18 +1,13 @@
 import type { LiveRun, LiveTask, Row } from '../../api/index.ts';
-import { Avatar, Badge, badge, capitalized, type Column, DataTable, entityLink, MUTED_DASH, PULL_REQUEST_COLUMN } from '../../shared/index.ts';
-import { hostWords, runState } from './runState.ts';
+import { agentAuthor, AuthorLine, Badge, badge, capitalized, type Column, DataTable, entityLink, MUTED_DASH, PULL_REQUEST_COLUMN } from '../../shared/index.ts';
+import { runState } from './runState.ts';
 
 const REPO_COLUMN: Column = { key: 'repo', header: 'Repo' };
 
 const latestRun = (r: Row) => {
   const task = r as LiveTask;
   if (task.run_role === null) return <span className="text-fg-muted">No run yet</span>;
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <Avatar author={task.run_role} size="small" />
-      {capitalized(task.run_role)} · {hostWords(task.run_host)}
-    </span>
-  );
+  return <AuthorLine author={agentAuthor({ role: task.run_role, host: task.run_host, session: task.run_session, words: capitalized(task.run_role) })} withApp />;
 };
 
 function columns(open: ReadonlyMap<string, LiveRun>, now: number, withRepo: boolean): Column[] {

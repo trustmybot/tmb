@@ -1,7 +1,7 @@
 // The Comments container of an issue's page: its description, then its decisions, notes and mirrored comments, each folded to its first line.
 import type { ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
-import { authorName, Avatar, entryHref, EntryRow, exactCount, MARKER } from '../../shared/index.ts';
+import { type Author, AuthorChip, AuthorName, authorOf, entryHref, EntryRow, exactCount, MARKER, namedAuthor } from '../../shared/index.ts';
 import { firstLine, Label, type LabelVariant, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Section } from '../tasks/index.ts';
 import { openedAt } from './remote.tsx';
@@ -12,7 +12,7 @@ const SHORT_NOTE = 90;
 const NO_DESCRIPTION = 'No description provided.';
 const NO_TEXT = 'No text to show';
 
-type Comment = { id: string; kind: ReactNode; author: string; at: unknown; body: string; folds: boolean };
+type Comment = { id: string; kind: ReactNode; author: Author; at: unknown; body: string; folds: boolean };
 
 const KIND_NAME: Readonly<Record<string, string>> = { note: 'Note', comment: 'Mirrored comment' };
 
@@ -33,6 +33,8 @@ export const isCompactNote = (row: Row): boolean => {
   return row['kind'] === 'note' && body.length < SHORT_NOTE && firstLine(body) === body;
 };
 
+const writerOf = (row: Row): Author => authorOf(row) ?? namedAuthor('');
+
 const byTime = (a: Row, b: Row) => Date.parse(String(openedAt(a))) - Date.parse(String(openedAt(b))) || (String(a['id']) < String(b['id']) ? -1 : 1);
 
 function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId, rail, below }: { comment: Comment; issueId: string; rail: boolean; below: ReactNode }) {
@@ -43,7 +45,7 @@ function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId,
       oneLine
       rail={rail}
       below={below}
-      marker={<Avatar author={author} size={MARKER.avatar} />}
+      marker={<AuthorChip author={author} size={MARKER.avatar} />}
       summary={
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
           <span data-first-line className={`min-w-0 grow basis-1/2 ${folds ? 'truncate' : 'break-words'}`}>
@@ -51,7 +53,7 @@ function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId,
           </span>
           <span data-comment-facts className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
             {kind}
-            <span className="font-semibold text-fg">{authorName(author)}</span>
+            <span className="font-semibold text-fg"><AuthorName author={author} /></span>
             <a href={entryHref(`issues/${encodeURIComponent(issueId)}`, id)} title="Link to this entry" className="hover:underline" onClick={(e) => e.stopPropagation()}>
               <RelativeTime value={at} />
             </a>
@@ -69,11 +71,11 @@ export function Comments({ issue, comments, inForce, below, children }: { issue:
   const issueId = String(issue['id']);
   const description = String(issue['body'] ?? '');
   const entries: Comment[] = [
-    { id: DESCRIPTION, kind: <Label variant="secondary">Description</Label>, author: String(issue['author'] ?? ''), at: openedAt(issue), body: description, folds: description.trim() !== '' },
+    { id: DESCRIPTION, kind: <Label variant="secondary">Description</Label>, author: writerOf(issue), at: openedAt(issue), body: description, folds: description.trim() !== '' },
     ...[...comments].sort(byTime).map((row) => ({
       id: String(row['id']),
       kind: <Kind of={row} inForce={inForce} />,
-      author: String(row['author']),
+      author: writerOf(row),
       at: openedAt(row),
       body: String(row['body'] ?? ''),
       folds: !isCompactNote(row),

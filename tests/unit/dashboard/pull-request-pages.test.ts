@@ -230,6 +230,23 @@ describe("a pull request's page", () => {
     }
   });
 
+  test("says who opened it: a person on the remote by their account, a planner by its app's logo and its session's name, or Planner with no session", () => {
+    const session = store.openSession({ host: "codex", hostSessionId: "own", role: "planner" });
+    store.sessions.setHostName(PLANNER, session, "Dashboard");
+    const openedBy = (number: number, actor: Actor) => store.mirror.createMirrored(actor, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: `P${number}` });
+    const named = openedBy(61, { kind: "agent", role: "planner", host: "codex", session });
+    const unnamed = openedBy(62, { kind: "agent", role: "planner", host: "codex" });
+    const authorOf = (id: string) => renderToStaticMarkup(createElement("p", null, PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "author").cell(queries.pullRequests().find((row) => row.id === id)!)));
+    for (const [id, name] of [[named, "Dashboard"], [unnamed, "Planner"]] as const) {
+      expect(textOf(authorOf(id))).toBe(name);
+      for (const markup of [authorOf(id), page(id)]) expect(markup).toContain('aria-label="Codex" title="Codex" data-app-logo="codex"');
+      expect(textOf(page(id))).toContain(` by ${name}`);
+    }
+    expect(textOf(authorOf(ids.task))).toBe("ADada");
+    expect(authorOf(ids.task)).not.toContain("data-app-logo");
+    expect(textOf(authorOf(ids.nothing))).toBe("—");
+  });
+
   test("is headed by its title, with its branches, its times and its author, and by its repo and number when no title is stored", () => {
     const id = pullRequest(21, { title: "Draw the chart", head_branch: "feat/draw", base_branch: "dev", state: "merged", author: "ada", remote_created_at: "2026-12-19T10:00:00Z", remote_merged_at: "2026-12-20T10:00:00Z" });
     const markup = page(id);
@@ -410,8 +427,9 @@ describe("a pull request's issues and tasks", () => {
     const section = container(page(ids.branch), "Tasks");
     expect(rowsOf(section)).toEqual([
       { state: "in_progress", text: `|Task|Own pull request|${IN_PROGRESS}|Issue |The goal|` },
-      { state: "in_progress", text: `|Task|On the branch|${IN_PROGRESS}|Claude Code · opus · took 6 min · 1 run · |abcdef1| · |Issue |The goal|` },
+      { state: "in_progress", text: `|Task|On the branch|${IN_PROGRESS}|opus · took 6 min · 1 run · |abcdef1| · |Issue |The goal|` },
     ]);
+    expect(section).toContain('<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code"');
     expect(section).toContain(`<a href="#/tasks/${ids.branchTask}" title="On the branch"`);
     expect(section).toContain(`href="#/issues/${ids.issue}"`);
     expect(section).toContain("octicon-");

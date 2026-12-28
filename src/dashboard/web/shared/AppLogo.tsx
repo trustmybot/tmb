@@ -1,4 +1,5 @@
 // The logo of the app a session runs in, always in the text colour. The logos are their owners' trademarks: THIRD_PARTY_NOTICES.md.
+import type { ReactNode } from 'react';
 import { AVATAR_SIZE, AvatarTile, type AvatarSize } from './Avatar.tsx';
 import { hostWords } from './hosts.ts';
 
@@ -58,3 +59,12 @@ export function AppLogo({ host, size = 'text', isNamedBeside = false }: { host: 
     </AvatarTile>
   );
 }
+
+/** Text its app's bare logo stands before; an app with no logo is in words, set apart by a dot. */
+export const AfterApp = ({ host, isNamedBeside = false, children }: { host: string | null; isNamedBeside?: boolean; children: ReactNode }) => (
+  <>
+    <AppLogo host={host} isNamedBeside={isNamedBeside} />
+    {!hasAppLogo(host) && !isNamedBeside && ' · '}
+    {children}
+  </>
+);

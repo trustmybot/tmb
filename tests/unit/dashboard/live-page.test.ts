@@ -24,11 +24,11 @@ const NOT_LIVE = { live: false, live_by: null } as const;
 const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
-  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
+  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), author_session: null, ...extra,
 });
 const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", pull_request: null, repo: null,
-  run_id: "1", run_role: "worker", run_host: "codex", run_outcome: null, run_ended_at: null, ...extra,
+  run_id: "1", run_role: "worker", run_host: "codex", run_session: null, run_outcome: null, run_ended_at: null, ...extra,
 });
 const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown, inWorkspace: false }));
@@ -83,8 +83,13 @@ describe("the Live page", () => {
     expect(heading({ name: "You" })).toBe("bro “You”");
   });
 
-  test("each run has its role, host, model, effort, linked task, its issue and hours and minutes", () => {
-    for (const words of ["Worker", "Reviewer", "Claude Code · gpt-x · high effort", "Codex · gpt-x · high effort", "The issue", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
+  test("each run has its role, its app's bare logo, model, effort, linked task, its issue and hours and minutes", () => {
+    for (const words of ["Worker", "Reviewer", "gpt-x · high effort", "The issue", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
+    for (const [id, app] of [["1", "Claude Code"], ["2", "Codex"]]) {
+      const row = html.slice(html.indexOf(`data-live-run="${id}"`));
+      expect(row.slice(0, row.indexOf("gpt-x"))).toMatch(new RegExp(`<span role="img" aria-label="${app}" title="${app}"[^>]*><svg[^>]*>.*</svg></span>$`, "s"));
+      expect(textOf(row.slice(0, row.indexOf("gpt-x")))).not.toContain(app);
+    }
     expect(html).toContain('href="#/tasks/T1"');
     expect(html.slice(0, html.indexOf("<table"))).toContain('href="#/issues/I1"');
   });
@@ -109,9 +114,24 @@ describe("the Live page", () => {
     expect(html.indexOf('data-live-run="3"')).toBeGreaterThan(html.indexOf("No session recorded"));
   });
 
-  test("the table gives each task its state and its latest run's role, host and state", () => {
+  test("the table gives each task its state and its latest run's role, app and state", () => {
     const table = textOf(html.slice(html.indexOf("<table")));
-    for (const words of ["Task 1", "in review", "The issue", "Reviewer · Codex", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
+    for (const words of ["Task 1", "in review", "The issue", "Reviewer ", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
+    expect(table).not.toContain("Codex");
+    expect(html.slice(html.indexOf("<table"))).toMatch(/lucide-search-code.*Reviewer <span role="img" aria-label="Codex" title="Codex"/s);
+  });
+
+  test("a planner's own run and a task it ran last show its app's logo on the chip and its session's name, or Planner with no session", () => {
+    const own = { address: "dashboard", host: "codex", name: "Dashboard", started_at: ago(180), told_by: "name" } as const;
+    const planner = { role: "planner", host: "codex" };
+    const shown = (session: typeof own | null) => render(work({ runs: [run("1", null, { ...planner, author_session: session })], tasks: [task({ run_id: "9", run_role: "planner", run_session: session })] }));
+    for (const [session, name] of [[own, "Dashboard"], [null, "Planner"]] as const) {
+      const markup = shown(session);
+      const chipAndName = new RegExp(`<span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5[^"]*"><svg[^>]*><path[^>]*></path></svg></span><span class="[^"]*">${name}</span>`);
+      expect(markup.slice(0, markup.indexOf("<table"))).toMatch(chipAndName);
+      expect(markup.slice(markup.indexOf("<table"))).toMatch(chipAndName);
+      expect(markup).not.toContain("lucide-cpu");
+    }
   });
 
   test("the table gives each task its pull request by number and state in words, or says it is in none yet", () => {

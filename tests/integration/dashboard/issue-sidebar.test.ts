@@ -123,7 +123,7 @@ describe("what the sidebar shows", () => {
     expect(view!.selects).toBe(0);
   });
 
-  test("the values the issue has, and each participant once by name", async () => {
+  test("the values the issue has, and each participant once, a planner with no session as Planner", async () => {
     const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
     const { sections } = view!;
     expect(sections["Assignees"]).toContain("zax");
@@ -131,7 +131,7 @@ describe("what the sidebar shows", () => {
     expect(sections["Type"]).toContain("feature");
     expect(sections["Priority"]).toContain("High");
     expect(sections["Milestone"]).toContain(SEED.milestone);
-    expect(sections["Participants"]).toBe("ParticipantsplannerUser");
+    expect(sections["Participants"]).toBe("ParticipantsPlannerUser");
   });
 
   test("each relationship as a link with its state, sub-issues closed of total in words, and no removed link", async () => {

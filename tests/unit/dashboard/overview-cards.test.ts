@@ -121,10 +121,11 @@ const run = (id: string, running: boolean, extra: Record<string, unknown> = {}):
 };
 
 describe("Live activity", () => {
-  test("a running row has the running badge, its role, linked task, host and model, and an elapsed time", () => {
+  test("a running row has the running badge, its role, linked task, its app's bare logo and model, and an elapsed time", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("a", true), run("b", false)], error: null } }));
     expect(html).toContain('href="#/tasks/task-a"');
-    expect(textOf(html)).toContain("claude-code · opus");
+    expect(html).toMatch(/<span role="img" aria-label="Claude Code" title="Claude Code"[^>]*><svg[^>]*><path[^>]*><\/path><\/svg><\/span>opus</);
+    expect(textOf(html)).not.toMatch(/claude/i);
     expect(html).toContain('data-status-tone="run"');
     expect(html).toContain('class="sr-only">running for 2 minutes<');
     expect(textOf(html)).toContain("finished");
@@ -133,7 +134,7 @@ describe("Live activity", () => {
 
   test("a run whose model is not reported yet shows it as asked for, not as run on", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("d", true, { model: null, requested_model: "sonnet" })], error: null } }));
-    expect(textOf(html)).toContain("claude-code · asked: sonnet");
+    expect(textOf(html)).toContain("asked: sonnet");
   });
 
   test("a run with no host or model shows neither, and a run on no task says so", () => {

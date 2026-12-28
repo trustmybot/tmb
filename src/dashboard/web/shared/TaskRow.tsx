@@ -10,7 +10,6 @@ import { Badge } from './Badge.tsx';
 import { durationText, ENTITY_LINK, hrefFor, Sha } from './columns.tsx';
 import { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
 import { Facts } from './Facts.tsx';
-import { hostWords } from './hosts.ts';
 import { TaskTokens } from './usage.tsx';
 
 const DOCS_KIND = 'docs';
@@ -32,7 +31,7 @@ function TaskHead({ task, wraps = false }: { task: LinkedTask; wraps?: boolean }
 
 /** The facts the record holds of a task, in the order the row shows them; one it lacks is null. */
 const taskFacts = (task: PullRequestTask): ReactNode[] => [
-  ...hostAndModel(task, hostWords),
+  hostAndModel({ ...task }),
   task.closed_at ? <>closed <RelativeTime value={task.closed_at} /></> : null,
   task.work_ms === null ? null : `took ${durationText(task.work_ms)}`,
   task.agent_runs > 0 ? `${task.agent_runs} ${task.agent_runs === 1 ? 'run' : 'runs'}` : null,

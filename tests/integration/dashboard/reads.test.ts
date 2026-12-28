@@ -4,10 +4,11 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SEED } from "./record.ts";
-import { api, type ApiFailure, base, type GraphRead, ids, onceBuilt, realFetch, startServer, stopServer, WEB } from "./server.ts";
+import { onRecordAt, SEED } from "./record.ts";
+import { api, type ApiFailure, base, type GraphRead, ids, onceBuilt, projectDir, realFetch, startServer, stopServer, WEB } from "./server.ts";
 import type { DiagramResult, FileResult, FunctionResult, SearchHit, TreeResult } from "../../../src/dashboard/graph/code-graph-types.ts";
-import type { DatabaseOverview } from "../../../src/engine/index.ts";
+import type { Actor, DatabaseOverview } from "../../../src/engine/index.ts";
+import { writeGateDecision } from "../../lib/record-rows.ts";
 import type { IssueDetail, Row, Summary, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
 
 /** One day of the run measures, as the days read answers it; the record's queries type it as a plain row. */
@@ -92,7 +93,7 @@ describe("the API reads the record", () => {
   test("issues and one issue in full", async () => {
     const list = await api<Row[]>("issues");
     const issue = list.find((i) => i.id === ids.issueId);
-    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner", type: "feature", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"] });
+    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner", author_session: null, type: "feature", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"] });
     expect(list.find((i) => i.id === ids.closedIssueId)).toMatchObject({ type: null, priority: null, labels: [], assignees: [] });
     expect(list.find((i) => i.id === ids.closedIssueId)).toMatchObject({ state: "closed", author: "human" });
     // A mirrored issue names the remote account that opened it, and its age is the remote's.
@@ -144,7 +145,7 @@ describe("the API reads the record", () => {
     expect(runs.find((r) => r.role === "reviewer")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api<Row[]>("runs?limit=1")).toHaveLength(1);
     expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed", feature_id: ids.featureId, feature_name: SEED.featureName });
-    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
+    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker", author_session: null });
     for (const gone of ["api/audit", "api/features"]) expect((await realFetch(new URL(gone, base))).status).toBe(404);
     expect(typeof (await api<{ data_version: number }>("version")).data_version).toBe("number");
   });
@@ -258,5 +259,31 @@ describe("the API reads the code graph", () => {
       const res = await realFetch(new URL(`api/${route}`, base));
       expect(res.status).toBe(404);
     }
+  });
+});
+
+// Last, as it adds to the record the tests above count.
+describe("who made a row", () => {
+  test("a row a planner's session made carries that session, for issues, comments, tasks, runs and gate decisions, and a worker's run in it does not", async () => {
+    const made = onRecordAt(projectDir(), (store) => {
+      const session = store.openSession({ host: "codex", hostSessionId: "named", role: "planner" });
+      const planner: Actor = { kind: "agent", role: "planner", host: "codex", session };
+      store.sessions.setHostName(planner, session, "Dashboard");
+      const issueId = store.createIssue(planner, { title: "Made in a session", body: "" });
+      store.appendComment(planner, { issueId, kind: "note", body: "Noted." });
+      const taskId = store.appendTask(planner, { issueId, title: "Started in a session" });
+      const ownRun = store.appendRun(planner, { taskId, role: "planner" });
+      const workerRun = store.appendRun(planner, { taskId, role: "worker" });
+      writeGateDecision(store, planner, { event: "PreToolUse", decision: "allow", reason: "" });
+      return { issueId, taskId, ownRun, workerRun };
+    }, false);
+    const session = { host: "codex", name: "Dashboard", told_by: "name" };
+    const one = (rows: Row[], id: string) => rows.find((row) => row.id === id);
+    expect(one(await api<Row[]>("issues"), made.issueId)).toMatchObject({ author: "planner", author_session: session });
+    const issue = await api<IssueDetail>(`issues/${made.issueId}`);
+    for (const row of [issue.issue, issue.comments[0]!, one(await api<Row[]>("tasks"), made.taskId)!, (await api<TaskDetail>(`tasks/${made.taskId}`)).task, (await api<Row[]>("gate-decisions"))[0]!]) expect(row).toMatchObject({ author_session: session });
+    const runs = await api<Row[]>("runs");
+    expect(one(runs, made.ownRun)).toMatchObject({ role: "planner", author_session: session });
+    expect(one(runs, made.workerRun)).toMatchObject({ role: "worker", author_session: null });
   });
 });

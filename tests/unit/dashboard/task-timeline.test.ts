@@ -121,7 +121,7 @@ describe("the Runs & Gates container", () => {
     const findings = [{ text: "It drops the last row.", blocking: true }, { text: "Names read well.", blocking: false }];
     const failed = html({ reviews: [review("v1", "11:10", reviewer("r1", "11:00", "11:20"), { verdict: "fail", findings })] });
     const passed = html({ reviews: [review("v1", "11:10", null)] });
-    for (const text of ["Review 1", "failed", "2 findings, 1 blocking", "Blocking", "It drops the last row.", "Not blocking", "codex", "opus", "took 20 min"]) expect(failed).toContain(text);
+    for (const text of ["Review 1", "failed", "2 findings, 1 blocking", "Blocking", "It drops the last row.", "Not blocking", 'data-app-logo="codex"', "opus", "took 20 min"]) expect(failed).toContain(text);
     expect(failed).toContain("#/runs?q=r1");
     expect(passed).toContain("passed");
     expect(passed).toContain("No findings.");
@@ -132,20 +132,40 @@ describe("the Runs & Gates container", () => {
   test("labels a panel report as one, with its findings, host and model, and never as a pass or a fail", () => {
     const findings = [{ text: "It drops the last row.", blocking: true }];
     const report = html({ reviews: [review("v1", "11:10", reviewer("r1", "11:00", "11:20"), { verdict: "panel", findings })] });
-    for (const text of ["Panel report", "1 finding, 1 blocking", "It drops the last row.", "codex", "opus"]) expect(report).toContain(text);
+    for (const text of ["Panel report", "1 finding, 1 blocking", "It drops the last row.", 'data-app-logo="codex"', "opus"]) expect(report).toContain(text);
     const answered = [{ text: "Found by codex, gpt: slow. Answer: holds: measured", blocking: false, answers: { review: "v0", note: "holds: measured" } }];
     expect(html({ reviews: [review("v2", "11:10", reviewer("r2", "11:00", "11:20"), { verdict: "panel", findings: answered })] })).toContain("Panel answer");
     const summary = report.slice(0, report.indexOf("</summary>"));
     for (const text of ["Review 1", "passed", "failed"]) expect(summary).not.toContain(text);
   });
 
-  test("draws the planner on its ruling on a panel, and the reviewer on any other review", () => {
-    const avatar = (author: string) => renderToStaticMarkup(createElement(Avatar, { author }));
-    const by = (role: string) => html({ reviews: [review("v1", "11:10", null, { created_by: { kind: "agent", role, host: "claude-code" } })] });
-    expect(avatar("planner")).not.toBe(avatar("reviewer"));
-    expect(by("planner")).toContain(avatar("planner"));
-    expect(by("reviewer")).toContain(avatar("reviewer"));
-    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain(avatar("reviewer"));
+  const session = { address: null, host: "claude-code", name: "Dashboard", started_at: at("08:00"), told_by: "name" };
+  const planner = { kind: "agent", role: "planner", host: "claude-code" };
+  const LOGO_CHIP = '<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code" class="[^"]*size-10';
+
+  test("draws the planner's app on its ruling on a panel, with its session's name, and the reviewer on any other review", () => {
+    const icon = renderToStaticMarkup(createElement(Avatar, { author: "reviewer" }));
+    const by = (more: Row) => html({ reviews: [review("v1", "11:10", null, more)] });
+    for (const [author_session, name] of [[session, "Dashboard"], [null, "Planner"]] as const) {
+      const ruling = by({ created_by: planner, author: "planner", author_session });
+      expect(ruling).toMatch(new RegExp(LOGO_CHIP));
+      expect(textOf(ruling)).toContain(`by ${name}`);
+      expect(ruling).not.toContain(icon);
+    }
+    expect(by({ created_by: { ...planner, role: "reviewer" }, author: "reviewer", author_session: null })).toContain(icon);
+    expect(by({})).toContain(icon);
+  });
+
+  test("a planner's run on the task is by its session, or by Planner with none, and a subagent's by its role beside its app's bare logo", () => {
+    const ran = (more: Row) => html({ runs: [run("r1", "10:00", "10:30", more)] });
+    for (const [author_session, name] of [[session, "Dashboard"], [null, "Planner"]] as const) {
+      const markup = ran({ role: "planner", created_by: planner, author_session });
+      expect(textOf(markup)).toContain(`Run by ${name}`);
+      expect(markup).toMatch(new RegExp(LOGO_CHIP));
+    }
+    const auditor = ran({ role: "auditor", host: "codex", model: "gpt-x" });
+    expect(textOf(auditor)).toContain("Run by the auditor");
+    expect(auditor).toMatch(/<span role="img" aria-label="Codex" title="Codex"[^>]*><svg[^>]*><path[^>]*><\/path><\/svg><\/span>gpt-x/);
   });
 
   test("marks a review of several tasks with how many tasks share it, and not so a review of the task", () => {
@@ -192,7 +212,7 @@ describe("the Runs & Gates container", () => {
 
   test("shows a worker run's facts and link, and running with no length while it has no end", () => {
     const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", usage: { total: 48_563, kinds: [{ kind: "input", tokens: 1_200 }, { kind: "cache read", tokens: 47_363 }] } })] });
-    for (const text of ["Work 1", "stopped", "max turns", "claude-code", "opus (asked: best)", "took 30 min", "tmb-worker", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
+    for (const text of ["Work 1", "stopped", "max turns", 'data-app-logo="claude-code"', "opus (asked: best)", "took 30 min", "tmb-worker", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
     const open = html({ runs: [run("w1", "10:00", null)] });
     expect(open).toContain("running");
     expect(open).not.toContain("took");

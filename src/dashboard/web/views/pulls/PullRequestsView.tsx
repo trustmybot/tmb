@@ -3,7 +3,9 @@ import { useMemo } from 'react';
 import type { IssueOfPullRequest, Row } from '../../api/index.ts';
 import {
   applyFilters,
-  Avatar,
+  authorCell,
+  authorOf,
+  authorText,
   capitalized,
   checksStatus,
   type Column,
@@ -20,7 +22,6 @@ import {
   loginAsSpelled,
   Loading,
   matchesSearch,
-  MUTED_DASH,
   NamedLink,
   NO_VALUE,
   ONLY_BELOW_MD,
@@ -118,15 +119,11 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
     key: 'author',
     header: 'Author',
     hideBelow: 'md',
-    cell: (r) =>
-      r['author'] ? (
-        <span className="inline-flex items-center gap-1.5">
-          <Avatar author={String(r['author'])} size="small" />
-          {String(r['author'])}
-        </span>
-      ) : (
-        MUTED_DASH
-      ),
+    sortValue: (r) => {
+      const author = authorOf(r);
+      return author === null ? undefined : authorText(author);
+    },
+    cell: authorCell,
   },
   {
     key: 'checks',

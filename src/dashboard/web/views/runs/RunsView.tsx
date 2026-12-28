@@ -4,7 +4,9 @@ import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Int
 import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
-  Avatar,
+  AppLogo,
+  type Author,
+  AuthorCell,
   Badge,
   capitalized,
   type Column,
@@ -24,6 +26,7 @@ import {
   type FilterPair,
   intentField,
   MODEL_FIELDS,
+  namedAuthor,
   ModelMenu,
   modelTokensCell,
   NO_MODEL_CELL,
@@ -34,6 +37,7 @@ import {
   repoRead,
   ReviewedDelivery,
   runAmountCell,
+  runAuthor,
   runDurationCell,
   runModelText,
   runTokensCell,
@@ -252,25 +256,23 @@ const taskCell = entityLink('task', 'task_id', 'task_title');
 /** A column that says nothing of a remote check, which no agent runs: its cell is empty there. */
 const localOnly = (column: Column): Column => ({ ...column, cell: (r) => (isRemoteCheck(r) ? null : column.cell!(r)) });
 
+/** Who ran the row; null when it names no one. */
+function whoRan(r: Row): Author | null {
+  if (!r['role']) return null;
+  return isCheck(r) && hostOf(actorOf(r)) === null ? namedAuthor(String(r['role'])) : runAuthor(r);
+}
+
 export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'kind', header: 'Kind', cell: (r) => <KindCell kind={r['kind']} /> },
   localOnly({
     key: 'role',
     header: 'Role',
-    cell: (r) =>
-      r['role'] ? (
-        <span className="inline-flex items-center gap-1.5">
-          <Avatar author={String(r['role'])} size="small" />
-          {authorName(String(r['role']))}
-        </span>
-      ) : (
-        muted(null)
-      ),
+    cell: (r) => <AuthorCell author={whoRan(r)} />,
   }),
   { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
   { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : r['delivery'] ? <ReviewedDelivery delivery={r['delivery'] as WorkDelivery} /> : taskCell(r)) },
   localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
-  localOnly({ key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '3xl' }),
+  localOnly({ key: 'host', header: 'Host', cell: (r) => (r['host'] ? <AppLogo host={String(r['host'])} /> : muted(null)), hideBelow: '3xl' }),
   localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
   localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'xl' })),
   localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'laptop' }),

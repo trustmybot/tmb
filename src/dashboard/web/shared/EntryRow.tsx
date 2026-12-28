@@ -2,8 +2,10 @@
 // holds its details. A timeline joins its entries by a rail.
 import type { Icon } from '@primer/octicons-react';
 import { type ComponentProps, type ReactNode, useId } from 'react';
-import type { Actor } from '../api/index.ts';
+import type { Row } from '../api/index.ts';
 import { Disclosure } from '../ui/index.ts';
+import { AfterApp, AppLogo } from './AppLogo.tsx';
+import { runAuthor } from './Author.tsx';
 import { runModelText } from './columns.tsx';
 import { OwnFolds, useFold, useScrollWhenLinked } from './folds.tsx';
 
@@ -18,11 +20,12 @@ export const MarkerTile = ({ icon: MarkerIcon }: { icon: Icon }) => (
 
 export const ENTRY_INSET = 'px-4 py-2';
 
-/** The host and the model an agent ran on, each null when the record names none; `hostName` writes the host. */
-export function hostAndModel(run: { host?: unknown; model?: unknown; requested_model?: unknown; created_by?: unknown }, hostName: (host: string) => string = String): (string | null)[] {
-  const actor = run.created_by as Actor | null | undefined;
-  const host = run.host ?? (actor?.kind === 'agent' ? actor.host : null);
-  return [host ? hostName(String(host)) : null, runModelText(run.model, run.requested_model)];
+/** What an agent ran on, as one fact: its app's bare logo, then its model; null when the record names neither. */
+export function hostAndModel(run: Row): ReactNode {
+  const host = runAuthor(run).agent!.host;
+  const model = runModelText(run['model'], run['requested_model']);
+  if (!host) return model;
+  return model === null ? <AppLogo host={host} /> : <AfterApp host={host}>{model}</AfterApp>;
 }
 
 type RailEntryProps = {

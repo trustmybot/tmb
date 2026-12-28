@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
 import type { LiveRun, LiveSession } from '../../api/index.ts';
-import { AppLogo, Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, isAppInWords, ReviewedDelivery, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
+import { AfterApp, agentAuthor, AppLogo, AuthorChip, AuthorName, Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, isAppInWords, PLANNER, ReviewedDelivery, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
-import { hostWords, runState } from './runState.ts';
+import { runState } from './runState.ts';
 
 const MODEL_NOT_RECORDED = 'model not recorded';
-const PLANNER = 'planner';
 const NO_REPO_LABEL = 'No repo';
 const PROJECT_ROOT = '.';
 const ROOT_FOLDER_LABEL = 'Whole workspace';
@@ -26,7 +25,8 @@ function placeWords({ launch_folder: folder, repos }: LiveSession, inWorkspace: 
 
 function RunRow({ run, now }: { run: LiveRun; now: number }) {
   const { status, words } = runState(run, now);
-  const ranOn = [hostWords(run.host), runModelText(run.model, run.requested_model) ?? MODEL_NOT_RECORDED, run.effort && `${run.effort} effort`].filter(Boolean).join(' · ');
+  const author = agentAuthor({ role: run.role, host: run.host, session: run.author_session, words: capitalized(run.role) });
+  const modelAndEffort = [runModelText(run.model, run.requested_model) ?? MODEL_NOT_RECORDED, run.effort && `${run.effort} effort`].filter(Boolean).join(' · ');
   return (
     <BoxRow
       data-live-run={run.id}
@@ -39,8 +39,10 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
       </span>
       <span className="min-w-0">
         <span className="flex min-w-0 items-center gap-1.5 font-semibold text-fg">
-          <Avatar author={run.role} size="small" />
-          <span className="shrink-0">{capitalized(run.role)}</span>
+          <AuthorChip author={author} />
+          <span className="max-w-1/2 shrink-0 truncate">
+            <AuthorName author={author} />
+          </span>
           <span aria-hidden="true" className="font-normal text-fg-muted">·</span>
           {run.delivery ? (
             <span className="min-w-0 truncate font-normal">
@@ -54,7 +56,9 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
             </a>
           )}
         </span>
-        <span className="block break-words text-xs text-fg-muted">{ranOn}</span>
+        <span className="block break-words text-xs text-fg-muted">
+          <AfterApp host={run.host}>{modelAndEffort}</AfterApp>
+        </span>
         {run.issue_id !== null && (
           <a href={hrefFor('issue', run.issue_id)} className={`${ENTITY_LINK} block truncate text-xs`} title="Issue">
             {run.issue_title || run.issue_id}

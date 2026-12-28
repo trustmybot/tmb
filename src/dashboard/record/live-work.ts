@@ -17,6 +17,8 @@ export type LiveRun = RunSigns & {
   issue_id: string | null;
   issue_title: string | null;
   started_at: string;
+  /** The session of a planner's own run; null for any other role's. */
+  author_session: NamedSession | null;
 };
 
 /**
@@ -38,6 +40,8 @@ export type LiveTask = {
   run_id: string | null;
   run_role: string | null;
   run_host: string | null;
+  /** The session of a latest run that is a planner's own. */
+  run_session: NamedSession | null;
   run_outcome: string | null;
   run_ended_at: string | null;
 };

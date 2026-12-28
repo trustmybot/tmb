@@ -2,6 +2,8 @@ import { type ReactNode, useRef } from 'react';
 import { CommentIcon, IssueOpenedIcon, NoteIcon } from '@primer/octicons-react';
 import { type IssueTaskShare, type PullRequestDetail, type PullRequestTask, type Row, type ShownRemoteEdit, type TitledState, useApi } from '../../api/index.ts';
 import {
+  AuthorLine,
+  authorOf,
   Badge,
   branchPlace,
   capitalized,
@@ -145,6 +147,7 @@ function PullRequestSidebar({ detail }: { detail: PullRequestDetail }) {
   const { pull_request: pull, tasks } = detail;
   const labels = listValues('labels')(pull);
   const linkedTo = linkedWork(pull, tasks);
+  const author = authorOf(pull);
   return (
     <aside aria-label="Pull request details" className="min-w-0 space-y-4 md:order-last">
       <LinkedIssues detail={detail} />
@@ -155,7 +158,7 @@ function PullRequestSidebar({ detail }: { detail: PullRequestDetail }) {
           { term: 'Checks', detail: <ChecksCell row={pull} /> },
           { term: 'Review Decision', detail: pull['review_decision'] ? capitalized(String(pull['review_decision'])) : MUTED_DASH },
           ...(pull['auto_merge'] ? [{ term: 'Auto-merge', detail: `on (${String(pull['auto_merge'])})` }] : []),
-          { term: 'Author', detail: pull['author'] ? String(pull['author']) : MUTED_DASH },
+          { term: 'Author', detail: author === null ? MUTED_DASH : <AuthorLine author={author} withApp inText /> },
           {
             term: 'Labels',
             detail: pull['labels'] === null ? <span className="text-fg-muted">{NOT_READ}</span> : labels.length === 0 ? MUTED_DASH : <span className="flex flex-wrap gap-1">{labels.map((label) => <Label key={label}>{label}</Label>)}</span>,
@@ -226,6 +229,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
   const { markOn, dialog } = useRemoteEdits(String(pull['id']), detail.remote_edits, () => heading.current);
   const url = String(pull['url']);
   const size = sizeText(pull);
+  const author = authorOf(pull);
   const branches = branchesText(pull);
   const commitCount = pull['commit_count'];
   return (
@@ -238,7 +242,12 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
           <Badge value={pullRequestStatus(pull)} />
           <span>
             opened <RelativeTime value={pull['opened_at']} />
-            {pull['author'] ? ` by ${String(pull['author'])}` : null}
+            {author === null ? null : (
+              <>
+                {' by '}
+                <AuthorLine author={author} inText />
+              </>
+            )}
           </span>
           {pull['merged_at'] ? (
             <span>

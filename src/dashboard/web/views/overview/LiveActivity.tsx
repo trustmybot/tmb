@@ -1,12 +1,9 @@
 import { PlayIcon, PulseIcon } from '@primer/octicons-react';
 import type { ActivityRun, WorkDelivery } from '../../api/index.ts';
-import { Avatar, Badge, ENTITY_LINK, hrefFor, inRepo, Loading, pageHref, ReviewedDelivery, runModelText, useChosenRepo } from '../../shared/index.ts';
+import { AuthorChip, AuthorName, Badge, ENTITY_LINK, hostAndModel, hrefFor, inRepo, Loading, pageHref, ReviewedDelivery, runAuthor, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? null : String(value));
-
-/** Where a run ran, as the record has it: its host and model, or the model asked for until the host reports one; nothing when it names none of them. */
-export const whereRan = (run: ActivityRun) => [text(run['host']), runModelText(run['model'], run['requested_model'])].filter((part) => part !== null).join(' · ');
 
 function WorkLink({ run }: { run: ActivityRun }) {
   if (text(run['task_id'])) {
@@ -34,8 +31,8 @@ function WorkLink({ run }: { run: ActivityRun }) {
 }
 
 function ActivityRow({ run }: { run: ActivityRun }) {
-  const role = String(run['role'] ?? '');
-  const where = whereRan(run);
+  const author = runAuthor(run);
+  const where = hostAndModel(run);
   return (
     <BoxRow data-run={String(run['id'])} data-running={run.running} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <span className="mt-0.5">
@@ -43,8 +40,10 @@ function ActivityRow({ run }: { run: ActivityRun }) {
       </span>
       <span className="min-w-0">
         <span className="flex min-w-0 items-center gap-1.5 font-semibold text-fg">
-          <Avatar author={role} size="small" />
-          <span className="shrink-0">{role}</span>
+          <AuthorChip author={author} />
+          <span className="max-w-1/2 shrink-0 truncate">
+            <AuthorName author={author} />
+          </span>
           <span aria-hidden="true" className="font-normal text-fg-muted">·</span>
           <span className="min-w-0 font-normal">
             <WorkLink run={run} />

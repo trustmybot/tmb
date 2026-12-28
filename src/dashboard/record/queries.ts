@@ -15,6 +15,7 @@ import {
   type FeatureTipOf,
   featureTipReader,
   FINISHED,
+  HUMAN,
   labelsInForce,
   OPEN_ISSUE_STATUSES,
   PANEL_REPORT,
@@ -32,6 +33,7 @@ import {
   pinsIn,
   type PriceRow,
   PINS_PER_LIST,
+  PLANNER_ROLE,
   RENAMED_STATES,
   runCostOf,
   STOP_CAUSES,
@@ -170,8 +172,8 @@ import {
 } from "./insights.ts";
 import type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
 import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
-import { NamedSessions } from "./named-sessions.ts";
-import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
+import { type NamedSession, NamedSessions } from "./named-sessions.ts";
+import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, type OpenerReader, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
@@ -216,13 +218,25 @@ function specOf(text: unknown): unknown {
   return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : text;
 }
 
-/** Parses `created_by` and any JSON columns named, and adds `author`. */
-function shape(row: Row, jsonColumns: Record<string, unknown> = {}): Row {
+/** The planner's session a row's actor acted in; null for any other actor and for a planner the record names no session for. */
+const plannerSessionOf = (names: NamedSessions, actor: Actor | null): NamedSession | null =>
+  actor?.kind === "agent" && actor.role === PLANNER_ROLE && actor.session ? names.find(actor.session) : null;
+
+/** The session of a planner's own run; null for any other role's run, whose session is the one that started it. */
+const plannerSessionOfRun = (names: NamedSessions, role: unknown, session: unknown): NamedSession | null =>
+  role === PLANNER_ROLE && typeof session === "string" ? names.find(session) : null;
+
+/**
+ * Parses `created_by` and any JSON columns named, and adds `author`, the user for an entry an agent recorded that carries
+ * the user's decision, and `author_session`, the planner's session that made the row.
+ */
+function shape(names: NamedSessions, row: Row, jsonColumns: Record<string, unknown> = {}): Row {
   const out: Row = { ...row };
   if (typeof row.created_by === "string") {
     const actor = parseJson(row.created_by, null) as Actor | null;
     out.created_by = actor;
-    out.author = actor ? authorOf(actor) : null;
+    out.author = actor?.kind === "agent" && row.decided_by === HUMAN.kind ? HUMAN.kind : actor && authorOf(actor);
+    out.author_session = plannerSessionOf(names, actor);
   }
   for (const [column, fallback] of Object.entries(jsonColumns)) {
     if (column in row) out[column] = parseJson(row[column], fallback);
@@ -268,7 +282,7 @@ function narrowed(repo: string | undefined, select: string, inRepo: RepoConditio
 
 /** The Issues list's rows: each issue with its tasks, and its sub-issues from the live parent links that name it, in one grouped read. */
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.status, i.status_category, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, i.status, i.status_category, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.decided_by, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
@@ -334,7 +348,7 @@ const issueKeyOf = (run: Row) => String(run.key_issue_id ?? run.key_feature_id ?
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name, ${RUN_ISSUE_COLUMNS},
   r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.billing, r.provider, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
-  r.created_by, r.created_at${RUN_FROM}`;
+  r.session_id, r.created_by, r.created_at${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 /** The runs of the chosen repo, for a row that names its run. */
@@ -349,7 +363,7 @@ SELECT r.id, r.session_id, f.id AS feature_id, r.role, ${RUN_HOST} AS host, r.mo
   ${runLastEventAt("r")} AS last_event_at${RUN_FROM}`;
 const LIVE_TASK_SQL = `
 SELECT t.id, t.title, t.state, t.issue_id, i.title AS issue_title, t.feature_id, t.commit_sha, nullif(p.path, '.') AS repo,
-  r.id AS run_id, r.role AS run_role, ${RUN_HOST} AS run_host, r.outcome AS run_outcome, r.ended_at AS run_ended_at
+  r.id AS run_id, r.role AS run_role, ${RUN_HOST} AS run_host, r.session_id AS run_session_id, r.outcome AS run_outcome, r.ended_at AS run_ended_at
 FROM tasks t JOIN issues i ON i.id = t.issue_id LEFT JOIN repos p ON p.id = t.repo_id
 LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id ORDER BY started_at DESC, id DESC LIMIT 1)`;
 /** Each repo a session worked in, by the tasks it made and the work of the runs it started. */
@@ -577,22 +591,24 @@ function durationMs(startedAt: unknown, endedAt: unknown): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-function runRow(r: Row): Row {
-  const out = shape(r);
+const runRow = (names: NamedSessions) => (r: Row): Row => {
+  const out = shape(names, r);
+  out.author_session = plannerSessionOfRun(names, r.role, r.session_id);
   const cost = runCostOf(r.cost);
   out.cost = cost;
   out.tokens = tokensOf(cost);
   out.usage = usageOf(r);
   return out;
-}
-const checkRow = (r: Row) => shape(r, { commands: [] });
+};
+const checkRow = (names: NamedSessions) => (r: Row) => shape(names, r, { commands: [] });
+const issueRow = (names: NamedSessions) => (r: Row) => shape(names, r, { labels: [], assignees: [] });
 
 /** A task as every read answers it: its spec through `specOf`. */
-function taskRow(r: Row): Row {
-  const out = shape(r);
+const taskRow = (names: NamedSessions) => (r: Row): Row => {
+  const out = shape(names, r);
   if ("spec" in out) out.spec = specOf(out.spec);
   return out;
-}
+};
 
 /** What every read of counted rows says of its figures: below this many rows, a figure is one of few. */
 type Sampled = { minSample: number };
@@ -630,8 +646,8 @@ export type ExpensiveTasks = { amount: UsageAmount; tasks: Listed<ExpensiveTask>
 export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
 /** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
 export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
-/** One refused gate decision; `reason` is its reason's first line, and `task` the task of the run it stopped, null when it names none. */
-export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; task: Pick<LinkedTask, "id" | "title"> | null; at: string };
+/** One refused gate decision; `reason` is its reason's first line, `by_host` the app of the agent it stopped, `by_session` a stopped planner's session, and `task` the task of the run it stopped, null when it names none. */
+export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; by_host: string | null; by_session: NamedSession | null; task: Pick<LinkedTask, "id" | "title"> | null; at: string };
 /** The gate's refusals, newest first, over its answered decisions; `withoutRepo` counts the refusals a read of one repo leaves out as they name none. */
 export type GateRefusals = { refusals: Listed<GateRefusal>; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
 
@@ -1137,8 +1153,8 @@ const PIN_REPO_SQL: Record<PagePinKind, string> = {
 };
 
 /** Each kind of pinned row as its list's own read gives it, by the JSON list of the rows' ids. */
-const PINNED_ROW: Record<PagePinKind, { sql: string; row: (r: Row) => Row }> = {
-  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id IN ${LISTED}`, row: (r) => shape(r, { labels: [], assignees: [] }) },
+const PINNED_ROW: Record<PagePinKind, { sql: string; row: (names: NamedSessions) => (r: Row) => Row }> = {
+  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id IN ${LISTED}`, row: issueRow },
   task: { sql: `${TASK_LIST_SQL} WHERE t.id IN ${LISTED}`, row: taskRow },
   run: { sql: `${RUN_SQL} WHERE r.id IN ${LISTED}`, row: runRow },
   check: { sql: `${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, row: checkRow },
@@ -1215,7 +1231,7 @@ export class RecordQueries {
   }
 
   issues(repo?: string): Row[] {
-    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] })).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id })));
+    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map(issueRow(new NamedSessions(this.store))).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id })));
   }
 
   /** Gives an issue's row its `pending_change`: `conflict` when one of its changes waits for the user, else `waiting` when one waits for GitHub, else null. One read, however many rows. */
@@ -1278,7 +1294,7 @@ export class RecordQueries {
     const milestone = this.db.query(`${MILESTONE_SQL} WHERE m.id = ? AND ${MILESTONE_PRESENT}`).get(id) as Row | null;
     if (!milestone) return null;
     const issues = this.all(`${ISSUE_LIST_SQL} WHERE i.milestone_id = ? ORDER BY i.state = 'open' DESC, opened_at DESC, i.id DESC`, id);
-    return { milestone: milestoneRow(milestone), issues: issues.map((r) => shape(r, { labels: [], assignees: [] })).map(this.withPendingChange()) };
+    return { milestone: milestoneRow(milestone), issues: issues.map(issueRow(new NamedSessions(this.store))).map(this.withPendingChange()) };
   }
 
   /** GET /api/remote-edits: somebody else's edits of issue titles that wait for the user, the oldest first, each with its issue. */
@@ -1289,10 +1305,11 @@ export class RecordQueries {
   issueDetail(id: string): Row | null {
     const issue = this.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;
-    const comments = this.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
+    const names = new NamedSessions(this.store);
+    const comments = this.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(names, r));
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
-      issue: this.withPendingChange()(shape(issue, { labels: [], assignees: [], linked_branches: [] })),
+      issue: this.withPendingChange()(shape(names, issue, { labels: [], assignees: [], linked_branches: [] })),
       pending: shownPending(this.store, id),
       remote_edits: remoteEditsOfIssue(this.store, id),
       ticks_to_confirm: ticksToConfirm(this.store, id),
@@ -1302,7 +1319,7 @@ export class RecordQueries {
       pull_requests: this.all(ISSUE_PULL_REQUEST_SQL, id).map((r) => ({ ...r, draft: r.draft === 1 })),
       comments,
       decision_in_force: decision?.id ?? null,
-      ...this.taskGroups(id),
+      ...this.taskGroups(id, names),
       milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
@@ -1320,7 +1337,7 @@ export class RecordQueries {
 
   /** The Tasks list, narrowed to the tasks in one of `deliveries` when it names any. */
   tasks(repo?: string, deliveries: readonly Delivery[] = []): Row[] {
-    const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
+    const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow(new NamedSessions(this.store)));
     const closings = this.closings(repo);
     const boundTo = this.bindings(tasks, closings);
     const kept = tasks.filter((task) => {
@@ -1401,20 +1418,21 @@ export class RecordQueries {
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
+    const names = new NamedSessions(this.store);
     const branchReviews = this.branchReviewsOfTasks();
     const sharedWith = new Map((branchReviews.get(id) ?? []).map((review) => [review.id, review.sharedWith]));
     return {
-      task: this.withTotals(withPullRequests([taskRow(task)], this.bindings([task], this.closingsOf([task]))), branchReviews)[0],
-      check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
-      runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
-      reviews: this.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...shape(r, { findings: [] }), shared_with: sharedWith.get(String(r.id)) ?? r.shared_with, run: this.runById(r.run_id) })),
+      task: this.withTotals(withPullRequests([taskRow(names)(task)], this.bindings([task], this.closingsOf([task]))), branchReviews)[0],
+      check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow(names)),
+      runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow(names))),
+      reviews: this.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...shape(names, r, { findings: [] }), shared_with: sharedWith.get(String(r.id)) ?? r.shared_with, run: this.runById(r.run_id, names) })),
       ...failedRemoteChecksOfTask(this.store, id),
     };
   }
 
-  private runById(id: unknown): Row | null {
+  private runById(id: unknown, names: NamedSessions): Row | null {
     const run = this.db.query(`${RUN_SQL} WHERE r.id = ?`).get(id as string | null) as Row | null;
-    return run && this.withAmounts([runRow(run)])[0]!;
+    return run && this.withAmounts([runRow(names)(run)])[0]!;
   }
 
   /** The Pull Requests list, each with the issues it is linked to, once each: those it closes, then those of the tasks bound to it. */
@@ -1427,13 +1445,22 @@ export class RecordQueries {
       const issues = [...(closed.get(id) ?? []), ...(served.get(id) ?? []).map((task) => ({ id: String(task.issue_id), title: String(task.issue_title) }))];
       return [...new Map(issues.map((issue) => [issue.id ?? issue.number, issue])).values()];
     };
-    return pullRequestRows(this.db, repo ?? null)
+    return pullRequestRows(this.db, repo ?? null, this.openerReader())
       .map(this.withIntents((pullRequest) => ({ pullRequest: pullRequest.id })))
       .map((pullRequest) => ({ ...pullRequest, linked_issues: linkedIssues(pullRequest.id) }));
   }
 
+  /** Reads who a pull request's row says made it, and in which session when that was a planner. */
+  private openerReader(): OpenerReader {
+    const names = new NamedSessions(this.store);
+    return (createdBy) => {
+      const actor = parseJson(createdBy, null) as Actor | null;
+      return { created_by: actor, author_session: plannerSessionOf(names, actor) };
+    };
+  }
+
   pullRequestDetail(id: string): PullRequestDetail | null {
-    return pullRequestDetail(this.db, this.store, id, (pullRequest, closedIssues) => this.pullRequestTasks(pullRequest, closedIssues));
+    return pullRequestDetail(this.db, this.store, id, this.openerReader(), (pullRequest, closedIssues) => this.pullRequestTasks(pullRequest, closedIssues));
   }
 
   /** The tasks bound to a pull request, and how each issue it closes or serves shares its tasks out between this pull request and others. */
@@ -1451,7 +1478,7 @@ export class RecordQueries {
     const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
     const issues = new Map(this.all("SELECT i.id, i.title, i.state FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))", JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue]));
     return {
-      ...this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow), closings),
+      ...this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(new NamedSessions(this.store))), closings),
       issue_tasks: issueIds.map((id) => {
         const tasks = counted.get(id) ?? [];
         const elsewhere = new Map<string, BoundPullRequest & { tasks: number }>();
@@ -1472,8 +1499,8 @@ export class RecordQueries {
   }
 
   /** One group for each pull request that cites the issue, as it closes it or holds a task of it, oldest first, with the tasks bound to it; those bound to none last. */
-  private taskGroups(issueId: string): { task_groups: TaskGroup[]; tasks_usage: TasksUsage } {
-    const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow);
+  private taskGroups(issueId: string, names: NamedSessions): { task_groups: TaskGroup[]; tasks_usage: TasksUsage } {
+    const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow(names));
     const closings = this.closingsOf(listed);
     const boundTo = this.bindings(listed, closings);
     const closing = closingPullRequests(this.db, issueId);
@@ -1607,7 +1634,7 @@ export class RecordQueries {
   /** The newest `limit` of the runs the filters keep. */
   runs(limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): Row[] {
     const kept = this.keptRuns(filters);
-    return this.withAmounts(this.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit).map(runRow));
+    return this.withAmounts(this.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit).map(runRow(new NamedSessions(this.store))));
   }
 
   /** The page of Runs & Gates' list from row `offset` on: its rows are filtered, searched and sorted over the whole record before the page is cut. */
@@ -1622,8 +1649,9 @@ export class RecordQueries {
     const { page, ...counts } = pageOfRuns(listed, ask);
     const idsOf = (kind: ListedRun["kind"]) => JSON.stringify(page.filter((row) => row.kind === kind).map((row) => row.id));
     const byId = <T extends { id?: unknown }>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
-    const runs = byId(this.withDeliveries(this.withAmounts(this.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow))));
-    const checks = byId(this.all(`${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, idsOf("check")).map(checkRow));
+    const names = new NamedSessions(this.store);
+    const runs = byId(this.withDeliveries(this.withAmounts(this.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow(names)))));
+    const checks = byId(this.all(`${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, idsOf("check")).map(checkRow(names)));
     const remote = byId(remoteChecks);
     const rows = page.map(({ kind, id }) => (kind === "remote_check" ? { kind, row: remote.get(id)! } : { kind, row: (kind === "run" ? runs : checks).get(id)! }));
     return { rows, ...counts, intents: intents.all };
@@ -2425,9 +2453,22 @@ export class RecordQueries {
     const inRepo = `(g.run_id IN ${RUNS_IN_REPO} OR ${GATE_EVENT_REPO} = (SELECT path FROM repos WHERE id = ${CHOSEN_ID}))`;
     const decisions = this.inWindow(window, repo, select, inRepo, "g.created_at").filter((g) => window.keeps({ issue: g.intent_issue_id }));
     const answered = decisions.filter((g) => g.decision !== GATE_PENDING);
+    const names = new NamedSessions(this.store);
     const refusals = answered
       .filter((g) => g.decision === GATE_DENIED)
-      .map((g): GateRefusal => ({ id: String(g.id), gate: gateOf(String(g.event)), reason: firstLine(String(g.reason ?? "")), by: shape(g).author as string | null, task: g.task_id === null ? null : { id: String(g.task_id), title: String(g.task_title) }, at: String(g.at) }))
+      .map((g): GateRefusal => {
+        const by = parseJson(g.created_by, null) as Actor | null;
+        return {
+          id: String(g.id),
+          gate: gateOf(String(g.event)),
+          reason: firstLine(String(g.reason ?? "")),
+          by: by && authorOf(by),
+          by_host: by?.kind === "agent" ? by.host : null,
+          by_session: plannerSessionOf(names, by),
+          task: g.task_id === null ? null : { id: String(g.task_id), title: String(g.task_title) },
+          at: String(g.at),
+        };
+      })
       .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
     const withoutRepo = repo === undefined || !window.keeps({}) ? 0 : this.inWindow(window, undefined, select, "", "g.created_at", [`g.decision = '${GATE_DENIED}'`, "g.run_id IS NULL", `${GATE_EVENT_REPO} IS NULL`]).length;
     return { refusals: listed(refusals, NEWEST_REFUSALS), refused: refusals.length, decisions: answered.length, notMeasured: decisions.length - answered.length, withoutRepo };
@@ -3353,7 +3394,7 @@ export class RecordQueries {
   }
 
   checkRuns(limit: number, repo?: string): Row[] {
-    return this.allIn(repo, CHECK_RUN_SQL, TASK_IN_REPO, [], "ORDER BY c.id DESC LIMIT ?", limit).map(checkRow);
+    return this.allIn(repo, CHECK_RUN_SQL, TASK_IN_REPO, [], "ORDER BY c.id DESC LIMIT ?", limit).map(checkRow(new NamedSessions(this.store)));
   }
 
   /** The failed remote checks, newest failure first; narrowed to a repo, those of its pull requests, base branches and merge queues. */
@@ -3368,7 +3409,8 @@ export class RecordQueries {
 
   /** The gate's decisions, newest first; narrowed to a repo, those made in one of its runs. */
   gateDecisions(limit: number, repo?: string): Row[] {
-    return this.allIn(repo, "SELECT g.* FROM gate_decisions g", GATE_IN_REPO, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(r));
+    const names = new NamedSessions(this.store);
+    return this.allIn(repo, "SELECT g.* FROM gate_decisions g", GATE_IN_REPO, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(names, r));
   }
 
   /** The Overview's Needs attention: the engine's exceptions, then the open issues whose decision waits for the user. */
@@ -3454,7 +3496,8 @@ export class RecordQueries {
   liveActivity(repo?: string, limit: number = LIVE_ACTIVITY_ROWS): Row[] {
     const running = this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC LIMIT ?", limit);
     const ended = running.length < limit ? this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NOT NULL"], "ORDER BY r.ended_at DESC, r.id DESC LIMIT ?", limit - running.length) : [];
-    return this.withDeliveries(this.withAmounts([...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))]));
+    const shaped = runRow(new NamedSessions(this.store));
+    return this.withDeliveries(this.withAmounts([...running.map((r) => ({ ...shaped(r), running: true })), ...ended.map((r) => ({ ...shaped(r), running: false }))]));
   }
 
   /**
@@ -3464,17 +3507,18 @@ export class RecordQueries {
   liveWork(project: string, repo?: string, source?: ActivitySource, connections?: Connections | null): LiveWorkRead {
     const now = new Date(this.now());
     const signsOf = runSigns(this.store, now, source);
+    const names = new NamedSessions(this.store);
     const runs = this.withDeliveries(this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC")).map(
-      ({ feature_id, ...r }) => ({ ...r, ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveWorkRead["runs"][number],
+      ({ feature_id, ...r }) => ({ ...r, author_session: plannerSessionOfRun(names, r.role, r.session_id), ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveWorkRead["runs"][number],
     );
     const freeze = this.store.activeFreeze();
     return {
       project,
       frozen: freeze && { reason: freeze.reason, at: freeze.createdAt },
       tasks_in_no_pull_request: this.tasksInNoPullRequest(repo),
-      sessions: this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), sessionLiveness(this.store, runs, now, source, connections), repo),
+      sessions: this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), sessionLiveness(this.store, runs, now, source, connections), names, repo),
       runs,
-      tasks: this.liveTasks(repo),
+      tasks: this.liveTasks(names, repo),
       last_run_at: (this.allIn(repo, `SELECT max(COALESCE(r.ended_at, r.started_at)) AS at${RUN_FROM}`, RUN_IN_REPO, [], "")[0]?.at ?? null) as string | null,
     };
   }
@@ -3489,18 +3533,17 @@ export class RecordQueries {
   }
 
   /** The tasks in progress or in review, last changed first. */
-  private liveTasks(repo?: string): LiveTask[] {
+  private liveTasks(names: NamedSessions, repo?: string): LiveTask[] {
     const open = this.allIn(repo, LIVE_TASK_SQL, TASK_IN_REPO, [`t.state IN ('${IN_PROGRESS}', '${IN_REVIEW}')`], "ORDER BY t.updated_at DESC, t.id DESC");
-    return withPullRequests(open, this.bindings(open, [])).map(({ feature_id, commit_sha, ...task }) => task as LiveTask);
+    return withPullRequests(open, this.bindings(open, [])).map(({ feature_id, commit_sha, run_session_id, ...task }) => ({ ...task, run_session: plannerSessionOfRun(names, task.run_role, run_session_id) }) as LiveTask);
   }
 
   /** The open sessions and those `named` by a run without an end, newest activity first. */
-  private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, repo?: string): LiveSession[] {
+  private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, names: NamedSessions, repo?: string): LiveSession[] {
     const rows = this.all("SELECT id, host, role, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
     const ids = JSON.stringify(rows.map((s) => s.id));
     const lastEvents = this.store.sessions.lastEventsAt(rows.map((s) => String(s.id)));
     const repos = Map.groupBy(this.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);
-    const names = new NamedSessions(this.store);
     return rows
       .map((s) => {
         const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
@@ -3555,7 +3598,7 @@ export class RecordQueries {
   /** The pinned rows of one kind as their list shows them, by id, in as many reads for many as for one. */
   private pinnedRows(kind: PagePinKind, ids: string[]): Map<string, Row> {
     const { sql, row } = PINNED_ROW[kind];
-    const found = this.all(sql, JSON.stringify(ids)).map(row);
+    const found = this.all(sql, JSON.stringify(ids)).map(row(new NamedSessions(this.store)));
     const completed: Record<PagePinKind, () => Row[]> = {
       task: () => this.listedTasks(found, failedRemoteChecks(this.store), this.closingsOf(found)).map(this.withIntents((task) => ({ issue: task.issue_id }))),
       issue: () => found.map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id }))),

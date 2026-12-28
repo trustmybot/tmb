@@ -65,6 +65,8 @@ export type LiveRun = {
   stalled: boolean;
   stalled_at: string | null;
   last_event_at: string;
+  /** The session of a planner's own run; null for any other role's. */
+  author_session: NamedSession | null;
   /** What a review of a whole feature branch judges; any other run has none. */
   delivery?: WorkDelivery;
 };
@@ -80,6 +82,8 @@ export type LiveTask = {
   run_id: string | null;
   run_role: string | null;
   run_host: string | null;
+  /** The session of a latest run that is a planner's own. */
+  run_session: NamedSession | null;
   run_outcome: string | null;
   run_ended_at: string | null;
 };
@@ -761,6 +765,9 @@ export interface GateRefusal {
   gate: string;
   reason: string;
   by: string | null;
+  /** The app of the agent it stopped, and the session when that was a planner. */
+  by_host: string | null;
+  by_session: NamedSession | null;
   task: LinkedTask | null;
   at: string;
 }

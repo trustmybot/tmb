@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { NamedSession } from "../../../src/dashboard/record/index.ts";
 import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
@@ -115,9 +116,9 @@ describe("the role's name in words beside its tile", () => {
   });
 
   test("an author cell", () => {
-    const html = renderToStaticMarkup(authorCell({ author: "planner" }));
-    expect(html).toContain(ICON_OF.planner);
-    expect(textOf(html)).toBe("planner");
+    const html = renderToStaticMarkup(authorCell({ author: "worker" }));
+    expect(html).toContain(ICON_OF.worker);
+    expect(textOf(html)).toBe("worker");
   });
 
   test("the Overview's Live Activity row", () => {
@@ -125,5 +126,57 @@ describe("the role's name in words beside its tile", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run], error: null } }));
     expect(html).toContain(ICON_OF.worker);
     expect(textOf(html, " ")).toMatch(/\bworker\b/);
+  });
+});
+
+describe("who made a row", () => {
+  const agent = (role: string, host = "codex") => ({ kind: "agent", role, host });
+  const session: NamedSession = { address: "dash", host: "codex", name: "Dashboard", started_at: "2026-12-20T10:00:00.000Z", told_by: "name" };
+  const cell = (row: Record<string, unknown>) => renderToStaticMarkup(authorCell(row));
+  const CHIP = /^<span[^>]*><span[^>]*><span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5/;
+
+  test("a planner is its app's logo on the chip and its session's name, or Planner with no session", () => {
+    const named = cell({ author: "planner", created_by: agent("planner"), author_session: session });
+    const unnamed = cell({ author: "planner", created_by: agent("planner"), author_session: null });
+    for (const html of [named, unnamed]) {
+      expect(html).toMatch(CHIP);
+      expect(html).not.toContain(ICON_OF.planner);
+    }
+    expect(textOf(named)).toBe("Dashboard");
+    expect(textOf(unnamed)).toBe("Planner");
+  });
+
+  test("parentheses follow a session's name only where two read alike", () => {
+    expect(textOf(cell({ author: "planner", created_by: agent("planner"), author_session: { ...session, told_by: "address" } }))).toBe("Dashboard (dash)");
+  });
+
+  test("a planner whose session's name says its app has a logo that says nothing again", () => {
+    const html = cell({ author: "planner", created_by: agent("planner"), author_session: { ...session, name: "Codex 3" } });
+    expect(html).toContain('<span aria-hidden="true" data-app-logo="codex"');
+    expect(textOf(html)).toBe("Codex 3");
+  });
+
+  test("a planner on an app with no logo keeps the planner's icon, named by its app", () => {
+    const html = cell({ author: "planner", created_by: agent("planner", "other-app"), author_session: null });
+    expect(html).toMatch(/<span role="img" aria-label="([^"]+)" title="\1"[^>]*><span[^>]*><svg[^>]*lucide-cpu/);
+    expect(textOf(html)).toBe("Planner");
+  });
+
+  test("a subagent keeps its icon or letters on the chip, then its role and its app's bare logo", () => {
+    for (const [role, mark] of [["worker", ICON_OF.worker], ["reviewer", ICON_OF.reviewer], ["auditor", ">AU<"]] as const) {
+      const html = cell({ author: role, created_by: agent(role), author_session: null });
+      expect(html).toContain(mark);
+      expect(html).toMatch(new RegExp(`${role} <span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="mr-`));
+      expect(textOf(html)).not.toContain("Codex");
+    }
+  });
+
+  test("the user's decision a planner recorded is the user's, and a person on the remote and tmb are as they are named", () => {
+    const decided = cell({ author: "human", created_by: agent("planner"), author_session: session });
+    expect(textOf(decided)).toBe("User");
+    expect(decided).not.toContain("data-app-logo");
+    expect(textOf(cell({ author: "octocat", created_by: { kind: "tmb", source: "syncer", remote: "octocat" } }))).toBe("OCoctocat");
+    expect(textOf(cell({ author: "tmb", created_by: { kind: "tmb", source: "syncer" } }))).toBe("tmb");
+    expect(textOf(cell({ author: null }))).toBe("—");
   });
 });

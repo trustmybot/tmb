@@ -1,7 +1,7 @@
 import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
-import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskAmountTotal, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, branchPlace, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, hostAndModel, isExplained, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
+import type { CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskAmountTotal, TaskDetail, TaskReview } from '../../api/index.ts';
+import { agentAuthor, AmountBreakdown, amountOf, type Author, AuthorChip, AuthorName, authorOf, Avatar, Badge, branchPlace, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, hostAndModel, isExplained, isPlanner, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runAuthor, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
@@ -62,9 +62,9 @@ function RunDetails({ run }: { run: Row }) {
 }
 
 /** What an entry is drawn from: its marker, its name and status, the short facts after them, the run whose tokens it shows, and what opening it shows. */
-type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; run?: Row | null; details: ReactNode };
+type Drawn = { marker: ReactNode; head: ReactNode; facts: ReactNode[]; run?: Row | null; details: ReactNode };
 
-function drawnRun(name: string, marker: ReactNode, run: Row): Drawn {
+function drawnRun(name: ReactNode, marker: ReactNode, run: Row): Drawn {
   return {
     marker,
     head: (
@@ -73,7 +73,7 @@ function drawnRun(name: string, marker: ReactNode, run: Row): Drawn {
         <Badge value={run['ended_at'] ? (run['outcome'] ?? 'ended') : 'running'} />
       </>
     ),
-    facts: [run['stop_cause'] ? statusText(run['stop_cause']) : null, ...hostAndModel(run)],
+    facts: [run['stop_cause'] ? statusText(run['stop_cause']) : null, hostAndModel(run)],
     run,
     details: <RunDetails run={run} />,
   };
@@ -85,24 +85,30 @@ function findingsText(findings: ReviewFinding[]): string {
 }
 
 /** Who gave the review: the planner for its ruling on a panel, else a reviewer. */
-function reviewAuthor(review: TaskReview): string {
-  const by = review['created_by'] as Actor | null | undefined;
-  return by?.kind === 'agent' && by.role === 'planner' ? 'planner' : 'reviewer';
+function reviewAuthor(review: TaskReview): Author {
+  const by = authorOf(review);
+  return by && isPlanner(by) ? by : agentAuthor({ role: 'reviewer', host: null, session: null });
 }
 
 /** A review by its number and verdict, or a panel reviewer's report or answer, which has neither, as `number` null. */
 function drawnReview(number: number | null, review: TaskReview, usageIn: string | null): Drawn {
   const verdict = String(review['verdict']);
+  const author = reviewAuthor(review);
   return {
-    marker: <Avatar author={reviewAuthor(review)} size={MARKER.avatar} />,
+    marker: <AuthorChip author={author} size={MARKER.avatar} />,
     head: (
       <>
         <span className="font-semibold">{number === null ? panelReportName(review) : `Review ${number}`}</span>
         {number === null ? null : <Badge value={VERDICT_STATUS[verdict] ?? verdict} />}
+        {isPlanner(author) ? (
+          <span>
+            by <AuthorName author={author} />
+          </span>
+        ) : null}
         {review.shared_with === null ? null : <span>review covering {counted(review.shared_with, 'task')}</span>}
       </>
     ),
-    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : []), usageIn && `same run as ${usageIn}, its tokens counted there`],
+    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, review.run && hostAndModel(review.run), usageIn && `same run as ${usageIn}, its tokens counted there`],
     run: usageIn === null ? review.run : null,
     details: <ReviewDetails review={review} />,
   };
@@ -195,8 +201,15 @@ function drawn(entry: TimelineEntry, taskId: string): Drawn {
     case 'remote_check':
       return drawnRemoteCheck(entry.check, taskId);
     case 'run': {
-      const role = String(entry.run['role']);
-      return drawnRun(`Run by the ${role}`, <Avatar author={role} size={MARKER.avatar} />, entry.run);
+      const author = runAuthor(entry.run);
+      return drawnRun(
+        <>
+          Run by {isPlanner(author) ? null : 'the '}
+          <AuthorName author={author} />
+        </>,
+        <AuthorChip author={author} size={MARKER.avatar} />,
+        entry.run,
+      );
     }
   }
 }
@@ -214,8 +227,7 @@ function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; 
         <>
           {head}
           <Meta>
-            {facts.filter((fact) => fact !== null).map((fact) => `${fact} · `)}
-            <RelativeTime value={entry.startedAt} />
+            <Facts facts={[...facts, <RelativeTime value={entry.startedAt} />]} />
             {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
             {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
             {amount && hasFigure(amount) ? <> · <RunAmount amount={amount} /></> : null}

@@ -1,7 +1,8 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
 export { ESTIMATE_MARK, estimatesIn, sumSourceWords } from './amountSource.ts';
 export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
-export { AppLogo } from './AppLogo.tsx';
+export { AfterApp, AppLogo } from './AppLogo.tsx';
+export { agentAuthor, type Author, AuthorCell, AuthorChip, AuthorLine, AuthorName, authorName, authorOf, authorText, isPlanner, namedAuthor, PLANNER, recorderOf, runAuthor } from './Author.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
 export { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
@@ -18,7 +19,7 @@ export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide,
 export { Dialog } from './Dialog.tsx';
 export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
-export { actorText, authorCell, authorName, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
+export { authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, ONLY_BELOW_MD, type TableSort } from './DataTable.tsx';
 export { ANY_VALUE, applyFilters, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, type FilterPair, FilterBar, FilteredEmpty, FilterMenu, goQuery, intentField, intentName, intentsIn, type ListField, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';

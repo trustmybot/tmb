@@ -820,8 +820,8 @@ const quality: InsightQuality = {
   gateRefusals: {
     refusals: {
       rows: [
-        { id: "g2", gate: "before-push", reason: "no review", by: "human", task: { id: "t1", title: "Dear" }, at: "2026-12-21T12:00:00.000Z" },
-        { id: "g1", gate: "PreToolUse", reason: "outside the worktree", by: null, task: null, at: "2026-12-20T12:00:00.000Z" },
+        { id: "g2", gate: "before-push", reason: "no review", by: "human", by_host: null, by_session: null, task: { id: "t1", title: "Dear" }, at: "2026-12-21T12:00:00.000Z" },
+        { id: "g1", gate: "PreToolUse", reason: "outside the worktree", by: null, by_host: null, by_session: null, task: null, at: "2026-12-20T12:00:00.000Z" },
       ],
       more: 3,
     },
@@ -1178,6 +1178,11 @@ describe("quality", () => {
     expect(markup).toContain('href="#/tasks/t1"');
     expect(textOf(markup).indexOf("no review")).toBeLessThan(textOf(markup).indexOf("outside the worktree"));
     for (const words of ["before push · User · Dear", "PreToolUse · no task named", "3 older refusals left out: the list holds the newest 2"]) expect(textOf(markup)).toContain(words);
+    const session = { address: null, host: "codex", name: "Dashboard", started_at: "2026-12-20T12:00:00.000Z", told_by: "name" as const };
+    const byPlanner = { ...quality.gateRefusals, refusals: { rows: [{ ...quality.gateRefusals.refusals.rows[0]!, by: "planner", by_host: "codex", by_session: session }], more: 0 } };
+    const named = renderToStaticMarkup(createElement(RefusalList, { model: map.gateRefusals({ ...quality, gateRefusals: byPlanner }) }));
+    expect(named).toContain('data-app-logo="codex"');
+    expect(textOf(named)).toContain("before push · Dashboard · Dear");
     const nothing = { ...quality.gateRefusals, refusals: { rows: [], more: 0 }, refused: 0 };
     expect(map.gateRefusals({ ...quality, gateRefusals: nothing })).toMatchObject({ empty: true, emptyText: "The gate refused nothing", basis: "30 gate decisions" });
     expect(map.gateRefusals({ ...quality, gateRefusals: { ...nothing, decisions: 0 } }).emptyText).toBeUndefined();
