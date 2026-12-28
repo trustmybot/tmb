@@ -1,7 +1,7 @@
 // What a local model server says of the build it runs and how it runs it, asked before a role's host starts and after it ends
 // (ADAPTERS.md, "What is stored of a run on a local server"). Nothing here throws, and what a server does not say is null.
 import { cpus, release, totalmem, type } from "node:os";
-import { withoutKeys } from "../platform/index.ts";
+import { REMOVED, withoutKeys } from "../platform/index.ts";
 import type { LocalRunDetails, ModelBuildDetails, Store } from "../record/index.ts";
 import { directFetch, isLoopbackServerUrl, type LocalServerFetch } from "./local-server.ts";
 
@@ -17,7 +17,14 @@ const LARGE_MEMBER_BYTES = 1024;
 /** The members of an answer that hold bulk text, left out at any depth. */
 export const BULK_MEMBERS: ReadonlySet<string> = new Set(["license", "licenses", "template", "chat_template", "modelfile", "system"]);
 const TOKENIZER_PREFIX = "tokenizer.";
-const SECRET_MEMBER = /^(?:api[_-]?key|password|passwd|secret|authorization|(?:access|auth)[_-]?token)$/i;
+/** The end of a credential's name, its letters alone. `tokens` is not one: it names a count. */
+const CREDENTIAL_NAME = /(?:token|(?:secret|password|passwd|passphrase|credential|authorization|cookie|(?:api|access|private)key)s?)$/i;
+const AUTHORIZATION_CHARACTER = "[A-Za-z0-9._~+/=:-]";
+/** A plain word after the scheme, as in "Basic authentication", is no value; nor is a private key's header, which withoutKeys needs whole. */
+const AUTHORIZATION_VALUE = new RegExp(
+  String.raw`([Bb]earer|BEARER|[Bb]asic|BASIC)((?:\s|%20)+)(?!-----BEGIN |[A-Za-z][a-z]{0,18}[.:]?(?!${AUTHORIZATION_CHARACTER}))${AUTHORIZATION_CHARACTER}{8,}`,
+  "g",
+);
 
 type Answers = Readonly<Record<string, unknown>>;
 type Request = { readonly path: string; readonly query?: string; readonly body?: unknown; readonly parse?: (text: string) => unknown };
@@ -76,13 +83,25 @@ function onlyOf(answer: unknown, model: string): unknown {
   return Object.fromEntries(Object.entries(answer).map(([key, value]) => [key, (key === "models" || key === "data") && Array.isArray(value) ? entriesOf(value, model) : value]));
 }
 
+const isCredentialName = (name: string): boolean => CREDENTIAL_NAME.test(name.replace(/[^A-Za-z]/g, ""));
+const withoutCredentialText = (text: string): string => withoutKeys(text.replace(AUTHORIZATION_VALUE, `$1$2${REMOVED}`));
+
 /** An answer without its bulk text and with no credential in what is left. */
 function cleaned(value: unknown, within?: string): unknown {
-  if (typeof value === "string") return withoutKeys(value);
+  if (typeof value === "string") return withoutCredentialText(value);
   if (Array.isArray(value)) return value.map((entry) => cleaned(entry));
   if (!isObject(value)) return value;
-  const kept = Object.entries(value).filter(([key]) => !BULK_MEMBERS.has(key) && !SECRET_MEMBER.test(key) && !(within === "model_info" && key.startsWith(TOKENIZER_PREFIX)));
-  return Object.fromEntries(kept.map(([key, member]) => [withoutKeys(key), cleaned(member, key)]));
+  const kept = Object.entries(value).filter(([key]) => !BULK_MEMBERS.has(key) && !isCredentialName(key) && !(within === "model_info" && key.startsWith(TOKENIZER_PREFIX)));
+  return Object.fromEntries(kept.map(([key, member]) => [withoutCredentialText(key), cleaned(member, key)]));
+}
+
+/** What is kept of an answer about `model`, whose entries are picked first, as cleaning may change its name; undefined when it is nested too deep to read. */
+function keptOf(answer: unknown, model: string): unknown {
+  try {
+    return cleaned(onlyOf(answer, model));
+  } catch {
+    return undefined;
+  }
 }
 
 /** The settings in Ollama's `name value` lines; a name on several lines, as `stop` is, holds a list. */
@@ -377,7 +396,7 @@ export class LocalServerDetails {
         server: reader?.name ?? null,
         serverVersion: first?.run?.serverVersion ?? last?.run?.serverVersion ?? null,
         serverEngine: last?.run?.serverEngine ?? null,
-        serverAddress: this.address,
+        serverAddress: this.address === null ? null : withoutCredentialText(this.address),
         contextWindow: last?.run?.contextWindow ?? null,
         sampling: last?.run?.sampling ?? first?.run?.sampling ?? null,
         gpuShare: last?.run?.gpuShare ?? null,
@@ -414,7 +433,8 @@ export class LocalServerDetails {
   }
 
   private roundOf(reader: ServerReader | null, answers: Answers): Round {
-    return { reader, answers: Object.fromEntries(Object.entries(answers).map(([path, answer]) => [path, onlyOf(answer, this.model)])) };
+    const kept = Object.entries(answers).map(([path, answer]) => [path, keptOf(answer, this.model)] as const);
+    return { reader, answers: Object.fromEntries(kept.filter(([, answer]) => answer !== undefined)) };
   }
 
   private async askAll(requests: readonly Request[], round: ReturnType<typeof timeLimit>): Promise<Answers> {
@@ -437,7 +457,7 @@ export class LocalServerDetails {
       const response = await this.fetcher(url, init);
       if (response.status !== 200) return undefined;
       const text = await response.text();
-      return parse === undefined ? cleaned(JSON.parse(text)) : parse(text);
+      return parse === undefined ? JSON.parse(text) : parse(text);
     };
     try {
       return await Promise.race([answer(), limit.over, round.over]);

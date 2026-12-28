@@ -318,6 +318,91 @@ describe("credentials and the computer", () => {
     for (const secret of ["bob", "pa55word", "abcdef", "plain-secret"]) expect(JSON.stringify(found)).not.toContain(secret);
   });
 
+  /** Put together here, so no secret scanner reads one in the file. */
+  const PLAIN = ["made", "up", "value"].join("-");
+  const KEY = ["sk", "ant", "Ab1c".repeat(8)].join("-");
+  const BASIC = btoa(["ana", PLAIN].join(":"));
+
+  const foundWith = (shown: object, version = "1") => {
+    const routes = ollama();
+    return detailsOf(standIn({ ...routes, "/api/version": { version }, "/api/show": { ...(routes["/api/show"] as object), ...shown } }).url, "gpt-oss:20b");
+  };
+
+  test.each(["token", "client_secret", "x-api-key", "hfToken", "HF_TOKEN", "apiKey", "APIKey", "apikey", "authtoken", "set-cookie", "dbPassword", "passwd", "key_passphrase", "credential", "awsCredentials", "Proxy-Authorization", "secretAccessKey", "private_key", "api_keys"])(
+    "a member named %s is left out at any depth",
+    async (name) => {
+      const found = await foundWith({ [name]: PLAIN, nested: { list: [{ [name]: { value: PLAIN }, beside: "kept" }] } });
+      expect(JSON.stringify(found)).not.toContain(PLAIN);
+      expect(found.run.serverAnswer).toMatchObject({ before: { "/api/show": { nested: { list: [{ beside: "kept" }] } } } });
+    },
+  );
+
+  test("counts of tokens stay", async () => {
+    const counts = { max_tokens: 1, n_tokens: 2, total_token_count: 3, prompt_tokens: 4, maxTokens: 5 };
+    expect((await foundWith({ counts })).run.serverAnswer).toMatchObject({ before: { "/api/show": { counts } } });
+  });
+
+  test.each([
+    [`Authorization: Bearer ${PLAIN}`, PLAIN, "Authorization: Bearer <removed>"],
+    [`{"h":"bearer ${"abcdefgh".repeat(4)}"}`, "abcdefgh", '{"h":"bearer <removed>"}'],
+    [`Authorization: Basic ${BASIC}, then more`, BASIC, "Authorization: Basic <removed>, then more"],
+    [`Bearer ${KEY}`, KEY, "Bearer <removed>"],
+  ])("an authorization value in text goes (%#)", async (text, secret, clean) => {
+    const found = await foundWith({ note: text, [text]: 1 }, text);
+    expect(JSON.stringify(found)).not.toContain(secret);
+    expect(found.run).toMatchObject({ serverVersion: clean, serverAnswer: { before: { "/api/show": { note: clean } } } });
+  });
+
+  test("a private key after a scheme's name goes whole", async () => {
+    const body = "MIIEvAb1".repeat(8);
+    const found = await foundWith({ note: `Bearer ${["-----BEGIN", "PRIVATE", "KEY-----"].join(" ")}\n${body}\n` });
+    expect(JSON.stringify(found)).not.toContain(body);
+  });
+
+  test("words after Basic and Bearer stay", async () => {
+    const note = "Basic authentication. Bearer tokens, basic understanding";
+    expect((await foundWith({ note })).run.serverAnswer).toMatchObject({ before: { "/api/show": { note } } });
+  });
+
+  test("a credential in a value with a field of its own is stored in none", async () => {
+    const text = `x Bearer ${PLAIN} ${KEY}`;
+    const details = { format: text, parameter_size: text, quantization_level: text };
+    const served = {
+      "/api/version": { version: text },
+      "/api/tags": { models: [{ name: "m:1", digest: text, details }] },
+      "/api/show": { parameters: `stop "${text}"`, model_info: { "general.architecture": text } },
+      "/api/ps": { models: [{ name: "m:1", runner: text }] },
+    };
+    const found = await detailsOf(standIn(served).url, "m:1");
+    const clean = "x Bearer <removed> <removed>";
+    expect(found.build).toEqual({ digest: clean, format: clean, parameterSize: clean, quantization: clean, architecture: clean });
+    expect(found.run).toMatchObject({ serverVersion: clean, serverEngine: clean, sampling: { stop: [clean] } });
+    for (const secret of [PLAIN, KEY]) expect(JSON.stringify(found)).not.toContain(secret);
+
+    const props = { ...(llama()["/props"] as object), default_generation_settings: { params: { temperature: 0.8, max_tokens: 9, hfToken: PLAIN, stop: [text] } } };
+    const other = await detailsOf(standIn({ ...llama(), "/props": props }).url, "qwen.gguf");
+    expect(other.run.sampling).toEqual({ temperature: 0.8, max_tokens: 9, stop: [clean] });
+    for (const secret of [PLAIN, KEY]) expect(JSON.stringify(other)).not.toContain(secret);
+  });
+
+  test.each([
+    [KEY, "<removed>", KEY],
+    [`Bearer%20${PLAIN}`, "Bearer%20<removed>", PLAIN],
+  ])("a credential in the address's path is not stored, and the requests still carry it (%#)", async (part, clean, secret) => {
+    const { url, asked } = standIn(Object.fromEntries(Object.entries(ollama()).map(([path, answer]) => [`/${part}${path}`, answer])));
+    const found = await detailsOf(`${url}/${part}`, "gpt-oss:20b");
+    expect(found.run).toMatchObject({ server: "Ollama", serverAddress: `${url}/${clean}`, memoryBytes: expect.any(Number) });
+    expect(JSON.stringify(found)).not.toContain(secret);
+    for (const { path } of asked) expect(path).toStartWith(`/${part}/`);
+  });
+
+  test("a model whose name has a key's shape still finds its entries and its build", async () => {
+    const { url } = standIn({ "/api/version": { version: "1" }, "/api/tags": { models: [{ name: "other", digest: "bb" }, { name: KEY, digest: "cc" }] }, "/api/ps": { models: [{ name: KEY, context_length: 4096 }] } });
+    const { build, run } = await detailsOf(url, KEY);
+    expect(build).toEqual({ digest: "cc" });
+    expect(run.contextWindow).toBe(4096);
+  });
+
   test("a server elsewhere has no computer", async () => {
     const routes = ollama();
     const elsewhere: LocalServerFetch = async (input) => {
