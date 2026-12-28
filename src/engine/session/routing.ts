@@ -3,13 +3,14 @@
 // docs/architecture/COMMUNICATION.md, section 4. outside-changes.ts says what is news, and tells a session what was delivered to it.
 import { type DeliveryRule, type NewDelivery, placeOfEdit, type Session, type SessionWork, type Store, type StoredEvent, type WorkItem } from "../record/index.ts";
 import { DAY_MS } from "../platform/index.ts";
-import { hearsAtTurns, type LoginsByRepo, type Settings } from "../workspace/index.ts";
+import { hearsAtTurns, type LoginsByRepo, loginsByRepo, readSettings, type Settings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
-import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, mayName, namesTyped, outsideNews, pullRequestsConcerned } from "./outside-changes.ts";
+import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, hearingPass, isBasePass, mayName, namesTyped, outsideNews, pullRequestsConcerned, unheardFailures } from "./outside-changes.ts";
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { lastActive } from "./stalled-runs.ts";
+import { requestAbout } from "./workflow-groups.ts";
 
 /** The newest of these works; undefined for none. */
 const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
@@ -87,9 +88,13 @@ class Router {
     return [{ sessionId: this.open.reduce((held, session) => (at.get(session)! >= at.get(held)! ? session : held)).id, rule: "counted" }];
   }
 
-  /** The deliveries of one change. A failure on a merge queue's commit goes to the sessions of each of its pull requests, but for those that heard of that commit and check already. */
+  /** The deliveries of one change. A pass on a base branch goes only to the sessions it ends a failure for. A failure on a merge queue's commit goes to the sessions of each of its pull requests, but for those that heard of that commit and check already. */
   pick(change: Change): NewDelivery[] {
     const { event } = change;
+    if (isBasePass(this.store, event)) {
+      const hearing = hearingPass(this.store, event);
+      return this.pickFor(change, null).filter(({ sessionId }) => hearing.has(this.store.sessions.newestOf(sessionId)));
+    }
     const items = itemsOf(this.store, event, change.data);
     const picked = items.length < 2 ? this.pickFor(change, items[0] ?? null) : this.combined(items.map((item) => this.pickFor(change, item)));
     const same = event.recordKind === "failed_check" ? this.store.failedChecks.sameQueueFailure(event.recordId) : [];
@@ -178,16 +183,31 @@ class Router {
  * and keeps their deliveries. One write transaction reads the changes and moves the position, so two sessions that ask at once route each
  * change once. Nothing for a session the record has no id of, or one that is no planner's: the changes wait for the next that asks. The
  * first time in a record nothing old is routed but what became of the user's changes, and one an older tmb told from goes on where that one stopped.
- * Then the changes that no session given them, picked or offered, can be counted on to hear of are offered to the others.
+ * Then the changes that no session given them, picked or offered, can be counted on to hear of are offered to the others, and
+ * the session asking is given the failures it missed on a base branch that is still red.
  */
 export function routeOutsideChanges(store: Store, asking: string | null, signs: SessionSigns = {}): void {
   if (asking === null) return;
   const routed = store.routedThrough();
   const isRouted = routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed;
-  if (isRouted && store.deliveries.toldToNone().length === 0) return;
+  if (isRouted && store.deliveries.toldToNone().length === 0 && unheardFailures(store, asking).length === 0) return;
   if (!store.sessions.isPlannerSession(asking)) return;
   if (!isRouted) routeNew(store, asking, signs);
   offerOn(store, asking, signs);
+  giveUnheard(store, asking, signs);
+}
+
+/** Gives a session the failure that began each red stretch other sessions were told of, by the rule that holds for it now; most asks find none and take no write lock. */
+function giveUnheard(store: Store, asking: string, signs: SessionSigns): void {
+  if (unheardFailures(store, asking).length === 0) return;
+  store.transaction(() => {
+    // Read again inside the transaction: the same session may have asked twice at once.
+    const unheard = unheardFailures(store, asking);
+    if (unheard.length === 0) return;
+    const settings = readSettings(store);
+    const router = new Router(store, asking, signs, settings, loginsByRepo(store, settings));
+    for (const change of unheard) store.deliveries.add(change.event.id, router.pick(change).filter(({ sessionId }) => sessionId === asking));
+  });
 }
 
 /**
@@ -226,27 +246,32 @@ export const offerTo = (store: Store, sessionId: string, eventId: string): void 
 /** How long an open session may leave a change untold before the others are offered it. */
 export const OFFER_ON_AFTER_MS = DAY_MS;
 
-/** Offers each stranded change to the open sessions that have no delivery of it; most asks find none and take no write lock. */
+/** Offers each stranded change to the open sessions that have no delivery of it; most asks find none and take no write lock. A pass follows the failure it ends, so the changes are read again until none is left. */
 function offerOn(store: Store, asking: string, signs: SessionSigns): void {
-  if (stranded(store, asking, signs).length === 0) return;
-  store.transaction(() => {
-    // Read again inside the transaction: another session may have offered them since.
-    for (const { eventId, to } of stranded(store, asking, signs)) store.deliveries.add(eventId, to.map((sessionId) => ({ sessionId, rule: "waits_for_other" })));
-  });
+  while (stranded(store, asking, signs).length > 0) {
+    store.transaction(() => {
+      // Read again inside the transaction: another session may have offered them since.
+      for (const { eventId, to } of stranded(store, asking, signs)) store.deliveries.add(eventId, to.map((sessionId) => ({ sessionId, rule: "waits_for_other" })));
+    });
+  }
 }
 
 /**
- * The changes that every session given them, picked or offered, leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
- * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them.
+ * The changes that no request holds, one about another check of their group included, and that every session given them, picked or offered, leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
+ * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them; a pass on a base branch is only for those it ends a failure for.
  */
 function stranded(store: Store, asking: string, signs: SessionSigns): { eventId: string; to: string[] }[] {
   const waiting = Map.groupBy(store.deliveries.toldToNone(), ({ eventId }) => eventId);
+  // Which sessions are open is read last, as it is the slow part, and not for a pass that the one asking has no use for.
+  const hearings = new Map(store.eventsById([...waiting.keys()]).filter((event) => isBasePass(store, event)).map((event) => [event.id, hearingPass(store, event)]));
+  const hears = (eventId: string, id: string): boolean => hearings.get(eventId)?.has(store.sessions.newestOf(id)) ?? true;
+  for (const [eventId, given] of waiting) if (given.some(({ sessionId }) => sessionId === asking) || !hears(eventId, asking) || requestAbout(store, eventId) !== null) waiting.delete(eventId);
   if (waiting.size === 0) return [];
   const { open } = plannerSessionsNow(store, asking, signs);
   const hearing = new Set(open.filter(({ id, host }) => id === asking || hearsAtTurns(host)).map(({ id }) => id));
   const lateBefore = new Date(Date.now() - OFFER_ON_AFTER_MS).toISOString();
   return [...waiting].flatMap(([eventId, given]) => {
-    if (given.some(({ sessionId, createdAt }) => sessionId === asking || (hearing.has(sessionId) && createdAt > lateBefore))) return [];
-    return [{ eventId, to: open.map(({ id }) => id).filter((id) => !given.some(({ sessionId }) => sessionId === id)) }];
+    if (given.some(({ sessionId, createdAt }) => hearing.has(sessionId) && createdAt > lateBefore)) return [];
+    return [{ eventId, to: open.map(({ id }) => id).filter((id) => hears(eventId, id) && !given.some(({ sessionId }) => sessionId === id)) }];
   });
 }
