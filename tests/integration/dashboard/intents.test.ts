@@ -142,11 +142,14 @@ describe("the lists", () => {
     expect(rows.some((row) => row.includes("Grand task"))).toBe(false);
   });
 
-  test("a choice in the menu lands in the address, and the menu counts each intent's rows", () => {
-    const [opened, picked] = render([
-      { hash: "#/runs", texts: ["Lone task"], press: [menu], selectors: ['[role="menuitemcheckbox"]'] },
-      { hash: "#/tasks", texts: ["Clear filters"], press: [menu, '[role="menuitemcheckbox"]'], selectors: ["[data-filter-chip]"] },
+  test("a choice in the menu lands in the address as the menu closes, and the menu counts each intent's rows", () => {
+    const [opened] = render([{ hash: "#/runs", texts: ["Lone task"], press: [menu], selectors: ['[role="menuitemcheckbox"]'] }]);
+    const [held, picked] = render([
+      { hash: "#/tasks", texts: ["Lone task"], press: [menu, '[role="menuitemcheckbox"]'], selectors: ["[data-filter-chip]", '[role="menuitemcheckbox"][aria-checked="true"]'] },
+      { hash: "#/tasks", texts: ["Clear filters"], press: [menu], selectors: ["[data-filter-chip]"] },
     ]);
+    expect([held!.hash, held!.found["[data-filter-chip]"]]).toEqual(["#/tasks", []]);
+    expect(held!.found['[role="menuitemcheckbox"][aria-checked="true"]']).toHaveLength(1);
     expect(opened!.found['[role="menuitemcheckbox"]']).toEqual(["Agent run5", "Check1", "Remote check1", "Not recorded5", "Goal4", "Past goal (Closed)1", "No intent2"]);
     expect(picked!.hash).toMatch(/^#\/tasks\?intent=/);
     expect(picked!.found["[data-filter-chip]"]).toHaveLength(1);

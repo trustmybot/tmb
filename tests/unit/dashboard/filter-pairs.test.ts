@@ -232,6 +232,11 @@ describe("a drop-down list holds its ticks until it closes", () => {
     expect([steps[4]!.menus[LIST_MENU]!.expanded, ticked(steps[5]!)]).toEqual(["false", []]);
   });
 
+  test("Escape closes a list with no value, which leaves the focus on its button", async () => {
+    const [, opened, escaped] = await render("views/issues/IssueList.tsx", "IssueList", "#/issues", [{ list: "billing", open: true }, { list: "billing", press: "Escape" }]);
+    expect([opened!.menus["billing"]!.items, opened!.menus["billing"]!.expanded, escaped!.menus["billing"]!.expanded]).toEqual([[], "true", "false"]);
+  });
+
   test("each value has its whole name on hover", async () => {
     const [loaded] = await issues("#/issues", []);
     for (const { name, title } of loaded!.menus[LIST_MENU]!.items) expect(title).toBe(name);
