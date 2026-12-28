@@ -14,7 +14,9 @@ useStoreFixture(() => {
   store = undefined;
 });
 
-type WorkerRun = { provider?: string; model?: string; buildId?: string; server?: string; resumedFrom?: string };
+type WorkerRun = { provider?: string; model?: string; buildId?: string; server?: string; resumedFrom?: string; neverStarted?: boolean };
+
+const CLOUD: WorkerRun = { provider: "anthropic", model: "claude-opus-5-6" };
 
 function setUp() {
   const s = (store = openTestStore());
@@ -24,11 +26,11 @@ function setUp() {
   let commits = 0;
   const nextCommit = () => `commit-${++commits}`;
 
-  const work = (taskId: string, { provider = LOCAL_PROVIDER, model = MODEL, buildId = q4, server = "Ollama", resumedFrom }: WorkerRun = {}, details = true): string => {
+  const work = (taskId: string, { provider = LOCAL_PROVIDER, model = MODEL, buildId = q4, server = "Ollama", resumedFrom, neverStarted = false }: WorkerRun = {}, details = true): string => {
     const run = s.appendRun(PLANNER, { role: "worker", taskId, resumedFrom: resumedFrom ?? null });
     s.runs.setRunProvider(WORKER, run, provider);
     if (provider === LOCAL_PROVIDER && details) s.localRuns.record(WORKER, run, { buildId, server });
-    s.endRun(WORKER, run, { model });
+    s.endRun(WORKER, run, neverStarted ? { model, outcome: "stopped", stopCause: "not_started", stopDetail: "the host exited" } : { model });
     return run;
   };
   const start = (first?: WorkerRun, details = true) => {
@@ -155,8 +157,32 @@ test("a resumed run before the close is the same attempt", () => {
 
 test("a task whose first worker run was a cloud model's is not counted when a local run takes it over", () => {
   const { s, start, work, close } = setUp();
-  const { taskId } = start({ provider: "anthropic", model: "claude-opus-5-6" });
+  const { taskId } = start(CLOUD);
   work(taskId);
+  close(taskId);
+  expect(localResults(s)).toEqual([]);
+});
+
+test("a task a cloud model did after a local start that never ran is not counted", () => {
+  const { s, start, work, close } = setUp();
+  const { taskId } = start({ neverStarted: true });
+  work(taskId, CLOUD);
+  close(taskId);
+  expect(localResults(s)).toEqual([]);
+});
+
+test("a task a local model did after a cloud start that never ran counts for the local build", () => {
+  const { s, q4, start, work, close } = setUp();
+  const { taskId } = start({ ...CLOUD, neverStarted: true });
+  work(taskId);
+  close(taskId);
+  expect(localResults(s).map(({ buildId, tasks, passedFirst }) => ({ buildId, tasks, passedFirst }))).toEqual([{ buildId: q4, tasks: 1, passedFirst: 1 }]);
+});
+
+test("a task with only starts that never ran is not counted", () => {
+  const { s, start, work, close } = setUp();
+  const { taskId } = start({ neverStarted: true });
+  work(taskId, { neverStarted: true });
   close(taskId);
   expect(localResults(s)).toEqual([]);
 });

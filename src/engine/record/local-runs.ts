@@ -3,7 +3,9 @@ import { type Actor, WORKER } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import type { Model, ModelBuild } from "./models.ts";
 import { LOCAL_PROVIDER } from "./runs.ts";
-import { ValueError } from "./values.ts";
+import { type StopCause, ValueError } from "./values.ts";
+
+const NOT_STARTED: StopCause = "not_started";
 
 /** The details of one run a local server served; null is unknown. */
 export type LocalRunDetails = {
@@ -77,7 +79,7 @@ export class LocalRunRepository {
     return { ...row, sampling: row.sampling === null ? null : (JSON.parse(row.sampling) as Record<string, unknown>), serverAnswer: row.serverAnswer === null ? null : (JSON.parse(row.serverAnswer) as unknown) };
   }
 
-  /** The tasks in one of these states whose first worker run a local server served, ordered by model ID, build and server. */
+  /** The tasks in one of these states whose first worker run a local server served, ordered by model ID, build and server. A run whose host never started did no work, so it is never the first. */
   firstWorkerRuns(taskStates: readonly string[]): FirstWorkerRun[] {
     return this.log.db
       .query(
@@ -88,10 +90,10 @@ export class LocalRunRepository {
            LEFT JOIN local_runs l ON l.run_id = r.id
            LEFT JOIN model_builds b ON b.id = l.build_id
            LEFT JOIN models m ON m.id = coalesce(b.model_id, r.model)
-          WHERE r.role = $worker AND r.provider = $local AND t.state IN (SELECT value FROM json_each($states))
-            AND NOT EXISTS (SELECT 1 FROM runs earlier WHERE earlier.task_id = r.task_id AND earlier.role = $worker AND earlier.id < r.id)
+          WHERE r.role = $worker AND r.provider = $local AND r.stop_cause IS NOT $notStarted AND t.state IN (SELECT value FROM json_each($states))
+            AND NOT EXISTS (SELECT 1 FROM runs earlier WHERE earlier.task_id = r.task_id AND earlier.role = $worker AND earlier.stop_cause IS NOT $notStarted AND earlier.id < r.id)
           ORDER BY modelId, b.id, l.server, t.id`,
       )
-      .all({ $worker: WORKER, $local: LOCAL_PROVIDER, $states: JSON.stringify(taskStates) }) as FirstWorkerRun[];
+      .all({ $worker: WORKER, $local: LOCAL_PROVIDER, $notStarted: NOT_STARTED, $states: JSON.stringify(taskStates) }) as FirstWorkerRun[];
   }
 }

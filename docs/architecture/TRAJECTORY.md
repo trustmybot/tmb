@@ -1217,7 +1217,7 @@ What holds for tmb's own figure, whichever its source:
 **`localResults` gives, for each build of a local model and each server, how many tasks it did and how many of them passed the first time. It is worked out from the record on each read, and none of it is stored.** It gives both counts and no rate, so a rate from very few tasks is not taken for a sure one.
 
 - **One row per build and server.** Two [builds](#model_builds) under one name are two rows. The runs whose build is not known are a row of their own per model and server, with the build NULL, and are never added to a known one.
-- **Which tasks count.** A task belongs to the build of its first worker run, and only when a local server served that run. It counts once it is `done`, `failed` or `abandoned`. The reviewer's runs are not rated.
+- **Which tasks count.** A task belongs to the build of its first worker run, and only when a local server served that run. A run whose host never started (`stop_cause` `not_started`) did no work, so it is never the first worker run: when a local start fails and a cloud model then does the task, the task is in no row. A task counts once it is `done`, `failed` or `abandoned`. The reviewer's runs are not rated.
 - **What passed the first time means.** All of these hold:
   1. The task is `done`.
   2. Its first check run passed.
