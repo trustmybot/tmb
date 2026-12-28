@@ -26,7 +26,7 @@ export interface FilterMenuProps {
 export const filterName = (field: FilterField) => `Filter by ${field.label.toLowerCase()}`;
 
 /** Room for a value's mark, empty for a value with none so that the names line up. The name beside it says it. */
-const Mark = ({ children }: { children?: ReactNode }) => (
+export const Mark = ({ children }: { children?: ReactNode }) => (
   <span aria-hidden="true" data-filter-mark="" className="inline-flex w-5 shrink-0 items-center justify-center text-fg-muted">
     {children}
   </span>

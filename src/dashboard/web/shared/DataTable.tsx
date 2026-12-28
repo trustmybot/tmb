@@ -134,7 +134,7 @@ const cellWidth = (col: Column, mainWidth: string) => {
 
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
 
-export function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: TablePins }) {
+function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: TablePins }) {
   const Icon = pinned ? PinFillIcon : PinIcon;
   return (
     <button

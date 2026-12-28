@@ -1,12 +1,13 @@
 // A list's own header, one flat bar at the top of its card: the search and the tabs, then a button per filter, Sort and the page's actions.
 // With no room for them in one row, the tabs, the search and the actions stand in a row over the filters and Sort.
 // While its own width has no room for every filter, those not in force go from the end into one More menu.
+// While rows are being selected, buttons that change them stand in place of the filters, Sort and the page's actions.
 import { KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
 import { ExpandingSearch, MENU_ITEM } from '../../ui/index.ts';
-import { facetOptions, type FilterField } from './facets.ts';
+import { facetOptions, type FieldIcon, type FilterField } from './facets.ts';
 import { CLEAR_ALL } from './FilterBar.tsx';
 import { FilterMenu } from './FilterMenu.tsx';
 import { queryHref } from './hashQuery.ts';
@@ -15,6 +16,26 @@ import { IconMenu } from './IconMenu.tsx';
 import { SortMenu, type SortMenuProps } from './SortMenu.tsx';
 import type { ListQuery } from './useListQuery.ts';
 import { useMenu } from './useMenu.ts';
+
+/** One button of the bar that may go into More. */
+export interface HeaderButton {
+  key: string;
+  label: string;
+  icon: FieldIcon;
+  disabled?: boolean;
+  /** What choosing it in More does, for one that opens no menu; left out, its menu opens in the bar. */
+  onPress?: () => void;
+  /** The button, whose root says its key as `data-header-button` or, a filter's, as `data-filter-menu`. */
+  render: (menu: { startsOpen: boolean; onOpen: () => void }) => ReactNode;
+}
+
+/** What the bar holds while rows are being selected. */
+export interface HeaderSelecting {
+  /** Says how many are selected. */
+  words: ReactNode;
+  buttons: readonly HeaderButton[];
+  cancel: ReactNode;
+}
 
 export interface ListHeaderProps {
   list: ListQuery;
@@ -27,23 +48,29 @@ export interface ListHeaderProps {
   tabs: ReactNode;
   sort: Omit<SortMenuProps, 'onSort'>;
   actions?: ReactNode;
+  /** Stands first in the bar: the checkbox that turns on selecting and then selects every row. */
+  select?: ReactNode;
+  selecting?: HeaderSelecting | null;
 }
 
 const widthOf = (el: Element | null | undefined) => Math.ceil(el?.getBoundingClientRect().width ?? 0);
 
-function MoreFilters({ fields, onPick }: { fields: readonly FilterField[]; onPick: (key: string) => void }) {
+const keyOf = (el: Element) => el.getAttribute('data-filter-menu') ?? el.getAttribute('data-header-button');
+
+function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[]; menuName: string; onPick: (key: string) => void }) {
   const state = useMenu('menuitem');
-  const pick = (key: string) => () => {
+  const pick = ({ key, onPress }: HeaderButton) => () => {
     state.setOpen(false);
-    onPick(key);
+    if (onPress) onPress();
+    else onPick(key);
   };
   return (
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
-      <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName="More filters">
-        {fields.map(({ key, label, icon: FieldIcon }) => (
-          <button key={key} type="button" role="menuitem" tabIndex={-1} className={MENU_ITEM} onClick={pick(key)}>
-            <FieldIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-            <span className="min-w-0 flex-1 truncate">{label}</span>
+      <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
+        {buttons.map((button) => (
+          <button key={button.key} type="button" role="menuitem" tabIndex={-1} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
+            <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+            <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>
         ))}
       </IconMenu>
@@ -51,15 +78,15 @@ function MoreFilters({ fields, onPick }: { fields: readonly FilterField[]; onPic
   );
 }
 
-/** The filter in use, by its key: it stays in the header from when its menu opens until the focus has left it. */
-function useFilterInUse(buttons: { current: HTMLElement | null }) {
+/** The filter or other button in use, by its key: it stays in the header from when its menu opens until the focus has left it. */
+function useButtonInUse(buttons: { current: HTMLElement | null }) {
   const [inUse, setInUse] = useState<string | null>(null);
   useEffect(() => {
     if (inUse === null) return;
     // Told by the end of a press or a key: were the buttons to move as a press starts, it would end beside its button.
     const release = () => {
-      const filter = buttons.current?.querySelector(`[data-filter-menu="${inUse}"]`);
-      if (!filter?.contains(document.activeElement)) setInUse(null);
+      const button = [...(buttons.current?.children ?? [])].find((el) => keyOf(el) === inUse);
+      if (!button?.contains(document.activeElement)) setInUse(null);
     };
     document.addEventListener('click', release);
     document.addEventListener('keyup', release);
@@ -71,30 +98,39 @@ function useFilterInUse(buttons: { current: HTMLElement | null }) {
   return [inUse, setInUse] as const;
 }
 
-export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder, tabs, sort, actions }: ListHeaderProps) {
+export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
   const row = useRef<HTMLDivElement>(null);
+  const selectBox = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
   const actionsBox = useRef<HTMLDivElement>(null);
-  const [inUse, setInUse] = useFilterInUse(buttons);
+  const [inUse, setInUse] = useButtonInUse(buttons);
   const [layout, setLayout] = useState<HeaderLayout>({ compact: false, stacked: false, shown: filters.length });
-  const isKept = ({ key }: FilterField) => key === inUse || (list.choice[key] ?? []).length > 0;
-  const loose = filters.filter((field) => !isKept(field));
+  const filterButtons = filters.map((field): HeaderButton => ({
+    key: field.key,
+    label: field.label,
+    icon: field.icon,
+    render: (menu) => <FilterMenu key={field.key} iconOnly field={field} options={facetOptions(rows, list.narrowing, list.choice, field)} chosen={list.choice[field.key] ?? []} onChange={(values) => list.setValues(field, values)} {...menu} />,
+  }));
+  const offered = selecting?.buttons ?? filterButtons;
+  const isKept = ({ key }: HeaderButton) => key === inUse || (selecting === null && (list.choice[key] ?? []).length > 0);
+  const loose = offered.filter((button) => !isKept(button));
   const folded = loose.slice(layout.shown);
 
   const fit = () => {
     const header = widthOf(row.current);
     if (header === 0 || !row.current || !buttons.current) return;
     const each = [...buttons.current.children];
-    const filterButton = (key: string) => each.find((el) => el.getAttribute('data-filter-menu') === key);
-    const iconAlone = loose.map(({ key }) => filterButton(key)).find((el) => el !== undefined) ?? each.find((el) => el.hasAttribute('data-more-filters'));
+    const buttonOf = (key: string) => each.find((el) => keyOf(el) === key);
+    const iconAlone = loose.map(({ key }) => buttonOf(key)).find((el) => el !== undefined) ?? each.find((el) => el.hasAttribute('data-more-filters'));
     const next = headerLayout(
       {
         header,
         gap: parseFloat(getComputedStyle(row.current).columnGap) || 0,
+        lead: widthOf(selectBox.current),
         search: widthOf(row.current.querySelector('[role="search"]')),
         tabs: widthOf(tabsBox.current),
-        kept: filters.filter(isKept).map(({ key }) => widthOf(filterButton(key))),
+        kept: offered.filter(isKept).map(({ key }) => widthOf(buttonOf(key))),
         after: each.filter((el) => el.hasAttribute('data-after-filters')).map(widthOf),
         actions: widthOf(actionsBox.current),
         button: widthOf(iconAlone),
@@ -118,37 +154,41 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
   return (
     <header className="rounded-t-card border-b border-(--tmb-line) bg-canvas-muted px-3 py-(--tmb-bar-pad) data-[list-header=compact]:px-2" data-list-header={layout.compact ? 'compact' : ''} data-stacked={layout.stacked ? '' : undefined}>
       <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${gap}`}>
+        {select && (
+          <div ref={selectBox} className="shrink-0">
+            {select}
+          </div>
+        )}
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className={`min-w-0 ${layout.stacked ? 'order-2 data-[open=true]:flex-1 data-[open=true]:basis-40' : ''}`} />
         <div ref={tabsBox} className={`max-w-full ${layout.stacked ? 'order-1' : ''}`}>
           {tabs}
         </div>
         <div ref={buttons} className={`flex max-w-full flex-wrap items-center gap-y-1 ${gap} ${layout.stacked ? 'order-4 basis-full' : 'ml-auto justify-end'}`}>
-          {filters
-            .filter((field) => !folded.includes(field))
-            .map((field) => (
-              <FilterMenu
-                key={field.key}
-                iconOnly
-                field={field}
-                options={facetOptions(rows, list.narrowing, list.choice, field)}
-                chosen={list.choice[field.key] ?? []}
-                onChange={(values) => list.setValues(field, values)}
-                startsOpen={field.key === inUse}
-                onOpen={() => setInUse(field.key)}
-              />
-            ))}
-          {folded.length > 0 && <MoreFilters fields={folded} onPick={setInUse} />}
-          {list.active && (
+          {selecting && (
+            <div className="shrink-0" data-after-filters="">
+              {selecting.words}
+            </div>
+          )}
+          {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
+          {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
+          {selecting && (
+            <div className="shrink-0" data-after-filters="">
+              {selecting.cancel}
+            </div>
+          )}
+          {!selecting && list.active && (
             <a href={queryHref(list.clearChanges)} className={`${CLEAR_ALL} min-h-[28px] min-w-[28px] shrink-0 justify-center whitespace-nowrap`} title="Clear filters" data-after-filters="">
               <XIcon size={layout.compact ? 16 : 12} aria-hidden="true" />
               <span className={layout.compact ? 'sr-only' : undefined}>Clear filters</span>
             </a>
           )}
-          <div className="shrink-0" data-after-filters="">
-            <SortMenu {...sort} onSort={list.setSort} />
-          </div>
+          {!selecting && (
+            <div className="shrink-0" data-after-filters="">
+              <SortMenu {...sort} onSort={list.setSort} />
+            </div>
+          )}
         </div>
-        {actions && (
+        {!selecting && actions && (
           <div ref={actionsBox} className={`flex shrink-0 items-center ${gap} ${layout.stacked ? 'order-3 ml-auto' : ''}`} data-header-actions="">
             {actions}
           </div>

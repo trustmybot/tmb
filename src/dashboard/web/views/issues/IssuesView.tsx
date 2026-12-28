@@ -1,11 +1,12 @@
 import { PlusIcon } from '@primer/octicons-react';
 import { useRef } from 'react';
-import type { Row } from '../../api/index.ts';
-import { BAR_BUTTON, goQuery, Loading, OnceReposRead, useHashParam, useListPins, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
+import { type Row, useIssueBatch } from '../../api/index.ts';
+import { BAR_BUTTON, goQuery, Loading, OnceReposRead, useHashParam, usePinnedRows, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
 import { EditedTitles } from './EditedTitles.tsx';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
 import { ManageButton } from './ManageMenu.tsx';
 import { NewIssue } from './NewIssue.tsx';
+import { useSelection } from './selection.ts';
 
 /** Set in the address while the New issue form is open, so a link to the list leaves the form. */
 const NEW_PARAM = 'new';
@@ -17,7 +18,9 @@ export function IssuesView({ managing = false }: { managing?: boolean }) {
   const creating = useHashParam(NEW_PARAM) !== null;
   const q = useRepoRead<Row[]>('issues');
   const identity = useSelectedAccount();
-  const pins = useListPins('issues', ISSUE_PINS);
+  const pins = usePinnedRows('issues', ISSUE_PINS);
+  const selection = useSelection();
+  const batch = useIssueBatch();
   const list = useRef<HTMLDivElement>(null);
   if (creating) {
     return (
@@ -38,7 +41,7 @@ export function IssuesView({ managing = false }: { managing?: boolean }) {
     <div className="space-y-4">
       <EditedTitles focusAfter={() => list.current} />
       <div ref={list} role="region" aria-label="Issues" tabIndex={-1} className="outline-none">
-        <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} actions={actions} account={identity.data?.account} />}</Loading>
+        <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} actions={actions} changing={{ selection, batch }} account={identity.data?.account} />}</Loading>
       </div>
     </div>
   );

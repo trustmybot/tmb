@@ -22,13 +22,13 @@ export function usePopoverLeft(open: boolean, trigger: RefObject<HTMLElement | n
 
 export type MenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
 
-/** A button's menu: it opens with the focus on the item checked, or the first; the arrow keys, Home and End move in it, and Escape, Tab or a press outside closes it. */
+/** A button's menu of items of `role`, and any plain `menuitem` beside them: it opens with the focus on the item checked, or the first; the arrow keys, Home and End move in it, and Escape, Tab or a press outside closes it. */
 export function useMenu(role: MenuItemRole, startsOpen = false) {
   const [open, setOpen] = useState(startsOpen);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const items = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>(`[role="${role}"]`) ?? [])];
+  const items = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>(`[role="${role}"]:not(:disabled), [role="menuitem"]:not(:disabled)`) ?? [])];
   useEffect(() => {
     if (!open) return;
     (items().find((el) => el.getAttribute('aria-checked') === 'true') ?? items()[0] ?? trigger.current)?.focus();

@@ -1,14 +1,15 @@
 // The Issues page's list: a two-line row per issue, its title and labels first and its other facts quieter below.
 import { MilestoneIcon } from '@primer/octicons-react';
-import { type ReactNode, useId, useMemo } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useId, useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
-import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, PinButton, PINNED_LABEL, plannerColumn, plannersOf, type TablePins, type TableSort, time, type Tone, unpinned, useOrderedRows } from '../../shared/index.ts';
-import { Box, Flash, Label } from '../../ui/index.ts';
+import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, type PinnedRows, PINNED_LABEL, plannerColumn, plannersOf, type TableSort, time, type Tone, unpinned, useOrderedRows } from '../../shared/index.ts';
+import { Box, Label } from '../../ui/index.ts';
 import { ISSUE_LIST_COLUMNS, SubIssues, TaskCount } from './issueColumns.tsx';
 import { IssueStatusCircle } from './IssueStatusCircle.tsx';
 import { capitalized, NEWEST_FIRST } from './issueWords.ts';
 import { Named } from './NamedIcon.tsx';
 import { RemoteIssue, SyncMark } from './remote.tsx';
+import { SelectBox } from './SelectBox.tsx';
 import { TypeIcon } from './TypeIcon.tsx';
 
 /** Room for the logo's tile alone: the name after it is cut away for the eye, and stays on hover and for a screen reader. */
@@ -86,70 +87,103 @@ function People({ issue }: { issue: Row }) {
   );
 }
 
+/** The rows' checkboxes, while rows are being selected. */
+export interface RowsSelection {
+  ids: ReadonlySet<string>;
+  /** Set while a change of the selected issues runs. */
+  isBusy: boolean;
+  /** A press on a row, with every row's id in the order shown. */
+  press: (id: string, press: { isRange: boolean; shown: readonly string[] }) => void;
+}
+
+/** What makes a whole row turn its checkbox over, by a click or Space, and select a range with Shift; Enter still opens its page. */
+const selectsOnRow = (press: (isRange: boolean) => void, open: () => void) => ({
+  tabIndex: 0,
+  // Shift and a click would mark the text between the two rows.
+  onMouseDown: (e: MouseEvent) => {
+    if (e.shiftKey) e.preventDefault();
+  },
+  onClick: (e: MouseEvent) => press(e.shiftKey),
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    if (e.key === ' ') press(e.shiftKey);
+    else open();
+  },
+});
+
 type IssueRowsProps = {
   rows: Row[];
   /** The list's own header, over the rows in the same card. */
   header?: ReactNode;
   /** One of ISSUE_LIST_COLUMNS by its key, and the direction. */
   sort: TableSort;
-  /** Pinned rows drawn above the list whatever its filters and sort, and a pin button on each row. */
-  pins?: TablePins;
+  /** Pinned rows drawn above the list whatever its filters and sort. */
+  pins?: PinnedRows;
+  selection?: RowsSelection | null;
   /** A row's tone for its hover highlight. */
   rowTone: (row: Row) => Tone;
   /** Shown in place of the rows when none is left. */
   empty: ReactNode;
 };
 
-export function IssueRows({ rows, header, sort, pins, rowTone, empty }: IssueRowsProps) {
+export function IssueRows({ rows, header, sort, pins, selection = null, rowTone, empty }: IssueRowsProps) {
   const pinnedLabel = useId();
   const listed = useMemo(() => unpinned(rows, pins), [rows, pins]);
   const ordered = useOrderedRows(listed, ISSUE_LIST_COLUMNS, sort, NEWEST_FIRST);
   const ageBy = sort.key === 'updated_at' ? 'updated_at' : 'opened_at';
-  const renderRow = (issue: Row, pinned: boolean) => (
-    <li
-      key={String(issue['id'])}
-      data-hover-highlight-row=""
-      data-hover-highlight-tone={rowTone(issue)}
-      data-pinned-row={pinned ? '' : undefined}
-      className={`tmb-row-hover flex cursor-pointer items-start gap-2 border-t border-(--tmb-line) px-3 py-2 transition-colors first:border-t-0 ${FOCUS_RING}`}
-      {...opensOnRow(() => (window.location.hash = hrefFor('issue', issue['id'])))}
-    >
-      {pins && (pins.canPin?.(issue) ?? true) && (
-        <span className="-my-0.5 shrink-0">
-          <PinButton row={issue} pinned={pinned} pins={pins} />
+  const shown = [...(pins?.rows ?? []), ...ordered].map((issue) => String(issue['id']));
+  const renderRow = (issue: Row, pinned: boolean) => {
+    const id = String(issue['id']);
+    const isSelected = selection?.ids.has(id) ?? false;
+    const open = () => (window.location.hash = hrefFor('issue', id));
+    const press = (isRange: boolean) => {
+      if (!selection?.isBusy) selection?.press(id, { isRange, shown });
+    };
+    return (
+      <li
+        key={id}
+        data-hover-highlight-row=""
+        data-hover-highlight-tone={rowTone(issue)}
+        data-pinned-row={pinned ? '' : undefined}
+        data-selected-row={isSelected ? '' : undefined}
+        className={`tmb-row-hover flex cursor-pointer items-start gap-2 border-t border-(--tmb-line) px-3 py-2 transition-colors first:border-t-0 ${isSelected ? 'bg-(--control-transparent-bgColor-selected)' : ''} ${FOCUS_RING}`}
+        {...(selection ? selectsOnRow(press, open) : opensOnRow(open))}
+      >
+        {selection && (
+          <span className="flex h-6 shrink-0 items-center">
+            <SelectBox name={`Select ${String(issue['title'] || id)}`} held={isSelected ? 'all' : 'none'} disabled={selection.isBusy} />
+          </span>
+        )}
+        {pinned && <span className="sr-only">Pinned</span>}
+        <span className="flex h-6 shrink-0 items-center">
+          <IssueStatusCircle issue={issue} />
         </span>
-      )}
-      {pinned && <span className="sr-only">Pinned</span>}
-      <span className="flex h-6 shrink-0 items-center">
-        <IssueStatusCircle issue={issue} />
-      </span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <TitleLine issue={issue} />
-        <FactsLine issue={issue} ageBy={ageBy} />
-      </div>
-      <People issue={issue} />
-    </li>
-  );
+        <div className="min-w-0 flex-1 space-y-1">
+          <TitleLine issue={issue} />
+          <FactsLine issue={issue} ageBy={ageBy} />
+        </div>
+        <People issue={issue} />
+      </li>
+    );
+  };
   const hasPinned = pins !== undefined && pins.rows.length > 0;
   return (
-    <div className="space-y-3">
-      {pins?.error && <Flash variant="danger">{pins.error}</Flash>}
-      <Box className="text-sm">
-        {header}
-        <div className="@container overflow-hidden rounded-b-card">
-          {hasPinned && (
-            <>
-              <p id={pinnedLabel} className="tmb-pinned-label">
-                {PINNED_LABEL}
-              </p>
-              <ul role="list" aria-labelledby={pinnedLabel} data-pinned-rows="" className="border-b border-(--tmb-line-strong)">
-                {pins.rows.map((issue) => renderRow(issue, true))}
-              </ul>
-            </>
-          )}
-          {ordered.length > 0 ? <ul role="list">{ordered.map((issue) => renderRow(issue, false))}</ul> : empty}
-        </div>
-      </Box>
-    </div>
+    <Box className="text-sm">
+      {header}
+      <div className="@container overflow-hidden rounded-b-card">
+        {hasPinned && (
+          <>
+            <p id={pinnedLabel} className="tmb-pinned-label">
+              {PINNED_LABEL}
+            </p>
+            <ul role="list" aria-labelledby={pinnedLabel} data-pinned-rows="" className="border-b border-(--tmb-line-strong)">
+              {pins.rows.map((issue) => renderRow(issue, true))}
+            </ul>
+          </>
+        )}
+        {ordered.length > 0 ? <ul role="list">{ordered.map((issue) => renderRow(issue, false))}</ul> : empty}
+      </div>
+    </Box>
   );
 }

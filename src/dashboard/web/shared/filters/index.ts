@@ -2,11 +2,12 @@
 export { ANY_VALUE, applyFilters, byOptionName, type ChoiceChange, chosenTab, chosenValues, type FacetOption, facetOptions, type FilterChoice, type FilterField, type FilterPair, type ListField, listValues, matchesSearch, NO_VALUE, type NumberField, paramValues, occurringOptions, readChoice, type TabField, tabCounts, textValues, valueName } from './facets.ts';
 export { BILLING_FIELD } from './billing.ts';
 export { chosenWords, CHIP, CHIP_CLEAR, CLEAR_ALL, FilterBar, FilteredEmpty } from './FilterBar.tsx';
+export { type ChangeChoice, type ChangeHeld, ChangeMenu, type ListEdits } from './ChangeMenu.tsx';
 export { FilterMenu } from './FilterMenu.tsx';
 export { FilterPairMenu } from './FilterPairMenu.tsx';
 export { BAR_BUTTON } from './IconMenu.tsx';
 export { intentField, intentName, intentsIn, NO_INTENT } from './intents.ts';
-export { ListHeader } from './ListHeader.tsx';
+export { type HeaderButton, type HeaderSelecting, ListHeader } from './ListHeader.tsx';
 export { fieldParams, MODEL_FIELDS, optionsOf, useDropExcluded } from './modelFilters.ts';
 export { ModelMenu } from './ModelMenu.tsx';
 export { goQuery, ORDER_PARAM, queryHref, readSort, SORT_PARAM, sortChanges, type QueryChanges } from './hashQuery.ts';

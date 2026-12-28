@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useMemo, useRef } from 'react';
 import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import {
@@ -23,18 +23,21 @@ import {
   type Tone,
   textValues,
   unpinned,
-  type PinShape,
-  type TablePins,
+  type PinnedRows,
+  type PinnedShape,
   useListQuery,
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
+import { BatchReport } from './BatchReport.tsx';
 import { assigneeMark, authorMark, billingMark, milestoneMark, priorityMark, statusMark, syncMark, typeMark } from './filterMarks.tsx';
 import { ISSUE_LIST_COLUMNS } from './issueColumns.tsx';
 import { IssueRows } from './IssueRows.tsx';
 import { PriorityIcon } from './IssueStatusCircle.tsx';
 import { capitalized, ISSUE_STATUS_ORDER, NEWEST_FIRST, PRIORITIES, STARTED_CATEGORY, words } from './issueWords.ts';
 import { SYNC_STATUS_ORDER, syncStatus, syncStatusName } from './remote.tsx';
+import { selectingHeader, SelectIssues, useSelecting } from './SelectingHeader.tsx';
+import type { Changing } from './selection.ts';
 import { OTHER_TYPE_ICON } from './TypeIcon.tsx';
 
 /** The tabs an issue is under. Active issues are open ones too. */
@@ -84,10 +87,11 @@ const knownSort = (sort: TableSort) => (ISSUE_LIST_COLUMNS.some(({ key }) => key
 const matches = (issue: Row, needle: string) =>
   matchesSearch(needle, [issue['id'], issue['title'], issue['milestone'], issue['type'], ...listValues('labels')(issue), ...listValues('assignees')(issue)]);
 
-export const ISSUE_PINS: PinShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }), nameOf: (r) => String(r['title'] || r['id']) };
+export const ISSUE_PINS: PinnedShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }) };
 
-/** `account` is the selected account, whose issues the Assignee filter starts on until the address names an assignee. */
-export function IssueList({ rows, pins, actions, account = null }: { rows: Row[]; pins?: TablePins; actions?: ReactNode; account?: string | null }) {
+
+/** `account` is the selected account, whose issues the Assignee filter starts on until the address names an assignee. Without `changing` no issue can be selected. */
+export function IssueList({ rows, pins, actions, account = null, changing }: { rows: Row[]; pins?: PinnedRows; actions?: ReactNode; account?: string | null; changing?: Changing }) {
   const fields = useMemo(() => issueFilters(rows, account), [rows, account]);
   const query = useListQuery(fields, NEWEST_FIRST, ISSUE_TABS);
   const searched = rows.filter((r) => matches(r, query.needle));
@@ -95,7 +99,12 @@ export function IssueList({ rows, pins, actions, account = null }: { rows: Row[]
   const tab = query.choice[ISSUE_TABS.key]![0]!;
   const tabs = tabCounts(searched, query.narrowing, query.choice, ISSUE_TABS).map(({ value, name, count }) => ({ value, label: name, count }));
   const sort = knownSort(query.sort);
-  const counted = unpinned(shown, pins).length;
+  const listed = unpinned(shown, pins);
+  const counted = listed.length;
+  const box = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLSpanElement>(null);
+  const showing = [...(pins?.rows ?? []), ...listed];
+  const isSelecting = useSelecting(changing, showing, box);
   return (
     <div className="space-y-4" {...scrollspyStops('Issue')}>
       <p className="sr-only" aria-live="polite">
@@ -103,20 +112,26 @@ export function IssueList({ rows, pins, actions, account = null }: { rows: Row[]
       </p>
       <IssueRows
         header={
-          <ListHeader
-            list={query}
-            filters={fields}
-            rows={searched}
-            searchLabel="Search issues"
-            searchPlaceholder="Search by title, label, milestone or id"
-            tabs={<SegmentedControl data-tour="issue-tabs" look="plain" label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />}
-            sort={{ choices: ISSUE_SORTS, sort, columns: ISSUE_LIST_COLUMNS }}
-            actions={actions}
-          />
+          <>
+            <ListHeader
+              list={query}
+              filters={fields}
+              rows={searched}
+              searchLabel="Search issues"
+              searchPlaceholder="Search by title, label, milestone or id"
+              tabs={<SegmentedControl data-tour="issue-tabs" look="plain" label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />}
+              sort={{ choices: ISSUE_SORTS, sort, columns: ISSUE_LIST_COLUMNS }}
+              actions={actions}
+              select={changing && <SelectIssues {...changing} showing={showing} box={box} />}
+              selecting={changing && isSelecting ? selectingHeader({ ...changing, showing, pins, words, box }) : null}
+            />
+            {changing && <BatchReport result={changing.batch.progress === null ? changing.batch.result : null} onDismiss={changing.batch.dismiss} />}
+          </>
         }
         rows={shown}
         sort={sort}
         pins={pins}
+        selection={changing && isSelecting ? { ids: changing.selection.ids, isBusy: changing.batch.progress !== null, press: changing.selection.press } : null}
         rowTone={issueTone}
         empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}
       />
