@@ -12,20 +12,25 @@ export const plannersOf = (row: Row) => (row['planners'] ?? []) as WorkPlanner[]
 
 const authorOf = (planner: WorkPlanner) => agentAuthor({ role: PLANNER, host: planner.host, session: planner, ranOn: null });
 
+/** Room for the logo and a name of 13 characters. */
+const PLANNER_WIDTH = 'max-w-[calc(13ch+1.75rem)]';
+
 /** The latest planner and how many more, all named on hover. */
 function PlannerCell({ planners }: { planners: readonly WorkPlanner[] }) {
   const [latest, ...others] = planners;
   if (latest === undefined) return MUTED_DASH;
   if (others.length === 0) {
     return (
-      <div className="max-w-26">
+      <div className={PLANNER_WIDTH}>
         <AuthorCell author={authorOf(latest)} />
       </div>
     );
   }
   return (
-    <span className="flex max-w-26 items-center gap-1" title={planners.map(sessionText).join(', ')}>
-      <AuthorLine author={authorOf(latest)} oneLine />
+    <span className="flex items-center gap-1" title={planners.map(sessionText).join(', ')}>
+      <span className={PLANNER_WIDTH}>
+        <AuthorLine author={authorOf(latest)} oneLine />
+      </span>
       <span className="shrink-0 text-xs text-fg-muted">+{others.length}</span>
     </span>
   );

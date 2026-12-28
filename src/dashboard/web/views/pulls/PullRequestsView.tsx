@@ -120,7 +120,7 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
   {
     key: 'author',
     header: 'Author',
-    hideBelow: 'laptop',
+    hideBelow: 'monitor',
     sortValue: (r) => {
       const author = authorOf(r);
       return author === null ? undefined : authorText(author);

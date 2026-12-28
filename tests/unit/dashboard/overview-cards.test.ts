@@ -61,10 +61,14 @@ describe("Needs attention", () => {
     expect(html).toContain("<time");
   });
 
-  test("every row takes the one set of columns, so the titles line up whatever the statuses say", () => {
-    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("issue", "decision_waits", "I9")], error: null } }));
-    expect(html).toMatch(/data-attention-rows="" class="grid [^"]*@lg:grid-cols-\[auto_minmax\(0,1fr\)_auto\]"/);
-    expect(html.match(/data-attention="\w+"[^>]*class="[^"]*col-span-full grid grid-cols-subgrid/g)).toHaveLength(2);
+  test("a row is its words, then its status above its time, which stand under the words in a narrow card", () => {
+    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1")], error: null } }));
+    const row = html.slice(html.indexOf("data-attention="));
+    const places = [">task T1<", "Task · resolve with", "data-status-tone", "<time"].map((part) => row.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(row).toMatch(/^[^>]*class="[^"]*grid-cols-\[minmax\(0,1fr\)\] [^"]*@lg:grid-cols-\[minmax\(0,1fr\)_auto\]/);
+    expect(row).toContain("@lg:flex-col @lg:items-end");
   });
 
   test("work on a feature branch reads as a delivery, by its pull request or by the issues it serves, and never names the branch", () => {

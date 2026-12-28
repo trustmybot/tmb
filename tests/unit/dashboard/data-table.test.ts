@@ -81,7 +81,7 @@ describe("DataTable", () => {
     }
   });
 
-  test("a compact DataTable pads its header and cells less and keeps the main column's 40 characters", async () => {
+  test("a compact DataTable pads its header and cells less and keeps 32 characters of the main column", async () => {
     const { DataTable } = await import(DATA_TABLE);
     const withMain = [{ ...columns[0], main: true }, columns[1]];
     const draw = (compact: boolean) => renderToStaticMarkup(createElement(DataTable, { rows, columns: withMain, compact }));
@@ -90,7 +90,7 @@ describe("DataTable", () => {
     expect(draw(true).match(/(?<=[ "])px-2\.5(?=[ "])/g)).toHaveLength(cells);
     expect(draw(true)).not.toMatch(/[ "]px-4[ "]/);
     expect(draw(false)).toContain("min-w-[calc(40ch+2rem)]");
-    expect(draw(true)).toContain("min-w-[calc(40ch+1.25rem)]");
+    expect(draw(true)).toContain("min-w-[calc(32ch+1.25rem)]");
   });
 
   test("DataTable gives each row the tone its rowTone names, for the hover highlight", async () => {

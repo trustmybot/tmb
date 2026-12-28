@@ -250,6 +250,8 @@ describe("a pull request's page", () => {
   test("names the planner behind it before its author, in its row and with its app's own session id on its page, as its task's page does in place of who recorded it", () => {
     const keys = PULL_REQUEST_COLUMNS.map((column: { key: string }) => column.key);
     expect(keys[keys.indexOf("author") - 1]).toBe("planner");
+    const shownFrom = Object.fromEntries(PULL_REQUEST_COLUMNS.map((column: { key: string; hideBelow?: string }) => [column.key, column.hideBelow]));
+    expect(shownFrom).toMatchObject({ url: "md", planner: "lg", author: "monitor" });
     const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
     expect(cellWords(PULL_REQUEST_COLUMNS, "planner", rowOf(ids.branch))).toBe("—");
     expect(textOf(page(ids.branch), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|—|");

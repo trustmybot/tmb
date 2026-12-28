@@ -230,7 +230,7 @@ describe("the Tasks page", () => {
       // longest usual content (tokens with 12 of 15 runs not measured, a partial amount), and the columns
       // hidden at that width were shown for the measurement. Pull request's alone is worked out, from its
       // cell's fixed width and padding.
-      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Planner: 127, Kind: 76, Issue: 184, "Pull request": 148, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 212, Amount: 151, Updated: 149 };
+      const LEAST_PX: Record<string, number> = { State: 137, Title: 295, Planner: 161, Kind: 76, Issue: 184, "Pull request": 148, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 212, Amount: 151, Updated: 149 };
       const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
       const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
       const widthOf = (headers: ListView["headers"]) => headers.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX);
@@ -335,6 +335,17 @@ describe("the Pull Requests page", () => {
     expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
     expect(cleared!.rows).toEqual(loaded!.rows);
     expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
+  });
+
+  // The card's width in rem at each window's width, as a browser lays it out.
+  test.each([
+    ["1280 px", 75, ["Author"]],
+    ["1440 px", 80, ["Author"]],
+    ["1720 px", 87, ["Author"]],
+    ["2560 px", 102, []],
+  ])("at a %s window the table hides only Author, before the planner", async (_window, cardRem, hidden) => {
+    const [view] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls");
+    expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
   });
 
   describe("with the project's account set", () => {
@@ -587,7 +598,7 @@ describe("the Runs & Gates page", () => {
     // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: rows were given the
     // longest usual content (a remote check, a run that stopped before it started, a start in an earlier year), and the
     // columns hidden at that width were shown for the measurement. None is worked out.
-    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, Planner: 127, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
+    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 168, Outcome: 213, Task: 295, Planner: 161, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
     const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
