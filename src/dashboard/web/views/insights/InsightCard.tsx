@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { Intent } from '../../api/index.ts';
 import { type FilterChoice, queryHref } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, Button, ChartCard, Flash } from '../../ui/index.ts';
-import { activeFilterCount, clearFilterChanges, filterWords, intentOnly } from './filters.ts';
+import { activeFilterCount, clearFilterChanges, filtersBeyondIntent, filterWords, intentOnly } from './filters.ts';
 import { type CardModel, noDataText } from './mappings.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
 
@@ -101,7 +101,7 @@ export function InsightCard<T, M extends CardModel>({
   const m = model(q.data);
   const shownSubtitle = m.subtitle ?? subtitle;
   const byIntent = intentOnly(scope.filters);
-  const ignored = activeFilterCount(scope.filters) > activeFilterCount(byIntent) ? ignoredFilters?.note : undefined;
+  const ignored = filtersBeyondIntent(scope.filters) ? ignoredFilters?.note : undefined;
   const applied = ignoredFilters?.all ? byIntent : scope.filters;
   const narrowed = activeFilterCount(applied) > 0;
   if (m.empty) {

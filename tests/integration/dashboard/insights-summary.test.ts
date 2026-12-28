@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { TRIAGE_LABEL } from "../../../src/dashboard/record/index.ts";
+import { FILTER_NONE, TRIAGE_LABEL } from "../../../src/dashboard/record/index.ts";
 import type { InsightSummary, SummaryValue } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -203,5 +203,16 @@ describe("the Summary tab", () => {
     expect(changes[5]).toContain("more");
     expect(compared!.found["[data-compare]"]!.length).toBeGreaterThan(0);
     expect(compared!.found["[data-filters-ignored]"]![0]).toContain("only the two token measures");
+  });
+
+  test("Compare Periods says which measures ignore the filters while one other than the intent is set", () => {
+    const NOTE = "[data-compare] [data-filters-ignored]";
+    const compared = (filters: string): RenderStep => ({ hash: `#/insights/summary?${PERIOD}&${BASELINE}&repo=shop&by=day&compare=1${filters}`, texts: ["Output tokens, both periods"], selectors: ["[data-compare]", NOTE] });
+    const [byRole, unfiltered, byIntent] = render([compared("&role=worker"), compared(""), compared(`&intent=${FILTER_NONE}`)]);
+    expect(byRole!.found[NOTE]).toEqual(["Closed tasks and the check pass rate ignore the role, vendor, family, model, effort and billing filters: a closed task or a check run has no one role, model, effort or billing."]);
+    for (const step of [unfiltered!, byIntent!]) {
+      expect(step.found["[data-compare]"]!.length).toBeGreaterThan(0);
+      expect(step.found[NOTE] ?? []).toHaveLength(0);
+    }
   });
 });

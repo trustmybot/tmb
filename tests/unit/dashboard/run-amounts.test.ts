@@ -326,6 +326,26 @@ describe("where an amount comes from", () => {
     }
   });
 
+  test("a run on a custom endpoint or a local server never says it was on a subscription, in the cell's title and in the breakdown", () => {
+    const id = run(whole(line(3.07)));
+    const ENDPOINT = "The run went to a custom endpoint, so how it was billed is not known.";
+    const LOCAL = "The model ran on a local server.";
+    const cases = [
+      { provider: "customEndpoint", billing: "subscription", source: `An estimate: ${LIST_PRICES} ${ENDPOINT}` },
+      { provider: "customEndpoint", billing: null, source: `An estimate: ${LIST_PRICES} ${ENDPOINT}` },
+      { provider: "customEndpoint", billing: "api", source: `Computed: ${LIST_PRICES} The run was billed by the token.` },
+      { provider: "local", billing: "subscription", source: `An estimate: ${LIST_PRICES} ${LOCAL}` },
+      { provider: "local", billing: null, source: `An estimate: ${LIST_PRICES} ${LOCAL}` },
+      { provider: "local", billing: "api", source: `Computed: ${LIST_PRICES} ${LOCAL}` },
+      { provider: "openrouter", billing: null, source: `An estimate: ${LIST_PRICES} How this run was billed is not known.` },
+    ];
+    for (const { provider, billing, source } of cases) {
+      db.query("UPDATE runs SET provider = ?, billing = ? WHERE id = ?").run(provider, billing, id);
+      expect(cellHtml()).toContain(`title="USD 3.07\n${source}"`);
+      expect(sourceLine()).toBe(source);
+    }
+  });
+
   test("a vendor's cost stands beside tmb's own figure, which stays the cell's", () => {
     const id = run(whole(line(3.07)));
     reports(id, 1.2);

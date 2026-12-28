@@ -59,6 +59,17 @@ export function billedOf({ billing, provider }: BillingSource): Billed {
   return { billed_as: billing === "subscription" ? "subscription" : "not_recorded", api: null };
 }
 
+/** How a run's amount says it was billed; null when not known. */
+export type AmountBilling = "subscription" | "api" | "local" | "custom_endpoint" | null;
+
+/** `billedOf` for an amount's words: `api` only when the record says so, as the figure is computed only then. */
+export function amountBillingOf(source: BillingSource): AmountBilling {
+  const { billed_as, api } = billedOf(source);
+  if (billed_as === "not_recorded") return null;
+  if (billed_as !== "api" || source.billing === "api") return billed_as;
+  return api === CUSTOM_ENDPOINT_NAME ? "custom_endpoint" : null;
+}
+
 /** A billing in words, one for each kind and each API, so two of one name are one billing. */
 export const billedName = (billed: Billed): string => (billed.billed_as === "api" ? (billed.api ?? "API") : BILLED_NAME[billed.billed_as]);
 

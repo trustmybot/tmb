@@ -404,7 +404,7 @@ export interface ShownAmount {
   totals: AmountTotal[];
   partial: boolean;
   source: AmountSource | null;
-  billing: 'subscription' | 'api' | null;
+  billing: 'subscription' | 'api' | 'local' | 'custom_endpoint' | null;
   vendorReported: { amount: number; currency: string } | null;
   prices: Array<{ model: string; kind: string; conditions: string; amount: number; currency: string; validFrom: string }>;
   gaps: Array<{ day: string | null; reason: string }>;
