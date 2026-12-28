@@ -29,6 +29,9 @@ export const intentOnly = (filters: FilterChoice): FilterChoice => ({ ...NO_FILT
 
 export const activeFilterCount = (filters: FilterChoice) => FILTER_FIELDS.reduce((n, f) => n + (filters[f.key]?.length ?? 0), 0);
 
+/** Whether a filter other than the intent is set, which not every card can apply. */
+export const filtersBeyondIntent = (filters: FilterChoice): boolean => activeFilterCount(filters) > activeFilterCount(intentOnly(filters));
+
 /** Each value chosen, in words: "Role: worker"; an intent by its title among `intents`. */
 export const filterWords = (filters: FilterChoice, intents?: readonly Intent[]): string[] => filterFields(intents).flatMap((f) => (filters[f.key] ?? []).map((v) => `${f.label}: ${valueName(f, v)}`));
 
@@ -53,6 +56,7 @@ export const IGNORED_FILTERS = {
   gateRefusals: { note: 'The role, vendor, family, model, effort and billing filters do not apply here: a gate decision can name no agent run.', all: true },
   summary: { note: 'The role, vendor, family, model, effort and billing filters reach only the two token measures here: a task, a pull request and what waits on the user have no one role, model, effort or billing.', all: false },
   checkPassRate: { note: 'The check pass rate ignores the role, vendor, family, model, effort and billing filters: a check run names no agent run.', all: false },
+  compare: { note: 'Closed tasks and the check pass rate ignore the role, vendor, family, model, effort and billing filters: a closed task or a check run has no one role, model, effort or billing.', all: false },
 } as const;
 
 const SESSIONS_LEFT_OUT: Record<SessionsLeftOut, string> = {

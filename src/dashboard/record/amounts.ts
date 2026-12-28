@@ -3,6 +3,7 @@
 // currency and computes no price; amounts in two currencies are never added. The engine names each
 // amount's source, and a cost the vendor reported stands beside an amount and is in no total.
 import { type Amount, type AmountLine, amountSourceOf, type Billing, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf, vendorReportedCostOf } from "../../engine/index.ts";
+import { type AmountBilling, amountBillingOf } from "./ran-on.ts";
 
 /** What one currency's lines add up to; `low` and `high` differ when more than one price may apply. */
 export type AmountTotal = { currency: string; low: number; high: number };
@@ -11,7 +12,7 @@ export type AmountPrice = { model: string; kind: string; conditions: string; amo
 /** Tokens with no amount: the UTC day in words, null when the usage does not say it, and why in words. */
 export type AmountGap = { day: string | null; reason: string };
 /** A run's amount as the pages show it, with a cost its vendor reported, which is in no total. No `totals` means nothing was priced; `partial` means some tokens were priced and some were not. */
-export type ShownAmount = HeldAmount & { billing: Billing | null; vendorReported: { amount: number; currency: string } | null; prices: AmountPrice[]; gaps: AmountGap[] };
+export type ShownAmount = HeldAmount & { billing: AmountBilling; vendorReported: { amount: number; currency: string } | null; prices: AmountPrice[]; gaps: AmountGap[] };
 /** What amounts add up to: a total per currency, none when nothing was priced, and whether that leaves tokens out. */
 export type AmountSum = { totals: AmountTotal[]; partial: boolean };
 /** What a sum or a statistic takes of one run's or session's amount; `source` is null when nothing was priced. */
@@ -114,7 +115,7 @@ export function shownAmountOf(run: AmountRow & { host_report: string | null; pro
   const { lines, missing } = amount ?? { lines: [], missing: [] };
   return {
     ...heldAmountOf(amount),
-    billing: run.billing,
+    billing: amountBillingOf(run),
     vendorReported: reported && { amount: reported.amount, currency: reported.currency },
     prices: pricesBehind(lines, prices),
     gaps: missing.map((gap) => ({ day: gap.day === undefined ? null : dayWords(gap.day), reason: reasonOf(gap, run.provider, prices) })),

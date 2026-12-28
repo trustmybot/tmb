@@ -27,7 +27,7 @@ import {
 import { durationWords, percentileBasis, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure, markedFigure } from './measure.ts';
-import { sessionsLeftOutWords } from './filters.ts';
+import { filtersBeyondIntent, IGNORED_FILTERS, sessionsLeftOutWords } from './filters.ts';
 import type { InsightScope } from './reads.ts';
 
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
@@ -165,6 +165,11 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
           {leftOut && (
             <p className="text-xs text-fg-muted" data-sessions-left-out="">
               {leftOut}
+            </p>
+          )}
+          {filtersBeyondIntent(scope.filters) && (
+            <p className="text-xs text-fg-muted" data-filters-ignored="">
+              {IGNORED_FILTERS.compare.note}
             </p>
           )}
         </div>

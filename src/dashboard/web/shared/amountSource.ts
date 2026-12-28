@@ -12,8 +12,13 @@ const AT_LIST_PRICES: Record<AmountSource, string> = {
   computed: "Computed: these tokens at the vendor's list prices.",
   estimate: "An estimate: these tokens at the vendor's list prices.",
 };
-const billingWords = (billing: ShownAmount['billing']) =>
-  billing === null ? 'How this run was billed is not known.' : billing === 'api' ? 'The run was billed by the token.' : 'The run was on a subscription.';
+const BILLING_WORDS: Record<NonNullable<ShownAmount['billing']>, string> = {
+  subscription: 'The run was on a subscription.',
+  api: 'The run was billed by the token.',
+  local: 'The model ran on a local server.',
+  custom_endpoint: 'The run went to a custom endpoint, so how it was billed is not known.',
+};
+const billingWords = (billing: ShownAmount['billing']) => (billing === null ? 'How this run was billed is not known.' : BILLING_WORDS[billing]);
 
 /** Where a run's figure comes from, in full; null when it has none. */
 export function runSourceWords({ source, billing, vendorReported }: ShownAmount): string | null {
