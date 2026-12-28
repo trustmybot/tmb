@@ -67,7 +67,7 @@ export type SelectView = {
   /** The header's first controls in the order they stand, by name. */
   lead: string[];
   apply: { name: string | null; words: string; dimmed: boolean; primary: boolean } | null;
-  rows: Array<{ title: string; selected: boolean | null; status: string | null; circle: string | null; labels: string[]; changes: string[] }>;
+  rows: Array<{ title: string; selected: boolean | null; status: string | null; circle: string | null; labels: string[]; changes: string[]; unsaved: string | null }>;
   menu: Array<[string, string | null]>;
   report: string | null;
   failures: string[];
@@ -198,6 +198,7 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
         circle: row.querySelector("[data-issue-status]")!.getAttribute("aria-label"),
         labels: all("[data-issue-label]", row).map(text),
         changes: all("[data-issue-change]", row).map(text),
+        unsaved: text(row.querySelector("[data-issue-changes]")) || null,
       })),
       menu: all('[role="menu"]:not([hidden]) [role="menuitemcheckbox"]').map((el) => [choiceName(el), el.getAttribute("aria-checked")]),
       report: text(root.querySelector("[data-batch-report] p")) || null,

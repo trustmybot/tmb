@@ -73,7 +73,7 @@ export function SelectIssues({ showing, box, ...changing }: Changing & { showing
       {isOn && (
         <>
           <Button size="small" variant="primary" leadingVisual={CheckIcon} className={`${ACTION} tabular-nums`} aria-label={applyName(count)} title={applyName(count)} aria-disabled={cannotApply || undefined} onClick={() => !cannotApply && void apply()}>
-            {count}
+            <span className="min-w-[1ch]">{count > 0 && count}</span>
           </Button>
           <Button size="small" leadingVisual={XIcon} className={ACTION} aria-label="Cancel" title="Cancel" disabled={isBusy} onClick={() => leaveSelecting(changing)} />
         </>

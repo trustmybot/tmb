@@ -1,6 +1,6 @@
 // The Issues page's list: a two-line row per issue, its title and labels first and its other facts quieter below.
 import { MilestoneIcon, PencilIcon } from '@primer/octicons-react';
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useId } from 'react';
+import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useId } from 'react';
 import type { Row } from '../../api/index.ts';
 import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, PINNED_LABEL, plannerColumn, plannersOf, type TableSort, type Tone } from '../../shared/index.ts';
 import { Box, Label, RelativeTime } from '../../ui/index.ts';
@@ -41,14 +41,17 @@ function TitleLine({ issue }: { issue: Row }) {
 
 /** What waits to be saved on a row, in words. */
 const NotSaved = ({ changes }: { changes: readonly string[] }) => (
-  <span data-issue-changes="" title="Not saved yet" className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-semibold text-fg">
+  <span data-issue-changes="" title="Not saved yet" className="inline-flex min-w-0 items-center gap-2 font-semibold text-fg">
     <PencilIcon size={14} aria-hidden="true" className="shrink-0" />
     <span className="sr-only">Not saved yet: </span>
-    {changes.map((change) => (
-      <span key={change} data-issue-change="" className="wrap-anywhere">
-        {change}
-      </span>
-    ))}
+    <span className="min-w-0 wrap-anywhere">
+      {changes.map((change, i) => (
+        <Fragment key={change}>
+          {i > 0 && ', '}
+          <span data-issue-change="">{change}</span>
+        </Fragment>
+      ))}
+    </span>
   </span>
 );
 

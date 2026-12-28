@@ -846,7 +846,7 @@ describe("collecting changes for the selected issues", () => {
 
   test("a change back to what the issue holds drops out, and Apply then stays, dimmed, and does nothing", async () => {
     const [on, , , back, pinned, unpinned, pressed] = await steps({ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }, { menu: "Set priority", items: ["Low"] }, { press: "Pin" }, { press: "Unpin" }, { press: "No changes to apply" });
-    const NOTHING = { name: "No changes to apply", words: "0", dimmed: true, primary: true };
+    const NOTHING = { name: "No changes to apply", words: "", dimmed: true, primary: true };
     expect([on!.lead.slice(0, 3), on!.apply]).toEqual([["Select all issues shown", "No changes to apply", "Cancel"], NOTHING]);
     expect([changes(back!)["A"], back!.apply]).toEqual([[], NOTHING]);
     expect([changes(pinned!)["A"], pinned!.apply!.name]).toEqual([["Pin"], "Apply changes to 1 issue"]);

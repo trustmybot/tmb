@@ -3,6 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { ApiError as ApiErrorClass, BatchChange, BatchResult, ChosenChange, IssueChanges, IssueOptions, Row, runBatch as RunBatch, alreadyHolds as AlreadyHolds } from "../../../src/dashboard/web/api/index.ts";
+import type { SelectStep, SelectView } from "./issue-filters-render.ts";
 import { valuesToSend } from "../../../src/dashboard/web/api/issueWrites.ts";
 
 type Selected = { ids: ReadonlySet<string>; last: string | null };
@@ -189,6 +190,16 @@ describe("sending the changes", () => {
     expect([words(2, 0, 0), words(0, 1, 0), words(0, 2, 1), words(0, 0, 1)]).toEqual(["Changed 2 issues", "1 issue waits for GitHub", "2 issues wait for GitHub, 1 not changed", "1 issue not changed"]);
     expect([0, 1, 2].map(applyName)).toEqual(["No changes to apply", "Apply changes to 1 issue", "Apply changes to 2 issues"]);
   });
+});
+
+test("a row's waiting changes are read with a comma between them, and Apply shows how many issues change, and no number for none", async () => {
+  const steps: SelectStep[] = [{ box: true }, { row: "a" }, { menu: "Set priority", items: ["Low"] }, { press: "Pin" }];
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "issue-filters-render.ts"), JSON.stringify([issue("a", { priority: "medium" })]), "#/issues", "select", JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(err);
+  const [on, , one, two] = JSON.parse(out) as SelectView[];
+  expect([on, one, two].map((view) => view!.rows[0]!.unsaved)).toEqual([null, "Not saved yet: Medium → Low", "Not saved yet: Medium → Low, Pin"]);
+  expect([on, two].map((view) => [view!.apply!.name, view!.apply!.words])).toEqual([["No changes to apply", ""], ["Apply changes to 1 issue", "1"]]);
 });
 
 test("several repos offer only the values all of them have, and a mirrored issue only GitHub's milestones", () => {
