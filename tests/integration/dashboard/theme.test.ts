@@ -51,6 +51,8 @@ afterAll(() => {
 
 const configFile = () => path.join(dir, ".tmb", "config.toml");
 const configText = () => readFileSync(configFile(), "utf8");
+/** Leaves `keys` alone under the file's [dashboard] header, as a hand edit does. */
+const writeDashboard = (keys: string) => writeFileSync(configFile(), configText().replace(/(?<=^\[dashboard\]\n)(?:\w.*\n)+/m, keys));
 const read = async (url: string) => (await fetch(new URL("api/theme", url))).json();
 
 async function post(url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -73,12 +75,14 @@ describe("the route", () => {
     expect(await read(url)).toEqual(DEFAULTS);
     expect(await post(url, { key: "background", value: "rain" })).toEqual({ status: 200, body: { ...DEFAULTS, background: "rain" } });
     expect(await post(url, { key: "font", value: "geist" })).toMatchObject({ status: 200, body: { background: "rain", font: "geist" } });
-    expect(configText()).toContain('[dashboard]\nbackground = "rain" # static | rain | aurora | stars\nfont = "geist" # jetbrains-mono | geist | system\n');
+    expect(configText()).toContain('[dashboard]\ncolor_mode = "auto" # auto | light | dark\nbackground = "rain" # static | rain | aurora | stars\nfont = "geist" # jetbrains-mono | geist | system\ndocks = "shown" # hide | shown\nidentity = "shown" # shown | hidden\n');
+    expect(configText()).toContain('\n# checks = [] # not set: ');
+    expect(configText()).toContain('\n# labels = "remote"\n');
     inStore((store) => {
       expect(settingsGet(store, HUMAN, {}, { projectDir: dir }).settings).toMatchObject({ dashboard: { background: "rain", font: "geist" }, base_branch: "main", sync: SYNC_OFF });
       const change = store.newestSettingChange("dashboard", null)!;
       expect(change).toMatchObject({ key: "dashboard", createdBy: HUMAN });
-      expect(JSON.parse(change.oldValue!)).toEqual({ background: "rain" });
+      expect(JSON.parse(change.oldValue!)).toEqual({ ...DEFAULTS, background: "rain" });
     });
   });
 
@@ -123,14 +127,14 @@ describe("the page", () => {
       return JSON.parse(/<script type="application\/json" id="tmb-theme">([^<]*)<\/script>/.exec(await page.text())![1]!) as unknown;
     };
     expect(await block()).toEqual(DEFAULTS);
-    writeFileSync(configFile(), `${configText()}\n[dashboard]\ncolor_mode = "dark"\nbackground = "rain"\nfont = "geist"\n`);
+    writeDashboard('color_mode = "dark"\nbackground = "rain"\nfont = "geist"\n');
     expect(await block()).toEqual({ ...DEFAULTS, color_mode: "dark", background: "rain", font: "geist" });
     const [first] = await browser(url, []);
     expect(first).toMatchObject({ attributes: { "color-mode": "dark", background: "rain", font: "geist", docks: "shown" }, stored: { background: null } });
   });
 
   test("a config.toml from before the menu's Light, Dark and Automatically hide reads the same, and those choices write the same keys and values", async () => {
-    writeFileSync(configFile(), `${configText()}\n[dashboard]\ncolor_mode = "dark"\ndocks = "shown"\n`);
+    writeDashboard('color_mode = "dark"\ndocks = "shown"\n');
     const url = await launch();
     expect(await read(url)).toEqual({ ...DEFAULTS, color_mode: "dark", docks: "shown" });
     const views = await browser(url, [
@@ -207,7 +211,7 @@ describe("the page", () => {
 
   test("a value the settings refuse never reaches the page, which paints the browser's own and says in words why the read failed", async () => {
     const url = await launch();
-    writeFileSync(configFile(), `${configText()}\n[dashboard]\nbackground = '</script><script>globalThis.ran = "yes"</script>'\n`);
+    writeDashboard(`background = '</script><script>globalThis.ran = "yes"</script>'\n`);
     const page = await fetch(url);
     expect(page.status).toBe(200);
     const html = await page.text();

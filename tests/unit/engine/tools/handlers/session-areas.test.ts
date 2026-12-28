@@ -85,11 +85,12 @@ describe("settings_set: session_areas", () => {
   test("refuses an unknown label, naming the known ones of its group, and writes nothing", () => {
     writeSetting(store, { kind: "human" }, "labels", { groups: { area: { labels: { "area/dashboard": "The dashboard." } } } });
     const mine = planner("one");
+    const before = config();
     const error = refusal(() => settingsSet(store, mine, { base_branch: "main", session_areas: ["area/dashbord"] }, context()));
     expect(error.code).toBe("invalid_input");
     expect(error.message).toContain('no label "area/dashbord" is listed or on any issue; the known labels are area/dashboard.');
     expect(areasOf(mine)).toBeUndefined();
-    expect(config()).not.toContain("base_branch");
+    expect(config()).toBe(before);
     expect(refusal(() => set(mine, ["Dashboard"])).message).toContain("the known labels are area/dashboard");
   });
 

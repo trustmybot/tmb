@@ -1,10 +1,11 @@
 // What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
 import path from "node:path";
-import { addToForeignHook, baseGraphStanding, buildClaimed, cleanMessageOf, foreignHooks, GraphUnusable, HandlerError, LeftToNewerReader, notReadSummary, openProjectStore, PROJECT_DIR_NAME, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, waitForClaim, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, baseGraphStanding, buildClaimed, cleanMessageOf, completeConfigFile, foreignHooks, GraphUnusable, HandlerError, LeftToNewerReader, notReadSummary, openProjectStore, PROJECT_DIR_NAME, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, waitForClaim, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter, Leftover } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
+import { CONFIG_FILE } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
 export const NO_SETTINGS: Settings = { host_roles: null, role_hosts: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, account: null, wake_from: null, attribution: null, issue_remote: null, pr_merger: null, pr_tests: null, tmb_files: null, types: null, fields: null, required: null, dashboard: null, host_billing: null };
@@ -77,6 +78,17 @@ export abstract class SetupRun {
         }
         return recorded;
       });
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  /** Adds the lines the config file lacks for the settings left unset, and logs when it did. */
+  protected completeSettingsFile(): void {
+    const opened = openProjectStore(this.projectDir, { create: false });
+    if (!opened.ok) throw new SetupError(`cannot complete the config file: ${opened.error.message}`);
+    try {
+      if (completeConfigFile(opened.store)) this.out(`Wrote ${this.code(CONFIG_FILE)} with a line for every setting; no value changed.`);
     } finally {
       opened.store.close();
     }

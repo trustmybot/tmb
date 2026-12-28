@@ -153,7 +153,7 @@ describe("the comments tmb writes in the file match the docs", () => {
     const pages = [...new Bun.Glob("docs/**/*.md").scanSync(ROOT)];
     const samples = pages.flatMap((page) => tomlSamples(readFileSync(path.join(ROOT, page), "utf8")));
     expect(samples.length).toBeGreaterThanOrEqual(5);
-    for (const sample of samples) expect(asWritten(sample)).toContain(sample);
+    for (const sample of samples) expect(asWritten(sample).split("\n")).toEqual(expect.arrayContaining(sample.trimEnd().split("\n")));
   });
 });
 

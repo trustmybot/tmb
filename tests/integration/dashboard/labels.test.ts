@@ -53,6 +53,13 @@ const request = (route: string, init?: RequestInit) => fetch(new URL(`api/${rout
 const read = async () => (await (await request("labels")).json()) as ProjectLabels;
 const configFile = () => path.join(dir, ".tmb", "config.toml");
 
+function handEditBrokenLabels(): void {
+  const header = "[repo_defaults]\n";
+  const text = readFileSync(configFile(), "utf8");
+  expect(text).toContain(header);
+  writeFileSync(configFile(), text.replace(header, `${header}labels.groups.theme.labels."theme/x" = ""\n`));
+}
+
 async function post(body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
   const { token } = (await (await request("token")).json()) as { token: string };
   const res = await request("labels", { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token, ...headers }, body: JSON.stringify(body) });
@@ -164,7 +171,7 @@ describe("the Labels card", () => {
   });
 
   test("shows a hand-edited list's problem at the top, with the default in force", async () => {
-    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\n[repo_defaults]\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    handEditBrokenLabels();
     const { problem } = await read();
     expect(problem).toContain("the label theme/x has no description");
     const [view] = await page([{ wait: problem! }]);
@@ -325,7 +332,7 @@ describe("back to tmb's defaults", () => {
   });
 
   test("removes a list that breaks a rule, though the defaults are in force meanwhile", async () => {
-    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\n[repo_defaults]\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    handEditBrokenLabels();
     const views = await page([{ click: RESET }, { click: REMOVE }, { wait: "The project's own list of labels was removed." }]);
     expect(views[0]!.text).toContain("the one that breaks a rule");
     expect((await read()).problem).toBeNull();

@@ -291,6 +291,7 @@ export class InitRun extends SetupRun {
       },
       { given: [], recorded: 0 },
     );
+    await this.attempt("add the settings the config file does not show", () => this.completeSettingsFile(), undefined);
     // The hosts wrote their agent files before the record held the defaults.
     const kept = new Set(readInitProblems(projectDir).flatMap(({ host, agentFiles }) => (agentFiles === true ? [host] : [])));
     const roleFiles = this.writeAgentFiles(options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined && (defaults.given.includes(adapter) || kept.has(adapter.id))));
