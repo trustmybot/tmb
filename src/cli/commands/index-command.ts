@@ -1,6 +1,6 @@
 // `tmb index`: bring one repo's code graph up to date, and list the areas and concepts that named commits made
-// outdated, for the planner that has their code in its context to update, which then says with `--done` that they are
-// compared. It starts no agent.
+// outdated, and the files they added with no concept, for the planner that has their code in its context to settle, which
+// then says with `--done` that they are compared. It starts no agent.
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
 import { baseGraphStanding, cleanMessageOf, commitsLeft, type ComparedCommits, HandlerError, holdsBaseCommit, type IndexLine, type IndexOutcome, namedCommits, oneLineText, openProjectStore, outdatedEntries, type OutdatedEntries, type OutdatedEntry, projectRootOf, rememberCompared, type Repo, repoOfRow, runningName, shellWord, type Store, storeStart, withoutKeys, workingRepos, workspaceRepos } from "../../engine/index.ts";
@@ -17,7 +17,10 @@ export const ENTRIES_AT_ONCE_MAX = 50;
 
 type IndexOptions = { readonly repo: string | undefined; readonly commits: string | undefined; readonly area: string | undefined; readonly isNew: boolean; readonly isDone: boolean; readonly json: boolean };
 
-const NOTHING_COMPARED: OutdatedEntries = { compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0 };
+const NOTHING_COMPARED: OutdatedEntries = { compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, newFiles: [], newFilesInOtherAreas: 0 };
+
+/** How many entries and new files a run lists for the planner to settle. */
+const toSettle = ({ areas, concepts, newFiles }: OutdatedEntries): number => areas.length + concepts.length + newFiles.length;
 
 export class IndexCommand extends ParsedCommand<IndexOptions> {
   readonly name = "index";
@@ -38,19 +41,21 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
                             the changed files: the marked ones they touched, and the concepts whose
                             code they changed in place, whose text may still be true. A concept
                             written again since is listed too, and its reason says when. Entries
-                            outdated before are only counted. The newer end must be on the base
-                            branch; it may be older than its tip. A run that lists entries ends with
-                            the --done command to run once they are updated, except when a session
-                            start does not count its commits, as with one commit inside a merged
-                            branch.
+                            outdated before are only counted. It also names the code files the
+                            commits added that no concept covers, tests and files with only types,
+                            constants and re-exports left out. The newer end must be on the base
+                            branch; it may be older than its tip. A run that lists any of these ends
+                            with the --done command to run once they are settled, except when a
+                            session start does not count its commits, as with one commit inside a
+                            merged branch.
                             --new, in place of --commits, compares the base commits not compared
                             yet for the area of --area, or for any area without it.
                             --done lists and builds nothing: it remembers the range of --commits as
                             compared for the area of --area, or for all areas without it. A run that
-                            lists no entry is remembered by itself.
-                            --area lists only the entries of that area and those nested in it, the
-                            built-in tests area, and the concepts in no area or only in tests, and
-                            counts the others.
+                            lists nothing is remembered by itself.
+                            --area lists only the entries and new files of that area and those
+                            nested in it, the built-in tests area, the concepts in no area or only
+                            in tests, and the new files in no area, and counts the others.
                             Exits 0 also when it lists entries.
                             --json prints one JSON object per line on stdout: the building step as
                             it starts, and last the outcome`;
@@ -91,7 +96,7 @@ function sayText({ out, err }: Output, line: IndexLine, options: IndexOptions, c
   if (line.event === "step") return out("Bringing the code graph up to date.");
   if (line.state === "stopped") return err(`${COMMAND}: stopped`);
   if (line.state === "failed") return err(`${COMMAND}: ${line.reason}`);
-  const { compared, areas, concepts, inOtherAreas, outdatedBefore } = line;
+  const { compared, areas, concepts, inOtherAreas, outdatedBefore, newFiles, newFilesInOtherAreas } = line;
   const { area, isNew, isDone } = options;
   const within = area === undefined ? "" : ` in the area ${oneLineText(area)}`;
   if (compared === null) {
@@ -105,13 +110,15 @@ function sayText({ out, err }: Output, line: IndexLine, options: IndexOptions, c
   if (areas.length + concepts.length === 0) out(`These commits made no area or concept${within} outdated.`);
   sayEntries(out, "Areas", areas);
   sayEntries(out, "Concepts", concepts);
+  if (newFiles.length > 0) out(`New files with no concept:\n${newFiles.map((file) => `- ${oneLineText(file)}`).join("\n")}`);
   if (inOtherAreas > 0) out(`Left to the planners of other areas: ${counted(inOtherAreas)}.`);
+  if (newFilesInOtherAreas > 0) out(`New files with no concept in other areas: ${newFilesInOtherAreas}.`);
   if (outdatedBefore > 0) out(`Outdated before these commits${within}: ${counted(outdatedBefore)}.`);
-  const count = areas.length + concepts.length;
+  const count = toSettle(line);
   if (count === 0) return;
   if (!canBeDone) return out("A session start does not count these commits, so there is nothing to mark as compared.");
-  if (count > ENTRIES_AT_ONCE_MAX) out(`These are ${counted(count)}. They can be worked off in parts: name a shorter range with --commits, update what it lists and run its own --done, then name the next.`);
-  out(`Once they are updated, run: ${doneCommand(options, compared)}`);
+  if (count > ENTRIES_AT_ONCE_MAX) out(`These are ${newFiles.length === 0 ? counted(count) : `${count} entries and new files`}. They can be worked off in parts: name a shorter range with --commits, update what it lists and run its own --done, then name the next.`);
+  out(`Once they are settled, run: ${doneCommand(options, compared)}`);
 }
 
 /** The command that remembers what a run compared, as a shell takes it. */
@@ -139,7 +146,7 @@ class Refusal extends Error {}
 
 class IndexRun {
   private readonly projectDir: string;
-  /** Whether `--done` takes the commits this run listed entries for. */
+  /** Whether `--done` takes the commits this run listed something for. */
   canBeDone = false;
 
   constructor(
@@ -176,7 +183,7 @@ class IndexRun {
     const entries = outdatedEntries(this.projectDir, repo, { commits, area });
     if (entries === null) throw new Refusal("the build left no code graph to read");
     if (entries.compared === null) return entries;
-    if (entries.areas.length + entries.concepts.length === 0) this.rememberEmpty(repo, area, entries.compared);
+    if (toSettle(entries) === 0) this.rememberEmpty(repo, area, entries.compared);
     else this.canBeDone = holdsBaseCommit(repo, entries.compared);
     return entries;
   }
@@ -190,7 +197,7 @@ class IndexRun {
     }
   }
 
-  /** What `--done` does: the listed entries are updated, so their commits count as compared. */
+  /** What `--done` does: what the run listed is settled, so their commits count as compared. */
   private done(repo: Repo, commits: string, area: string | undefined): OutdatedEntries {
     const compared = namedCommits(this.projectDir, repo, { commits, area });
     if (compared === null) throw new Refusal(`the code graph is not built yet, so nothing was compared with it; ${COMMAND} builds it`);
@@ -204,7 +211,7 @@ class IndexRun {
     return { ...NOTHING_COMPARED, compared };
   }
 
-  /** Remembers a run that listed no entry, as nothing is left to update. A failure is said beside its outcome instead of taking its place. */
+  /** Remembers a run that listed nothing, as nothing is left to settle. A failure is said beside its outcome instead of taking its place. */
   private rememberEmpty(repo: Repo, area: string | undefined, compared: ComparedCommits): void {
     try {
       this.remember(repo, area, compared);

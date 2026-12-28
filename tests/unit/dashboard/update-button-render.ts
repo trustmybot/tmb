@@ -25,7 +25,7 @@ const BASE = { commit: "abcdefg", baseBranch: "main" };
 const STALE = { areas: ["web"], concepts: ["Paging", "Refund\nrequest"] };
 const NO_NAMES = { areas: [], concepts: [] };
 const RUNNING = { repo: "shop-api", state: "running", since: "2026-12-26T08:00:00.000Z", stopping: false };
-const OUTCOME = { state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 1, reason: null };
+const OUTCOME = { state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 1, newFiles: [], newFilesInOtherAreas: 0, reason: null };
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/code" });

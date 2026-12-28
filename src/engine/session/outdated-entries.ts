@@ -1,12 +1,13 @@
 // Which areas and concepts of a repo's code graph named commits made outdated, for `tmb index --commits`: those the
 // graph marks and the commits touched, and the concepts whose code the commits changed in place. The lines come from
 // git alone, as code-graph's own diff of two commits takes a minute on a big repo and grows the graph file. Also what
-// the command prints of it for another program.
+// the command prints of it for another program, with the files the commits added that no concept covers (new-files.ts).
 import { existsSync } from "node:fs";
 import { type Area, BASE_LAYER, type Concept, graphDbPath, layerRow, listAreas, listConcepts, openGraphDbReadOnly, symbolAreaFilter, symbolsInFile } from "../graph/index.ts";
 import { gitFailure, HandlerError, resolveCommit, runGit } from "../platform/index.ts";
 import { minute, type Repo } from "../workspace/index.ts";
 import { type GraphDatabase, knowledgeFlags } from "./knowledge-renewal.ts";
+import { fileScope, newFilesWithoutConcept } from "./new-files.ts";
 
 /** An area or a concept the compared commits made outdated: why, and the changed files that caused it. */
 export type OutdatedEntry = { readonly name: string; readonly reason: string; readonly files: readonly string[] };
@@ -23,6 +24,10 @@ export type OutdatedEntries = {
   readonly inOtherAreas: number;
   /** How many entries the graph marks that the commits did not touch, in the area asked for when one is. */
   readonly outdatedBefore: number;
+  /** The code files the commits added that no concept covers, by their paths now, sorted. */
+  readonly newFiles: readonly string[];
+  /** How many more such files there are, all of them in areas other than the one asked for. */
+  readonly newFilesInOtherAreas: number;
 };
 
 /** How a `tmb index` ended: the last line of `--json`. One that failed or was stopped compared nothing, so it lists and counts nothing. */
@@ -44,7 +49,7 @@ export type OutdatedQuery = { readonly commits?: string | undefined; readonly ar
 export function outdatedEntries(projectDir: string, repo: Repo, { commits, area }: OutdatedQuery): OutdatedEntries | null {
   return readBaseGraph(projectDir, repo, (db, tip) => {
     const areas = listAreas(db);
-    const scope = area === undefined ? { area: () => true, concept: () => true } : scopeOf(db, areas, area);
+    const scope = area === undefined ? { area: () => true, concept: () => true, file: () => true } : scopeOf(db, areas, area);
     const flags = knowledgeFlags(db);
     const markedAreas = new Set([...flags.areas.broken, ...flags.areas.review]);
     const markedConcepts = new Set(flags.brokenConcepts);
@@ -60,6 +65,8 @@ export function outdatedEntries(projectDir: string, repo: Repo, { commits, area 
       ...areas.map((each) => ({ kind: "area" as const, isMarked: markedAreas.has(each.name), isAsked: scope.area(each), entry: areaEntry(each) })),
       ...concepts.map((each) => ({ kind: "concept" as const, isMarked: markedConcepts.has(each.name), isAsked: scope.concept(each), entry: conceptEntry(each) })),
     ];
+    const newFiles = change === null ? [] : newFilesWithoutConcept(db, change.added);
+    const askedFiles = newFiles.filter(scope.file);
     const listed = (kind: "area" | "concept") => judged.flatMap((each) => (each.kind === kind && each.isAsked && each.entry !== null ? [each.entry] : []));
     return {
       compared,
@@ -67,6 +74,8 @@ export function outdatedEntries(projectDir: string, repo: Repo, { commits, area 
       concepts: listed("concept"),
       inOtherAreas: judged.filter((each) => !each.isAsked && each.entry !== null).length,
       outdatedBefore: judged.filter((each) => each.isAsked && each.isMarked && each.entry === null).length,
+      newFiles: askedFiles,
+      newFilesInOtherAreas: newFiles.length - askedFiles.length,
     };
   });
 }
@@ -99,15 +108,16 @@ function requireArea(areas: readonly Area[], named: string): void {
 /** The areas the project's planner wrote: the built-in area of the tests is in every graph, and no planner has it as theirs. */
 export const writtenAreas = (areas: readonly Area[]): Area[] => areas.filter(({ builtin }) => !builtin);
 
-/** What belongs to the area `named` and those nested in it; a built-in area, and a concept that is in no written area, belong to every one, so that they are never lost. */
-function scopeOf(db: GraphDatabase, areas: readonly Area[], named: string): { area: (area: Area) => boolean; concept: (concept: Concept) => boolean } {
+/** What belongs to the area `named` and those nested in it; a built-in area, and a concept or a file that is in no written area, belong to every one, so that they are never lost. */
+function scopeOf(db: GraphDatabase, areas: readonly Area[], named: string): { area: (area: Area) => boolean; concept: (concept: Concept) => boolean; file: (path: string) => boolean } {
   requireArea(areas, named);
   const parentOf = new Map(areas.map(({ name, parent }) => [name, parent]));
   const isWithin = (name: string | null): boolean => name !== null && (name === named || isWithin(parentOf.get(name) ?? null));
   const isInside = symbolAreaFilter(db, BASE_LAYER, { area: named })!;
+  const written = writtenAreas(areas).map(({ name }) => name);
   // Null with no area to skip, when everything is in none.
-  const isInNone = symbolAreaFilter(db, BASE_LAYER, { skip: writtenAreas(areas).map(({ name }) => name) }) ?? (() => true);
-  return { area: ({ name, builtin }) => builtin || isWithin(name), concept: ({ anchors }) => anchors.some(isInside) || anchors.every(isInNone) };
+  const isInNone = symbolAreaFilter(db, BASE_LAYER, { skip: written }) ?? (() => true);
+  return { area: ({ name, builtin }) => builtin || isWithin(name), concept: ({ anchors }) => anchors.some(isInside) || anchors.every(isInNone), file: fileScope(db, named, written) };
 }
 
 /** The commits `named` stands for, whose newer end must be on the base branch at `tip`. A range is read from where its two ends part, so that only commits of the newer end count. */
@@ -236,6 +246,8 @@ class CommitChange {
   readonly touched: ReadonlySet<string>;
   /** The paths of files added, deleted or renamed. */
   readonly cameOrWent: readonly string[];
+  /** The files added, at their paths at the tip; one deleted since keeps the path it had. */
+  readonly added: readonly string[];
   private readonly changed: ReadonlyMap<string, ChangedInPlace>;
   private readonly touchedAt = new Map<string, number>();
 
@@ -249,13 +261,15 @@ class CommitChange {
     this.touched = new Set(files.flatMap(pathsOf));
     this.cameOrWent = files.filter(({ status }) => "ADRC".includes(status)).flatMap(pathsOf);
     const later = new Map((compared.to === tip ? [] : changedFiles(repoDir, compared.to, tip)).map((file) => [file.from ?? file.path, file]));
+    const pathAtTip = (path: string) => later.get(path)?.path ?? path;
+    this.added = files.filter(({ status }) => status === "A").map(({ path }) => pathAtTip(path));
     this.changed = new Map(
       files
         // A file only renamed holds the lines it held.
         .filter(({ status, hunks }) => status !== "D" && (status !== "R" || hunks.length > 0))
         .map(({ path, hunks }) => {
-          const since = later.get(path);
-          return [since?.path ?? path, { path, lines: hunks.map(newLinesOf).flatMap((lines) => carriedForward(lines, since?.hunks ?? [])) }];
+          const since = later.get(path)?.hunks ?? [];
+          return [pathAtTip(path), { path, lines: hunks.map(newLinesOf).flatMap((lines) => carriedForward(lines, since)) }];
         }),
     );
   }

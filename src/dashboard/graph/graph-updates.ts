@@ -77,7 +77,7 @@ function lineOf(text: string): IndexLine | null {
 }
 
 /** The outcome of an update whose command gave none. */
-const withoutOutcome = (state: "failed" | "stopped", reason: string | null): UpdateOutcome => ({ state, compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason });
+const withoutOutcome = (state: "failed" | "stopped", reason: string | null): UpdateOutcome => ({ state, compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, newFiles: [], newFilesInOtherAreas: 0, reason });
 
 export class GraphUpdates {
   private readonly updates = new Map<string, GraphUpdate>();
