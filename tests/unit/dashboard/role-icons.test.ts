@@ -104,7 +104,7 @@ describe("a subagent's chip", () => {
         expect(html).toContain(LOGO(maker));
         expect(html).toContain(path);
         expect(html).toContain('fill="currentColor"');
-        expect(html).not.toMatch(/data-app-logo|data-api-border/);
+        expect(html).not.toMatch(/data-app-logo|data-api-mark/);
         expect(textOf(html)).toBe(role);
       }
     }
@@ -131,12 +131,12 @@ describe("a subagent's chip", () => {
     }
   });
 
-  test("has a dashed border and says so when the API billed the run, a question mark's too", () => {
+  test("has the cloud on a solid border and says so when the API billed the run, a question mark's too", () => {
     for (const [maker, name] of [["Anthropic", "Anthropic"], [null, "Model not recorded"]] as const) {
       const html = byRole({ role: "worker", maker, billed_as: "api", api: "OpenRouter API" });
       expect(html).toContain(LOGO(`${name}, billed by the API`));
-      expect(html).toContain("data-api-border");
-      expect(html).toContain("border-transparent");
+      expect(html).toContain("data-api-mark");
+      expect(html).not.toContain("border-transparent");
       expect(textOf(html)).toBe("worker");
     }
   });
@@ -148,7 +148,7 @@ describe("a subagent's chip on a local model", () => {
       const html = renderToStaticMarkup(RUN_COLUMNS.find((c) => c.key === "role")!.cell({ role: "worker", maker, billed_as: "local", api: null }));
       expect(html).toContain(`<span role="img" aria-label="${name}, local model" title="${name}, local model"`);
       expect(html).toContain("data-local-mark");
-      expect(html).not.toMatch(/data-api-border|border-transparent/);
+      expect(html).not.toMatch(/data-api-mark|border-transparent/);
       expect(textOf(html)).toBe("worker");
     }
   });
@@ -191,7 +191,7 @@ describe("who made a row", () => {
     for (const host of ["codex", "other-app"]) {
       const html = cell({ author: "planner", created_by: agent("planner", host), author_session: { ...session, host, billed_as: "api", api: "API" } });
       expect(html).toMatch(/aria-label="[^"]+, billed by the API"/);
-      expect(html).toContain("data-api-border");
+      expect(html).toContain("data-api-mark");
     }
   });
 

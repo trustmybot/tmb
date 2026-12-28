@@ -18,6 +18,7 @@ const { AppLogo, SessionName, sessionText } = (await import(SHARED)) as {
 
 const APPS = [["claude-code", "Claude Code", "0 0 24 24"], ["codex", "Codex", "0 0 24 24"], ["antigravity", "Antigravity", "0 0 113 113"]] as const;
 const logo = (props: LogoProps) => renderToStaticMarkup(createElement(AppLogo, props));
+const chipClasses = (html: string) => /class="([^"]*)"/.exec(html)![1]!.split(/\s+/).filter(Boolean).sort();
 
 describe("an app's logo", () => {
   for (const [host, name, viewBox] of APPS) {
@@ -42,44 +43,28 @@ describe("an app's logo", () => {
     expect(html).not.toMatch(/title=|aria-label=/);
   });
 
-  test("on the chip of a session billed by the API has a dashed border and always says so, and a bare one has no mark", () => {
-    for (const isNamedBeside of [false, true]) {
-      const html = logo({ host: "codex", size: "medium", isNamedBeside, billedAs: "api" });
-      expect(html).toStartWith('<span role="img" aria-label="Codex, billed by the API" title="Codex, billed by the API"');
-      expect(html).toContain("data-api-border");
-    }
-    expect(logo({ host: "codex", size: "medium" })).not.toContain("data-api-border");
-    expect(logo({ host: "codex", billedAs: "api" })).toBe(logo({ host: "codex" }));
-  });
-
-  test("on the chip of a session on a local model has the small computer on a solid border and always says so, and a bare one has no mark", () => {
-    for (const [size, width] of [["small", 13], ["medium", 20]] as const) {
-      for (const isNamedBeside of [false, true]) {
-        const html = logo({ host: "codex", size, isNamedBeside, billedAs: "local" });
-        expect(html).toStartWith('<span role="img" aria-label="Codex, local model" title="Codex, local model"');
-        expect(html).toMatch(new RegExp(`<svg data-local-mark="" viewBox="[^"]+" width="${width}"`));
-        expect(html).not.toMatch(/data-api-border|border-transparent/);
+  for (const [billedAs, words, mark, otherMark, shape, outline] of [
+    ["api", "billed by the API", "data-api-mark", "data-local-mark", "cloud", "M4.5 10.5h6.2a2.4 2.4 0 0 0 .3-4.78A3.6 3.6 0 0 0 4.2 5.2A2.7 2.7 0 0 0 4.5 10.5z"],
+    ["local", "local model", "data-local-mark", "data-api-mark", "small computer", "M4 3h7v5H4z"],
+  ] as const) {
+    test(`on the chip of a session marked “${words}” has the ${shape} on a solid border and always says so, and a bare one has no mark`, () => {
+      for (const [size, width, position] of [["small", 13, "-right-1.5 -bottom-1"], ["medium", 20, "-right-1.5 -bottom-1.5"]] as const) {
+        const unmarked = chipClasses(logo({ host: "codex", size }));
+        for (const isNamedBeside of [false, true]) {
+          const html = logo({ host: "codex", size, isNamedBeside, billedAs });
+          expect(html).toStartWith(`<span role="img" aria-label="Codex, ${words}" title="Codex, ${words}"`);
+          expect(html).toMatch(new RegExp(`<svg ${mark}="" viewBox="0 0 15 13" width="${width}"[^>]* class="[^"]* ${RegExp.escape(position)}"`));
+          for (const fill of ["var(--tmb-popover)", "none"]) expect(html).toContain(`<path d="${outline}" fill="${fill}"`);
+          expect(html).not.toContain(otherMark);
+          expect(chipClasses(html)).toEqual([...unmarked, "relative"].sort());
+        }
       }
-    }
-    expect(logo({ host: "codex", billedAs: "local" })).toBe(logo({ host: "codex" }));
-  });
+      expect(logo({ host: "codex", billedAs })).toBe(logo({ host: "codex" }));
+    });
+  }
 
   test("on the chip of a subscription, or of a billing not recorded, has no mark and no words for it", () => {
     for (const billedAs of ["subscription", "not_recorded"] as const) expect(logo({ host: "codex", size: "small", billedAs })).toBe(logo({ host: "codex", size: "small" }));
-  });
-
-  test("the API's dashes are even, sized to the chip, with one centred on the middle of each side", () => {
-    for (const [size, side, radius, stroke, dashes] of [["small", 20, 7, 1.25, 12], ["medium", 40, 11, 1.5, 16]] as const) {
-      const html = logo({ host: "codex", size, billedAs: "api" });
-      const [, dash, gap] = /stroke-dasharray="([\d.]+) ([\d.]+)"/.exec(html)!.map(Number);
-      const offset = Number(/stroke-dashoffset="([-\d.]+)"/.exec(html)![1]);
-      expect([dash, dash! + gap!]).toEqual([0.42, 1]);
-      for (const attribute of [`width="${side - stroke}"`, `rx="${radius - stroke / 2}"`, `pathLength="${dashes}"`, `stroke-width="${stroke}"`, 'stroke-linecap="round"']) expect(html).toContain(attribute);
-      const straight = side - 2 * radius;
-      const middleOfTop = (dashes * straight) / 2 / (4 * straight + 2 * Math.PI * (radius - stroke / 2));
-      expect(middleOfTop + offset).toBeCloseTo(0.42 / 2, 2);
-      expect(dashes % 4).toBe(0);
-    }
   });
 
   test("gives way to the app's name in words for a host with none", () => {
