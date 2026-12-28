@@ -1,12 +1,12 @@
 // The Code Graph page's search, tmb's own: a topic finds the concepts and the areas about it first, then
 // its code, so a person who knows no function's name still finds it. The address may limit it to one area,
 // which the box shows as a label.
-import { StackIcon, WorkflowIcon } from '@primer/octicons-react';
+import { StackIcon } from '@primer/octicons-react';
 import { type KeyboardEvent, useState } from 'react';
 import { useApi } from '../../api/index.ts';
 import { hrefWith, replaceHash, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, Flash } from '../../ui/index.ts';
-import { areaHref, ClosestNames, closestNames, codeKind, CONCEPT_KINDS, conceptHref, SEARCH_AREA_PARAM, SearchedWords } from './knowledge.tsx';
+import { areaHref, ClosestNames, closestNames, codeKind, CONCEPT_KIND, CONCEPT_KINDS, conceptHref, SEARCH_AREA_PARAM, SearchedWords } from './knowledge.tsx';
 import { graphQuery, placeHref } from './navigation.tsx';
 import { type Entry, type Group, placed, ResultPanel, Results, Said, SHORTEST_SEARCH, useResultList } from './ResultList.tsx';
 import type { Area, AreasData, SearchData } from './types.ts';
@@ -14,7 +14,7 @@ import type { Area, AreasData, SearchData } from './types.ts';
 const conceptEntry = ({ name, kind }: Area['concepts'][number], detail?: string): Entry => ({ key: name, href: conceptHref(name), icon: CONCEPT_KINDS[kind].icon, kind: CONCEPT_KINDS[kind].word, name, detail });
 
 const OUTSIDE_KINDS = {
-  concept: { icon: WorkflowIcon, word: 'Concept', hrefOf: conceptHref },
+  concept: { ...CONCEPT_KIND, hrefOf: conceptHref },
   area: { icon: StackIcon, word: 'Area', hrefOf: areaHref },
 };
 

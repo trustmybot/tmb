@@ -7,6 +7,7 @@ import { DASH } from './DepGraph.tsx';
 import { ArrowMarkers, EdgeLegend, edgeWidth } from './edges.tsx';
 import { TOP } from './folders.ts';
 import { ACCENT_BORDER, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, GRAPH_CARD, MUTED, NODE_CARD } from './graphStyle.ts';
+import { ConceptCount } from './knowledge.tsx';
 import { GraphAndPanel, GraphHeader, StatTiles } from './LevelGraph.tsx';
 import { CARD_H, CARD_W, layoutMap, linkPath, linkWeight } from './mapLayout.ts';
 import { AT_MAP, LINK, pathHref, placeHref, plural } from './navigation.tsx';
@@ -37,7 +38,7 @@ function Quiet({ data: { testFiles, unplaced } }: { data: AreaMapData }) {
 export function MapLevel({ data }: { data: AreaMapData }) {
   return (
     <section aria-label="Areas and their links" className={GRAPH_CARD}>
-      <GraphHeader aside={data.links.length > 0 && <EdgeLegend entries={LEGEND} />} />
+      <GraphHeader graph="area" aside={data.links.length > 0 && <EdgeLegend entries={LEGEND} />} />
       {data.areas.length === 0 ? (
         <Blankslate
           icon={StackIcon}
@@ -121,7 +122,7 @@ function AreaCard({ area: { name, purpose, files, concepts }, style, state, onHo
       <span className={`line-clamp-2 text-xs ${MUTED}`}>{purpose}</span>
       <span className={`mt-auto flex gap-3 text-[11px] tabular-nums ${MUTED}`}>
         <span>{plural(files, 'file')}</span>
-        <span>{plural(concepts, 'concept')}</span>
+        <ConceptCount count={concepts} />
       </span>
     </a>
   );

@@ -189,6 +189,12 @@ describe("the product tours' steps", () => {
     expect(step).toContain(`concepts, each ${inSentence(CONCEPT_MEANING as string)}`);
   });
 
+  test("the Code Graph's tour names the graph it opens on and the one a file or a function opens", () => {
+    const namedAt = (at: string) => stepParts(HELP["code"]!.find(({ target }) => target === at)!.text).filter((part) => part.control).map((part) => part.text);
+    expect(namedAt("code-graph")).toContain("Area Graph");
+    expect(namedAt("graph-path")).toEqual(["Code Graph", "Dependency Graph"]);
+  });
+
   test("no step explains a common pattern: creating, searching, sorting or clearing filters", () => {
     const steps = ALL_STEPS.map(({ text }) => text).join(" ");
     expect(steps).not.toMatch(/\[(?:New issue|Create issue|Search|Clear filters|Cancel|Add a label|Add a type)\]|\bsort\b|column name/i);

@@ -28,6 +28,7 @@ export function FunctionLevel({ data, at = currentAddress() }: { data: FunctionD
   const parentHref = data.parent === null ? null : data.parentName === null ? placeHref({ fn: data.parent }) : pathHref(followed(path, { file: s.path, fn: data.parentName }));
   return (
     <LevelGraph
+      graph="dependency"
       label={`Callers and calls of ${data.name}`}
       usedBy={{ nodes: refNodes(callers, 'caller', path), more: data.more.callers, none: 'No callers proven.' }}
       uses={{ nodes: refNodes(callees, 'callee', path), more: data.more.callees, none: 'No calls proven.' }}
