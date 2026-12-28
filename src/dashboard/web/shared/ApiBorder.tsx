@@ -12,11 +12,11 @@ function dashOffset({ side, radius, stroke, dashes }: Shape): number {
   return DASH / 2 - (dashes * straight) / 2 / perimeter;
 }
 
-/** Drawn over a chip of `side` px, within its size. `dashes` is a multiple of four, one centred on each side. */
+/** Drawn over a chip of `side` px, within its size, and scaled with it where the page's rem is not 16 px. `dashes` is a multiple of four, one centred on each side. */
 export function ApiBorder(shape: Shape) {
   const { side, radius, stroke, dashes } = shape;
   return (
-    <svg data-api-border="" viewBox={`0 0 ${side} ${side}`} width={side} height={side} fill="none" aria-hidden="true" focusable="false" className="pointer-events-none absolute -inset-px max-w-none">
+    <svg data-api-border="" viewBox={`0 0 ${side} ${side}`} fill="none" aria-hidden="true" focusable="false" className="pointer-events-none absolute -inset-px size-[calc(100%+2px)] max-w-none">
       <rect
         x={stroke / 2}
         y={stroke / 2}
