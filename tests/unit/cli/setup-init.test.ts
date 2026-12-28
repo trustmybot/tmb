@@ -1,7 +1,7 @@
 // tmb init with fake host adapters: choosing the host, an unsupported host, and what init sets.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts";
@@ -244,6 +244,37 @@ describe("tmb init", () => {
     expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");
     expect(output.filter((line) => line.startsWith("tmb is set up for "))).toEqual([]);
     expect(output.at(-1)).toBe("To change the settings, ask the planner, or edit `.tmb/config.toml`.");
+  });
+
+  test("in a new project, writes a line for every setting", async () => {
+    await init();
+    const text = readFileSync(path.join(project, ".tmb", "config.toml"), "utf8");
+    for (const name of Object.keys(settings())) expect(text).toMatch(new RegExp(`^(?:# )?\\[?${name}(?:[.\\]]| = )`, "m"));
+    expect(text).toContain('\npr_merger = "human" # human | planner\n# base_branch = "" # not set: a branch name\n');
+  });
+
+  test("adds the lines an older config.toml lacks, changes no value and records nothing; the next run leaves the file alone", async () => {
+    await init();
+    const file = path.join(project, ".tmb", "config.toml");
+    writeFileSync(file, 'base_branch = "trunk"\npr_merger = "planner"\nhost_roles.a = "planner"\nsync.preset = "ignore"\n\n[dashboard]\nfont = "geist"\n');
+    const before = settings();
+    const recorded = auditCount();
+    const completed = "Wrote `.tmb/config.toml` with a line for every setting; no value changed.";
+    output.length = 0;
+    screen.length = 0;
+    await init();
+    expect(settings()).toEqual({ ...before, ...WRITTEN_DEFAULTS, pr_merger: "planner", dashboard: { ...WRITTEN_DEFAULTS.dashboard, font: "geist" } });
+    expect(auditCount()).toBe(recorded);
+    expect(output).toContain(completed);
+    expect(screen).not.toContain(completed);
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("\n# checks = [] # not set: commands run at each task's close\n");
+    const { mtimeMs, ino } = statSync(file);
+    output.length = 0;
+    await init();
+    expect(readFileSync(file, "utf8")).toBe(text);
+    expect(statSync(file)).toMatchObject({ mtimeMs, ino });
+    expect(output).not.toContain(completed);
   });
 
   test("sets the role --role names, and a reviewer host leaves the settings to the planner's", async () => {
