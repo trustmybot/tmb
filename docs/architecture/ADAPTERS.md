@@ -381,6 +381,29 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **`qwen3.8:27b`** was too slow on this machine for a role's many turns.
 - **Not tested:** any other server, llama.cpp among them, any other model that can call tools, Linux and Windows, and a planner on a real local model ([what was tested of it](#the-planner-on-a-local-model)).
 
+### What is stored of a run on a local server
+
+**`tmb role start` asks the local server which build served a run and how, and stores it with the run** in [`local_runs`](TRAJECTORY.md#local_runs) and [`model_builds`](TRAJECTORY.md#model_builds). It asks for a worker, a reviewer and a created role, and again for a run that goes on with an answer. A planner's own session is not asked about.
+
+- **When.** Once after the check of the server and before the host starts: the version, the build and the counters. Once right after the host's process ended: the context in force, the share on the GPU and the counters again, because a server loads a model on demand. Example: the first role of the day finds nothing loaded, and its context is known all the same. Edge case: a server that dies during the run leaves the context, share and speed unknown.
+- **What is sent.** GET requests, and Ollama's `POST /api/show`. They go straight to the server, through no proxy, follow no redirect, and carry no sign-in, key or custom header. No request holds a prompt, or loads, unloads or changes a model. Example: `/props` and `/metrics` of llama.cpp are asked with `autoload=false`, without which its router loads the model.
+- **A failure costs the run nothing.** A request may take 1.5 seconds, and all requests of one round 3 seconds together. What was refused, late or odd stays unknown, which is NULL, and is never guessed or read from the model's name. Example: `/api/show` is late, so the longest context is NULL and the digest is stored. Edge case: when the write itself fails, one line on stderr says so, and the answer and exit code stay the host's.
+
+| | Ollama | LM Studio | llama.cpp | vLLM | Any other |
+|---|---|---|---|---|---|
+| Told by | `/api/version` | `key` in `/api/v1/models`, or `compatibility_type` in the older `/api/v0/models` | `owned_by` `llamacpp` in `/v1/models` | `owned_by` `vllm` in `/v1/models` | |
+| Asked before the run | `/api/version`, `/api/tags`, `/api/show` | `/api/v1/models`, `/api/v0/models` | `/v1/models`, `/props`, `/metrics` | `/version`, `/v1/models`, `/metrics` | `/v1/models` |
+| Asked after it | `/api/ps` | The same | The same | `/v1/models`, `/metrics` | `/v1/models` |
+| Speed | Unknown: only its answers to the host hold it | Unknown, as on Ollama | From its counters, when started with `--metrics` | From its counters | Unknown |
+| Also always unknown | The load time | The digest, version, engine, sampling, GPU share and load time | The digest, architecture, engine, GPU share and load time | The build, engine, sampling, GPU share and load time | All but the address and the computer |
+
+- **A server not yet known** is asked for `/v1/models`, `/api/version`, `/api/v1/models` and `/api/v0/models`, which tell which it is. Edge case: a server that copies Ollama's API, its `/api/version` included, is stored as Ollama.
+- **Speed** is the growth of the server's counters between the two rounds, tokens over seconds. Example: 1,000 prompt tokens more in 2 seconds more is 500 tokens per second. It covers everything the server did in that time, so another client's requests count in. Edge case: a counter that went down means the server started again, and both speeds are unknown.
+- **The build before the run counts.** The answers after it fill what is missing only when no value of the two differs, and stand alone when nothing was known before. Example: a llama.cpp router tells of the file only once the run loaded it. How two runs come to share a build is in [`model_builds`](TRAJECTORY.md#model_builds).
+- **The server's answer** is kept by round and path, of this model alone where a list holds several, and of `/metrics` the counters alone. Left out at any depth are `license`, `licenses`, `template`, `chat_template`, `modelfile` and `system`, and the `tokenizer.` keys of `model_info`. It holds at most 64 KB: over that the largest members go first, then whole answers, and `left_out` names them, such as `before /api/show tensors`.
+- **No credential is stored.** The address is kept as its origin and path, and keys, credentials in addresses and members such as `api_key` are taken out of the answers. Example: `http://me:word@localhost:8080/?k=v` is stored as `http://localhost:8080`.
+- **The computer** (chip, memory and operating system) is this one, and only for a server at `localhost`, `127.0.0.1` or `[::1]`. Edge case: a server elsewhere on the network has none. A tunnel from this computer to another looks like a server here.
+
 ### The planner on a local model
 
 **A single command opens an interactive planner session on a local model server, and every role started from it runs on the session's server unless its own `role_models` pair names another local server.**

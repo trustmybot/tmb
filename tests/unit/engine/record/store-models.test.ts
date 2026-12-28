@@ -106,12 +106,27 @@ describe("a build of a local model", () => {
     expect(s.models.get("gpt-oss:20b")).toMatchObject({ family: "GPT", model: "OSS" });
   });
 
-  test("is another row when any one value differs, a known one from an unknown one too", () => {
+  test("without a digest is another row when any one value differs, a known one from an unknown one too", () => {
     const s = (store = openTestStore());
-    const others = [{ digest: "sha256:bb" }, { quantization: "Q8_0" }, { format: "safetensors" }, { sizeBytes: 1 }, { parameterSize: "21B" }, { architecture: "other" }, { maxContext: null }];
-    const added = [BUILD, ...others.map((change) => ({ ...BUILD, ...change }))].map((build) => s.models.findOrAddBuild(build));
-    expect(new Set(added).size).toBe(8);
+    const others = [{ quantization: "Q8_0" }, { format: "safetensors" }, { sizeBytes: 1 }, { parameterSize: "21B" }, { architecture: "other" }, { maxContext: null }];
+    const added = [{}, ...others].map((change) => ({ ...BUILD, digest: null, ...change })).map((build) => s.models.findOrAddBuild(build));
+    expect(new Set(added).size).toBe(7);
     expect(s.models.buildsOf("gpt-oss:20b").map(({ id }) => id)).toEqual(added);
+  });
+
+  test("with a digest is one row whose unknown values later answers fill and whose set values stay", () => {
+    const s = (store = openTestStore());
+    const id = s.models.findOrAddBuild({ ...BUILD, architecture: null, maxContext: null });
+    expect(s.models.findOrAddBuild({ modelId: BUILD.modelId, digest: BUILD.digest })).toBe(id);
+    expect(s.models.findOrAddBuild({ ...BUILD, quantization: "another" })).toBe(id);
+    expect(s.models.buildsOf(BUILD.modelId)).toEqual([{ id, ...BUILD }]);
+  });
+
+  test("is another row under another digest, another model or no digest, however alike the rest", () => {
+    const s = (store = openTestStore());
+    const added = [BUILD, { ...BUILD, digest: "sha256:bb" }, { ...BUILD, modelId: "copy:20b" }, { ...BUILD, digest: null }].map((build) => s.models.findOrAddBuild(build));
+    expect(new Set(added).size).toBe(4);
+    expect(s.models.buildsOf(BUILD.modelId)).toHaveLength(3);
   });
 
   test("with unknown values equals one with the same unknown values", () => {

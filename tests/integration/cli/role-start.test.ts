@@ -821,6 +821,85 @@ describe("a role on a local model server through RoleStarter", () => {
     });
   });
 
+  /** Runs a worker on a stand-in Ollama that stops for good when the host asks it for `/die`; `script` is what the host does after it claimed its run. */
+  async function onStandInOllama(script: string) {
+    const ollama = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const answers: Record<string, unknown> = {
+          "/v1/models": { data: [{ id: "qwen3:8b", owned_by: "library" }] },
+          "/api/version": { version: "0.40.8" },
+          "/api/tags": { models: [{ name: "qwen3:8b", digest: "aa11", size: 5_200_000_000, details: { format: "gguf", parameter_size: "8.2B", quantization_level: "Q4_K_M" } }] },
+          "/api/show": { capabilities: ["completion", "tools"], license: "BULK", parameters: "top_k 20", model_info: { "general.architecture": "qwen3", "qwen3.context_length": 40_960 } },
+          "/api/ps": { models: [{ name: "qwen3:8b", size: 6_000, size_vram: 6_000, context_length: 32_768 }] },
+        };
+        const { pathname } = new URL(request.url);
+        if (pathname === "/die") void ollama.stop(true);
+        return pathname in answers ? Response.json(answers[pathname]) : new Response(null, { status: 404 });
+      },
+    });
+    const address = `http://127.0.0.1:${ollama.port}`;
+    const hostSessionId = "local-details";
+    const task = withStore((store) => {
+      writeSetting(store, HUMAN, "host_roles", { [LOCAL_HOST]: "planner" });
+      return appendOpenTask(store, project, PLANNER);
+    });
+    const childScript = `
+      import { handleEvent, roleStartOf } from ${JSON.stringify(path.resolve(import.meta.dir, "../../../src/engine/index.ts"))};
+      const start = roleStartOf(process.env);
+      handleEvent({ type: "session-start", projectDir: ${JSON.stringify(project)}, unattended: false, host: ${JSON.stringify(LOCAL_HOST)}, hostSessionId: ${JSON.stringify(hostSessionId)}, folder: process.cwd(), start, prompt: start.line, requestedModel: "claude-sonnet-5-5" });
+      const server = ${JSON.stringify(address)};
+      ${script}
+    `;
+    const adapter = standInAdapter(LOCAL_HOST, () => ({ argv: [process.execPath, "-e", childScript] }), localReading(hostSessionId, new Date().toISOString()));
+    const out: string[] = [];
+    const err: string[] = [];
+    try {
+      const starter = new RoleStarter({ out: (line) => out.push(line), err: (line) => err.push(line) }, [adapter], { env: process.env, stdin: {}, readStdin: async () => "", once: () => {} });
+      const code = await starter.start(project, { role: "worker", prompt: `task_id=${task}`, host: LOCAL_HOST, server: address, model: "qwen3:8b" });
+      const stored = withStore((store) => {
+        const [run] = store.listTaskRuns(task);
+        const details = store.localRuns.get(run!.id);
+        return { run, details, build: details?.buildId == null ? null : store.models.getBuild(details.buildId) };
+      });
+      return { ended: { code, out, err }, address, ...stored };
+    } finally {
+      ollama.stop(true);
+    }
+  }
+
+  test("a run stores the build, server, settings and computer that served it", async () => {
+    const { ended, address, run, details, build } = await onStandInOllama("");
+    expect(ended).toEqual({ code: 0, out: ["Done locally."], err: [] });
+    expect(run).toMatchObject({ model: "qwen3:8b", provider: "local" });
+    expect(build).toMatchObject({ modelId: "qwen3:8b", digest: "aa11", quantization: "Q4_K_M", format: "gguf", sizeBytes: 5_200_000_000, parameterSize: "8.2B", architecture: "qwen3", maxContext: 40_960 });
+    expect(details).toMatchObject({
+      server: "Ollama",
+      serverVersion: "0.40.8",
+      serverEngine: null,
+      serverAddress: address,
+      contextWindow: 32_768,
+      sampling: { top_k: 20 },
+      gpuShare: 1,
+      memoryBytes: expect.any(Number),
+      os: expect.any(String),
+      readTokensPerSecond: null,
+      writeTokensPerSecond: null,
+      loadMs: null,
+      serverAnswer: { before: { "/api/version": { version: "0.40.8" } }, after: { "/api/ps": { models: [{ name: "qwen3:8b" }] } } },
+    });
+    expect(JSON.stringify(details)).not.toContain("BULK");
+  });
+
+  test("a run whose server dies after the start ends as before, with the host's exit code, and keeps what was said before it", async () => {
+    const { ended, run, details, build } = await onStandInOllama("await fetch(server + '/die').catch(() => {}); process.exit(3);");
+    expect(ended).toEqual({ code: 3, out: ["Done locally."], err: [] });
+    expect(run).toMatchObject({ model: "qwen3:8b", provider: "local", endedAt: expect.any(String) });
+    expect(build).toMatchObject({ digest: "aa11" });
+    expect(details).toMatchObject({ server: "Ollama", serverVersion: "0.40.8", contextWindow: null, gpuShare: null, serverAnswer: { after: {} } });
+  });
+
   test("relabeled transcript usage and no-effort local start do not inherit the header's effort or the host's provider", () => {
     const hostSessionId = "local-session-2";
     const usedAt = new Date().toISOString();

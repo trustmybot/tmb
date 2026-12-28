@@ -242,7 +242,7 @@ export function localServerCandidates(roleModels?: HostRoleModels | null, base: 
  * redirects, sends no proxy or credential headers, and ignores `HTTP_PROXY` / `HTTPS_PROXY`
  * environment variables (unlike Bun's `fetch`, which routes through a proxy when set).
  */
-function directLoopbackFetch(input: string, init: RequestInit = {}): Promise<Response> {
+export function directFetch(input: string, init: RequestInit = {}): Promise<Response> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(input);
     const send = parsed.protocol === "https:" ? httpsRequest : httpRequest;
@@ -267,12 +267,17 @@ function directLoopbackFetch(input: string, init: RequestInit = {}): Promise<Res
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("error", reject);
         res.on("end", () => {
-          const responseHeaders = new Headers();
-          for (const [key, value] of Object.entries(res.headers)) {
-            if (typeof value === "string") responseHeaders.set(key, value);
-            else if (Array.isArray(value)) responseHeaders.set(key, value.join(", "));
+          try {
+            const responseHeaders = new Headers();
+            for (const [key, value] of Object.entries(res.headers)) {
+              if (typeof value === "string") responseHeaders.set(key, value);
+              else if (Array.isArray(value)) responseHeaders.set(key, value.join(", "));
+            }
+            resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 0, headers: responseHeaders }));
+          } catch (error) {
+            // Response takes no status outside 200 to 599, which an odd server may still send.
+            reject(error);
           }
-          resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 0, headers: responseHeaders }));
         });
       },
     );
@@ -453,7 +458,7 @@ function oncePerServer(found: readonly FoundLocalServer[]): FoundLocalServer[] {
 export async function findLocalModels(options: FindLocalModelsOptions = {}): Promise<FoundLocalServer[]> {
   const candidates = localServerCandidates(options.roleModels, options.candidates ?? LOCAL_SERVER_CANDIDATES);
   if (candidates.length === 0) return [];
-  const fetcher = options.fetch ?? directLoopbackFetch;
+  const fetcher = options.fetch ?? directFetch;
   const timeoutMs = options.timeoutMs ?? LOCAL_DISCOVERY_TIMEOUT_MS;
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;

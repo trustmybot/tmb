@@ -2181,14 +2181,14 @@ Where the host's file does not say:
 
 #### `local_runs`
 
-**One row per run a local server served: which build ran, on which server and computer, with which settings and how fast.** It is one to one with its `runs` row, and a run no local server served has none. It is folded from `local_run` in the run's updated events, so a rebuild gives the same rows. It is written when the run's host process ended. A resumed run may write again: the later write replaces the values it knows and leaves those it does not. NULL is always unknown.
+**One row per run a local server served: which build ran, on which server and computer, with which settings and how fast.** It is one to one with its `runs` row, and a run no local server served has none. It is folded from `local_run` in the run's updated events, so a rebuild gives the same rows. It is written when the run's host process ended, from what the server says before and after it ([what is asked](ADAPTERS.md#what-is-stored-of-a-run-on-a-local-server)). A resumed run may write again: the later write replaces the values it knows and leaves those it does not. NULL is always unknown.
 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `run_id` | TEXT | PK | FK → `runs.id` |  |
 | `build_id` | TEXT | nullable | FK → [`model_builds.id`](#model_builds) |  |
 | `server` | TEXT | nullable | Ollama, vLLM, LM Studio or llama.cpp |  |
-| `server_version`, `server_engine`, `server_address` | TEXT | nullable |  |  |
+| `server_version`, `server_engine`, `server_address` | TEXT | nullable | The address is its origin and path alone |  |
 | `context_window` | INTEGER | nullable | The context in force, in tokens; what the build supports is its `max_context` |  |
 | `sampling` | TEXT | nullable | The sampling settings in force. A later write replaces the whole object. CHECK: a JSON object |  |
 | `gpu_share` | REAL | nullable | The part of the model on the GPU. CHECK from 0 to 1 |  |
@@ -2196,7 +2196,7 @@ Where the host's file does not say:
 | `memory_bytes` | INTEGER | nullable | That computer's memory |  |
 | `read_tokens_per_second`, `write_tokens_per_second` | REAL | nullable | How fast the prompt was read and the answer written |  |
 | `load_ms` | REAL | nullable | How long the model took to load |  |
-| `server_answer` | TEXT | nullable | The server's own answers, in full. CHECK `server_answer IS NULL OR json_valid(server_answer)` |  |
+| `server_answer` | TEXT | nullable | The server's own answers before and after the run, by path, [without bulk text and credentials](ADAPTERS.md#what-is-stored-of-a-run-on-a-local-server). CHECK `server_answer IS NULL OR json_valid(server_answer)` |  |
 
 - **Example.** A run ends with `server` Ollama and `gpu_share` 0.85. It is resumed, and the second write knows only `load_ms`: the row holds all three.
 - **Edge case.** The server answers nothing. The run has a row all the same, with every other column NULL.
@@ -2512,7 +2512,7 @@ The ID is read in lower case, without a reseller's prefix or a bracketed variant
 
 #### `model_builds`
 
-**One row per exact build of a local model**, so two builds under one name are two rows. Two answers of a server are the same build when every column but `id` is the same, NULL counting as equal to NULL. A row is added when no held one is the same, and never changes. It is not folded from events, since it is a fact about a file a server holds and not state of the project; a rebuild leaves it alone, so the ids that [`local_runs`](#local_runs) and its events name stay valid.
+**One row per exact build of a local model**, so two builds under one name are two rows. With a digest, the same `model_id` and `digest` are the same build: its NULL columns are filled from a later answer, and its set ones stay. Without a digest, two answers are the same build when every column but `id` is the same, NULL counting as equal to NULL. A row is added when no held one is the same, and an answer that says nothing of the file adds none. It is not folded from events, since it is a fact about a file a server holds and not state of the project; a rebuild leaves it alone, so the ids that [`local_runs`](#local_runs) and its events name stay valid.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2525,7 +2525,9 @@ The ID is read in lower case, without a reseller's prefix or a bracketed variant
 | `max_context` | INTEGER | nullable | The longest context it supports, in tokens |
 
 - **Example.** `gpt-oss:20b` is pulled again and its digest changes. The next run adds a second row under the same `model_id`.
+- **Example.** The server gives the digest of `gpt-oss:20b`, but does not answer in time what its longest context is, so `max_context` is NULL. The next run gets that answer, and the same row takes it.
 - **Edge case.** A server gives no digest once. That answer is a build of its own, as tmb cannot tell that it is the one it knows.
+- **Edge case.** vLLM says nothing of the file, so its runs have no build and `build_id` stays NULL.
 
 ### The remote columns
 

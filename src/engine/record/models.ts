@@ -60,6 +60,8 @@ const BUILD_COLUMN_NAMES = ["model_id", ...Object.keys(BUILD_COLUMNS)];
 const BUILD_SQL = `SELECT id, model_id AS modelId, ${Object.entries(BUILD_COLUMNS).map(([column, field]) => `${column} AS ${field}`).join(", ")} FROM model_builds`;
 /** IS holds for two NULLs, where = does not. */
 const SAME_BUILD_SQL = `SELECT id FROM model_builds WHERE ${BUILD_COLUMN_NAMES.map((column) => `${column} IS ?`).join(" AND ")}`;
+const SAME_DIGEST_SQL = "SELECT id FROM model_builds WHERE model_id = ? AND digest = ? ORDER BY id LIMIT 1";
+const FILL_BUILD_SQL = `UPDATE model_builds SET ${Object.keys(BUILD_COLUMNS).map((column) => `${column} = coalesce(${column}, ?)`).join(", ")} WHERE id = ?`;
 
 export class ModelRepository {
   constructor(private readonly log: EventLog) {}
@@ -87,11 +89,19 @@ export class ModelRepository {
     });
   }
 
-  /** The id of the build that equals `build` in every value, a missing one equal to a missing one; added when none does. */
+  /**
+   * The id of the build that is `build`, added when none is. With a digest, that is the one of the same model and digest,
+   * whose unknown values take those of `build`; without one, the one equal in every value, a missing one equal to a missing one.
+   */
   findOrAddBuild(build: NewModelBuild): string {
     if (!isModelId(build.modelId)) throw new ValueError(`a build's model must be a model ID, got ${JSON.stringify(build.modelId)}`);
     const values = [build.modelId, ...Object.values(BUILD_COLUMNS).map((field) => build[field] ?? null)];
     return this.log.write(() => {
+      const known = (build.digest ?? null) === null ? null : (this.log.db.query(SAME_DIGEST_SQL).get(build.modelId, build.digest!) as { id: string } | null);
+      if (known !== null) {
+        this.log.db.query(FILL_BUILD_SQL).run(...values.slice(1), known.id);
+        return known.id;
+      }
       const held = this.log.db.query(SAME_BUILD_SQL).get(...values) as { id: string } | null;
       if (held !== null) return held.id;
       addModels(this.log.db, [build.modelId]);
