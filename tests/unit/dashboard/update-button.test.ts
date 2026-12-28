@@ -80,7 +80,7 @@ describe("the line of an update's end", () => {
     expect(report.failed.end).toEqual({ text: "Update failed: its base branch has no commit.", state: "failed", hasIcon: true });
   });
 
-  const outcome = { state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null };
+  const outcome = { state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, newFiles: [], newFilesInOtherAreas: 0, reason: null };
 
   test.each([
     [{}, "The code graph is up to date. No area or concept is outdated."],

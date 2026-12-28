@@ -79,7 +79,7 @@ For each claim a changed line makes:
    Wait for: the issue's decisions, the newest one in force
 3. Judge three things: whether another page now says otherwise (a contradiction), whether a rule the change adds leaves a case unsaid that a reader meets (a gap), and whether the line departs from a decision (drift).
 
-A contradiction, gap or drift that this range introduced is blocking. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", and the architecture page still says "checks run before the rebase". Both pages state the order, so this is a blocking contradiction.
+A contradiction, gap or drift that this range introduced is blocking. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", while the architecture page still says "checks run before the rebase": a blocking contradiction.
 
 ### Phase 4: Before a model check or an audit
 
@@ -98,7 +98,7 @@ Read the docs folder and README too: a page that states rules is in scope whethe
 For each subject, find the decisions it rests on:
 Call MCP tool: `issue_search`
 Parameters: query (the subject in a few words)
-Wait for: the issues; read each with `issue_get`. A decision stays in force until a later decision says it replaces it, within the scope that one names; decisions on different scopes both stand. A later decision that conflicts with an earlier one without saying it replaces it is an unresolved conflict: a question for the user (Step 14), never settled by date. A decision in force beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
+Wait for: the issues; read each with `issue_get`. A decision stays in force until a later one says it replaces it, within the scope that one names; decisions on different scopes both stand. A later one that conflicts without saying so is a question for the user (Step 14), never settled by date. A decision in force beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
 
 ### Phase 5: A focused check
 
@@ -176,12 +176,12 @@ Write each story as Given / When / Then in the docs' own words, never the checke
 Ask with options only about an issue Step 14 recorded; open points a focused check named without recording stay named in its answer, not asked. Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `decision`, body (the user's answer in clean prose, and the date)
-Wait for: the decision recorded. The fix is then a docs task: tmb-planning, then tmb-docs.
+Wait for: the decision recorded. The fix is then a docs task: tmb-software-planning, then tmb-docs.
 
 ### Phase 8: Keep them checked
 
 #### Step 16: Commit the models as checks
-A model the user has settled goes under `docs/models/` with the doc fix it proves, in a `code` task (tmb-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
+A model the user has settled goes under `docs/models/` with the doc fix it proves, in a `code` task (tmb-software-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
 Call MCP tool: `settings_get`
 Wait for: the current checks.
 Call MCP tool: `settings_set`

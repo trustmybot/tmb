@@ -5,6 +5,7 @@
 // Usage: bun composer-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { drawnPage } from "./drawn-page.ts";
 
 export type ComposerView = {
   step: string;
@@ -37,8 +38,6 @@ type Dom = {
   fetch: unknown;
 };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
-
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const dom = globalThis as unknown as Dom;
@@ -56,8 +55,10 @@ async function main(): Promise<void> {
   ]);
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
+  const client = new query.QueryClient();
+  const settle = drawnPage(root, client);
   createRoot(root).render(
-    react.createElement(query.QueryClientProvider, { client: new query.QueryClient() }, react.createElement(Composer, { id: "I1", open: true, issue: { updated_at: "u" } })),
+    react.createElement(query.QueryClientProvider, { client }, react.createElement(Composer, { id: "I1", open: true, issue: { updated_at: "u" } })),
   );
   await settle();
 

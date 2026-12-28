@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { NewFailedCheck } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, foldPullRequest, keepRemoteLists, keptRemoteLists, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
-import { askFailures, failedTestsIn, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
+import { askFailures, failedTestsIn, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
 import { jobLogPath } from "../../../src/syncer/github.ts";
 import { askThroughGh, ghArgs, saysUpdateGh } from "../../../src/syncer/transport.ts";
 import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pollGivenUp, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
@@ -82,8 +82,8 @@ describe("the names in a log", () => {
 
   test("none in a log with neither, and at most a hundred of three hundred characters, the first ones", () => {
     expect(failedTestsIn("2026-12-20T10:46:30.0086484Z ##[error]Process completed with exit code 1.\n")).toEqual([]);
-    const many = failedTestsIn(Array.from({ length: FAILURE_NAMES_MAX + 1 }, (_, index) => `(fail) ${index} ${"é".repeat(400)} [1.00ms]`).join("\n"));
-    expect(many).toHaveLength(FAILURE_NAMES_MAX);
+    const many = failedTestsIn(Array.from({ length: 101 }, (_, index) => `(fail) ${index} ${"é".repeat(400)} [1.00ms]`).join("\n"));
+    expect(many).toHaveLength(100);
     expect(many[0]).toStartWith("0 é");
     expect(Array.from(many[0]!)).toHaveLength(300);
   });

@@ -11,7 +11,7 @@ export default {
     { message: "@bro the setup instructions are copied in three places and they don't agree anymore, clean that up" },
   ],
   skip: [
-    { message: "@bro make the loyalty discount 15% instead of 10%", neighbour: "tmb-planning" },
+    { message: "@bro make the loyalty discount 15% instead of 10%", neighbour: "tmb-software-planning" },
     { message: "@bro my docs task couldn't close, it says one of the files isn't a docs file", neighbour: "tmb-recovery" },
   ],
   noFunction: "A docs change has no shape a check can read beyond the close itself: whether the prose is good is the user's call on the pull request.",

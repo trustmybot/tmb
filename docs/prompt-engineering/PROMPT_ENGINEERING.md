@@ -88,7 +88,7 @@ then a negative trigger when a neighbour skill could fit the same situation.
 
 About 2-4 sentences, under 1,024 characters, with no angle brackets. Example:
 
-> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and abandoning a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
+> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and abandoning a task nobody will finish. Do NOT use for planning new work (use tmb-software-planning instead).
 
 **The body**, in this order:
 
@@ -135,7 +135,7 @@ tmb's tools reach every role over MCP, from tmb's tool server. A tool gives acce
 6. **Fix the tool text, not the skill.** A tool's description, its fields' descriptions and its refusals are prompt text: the model picks the tool from its description and acts on a refusal from its message. The description says what the tool does and when to call it; each field says what it holds; a refusal names the cause and the next step. When a refusal is vague, a code task fixes the message; the skill does not grow a paragraph explaining it. Word tool text by step 7 of this guide.
 7. **Test the pair.** First call each tool with no skill loaded, as the skill's role: a call that fails there is the tool's fault, not the skill's. Then run the skill's function case with the skill on and with `--baseline` off, and compare: the calls made, any refused call, and whether the agent needed a reminder of the next step. Run the same request three to five times; the result should keep the same shape. Fewer calls is a target only for the same result.
 
-The tmb-planning skill, worked through:
+The tmb-software-planning skill, worked through:
 
 | Its step | Sorted as | Tool, from the tool server | Its role may call it |
 |---|---|---|---|

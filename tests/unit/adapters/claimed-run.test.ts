@@ -363,7 +363,7 @@ describe("the skills of a role in a worktree", () => {
   test("come with their files' paths on Codex, which finds none there: the role's own, and those its prompt names", () => {
     const own = skillInMainFolder("tmb-code-review");
     const named = skillInMainFolder("tmb-doc-review");
-    const other = skillInMainFolder("tmb-planning");
+    const other = skillInMainFolder("tmb-software-planning");
     withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Judges.", prompt: "Follow tmb-code-review; block drift under tmb-doc-review." }));
     const told = String(raise(CODEX, inMainFolder(CODEX.claim("Judge it.", "/none")), started("agent=judge"))[0]);
     for (const file of [own, named]) expect(told).toContain(file);

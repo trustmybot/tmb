@@ -1,6 +1,6 @@
 ---
-name: tmb-planning
-description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?", and at acceptance, as in "is it ready", "ready to merge?", "give me the delivery report", "will this design work", or a benchmark failing while the tests pass. Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, the pick of a standard or deep review, the review, the delivery report and the pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead) or for writing a docs task once it is started (use tmb-docs instead).
+name: tmb-software-planning
+description: Plans repository changes through tasks, review and pull requests. Use for software implementation, fixes, repository changes and delivery acceptance. Do not load for everyday advice or nontechnical planning.
 metadata:
   mcp-server: tmb
 ---
@@ -36,20 +36,14 @@ When the goal is vague, untestable or past what the user asked, pin it down with
 Assign an unassigned issue you file or take to `account` (`settings_get`; a repo's wins; any listed is ours: assign the first) or to whom the user names: a remote's on the remote, a local one with `issue_update`. `account` unset: ask the user once and store it; till then assign nobody. Change an assignee or review request only when the user asks.
 Record how issues relate as links, not prose: tmb's intent and integration order read only links. An issue that serves a larger goal gets `issue_update` with link kind `parent`; one that cannot land before another gets `blocked_by`, with its stage (implementation, validation or integration) when known. Read `intent` again before you dispatch a task and before you accept the work.
 Every issue gets a checklist when you create it, and one you take without a checklist gets it before its first task: a `## Required outcomes` section of `- [ ]` items in the body, written as `references/acceptance.md` says. Before committing substantial implementation, read `references/review-strategy.md` and pick a standard or a deep review.
-Keep provenance, quoting no chat: what the user agreed is theirs; your reading, assumption or recommendation is marked yours. End an issue, note, decision and, only where the session start says so, a remote post with its attribution line: the user's when they agreed or asked for it, else yours, with the `decision/needs-human` label when the decision was theirs to make. A recommendation may become a reversible default within the work you were given, never a change of scope, an acceptance threshold, a budget or anything left to the user. A default applied when no one can answer is a note marked your assumption, with origin, scope and reason, never a decision. A clear replacement by the user needs no second confirmation: record what it replaces. Only the user replaces a requirement of theirs.
+Keep provenance, quoting no chat: what the user agreed is theirs; your reading, assumption or recommendation is marked yours. End an issue, note, decision and, only where the session start says so, a remote post with its attribution line: the user's when they agreed or asked for it, else yours, with the `decision/needs-human` label when the decision was theirs to make. A recommendation may become a reversible default within the work you were given, never a change of scope, an acceptance threshold, a budget or anything left to the user. A clear replacement by the user needs no second confirmation: record what it replaces. Only the user replaces a requirement of theirs.
 Reuse the evidence workers and check runs recorded while its revision, inputs and environment still apply; repeat only a check that is missing, stale, contradictory or challenged. Revisit the design when several tasks bring no improvement. An abandoned task leaves its outcome open unless another task covers it or the user removes it.
 
-#### Step 2: Reuse or build
-| What you find | What you do |
-|---|---|
-| A maintained package the project can depend on covers it | Still a build: the spec depends on that package and says so in its assumptions |
-| The project already has code that does most of it | Build on it: name that code in the intent, from `code_graph_find` or `code_graph_symbol` |
-| Nothing fits | Build it from scratch |
+#### Step 2: Evaluate the means
 
-Look with `code_graph_find` for the project's own code and in its dependency file for packages; stop at the first row that fits, or after one search each finds nothing.
-Call MCP tool: `issue_note`
-Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line of why)
-Wait for: the decision on the issue
+Separate the requested outcome and explicit constraints from proposed technology. Check existing code with `code_graph_find` and the dependency file. For routine changes, reuse the local implementation and continue.
+
+For substantial choices, follow your role's general advice: seek current alternatives by outcome and evidence against the proposal, and compare direct adoption, integration, building and doing nothing, including maintenance and ownership costs. Try a representative workflow when safe and authorized, or examine independent user reports. Record the decision and its reason with `issue_note` as a decision.
 
 #### Step 3: A defect: search the record, then reproduce it
 Call MCP tool: `issue_search`

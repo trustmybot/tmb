@@ -1,13 +1,13 @@
 ---
 name: tmb-docs
-description: Writes a docs-only change in its task's worktree and closes the task. Use when the user says "document this", "update the README", "write up the design" or "fix the docs", or when a code change leaves a doc out of date. Covers one fact in one place, links instead of copies, and docs kept in step with the code. Do NOT use for a change to behaviour (use tmb-planning instead), writing or evaluating a skill (use tmb-skill-creator instead, which hands the finished skill back here as a docs task), checking the docs, prompts or skills for contradictions (use tmb-doc-review instead) or a refused close (use tmb-recovery instead).
+description: Writes a docs-only change in its task's worktree and closes the task. Use when the user says "document this", "update the README", "write up the design" or "fix the docs", or when a code change leaves a doc out of date. Covers one fact in one place, links instead of copies, and docs kept in step with the code. Do NOT use for a change to behaviour (use tmb-software-planning instead), writing or evaluating a skill (use tmb-skill-creator instead, which hands the finished skill back here as a docs task), checking the docs, prompts or skills for contradictions (use tmb-doc-review instead) or a refused close (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Writing a docs change
 
-A docs task changes only docs or prompts and no program behaviour, and you write it yourself; anything else goes to a worker. tmb-planning scopes the task and starts it; this skill writes it and closes it.
+A docs task changes only docs or prompts and no program behaviour, and you write it yourself; anything else goes to a worker. tmb-software-planning scopes the task and starts it; this skill writes it and closes it.
 
 ## Instructions
 
@@ -22,7 +22,7 @@ Copy this list into your working notes and tick each item as you finish it. An i
 ```
 
 ### Step 1: Confirm it is a docs task
-Decide from what the change touches, before tmb-planning starts the task:
+Decide from what the change touches, before tmb-software-planning starts the task:
 
 | The change | Kind |
 |---|---|
@@ -33,7 +33,7 @@ Decide from what the change touches, before tmb-planning starts the task:
 
 ### Step 2: Read the task's brief
 Call MCP tool: `task_brief`
-Parameters: id (the docs task tmb-planning started)
+Parameters: id (the docs task tmb-software-planning started)
 Wait for: its intent, files, criteria and worktree. Work in that worktree, never in the main folder: the main folder may hold the user's own changes.
 
 ### Step 3: Find every place the fact lives
@@ -71,7 +71,7 @@ Wait for: the checks pass and the task lands: fast-forward merged into the featu
 Example 1: a new option
 User says: "Document the new --preview option of import."
 Actions:
-1. tmb-planning starts a `docs` task; `task_brief` gives its worktree.
+1. tmb-software-planning starts a `docs` task; `task_brief` gives its worktree.
 2. `code_graph_find` "import options" finds the options table in the README and a word-for-word copy in `docs/guide/importing.md`.
 3. Add --preview to the README's table, replace the guide's copy with a link, commit, `task_close`.
 Result: the README's table gains --preview with one example run; the guide links to that table instead of copying it.

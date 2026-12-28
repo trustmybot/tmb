@@ -99,9 +99,9 @@ class Lines {
   }
 
   /** What a request asks in full: its text, or the line of the change it is about. */
-  private asked({ body, aboutEvent, issueId }: Message): string {
+  private asked({ id, body, aboutEvent, issueId }: Message): string {
     const about = issueId === null ? "" : `, about issue ${issueId}`;
-    return aboutEvent === null ? `${about}: ${JSON.stringify(body)}` : `${about}, about this change: ${this.changes.get(aboutEvent) ?? aboutEvent}`;
+    return aboutEvent === null ? `${about}: ${JSON.stringify(body)}` : `${about}, about this change: ${this.changes.get(id) ?? aboutEvent}`;
   }
 
   /** How a request stands for the reader now, which may be later than the act told. */
@@ -160,7 +160,7 @@ export function readMessages(store: Store, session: string | null): MessagesPlan
   deliverMissed(store, session);
   const untold = new Map(store.deliveries.untold(session).flatMap(({ eventId, messageId }) => (messageId === null ? [] : [[eventId, store.messages.get(messageId)!] as const])));
   if (untold.size === 0) return NOTHING;
-  const lines = new Lines(store, session, changeLines(store, [...untold.values()].flatMap(({ aboutEvent }) => aboutEvent ?? [])));
+  const lines = new Lines(store, session, changeLines(store, [...untold.values()]));
   // Every line is built here, as `fit` can run after the store is closed.
   const { waking = [], others = [] } = Object.groupBy(store.eventsById([...untold.keys()]), ({ id }) => {
     const target = wokenBy(store, untold.get(id)!);

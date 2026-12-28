@@ -37,7 +37,7 @@ const comparedIn = ({ store }: TestRecord) => {
 const linesOf = (stdout: string) => stdout.trimEnd().split("\n").map((line) => JSON.parse(line) as IndexLine);
 /** The last line of a run on a project whose graph is current: a program that only ends stands in for its build, which has nothing to do; the runs of `index` start the real one. */
 const outcomeOf = async (project: string, ...args: string[]) => linesOf((await tmbHere(project, ["index", ...args, "--json"], { main: programThatEnds() })).stdout).at(-1) as IndexOutcome;
-const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, reason: null, ...over });
+const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", compared: null, areas: [], concepts: [], inOtherAreas: 0, outdatedBefore: 0, newFiles: [], newFilesInOtherAreas: 0, reason: null, ...over });
 
 const WRITTEN_SINCE = (name: string, at: string, written: string, files: string[]) => ({
   name,
@@ -151,7 +151,7 @@ describe("the entries commits made outdated", () => {
         `- Old rule: gone at ${tip}: old.ts#oldRule\n  Files: old.ts\n` +
         `- Paid page: design page gone at ${tip}: no file docs/pay.md\n  Files: docs/pay.md\n` +
         "Outdated before these commits: 1 entry.\n" +
-        `Once they are updated, run: tmb index --commits ${commits.deletion}..${commits.gone} --done\n`,
+        `Once they are settled, run: tmb index --commits ${commits.deletion}..${commits.gone} --done\n`,
     );
   });
 
@@ -290,7 +290,7 @@ describe("what counts as compared", () => {
 
   /** Runs the last line's command in a shell, as printed but for the program, which is this checkout. */
   const runDone = (stdout: string) => {
-    const [, args] = /\nOnce they are updated, run: tmb (index .* --done)\n$/.exec(stdout)!;
+    const [, args] = /\nOnce they are settled, run: tmb (index .* --done)\n$/.exec(stdout)!;
     const { status, stdout: said, stderr } = spawnSync("sh", ["-c", `"$0" "$1" ${args}`, process.execPath, CLI_ENTRY], { cwd: project, encoding: "utf8" });
     return { status, stdout: said, stderr };
   };
@@ -406,6 +406,109 @@ describe("what counts as compared", () => {
     const lines = (await index(project, "--commits", "main")).stdout.trimEnd().split("\n");
     expect(lines.at(-2)).toStartWith(`These are ${ENTRIES_AT_ONCE_MAX + 1} entries. ${PARTS}`);
     expect(lines.at(-1)).toEndWith(" --done");
+  });
+});
+
+describe("the code files commits added that no concept covers", () => {
+  let project: string;
+  let record: TestRecord;
+  let first: string;
+  let added: string;
+  const rule = (name: string) => `export function ${name}(${name}Given: number) {\n  return ${name}Given > ${name.length};\n}\n`;
+  const call = (name: string, input: Record<string, unknown>) => runTool(name, record.store, PLANNER, input, { projectDir: project });
+  const short = (commit: string) => commit.slice(0, 12);
+  const doneOf = (stdout: string) => /\nOnce they are settled, run: tmb index (.* --done)\n$/.exec(stdout)![1]!.split(" ");
+
+  /** A project of `files` with an area for each folder given, by its name, and its parent. */
+  const projectOf = async (files: Record<string, string>, areas: Record<string, { include: string; parent?: string }>) => {
+    project = newFolder();
+    first = gitRepo(project, { ".gitignore": RECORD_IGNORE, ...files });
+    record = openRecord({ base_branch: "main" }, project);
+    await buildFirstGraph(project, record.store);
+    for (const [name, { include, ...parent }] of Object.entries(areas)) await call("code_graph_area_set", { name, purpose: "An area.", include: [include], ...parent });
+  };
+  afterEach(() => {
+    record.close();
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  describe("in areas that keep their size", () => {
+    beforeEach(async () => {
+      const old = (folder: string, count: number) => Object.fromEntries(Array.from({ length: count }, (_, at) => [`${folder}/old${at}.ts`, rule(`${folder.replace("/", "")}Old${at}`)]));
+      await projectOf(
+        { ...old("billing", 20), ...old("billing/refunds", 8), ...old("shop", 8), ...old("tests", 8) },
+        { billing: { include: "billing/**" }, "billing/refunds": { include: "billing/refunds/**", parent: "billing" }, shop: { include: "shop/**" } },
+      );
+      added = commitFiles(project, {
+        "billing/discount.ts": rule("discount"),
+        "billing/refunds/limit.ts": rule("limit"),
+        "shop/shipping.ts": rule("shipping"),
+        "billing/covered.ts": rule("covered"),
+        "billing/index.ts": 'export { discount } from "./discount.ts";\n',
+        "billing/types.ts": "export interface Bill {\n  total(tax: number): number;\n}\n",
+        "tests/pay.test.ts": rule("payTest"),
+      });
+      await buildFirstGraph(project, record.store);
+      await call("code_graph_concept_set", { name: "Covered", kind: "rule", body: "A rule.", anchors: ["billing/covered.ts#covered"] });
+    });
+
+    const compared = () => ({ from: first, to: added });
+
+    test("are named with --commits and --new, apart from the entries, and in --json", async () => {
+      const newFiles = ["billing/discount.ts", "billing/refunds/limit.ts", "shop/shipping.ts"];
+      const listing = await index(project, "--commits", added);
+      expect(listing).toMatchObject({ status: 0, stderr: "" });
+      expect(listing.stdout).toEndWith(
+        `\nNew files with no concept:\n${newFiles.map((file) => `- ${file}\n`).join("")}Once they are settled, run: tmb index --commits ${first}..${added} --done\n`,
+      );
+      for (const args of [["--commits", added], ["--new"]]) expect(await outcomeOf(project, ...args)).toMatchObject({ compared: compared(), areas: [], newFiles, newFilesInOtherAreas: 0 });
+    });
+
+    test("with --area are those of the area and the ones nested in it, with the others only counted", async () => {
+      expect(await outcomeOf(project, "--commits", added, "--area", "billing")).toMatchObject({ newFiles: ["billing/discount.ts", "billing/refunds/limit.ts"], newFilesInOtherAreas: 1 });
+      expect(await outcomeOf(project, "--commits", added, "--area", "billing/refunds")).toMatchObject({ newFiles: ["billing/refunds/limit.ts"], newFilesInOtherAreas: 2 });
+      const { stdout } = await index(project, "--commits", added, "--area", "billing");
+      expect(stdout).toContain("\nNew files with no concept in other areas: 1.\n");
+      expect(stdout).not.toContain("shipping");
+    });
+
+    test("in no area are named for every area", async () => {
+      const loose = commitFiles(project, { "loose.ts": rule("loose") });
+      await buildFirstGraph(project, record.store);
+      for (const area of ["billing", "shop"]) expect(await outcomeOf(project, "--commits", loose, "--area", area)).toMatchObject({ newFiles: ["loose.ts"], newFilesInOtherAreas: 0 });
+    });
+
+    test("keep a run from being remembered until its --done, after which --new names them no more", async () => {
+      const listing = await index(project, "--new", "--area", "shop");
+      expect(comparedIn(record)).toEqual({ start: first, all: [], areas: {} });
+      expect(await index(project, ...doneOf(listing.stdout))).toMatchObject({ status: 0, stdout: `Remembered ${short(first)}..${short(added)} as compared for the area shop.\n` });
+      expect(await outcomeOf(project, "--new", "--area", "shop")).toEqual(outcome({}));
+    });
+  });
+
+  test("a run that only counts new files of other areas is remembered by itself", async () => {
+    await projectOf({ "billing/pay.ts": rule("pay"), "shop/a.ts": rule("a"), "shop/b.ts": rule("b"), "shop/c.ts": rule("c"), "shop/d.ts": rule("d") }, { billing: { include: "billing/**" }, shop: { include: "shop/**" } });
+    added = commitFiles(project, { "shop/shipping.ts": rule("shipping") });
+    await buildFirstGraph(project, record.store);
+    const { stdout } = await index(project, "--commits", added, "--area", "billing");
+    expect(stdout).toEndWith("\nThese commits made no area or concept in the area billing outdated.\nNew files with no concept in other areas: 1.\n");
+    expect(comparedIn(record)!.areas).toEqual({ billing: [{ after: first, to: added }] });
+  });
+
+  test("stand apart from the warning that their area's size moved", async () => {
+    await projectOf({ "shop/a.ts": rule("a") }, { shop: { include: "shop/**" } });
+    added = commitFiles(project, { "shop/shipping.ts": rule("shipping") });
+    await buildFirstGraph(project, record.store);
+    const found = await outcomeOf(project, "--commits", added);
+    expect(found).toMatchObject({ areas: [{ name: "shop", files: ["shop/shipping.ts"] }], newFiles: ["shop/shipping.ts"] });
+    expect((await index(project, "--commits", added)).stdout).toMatch(/\nAreas outdated by these commits:\n- shop: .*\n {2}Files: shop\/shipping\.ts\nNew files with no concept:\n- shop\/shipping\.ts\nOnce they are settled, run: /);
+  });
+
+  test("count towards the advice to work a long list off in parts", async () => {
+    await projectOf({ "a.ts": rule("a") }, {});
+    added = commitFiles(project, Object.fromEntries(Array.from({ length: ENTRIES_AT_ONCE_MAX + 1 }, (_, at) => [`rule${at}.ts`, rule(`rule${at}`)])));
+    await buildFirstGraph(project, record.store);
+    expect((await index(project, "--commits", added)).stdout).toContain(`\nThese are ${ENTRIES_AT_ONCE_MAX + 1} entries and new files. They can be worked off in parts:`);
   });
 });
 

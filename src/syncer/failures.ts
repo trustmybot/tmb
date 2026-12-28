@@ -2,7 +2,7 @@
 // job's log, or a code scan's alert titles, from the check run's annotations. Asked for after the failed checks,
 // one at a time, each kept as soon as it is read. A failure that gives no answer stays unread and goes behind the
 // others, so it costs them nothing. A log is read and let go, never stored.
-import { type FailedCheck, FAILURE_NAME_CHARS_MAX, type Store } from "../engine/index.ts";
+import { type FailedCheck, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, type Store } from "../engine/index.ts";
 import { keepPending, pendingOf } from "./failed-checks.ts";
 import { syncerActor } from "./fold.ts";
 import { ANNOTATIONS_QUERY, GRAPHQL_PATH, jobLogPath, type Repo, remoteName } from "./github.ts";
@@ -13,8 +13,6 @@ import type { Answer, Ask } from "./transport.ts";
 export const FAILURES_ROW = "failed_check_failures";
 /** The most failed checks one poll asks about. */
 export const FAILURES_ASKS_MAX = 10;
-/** The most names one failed check keeps, the first in its log. */
-export const FAILURE_NAMES_MAX = 100;
 
 /** How long after its check ended a log that is not found may still come. */
 const LOG_LATE_MS = 60 * 60_000;

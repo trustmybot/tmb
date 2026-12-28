@@ -5,6 +5,7 @@
 // Usage: bun data-table-render.ts '<rows as JSON>' '<columns as JSON>' <header to click> [filter text]
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { drawnPage } from "./drawn-page.ts";
 
 export type TableStep = { rows: string[][]; ariaSort: string | null };
 
@@ -19,8 +20,6 @@ type El = {
 };
 type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El } };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-
 async function main(): Promise<void> {
   const [rowsJson, columnsJson, header, filter] = process.argv.slice(2);
   if (rowsJson === undefined || columnsJson === undefined || header === undefined) throw new Error("usage: bun data-table-render.ts '<rows>' '<columns>' <header>");
@@ -31,6 +30,7 @@ async function main(): Promise<void> {
   const dom = globalThis as unknown as Dom;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
+  const settle = drawnPage(root);
   createRoot(root).render(react.createElement(DataTable, { rows: JSON.parse(rowsJson), columns: JSON.parse(columnsJson) }));
 
   const th = () => Array.from(root.querySelectorAll("th")).find((h) => h.textContent === header);

@@ -4,6 +4,8 @@
 // Usage: bun theme-project-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { settledPage } from "../../integration/dashboard/settled.ts";
+import { NO_QUERIES } from "./drawn-page.ts";
 
 export type Shown = { background: string | null; font: string | null; stored: string | null; failure: string | null };
 export type ThemeProjectReport = Record<string, Shown> & { agreeing: Shown & { changes: string[] } };
@@ -33,7 +35,7 @@ async function main(): Promise<void> {
   const requests: Request[] = [];
   const ask = (what: string) => new Promise((resolve, reject) => requests.push({ what, answer: resolve, refuse: (reason) => reject(new Error(reason)) }));
   const project = { read: () => ask("read"), save: (name: string, value: string) => ask(`${name}=${value}`) };
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const settle = settledPage(html, NO_QUERIES);
   const next = async (what: string, end: (request: Request) => void) => {
     await settle();
     const request = requests.shift();
