@@ -204,7 +204,7 @@ export { cleanMessageOf, isObject, messageOf, stackOf, withoutKeys } from "./pla
 export { isLocked, isProcessGone, isProcessRunning, type ProcessMark, processMarkOf, takeLock } from "./platform/index.ts";
 export { hostFailureOf, HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
 export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./record/index.ts";
-export { ABANDONED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT, VERDICT_FAIL, VERDICT_PASS } from "./record/index.ts";
+export { ABANDONED, CHECK_PASSED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT, VERDICT_FAIL, VERDICT_PASS } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";
 export { SYNTHETIC_MODEL } from "./record/index.ts";
 export { BUSY_TIMEOUT_MS } from "./record/index.ts";

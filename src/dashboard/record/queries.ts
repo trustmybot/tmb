@@ -44,6 +44,7 @@ import {
   type ToolUse,
   type UsageSource,
   ABANDONED,
+  CHECK_PASSED,
   DAY_MS,
   IN_PROGRESS,
   IN_REVIEW,
@@ -1027,7 +1028,6 @@ function toolUseOf(run: Row): Array<[tool: string, calls: number]> | null {
   return tools === null || typeof tools !== "object" ? null : Object.entries(tools).map(([tool, use]) => [tool, use.calls ?? 0]);
 }
 
-const CHECK_PASSED = "passed";
 const CHECK_FAILED = "failed";
 const CHECK_NOT_RUN = "not_run";
 const GATE_DENIED = "deny";

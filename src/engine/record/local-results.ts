@@ -5,7 +5,7 @@ import { tasksOfBranchReviews } from "./failed-check-work.ts";
 import type { FirstWorkerRun } from "./local-runs.ts";
 import type { Review } from "./reviews.ts";
 import type { Store } from "./store.ts";
-import { ABANDONED, DONE, IN_PROGRESS, type TASK_STATES, VERDICT_FAIL, VERDICT_PASS } from "./values.ts";
+import { ABANDONED, CHECK_PASSED, DONE, IN_PROGRESS, type TASK_STATES, VERDICT_FAIL, VERDICT_PASS } from "./values.ts";
 
 /** The tasks one build did on one server; null is unknown, and a null `buildId` stands for every run of the model whose build is not known. */
 export type LocalResult = Omit<FirstWorkerRun, "taskId" | "taskState"> & {
@@ -15,7 +15,6 @@ export type LocalResult = Omit<FirstWorkerRun, "taskId" | "taskState"> & {
 };
 
 const STATES_WITH_RESULT: readonly (typeof TASK_STATES)[number][] = [DONE, "failed", ABANDONED];
-const CHECK_PASSED = "passed";
 
 function wasReopened(store: Store, taskId: string): boolean {
   const states = store.history(taskId).flatMap(({ data }) => (typeof data.state === "string" ? [data.state] : []));

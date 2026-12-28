@@ -172,7 +172,7 @@ export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, SYNCER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
-export { IN_REVIEW, ISSUE_STATES, OPEN_FEATURE_STATES, VERDICT_FAIL, VERDICT_PASS } from "./values.ts";
+export { CHECK_PASSED, IN_REVIEW, ISSUE_STATES, OPEN_FEATURE_STATES, VERDICT_FAIL, VERDICT_PASS } from "./values.ts";
 export { SYNTHETIC_MODEL } from "./usage.ts";
 export { BUSY_TIMEOUT_MS } from "./open.ts";
 export { costUnderModel, hostFailureOf, LOCAL_PROVIDER, runLastEventAt } from "./runs.ts";
