@@ -30,13 +30,15 @@ export function pullRequestName(url: string): string {
   return number === undefined ? url : `#${number}`;
 }
 
-/** A page on the remote, marked by an icon as leaving the dashboard; plain text when the remote gives no page. */
-export function RemoteLink({ href, title, children }: { href: string | null; title?: string; children: string }) {
-  if (href === null) return <span title={title}>{children}</span>;
+type RemoteLinkProps = { href: string | null; title?: string; truncate?: boolean; children: string };
+
+/** A page on the remote, marked by an icon as leaving the dashboard; plain text when the remote gives no page. With `truncate` it shrinks to its flex row on one line, its text cut before the icon and whole on hover. */
+export function RemoteLink({ href, truncate = false, children, title = truncate ? children : undefined }: RemoteLinkProps) {
+  if (href === null) return <span title={title} className={truncate ? 'min-w-0 truncate' : undefined}>{children}</span>;
   return (
-    <a href={href} title={title} target="_blank" rel="noreferrer noopener" className={`${ENTITY_LINK} wrap-anywhere`} onClick={(e) => e.stopPropagation()}>
-      {children}
-      <LinkExternalIcon size={12} className="ml-1 inline text-fg-muted" aria-label="opens on the remote" />
+    <a href={href} title={title} target="_blank" rel="noreferrer noopener" className={`${ENTITY_LINK} ${truncate ? 'flex min-w-0 items-center' : 'wrap-anywhere'}`} onClick={(e) => e.stopPropagation()}>
+      {truncate ? <span className="min-w-0 truncate">{children}</span> : children}
+      <LinkExternalIcon size={12} className={`ml-1 text-fg-muted ${truncate ? 'shrink-0' : 'inline'}`} aria-label="opens on the remote" />
     </a>
   );
 }

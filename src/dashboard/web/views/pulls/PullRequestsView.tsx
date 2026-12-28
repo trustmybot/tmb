@@ -86,7 +86,7 @@ function LinkedCell({ row }: { row: Row }) {
       {first ? (
         <span className={LINKED_LINE}>
           <IssueOpenedIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME['issue']} />
-          {first.id === null ? <RemoteLink href={first.url}>{`#${first.number}, not in this record`}</RemoteLink> : <NamedLink href={hrefFor('issue', first.id)} name={first.title} className={LINKED_LINK} />}
+          {first.id === null ? <RemoteLink href={first.url} truncate>{`#${first.number}, not in this record`}</RemoteLink> : <NamedLink href={hrefFor('issue', first.id)} name={first.title} className={LINKED_LINK} />}
           {others.length > 0 ? <span className="shrink-0 text-fg-muted">{`and ${others.length} more`}</span> : null}
         </span>
       ) : null}
@@ -100,8 +100,8 @@ function LinkedCell({ row }: { row: Row }) {
   );
 }
 
-/** As wide as this name and the icon need in the skin's own font, whatever repo a row names, so that the longest one never makes the list scroll sideways. */
-const REMOTE_WIDTH = "inline-grid before:invisible before:h-0 before:pr-4 before:content-['trustmybot/tmb#1345']";
+/** As wide as this name and the icon need in the skin's own font, with 4px to spare since browsers round text widths, whatever repo a row names, so that the longest one never makes the list scroll sideways. */
+const REMOTE_WIDTH = "inline-grid before:invisible before:h-0 before:pr-5 before:content-['trustmybot/tmb#1345']";
 
 /** Its repo, cut when it is long and whole on hover, and its number, never cut. */
 function RemoteCell({ row }: { row: Row }) {

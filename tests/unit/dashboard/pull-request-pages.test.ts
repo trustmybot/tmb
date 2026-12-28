@@ -108,6 +108,15 @@ describe("the Pull Requests list", () => {
     expect(textOf(linkedCell(ids.branch), "|").replaceAll(/\|+/g, "|")).toBe("|The goal|and 1 more|");
   });
 
+  test("cuts a first linked issue the record does not hold inside its cell, whole on hover, and never its icon or the count of the others", () => {
+    const id = pullRequest(52, { closes: JSON.stringify([98, 99]), closes_read: 1 });
+    const markup = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "linked_to").cell(queries.pullRequests().find((row) => row.id === id)!));
+    expect(markup).toMatch(new RegExp(`<a href="https://${REMOTE}/issues/98" title="#98, not in this record"[^>]* class="[^"]*\\bflex min-w-0\\b`));
+    expect(markup).toContain('<span class="min-w-0 truncate">#98, not in this record</span>');
+    expect(markup).toMatch(/<svg[^>]*class="[^"]*\bshrink-0\b[^"]*"[^>]*aria-label="opens on the remote"|<svg[^>]*aria-label="opens on the remote"[^>]*class="[^"]*\bshrink-0\b/);
+    expect(markup).toMatch(/<span class="shrink-0 [^"]*">and 1 more<\/span>/);
+  });
+
   test("shows the stored title over its repo and number, and search finds it by either", () => {
     const titled = pullRequest(20, { title: "Draw the burn-up chart" });
     const row = queries.pullRequests().find((pull) => pull.id === titled)!;
