@@ -3,7 +3,7 @@
 //
 // Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync | open | sort | narrow] ['<header width>']
 // With `loaded` it clicks nothing and prints the first view only. With `sync` it then chooses Synced
-// in the Sync filter's menu and prints that view too. With `open` it pins the last row, then presses
+// in the Sync filter's menu and prints that view too. With `open` the last row is pinned, and it presses
 // and clicks a row and what is on it, and prints where each led. With `sort` it chooses each of the Sort
 // menu's choices in turn and prints a view after each. With `narrow` the header has that width in pixels,
 // and at an address that names no filter it opens one from the More menu by keyboard, leaves it unused, then chooses a value in it.
@@ -50,8 +50,8 @@ export type IssueListView = {
   emptyDescription: string | null;
   emptyActions: string[];
 };
-/** Where the address stood after each act on a list with a pinned row, what the pin buttons asked for, and the names under Pinned. */
-export type OpenedView = { led: Record<string, string>; toggled: Array<{ id: unknown; pinned: boolean }>; view: IssueListView; error: string | null };
+/** Where the address stood after each act on a list with a pinned row, the list then, and how many pin buttons and checkboxes it has. */
+export type OpenedView = { led: Record<string, string>; view: IssueListView; pinButtons: number; checkboxes: number };
 
 type El = {
   matches(selector: string): boolean;
@@ -111,14 +111,9 @@ async function main(): Promise<void> {
   const settle = drawnPage(root);
   if (only === "narrow") layOut(dom, Number(headerWidth));
   const rows = JSON.parse(rowsJson) as Array<Record<string, unknown>>;
-  const toggled: OpenedView["toggled"] = [];
   const pins = {
     rows: rows.slice(-1),
     keyOf: (r: Record<string, unknown>) => String(r["id"]),
-    nameOf: (r: Record<string, unknown>) => String(r["title"]),
-    toggle: (r: Record<string, unknown>, pinned: boolean) => toggled.push({ id: r["id"], pinned }),
-    busy: false,
-    error: "issues keeps at most 3 pinned rows",
   };
   createRoot(root).render(react.createElement(IssueList, { rows, actions: react.createElement("button", { type: "button", "aria-label": "New issue" }), ...(only === "open" && { pins }) }));
 
@@ -262,14 +257,11 @@ async function main(): Promise<void> {
   }
   if (only === "open") {
     const row = () => listed()[0]!;
-    const pin = () => row().querySelector("button[data-pin]")!;
     const acts: Array<[string, () => Promise<void>]> = [
       ["click", () => click(row(), "row")],
       ["Enter", () => press(row(), "Enter")],
       ["Space", () => press(row(), " ")],
       ["another key", () => press(row(), "a")],
-      ["click on the pin", () => click(pin(), "pin")],
-      ["Enter on the pin", () => press(pin(), "Enter")],
       ["Enter on the title", () => press(row().querySelector("[data-issue-title] > a")!, "Enter")],
       ["click on the remote link", () => click(row().querySelector("[data-issue-facts] a"), "remote link")],
       ["click on the pinned row", () => click(root.querySelector("li[data-pinned-row]"), "pinned row")],
@@ -281,7 +273,7 @@ async function main(): Promise<void> {
       led[act] = dom.location.hash;
     }
     await goTo(hash);
-    const report: OpenedView = { led, toggled, view: view("open"), error: root.querySelector("[role=alert]")?.textContent ?? null };
+    const report: OpenedView = { led, view: view("open"), pinButtons: all(root, "button[data-pin]").length, checkboxes: all(root, "input[type=checkbox]").length };
     return void process.stdout.write(JSON.stringify(report));
   }
   await goTo("#/issues?repo=shop&sort=state&order=asc");

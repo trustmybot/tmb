@@ -370,7 +370,7 @@ describe("an issue's row", () => {
   });
 });
 
-describe("opening and pinning an issue from its row", () => {
+describe("opening an issue from its row, and the pinned rows", () => {
   const rows: Row[] = [
     { id: "one", title: "One", state: "open", remote_url: "https://github.com/o/shop/issues/9", opened_at: "2026-01-02T00:00:00Z" },
     { id: "two", title: "Two", state: "open", opened_at: "2026-01-01T00:00:00Z" },
@@ -381,34 +381,33 @@ describe("opening and pinning an issue from its row", () => {
     opened = await rendered<OpenedView>(rows, "#/issues", "open");
   });
 
-  test("a click on the row, or Enter or Space on it, opens the issue; its links and its pin button do not", () => {
+  test("a click on the row, or Enter or Space on it, opens the issue; its links do not", () => {
     expect(opened.led).toEqual({
       click: "#/issues/one",
       Enter: "#/issues/one",
       Space: "#/issues/one",
       "another key": "#/issues",
-      "click on the pin": "#/issues",
-      "Enter on the pin": "#/issues",
       "Enter on the title": "#/issues",
       "click on the remote link": "#/issues",
       "click on the pinned row": "#/issues/kept",
     });
-    expect(opened.toggled).toEqual([{ id: "one", pinned: false }]);
   });
 
-  test("a pinned issue stands first whatever the filters and is not repeated below, and a refused pin says why", () => {
+  test("a pinned issue stands first whatever the filters and is not repeated below", () => {
     expect(opened.view.rows.map(({ title, pinned }) => [title, pinned])).toEqual([["Kept", true], ["One", false], ["Two", false]]);
     expect(opened.view.titles).toEqual(["One", "Two"]);
-    expect(opened.error).toBe("issues keeps at most 3 pinned rows");
+  });
+
+  test("no row has a pin button, nor a checkbox before selecting is turned on", () => {
+    expect([opened.pinButtons, opened.checkboxes]).toEqual([0, 0]);
   });
 
   test("the pinned rows are a list named Pinned", async () => {
     const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
-    const pins = { rows: rows.slice(2), keyOf: (r: Row) => String(r["id"]), nameOf: (r: Row) => String(r["title"]), toggle() {}, busy: false, error: null };
+    const pins = { rows: rows.slice(2), keyOf: (r: Row) => String(r["id"]) };
     const html = renderToStaticMarkup(createElement(IssueRows, { rows, pins, sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
     const [, id] = /<p id="([^"]+)" class="tmb-pinned-label">.*?Pinned/.exec(html)!;
     expect(html).toContain(`<ul role="list" aria-labelledby="${id}" data-pinned-rows=""`);
-    expect(html).toContain('data-tour="pin"');
   });
 });
 

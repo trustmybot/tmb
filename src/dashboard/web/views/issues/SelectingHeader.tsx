@@ -9,7 +9,7 @@ import { type Changing, heldBy } from './selection.ts';
 const idOf = (issue: Row) => String(issue['id']);
 
 /** What takes Escape before the selection does: an open menu or dialog, and the search, which it closes. */
-const TAKES_ESCAPE = '[role="menu"]:not([hidden]), [role="dialog"]:not([hidden])';
+const TAKES_ESCAPE = '[role="menu"]:not([hidden]), [role="dialog"]:not([hidden], [inert])';
 
 const focusBox = (box: RefObject<HTMLElement | null>) => box.current?.querySelector('input')?.focus();
 
