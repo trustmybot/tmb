@@ -625,7 +625,7 @@ describe("the Project filter", () => {
 
   test("stands after the label filter as a list with Primer's project icon and No project, any Project chosen keeping the row", async () => {
     const all = await loadedAt(IN_PROJECTS, "#/issues");
-    expect(all.header.slice(3, 6)).toEqual(["Filter by type and label", "Filter by project", "Filter by milestone"]);
+    expect(all.header.slice(4, 7)).toEqual(["Filter by label", "Filter by project", "Filter by author and assignee"]);
     const menu = all.menus["project"]!;
     expect(menu.fieldIcon).toContain("octicon-project");
     expect(menu.items.map(({ name, role }) => [name, role])).toEqual(["Launch", "Roadmap", "No project"].map((name) => [name, "menuitemcheckbox"]));
