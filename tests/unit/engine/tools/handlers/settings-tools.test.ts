@@ -11,6 +11,7 @@ import { configFilePath, keepBackfillAccount, readSettings, registerHostModels, 
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
+import { WRITTEN_DEFAULTS } from "../../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
@@ -152,7 +153,7 @@ describe("wake_from, which only the user sets, in the file (trustmybot/tmb#1198)
 
   test("settings_set refuses it, for the workspace and for a repo, and writes nothing", () => {
     writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
-    writeFileSync(configFilePath(store.folder), `${LINE}\n${file()}`);
+    writeFileSync(configFilePath(store.folder), file().replace(/^wake_from = .*$/m, LINE));
     const before = file();
     for (const input of [{ wake_from: ["eve"] }, { wake_from: [] }, { base_branch: "main", wake_from: ["eve"] }, { repos: { web: { base_branch: "main", wake_from: ["eve"] } } }]) {
       const error = refusal(() => settingsSet(store, PLANNER, input, context()));
@@ -184,7 +185,7 @@ describe("settings_set: dashboard", () => {
     expect(settingsGet(store, PLANNER, {}, context()).settings.dashboard).toBeNull();
     expect(settingsSet(store, PLANNER, { dashboard: { background: "rain" } }, context()).changed).toEqual(["dashboard"]);
     settingsSet(store, PLANNER, { dashboard: { font: "geist" } }, context());
-    expect(settingsGet(store, PLANNER, {}, context()).settings.dashboard).toEqual({ background: "rain", font: "geist" });
+    expect(settingsGet(store, PLANNER, {}, context()).settings.dashboard).toEqual({ ...WRITTEN_DEFAULTS.dashboard, background: "rain", font: "geist" });
   });
 
   test("refuses an unknown key or value as invalid_input, writing nothing", () => {
@@ -293,7 +294,7 @@ describe("settings_set role_hosts", () => {
     writeSetting(store, PLANNER, "host_roles", { "host-a": "planner" });
     expect(refusal(() => settingsSet(store, PLANNER, { role_hosts: { planner: "host-a" } }, context())).message).toContain("a role the project created, not planner");
     expect(refusal(() => settingsSet(store, PLANNER, { role_hosts: { worker: "host-x" } }, context())).message).toContain('must be a host set up in the project, host-a, got "host-x"');
-    expect(readSettings(store).role_hosts).toBeNull();
+    expect(readSettings(store).role_hosts).toEqual({});
   });
 });
 
@@ -517,7 +518,7 @@ describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#
     const workspace = refusal(() => settingsSet(store, PLANNER, { account: "ann", sync: { issues: { direction: "pull" } } }, context()));
     expect(workspace.message).toContain("in the repo web, sync.issues.push needs");
     expect(readSettings(store)).toEqual(before);
-    expect(before).toMatchObject({ account: null, pr_merger: null });
+    expect(before).toMatchObject({ account: null, pr_merger: "human" });
   });
 
   test("sync and repos in one call are judged by what the call leaves behind", () => {

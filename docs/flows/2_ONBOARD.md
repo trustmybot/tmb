@@ -391,4 +391,5 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 - **Example 1.** The planner's re-run asks only for what is empty and overwrites no stored value.
 - **Example 2.** Init run again keeps every stored setting and, in a multi-repo workspace, each repo's policy. It adds repos that appeared and drops those that are gone, one line each; a repo folder renamed or moved is known by its first commit and keeps its record ([One repo or a workspace of several](../reference/README.md#one-repo-or-a-workspace-of-several)).
 - **Example 3.** The same answers change no file and record nothing.
+- **Example 4.** An older `config.toml` lacks the lines of settings left unset. Init adds them, changes no value and records nothing ([How the file shows an unset setting](../architecture/CONFIG.md#how-the-file-shows-an-unset-setting)).
 - **Edge case.** Init run again keeps a host's stored role unless `--role` names another.

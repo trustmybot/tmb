@@ -165,6 +165,7 @@ describe("what the command runs", () => {
   test("with role_hosts unset, --host plans the worker, reviewer and a created role on that host and writes no setting", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const workerPrompt = `task_id=${started.id}`;
+    const settingsBefore = readSettings(store);
     expect(plan({ role: "worker", prompt: workerPrompt, host: OTHER })).toEqual({ host: OTHER, argv: ["run it", "worker", "m1", "low", started.worktree, workerPrompt], folder: started.worktree });
 
     commitWork(started.worktree);
@@ -176,7 +177,7 @@ describe("what the command runs", () => {
     roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
     const createdPrompt = "agent=designer\nDraw the login page.";
     expect(plan({ role: "designer", prompt: createdPrompt, host: OTHER })).toEqual({ host: OTHER, argv: ["run it", "designer", "-", "-", project, createdPrompt], folder: project });
-    expect(readSettings(store).role_hosts).toBeNull();
+    expect(readSettings(store)).toEqual(settingsBefore);
   });
 
   test("with role_hosts naming another host, --host wins for that start and leaves role_hosts unchanged", () => {

@@ -352,7 +352,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     expect(seen.cwd).toBe(path.join(project, ".tmb", "worktrees", "a"));
     expect(seen.answers[0]).toContain("You are a worker");
     withStore((store) => {
-      expect(readSettings(store).role_hosts).toBeNull();
+      expect(readSettings(store).role_hosts).toEqual({});
       const [run, ...others] = store.listTaskRuns(task);
       expect(others).toEqual([]);
       expect(run).toMatchObject({ role: "worker", host: host.id, model: host.model, usageSource: "host_report", cost: [{ model: host.model }], endedAt: expect.any(String) });
@@ -384,7 +384,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     expect(reviewed.seen.cwd).toBe(reviewWorktree);
     expect(reviewed.seen.answers[0]).toContain("You are the reviewer");
     withStore((store) => {
-      expect(readSettings(store).role_hosts).toBeNull();
+      expect(readSettings(store).role_hosts).toEqual({});
       const [run] = store.pageRuns({ role: "reviewer", limit: 10, offset: 0 }).runs;
       expect(run).toMatchObject({ role: "reviewer", host: host.id, model: host.model, endedAt: expect.any(String) });
       expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
@@ -399,7 +399,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     expect(designed.seen.cwd).toBe(project);
     expect(designed.seen.answers[0]).toContain("You draw screens.");
     withStore((store) => {
-      expect(readSettings(store).role_hosts).toBeNull();
+      expect(readSettings(store).role_hosts).toEqual({});
       const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
       expect(run).toMatchObject({ role: "designer", host: host.id, model: host.model, endedAt: expect.any(String) });
       expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });

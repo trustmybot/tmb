@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Billing, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
-import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
+import { configFileLacksLines, configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
@@ -137,10 +137,30 @@ function replaceSettings(store: Store, actor: Actor, settings: Settings, next: S
   validateRepoSyncs(next);
   const stored = (of: unknown) => (of === null ? null : JSON.stringify(of));
   for (const name of changed) store.recordSettingChange(actor, { key: name, oldValue: stored(settings[name]), newValue: stored(next[name]) });
+  replaceConfigFile(store, next);
+}
+
+/** Writes the file with `settings`, put back as it was when the transaction around it rolls back. */
+function replaceConfigFile(store: Store, settings: Settings): void {
   const before = configFileText(store.folder);
-  writeConfigFile(store.folder, next);
+  writeConfigFile(store.folder, settings);
   store.onRollback(() => restoreConfigFile(store.folder, before));
   store.markConfigFileWritten();
+}
+
+/**
+ * Writes the config file again when it lacks the line of a setting left unset, as one an earlier tmb
+ * wrote does. No value anyone set changes, so it records nothing. Returns whether it wrote.
+ */
+export function completeConfigFile(store: Store): boolean {
+  return store.transaction(() => {
+    const settings = readSettings(store);
+    if (!configFileLacksLines(store.folder, settings)) return false;
+    const keyed = keyShapeRefusal(settings);
+    if (keyed !== null) throw keyed;
+    replaceConfigFile(store, settings);
+    return true;
+  });
 }
 
 /**
