@@ -126,7 +126,7 @@ export const TASK_TITLE_COLUMN: Column = { key: 'task_title', header: 'Task', ce
 
 export const RUN_COLUMNS: Column[] = [
   { key: 'role', header: 'Role', cell: (r) => <AuthorCell author={runAuthor(r)} /> },
-  { key: 'outcome', header: 'Outcome', cell: endedBadge('outcome', 'ended') },
+  { key: 'outcome', header: 'Status', cell: endedBadge('outcome', 'ended') },
   TASK_TITLE_COLUMN,
   { key: 'host', header: 'Host', cell: hostCell, hideBelow: 'md' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },

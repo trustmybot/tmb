@@ -459,7 +459,7 @@ describe("the Runs & Gates page", () => {
   });
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(rows, fields, choice));
 
-  test("lists agent runs and check runs together, each with its kind, role, host and outcome", () => {
+  test("lists agent runs and check runs together, each with its kind, role, host and status", () => {
     expect(rows.map((r) => [r["id"], r["kind"], r["role"], r["host"], r["status"]])).toEqual([
       ["run:1", "run", "worker", "claude-code", "finished"],
       ["run:2", "run", "reviewer", "codex", "running"],
@@ -475,7 +475,7 @@ describe("the Runs & Gates page", () => {
     expect(renderToStaticMarkup(cell(rows[2]!) as ReactElement)).toContain("—");
   });
 
-  test("filters by kind, role, outcome and host, alone and combined", () => {
+  test("filters by kind, role, status and host, alone and combined", () => {
     expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "billing", "intent", "stop_cause", "started"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ kind: ["run", "check"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
@@ -501,8 +501,8 @@ describe("the Runs & Gates page", () => {
   });
 
   describe("the columns by the kinds shown", () => {
-    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Planner", "Host", "Duration", "Started"];
-    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Planner", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
+    const CHECK_COLUMNS = ["Kind", "Status", "Task", "Planner", "Host", "Duration", "Started"];
+    const EVERY_COLUMN = ["Kind", "Role", "Status", "Task", "Planner", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
     const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render(RUN_LIST, "ServedRunList", props, hash, steps);
     const headers = (view: ListView) => view.headers.map((h) => h.text);
 
@@ -511,7 +511,7 @@ describe("the Runs & Gates page", () => {
       expect(headers(loaded!)).toEqual(EVERY_COLUMN);
       expect(headers(checks!)).toEqual(CHECK_COLUMNS);
       expect(headers(both!)).toEqual(CHECK_COLUMNS);
-      expect(headers(remote!)).toEqual(["Kind", "Outcome", "Task", "Started"]);
+      expect(headers(remote!)).toEqual(["Kind", "Status", "Task", "Started"]);
       expect(headers(runs!)).toEqual(EVERY_COLUMN);
       expect(headers((await show("#/runs?kind=check&kind=remote_check"))[0]!)).toEqual(CHECK_COLUMNS);
       expect(headers((await show("#/runs?kind=check&kind=run"))[0]!)).toEqual(EVERY_COLUMN);
@@ -583,7 +583,7 @@ describe("the Runs & Gates page", () => {
     expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
     const [first] = view!.rows;
     const shown = Object.fromEntries(view!.headers.map((h, i) => [h.text, first![i]]));
-    expect(shown).toMatchObject({ Kind: "Remote check", Outcome: "fixed", Task: "test on #12", Role: "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
+    expect(shown).toMatchObject({ Kind: "Remote check", Status: "fixed", Task: "test on #12", Role: "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
     expect(shown["Started"]).not.toBe("");
     const noTime = view!.rows.at(-1)!;
     expect(noTime.filter((text) => text !== "")).toEqual(["Remote check", "not known yet", "build on #12"]);
@@ -614,7 +614,7 @@ describe("the Runs & Gates page", () => {
     // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: rows were given the
     // longest usual content (a remote check, a run that stopped before it started, a start in an earlier year), and the
     // columns hidden at that width were shown for the measurement. None is worked out.
-    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 168, Outcome: 213, Task: 295, Planner: 161, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
+    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 168, Status: 213, Task: 295, Planner: 161, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
     const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
@@ -640,6 +640,7 @@ describe("the Runs & Gates page", () => {
     test("a filter finds a row older than the first page", async () => {
       const [failed] = await render(RUN_LIST, "ServedRunList", { checks }, "#/runs?outcome=failed");
       expect(cell(failed!, "Task")).toEqual(["Task 1"]);
+      expect(failed!.chips).toEqual(["Status: Failed|Remove filter Status: Failed"]);
       expect(failed!.listCount).toBe(`Showing 1 of 1 matching, ${checks.length} in all`);
       expect(failed!.more).toBe(false);
     });
@@ -690,10 +691,10 @@ describe("the Runs & Gates page", () => {
       steps = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs", [{ menu: "kind", item: "Agent run" }, { menu: "role", item: "worker" }, { header: "Duration" }]);
     });
 
-    test("shows newest first, with the outcome's reason in words, and no sort control among the filters", () => {
+    test("shows newest first, with the status's reason in words, and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
-      expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
+      expect(cell(loaded, "Status").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
       expect(Object.keys(loaded.menus)).toEqual(["kind", "outcome", "ended_as", "billing", "intent"]);
       expect(Object.keys(loaded.pairs)).toEqual(["role+host"]);
       expect(loaded.modelMenu!.text).toBe("Model: All models");

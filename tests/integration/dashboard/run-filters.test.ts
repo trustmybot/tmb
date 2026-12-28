@@ -202,7 +202,7 @@ describe("the page", () => {
 
   test("where the filters leave nothing, both tables say so and name every filter and the search", () => {
     const [none] = render([{ hash: "#/runs?role=reviewer&outcome=stopped&q=checkout", texts: ["No sessions match these filters", "No agent runs match these filters"] }]);
-    expect(none!.text.split("Filters in force: Role: reviewer, Outcome: Stopped, search “checkout”.")).toHaveLength(4);
+    expect(none!.text.split("Filters in force: Role: reviewer, Status: Stopped, search “checkout”.")).toHaveLength(4);
   });
 });
 

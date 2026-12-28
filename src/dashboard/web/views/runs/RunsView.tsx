@@ -171,7 +171,7 @@ const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ 
 const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
   { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), multi: 'any', name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
   { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), name: authorName, noneLabel: 'No role', appliesTo: isLocal },
-  { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
+  { key: 'outcome', label: 'Status', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
   ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
@@ -183,7 +183,7 @@ const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
 
 export const RUN_FILTERS = runFilters([]);
 
-/** The filters a reader narrows together: who ran it and where. Outcome and Ended as stay apart, since no row holds both. */
+/** The filters a reader narrows together: who ran it and where. Status and Ended as stay apart, since no row holds both. */
 export const RUN_FILTER_PAIRS: readonly FilterPair[] = [['role', 'host']];
 
 /** The filters whose choice narrows what the Model menu counts. */
@@ -219,7 +219,7 @@ function KindCell({ kind }: { kind: unknown }) {
 }
 
 /** The run's status, with why it stopped or, for a check, how many commands failed. */
-function OutcomeCell({ row }: { row: Row }) {
+function StatusCell({ row }: { row: Row }) {
   const note =
     isCheck(row)
       ? failedCommands(row) > 0
@@ -274,7 +274,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
     header: 'Role',
     cell: (r) => <AuthorCell author={whoRan(r)} />,
   }),
-  { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
+  { key: 'status', header: 'Status', cell: (r) => <StatusCell row={r} /> },
   { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : r['delivery'] ? <ReviewedDelivery delivery={r['delivery'] as WorkDelivery} /> : taskCell(r)) },
   localOnly(plannerColumn('lg')),
   localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
