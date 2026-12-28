@@ -1,13 +1,13 @@
 ---
 name: tmb-code-cleanup
-description: Finds code a project can remove or merge, and keeps its code and tests inside well-drawn modules, from the code graph - code nothing reaches, code only tests reach, copied helpers, and tests that load another module. Use when the user says "slim the codebase", "find dead code", "what can we delete", "remove duplicates", "the repo is bloated", "reorganize the tests by module" or "does any module break its boundary". Covers classing each candidate by what reaches it, the checks that rule out a false positive, removing a node together with its tests, one area per module and per module's tests, and handing the confirmed list to planning. Do NOT use for scoping or starting the change itself (use tmb-planning instead), for writing areas or concepts (use tmb-code-graph-knowledge instead) or for reviewing a finished branch (use tmb-code-review instead).
+description: Finds code a project can remove or merge, and keeps its code and tests inside well-drawn modules, from the code graph - code nothing reaches, code only tests reach, copied helpers, and tests that load another module. Use when the user says "slim the codebase", "find dead code", "what can we delete", "remove duplicates", "the repo is bloated", "reorganize the tests by module" or "does any module break its boundary". Covers classing each candidate by what reaches it, the checks that rule out a false positive, removing a node together with its tests, one area per module and per module's tests, and handing the confirmed list to planning. Do NOT use for scoping or starting the change itself (use tmb-software-planning instead), for writing areas or concepts (use tmb-code-graph-knowledge instead) or for reviewing a finished branch (use tmb-code-review instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Keeping a codebase small and its modules clean
 
-The code graph lists candidates; it does not prove them. Its raw lists are mostly noise (a function passed as a value has no call edge), so every candidate is classed by what reaches it, confirmed by a text search, and checked against the project's design before it is removed. You produce a confirmed list and hand it to tmb-planning; you change no code here.
+The code graph lists candidates; it does not prove them. Its raw lists are mostly noise (a function passed as a value has no call edge), so every candidate is classed by what reaches it, confirmed by a text search, and checked against the project's design before it is removed. You produce a confirmed list and hand it to tmb-software-planning; you change no code here.
 
 ## Instructions
 
@@ -88,7 +88,7 @@ Wait for: the report recorded. Ten rows with one cause make one report.
 
 #### Step 7: Hand the list over
 Group the confirmed candidates by class, surest first, with the lines each removes. Give the user the list, and apart from it the ones only they can rule on (Step 5).
-Then follow tmb-planning: one issue and one branch per group, with the tests of the touched modules as its checks. Never prune tests by coverage overlap: line coverage cannot show that a test is redundant.
+Then follow tmb-software-planning: one issue and one branch per group, with the tests of the touched modules as its checks. Never prune tests by coverage overlap: line coverage cannot show that a test is redundant.
 
 ### Phase 2: Keep code and tests inside their modules
 
@@ -121,7 +121,7 @@ Actions:
 1. `code_graph_dead` lists 292 unused and 42 test-only rows; `code_graph_duplicates` shows `isObject` in nine files.
 2. `code_graph_symbol` and `git grep` leave 11 exports with no edge, 6 reached only through an index file, and one helper copied nine times with one body.
 3. `code_graph_impact` adds a pricing function whose only caller is a test-only wrapper; its `code_graph_symbol` card names a concept that anchors it, so it goes to the user.
-Result: three groups for tmb-planning (dead exports, re-exports, one shared helper) and one question for the user.
+Result: three groups for tmb-software-planning (dead exports, re-exports, one shared helper) and one question for the user.
 
 Example 2: tests that reach across modules
 User says: "reorganize the tests by module"
@@ -145,4 +145,4 @@ Solution: narrow with `area`, `kind` or `category`, or page with `offset`.
 
 Error: a removal passes the type check and a workflow fails later
 Cause: a script or a workflow named the file, and Step 4 searched the source folder only.
-Solution: search the whole repo, then put the file back in a fix task (tmb-planning).
+Solution: search the whole repo, then put the file back in a fix task (tmb-software-planning).

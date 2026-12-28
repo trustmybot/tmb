@@ -33,7 +33,7 @@ describe("an edited file a session start logged, settled by the next init", () =
   const CODEX_WORKER = ".codex/agents/worker.toml";
   const CODEX_REVIEWER = ".codex/agents/reviewer.toml";
   const ANTIGRAVITY_WORKER = ".agents/agents/worker.md";
-  const SHARED_SKILL = ".agents/skills/tmb-planning/SKILL.md";
+  const SHARED_SKILL = ".agents/skills/tmb-software-planning/SKILL.md";
   const RETIRED_SKILL = ".agents/skills/tmb-retired/SKILL.md";
 
   const hosts = HOST_ADAPTERS.map((host) => Object.create(host, { detect: { value: () => ({ installed: true }) } }) as HostAdapter);

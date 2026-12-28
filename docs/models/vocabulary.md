@@ -305,7 +305,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | skill:tmb-onboarding | tmb-onboarding |  |
 | skill:tmb-paper-review | paper review skill |  |
 | skill:tmb-parallel-sessions | tmb-parallel-sessions |  |
-| skill:tmb-planning | tmb-planning | tmb-truest |
+| skill:tmb-software-planning | tmb-software-planning | tmb-planning, tmb-truest, tmb-spec |
 | skill:tmb-programming | tmb-programming |  |
 | skill:tmb-recovery | tmb-recovery |  |
 | skill:tmb-self-improving | tmb-self-improving |  |

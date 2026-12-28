@@ -137,7 +137,7 @@ describe("the tool server", () => {
 
     expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
     expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] }, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir, timeoutSeconds: 3600 } } });
-    expect(adapter.ownFiles(dir)).toEqual(expect.arrayContaining([".agents/agents/worker.md", ".agents/skills/tmb-planning/SKILL.md", ".agents/mcp_config.json"]));
+    expect(adapter.ownFiles(dir)).toEqual(expect.arrayContaining([".agents/agents/worker.md", ".agents/skills/tmb-software-planning/SKILL.md", ".agents/mcp_config.json"]));
 
     const lines = adapter.remove(dir);
     expect(lines).toContain("Removed the tmb tool server from .agents/mcp_config.json.");
@@ -411,8 +411,8 @@ describe("skill files", () => {
     }
     expect(SKILL_NAMES.flatMap(referenceFiles).length).toBeGreaterThan(0);
     expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILL_NAMES);
-    expect(adapter.projectSkills.skillFile(dir, "tmb-planning")).toBe(skillFile("tmb-planning"));
-    expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-planning"))).toBe(true);
+    expect(adapter.projectSkills.skillFile(dir, "tmb-software-planning")).toBe(skillFile("tmb-software-planning"));
+    expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-software-planning"))).toBe(true);
     expect(adapter.wiringGaps(dir)).toEqual([]);
   });
 });
@@ -425,7 +425,7 @@ describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines.filter((line) => line.includes(".git/info/exclude"))).toHaveLength(1);
     const excluded = excludeLines(dir);
-    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.agents/mcp_config.json", "/.agents/hooks.json", "/.agents/agents/worker.md", "/.agents/skills/tmb-planning/"]));
+    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.agents/mcp_config.json", "/.agents/hooks.json", "/.agents/agents/worker.md", "/.agents/skills/tmb-software-planning/"]));
     expect(existsSync(path.join(dir, ".gitignore"))).toBe(false);
     expect(statusLines(dir)).toEqual(["?? .agents/agents/mine.md"]);
     expect(adapter.setup(dir, COMMAND).filter((line) => line.includes(".git/info/exclude"))).toEqual([]);

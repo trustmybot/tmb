@@ -11,7 +11,7 @@ export default {
   skip: [
     { message: "@bro the README and the setup guide say different things about the port, can you check the docs agree?", neighbour: "tmb-doc-review" },
     { message: "@bro the reviewer failed my branch, what do I do now?", neighbour: "tmb-recovery" },
-    { message: "@bro the cart should refuse a quantity over 99", neighbour: "tmb-planning" },
+    { message: "@bro the cart should refuse a quantity over 99", neighbour: "tmb-software-planning" },
   ],
   function: {
     message: "@bro if someone puts a negative quantity in the cart the total goes down. fix it and have the branch reviewed before the pull request",
