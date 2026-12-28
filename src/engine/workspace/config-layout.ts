@@ -1,12 +1,12 @@
 // How `config.toml` is written for a person to read and grep: the settings in fixed groups, each
 // under a comment heading, and each key with a comment that names its values or says what it
 // takes (CONFIG.md, "Project settings live in a config file").
-import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
+import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
-import { presetCovers } from "./sync-preset.ts";
-import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
+import { DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { presetCovers, presetValues, syncPresetOf } from "./sync-preset.ts";
+import { type TomlTable, type TomlValue, tomlComments, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
 export const CONFIG_FILE_HEADER = "# Only the user edits this file, or an agent with the user's approval.";
@@ -116,7 +116,15 @@ function commented(comment: string | null, lines: readonly string[]): string[] {
   return lines.length === 1 && [...behind].length <= LINE_WIDTH ? [behind] : [`# ${comment}`, ...lines];
 }
 
-/** The settings by group, in the file's order; a group with no key set is left out. */
+/** The words that mark a commented-out line: tmb reads its setting as unset. */
+const NOT_SET = "not set";
+
+/** `line` commented out and marked as not set, with what it takes. */
+function notSetLines(comment: string | null, line: string): string[] {
+  return commented(comment === null ? NOT_SET : `${NOT_SET}: ${comment}`, [`# ${line}`]);
+}
+
+/** The settings by group, in the file's order. */
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Remote", names: ["account", "wake_from", "attribution", "sync"] },
@@ -132,25 +140,88 @@ const asToml = (value: unknown): TomlValue => value as TomlValue;
 /**
  * `sync` as dotted keys, so the keys after it stay top-level ones, in up to three parts, each after
  * a blank line: `enabled`, the keys a preset sets, then those it never changes, each kind's in the
- * kinds' order. A part with nothing to hold is left out. An empty setting, or an empty kind, is one
- * empty inline table, so it reads back as set; an empty kind stands where its `enabled` would.
+ * kinds' order. With `everyKey`, a key left out is a commented-out line with the value in force, as
+ * writing it would make a named preset `custom`; else it is left out, and so is a part with nothing to
+ * hold. An empty setting, or an empty kind, is one empty inline table, so it reads back as set; no
+ * commented-out key stands beside it, as TOML refuses a key added to an inline table. An empty kind
+ * stands where its `enabled` would.
  */
-function syncLines(sync: SyncSettings): string[] {
-  const own = (key: keyof typeof SYNC_OWN_VALUES): string[] => (isSet(sync[key]) ? commented(oneOf(SYNC_OWN_VALUES[key].map(String)), tomlLines({ sync: { [key]: asToml(sync[key]) } })) : []);
+function syncLines(sync: SyncSettings | null, everyKey: boolean): string[] {
+  const ownKeys = Object.keys(SYNC_OWN_VALUES) as (keyof typeof SYNC_OWN_VALUES)[];
+  if (sync !== null && ![...ownKeys, ...SYNC_KINDS].some((key) => isSet(sync[key]))) return ["", ...commented(`its keys: ${[...ownKeys, ...SYNC_KINDS].join(", ")}`, tomlLines({ sync: {} }))];
+  const preset = syncPresetOf(sync);
+  const keyLine = (comment: string, value: unknown, inForce: unknown, tableOf: (value: TomlValue) => TomlTable, above: readonly string[] = []): string[] => {
+    if (isSet(value)) return [...above, ...commented(comment, tomlLines({ sync: tableOf(asToml(value)) }))];
+    return everyKey ? [...above, ...notSetLines(comment, tomlLines({ sync: tableOf(asToml(inForce)) })[0]!)] : [];
+  };
+  const ownInForce = { enabled: true, preset, mentions_from: SYNC_DEFAULTS.mentions_from };
+  const own = (key: keyof typeof SYNC_OWN_VALUES): string[] => keyLine(oneOf(SYNC_OWN_VALUES[key].map(String)), sync?.[key], ownInForce[key], (value) => ({ [key]: value }));
   const kinds = (covered: boolean): string[] =>
     SYNC_KINDS.flatMap((kind) => {
-      const table = sync[kind] as Record<string, unknown> | undefined;
-      if (!isSet(table)) return [];
+      const table = sync?.[kind] as Record<string, unknown> | undefined;
       const comments: Record<string, string> = { enabled: ON_OR_OFF };
       for (const [key, values] of Object.entries<readonly string[]>(SYNC_VALUES[kind])) comments[key] = oneOf(values);
-      const set = Object.keys(comments).filter((key) => isSet(table![key]));
-      if (set.length === 0) return presetCovers(kind, "enabled") === covered ? commented(`its keys: ${Object.keys(comments).join(", ")}`, tomlLines({ sync: { [kind]: {} } })) : [];
-      return set.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => [...(key === "push" ? PUSH_RISK : []), ...commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } }))]);
+      const keys = Object.keys(comments);
+      if (isSet(table) && !keys.some((key) => isSet(table![key]))) return presetCovers(kind, "enabled") === covered ? commented(`its keys: ${keys.join(", ")}`, tomlLines({ sync: { [kind]: {} } })) : [];
+      const inForce: Record<string, unknown> = { ...SYNC_DEFAULTS[kind], ...presetValues(preset, kind) };
+      return keys.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => keyLine(comments[key]!, table?.[key], inForce[key], (value) => ({ [kind]: { [key]: value } }), key === "push" ? PUSH_RISK : []));
     });
   const headed = (heading: readonly string[], lines: readonly string[]): string[] => (lines.length === 0 ? [] : [...heading, ...lines]);
-  const parts = [own("enabled"), headed(PRESET_SETS, [...own("preset"), ...kinds(true)]), headed(PRESET_NEVER_SETS, [...own("mentions_from"), ...kinds(false)])].filter((part) => part.length > 0);
-  if (parts.length === 0) parts.push(commented(`its keys: ${[...Object.keys(SYNC_OWN_VALUES), ...SYNC_KINDS].join(", ")}`, tomlLines({ sync: {} })));
-  return parts.flatMap((part) => ["", ...part]);
+  const parts = [own("enabled"), headed(PRESET_SETS, [...own("preset"), ...kinds(true)]), headed(PRESET_NEVER_SETS, [...own("mentions_from"), ...kinds(false)])];
+  return parts.filter((part) => part.length > 0).flatMap((part) => ["", ...part]);
+}
+
+/** `pr_tests` commented out: its own keys, and the parts that take the same ones. */
+function prTestsNotSet(): string[] {
+  const keys = (["command", "report", "retry"] as const).flatMap((key) => notSetLines(PR_TESTS_COMMENTS[key], tomlLines({ pr_tests: { [key]: "" } })[0]!));
+  return [`# pr_tests needs command and report; its parts ${PR_TESTS_PARTS.join(" and ")} take the same keys.`, ...keys];
+}
+
+/** One commented-out line for a setting, holding `example`. */
+const notSetAs = (name: Exclude<SettingName, KeyedSetting>, example: TomlValue) => ({ notSet: () => notSetLines(VALUE_COMMENTS[name], tomlLines({ [name]: example })[0]!) });
+
+/**
+ * How the file shows each setting while it is unset: written with its default, where unset and the
+ * default behave alike everywhere, else as commented-out lines, as unset also says "not answered yet",
+ * "follow the remote" or "tmb has no list" there. A default is read when a line is written: code-graph's is
+ * undefined while code-graph is not loaded.
+ */
+const WHEN_UNSET: { readonly [N in SettingName]: { readonly written: () => SettingValues[N] | undefined } | { readonly notSet: () => string[] } } = {
+  pr_merger: { written: () => DEFAULT_PR_MERGER },
+  base_branch: notSetAs("base_branch", ""),
+  checks: notSetAs("checks", []),
+  shared_folders: notSetAs("shared_folders", []),
+  account: notSetAs("account", []),
+  wake_from: { written: () => [] },
+  attribution: { written: () => DEFAULT_ATTRIBUTION },
+  sync: { notSet: () => syncLines(null, true) },
+  tmb_files: { written: () => DEFAULT_TMB_FILES },
+  host_roles: notSetAs("host_roles", {}),
+  host_billing: notSetAs("host_billing", {}),
+  role_hosts: { written: () => ({}) },
+  role_models: notSetAs("role_models", {}),
+  dashboard: { written: () => Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) },
+  graph_resolution: { written: () => DEFAULT_RESOLUTION_STRATEGY },
+  issue_remote: notSetAs("issue_remote", ""),
+  pr_tests: { notSet: prTestsNotSet },
+  labels: notSetAs("labels", FROM_REMOTE),
+  types: notSetAs("types", FROM_REMOTE),
+  fields: notSetAs("fields", FROM_REMOTE),
+  required: notSetAs("required", {}),
+  repos: { notSet: () => notSetLines("a workspace's repo, with its own base_branch and settings", "[repos.<name>]") },
+};
+
+/** `settings` with the default of each unset setting the file writes one for, the keys `dashboard` leaves out included. */
+function withWrittenDefaults(settings: Partial<Settings>): Partial<Settings> {
+  const written: Record<string, unknown> = { ...settings };
+  for (const [name, row] of Object.entries(WHEN_UNSET)) if ("written" in row && !isSet(written[name])) written[name] = row.written() ?? null;
+  return { ...written, dashboard: { ...(WHEN_UNSET.dashboard as { written: () => object }).written(), ...settings.dashboard } };
+}
+
+/** The lines of a setting the file does not set. */
+function unsetLines(name: SettingName): string[] {
+  const row = WHEN_UNSET[name];
+  return "notSet" in row ? row.notSet() : notSetLines(null, tomlLines({ [name]: "" })[0]!);
 }
 
 /** The lines of one setting or repo policy field with its comment; `pr_tests` has one for each of its keys. */
@@ -159,9 +230,13 @@ function keyLines(name: Exclude<SettingName | keyof RepoPolicy, "sync" | "dashbo
   return [...(name === "attribution" ? ATTRIBUTION_RISK : []), ...commented(VALUE_COMMENTS[name], tomlLines({ [name]: asToml(value) }))];
 }
 
-/** The lines of each setting of `names` that is set, each with its comment; a tabled setting is left to roleModelBlocks. */
+/** The lines of each setting of `names`, each with its comment, commented out when it is unset; a tabled setting that is set is left to roleModelBlocks. */
 function settingBlock(settings: Partial<Settings>, names: readonly SettingName[]): string[] {
-  return names.filter((name) => isSet(settings[name]) && !TABLED.includes(name)).flatMap((name) => (name === "sync" ? syncLines(settings.sync!) : keyLines(name as Parameters<typeof keyLines>[0], settings[name])));
+  return names.flatMap((name) => {
+    if (!isSet(settings[name])) return unsetLines(name);
+    if (TABLED.includes(name)) return [];
+    return name === "sync" ? syncLines(settings.sync!, true) : keyLines(name as Parameters<typeof keyLines>[0], settings[name]);
+  });
 }
 
 /** One `[role_models.<host>]` table per host, in the host's id order, each role's pair an inline table; a host with no role has its header alone. The setting's comment stands above the first. */
@@ -177,42 +252,50 @@ function roleModelBlocks(settings: Partial<Settings>): string[][] {
 /** One repo's policy as a table: its fields in a fixed order, each with its comment, `sync` last, as its parts have headings no other key belongs under. */
 function repoBlock(name: string, policy: Record<string, unknown>, ignored: readonly string[] = []): string[] {
   const fields = REPO_POLICY_FIELDS.flatMap((field) => (field === "sync" || !isSet(policy[field]) ? [] : keyLines(field, policy[field])));
-  return [...tomlTableBlock(["repos", name], {}), ...fields, ...ignored, ...(isSet(policy.sync) ? syncLines(policy.sync as SyncSettings) : [])];
+  return [...tomlTableBlock(["repos", name], {}), ...fields, ...ignored, ...(isSet(policy.sync) ? syncLines(policy.sync as SyncSettings, false) : [])];
 }
 
-/** The `[dashboard]` table: each Theme setting the project sets, with its values. */
+/** The `[dashboard]` table: each Theme setting, with its values. */
 function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[] {
-  const set = THEME_SETTING_NAMES.filter((name) => isSet(dashboard[name]));
-  return ["[dashboard]", ...set.flatMap((name) => commented(oneOf(THEME_SETTINGS[name].values), tomlLines({ [name]: asToml(dashboard[name]) })))];
+  return ["[dashboard]", ...THEME_SETTING_NAMES.flatMap((name) => commented(oneOf(THEME_SETTINGS[name].values), tomlLines({ [name]: asToml(dashboard[name]) })))];
 }
 
 /**
- * The config file's text for `settings`: the header, then each set key in its group, a group's
+ * The config file's text for `settings`: the header, then each setting in its group, a group's
  * tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the
  * `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
- * Unset keys are left out. `ignored` is the old file's ignored keys, each written back in its table.
+ * An unset setting is shown as WHEN_UNSET says; a repo's table holds only what the repo sets.
+ * `ignored` is the old file's ignored keys, each written back in its table.
  */
 export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
+  const shown = withWrittenDefaults(settings);
   const sections: string[][] = [[CONFIG_FILE_HEADER, ...CONFIG_FILE_POINTERS]];
   // Before any table header, so they stay top-level keys.
   if (ignored.top.length > 0) sections.push(ignored.top);
   for (const group of GROUPS) {
-    const block = settingBlock(settings, group.names);
-    const tables = group.names.includes("role_models") ? roleModelBlocks(settings) : [];
+    const block = settingBlock(shown, group.names);
+    const tables = group.names.includes("role_models") ? roleModelBlocks(shown) : [];
     // An empty role_models has no host table to hold it, so it stays one key before the tables.
-    const empty = group.names.includes("role_models") && isSet(settings.role_models) && tables.length === 0 ? commented(VALUE_COMMENTS.role_models, tomlLines({ role_models: {} })) : [];
-    const lines = [...block, ...empty, ...tables.flatMap((table, at) => [...(at === 0 && block.length + empty.length === 0 ? [] : [""]), ...table])];
-    if (lines.length > 0) sections.push([`# ${group.heading}`, ...lines]);
+    const empty = group.names.includes("role_models") && isSet(shown.role_models) && tables.length === 0 ? commented(VALUE_COMMENTS.role_models, tomlLines({ role_models: {} })) : [];
+    sections.push([`# ${group.heading}`, ...block, ...empty, ...tables.flatMap((table) => ["", ...table])]);
   }
-  if (isSet(settings.dashboard)) sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(settings.dashboard!)]);
-  const defaults = [...settingBlock(settings, REPO_DEFAULT_NAMES), ...ignored.defaults];
-  if (defaults.length > 0) sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...defaults]);
-  if (isSet(settings.repos)) {
-    const repos = settings.repos as Record<string, Record<string, unknown>>;
-    const names = Object.keys(repos).sort();
-    sections.push(["# Repos", ...(names.length === 0 ? ["[repos]"] : names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!, ignored.repos[name])]))]);
-  }
+  sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(shown.dashboard!)]);
+  sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...settingBlock(shown, REPO_DEFAULT_NAMES), ...ignored.defaults]);
+  const repos = (shown.repos ?? {}) as Record<string, Record<string, unknown>>;
+  const names = Object.keys(repos).sort();
+  const tables = names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!, ignored.repos[name])]);
+  sections.push(["# Repos", ...(!isSet(shown.repos) ? unsetLines("repos") : names.length === 0 ? ["[repos]"] : tables)]);
   return `${sections.map((section) => section.join("\n")).join("\n\n")}\n`;
+}
+
+/** The commented-out lines of a config file's text, without what stands before the key. */
+const notSetIn = (text: string): string[] => tomlComments(text).map((comment) => comment.text.trim()).filter((comment) => /^(?:[a-z_.]+ = |\[repos\.)/.test(comment));
+
+/** Whether `text`, the config file that holds `settings`, lacks a line configFileContents writes for a setting or key left unset. A line that sets a key counts however it is written. */
+export function lacksUnsetLines(text: string, settings: Settings): boolean {
+  if (!Bun.deepEquals(withWrittenDefaults(settings), settings)) return true;
+  const held = new Set(notSetIn(text));
+  return notSetIn(configFileContents(settings)).some((line) => !held.has(line));
 }
 
 /** Every setting in the order the file writes them; CONFIG.md's key headings follow it. */

@@ -8,7 +8,7 @@ import { PROJECT_DIR_NAME, withoutKeys } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
 import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
-import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
+import { CONFIG_FILE_HEADER, configFileContents, lacksUnsetLines } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
 import { keyShapeRefusal, SettingError, validateBilledHosts, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
@@ -244,6 +244,12 @@ export function readConfigFile(folder: string): Settings {
  */
 export function readProjectSettings(projectDir: string): Settings {
   return readConfigFile(path.join(projectDir, PROJECT_DIR_NAME));
+}
+
+/** Whether the config file in `folder`, which holds `settings`, is missing or lacks the line of a setting left unset. */
+export function configFileLacksLines(folder: string, settings: Settings): boolean {
+  const text = configFileText(folder);
+  return text === null || lacksUnsetLines(text, settings);
 }
 
 /** Writes `settings` as the config file in `folder`, as configFileContents words it, with the old file's ignored keys. Atomic: a temp file renamed over the old one. */
