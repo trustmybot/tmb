@@ -51,6 +51,9 @@ export type ActivityRun = Row & { running: boolean };
 /** What a run ran on: its model's maker, `unknown` when the model's name tells none and null with no model recorded, and the API that billed it, null for any other billing. */
 export type RanOn = { maker: string | null; api: string | null };
 
+/** A planner's session behind a piece of work, named as it is now, with its host's own ids of the sessions that did the work: more than one when a clear came between. */
+export type WorkPlanner = NamedSession & { host_session_ids: string[] };
+
 /** GET /api/live: a run with no end; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it. */
 export type LiveRun = RanOn & {
   id: string;

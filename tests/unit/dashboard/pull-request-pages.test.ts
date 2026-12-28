@@ -247,6 +247,31 @@ describe("a pull request's page", () => {
     expect(textOf(authorOf(ids.nothing))).toBe("—");
   });
 
+  test("names the planner behind it before its author, in its row and with its app's own session id on its page, as its task's page does in place of who recorded it", () => {
+    const keys = PULL_REQUEST_COLUMNS.map((column: { key: string }) => column.key);
+    expect(keys[keys.indexOf("author") - 1]).toBe("planner");
+    const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
+    expect(cellWords(PULL_REQUEST_COLUMNS, "planner", rowOf(ids.branch))).toBe("—");
+    expect(textOf(page(ids.branch), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|—|");
+    const sidebar = (id: string) => renderToStaticMarkup(createElement(TaskSidebar, { task: queries.taskDetail(id)!.task }));
+    expect(textOf(sidebar(ids.branchTask))).toContain("Recorded By");
+
+    const started = (hostSessionId: string, name: string) => {
+      const session = store.openSession({ host: "codex", hostSessionId, role: "planner" });
+      store.sessions.setHostName(PLANNER, session, name);
+      return store.appendTask({ kind: "agent", role: "planner", host: "codex", session }, { issueId: ids.issue, title: name, featureId: ids.feature, state: "in_progress", repo: "tools" });
+    };
+    started("first-id", "Checkout");
+    const newest = started("second-id", "Dashboard");
+    const cell = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "planner").cell(rowOf(ids.branch)));
+    expect(textOf(cell)).toBe("Dashboard+1");
+    expect(cell).toContain('title="Dashboard, Checkout"');
+    const markup = page(ids.branch);
+    for (const own of ["first-id", "second-id"]) expect(markup).toContain(`aria-label="Copy session id ${own}"`);
+    expect(textOf(sidebar(newest), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|Dashboard|Codex|second-id|");
+    expect(textOf(sidebar(newest))).not.toContain("Recorded By");
+  });
+
   test("is headed by its title, with its branches, its times and its author, and by its repo and number when no title is stored", () => {
     const id = pullRequest(21, { title: "Draw the chart", head_branch: "feat/draw", base_branch: "dev", state: "merged", author: "ada", remote_created_at: "2026-12-19T10:00:00Z", remote_merged_at: "2026-12-20T10:00:00Z" });
     const markup = page(id);

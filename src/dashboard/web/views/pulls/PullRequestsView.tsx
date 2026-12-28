@@ -25,6 +25,7 @@ import {
   NamedLink,
   NO_VALUE,
   ONLY_BELOW_MD,
+  plannerColumn,
   pullRequestStatus,
   RemoteLink,
   statusLook,
@@ -70,7 +71,7 @@ export const PULL_REQUEST_FILTER_PAIRS: readonly FilterPair[] = [
 
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
-const LINKED_LINE = 'flex max-w-56 items-center gap-1.5';
+const LINKED_LINE = 'flex max-w-40 items-center gap-1.5 @min-[86rem]:max-w-56';
 const LINKED_LINK = `${ENTITY_LINK} min-w-0 truncate`;
 
 /** The first issue the row is linked to and how many more, over its own task when it has one. */
@@ -115,15 +116,16 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
     ),
   },
   { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: pullRequestName, hideBelow: 'md', cell: (r) => <span className="text-fg-muted"><RemoteLink href={String(r['url'])}>{pullRequestName(r)}</RemoteLink></span> },
+  plannerColumn('lg'),
   {
     key: 'author',
     header: 'Author',
-    hideBelow: 'md',
+    hideBelow: 'laptop',
     sortValue: (r) => {
       const author = authorOf(r);
       return author === null ? undefined : authorText(author);
     },
-    cell: authorCell,
+    cell: (r) => <div className="max-w-28">{authorCell(r)}</div>,
   },
   {
     key: 'checks',

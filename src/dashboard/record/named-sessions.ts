@@ -10,6 +10,9 @@ import { NOT_RECORDED, type RanOn, ranOn } from "./ran-on.ts";
  */
 export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address" | "second" | "app_and_second"; on_api: boolean };
 
+/** A planner's session behind a piece of work, named as it is now; `host_session_ids` are its host's own ids of the sessions that did the work, more than one when a clear came between. */
+export type WorkPlanner = NamedSession & { host_session_ids: string[] };
+
 /** Two names that differ only in case, spaces or marks are one to a reader. */
 function nameKey({ hostName, name, host }: Session): string {
   const shown = hostName ?? name ?? host;
@@ -35,6 +38,8 @@ export class NamedSessions {
   /** By the id asked for and by its newest one, so an id asked for again runs no query. */
   private readonly known = new Map<string, NamedSession | null>();
   private readonly claimed = new Map<string, RanOn>();
+  private readonly held = new Map<string, Session | null>();
+  private readonly plannersOver = new Map<string, string | null>();
   private namesakes: ReadonlyMap<string, readonly Session[]> | null = null;
 
   constructor(private readonly store: Store) {}
@@ -54,6 +59,25 @@ export class NamedSessions {
     return named;
   }
 
+  /** The planners' sessions these ids name, in their order, each clear's chain once; a null and one the record does not hold are left out. */
+  behind(ids: ReadonlyArray<string | null>): WorkPlanner[] {
+    const idsOf = new Map<NamedSession, Set<string>>();
+    for (const id of ids) {
+      const named = id === null ? null : this.find(id);
+      if (named !== null) idsOf.set(named, (idsOf.get(named) ?? new Set()).add(this.sessionOf(id!)!.hostSessionId));
+    }
+    return [...idsOf].map(([named, hostSessionIds]) => ({ ...named, host_session_ids: [...hostSessionIds] }));
+  }
+
+  /** The planner's session that work in the session `id` ran under: itself when it is a planner's, else its parent when that is; null for neither. */
+  plannerOver(id: string): string | null {
+    const held = this.plannersOver.get(id);
+    if (held !== undefined) return held;
+    const over = [id, this.sessionOf(id)?.parentId ?? null].find((one) => one !== null && this.store.sessions.isPlannerSession(one)) ?? null;
+    this.plannersOver.set(id, over);
+    return over;
+  }
+
   /** What the agent that acted ran on: its own run's, `runId` when the entry names one, else the run its session claimed; null for a planner and for whoever is no agent. */
   ranOnOf(actor: Actor | null, runId: string | null): RanOn | null {
     if (actor?.kind !== "agent" || actor.role === PLANNER_ROLE) return null;
@@ -68,8 +92,16 @@ export class NamedSessions {
     return held;
   }
 
-  private read(id: string): NamedSession | null {
+  private sessionOf(id: string): Session | null {
+    const held = this.held.get(id);
+    if (held !== undefined) return held;
     const session = this.store.getSession(id);
+    this.held.set(id, session);
+    return session;
+  }
+
+  private read(id: string): NamedSession | null {
+    const session = this.sessionOf(id);
     if (session === null) return null;
     return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), on_api: session.billing === "api" };
   }

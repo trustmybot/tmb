@@ -1,6 +1,6 @@
 import { TasklistIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { authorCell, authorOf, authorText, type Column, ENTITY_LINK, hrefFor, listValues, statusLook, time, toneClass } from '../../shared/index.ts';
+import { authorCell, authorOf, authorText, type Column, ENTITY_LINK, hrefFor, listValues, plannerColumn, statusLook, time, toneClass } from '../../shared/index.ts';
 import { Label, ProgressBar } from '../../ui/index.ts';
 import { RemoteIssue, remoteNumber, SyncStatus } from './remote.tsx';
 
@@ -95,6 +95,7 @@ export const ISSUE_COLUMNS: Column[] = [
       </span>
     ),
   },
+  plannerColumn('xl'),
   {
     key: 'author',
     header: 'Author',
@@ -103,7 +104,7 @@ export const ISSUE_COLUMNS: Column[] = [
       return author === null ? undefined : authorText(author);
     },
     cell: (r) => <div className="max-w-28">{authorCell(r)}</div>,
-    hideBelow: 'xl',
+    hideBelow: 'monitor',
   },
   { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'monitor' },
   { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'laptop' },

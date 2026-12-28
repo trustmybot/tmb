@@ -1,5 +1,5 @@
 import { type IssueDetail, type IssueOptions, type Row, useIssueChoices } from '../../api/index.ts';
-import { type Author, AuthorLine, authorOf, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, isPlanner, listValues, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
+import { type Author, AuthorLine, authorOf, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, isPlanner, listValues, PlannerFact, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
@@ -77,6 +77,9 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
       <Development pullRequests={detail.pull_requests} closing={closing} branches={listValues('linked_branches')(issue)} />
       <IssueMessages issueId={String(issue['id'])} />
+      <Section title="Planner">
+        <PlannerFact row={issue} />
+      </Section>
       <Section title="Participants">
         {participants.size === 0 ? (
           <None />

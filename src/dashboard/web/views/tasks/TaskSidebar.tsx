@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskDetail } from '../../api/index.ts';
-import { AuthorLine, Badge, recorderOf, Sha, statusText, TaskPullRequest } from '../../shared/index.ts';
+import { AuthorLine, Badge, PlannerFact, plannersOf, recorderOf, Sha, statusText, TaskPullRequest } from '../../shared/index.ts';
 import { DescriptionList, RelativeTime } from '../../ui/index.ts';
 
 const DASH = <span className="text-fg-muted">—</span>;
@@ -19,6 +19,7 @@ function pushNote(task: Row): string | null {
 export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
   const push = pushNote(task);
   const recorder = recorderOf(task);
+  const isRecordedByPlanner = plannersOf(task).length > 0;
   return (
     <aside aria-label="Task details" className="min-w-0 space-y-4 md:order-last">
       <DescriptionList
@@ -40,7 +41,8 @@ export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
               DASH
             ),
           },
-          { term: 'Recorded By', detail: recorder === null ? DASH : <AuthorLine author={recorder} inText /> },
+          { term: 'Planner', detail: <PlannerFact row={task} /> },
+          ...(isRecordedByPlanner ? [] : [{ term: 'Recorded By', detail: recorder === null ? DASH : <AuthorLine author={recorder} inText /> }]),
           { term: 'Created', detail: <RelativeTime value={task['created_at']} /> },
           { term: 'Updated', detail: <RelativeTime value={task['updated_at']} /> },
         ]}

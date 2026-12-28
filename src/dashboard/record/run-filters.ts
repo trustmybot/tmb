@@ -95,6 +95,8 @@ export type ListedRun = FilteredRun & {
   id: string;
   title: string | null;
   durationMs: number | null;
+  /** The name of the planner's session it ran under, null for none and left out for a remote check; read only when the list sorts by it. */
+  planner?: () => string | null;
   /** Read from the stored usage only when the list sorts by them. */
   tokens: () => number | null;
   amount: () => AmountTotal[];
@@ -110,6 +112,7 @@ const SORT_VALUES = {
   task_title: (row) => row.title,
   model: (row) => row.dimensions.model,
   host: (row) => row.host,
+  planner: (row) => row.planner?.() ?? null,
   tokens: (row) => row.tokens(),
   duration: (row) => row.durationMs,
   started_at: (row) => (row.startedAt === null ? null : Date.parse(row.startedAt)),

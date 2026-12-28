@@ -24,6 +24,7 @@ import {
   Loading,
   matchesSearch,
   NOT_IN_PULL_REQUEST,
+  plannerColumn,
   PULL_REQUEST_COLUMN,
   readChoice,
   statusLook,
@@ -140,6 +141,7 @@ export const TASK_COLUMNS: Column[] = [
       </>
     ),
   },
+  plannerColumn('lg'),
   PULL_REQUEST_COLUMN,
   { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '3xl' },
   {
@@ -160,7 +162,7 @@ export const TASK_COLUMNS: Column[] = [
     hideBelow: 'monitor',
     cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
   },
-  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted' },
+  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted', hideBelow: 'desktop' },
   {
     key: 'tokens',
     header: 'Tokens',

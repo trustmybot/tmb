@@ -27,6 +27,7 @@ import {
   intentField,
   MODEL_FIELDS,
   namedAuthor,
+  plannerColumn,
   ModelMenu,
   modelTokensCell,
   NO_MODEL_CELL,
@@ -103,8 +104,8 @@ const KINDS = Object.keys(KIND_NAME) as RunKind[];
 
 /** The columns each kind of row can fill; a column shows while the Kind filter leaves a kind that fills it. */
 export const KIND_COLUMNS: Record<RunKind, readonly string[]> = {
-  run: ['kind', 'role', 'status', 'task_title', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
-  check: ['kind', 'status', 'task_title', 'host', 'duration', 'started_at'],
+  run: ['kind', 'role', 'status', 'task_title', 'planner', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
+  check: ['kind', 'status', 'task_title', 'planner', 'host', 'duration', 'started_at'],
   remote_check: ['kind', 'status', 'task_title', 'started_at'],
 };
 
@@ -273,6 +274,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
   }),
   { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
   { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : r['delivery'] ? <ReviewedDelivery delivery={r['delivery'] as WorkDelivery} /> : taskCell(r)) },
+  localOnly(plannerColumn('lg')),
   localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
   localOnly({ key: 'host', header: 'Host', cell: (r) => (r['host'] ? <AppName host={String(r['host'])} /> : muted(null)), hideBelow: '3xl' }),
   localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),

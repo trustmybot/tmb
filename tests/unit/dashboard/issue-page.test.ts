@@ -163,12 +163,31 @@ describe("who acted on an issue", () => {
   });
 });
 
-test("a narrowing list of issues hides Milestone before Author, which stands right after Sync", () => {
+test("a narrowing list of issues hides Author and Milestone before Planner, which stands right after Sync", () => {
   const columns: Array<{ key: string; hideBelow?: string }> = ISSUE_COLUMNS;
   const keys = columns.map(({ key }) => key);
-  expect(keys[keys.indexOf("remote_url") + 1]).toBe("author");
+  const sync = keys.indexOf("remote_url");
+  expect(keys.slice(sync, sync + 4)).toEqual(["remote_url", "planner", "author", "milestone"]);
   const hideBelow = (key: string) => columns.find((column) => column.key === key)?.hideBelow;
-  expect({ author: hideBelow("author"), milestone: hideBelow("milestone") }).toEqual({ author: "xl", milestone: "monitor" });
+  expect({ planner: hideBelow("planner"), author: hideBelow("author"), milestone: hideBelow("milestone") }).toEqual({ planner: "xl", author: "monitor", milestone: "monitor" });
+});
+
+test("an issue's sidebar names each planner behind its tasks, with its app and the app's own id to copy, and shows a dash for none", () => {
+  const id = mirrored({});
+  expect(shown(sidebarOf(page(id), "Planner"))).toBe("|Planner|—|");
+  for (const [host, hostSessionId, name] of [["codex", "codex-own-id", "Checkout"], ["claude-code", "claude-own-id", "Dashboard"]] as const) {
+    const session = record.store.openSession({ host, hostSessionId, role: "planner" });
+    record.store.sessions.setHostName(PLANNER, session, name);
+    record.store.appendTask({ kind: "agent", role: "planner", host, session }, { issueId: id, title: name });
+  }
+  const section = sidebarOf(page(id), "Planner");
+  expect(shown(section)).toBe("|Planner|Dashboard|Claude Code|claude-own-id|Checkout|Codex|codex-own-id|");
+  for (const own of ["codex-own-id", "claude-own-id"]) {
+    expect(section).toMatch(new RegExp(`<code class="[^"]*font-mono[^"]*">${own}</code>`));
+    expect(section).toContain(`aria-label="Copy session id ${own}"`);
+  }
+  const { planners: _none, ...unread } = queries.issueDetail(id)!.issue as Record<string, unknown>;
+  expect(shown(sidebarOf(page(id, { issue: unread }), "Planner"))).toBe("|Planner|—|");
 });
 
 describe("the first line of a text", () => {
