@@ -4,6 +4,7 @@ import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
   authorName,
+  BILLING_FIELD,
   DataTable,
   FilterBar,
   FilteredEmpty,
@@ -28,7 +29,6 @@ import {
   type TablePins,
   useListQuery,
 } from '../../shared/index.ts';
-import { BILLING_FIELD } from '../../shared/filters/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { capitalized, ISSUE_COLUMNS, PRIORITIES, words } from './issueColumns.tsx';

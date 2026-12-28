@@ -2,8 +2,7 @@
 // in the address, the reads taking the same parameters, and which cards cannot apply them.
 import { PersonIcon } from '@primer/octicons-react';
 import type { Intent, SessionsLeftOut } from '../../api/index.ts';
-import { fieldParams, type FilterChoice, type FilterField, intentField, MODEL_FIELDS, readChoice, valueName } from '../../shared/index.ts';
-import { BILLING_FIELD } from '../../shared/filters/index.ts';
+import { BILLING_FIELD, fieldParams, type FilterChoice, type FilterField, intentField, MODEL_FIELDS, readChoice, valueName } from '../../shared/index.ts';
 
 export const ROLE_FIELD: FilterField = { key: 'role', label: 'Role', icon: PersonIcon, values: () => [], multi: true, noneLabel: 'No role' };
 

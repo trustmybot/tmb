@@ -3,7 +3,7 @@
 // agents post with any tool, so the record learns this from the text itself, read by the syncer and by
 // the issue tools. This module owns the two lines, their address, and reading and writing them. A
 // post's text comes from the remote and is untrusted: every pattern is anchored with bounded repeats, so matching stays linear.
-import { makerOf } from "./model-names.ts";
+import { vendorAndFamilyOf } from "./model-names.ts";
 import { ValueError } from "./values.ts";
 
 export const DECIDED_BY = ["human", "planner"] as const;
@@ -93,9 +93,13 @@ export function writeAttribution(text: string, { decidedBy, family }: Attributio
 /** The family a planner's line names for each vendor's models. */
 const FAMILY_BY_VENDOR: Readonly<Record<string, string>> = { Anthropic: "Claude", OpenAI: "Codex", Google: "Gemini" };
 
-/** The family of an agent's model, else `hostFamily` when no model is named or its name tells no vendor. */
+/** Google's open models, which are not Gemini and so never sign as it. */
+const GEMMA = "Gemma";
+
+/** The family of an agent's model, else `hostFamily` when no model is named, its name tells no vendor, or it is a Gemma. */
 export function agentFamilyOf<Host extends string | null>(model: string | null | undefined, hostFamily: Host): string | Host {
-  return FAMILY_BY_VENDOR[makerOf(model ?? null)] ?? hostFamily;
+  const { vendor, family } = vendorAndFamilyOf(model ?? null);
+  return family === GEMMA ? hostFamily : (FAMILY_BY_VENDOR[vendor] ?? hostFamily);
 }
 
 /**

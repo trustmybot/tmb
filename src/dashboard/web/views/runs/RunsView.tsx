@@ -8,6 +8,7 @@ import {
   type Author,
   AuthorCell,
   Badge,
+  BILLING_FIELD,
   capitalized,
   type Column,
   DataTable,
@@ -64,7 +65,6 @@ import {
   useRepoFilter,
   useRepoRead,
 } from '../../shared/index.ts';
-import { BILLING_FIELD } from '../../shared/filters/index.ts';
 
 export const GATE_DECISION_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },

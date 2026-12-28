@@ -6,6 +6,7 @@ import {
   amountColumn,
   applyFilters,
   Badge,
+  BILLING_FIELD,
   capitalized,
   type Column,
   DataTable,
@@ -45,7 +46,6 @@ import {
   useListQuery,
   useRepoRead,
 } from '../../shared/index.ts';
-import { BILLING_FIELD } from '../../shared/filters/index.ts';
 
 export const TASK_STATES = ['in_progress', 'in_review', 'approved', 'failed', 'done', 'abandoned'] as const;
 

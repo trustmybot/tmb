@@ -6,6 +6,7 @@ import {
   authorCell,
   authorOf,
   authorText,
+  BILLING_FIELD,
   capitalized,
   checksStatus,
   type Column,
@@ -36,7 +37,6 @@ import {
   useRepoRead,
   useSelectedAccount,
 } from '../../shared/index.ts';
-import { BILLING_FIELD } from '../../shared/filters/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { ChecksCell, NOT_READ, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 

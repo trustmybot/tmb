@@ -2,8 +2,7 @@
 // effort, the Billing and Intent menus, how many filters are in force, a named chip per chosen value with its own remove button, and
 // Clear filters. A chosen value that a higher choice excludes is dropped from the address.
 import { XIcon } from '@primer/octicons-react';
-import { type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';
-import { BILLING_FIELD } from '../../shared/filters/index.ts';
+import { BILLING_FIELD, type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';
 import { activeFilterCount, clearFilterChanges, filterFields, ROLE_FIELD } from './filters.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
 
