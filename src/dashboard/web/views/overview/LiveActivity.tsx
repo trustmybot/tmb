@@ -46,7 +46,7 @@ function ActivityRow({ run }: { run: ActivityRun }) {
             <WorkLink run={run} />
           </span>
         </span>
-        {ranOn && <span className="block truncate text-xs text-fg-muted">{ranOn}</span>}
+        {ranOn && <span className="block break-words text-xs text-fg-muted">{ranOn}</span>}
       </span>
       <span className={RUN_STATUS}>
         <Badge value={run.running ? 'running' : (run['outcome'] ?? 'ended')} />

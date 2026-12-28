@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
 
@@ -55,5 +56,19 @@ describe("a run row's Model column", () => {
     expect(markup(listCell, { kind: "check", model: null })).not.toContain(words);
     expect(listCell({ kind: "remote_check" })).toBeNull();
     expect(markup(listCell, { kind: "run", model: "claude-sonnet-5-5" })).not.toContain(words);
+  });
+});
+
+describe("a run row's Host column", () => {
+  test("is its app's logo on the same chip as the role's, then the app's name in words, in the run list too", async () => {
+    const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: Array<{ key: string; cell: Cell }> };
+    const { RUN_LIST_COLUMNS } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "RunsView.tsx"))) as { RUN_LIST_COLUMNS: Array<{ key: string; cell: Cell }> };
+    for (const columns of [RUN_COLUMNS, RUN_LIST_COLUMNS]) {
+      const shown = (host: string | null) => renderToStaticMarkup(columns.find((column) => column.key === "host")!.cell({ kind: "run", role: "worker", host }) as ReactElement);
+      expect(shown("claude-code")).toMatch(/<span aria-hidden="true" data-app-logo="claude-code" class="[^"]*size-5/);
+      expect(textOf(shown("claude-code"))).toBe("Claude Code");
+      expect(textOf(shown("host-quiet"))).toBe("Host Quiet");
+      expect(textOf(shown(null))).toBe("—");
+    }
   });
 });
