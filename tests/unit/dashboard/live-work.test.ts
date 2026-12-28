@@ -1,7 +1,7 @@
 // The Live page's read: open sessions of every host, runs with no end judged by the engine's stale rule from
 // the record and the hosts' own activity, tasks in progress, a freeze, and one repo's share of them.
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Connections } from "../../../src/dashboard/record/index.ts";
 import type { ActivitySource, Store } from "../../../src/engine/index.ts";
@@ -44,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setSystemTime();
   db.close();
   record.close();
 });
@@ -86,6 +87,16 @@ describe("the Live read", () => {
     }
     store.endSession("codex", "codex-1");
     expect(live().sessions).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "app" }]);
+  });
+
+  test("two sessions of one name on one app are told by the address, and each has its own start to be told by without one", () => {
+    const starts = ["2026-12-20T10:00:00.000Z", "2026-12-20T11:00:00.000Z"];
+    starts.forEach((at, index) => {
+      setSystemTime(new Date(at));
+      const id = store.openSession({ host: "codex", hostSessionId: `twin-${index}`, role: "planner" });
+      store.sessions.setHostName(HUMAN, id, "Fix login");
+    });
+    expect(live().sessions.map((s) => [s.address, s.told_by, s.started_at]).sort()).toEqual(starts.map((at) => [null, "address", at]));
   });
 
   test("a session a clear ended, which a run still names, has the name of the one that carries it on", () => {

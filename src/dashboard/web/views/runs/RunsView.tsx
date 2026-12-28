@@ -26,9 +26,7 @@ import {
   MODEL_FIELDS,
   ModelMenu,
   modelTokensCell,
-  MUTED_DASH,
   NO_MODEL_CELL,
-  ownName,
   MayComeFrom,
   RanOn,
   RemoteLink,
@@ -40,7 +38,8 @@ import {
   runModelText,
   runTokensCell,
   runTokenTotal,
-  sessionName,
+  SessionName,
+  sessionText,
   statusText,
   type TableSort,
   textValues,
@@ -70,16 +69,11 @@ export const GATE_DECISION_COLUMNS: Column[] = [
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
 
-/** A session's name; null for one with no name and no address, as Host says all that is known of it. */
-function nameInRow(r: Row): string | null {
-  const session = r as unknown as NamedSession;
-  return ownName(session) === null ? null : sessionName(session);
-}
+const sessionIn = (r: Row) => r as unknown as NamedSession;
 
 export const SESSION_MEASURE_COLUMNS: Column[] = [
-  { key: 'session', header: 'Session', sortValue: (r) => nameInRow(r) ?? '', cell: (r) => nameInRow(r) ?? MUTED_DASH },
+  { key: 'session', header: 'Session', sortValue: (r) => sessionText(sessionIn(r)), cell: (r) => <SessionName session={sessionIn(r)} /> },
   { key: 'role', header: 'Role' },
-  { key: 'host', header: 'Host', hideBelow: 'sm' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'runs', header: 'Runs', cell: count('runs') },
   { key: 'unmeasured', header: 'Unmeasured', cell: count('unmeasured'), hideBelow: 'sm' },

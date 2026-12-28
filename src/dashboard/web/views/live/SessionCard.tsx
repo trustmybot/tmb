@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import type { LiveRun, LiveSession } from '../../api/index.ts';
-import { Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, ReviewedDelivery, runModelText, sessionHeading } from '../../shared/index.ts';
+import { AppLogo, Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, isAppInWords, ReviewedDelivery, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 import { hostWords, runState } from './runState.ts';
 
 const MODEL_NOT_RECORDED = 'model not recorded';
+const PLANNER = 'planner';
 const NO_REPO_LABEL = 'No repo';
 const PROJECT_ROOT = '.';
 const ROOT_FOLDER_LABEL = 'Whole workspace';
@@ -81,13 +82,15 @@ function RunCard({ heading, note, runs, now }: { heading: ReactNode; note: React
 
 export function SessionCard({ session, runs, now, inWorkspace }: { session: LiveSession; runs: readonly LiveRun[]; now: number; inWorkspace: boolean }) {
   const at = new Date(now);
+  const isPlanner = session.role === PLANNER;
+  const place = [...(isPlanner ? [] : [capitalized(session.role)]), ...placeWords(session, inWorkspace)].join(' · ');
   const signal = session.live_by === null ? null : LIVE_SIGNALS[session.live_by];
   return (
     <RunCard
       heading={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Avatar author={session.role} size="small" />
-          <h3 className="text-sm font-semibold text-fg">{sessionHeading(session)}</h3>
+          {isPlanner ? <AppLogo host={session.host} size="small" isNamedBeside={isAppInWords(session)} /> : <Avatar author={session.role} size="small" />}
+          <h3 className="text-sm font-semibold text-fg">{isPlanner ? sessionWords(session) : <SessionName session={session} />}</h3>
           {signal !== null && (
             <span title={signal.title} data-live-by={session.live_by}>
               <Badge value={session.live_by}>{signal.label}</Badge>
@@ -98,7 +101,7 @@ export function SessionCard({ session, runs, now, inWorkspace }: { session: Live
       }
       note={
         <>
-          {[capitalized(session.role), ...placeWords(session, inWorkspace)].join(' · ')} · started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
+          {place !== '' && `${place} · `}started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
         </>
       }
       runs={runs}

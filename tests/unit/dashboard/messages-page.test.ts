@@ -1,5 +1,5 @@
 // The Messages page and an issue's Messages section, drawn from what the reads answer over a record the engine's own acts wrote.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
@@ -14,7 +14,7 @@ setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { MessagesView } = await import(path.join(WEB, "views", "messages", "index.ts"));
-const { clockWords, hearsWords, lettersOf } = await import(path.join(WEB, "views", "messages", "looks.tsx"));
+const { clockWords, hearsWords } = await import(path.join(WEB, "views", "messages", "looks.tsx"));
 const { IssuePage } = await import(path.join(WEB, "views", "issues", "IssuePage.tsx"));
 
 const RECORD_ID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/;
@@ -34,6 +34,7 @@ beforeEach(() => {
   for (const name of ["communication", "dashboard", "code graph"]) record.open(name);
 });
 afterEach(() => {
+  setSystemTime();
   delete globals.window;
   record.close();
 });
@@ -41,6 +42,8 @@ afterEach(() => {
 const shown = (html: string) => textOf(html, "|").replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replaceAll(/\|+/g, "|");
 const words = (html: string) => textOf(html).replaceAll("&#x27;", "'").replaceAll("&quot;", '"');
 const drawn = (client: QueryClient, element: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, element));
+/** The app names the logos in `html` say, in order. */
+const logos = (html: string) => [...html.matchAll(/<span role="img" aria-label="([^"]*)" title="\1"/g)].map(([, app]) => app);
 const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
 
 /** The page at `#/messages`, with `id` the thread its address names and `query` its filters. */
@@ -81,10 +84,8 @@ describe("the list", () => {
     const review = record.as("communication").request("Review the schema draft", "dashboard").id;
     record.as("dashboard").claim({ message: review });
     const html = page();
-    expect(items(html).map((item) => shown(item).split("|").filter(Boolean))).toEqual([
-      ["Review the schema draft", "Claimed by dashboard", "Request from communication to dashboard"],
-      ["Hold merges into dev", "Active", "Notice from communication to everyone"],
-    ]);
+    expect(items(html).map((item) => words(item))).toEqual(["Review the schema draftClaimed by dashboardRequest from communication to dashboard", "Hold merges into devActiveNotice from communication to everyone"]);
+    expect(items(html).map(logos)).toEqual([Array(3).fill("Claude Code"), ["Claude Code"]]);
     for (const item of items(html)) expect(item).toMatch(/data-thread-state="[^"]+"><svg[^>]*aria-hidden="true"/);
   });
 
@@ -180,13 +181,14 @@ describe("the user's messages", () => {
     expect(open).toMatch(/<span aria-hidden="true"[^>]*><svg/);
     expect(open).toContain("<strong>tasks</strong>");
     const readers = items(open.replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it");
-    expect(readers.map(words)[0]).toMatch(/^Claude Code · dashboard Read, .*\d\d:\d\d/);
+    expect(readers.map(words)[0]).toMatch(/^dashboard Read, .*\d\d:\d\d/);
     expect(readers.map(words).slice(1).sort()).toEqual([
-      "Claude Code · code graph Not read yet: reads it at its next turn",
-      "Claude Code · communication Not read yet: reads it at its next turn",
       "Host Quiet · Schema Not read yet: reads it when it starts or lists its messages",
+      "code graph Not read yet: reads it at its next turn",
+      "communication Not read yet: reads it at its next turn",
     ]);
     for (const reader of readers) expect(reader).toMatch(/^<li><svg/);
+    expect(readers.flatMap(logos)).toEqual(Array(3).fill("Claude Code"));
     expect(open).not.toMatch(/<(?:textarea|input)\b/);
     expect(words(html)).not.toMatch(/Host not recorded|broadcast/i);
     expect(words(html)).not.toMatch(RECORD_ID);
@@ -199,7 +201,7 @@ describe("the user's messages", () => {
     record.disconnect("gone");
     const { id } = record.user.notice("Stop starting tasks");
     const readers = items(thread(page(id)).replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it").map(words);
-    expect(readers).toContain("Codex · schema Not read yet: tmb wakes it if it is idle");
+    expect(readers).toContain("schema Not read yet: tmb wakes it if it is idle");
     expect(readers.filter((reader) => reader.includes("tmb wakes"))).toHaveLength(1);
   });
 
@@ -210,7 +212,7 @@ describe("the user's messages", () => {
     const open = thread(page(id));
     expect(words(open)).toMatch(/Ended, [^S]*\d\d:\d\d/);
     expect(buttons(open)).toEqual(["Send again"]);
-    expect(words(open)).toMatch(/Who has read itClaude Code · dashboard Read, /);
+    expect(words(open)).toMatch(/Who has read itdashboard Read, /);
     expect(words(open)).not.toContain("Not read yet");
     const unheard = record.user.notice("Never mind").id;
     record.user.end(unheard);
@@ -225,12 +227,12 @@ describe("an open thread", () => {
     const time = String.raw`[^|]*\d\d:\d\d[^|]*`;
     const lines = entries(html).map((entry) => words(entry));
     expect(lines).toHaveLength(5);
-    expect(lines[0]).toMatch(new RegExp(`^COClaude Code · communication ${time}The test job fails on dev\\.\\s*.*can fix it\\?Read by .*dashboard`, "s"));
+    expect(lines[0]).toMatch(new RegExp(`^communication ${time}The test job fails on dev\\.\\s*.*can fix it\\?Read by .*dashboard`, "s"));
     expect(lines[1]).toMatch(/^code graph claimed this, /);
     expect(lines[2]).toMatch(/^code graph handed this to dashboard, /);
     expect(lines.slice(3).join("\n")).toMatch(/dashboard marked this done, /);
-    expect(lines.slice(3).join("\n")).toMatch(/^DAClaude Code · dashboard .*Fixed: two test files had no timeout\.Not read by communication$/m);
-    expect(shown(thread(html))).toContain("Request from communication to everyone, about issue |Lint tests fail");
+    expect(lines.slice(3).join("\n")).toMatch(/^dashboard .*Fixed: two test files had no timeout\.Not read by communication$/m);
+    expect(words(thread(html))).toContain("Request from communication to everyone, about issue Lint tests fail");
     expect(thread(html)).toContain(`href="#/issues/${issue}"`);
     expect(thread(html)).toMatch(/data-thread-state="Done"><svg/);
   });
@@ -240,7 +242,7 @@ describe("an open thread", () => {
     const { id } = record.as("communication").notice("Hold merges into dev");
     const unread = () => words(thread(page(id))).slice(words(thread(page(id))).indexOf("Not read by"));
     expect(unread()).toContain("code graph: each reads it at its next turn");
-    expect(unread()).toEndWith("Not read by Schema: reads it when it starts or lists its messages");
+    expect(unread()).toEndWith("Not read by Host Quiet · Schema: reads it when it starts or lists its messages");
     record.tell("dashboard", "agy");
     expect(unread()).toBe("Not read by code graph: reads it at its next turn");
   });
@@ -327,44 +329,69 @@ describe("an open thread", () => {
 });
 
 describe("a session's name", () => {
-  test("stands with its app at the head of a message, and alone in the small lines, and no model is named", () => {
+  test("stands beside its app's logo at the head of a message and in the small lines, and no model is named", () => {
     record.open("d1", "Release Notes");
     record.used("d1", { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
     const { id } = record.as("d1").request("Who can review this?");
     record.as("code graph").claim({ message: id });
     const html = page(id);
-    expect(words(entries(html)[0]!)).toMatch(/^RNClaude Code · Release Notes \S/);
+    expect(words(entries(html)[0]!)).toMatch(/^Release Notes \S/);
     expect(words(items(html)[0]!)).toContain("Request from Release Notes to everyone");
+    expect(entries(html)[0]).toMatch(/<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code" class="[^"]*size-10/);
+    expect(words(html)).not.toContain("Claude Code");
     expect(html).not.toMatch(/opus/i);
   });
 
-  test("has its app beside it where two sessions share it, and its address too where the apps are the same", () => {
+  test("needs only the logo to tell it from one of that name on another app, and has its address beside it on the same one", () => {
     record.open("one", "Planner");
     record.open("two", "Planner", "codex");
     const { id } = record.as("one").request("Who can review this?");
     record.as("two").claim({ message: id });
-    const apart = page(id);
-    expect(words(items(apart)[0]!)).toContain("Claimed by Planner (Codex)");
-    expect(words(items(apart)[0]!)).toContain("Request from Planner (Claude Code) to everyone, with Planner (Codex)");
-    expect(words(entries(apart)[0]!)).toMatch(/^PLClaude Code · Planner \d/);
-    expect(words(entries(apart)[1]!)).toStartWith("Planner (Codex) claimed this");
+    const [apart] = items(page(id));
+    expect(words(apart!)).toEndWith("Claimed by PlannerRequest from Planner to everyone, with Planner");
+    expect(logos(apart!)).toEqual(["Codex", "Claude Code", "Codex"]);
+    expect(words(entries(page(id))[1]!)).toStartWith("Planner claimed this");
     record.open("three", "Planner", "codex");
     const alike = page(id);
-    expect(words(entries(alike)[0]!)).toMatch(/^PLClaude Code · Planner \d/);
-    expect(words(items(alike)[0]!)).toContain("Claimed by Planner (Codex, planner-2)");
+    expect(words(entries(alike)[0]!)).toMatch(/^Planner [^(]/);
+    expect(words(items(alike)[0]!)).toContain("Claimed by Planner (planner-2)");
     record.as("two").answer(id, "Reviewed");
-    expect(words(entries(page(id)).at(-2)!)).toMatch(/^PLCodex · Planner \(planner-2\) /);
+    expect(words(entries(page(id)).at(-2)!)).toMatch(/^Planner \(planner-2\) /);
   });
 
-  test("that starts with its app's words does not say the app again", () => {
+  test("has its app in words in the filter's menu, where no logo fits, when another app has a session of that name", () => {
+    record.open("one", "Planner");
+    record.open("two", "Planner", "codex");
+    record.as("one").notice("Hold merges");
+    record.as("two").notice("Go on");
+    expect(words(page())).toContain("Planner (Claude Code)");
+    expect(words(page())).toContain("Planner (Codex)");
+  });
+
+  test("tells two of one name on one app apart by when each started, before either has an address", () => {
+    for (const [session, at] of [["one", "2026-12-20T10:00:00.000Z"], ["two", "2026-12-20T11:00:00.000Z"]] as const) {
+      setSystemTime(new Date(at));
+      record.open(session, "Fix login", "codex");
+    }
+    setSystemTime();
+    const { id } = record.user.notice("Stop starting tasks");
+    const readers = items(thread(page(id)).replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it").map(words).filter((reader) => reader.startsWith("Fix login"));
+    expect(readers).toHaveLength(2);
+    for (const reader of readers) expect(reader).toMatch(/^Fix login \(started .*20.*:00.*\) Not read yet/);
+    expect(new Set(readers).size).toBe(2);
+  });
+
+  test("that says its app itself has a logo that does not say the app again", () => {
     record.open("bare", null, "codex");
     const { id } = record.as("bare").notice("Hold merges into dev");
     record.open("twin", "Codex");
     const html = page(id);
-    expect(words(entries(html)[0]!)).toMatch(/^COCodex \d/);
+    expect(words(entries(html)[0]!)).toMatch(/^Codex \S/);
+    expect(entries(html)[0]).toContain('<span aria-hidden="true" data-app-logo="codex"');
     expect(words(items(html)[0]!)).toContain("Notice from Codex to everyone");
-    const other = record.as("twin").notice("Later").id;
-    expect(words(items(page(other))[0]!)).toContain("Notice from Codex (Claude Code) to everyone");
+    const [other] = items(page(record.as("twin").notice("Later").id));
+    expect(words(other!)).toContain("Notice from Codex to everyone");
+    expect(logos(other!)).toEqual(["Claude Code"]);
   });
 
   test("is its address in the same form when its host shows none, and the filter keeps the address as its value", () => {
@@ -390,7 +417,7 @@ describe("a session whose name reads as the user", () => {
     const html = page(id);
     const quoted = textOf(`bro “${name}”`);
     expect(words(items(html)[0]!)).toContain(`Claimed by ${quoted}Request from ${quoted} to dashboard`);
-    expect(words(entries(html)[0]!)).toContain(`Claude Code · ${quoted} `);
+    expect(words(entries(html)[0]!)).toContain(`${quoted} `);
     expect(words(entries(html)[2]!)).toContain(`dashboard handed this to ${quoted}`);
     record.as("dashboard").request("Review the draft", record.thread(id).sender.address!);
     expect(words(items(page())[0]!)).toContain(`Request from dashboard to ${quoted}`);
@@ -400,7 +427,7 @@ describe("a session whose name reads as the user", () => {
     record.open("forged", "You");
     const { id } = record.user.notice("Stop starting tasks");
     record.tell("forged");
-    expect(words(thread(page(id)))).toMatch(/^You @all .*Claude Code · bro “You” Read, /s);
+    expect(words(thread(page(id)))).toMatch(/^You @all .*bro “You” Read, /s);
     expect(words(page(undefined, "session=you"))).toContain("Bro: bro “You”");
     record.as("forged").notice("Hold merges");
     const { address } = record.list().rows[0]!.sender;
@@ -416,12 +443,6 @@ describe("a session whose name reads as the user", () => {
 });
 
 describe("words", () => {
-  test("a sender's two letters are its first two words' initials, else its first two letters", () => {
-    const letters = (address: string | null, host = "claude-code", name: string | null = null) => lettersOf({ address, host, name, told_by: "name" });
-    expect(letters("dashboard-2", "codex", "Paper Review")).toBe("PR");
-    expect([letters("code-graph"), letters("communication"), letters("x"), letters(null, "codex"), letters(null)]).toEqual(["CG", "CO", "X", "CO", "CC"]);
-  });
-
   test("a time says its day unless it is today", () => {
     const now = new Date(2026, 11, 25, 15, 0);
     expect(clockWords(new Date(2026, 11, 25, 10, 4), now)).not.toContain("25");

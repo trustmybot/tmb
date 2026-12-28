@@ -41,33 +41,46 @@ describe("the Live page", () => {
   }));
   const text = textOf(html);
 
-  test("names each session's role and its repo, and that none is recorded", () => {
-    for (const words of ["Planner · No repo", "Planner · api"]) expect(text).toContain(words);
-    expect(text).not.toContain("Planner · shop");
+  const card = (extra: Partial<LiveSession>, host = "claude-code") => /data-live-session.*?<\/p>/s.exec(render(work({ sessions: [session("A", host, extra)] })))![0];
+  const heading = (extra: Partial<LiveSession>, host?: string) => textOf(/<h3.*?<\/h3>/s.exec(card(extra, host))![0]);
+
+  test("says where each planner's session works and never its role, as every card is a planner's", () => {
+    const lines = [...html.matchAll(/<p class="text-xs text-fg-muted">(.*?)<\/p>/gs)].map(([, line]) => textOf(line!));
+    expect(lines[0]).toStartWith("No repo · started ");
+    expect(lines[1]).toStartWith("api · started ");
+    expect(text).not.toContain("Planner");
   });
 
-  const heading = (extra: Partial<LiveSession>, host = "claude-code") => textOf(/<h3.*?<\/h3>/s.exec(render(work({ sessions: [session("A", host, extra)] })))![0]);
-
-  test("heads each session's card with its app and its name, and no model", () => {
-    expect([...html.matchAll(/<h3.*?<\/h3>/gs)].map(([found]) => textOf(found))).toEqual(["Claude Code · Dashboard", "Codex", "No session recorded"]);
+  test("a session of another role keeps its role's icon and word, with the bare logo before its name", () => {
+    const worker = card({ role: "worker", name: "Dashboard" }, "codex");
+    expect(worker).toMatch(/lucide-code-xml.*<h3[^>]*><span role="img" aria-label="Codex" title="Codex"[^>]*><svg.*<\/svg><\/span>Dashboard<\/h3>/s);
+    expect(textOf(worker)).toContain("Worker · No repo · started ");
   });
 
-  test("says the app once for a name that starts with it, and for a session with no name", () => {
+  test("heads each planner's card with its app's logo on the chip and its name, and no app or model in words", () => {
+    expect([...html.matchAll(/<h3.*?<\/h3>/gs)].map(([found]) => textOf(found))).toEqual(["Dashboard", "Codex", "No session recorded"]);
+    expect(card({ name: "Dashboard" })).toMatch(/<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code" class="[^"]*size-5[^"]*"><svg.*<h3[^>]*>Dashboard<\/h3>/s);
+    expect(card({ name: "Dashboard" })).not.toContain("lucide-cpu");
+  });
+
+  test("names a session with no name by its short name, and one with neither by its app", () => {
     expect(heading({ address: "codex-3" }, "codex")).toBe("Codex 3");
-    expect(heading({ name: "codex: billing", address: "codex-billing" }, "codex")).toBe("codex: billing");
-    expect(heading({ address: "codex-3" })).toBe("Claude Code · Codex 3");
-    expect(heading({ name: "Codexes" }, "codex")).toBe("Codex · Codexes");
-    expect(heading({ told_by: "address" })).toBe("Claude Code");
+    expect(heading({ address: "code-graph" })).toBe("Code Graph");
+    expect(heading({})).toBe("Claude Code");
+    expect(card({})).not.toContain("role=\"img\"");
   });
 
-  test("tells sessions of one name apart by the app, and by the address where they share that too", () => {
+  test("tells sessions of one name on one app apart by the address, else by when each started, and on two apps by the logo alone", () => {
     const planner = { name: "Planner", address: "planner-2" };
-    expect(heading({ ...planner, told_by: "app" }, "codex")).toBe("Codex · Planner");
-    expect(heading({ ...planner, told_by: "address" })).toBe("Claude Code · Planner (planner-2)");
+    expect(heading({ ...planner, told_by: "app" }, "codex")).toBe("Planner");
+    for (const told_by of ["address", "app_and_address"] as const) expect(heading({ ...planner, told_by })).toBe("Planner (planner-2)");
+    const unaddressed = [180, 240].map((minutes) => heading({ name: "Planner", told_by: "address", started_at: ago(minutes) }));
+    for (const words of unaddressed) expect(words).toMatch(/^Planner \(started .*\d\d?:\d\d.*\)$/);
+    expect(new Set(unaddressed).size).toBe(2);
   });
 
   test("marks a session whose name reads as the user", () => {
-    expect(heading({ name: "You" })).toBe("Claude Code · bro “You”");
+    expect(heading({ name: "You" })).toBe("bro “You”");
   });
 
   test("each run has its role, host, model, effort, linked task, its issue and hours and minutes", () => {
@@ -182,20 +195,22 @@ describe("the Live page's sessions", () => {
 
   test("in a workspace, shows where a session was launched before its repos", () => {
     const line = (extra: Partial<LiveSession>) => note(["api", "shop"], extra);
-    expect(line({ launch_folder: "." })).toContain("Planner · Whole workspace · started");
-    expect(line({ launch_folder: ".", repos: ["api", "shop"] })).toContain("Planner · Whole workspace · api, shop · started");
-    expect(line({ launch_folder: "shop/web" })).toContain("Planner · Folder shop/web · started");
-    expect(line({ launch_folder: "shop/web", repos: ["shop"] })).toContain("Planner · Folder shop/web · shop · started");
+    expect(line({ role: "reviewer", launch_folder: "." })).toContain("Reviewer · Whole workspace · started");
+    expect(line({ launch_folder: "." })).toContain("Whole workspace · started");
+    expect(line({ launch_folder: ".", repos: ["api", "shop"] })).toContain("Whole workspace · api, shop · started");
+    expect(line({ launch_folder: "shop/web" })).toContain("Folder shop/web · started");
+    expect(line({ launch_folder: "shop/web", repos: ["shop"] })).toContain("Folder shop/web · shop · started");
   });
 
   test("in a project of one repo, names a folder below the root and says nothing for the root", () => {
-    expect(note([], { launch_folder: "." })).toContain("Planner · started");
-    expect(note([], { launch_folder: "src/web" })).toContain("Planner · Folder src/web · started");
+    expect(note([], { launch_folder: "." })).toMatch(/Connectedstarted /);
+    expect(note([], { launch_folder: ".", role: "worker" })).toContain("Worker · started");
+    expect(note([], { launch_folder: "src/web" })).toContain("Folder src/web · started");
   });
 
   test("a session whose folder is not in the record reads as before in both", () => {
-    for (const repos of [[], ["api", "shop"]]) expect(note(repos, {})).toContain("Planner · No repo · started");
-    expect(note(["api", "shop"], { repos: ["api"] })).toContain("Planner · api · started");
+    for (const repos of [[], ["api", "shop"]]) expect(note(repos, {})).toContain("No repo · started");
+    expect(note(["api", "shop"], { repos: ["api"] })).toContain("api · started");
   });
 
   test("a session with no recent event keeps the time of its last event", () => {

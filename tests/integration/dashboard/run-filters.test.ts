@@ -153,7 +153,7 @@ describe("the three reads", () => {
 
 describe("the page", () => {
   const [LIST, SESSIONS, DAYS] = [1, 2, 3].map((nth) => `section:nth-of-type(${nth}) tbody tr[data-hover-highlight-row]`) as [string, string, string];
-  const [SESSION_RUNS, DAY_RUNS] = [`${SESSIONS} td:nth-child(5)`, `${DAYS} td:nth-child(2)`];
+  const [SESSION_RUNS, DAY_RUNS] = [`${SESSIONS} td:nth-child(4)`, `${DAYS} td:nth-child(2)`];
   const selectors = [LIST, SESSION_RUNS, DAY_RUNS];
   const counts = (step: RenderedStep) => [step.found[LIST]!.length, ...[SESSION_RUNS, DAY_RUNS].map((column) => step.found[column]!.reduce((sum, text) => sum + Number(text), 0))];
 
@@ -162,11 +162,14 @@ describe("the page", () => {
     expect(steps.map(counts)).toEqual(CASES.map(([, kept]) => [kept.length, kept.length, kept.length]));
   });
 
-  test("Per Session names each session first, tells those of one name apart, and has a dash for one with no name", () => {
-    const [HEADER, NAMES] = ["section:nth-of-type(2) thead th:first-child", `${SESSIONS} td:first-child`];
-    const [shown] = render([{ hash: "#/runs", texts: ["Per Session"], selectors: [HEADER, NAMES] }]);
+  test("Per Session names each session first, by its app's logo and its name, tells those of one name on one app apart, and has no Host column", () => {
+    const [HEADER, HEADERS, NAMES] = ["section:nth-of-type(2) thead th:first-child", "section:nth-of-type(2) thead th", `${SESSIONS} td:first-child`];
+    const logoOf = (app: string) => `${NAMES} [role=img][aria-label="${app}"][title="${app}"]`;
+    const [shown] = render([{ hash: "#/runs", texts: ["Per Session"], selectors: [HEADER, HEADERS, NAMES, ...["Claude Code", "Codex"].map(logoOf)] }]);
     expect(shown!.found[HEADER]).toEqual(["Session"]);
-    expect(shown!.found[NAMES]!.toSorted()).toEqual(["Claude Code 2", "Release Notes (Claude Code, release-notes-1)", "Release Notes (Claude Code, release-notes-2)", "Release Notes (Codex)", "—"]);
+    expect(shown!.found[NAMES]!.toSorted()).toEqual(["Claude Code", "Claude Code 2", "Release Notes", "Release Notes (release-notes-1)", "Release Notes (release-notes-2)"]);
+    expect(shown!.found[HEADERS]).not.toContain("Host");
+    expect(["Claude Code", "Codex"].map((app) => shown!.found[logoOf(app)]!.length)).toEqual([2, 1]);
   });
 
   test("a search typed in the box narrows all three at once, and the menus still offer every value it leaves", () => {

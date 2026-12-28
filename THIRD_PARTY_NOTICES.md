@@ -2,6 +2,10 @@
 
 tmb's own licence is in [LICENSE.md](LICENSE.md). This file holds the notices of third-party work copied into tmb's source.
 
+## App logos
+
+The logos of Claude, OpenAI and Antigravity, in `src/dashboard/web/shared/AppLogo.tsx`, are trademarks of Anthropic, OpenAI and Google. The dashboard uses them only to say which app a session runs in. No endorsement by these companies and no affiliation with them is implied, and tmb's licence does not cover the logos.
+
 ## Tabler Icons
 
 The drawing "user-hexagon" from [Tabler Icons](https://github.com/tabler/tabler-icons), in `src/dashboard/web/shared/UserHexagonIcon.tsx`.

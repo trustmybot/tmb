@@ -3506,7 +3506,7 @@ export class RecordQueries {
         const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
         const last_event_at = lastEvents.get(String(s.id)) ?? String(s.started_at);
         const live_by = liveBy({ id: String(s.id), host: String(s.host), last_event_at });
-        return { ...s, ...names.now(String(s.id)), repos: worked, last_event_at, live: live_by !== null, live_by } as LiveSession;
+        return { ...names.now(String(s.id)), ...s, repos: worked, last_event_at, live: live_by !== null, live_by } as LiveSession;
       })
       .filter((s) => repo === undefined || named.has(s.id) || s.repos.includes(repo))
       .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at));

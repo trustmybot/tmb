@@ -1,6 +1,7 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
 export { ESTIMATE_MARK, estimatesIn, sumSourceWords } from './amountSource.ts';
 export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
+export { AppLogo } from './AppLogo.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
 export { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
@@ -9,7 +10,9 @@ export { entryHref, FoldsProvider, useFold, useFolds } from './folds.tsx';
 export { Facts, joinedFacts } from './Facts.tsx';
 export { deliveryWords, shareLine, taskCount } from './taskWords.ts';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
-export { addressName, ownName, sessionHeading, sessionName, wordsIn, YOU } from './sessionNames.ts';
+export { clockTime, dayAndClock } from './dayAndClock.ts';
+export { SessionName } from './SessionName.tsx';
+export { addressName, isAppInWords, sessionText, sessionWords, YOU } from './sessionNames.ts';
 export { SmallTaskRow, TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
 export { Dialog } from './Dialog.tsx';

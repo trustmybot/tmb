@@ -45,7 +45,7 @@ describe("a thread", () => {
     const { id } = record.user.notice("Stop starting tasks");
     record.tell("beta");
     record.user.end(id);
-    const theUser = { is_user: true, address: null, host: null, name: null, told_by: null };
+    const theUser = { is_user: true, address: null, host: null, name: null, started_at: null, told_by: null };
     const { thread, messages } = record.detail(id)!;
     expect(messages[0]!.read_by[0]!.read_at <= messages[0]!.events[0]!.at).toBe(true);
     expect(thread).toMatchObject({ title: "Stop starting tasks", kind: "notice", state: "lifted", sender: theUser, to: null, sessions: [] });
@@ -154,7 +154,7 @@ describe("a thread", () => {
     const { id } = record.as("alpha").notice("Hold merges");
     record.open("nameless", null, "codex");
     record.tell("nameless");
-    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, told_by: "name", read_at: expect.any(String) as unknown as string }]);
+    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, started_at: expect.any(String) as unknown as string, told_by: "name", read_at: expect.any(String) as unknown as string }]);
   });
 
   test("the record does not hold is null, and an answer's id names no thread", () => {
@@ -324,13 +324,13 @@ describe("a session", () => {
   test("shares its name with another: its app tells it, and its address too where the apps are the same", () => {
     record.open("one", "Dashboard");
     record.open("two", "dashboard", "codex");
-    const expected = { name: "Dashboard", address: "dashboard", host: "claude-code" };
+    const expected = { name: "Dashboard", address: "dashboard", host: "claude-code", started_at: expect.any(String) as unknown as string };
     expect(sent("one").thread.sender).toEqual({ ...expected, told_by: "app" });
     expect(sent("one").messages[0]!.sender).toEqual({ ...expected, told_by: "app" });
     record.open("three", "Dashboard", "codex");
     expect(sent("one").thread.sender.told_by).toBe("app");
-    expect(sent("two").thread.sender).toMatchObject({ address: "dashboard-2", told_by: "address" });
-    expect(sent("three").messages[0]!.sender).toMatchObject({ address: "dashboard-3", told_by: "address" });
+    expect(sent("two").thread.sender).toMatchObject({ address: "dashboard-2", told_by: "app_and_address" });
+    expect(sent("three").messages[0]!.sender).toMatchObject({ address: "dashboard-3", told_by: "app_and_address" });
     expect(sent("alpha").thread.sender.told_by).toBe("name");
   });
 

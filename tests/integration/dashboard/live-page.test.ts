@@ -26,7 +26,7 @@ test("shows runs of two hosts under their sessions, and the seed's old run that 
   expect(read.sessions.map((s) => `${s.host} ${s.launch_folder}`).sort()).toEqual(["claude-code null", "codex ."]);
   expect(read.runs.map((r) => [r.role, r.stalled])).toEqual([["worker", false], ["worker", false], ["planner", true]]);
 
-  const [shown] = renderSteps(base, [{ hash: "#/live", texts: ["Live Sessions", "Open Tasks", "Claude Code", "Codex", "Planner · started", "Planner · No repo", "No session recorded", "No event for", SEED.taskTitle], selectors: ['[data-run-state="running"]', '[data-run-state="no_event"]'] }]);
+  const [shown] = renderSteps(base, [{ hash: "#/live", texts: ["Live Sessions", "Open Tasks", "Claude Code", "Codex", "started", "No repo · started", "No session recorded", "No event for", SEED.taskTitle], selectors: ['[data-run-state="running"]', '[data-run-state="no_event"]'] }]);
   expect(shown!.found['[data-run-state="running"]']).toHaveLength(2);
   expect(shown!.found['[data-run-state="no_event"]']).toHaveLength(1);
 });

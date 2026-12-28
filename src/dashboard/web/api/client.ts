@@ -465,9 +465,10 @@ export interface FailedRemoteCheck {
 
 /**
  * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
- * `told_by` is what tells it from the project's other sessions: its name, or beside it its app, which is its host, or its address too.
+ * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
+ * One with no address is told by `started_at` in its place.
  */
-export type NamedSession = { address: string | null; host: string; name: string | null; told_by: 'name' | 'app' | 'address' };
+export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: 'name' | 'app' | 'address' | 'app_and_address' };
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
 export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
 /** The issue or the pull request an outside change was made to. */

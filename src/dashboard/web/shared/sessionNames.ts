@@ -1,5 +1,6 @@
-// How every page says which session it means: by the app it runs in and its name.
+// The words for a session, beside its app's logo or alone where only plain text fits.
 import type { NamedSession } from '../api/index.ts';
+import { dayAndClock } from './dayAndClock.ts';
 import { hostWords } from './hosts.ts';
 import { capitalized } from './taskState.ts';
 
@@ -18,10 +19,10 @@ const broName = (name: string): string => (READS_AS_YOU.test(name.normalize('NFK
 const addressWords = (address: string): string => address.split('-').map(capitalized).join(' ');
 export const addressName = (address: string): string => broName(addressWords(address));
 
-export const wordsIn = (name: string): string[] => name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const wordsIn = (name: string): string[] => name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** The name a session's host shows, else its address in words; null when it has neither. */
-export const ownName = ({ name, address }: NamedSession): string | null => name ?? (address === null ? null : addressWords(address));
+const ownName = ({ name, address }: NamedSession): string | null => name ?? (address === null ? null : addressWords(address));
 
 /** Whether the name starts with the app's own words, as "Codex 3" does. */
 function saysApp(name: string, app: string): boolean {
@@ -34,20 +35,28 @@ const named = (name: string, beside: readonly string[]): string => {
   return told.length === 0 ? name : `${name} (${told.join(', ')})`;
 };
 
-const addressBeside = ({ told_by, address }: NamedSession): string[] => (told_by === 'address' && address !== null ? [address] : []);
-
-/** A session in a small line: its name, and in parentheses what tells it from another session of that name; its app when it has no name. */
-export function sessionName(session: NamedSession): string {
-  const [name, app] = [ownName(session), hostWords(session.host)];
-  if (name === null) return app;
-  const isAppTold = session.told_by !== 'name' && !saysApp(name, app);
-  return named(broName(name), [...(isAppTold ? [app] : []), ...addressBeside(session)]);
+/** Whether the session's own words say its app: its name starts with the app's, or it has no name but the app's. */
+export function isAppInWords(session: NamedSession): boolean {
+  const name = ownName(session);
+  return name === null || saysApp(name, hostWords(session.host));
 }
 
-/** A session as a heading says it, by app and name: "Codex · Dashboard", or "Codex 3" for a name that says its app itself. */
-export function sessionHeading(session: NamedSession): string {
-  const [name, app] = [ownName(session), hostWords(session.host)];
-  if (name === null) return app;
-  const told = named(broName(name), addressBeside(session));
-  return saysApp(name, app) ? told : `${app} · ${told}`;
+/** What tells it from another session of its name on its app: its address, else when it started. */
+function besideWords({ told_by, address, started_at }: NamedSession): string[] {
+  if (told_by !== 'address' && told_by !== 'app_and_address') return [];
+  return [address ?? `started ${dayAndClock(new Date(started_at), new Date())}`];
+}
+
+const nameOrApp = (session: NamedSession): string => {
+  const name = ownName(session);
+  return name === null ? hostWords(session.host) : broName(name);
+};
+
+/** A session in the words that follow its app's logo: its name, else its app, and in parentheses what tells it from another of that name on that app. */
+export const sessionWords = (session: NamedSession): string => named(nameOrApp(session), besideWords(session));
+
+/** A session where only plain text fits: its words, with its app in parentheses when another app has a session of that name. */
+export function sessionText(session: NamedSession): string {
+  const isAppTold = (session.told_by === 'app' || session.told_by === 'app_and_address') && !isAppInWords(session);
+  return named(nameOrApp(session), [...(isAppTold ? [hostWords(session.host)] : []), ...besideWords(session)]);
 }
