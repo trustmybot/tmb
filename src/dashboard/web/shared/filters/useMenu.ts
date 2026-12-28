@@ -87,6 +87,10 @@ export function useMenu(role: MenuItemRole, startsOpen = false, onClose?: (outco
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       setOpen(true);
+    } else if (open && e.key === 'Escape') {
+      // A menu with no item leaves the focus on its button.
+      e.preventDefault();
+      close('dropped');
     }
   };
   const onMenuKey = (e: KeyboardEvent) => {
