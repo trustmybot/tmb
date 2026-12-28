@@ -32,6 +32,21 @@ export const Mark = ({ children }: { children?: ReactNode }) => (
   </span>
 );
 
+/** What the rows draw for a value, null for a value with none and for any. */
+export const markOf = (field: FilterField, value: string | null): ReactNode => (value === null ? null : (field.mark?.(value) ?? null));
+
+/** What a filter's button says of the values chosen, `inFull` naming each of several; null while none is. */
+export function chosenLook(field: FilterField, chosen: readonly string[]): { text: string; inFull: string; mark: ReactNode } | null {
+  const [first, ...others] = chosen;
+  if (first === undefined) return null;
+  if (others.length > 0) {
+    const text = `${chosen.length} chosen`;
+    return { text, inFull: `${text} (${chosen.map((v) => valueName(field, v)).join(', ')})`, mark: null };
+  }
+  const mark = markOf(field, first);
+  return { text: valueName(field, first), inFull: valueName(field, first), mark: mark !== null && <Mark>{mark}</Mark> };
+}
+
 export function FilterMenu({ field, options, chosen, onChange, iconOnly = false, startsOpen = false, onOpen }: FilterMenuProps) {
   const role = field.multi ? 'menuitemcheckbox' : 'menuitemradio';
   const state = useMenu(role, startsOpen);
@@ -50,22 +65,19 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
     close();
     onChange(value === null ? [] : [value]);
   };
-  const summary = chosen.length === 0 ? null : chosen.length === 1 ? valueName(field, chosen[0]!) : `${chosen.length} chosen`;
+  const summary = chosenLook(field, chosen);
   const entries: Array<{ key: string; name: string; value: string | null; count?: number; checked: boolean }> = [
     ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: chosen.length === 0 }]),
     ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: chosen.includes(o.value) })),
   ];
-  const markOf = (value: string | null) => (value === null ? null : (field.mark?.(value) ?? null));
-  const isMarked = entries.some((e) => markOf(e.value) !== null);
-  const chosenMark = chosen.length === 1 ? markOf(chosen[0]!) : null;
-  const summaryMark = chosenMark !== null && <Mark>{chosenMark}</Mark>;
+  const isMarked = entries.some((e) => markOf(field, e.value) !== null);
   const choices = (
     <>
       {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
       {entries.map((e) => (
         <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
           <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
-          {isMarked && <Mark>{markOf(e.value)}</Mark>}
+          {isMarked && <Mark>{markOf(field, e.value)}</Mark>}
           <span className="min-w-0 flex-1 truncate">{e.name}</span>
           {e.count !== undefined && <span className="pl-3 text-xs font-normal text-fg-muted tabular-nums">{e.count}</span>}
         </button>
@@ -74,11 +86,10 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   );
   const menuName = filterName(field);
   const TriggerIcon = field.icon;
-  const inFull = chosen.length > 1 ? `${summary} (${chosen.map((v) => valueName(field, v)).join(', ')})` : summary;
   return (
     <div ref={root} className="relative shrink-0" data-filter-menu={field.key} data-tour={`filter-${field.key}`}>
       {iconOnly ? (
-        <IconMenu state={state} icon={field.icon} name={inFull ? `${menuName}: ${inFull}` : menuName} menuName={menuName} value={summary} mark={summaryMark}>
+        <IconMenu state={state} icon={field.icon} name={summary ? `${menuName}: ${summary.inFull}` : menuName} menuName={menuName} value={summary}>
           {choices}
         </IconMenu>
       ) : (
@@ -95,8 +106,8 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
           >
             <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
-            {summaryMark}
-            {summary && <span className="min-w-0 truncate font-semibold">{summary}</span>}
+            {summary?.mark}
+            {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
             <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
           </button>
           <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} className={`${MENU_POPOVER} left-0 min-w-full`}>

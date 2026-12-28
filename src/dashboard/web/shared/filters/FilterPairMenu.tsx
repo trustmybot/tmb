@@ -8,17 +8,23 @@ import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { type CSSProperties, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
 import { SETTLE_MS, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
-import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type ListField, occurringOptions, valueName } from './facets.ts';
-import { FILTER_TRIGGER } from './FilterMenu.tsx';
+import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type ListField, occurringOptions, type PairedFields } from './facets.ts';
+import { chosenLook, FILTER_TRIGGER, Mark, markOf } from './FilterMenu.tsx';
+import { IconTrigger } from './IconMenu.tsx';
 import { usePopoverLeft } from './useMenu.ts';
 
 export interface FilterPairMenuProps {
-  fields: readonly [FilterField, FilterField];
+  fields: PairedFields;
   /** The rows the page's search leaves, and every field that narrows them with what is chosen in each. */
   rows: readonly Row[];
   narrowing: readonly ListField[];
   choice: FilterChoice;
   onApply: (changes: readonly ChoiceChange[]) => void;
+  /** Draws the button as both fields' icons alone, with what is chosen beside them only while something is. */
+  iconOnly?: boolean;
+  startsOpen?: boolean;
+  /** Told each time the popover opens. */
+  onOpen?: () => void;
 }
 
 /** A wheel's turned value, null for any; a field not turned keeps what the address holds. */
@@ -26,12 +32,14 @@ type Draft = Record<string, string | null>;
 
 const anyName = (field: FilterField) => `Any ${field.label.toLowerCase()}`;
 
-const chosenName = (field: FilterField, chosen: readonly string[]) => (chosen.length === 0 ? anyName(field) : chosen.length === 1 ? valueName(field, chosen[0]!) : `${chosen.length} chosen`);
+const chosenName = (field: FilterField, chosen: readonly string[]) => chosenLook(field, chosen)?.text ?? anyName(field);
+
+export const pairName = ([first, second]: PairedFields) => `${first.label} and ${second.label.toLowerCase()}`;
 
 const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v) => b.includes(v));
 
-export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: FilterPairMenuProps) {
-  const [open, setOpen] = useState(false);
+export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, iconOnly = false, startsOpen = false, onOpen }: FilterPairMenuProps) {
+  const [open, setOpen] = useState(startsOpen);
   const [draft, setDraft] = useState<Draft>({});
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -40,6 +48,12 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: Fil
   const valuesOf = (field: FilterField, from: FilterChoice) => from[field.key] ?? [];
   const names = fields.map(({ label }) => label).join(' · ');
   const isChosen = fields.some((field) => valuesOf(field, choice).length > 0);
+
+  const opened = useRef(onOpen);
+  opened.current = onOpen;
+  useEffect(() => {
+    if (open) opened.current?.();
+  }, [open]);
 
   const rest = useRef(() => {});
   rest.current = () => {
@@ -67,30 +81,42 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: Fil
     const options = occurringOptions(rows, narrowing, drafted, field);
     const chosen = valuesOf(field, drafted);
     const at = chosen.length === 1 ? 1 + options.findIndex(({ value }) => value === chosen[0]) : 0;
-    const items = [{ key: ANY_VALUE, label: anyName(field), after: false }, ...options.map(({ value, name }) => ({ key: value, label: name, title: name, after: false }))];
+    const markFor = (value: string | null) => field.mark && <Mark>{markOf(field, value)}</Mark>;
+    const items = [{ key: ANY_VALUE, label: anyName(field), mark: markFor(null), after: false }, ...options.map(({ value, name }) => ({ key: value, label: name, title: name, mark: markFor(value), after: false }))];
     return <WheelPicker key={field.key} label={field.label} takesFocus={takesFocus} items={items} at={at} onTurn={(to) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value })} />;
   };
 
   const TriggerIcon = first.icon;
+  const dialogName = `Filter by ${pairName(fields).toLowerCase()}`;
+  const inForce = fields.flatMap((field) => {
+    const look = chosenLook(field, valuesOf(field, choice));
+    return look ? [{ ...look, said: `${field.label}: ${look.inFull}` }] : [];
+  });
+  const buttonName = [dialogName, inForce.map(({ said }) => said).join(', ')].filter(Boolean).join('. ');
+  const toggle = () => (open ? close(false) : setOpen(true));
   return (
     <div ref={root} className="tmb-filter-pair relative shrink-0" style={{ '--tmb-filter-pair-left': `${left}px` } as CSSProperties} data-filter-pair={`${first.key}+${second.key}`} data-tour={`filter-${first.key}`}>
-      <button
-        ref={trigger}
-        type="button"
-        className={FILTER_TRIGGER}
-        data-tour={`filter-${second.key}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => (open ? close(false) : setOpen(true))}
-        onKeyDown={onTriggerKey}
-      >
-        <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-        <span className={`shrink-0 whitespace-nowrap ${isChosen ? 'text-fg-muted' : ''}`}>{names}</span>
-        {isChosen && <span className="min-w-0 truncate font-semibold">{fields.map((field) => chosenName(field, valuesOf(field, choice))).join(' · ')}</span>}
-        <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
-      </button>
+      {iconOnly ? (
+        <IconTrigger ref={trigger} icons={[first.icon, second.icon]} name={buttonName} values={inForce} opens="dialog" open={open} tour={`filter-${second.key}`} onClick={toggle} onKeyDown={onTriggerKey} />
+      ) : (
+        <button
+          ref={trigger}
+          type="button"
+          className={FILTER_TRIGGER}
+          data-tour={`filter-${second.key}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={toggle}
+          onKeyDown={onTriggerKey}
+        >
+          <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+          <span className={`shrink-0 whitespace-nowrap ${isChosen ? 'text-fg-muted' : ''}`}>{names}</span>
+          {isChosen && <span className="min-w-0 truncate font-semibold">{fields.map((field) => chosenName(field, valuesOf(field, choice))).join(' · ')}</span>}
+          <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+        </button>
+      )}
       {open && (
-        <WheelPickerWindow name={`Filter by ${first.label.toLowerCase()} and ${second.label.toLowerCase()}`} onEnter={() => close(true)} onClose={close}>
+        <WheelPickerWindow name={dialogName} onEnter={() => close(true)} onClose={close}>
           {fields.map(({ key, label }) => (
             <span key={key} aria-hidden="true" className="tmb-filter-pair-heading">
               {label}

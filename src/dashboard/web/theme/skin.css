@@ -1897,6 +1897,12 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .tmb-filter-pair .tmb-wheel-picker-item[data-marked] {
+    display: flex;
+    align-items: center;
+    gap: var(--tmb-calendar-space-small);
+    text-align: start;
+  }
   .tmb-filter-pair-heading {
     overflow: hidden;
     color: var(--fgColor-muted);

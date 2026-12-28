@@ -7,6 +7,7 @@ import {
   BILLING_FIELD,
   FilteredEmpty,
   type FilterField,
+  type FilterPair,
   goQuery,
   intentField,
   intentsIn,
@@ -64,6 +65,13 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
 
 export const ISSUE_FILTERS = issueFilters([], null);
 
+/** The filters that share one button, each pair in the place of whichever of its two stands first. */
+export const ISSUE_FILTER_PAIRS: readonly FilterPair[] = [
+  ['status', 'priority'],
+  ['type', 'label'],
+  ['author', 'assignee'],
+];
+
 /** The tone of each of the engine's status categories; none of them means failed. */
 const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
 
@@ -116,6 +124,7 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
             <ListHeader
               list={query}
               filters={fields}
+              pairs={ISSUE_FILTER_PAIRS}
               rows={searched}
               searchLabel="Search issues"
               searchPlaceholder="Search by title, label, milestone or id"

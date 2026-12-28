@@ -2,11 +2,11 @@
 import { MilestoneIcon } from '@primer/octicons-react';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useId, useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
-import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, type PinnedRows, PINNED_LABEL, plannerColumn, plannersOf, type TableSort, time, type Tone, unpinned, useOrderedRows } from '../../shared/index.ts';
-import { Box, Label } from '../../ui/index.ts';
+import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, type PinnedRows, PINNED_LABEL, plannerColumn, plannersOf, type TableSort, type Tone, unpinned, useOrderedRows } from '../../shared/index.ts';
+import { Box, Label, RelativeTime } from '../../ui/index.ts';
 import { ISSUE_LIST_COLUMNS, SubIssues, TaskCount } from './issueColumns.tsx';
 import { IssueStatusCircle } from './IssueStatusCircle.tsx';
-import { capitalized, NEWEST_FIRST } from './issueWords.ts';
+import { NEWEST_FIRST } from './issueWords.ts';
 import { Named } from './NamedIcon.tsx';
 import { RemoteIssue, SyncMark } from './remote.tsx';
 import { SelectBox } from './SelectBox.tsx';
@@ -43,18 +43,13 @@ function FactsLine({ issue, ageBy }: { issue: Row; ageBy: 'opened_at' | 'updated
   const taskCount = Number(issue['task_count'] ?? 0);
   return (
     <div data-issue-facts="" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-      {present(issue['priority']) && <span>{capitalized(String(issue['priority']))}</span>}
       {present(issue['type']) && <TypeIcon type={String(issue['type'])} />}
       <span className="inline-flex min-w-0 items-center gap-1 tabular-nums">
         <SyncMark row={issue} />
         <RemoteIssue row={issue} />
       </span>
       {authorOf(issue) !== null && authorCell(issue)}
-      {present(issue[ageBy]) && (
-        <span>
-          {ageBy === 'updated_at' ? 'updated' : 'opened'} {time(ageBy)(issue)}
-        </span>
-      )}
+      {present(issue[ageBy]) && <RelativeTime value={issue[ageBy]} event={ageBy === 'updated_at' ? 'Updated' : 'Opened'} />}
       {present(issue['milestone']) && (
         <span className="inline-flex min-w-0 items-center gap-1" title="Milestone">
           <MilestoneIcon size={14} aria-hidden="true" className="shrink-0" />

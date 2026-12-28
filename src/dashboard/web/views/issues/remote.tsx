@@ -56,10 +56,9 @@ export function SyncStatusLook({ status }: { status: SyncStatusName }) {
   );
 }
 
-/** The issue's sync status where space is short: Synced is its icon alone, beside the number, and any other keeps its word. */
+/** The issue's sync status where space is short: its icon alone, named. */
 export function SyncMark({ row }: { row: Row }) {
   const status = syncStatus(row);
-  if (status !== 'synced') return <SyncStatusLook status={status} />;
   return (
     <Named name={SYNC_LOOK[status].name} data-sync-status={status}>
       <SyncShape status={status} />

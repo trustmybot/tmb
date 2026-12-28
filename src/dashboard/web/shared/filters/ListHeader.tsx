@@ -1,4 +1,4 @@
-// A list's own header, one flat bar at the top of its card: the search and the tabs, then a button per filter, Sort and the page's actions.
+// A list's own header, one flat bar at the top of its card: the search and the tabs, then a button per filter or pair of filters, Sort and the page's actions.
 // With no room for them in one row, the tabs, the search and the actions stand in a row over the filters and Sort.
 // While its own width has no room for every filter, those not in force go from the end into one More menu.
 // While rows are being selected, buttons that change them stand in place of the filters, Sort and the page's actions.
@@ -7,9 +7,10 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 're
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
 import { ExpandingSearch, MENU_ITEM } from '../../ui/index.ts';
-import { facetOptions, type FieldIcon, type FilterField } from './facets.ts';
+import { facetOptions, type FieldIcon, type FilterField, type FilterPair, type PairedFields, pairedFields } from './facets.ts';
 import { CLEAR_ALL } from './FilterBar.tsx';
 import { FilterMenu } from './FilterMenu.tsx';
+import { FilterPairMenu, pairName } from './FilterPairMenu.tsx';
 import { queryHref } from './hashQuery.ts';
 import { type HeaderLayout, headerLayout } from './headerLayout.ts';
 import { IconMenu } from './IconMenu.tsx';
@@ -22,10 +23,14 @@ export interface HeaderButton {
   key: string;
   label: string;
   icon: FieldIcon;
+  /** The second filter's icon, for a button two filters share. */
+  pairIcon?: FieldIcon;
+  /** It always stands in the header, as a filter in force does. */
+  isKept?: boolean;
   disabled?: boolean;
   /** What choosing it in More does, for one that opens no menu; left out, its menu opens in the bar. */
   onPress?: () => void;
-  /** The button, whose root says its key as `data-header-button` or, a filter's, as `data-filter-menu`. */
+  /** The button, whose root says its key as `data-header-button` or, a filter's, as `data-filter-menu`, or a pair's, as `data-filter-pair`. */
   render: (menu: { startsOpen: boolean; onOpen: () => void }) => ReactNode;
 }
 
@@ -41,6 +46,8 @@ export interface ListHeaderProps {
   list: ListQuery;
   /** The filters, in the order their buttons stand. */
   filters: readonly FilterField[];
+  /** The filters that share one button, in the place of whichever of the two stands first. */
+  pairs?: readonly FilterPair[];
   /** The rows the search leaves, which the menus count. */
   rows: readonly Row[];
   searchLabel: string;
@@ -55,7 +62,7 @@ export interface ListHeaderProps {
 
 const widthOf = (el: Element | null | undefined) => Math.ceil(el?.getBoundingClientRect().width ?? 0);
 
-const keyOf = (el: Element) => el.getAttribute('data-filter-menu') ?? el.getAttribute('data-header-button');
+const keyOf = (el: Element) => el.getAttribute('data-filter-menu') ?? el.getAttribute('data-filter-pair') ?? el.getAttribute('data-header-button');
 
 function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[]; menuName: string; onPick: (key: string) => void }) {
   const state = useMenu('menuitem');
@@ -64,12 +71,16 @@ function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[];
     if (onPress) onPress();
     else onPick(key);
   };
+  const hasPair = buttons.some(({ pairIcon }) => pairIcon);
   return (
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
       <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
         {buttons.map((button) => (
           <button key={button.key} type="button" role="menuitem" tabIndex={-1} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
-            <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+            <span aria-hidden="true" className={`inline-flex shrink-0 items-center gap-0.5 text-fg-muted ${hasPair ? 'w-7.5' : ''}`}>
+              <button.icon size={14} aria-hidden="true" className="shrink-0" />
+              {button.pairIcon && <button.pairIcon size={14} aria-hidden="true" className="shrink-0" />}
+            </span>
             <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>
         ))}
@@ -98,7 +109,7 @@ function useButtonInUse(buttons: { current: HTMLElement | null }) {
   return [inUse, setInUse] as const;
 }
 
-export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
+export function ListHeader({ list, filters, pairs = [], rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
   const row = useRef<HTMLDivElement>(null);
   const selectBox = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
@@ -106,23 +117,47 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
   const actionsBox = useRef<HTMLDivElement>(null);
   const [inUse, setInUse] = useButtonInUse(buttons);
   const [layout, setLayout] = useState<HeaderLayout>({ compact: false, stacked: false, shown: filters.length });
-  const filterButtons = filters.map((field): HeaderButton => ({
+  const isInForce = ({ key }: FilterField) => (list.choice[key] ?? []).length > 0;
+  const menuButton = (field: FilterField): HeaderButton => ({
     key: field.key,
     label: field.label,
     icon: field.icon,
+    isKept: isInForce(field),
     render: (menu) => <FilterMenu key={field.key} iconOnly field={field} options={facetOptions(rows, list.narrowing, list.choice, field)} chosen={list.choice[field.key] ?? []} onChange={(values) => list.setValues(field, values)} {...menu} />,
-  }));
+  });
+  const pairButton = (fields: PairedFields): HeaderButton => {
+    const key = fields.map((field) => field.key).join('+');
+    return {
+      key,
+      label: pairName(fields),
+      icon: fields[0].icon,
+      pairIcon: fields[1].icon,
+      isKept: fields.some(isInForce),
+      render: (menu) => <FilterPairMenu key={key} iconOnly fields={fields} rows={rows} narrowing={list.narrowing} choice={list.choice} onApply={list.setChoices} {...menu} />,
+    };
+  };
+  const paired = pairedFields(filters, pairs);
+  const filterButtons = filters.flatMap((field) => {
+    const pair = paired.find((fields) => fields.includes(field));
+    if (!pair) return [menuButton(field)];
+    return field === filters.find((other) => pair.includes(other)) ? [pairButton(pair)] : [];
+  });
   const offered = selecting?.buttons ?? filterButtons;
-  const isKept = ({ key }: HeaderButton) => key === inUse || (selecting === null && (list.choice[key] ?? []).length > 0);
+  const isKept = (button: HeaderButton) => button.key === inUse || button.isKept === true;
   const loose = offered.filter((button) => !isKept(button));
   const folded = loose.slice(layout.shown);
+  /** The last widths read of a button that is one icon alone, and of one that is two: a folded button has none to read. */
+  const iconWidths = useRef({ one: 0, two: 0 });
 
   const fit = () => {
     const header = widthOf(row.current);
     if (header === 0 || !row.current || !buttons.current) return;
     const each = [...buttons.current.children];
     const buttonOf = (key: string) => each.find((el) => keyOf(el) === key);
-    const iconAlone = loose.map(({ key }) => buttonOf(key)).find((el) => el !== undefined) ?? each.find((el) => el.hasAttribute('data-more-filters'));
+    const looseWidth = (hasTwo: boolean) => widthOf(loose.filter(({ pairIcon }) => (pairIcon !== undefined) === hasTwo).map(({ key }) => buttonOf(key)).find((el) => el !== undefined));
+    const one = looseWidth(false) || widthOf(each.find((el) => el.hasAttribute('data-more-filters'))) || iconWidths.current.one;
+    const two = looseWidth(true) || iconWidths.current.two || one;
+    iconWidths.current = { one, two };
     const next = headerLayout(
       {
         header,
@@ -133,9 +168,9 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
         kept: offered.filter(isKept).map(({ key }) => widthOf(buttonOf(key))),
         after: each.filter((el) => el.hasAttribute('data-after-filters')).map(widthOf),
         actions: widthOf(actionsBox.current),
-        button: widthOf(iconAlone),
+        button: one,
       },
-      loose.length,
+      loose.map(({ pairIcon }) => (pairIcon ? two : one)),
     );
     if (next.compact !== layout.compact || next.stacked !== layout.stacked || next.shown !== layout.shown) setLayout(next);
   };

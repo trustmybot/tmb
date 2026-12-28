@@ -185,4 +185,13 @@ export const occurringOptions = (rows: readonly Row[], fields: readonly ListFiel
 /** Two filters a reader narrows together, by their keys: they share one button in the filter bar, which opens a wheel picker for each. */
 export type FilterPair = readonly [string, string];
 
+export type PairedFields = readonly [FilterField, FilterField];
+
+/** The declared pairs whose two filters are both among `offered`. */
+export const pairedFields = (offered: readonly ListField[], pairs: readonly FilterPair[]): readonly PairedFields[] =>
+  pairs.flatMap((keys) => {
+    const [first, second] = keys.map((key) => offered.find((f): f is FilterField => f.key === key && !isNumberField(f)));
+    return first && second ? [[first, second] as const] : [];
+  });
+
 export type ChoiceChange = readonly [field: ListField, values: string[]];

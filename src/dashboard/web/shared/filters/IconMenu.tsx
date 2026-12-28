@@ -1,5 +1,5 @@
 // A button that is an icon alone, named by its tooltip and to a screen reader, with a value in words beside it while there is one to say, and the menu it opens.
-import { type ReactNode, useId } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode, type RefObject, useId } from 'react';
 import type { FieldIcon } from './facets.ts';
 import { type useMenu, usePopoverLeft } from './useMenu.ts';
 
@@ -9,42 +9,78 @@ export const BAR_BUTTON =
 
 export const MENU_POPOVER = 'absolute top-full z-50 mt-1.5 max-h-[60vh] overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)';
 
+/** A value in force, shown beside the icon and cut when long, with what is drawn before it. */
+export interface ShownValue {
+  text: string;
+  mark?: ReactNode;
+}
+
+interface IconTriggerProps {
+  ref: RefObject<HTMLButtonElement | null>;
+  /** Several stand close together, as one button's. */
+  icons: readonly FieldIcon[];
+  /** The tooltip and accessible name, with the values in full. */
+  name: string;
+  values: readonly ShownValue[];
+  opens: 'menu' | 'dialog';
+  open: boolean;
+  controls?: string;
+  disabled?: boolean;
+  tour?: string;
+  onClick: () => void;
+  onKeyDown: (e: KeyboardEvent) => void;
+}
+
+export function IconTrigger({ ref, icons, name, values, opens, open, controls, disabled, tour, onClick, onKeyDown }: IconTriggerProps) {
+  const width = values.length > 1 ? 'max-w-24 in-[[data-list-header=compact]]:max-w-14' : 'max-w-32 in-[[data-list-header=compact]]:max-w-20';
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={`${BAR_BUTTON} ${values.length > 0 || icons.length > 1 ? 'px-2' : ''}`}
+      aria-label={name}
+      title={name}
+      disabled={disabled}
+      data-tour={tour}
+      aria-haspopup={opens}
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+    >
+      <span aria-hidden="true" data-trigger-icons="" className="inline-flex shrink-0 items-center gap-0.5">
+        {icons.map((TriggerIcon, i) => (
+          <TriggerIcon key={i} size={16} aria-hidden="true" className="shrink-0" />
+        ))}
+      </span>
+      {values.map(({ text, mark }, i) => (
+        <Fragment key={i}>
+          {i > 0 && <span aria-hidden="true">·</span>}
+          {mark}
+          <span className={`${width} truncate font-semibold text-fg`}>{text}</span>
+        </Fragment>
+      ))}
+    </button>
+  );
+}
+
 export interface IconMenuProps {
   state: ReturnType<typeof useMenu>;
   icon: FieldIcon;
   /** The button's tooltip and accessible name, with its value in full. */
   name: string;
   menuName: string;
-  /** Shown beside the icon, cut when long. */
-  value?: string | null;
-  /** Drawn before the value, which says it in words. */
-  mark?: ReactNode;
+  value?: ShownValue | null;
   disabled?: boolean;
   children: ReactNode;
 }
 
-export function IconMenu({ state: { open, setOpen, trigger, menu, onTriggerKey, onMenuKey }, icon: TriggerIcon, name, menuName, value, mark, disabled, children }: IconMenuProps) {
+export function IconMenu({ state: { open, setOpen, trigger, menu, onTriggerKey, onMenuKey }, icon, name, menuName, value, disabled, children }: IconMenuProps) {
   const id = useId();
   const left = usePopoverLeft(open, trigger, () => menu.current);
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`${BAR_BUTTON} ${value ? 'px-2' : ''}`}
-        aria-label={name}
-        title={name}
-        disabled={disabled}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-        onKeyDown={onTriggerKey}
-      >
-        <TriggerIcon size={16} aria-hidden="true" className="shrink-0" />
-        {value && mark}
-        {value && <span className="max-w-32 truncate font-semibold text-fg in-[[data-list-header=compact]]:max-w-20">{value}</span>}
-      </button>
+      <IconTrigger ref={trigger} icons={[icon]} name={name} values={value ? [value] : []} opens="menu" open={open} controls={id} disabled={disabled} onClick={() => setOpen(!open)} onKeyDown={onTriggerKey} />
       <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max max-w-[calc(100vw-1.5rem)]`}>
         {children}
       </div>
