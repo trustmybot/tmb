@@ -1,6 +1,6 @@
 // A model's vendor and family, read from how its name begins.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { makerOf, vendorAndFamilyOf } from "../../../../src/engine/record/index.ts";
+import { isClearlyAnotherModel, makerOf, vendorAndFamilyOf } from "../../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -32,4 +32,20 @@ test.each([
   [null, "unknown"],
 ])("%s is made by %s, whoever serves it", (model, maker) => {
   expect(makerOf(model)).toBe(maker);
+});
+
+test.each([
+  ["anthropic/claude-opus-5.6", "claude-opus-5-6", false],
+  ["claude-opus-5-6", "claude-opus-5.6[1m]", false],
+  ["us.anthropic.claude-opus-5-6-20261101-v1:0", "claude-opus-5.6", false],
+  ["gpt-6.2-sol", "gpt-6-2", false],
+  ["Claude-Opus-5-6", "opus", false],
+  ["claude-opus-5-6", "best", false],
+  ["mystery", "opus", false],
+  ["claude-opus-5.5", "claude-opus-5-6", true],
+  ["claude-sonnet-5-6", "opus", true],
+  ["openai/gpt-oss-120b", "sonnet", true],
+  ["mystery.2", "mystery.1", true],
+])("%s for the requested %s is another model: %s", (ran, requested, isAnother) => {
+  expect(isClearlyAnotherModel(ran, requested)).toBe(isAnother);
 });

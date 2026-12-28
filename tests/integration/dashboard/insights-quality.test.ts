@@ -9,7 +9,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, type StopCause, writeSetting } from "../../../src/engine/index.ts";
 import type { InsightQuality } from "../../../src/dashboard/web/api/index.ts";
-import { bareModelName, MODEL_PREFIXES, UNKNOWN_GROUP } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { writeGateDecision } from "../../lib/record-rows.ts";
@@ -174,8 +173,8 @@ describe("the quality read", () => {
     const { stoppedRuns } = await quality();
     expect(stoppedRuns).toMatchObject({ stopped: 2, ended: 6, notMeasured: 0, runs: { more: 0 } });
     expect(stoppedRuns.runs.rows).toEqual([
-      { runId: ids.shopStopped, taskId: ids.dear, taskTitle: "Dear task", role: "worker", model: "opus", requestedModel: null, startedAt: at(1), durationMs: 5 * MINUTE_MS, stopCause: "max_turns" },
-      { runId: ids.lintStopped, taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: "sonnet", startedAt: at(3), durationMs: MINUTE_MS, stopCause: null },
+      { runId: ids.shopStopped, taskId: ids.dear, taskTitle: "Dear task", role: "worker", model: "opus", requestedModel: null, ranAnotherModel: false, startedAt: at(1), durationMs: 5 * MINUTE_MS, stopCause: "max_turns" },
+      { runId: ids.lintStopped, taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: "sonnet", ranAnotherModel: false, startedAt: at(3), durationMs: MINUTE_MS, stopCause: null },
     ]);
     expect((await quality("days=7&model=opus")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
     expect((await quality("days=7&repo=shop")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
@@ -249,11 +248,4 @@ describe("the page", () => {
     for (const title of ["Reviews passed", "Most expensive tasks", "Stopped runs"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
     expect(empty.find((card) => card.startsWith("Gate refusals"))).toContain("1 refusal that names no repo left out");
   });
-});
-
-test("the pages compare a run's two models by the engine's own families and bare names", async () => {
-  // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
-  const web = (await import(path.join(REPO_ROOT, "src", "dashboard", "web", "shared", "modelNames.ts"))) as { FAMILY_PREFIXES: unknown; bareModelName(model: string): string };
-  expect(web.FAMILY_PREFIXES).toEqual(MODEL_PREFIXES.filter(({ family }) => family !== UNKNOWN_GROUP).map(({ family, prefixes }) => ({ family, prefixes })));
-  for (const name of ["opus[1m]", "claude-opus-5-6", "anthropic/claude-opus-5-6", "us.anthropic.claude-sonnet-5", "openrouter/openai/gpt-oss:20b", "[x]y"]) expect(web.bareModelName(name)).toBe(bareModelName(name));
 });

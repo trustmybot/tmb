@@ -1,6 +1,6 @@
 // The logo of the app a session runs in.
 import type { ReactNode } from 'react';
-import { AVATAR_SIZE, AvatarTile, type AvatarSize, chipName } from './Avatar.tsx';
+import { AVATAR_SIZE, AvatarTile, type AvatarSize, type BilledAs, chipName, isMarked } from './Avatar.tsx';
 import { hostWords } from './hosts.ts';
 import { type Logo, LogoDrawing, logoIn, LOGOS } from './logos.tsx';
 
@@ -12,15 +12,15 @@ type AppLogoProps = {
   host: string | null;
   size?: 'text' | AvatarSize;
   isNamedBeside?: boolean;
-  /** Marks the chip of a session billed by the API, which it then always says; a bare logo has no mark. */
-  onApi?: boolean;
+  /** Marks the chip of a session billed by the API or on a local model, which it then always says; a bare logo has no mark. */
+  billedAs?: BilledAs;
 };
 
 /**
  * The app's logo, bare at the size of the text around it or on the glass chip of an Avatar's size; the app's name in words for a host with no
  * logo. The logo says the app's name to a screen reader and on hover, unless `isNamedBeside`: the words beside it say it already.
  */
-export function AppLogo({ host, size = 'text', isNamedBeside = false, onApi = false }: AppLogoProps) {
+export function AppLogo({ host, size = 'text', isNamedBeside = false, billedAs }: AppLogoProps) {
   const logo = logoIn(APP_LOGOS, host);
   const name = hostWords(host);
   if (logo === undefined) return isNamedBeside ? null : <span>{name}</span>;
@@ -32,7 +32,7 @@ export function AppLogo({ host, size = 'text', isNamedBeside = false, onApi = fa
     );
   }
   return (
-    <AvatarTile {...(isNamedBeside && !onApi ? { 'aria-hidden': true } : chipName(name, onApi))} data-app-logo={host} size={size} onApi={onApi}>
+    <AvatarTile {...(isNamedBeside && !isMarked(billedAs) ? { 'aria-hidden': true } : chipName(name, billedAs))} data-app-logo={host} size={size} billedAs={billedAs}>
       <LogoDrawing logo={logo} size={AVATAR_SIZE[size].icon} />
     </AvatarTile>
   );

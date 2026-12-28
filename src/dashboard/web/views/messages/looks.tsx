@@ -27,7 +27,7 @@ export const stateName = (state: MessageThread['state']): string => capitalized(
 /** Who acted, in a small line. */
 export const PartyName = ({ party }: { party: MessageParty }) => (party.is_user ? YOU : <SessionName session={party} />);
 
-/** The sessions in one line; those on one app that read alike, as they started in the same minute and have no address yet, are counted. */
+/** The sessions in one line; those on one app that read alike, as they started in the same second and have no address yet, are counted. */
 export function SessionList({ sessions }: { sessions: readonly NamedSession[] }) {
   const alike = new Map<string, { session: NamedSession; count: number }>();
   for (const session of sessions) {

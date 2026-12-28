@@ -300,8 +300,10 @@ describe("who made a row", () => {
         return { id, taskId };
       };
       const cases = [
-        [runOn("anthropic/claude-opus-5-6", null, "openrouter"), { maker: "Anthropic", api: "OpenRouter API" }],
-        [runOn("gpt-oss:20b", null, "ollama"), { maker: "OpenAI", api: null }],
+        [runOn("anthropic/claude-opus-5-6", null, "openrouter"), { maker: "Anthropic", api: "OpenRouter API", billed_as: "api" }],
+        [runOn("gpt-oss:20b", null, "local"), { maker: "OpenAI", billed_as: "local", api: null }],
+        [runOn("claude-opus-5-6", "subscription", "customEndpoint"), { maker: "Anthropic", billed_as: "api", api: "Custom endpoint" }],
+        [runOn("gpt-oss:20b", null, "ollama"), { maker: "OpenAI", billed_as: "not_recorded", api: null }],
         [runOn("gemini-3-pro", "api", "gemini"), { maker: "Google", api: "Google API" }],
         [runOn("claude-opus-5-6", "subscription", "firstParty"), { maker: "Anthropic", api: null }],
         [runOn("claude-opus-5-6", "api", "firstParty"), { maker: "Anthropic", api: "Anthropic API" }],
@@ -321,8 +323,8 @@ describe("who made a row", () => {
     expect((await api<Row[]>("checks")).find((check) => check.id === made.checkId)).toMatchObject(own);
     expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject(own);
     const issue = await api<IssueDetail>(`issues/${made.issueId}`);
-    expect(issue.issue).toMatchObject({ author_session: { on_api: true }, author_ran_on: null });
-    expect(issue.comments[0]).toMatchObject({ author_ran_on: { maker: null, api: null } });
+    expect(issue.issue).toMatchObject({ author_session: { billed_as: "api", api: "API" }, author_ran_on: null });
+    expect(issue.comments[0]).toMatchObject({ author_ran_on: { maker: null, billed_as: "not_recorded", api: null } });
     const tasks = issue.task_groups.flatMap((group) => group.tasks);
     for (const [{ taskId }, ranOn] of made.cases) expect(tasks.find((task) => task.id === taskId)).toMatchObject(ranOn);
   });

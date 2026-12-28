@@ -1,14 +1,14 @@
 // Who a session is to a person: the name its host shows, its address and its host, and what tells it from another session of that name;
 // and what the run of an agent that is no planner ran on.
 import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
-import { NOT_RECORDED, type RanOn, ranOn } from "./ran-on.ts";
+import { type Billed, billedOf, NOT_RECORDED, type RanOn, ranOn } from "./ran-on.ts";
 
 /**
  * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
  * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
- * One with no address is told by `started_at` in its place, to the `second` when another with none started in the same minute. `on_api` says that it is billed by the API.
+ * One with no address is told by `started_at` in its place, to the `second` when another with none started in the same minute. `billed_as` and `api` say how it is billed.
  */
-export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address" | "second" | "app_and_second"; on_api: boolean };
+export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address" | "second" | "app_and_second" } & Billed;
 
 /** A planner's session behind a piece of work, named as it is now; `host_session_ids` are its host's own ids of the sessions that did the work, more than one when a clear came between. */
 export type WorkPlanner = NamedSession & { host_session_ids: string[] };
@@ -103,7 +103,7 @@ export class NamedSessions {
   private read(id: string): NamedSession | null {
     const session = this.sessionOf(id);
     if (session === null) return null;
-    return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), on_api: session.billing === "api" };
+    return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), ...billedOf(session) };
   }
 
   /** The project's other sessions of this name, each clear's chain as its newest one. */

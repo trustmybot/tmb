@@ -143,7 +143,7 @@ describe("Live activity", () => {
   });
 
   test("a run billed by the API says which after its model and is marked on its chip, and its title does not", () => {
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("f", true, { model: "anthropic/claude-opus-5-6", api: "OpenRouter API" })], error: null } }));
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("f", true, { model: "anthropic/claude-opus-5-6", billed_as: "api", api: "OpenRouter API" })], error: null } }));
     expect(textOf(html, "|")).toContain("|anthropic/claude-opus-5-6 · OpenRouter API|");
     expect(textOf(html).split("API")).toHaveLength(2);
     expect(html).toContain('aria-label="Anthropic, billed by the API"');

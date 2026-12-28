@@ -31,5 +31,17 @@ const BRACKETED_SUFFIX = /\[[^\]]*\]$/;
 /** A model's name without a reseller's prefix or a variant's bracketed suffix. */
 export const bareModelName = (model: string): string => model.replace(RESELLER_PREFIX, "").replace(BRACKETED_SUFFIX, "");
 
+const VERSION_DOT = /(?<=\d)\.(?=\d)/g;
+/** A model's name as every spelling of it shares it: bare, in lower case, `5.6` as `5-6`. */
+const comparableName = (model: string): string => bareModelName(model).toLowerCase().replace(VERSION_DOT, "-");
+
+/** Whether the model that ran is clearly not the one requested: of another known family, or not of the version requested. */
+export function isClearlyAnotherModel(ran: string, requested: string): boolean {
+  const [ranName, requestedName] = [comparableName(ran), comparableName(requested)];
+  const [ranFamily, requestedFamily] = [vendorAndFamilyOf(ranName).family, vendorAndFamilyOf(requestedName).family];
+  if (ranFamily !== UNKNOWN_GROUP && requestedFamily !== UNKNOWN_GROUP && ranFamily !== requestedFamily) return true;
+  return /\d/.test(requestedName) && !ranName.startsWith(requestedName);
+}
+
 /** The vendor that made a model, whoever served it; `UNKNOWN_GROUP` when its name tells none. */
 export const makerOf = (model: string | null): string => vendorAndFamilyOf(model === null ? null : bareModelName(model)).vendor;

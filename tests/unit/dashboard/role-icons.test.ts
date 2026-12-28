@@ -114,7 +114,7 @@ describe("a subagent's chip", () => {
 
   test("has a dashed border and says so when the API billed the run, a question mark's too", () => {
     for (const [maker, name] of [["Anthropic", "Anthropic"], [null, "Model not recorded"]] as const) {
-      const html = byRole({ role: "worker", maker, api: "OpenRouter API" });
+      const html = byRole({ role: "worker", maker, billed_as: "api", api: "OpenRouter API" });
       expect(html).toContain(LOGO(`${name}, billed by the API`));
       expect(html).toContain("data-api-border");
       expect(html).toContain("border-transparent");
@@ -123,9 +123,21 @@ describe("a subagent's chip", () => {
   });
 });
 
+describe("a subagent's chip on a local model", () => {
+  test("keeps its logo or question mark on a solid border, with the small computer, and says so", () => {
+    for (const [maker, name] of [["OpenAI", "OpenAI"], ["unknown", "Logo not available"]] as const) {
+      const html = renderToStaticMarkup(RUN_COLUMNS.find((c) => c.key === "role")!.cell({ role: "worker", maker, billed_as: "local", api: null }));
+      expect(html).toContain(`<span role="img" aria-label="${name}, local model" title="${name}, local model"`);
+      expect(html).toContain("data-local-mark");
+      expect(html).not.toMatch(/data-api-border|border-transparent/);
+      expect(textOf(html)).toBe("worker");
+    }
+  });
+});
+
 describe("who made a row", () => {
   const agent = (role: string, host = "codex") => ({ kind: "agent", role, host });
-  const session: NamedSession = { address: "dash", host: "codex", name: "Dashboard", started_at: "2026-12-20T10:00:00.000Z", told_by: "name", on_api: false };
+  const session: NamedSession = { address: "dash", host: "codex", name: "Dashboard", started_at: "2026-12-20T10:00:00.000Z", told_by: "name", billed_as: "subscription", api: null };
   const cell = (row: Record<string, unknown>) => renderToStaticMarkup(authorCell(row));
   const CHIP = /^<span[^>]*><span[^>]*><span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5/;
 
@@ -158,7 +170,7 @@ describe("who made a row", () => {
 
   test("a planner's chip is marked when its session is billed by the API, on an app with no logo too", () => {
     for (const host of ["codex", "other-app"]) {
-      const html = cell({ author: "planner", created_by: agent("planner", host), author_session: { ...session, host, on_api: true } });
+      const html = cell({ author: "planner", created_by: agent("planner", host), author_session: { ...session, host, billed_as: "api", api: "API" } });
       expect(html).toMatch(/aria-label="[^"]+, billed by the API"/);
       expect(html).toContain("data-api-border");
     }

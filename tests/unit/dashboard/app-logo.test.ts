@@ -9,7 +9,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const SHARED = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "index.ts");
-type LogoProps = { host: string | null; size?: "text" | "small" | "medium"; isNamedBeside?: boolean; onApi?: boolean };
+type LogoProps = { host: string | null; size?: "text" | "small" | "medium"; isNamedBeside?: boolean; billedAs?: NamedSession["billed_as"] };
 const { AppLogo, SessionName, sessionText } = (await import(SHARED)) as {
   AppLogo: ComponentType<LogoProps>;
   SessionName: ComponentType<{ session: NamedSession }>;
@@ -44,17 +44,33 @@ describe("an app's logo", () => {
 
   test("on the chip of a session billed by the API has a dashed border and always says so, and a bare one has no mark", () => {
     for (const isNamedBeside of [false, true]) {
-      const html = logo({ host: "codex", size: "medium", isNamedBeside, onApi: true });
+      const html = logo({ host: "codex", size: "medium", isNamedBeside, billedAs: "api" });
       expect(html).toStartWith('<span role="img" aria-label="Codex, billed by the API" title="Codex, billed by the API"');
       expect(html).toContain("data-api-border");
     }
     expect(logo({ host: "codex", size: "medium" })).not.toContain("data-api-border");
-    expect(logo({ host: "codex", onApi: true })).toBe(logo({ host: "codex" }));
+    expect(logo({ host: "codex", billedAs: "api" })).toBe(logo({ host: "codex" }));
+  });
+
+  test("on the chip of a session on a local model has the small computer on a solid border and always says so, and a bare one has no mark", () => {
+    for (const [size, width] of [["small", 13], ["medium", 20]] as const) {
+      for (const isNamedBeside of [false, true]) {
+        const html = logo({ host: "codex", size, isNamedBeside, billedAs: "local" });
+        expect(html).toStartWith('<span role="img" aria-label="Codex, local model" title="Codex, local model"');
+        expect(html).toMatch(new RegExp(`<svg data-local-mark="" viewBox="[^"]+" width="${width}"`));
+        expect(html).not.toMatch(/data-api-border|border-transparent/);
+      }
+    }
+    expect(logo({ host: "codex", billedAs: "local" })).toBe(logo({ host: "codex" }));
+  });
+
+  test("on the chip of a subscription, or of a billing not recorded, has no mark and no words for it", () => {
+    for (const billedAs of ["subscription", "not_recorded"] as const) expect(logo({ host: "codex", size: "small", billedAs })).toBe(logo({ host: "codex", size: "small" }));
   });
 
   test("the API's dashes are even, sized to the chip, with one centred on the middle of each side", () => {
     for (const [size, side, radius, stroke, dashes] of [["small", 20, 7, 1.25, 12], ["medium", 40, 11, 1.5, 16]] as const) {
-      const html = logo({ host: "codex", size, onApi: true });
+      const html = logo({ host: "codex", size, billedAs: "api" });
       const [, dash, gap] = /stroke-dasharray="([\d.]+) ([\d.]+)"/.exec(html)!.map(Number);
       const offset = Number(/stroke-dashoffset="([-\d.]+)"/.exec(html)![1]);
       expect([dash, dash! + gap!]).toEqual([0.42, 1]);
@@ -75,7 +91,7 @@ describe("an app's logo", () => {
 });
 
 describe("a session", () => {
-  const session = (extra: Partial<NamedSession> = {}): NamedSession => ({ host: "codex", address: null, name: null, started_at: "2025-12-20T10:00:00.000Z", told_by: "name", on_api: false, ...extra });
+  const session = (extra: Partial<NamedSession> = {}): NamedSession => ({ host: "codex", address: null, name: null, started_at: "2025-12-20T10:00:00.000Z", told_by: "name", billed_as: "subscription", api: null, ...extra });
   const inLine = (extra?: Partial<NamedSession>) => textOf(renderToStaticMarkup(createElement(SessionName, { session: session(extra) })));
   const both = (extra?: Partial<NamedSession>) => [inLine(extra), sessionText(session(extra))];
   const started = (words: string) => expect(words).toMatch(/^[^(]+ \(started .*2025.*:00.*\)$/);

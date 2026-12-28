@@ -173,7 +173,7 @@ import {
 import type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
 import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
 import { type NamedSession, NamedSessions, type WorkPlanner } from "./named-sessions.ts";
-import { NOT_RECORDED, type RanOn, ranOn, type RanOnRow } from "./ran-on.ts";
+import { NOT_RECORDED, ranAnotherModel, type RanOn, ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, type OpenerReader, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
@@ -635,7 +635,7 @@ const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row =
   const out = shape(names, r);
   out.planners = plannersOfRun(names, r.session_id, task_created_by);
   out.author_session = plannerSessionOfRun(names, r.role, r.session_id);
-  Object.assign(out, ranOn(r as RanOnRow));
+  Object.assign(out, runRanOn(r as RanOnRow));
   const cost = runCostOf(r.cost);
   out.cost = cost;
   out.tokens = tokensOf(cost);
@@ -686,7 +686,7 @@ export type ExpensiveTask = { id: string; title: string; outputTokens: number; r
 /** The tasks whose measured runs wrote the most output tokens, and those whose priced runs cost the most; a task with no measured run is in none, and its runs are among `notMeasured`. */
 export type ExpensiveTasks = { amount: UsageAmount; tasks: Listed<ExpensiveTask>; byAmount: Listed<ExpensiveTask>; measuredTasks: number; notMeasured: number; withoutTask: number };
 /** One stopped run; its duration is null when it has no end, its cause when none was recorded. */
-export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
+export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; ranAnotherModel: boolean; startedAt: string; durationMs: number | null; stopCause: string | null };
 /** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
 export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
 /** One refused gate decision; `reason` is its reason's first line, `by_host` the app of the agent it stopped, `by_session` a stopped planner's session, `by_ran_on` what any other stopped agent ran on, and `task` the task of the run it stopped, null when it names none. */
@@ -1675,7 +1675,7 @@ export class RecordQueries {
         tokens: task.tokens as TaskTokenTotal,
         amount: task.amount as TaskAmountTotal,
         closed_at: task.closed_at as string | null,
-        ...(newest === undefined ? NOT_RECORDED : ranOn(newest as RanOnRow)),
+        ...(newest === undefined ? { ...NOT_RECORDED, ran_another_model: false } : runRanOn(newest as RanOnRow)),
         model: (newest?.model ?? null) as string | null,
         requested_model: (newest?.requested_model ?? null) as string | null,
         work_ms: ended.length === 0 ? null : ended.reduce((sum, run) => sum + Date.parse(String(run.ended_at)) - Date.parse(String(run.started_at)), 0),
@@ -2503,6 +2503,7 @@ export class RecordQueries {
       role: String(run.role),
       model: run.model as string | null,
       requestedModel: run.requested_model as string | null,
+      ranAnotherModel: ranAnotherModel({ model: run.model as string | null, requested_model: run.requested_model as string | null }),
       startedAt: String(run.started_at),
       durationMs: durationMs(run.started_at, run.ended_at),
       stopCause: run.stop_cause as string | null,
@@ -3576,7 +3577,7 @@ export class RecordQueries {
     const signsOf = runSigns(this.store, now, source);
     const names = new NamedSessions(this.store);
     const runs = this.withDeliveries(this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC")).map(
-      ({ feature_id, billing, provider, ...r }) => ({ ...r, ...ranOn({ ...r, billing, provider } as RanOnRow), author_session: plannerSessionOfRun(names, r.role, r.session_id), ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveWorkRead["runs"][number],
+      ({ feature_id, billing, provider, ...r }) => ({ ...r, ...runRanOn({ ...r, billing, provider } as RanOnRow), author_session: plannerSessionOfRun(names, r.role, r.session_id), ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveWorkRead["runs"][number],
     );
     const freeze = this.store.activeFreeze();
     return {

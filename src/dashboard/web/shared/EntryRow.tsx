@@ -4,6 +4,7 @@ import type { Icon } from '@primer/octicons-react';
 import { type ComponentProps, type ReactNode, useId } from 'react';
 import type { Row } from '../api/index.ts';
 import { Disclosure } from '../ui/index.ts';
+import { billedWords } from './billing.ts';
 import { runModelText } from './columns.tsx';
 import { joinedFacts } from './Facts.tsx';
 import { OwnFolds, useFold, useScrollWhenLinked } from './folds.tsx';
@@ -19,8 +20,8 @@ export const MarkerTile = ({ icon: MarkerIcon }: { icon: Icon }) => (
 
 export const ENTRY_INSET = 'px-4 py-2';
 
-/** What an agent ran on, as one fact: its model, then the API that billed it; null when the record names neither. */
-export const modelAndApi = (run: Row): string | null => joinedFacts([runModelText(run['model'], run['requested_model']), (run['api'] ?? null) as string | null]) || null;
+/** What an agent ran on, as one fact: its model, then the API that billed it or that it is local; null when the record names neither. */
+export const modelAndApi = (run: Row): string | null => joinedFacts([runModelText(run), billedWords(run)]) || null;
 
 /** The effort a run ran at, as a fact; null when the record names none. */
 export const effortWords = (effort: unknown): string | null => (typeof effort === 'string' && effort !== '' ? `${effort} effort` : null);

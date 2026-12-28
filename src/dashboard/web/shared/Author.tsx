@@ -1,7 +1,7 @@
 // Who wrote or did something, as every page says it: a planner by its app's logo and its session's name, a subagent by the logo of its model's maker and its role, and anyone else by a mark of their own and a name.
 import type { Actor, NamedSession, RanOn, Row } from '../api/index.ts';
 import { AppLogo, hasAppLogo } from './AppLogo.tsx';
-import { Avatar, AvatarTile, type AvatarSize, chipName, RoleMark } from './Avatar.tsx';
+import { Avatar, AvatarTile, type AvatarSize, chipName, isMarked, RoleMark } from './Avatar.tsx';
 import { hostWords } from './hosts.ts';
 import { MakerLogo } from './MakerLogo.tsx';
 import { isAppInWords, sessionText, sessionWords } from './sessionNames.ts';
@@ -40,7 +40,7 @@ export function authorOf(row: Row): Author | null {
 }
 
 /** What an agent run ran on. */
-const ranOnOf = ({ maker = null, api = null }: Row): RanOn => ({ maker, api }) as RanOn;
+const ranOnOf = ({ maker = null, billed_as = 'not_recorded', api = null }: Row): RanOn => ({ maker, billed_as, api }) as RanOn;
 
 /** Who ran an agent run. */
 export function runAuthor(run: Row): Author {
@@ -59,10 +59,10 @@ export function AuthorChip({ author, size = 'small' }: { author: Author; size?: 
   if (author.agent === null) return <Avatar author={author.name} size={size} />;
   const { host, session, ranOn } = author.agent;
   if (!isPlanner(author)) return <MakerLogo ranOn={ranOn} size={size} />;
-  const onApi = session?.on_api === true || Boolean(ranOn?.api);
-  if (hasAppLogo(host)) return <AppLogo host={host} size={size} isNamedBeside={session !== null && isAppInWords(session)} onApi={onApi} />;
+  const billedAs = [session?.billed_as, ranOn?.billed_as].find(isMarked);
+  if (hasAppLogo(host)) return <AppLogo host={host} size={size} isNamedBeside={session !== null && isAppInWords(session)} billedAs={billedAs} />;
   return (
-    <AvatarTile {...chipName(hostWords(host), onApi)} size={size} onApi={onApi}>
+    <AvatarTile {...chipName(hostWords(host), billedAs)} size={size} billedAs={billedAs}>
       <RoleMark author={author.name} size={size} />
     </AvatarTile>
   );

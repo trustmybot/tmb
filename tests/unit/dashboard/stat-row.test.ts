@@ -18,7 +18,7 @@ const MINUTE = 60_000;
 const at = (minutes: number) => new Date(Date.now() + minutes * MINUTE).toISOString();
 const run = (id: string, signs: Pick<LiveRun, "stalled" | "stalled_at">): LiveRun => ({
   id, session_id: null, role: "worker", host: "codex", model: null, requested_model: null, effort: null, task_id: null, task_title: null,
-  issue_id: null, issue_title: null, started_at: at(-60), last_event_at: at(-5), author_session: null, maker: null, api: null, ...signs,
+  issue_id: null, issue_title: null, started_at: at(-60), last_event_at: at(-5), author_session: null, maker: null, billed_as: "not_recorded", api: null, ran_another_model: false, ...signs,
 });
 const RUNS = [
   run("running", { stalled: false, stalled_at: at(30) }),

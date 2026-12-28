@@ -138,7 +138,7 @@ describe("the Runs & Gates container", () => {
     for (const text of ["Review 1", "passed", "failed"]) expect(summary).not.toContain(text);
   });
 
-  const session = { address: null, host: "claude-code", name: "Dashboard", started_at: at("08:00"), told_by: "name", on_api: false };
+  const session = { address: null, host: "claude-code", name: "Dashboard", started_at: at("08:00"), told_by: "name", billed_as: "not_recorded", api: null };
   const planner = { kind: "agent", role: "planner", host: "claude-code" };
   const LOGO_CHIP = '<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code" class="[^"]*size-10';
 
@@ -163,7 +163,7 @@ describe("the Runs & Gates container", () => {
       expect(textOf(markup)).toContain(`Run by ${name}`);
       expect(markup).toMatch(new RegExp(LOGO_CHIP));
     }
-    const auditor = ran({ role: "auditor", host: "codex", model: "gpt-x", maker: "OpenAI", api: "OpenAI API" });
+    const auditor = ran({ role: "auditor", host: "codex", model: "gpt-x", maker: "OpenAI", billed_as: "api", api: "OpenAI API" });
     expect(textOf(auditor)).toContain("Run by the auditor");
     expect(textOf(auditor)).toContain("gpt-x · OpenAI API · ");
     expect(auditor).toMatch(/<span role="img" aria-label="OpenAI, billed by the API"[^>]* class="[^"]*size-10/);

@@ -610,7 +610,7 @@ export function stoppedRunList(read: InsightQuality, scope?: DrillScope): Stoppe
     taskId: run.taskId,
     name: run.taskTitle ?? `${run.role} run`,
     role: run.role,
-    model: runModelText(run.model, run.requestedModel) ?? 'model not recorded',
+    model: runModelText({ model: run.model, requested_model: run.requestedModel, ran_another_model: run.ranAnotherModel }) ?? 'model not recorded',
     startedAt: run.startedAt,
     duration: run.durationMs === null ? 'duration not measured' : durationWords(run.durationMs),
     cause: run.stopCause === null ? 'cause not recorded' : causeWord(run.stopCause),

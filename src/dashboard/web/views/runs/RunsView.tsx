@@ -195,7 +195,7 @@ const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v =
 const NOT_APPLICABLE = <span className="sr-only">not applicable to a check run</span>;
 
 const modelCell = (r: Row) => {
-  const model = runModelText(r['model'], r['requested_model']);
+  const model = runModelText(r);
   if (model === null) return NO_MODEL_CELL;
   return (
     <span className="block max-w-48 truncate text-fg-muted" title={model}>

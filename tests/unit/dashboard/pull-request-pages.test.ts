@@ -440,9 +440,9 @@ describe("a pull request's issues and tasks", () => {
     const [own, onBranch] = queries.pullRequestDetail(ids.branch)!.tasks;
     expect(onBranch).toEqual({
       id: ids.branchTask, title: "On the branch", state: "in_progress", kind: listed.kind, intent: null, commit_sha: "abcdef1234567", agent_runs: 3, tokens: listed.tokens, amount: listed.amount, closed_at: null,
-      maker: "Anthropic", api: null, model: "opus", requested_model: "best", work_ms: 360_000, issue: { id: ids.issue, title: "The goal", state: "open" },
+      maker: "Anthropic", billed_as: "not_recorded", api: null, model: "opus", requested_model: "best", ran_another_model: false, work_ms: 360_000, issue: { id: ids.issue, title: "The goal", state: "open" },
     } as never);
-    expect(own).toMatchObject({ id: ids.ownTask, agent_runs: 0, maker: null, api: null, model: null, requested_model: null, work_ms: null, commit_sha: null });
+    expect(own).toMatchObject({ id: ids.ownTask, agent_runs: 0, maker: null, billed_as: "not_recorded", api: null, ran_another_model: false, model: null, requested_model: null, work_ms: null, commit_sha: null });
   });
 
   test("each task is one closed entry, as a run of the task's page is: marker, the word Task, its title linking to it, its state in icon and word, the facts the record holds and no other, and its issue", () => {

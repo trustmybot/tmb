@@ -30,10 +30,10 @@ function TaskHead({ task, wraps = false }: { task: LinkedTask; wraps?: boolean }
 }
 
 /** What stands before a task: the logo of its worker's model's maker, or a neutral tile for a docs task and one no agent has run yet. */
-function TaskMarker({ task: { kind, agent_runs, maker, api } }: { task: PullRequestTask }) {
+function TaskMarker({ task: { kind, agent_runs, maker, billed_as, api } }: { task: PullRequestTask }) {
   if (kind === DOCS_KIND) return <MarkerTile icon={FileIcon} />;
   if (agent_runs === 0) return <MarkerTile icon={TasklistIcon} />;
-  return <AuthorChip author={agentAuthor({ role: 'worker', host: null, session: null, ranOn: { maker, api } })} size={MARKER.avatar} />;
+  return <AuthorChip author={agentAuthor({ role: 'worker', host: null, session: null, ranOn: { maker, billed_as, api } })} size={MARKER.avatar} />;
 }
 
 /** The facts the record holds of a task, in the order the row shows them; one it lacks is null. */

@@ -48,14 +48,18 @@ export type AttentionEntry = {
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
 
-/** What a run ran on: its model's maker, `unknown` when the model's name tells none and null with no model recorded, and the API that billed it, null for any other billing. */
-export type RanOn = { maker: string | null; api: string | null };
+/** How a run or a planner's session was billed: `api` names the API, null for every other kind. */
+export type Billed = { billed_as: 'subscription' | 'api' | 'local' | 'not_recorded'; api: string | null };
+/** What a run ran on: its model's maker, `unknown` when the model's name tells none and null with no model recorded, and how it was billed. */
+export type RanOn = { maker: string | null } & Billed;
+/** What a run ran on, and whether its model is clearly not the one requested. */
+export type RunRanOn = RanOn & { ran_another_model: boolean };
 
 /** A planner's session behind a piece of work, named as it is now, with its host's own ids of the sessions that did the work: more than one when a clear came between. */
 export type WorkPlanner = NamedSession & { host_session_ids: string[] };
 
 /** GET /api/live: a run with no end; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it. */
-export type LiveRun = RanOn & {
+export type LiveRun = RunRanOn & {
   id: string;
   session_id: string | null;
   role: string;
@@ -305,7 +309,7 @@ export interface TaskGroup {
 export type TasksUsage = Pick<PullRequestTask, 'tokens' | 'amount'>;
 
 /** A task as a pull request's page draws it: its state, its agent facts and the issue it serves. A fact the record lacks is null. */
-export interface PullRequestTask extends TitledState, RanOn {
+export interface PullRequestTask extends TitledState, RunRanOn {
   kind: string | null;
   intent: string | null;
   commit_sha: string | null;
@@ -477,9 +481,9 @@ export interface FailedRemoteCheck {
 /**
  * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
  * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
- * One with no address is told by `started_at` in its place, to the `second` when another with none started in the same minute. `on_api` says that it is billed by the API.
+ * One with no address is told by `started_at` in its place, to the `second` when another with none started in the same minute. `billed_as` and `api` say how it is billed.
  */
-export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: 'name' | 'app' | 'address' | 'app_and_address' | 'second' | 'app_and_second'; on_api: boolean };
+export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: 'name' | 'app' | 'address' | 'app_and_address' | 'second' | 'app_and_second' } & Billed;
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
 export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
 /** The issue or the pull request an outside change was made to. */
@@ -761,6 +765,8 @@ export interface StoppedRun {
   model: string | null;
   /** The model its start asked for; all that is known until `model` is reported. */
   requestedModel: string | null;
+  /** Whether `model` is clearly not the one requested. */
+  ranAnotherModel: boolean;
   startedAt: string;
   durationMs: number | null;
   stopCause: string | null;

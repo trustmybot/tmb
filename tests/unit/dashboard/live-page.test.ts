@@ -21,14 +21,14 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000)
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
 const NOT_LIVE = { live: false, live_by: null } as const;
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", on_api: false, ran_on: null, role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", billed_as: "subscription", api: null, ran_on: null, role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
-  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), author_session: null, maker: "OpenAI", api: null, ...extra,
+  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), author_session: null, maker: "OpenAI", billed_as: "subscription", api: null, ran_another_model: false, ...extra,
 });
 const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", pull_request: null, repo: null,
-  run_id: "1", run_role: "worker", run_host: "codex", run_ran_on: { maker: "OpenAI", api: null }, run_session: null, run_outcome: null, run_ended_at: null, ...extra,
+  run_id: "1", run_role: "worker", run_host: "codex", run_ran_on: { maker: "OpenAI", billed_as: "subscription", api: null }, run_session: null, run_outcome: null, run_ended_at: null, ...extra,
 });
 const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown, inWorkspace: false }));
@@ -36,7 +36,7 @@ const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(L
 describe("the Live page", () => {
   const html = render(work({
     sessions: [session("A", "claude-code", { name: "Dashboard", address: "dashboard" }), session("B", "codex", { repos: ["api"] })],
-    runs: [run("1", "A", { host: "claude-code", maker: "Anthropic", api: "OpenRouter API" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
+    runs: [run("1", "A", { host: "claude-code", maker: "Anthropic", billed_as: "api", api: "OpenRouter API" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
     tasks: [task(), task({ id: "T2", title: "Task 2", state: "in_review", run_id: "2", run_role: "reviewer" }), task({ id: "T4", title: "Task 4", run_id: "4", run_outcome: "stopped", run_ended_at: ago(5) })],
   }));
   const text = textOf(html);
@@ -52,7 +52,7 @@ describe("the Live page", () => {
   });
 
   test("a session of another role has its model's maker's logo and its role in words, with its app's bare logo before its name", () => {
-    const worker = card({ role: "worker", name: "Dashboard", ran_on: { maker: "Google", api: null } }, "codex");
+    const worker = card({ role: "worker", name: "Dashboard", ran_on: { maker: "Google", billed_as: "subscription", api: null } }, "codex");
     expect(worker).toMatch(/<span role="img" aria-label="Google" title="Google" data-maker-logo="Google" class="[^"]*size-10[^"]*">.*<h3[^>]*><span role="img" aria-label="Codex" title="Codex"[^>]*><svg.*<\/svg><\/span>Dashboard<\/h3>/s);
     expect(textOf(worker)).toContain("Worker · No repo · started ");
   });
@@ -68,10 +68,26 @@ describe("the Live page", () => {
   });
 
   test("a planner's card is marked only when its session is billed by the API", () => {
-    const billed = card({ name: "Dashboard", on_api: true });
+    const billed = card({ name: "Dashboard", billed_as: "api", api: "Custom endpoint" });
     expect(billed).toContain('<span role="img" aria-label="Claude Code, billed by the API" title="Claude Code, billed by the API"');
     expect(billed).toContain("data-api-border");
-    expect(card({ name: "Dashboard" })).not.toMatch(/data-api-border|billed by the API/);
+    expect(textOf(billed)).toContain("No repo · Custom endpoint · started ");
+    expect(card({ name: "Dashboard" })).not.toMatch(/data-api-border|billed by the API|data-local-mark|local model/);
+  });
+
+  test("a planner's session on a local model shows the small computer on a solid border, and Local before when it started", () => {
+    const local = card({ name: "Dashboard", billed_as: "local" });
+    expect(local).toContain('<span role="img" aria-label="Claude Code, local model" title="Claude Code, local model"');
+    expect(local).toContain("data-local-mark");
+    expect(local).not.toMatch(/data-api-border|border-transparent/);
+    expect(textOf(local)).toContain("No repo · Local · started ");
+  });
+
+  test("a run on a local model shows the small computer and says Local after its model and effort", () => {
+    const local = render(work({ runs: [run("1", null, { model: "gpt-oss:20b", billed_as: "local" })] }));
+    expect(local).toContain('aria-label="OpenAI, local model"');
+    expect(local).toContain("data-local-mark");
+    expect(textOf(local)).toContain("gpt-oss:20b · high effort · Local");
   });
 
   test("names a session with no name by its short name, and one with neither by its app", () => {
@@ -161,7 +177,7 @@ describe("the Live page", () => {
   });
 
   test("a planner's own run and a task it ran last show its app's logo on the chip and its session's name, or Planner with no session", () => {
-    const own = { address: "dashboard", host: "codex", name: "Dashboard", started_at: ago(180), told_by: "name", on_api: false } as const;
+    const own = { address: "dashboard", host: "codex", name: "Dashboard", started_at: ago(180), told_by: "name", billed_as: "subscription", api: null } as const;
     const planner = { role: "planner", host: "codex" };
     const shown = (session: typeof own | null) => render(work({ runs: [run("1", null, { ...planner, author_session: session })], tasks: [task({ run_id: "9", run_role: "planner", run_session: session })] }));
     for (const [session, name] of [[own, "Dashboard"], [null, "Planner"]] as const) {

@@ -6,7 +6,7 @@ import type { TaskAmountTotal } from "./amounts.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
 import { NUMBERED_ISSUES_SQL } from "./intents.ts";
 import type { NamedSession } from "./named-sessions.ts";
-import type { RanOn } from "./ran-on.ts";
+import type { RanOn, RunRanOn } from "./ran-on.ts";
 
 /**
  * With sync off, a merge tmb finds itself is written on the feature branch alone, so its newest pull
@@ -63,7 +63,7 @@ type Named = { id: string; title: string; state: string };
 /** What only a pull request's own page reads; the list leaves it out. Each is null while not stored. */
 type DescriptionAndSize = { body: string | null; additions: number | null; deletions: number | null; changed_files: number | null; commit_count: number | null };
 /** A task as a pull request's page draws it: what the Tasks page lists of it, its issue, and its worker's model and time. */
-export type PullRequestTask = Named & RanOn & {
+export type PullRequestTask = Named & RunRanOn & {
   /** Null for a task recorded before tasks had a kind. */
   kind: string | null;
   /** Its spec's intent in full; null when the spec holds none. */
@@ -74,7 +74,7 @@ export type PullRequestTask = Named & RanOn & {
   amount: TaskAmountTotal;
   /** When it was last marked done; null when it is not done or no event tells. */
   closed_at: string | null;
-  /** Its newest worker run's models, as are its maker and API; each null when it has no worker run or the run names none. */
+  /** Its newest worker run's models, as are its maker and billing; each null when it has no worker run or the run names none. */
   model: string | null;
   requested_model: string | null;
   /** How long its ended worker runs took together; null when none has ended. */

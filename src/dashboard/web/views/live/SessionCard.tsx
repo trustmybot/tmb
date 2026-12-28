@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LiveRun, LiveSession } from '../../api/index.ts';
-import { agentAuthor, AuthorChip, AuthorName, Badge, capitalized, effortWords, ENTITY_LINK, hrefFor, joinedFacts, PLANNER, ReviewedDelivery, RUN_STATUS, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
+import { agentAuthor, AuthorChip, AuthorName, Badge, billedWords, capitalized, effortWords, ENTITY_LINK, hrefFor, joinedFacts, PLANNER, ReviewedDelivery, RUN_STATUS, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 import { runState } from './runState.ts';
 
@@ -26,7 +26,7 @@ function placeWords({ launch_folder: folder, repos }: LiveSession, inWorkspace: 
 function RunRow({ run, now }: { run: LiveRun; now: number }) {
   const { status, words } = runState(run, now);
   const author = agentAuthor({ role: run.role, host: run.host, session: run.author_session, ranOn: run, words: capitalized(run.role) });
-  const ranOn = joinedFacts([runModelText(run.model, run.requested_model) ?? MODEL_NOT_RECORDED, effortWords(run.effort), run.api]);
+  const ranOn = joinedFacts([runModelText(run) ?? MODEL_NOT_RECORDED, effortWords(run.effort), billedWords(run)]);
   return (
     <BoxRow
       data-live-run={run.id}
@@ -94,7 +94,8 @@ function RunCard({ logo, heading, note, status, runs, now }: { logo?: ReactNode;
 export function SessionCard({ session, runs, now, inWorkspace }: { session: LiveSession; runs: readonly LiveRun[]; now: number; inWorkspace: boolean }) {
   const at = new Date(now);
   const isPlanner = session.role === PLANNER;
-  const place = [...(isPlanner ? [] : [capitalized(session.role)]), ...placeWords(session, inWorkspace)].join(' · ');
+  const place = [...(isPlanner ? [] : [capitalized(session.role)]), ...placeWords(session, inWorkspace)];
+  const facts = joinedFacts([...place, billedWords(session.ran_on ?? session)]);
   const signal = session.live_by === null ? null : LIVE_SIGNALS[session.live_by];
   return (
     <RunCard
@@ -112,7 +113,7 @@ export function SessionCard({ session, runs, now, inWorkspace }: { session: Live
       }
       note={
         <>
-          {place !== '' && `${place} · `}started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
+          {facts && `${facts} · `}started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
         </>
       }
       runs={runs}

@@ -812,7 +812,7 @@ const quality: InsightQuality = {
   },
   expensiveTasks: { amount: unpriced(3), byAmount: { rows: [], more: 0 }, tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1, amount: unpriced(3) }], more: 1 }, measuredTasks: 2, notMeasured: 1, withoutTask: 2 },
   stoppedRuns: {
-    runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: null, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
+    runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: null, ranAnotherModel: false, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
     stopped: 5,
     ended: 20,
     notMeasured: 0,
@@ -1178,7 +1178,7 @@ describe("quality", () => {
     expect(markup).toContain('href="#/tasks/t1"');
     expect(textOf(markup).indexOf("no review")).toBeLessThan(textOf(markup).indexOf("outside the worktree"));
     for (const words of ["before push · User · Dear", "PreToolUse · no task named", "3 older refusals left out: the list holds the newest 2"]) expect(textOf(markup)).toContain(words);
-    const session = { address: null, host: "codex", name: "Dashboard", started_at: "2026-12-20T12:00:00.000Z", told_by: "name" as const, on_api: false };
+    const session = { address: null, host: "codex", name: "Dashboard", started_at: "2026-12-20T12:00:00.000Z", told_by: "name" as const, billed_as: "not_recorded" as const, api: null };
     const byPlanner = { ...quality.gateRefusals, refusals: { rows: [{ ...quality.gateRefusals.refusals.rows[0]!, by: "planner", by_host: "codex", by_session: session }], more: 0 } };
     const named = renderToStaticMarkup(createElement(RefusalList, { model: map.gateRefusals({ ...quality, gateRefusals: byPlanner }) }));
     expect(named).toContain('data-app-logo="codex"');

@@ -5,7 +5,6 @@ import { AppName } from './AppLogo.tsx';
 import { AuthorCell, authorOf, runAuthor } from './Author.tsx';
 import { Badge } from './Badge.tsx';
 import { exactCount } from './counts.ts';
-import { isClearlyAnotherModel } from './modelNames.ts';
 import { pageHref } from './route.ts';
 import { runTokenTotal, runUsage, TokenFigure } from './usage.tsx';
 
@@ -90,11 +89,13 @@ const textCell = (key: string) => (r: Row) => (r[key] === null || r[key] === und
 
 const nameOf = (model: unknown): string | null => (typeof model === 'string' && model !== '' ? model : null);
 
-/** The model a run ran on, else the one requested until its host reports one; both, as "claude-sonnet-5-6, opus requested", when they clearly differ; null when neither is known. */
-export function runModelText(model: unknown, requested: unknown): string | null {
+type RunModels = { model: string | null; requested_model: string | null; ran_another_model: boolean };
+
+/** The model a run ran on, else the one requested until its host reports one; both, as "claude-sonnet-5-6, opus requested", when the record's read says they clearly differ; null when neither is known. */
+export function runModelText({ model, requested_model, ran_another_model }: Row | RunModels): string | null {
   const ran = nameOf(model);
-  const wanted = nameOf(requested);
-  return ran !== null && wanted !== null && isClearlyAnotherModel(ran, wanted) ? `${ran}, ${wanted} requested` : (ran ?? wanted);
+  const wanted = nameOf(requested_model);
+  return ran_another_model === true ? `${ran}, ${wanted} requested` : (ran ?? wanted);
 }
 
 const MODEL_NOT_RECORDED = 'The model was not recorded for this run';
@@ -107,7 +108,7 @@ export const NO_MODEL_CELL = (
   </span>
 );
 
-export const runModelCell = (r: Row) => runModelText(r['model'], r['requested_model']) ?? NO_MODEL_CELL;
+export const runModelCell = (r: Row) => runModelText(r) ?? NO_MODEL_CELL;
 
 export const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));

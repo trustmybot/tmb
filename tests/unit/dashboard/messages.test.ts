@@ -154,7 +154,7 @@ describe("a thread", () => {
     const { id } = record.as("alpha").notice("Hold merges");
     record.open("nameless", null, "codex");
     record.tell("nameless");
-    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, started_at: expect.any(String) as unknown as string, told_by: "name", on_api: false, read_at: expect.any(String) as unknown as string }]);
+    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, started_at: expect.any(String) as unknown as string, told_by: "name", billed_as: "not_recorded", api: null, read_at: expect.any(String) as unknown as string }]);
   });
 
   test("the record does not hold is null, and an answer's id names no thread", () => {
@@ -324,7 +324,7 @@ describe("a session", () => {
   test("shares its name with another: its app tells it, and its address too where the apps are the same", () => {
     record.open("one", "Dashboard");
     record.open("two", "dashboard", "codex");
-    const expected = { name: "Dashboard", address: "dashboard", host: "claude-code", started_at: expect.any(String) as unknown as string, on_api: false };
+    const expected = { name: "Dashboard", address: "dashboard", host: "claude-code", started_at: expect.any(String) as unknown as string, billed_as: "not_recorded", api: null } as const;
     expect(sent("one").thread.sender).toEqual({ ...expected, told_by: "app" });
     expect(sent("one").messages[0]!.sender).toEqual({ ...expected, told_by: "app" });
     record.open("three", "Dashboard", "codex");

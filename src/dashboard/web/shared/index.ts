@@ -19,6 +19,7 @@ export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide,
 export { Dialog } from './Dialog.tsx';
 export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
+export { billedWords } from './billing.ts';
 export { authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, ONLY_BELOW_MD, type TableSort } from './DataTable.tsx';

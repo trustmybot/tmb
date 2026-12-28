@@ -1,6 +1,6 @@
 import { PlayIcon, PulseIcon } from '@primer/octicons-react';
 import type { ActivityRun, WorkDelivery } from '../../api/index.ts';
-import { AuthorChip, AuthorName, Badge, effortWords, ENTITY_LINK, hrefFor, inRepo, joinedFacts, Loading, pageHref, ReviewedDelivery, runAuthor, RUN_STATUS, runModelText, useChosenRepo } from '../../shared/index.ts';
+import { AuthorChip, AuthorName, Badge, billedWords, effortWords, ENTITY_LINK, hrefFor, inRepo, joinedFacts, Loading, pageHref, ReviewedDelivery, runAuthor, RUN_STATUS, runModelText, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? null : String(value));
@@ -32,7 +32,7 @@ function WorkLink({ run }: { run: ActivityRun }) {
 
 function ActivityRow({ run }: { run: ActivityRun }) {
   const author = runAuthor(run);
-  const ranOn = joinedFacts([runModelText(run['model'], run['requested_model']), effortWords(run['effort']), text(run['api'])]);
+  const ranOn = joinedFacts([runModelText(run), effortWords(run['effort']), billedWords(run)]);
   return (
     <BoxRow data-run={String(run['id'])} data-running={run.running} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <AuthorChip author={author} size="medium" />
