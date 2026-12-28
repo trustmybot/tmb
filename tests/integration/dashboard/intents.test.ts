@@ -98,10 +98,11 @@ const render = (steps: RenderStep[]) => renderSteps(dashboard.url, steps);
 const menu = '[data-filter-menu="intent"] button';
 
 describe("the lists", () => {
+  const ROWS = "tbody tr, li[data-hover-highlight-row]";
   const titles = async (page: string, intent: string, texts: string[]) => {
-    const [shown] = render([{ hash: `#/${page}?intent=${intent}`, texts, selectors: ["tbody tr", "[data-filter-chip]"] }]);
+    const [shown] = render([{ hash: `#/${page}?intent=${intent}`, texts, selectors: [ROWS, "[data-filter-chip]"] }]);
     expect(shown!.hash).toContain(`intent=${intent}`);
-    return { rows: shown!.found["tbody tr"]!, chips: shown!.found["[data-filter-chip]"]! };
+    return { rows: shown!.found[ROWS]!, chips: shown!.found["[data-filter-chip]"]! };
   };
 
   test("Issues keeps the intent and every issue below it, or those with none", async () => {

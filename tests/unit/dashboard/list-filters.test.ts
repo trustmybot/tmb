@@ -406,7 +406,7 @@ describe("the Issues list and the selected account", () => {
   const issue = (number: number, assignees: string[] | null): Row => ({ id: `i${number}`, title: `Issue ${number}`, state: "open", status: "todo", status_category: "unstarted", labels: [], assignees, opened_at: `2026-01-0${number}T00:00:00Z` });
   const ISSUES = [issue(1, ["Octo-Cat"]), issue(2, ["ann"]), issue(3, null), issue(4, ["ann", "Octo-Cat"])];
   const list = (hash: string, steps: ListStep[] = [], account: string | null = "octo-cat") => render("views/issues/IssueList.tsx", "IssueList", { rows: ISSUES, account }, hash, steps);
-  const titles = (view: ListView) => cell(view, "Title").map((title) => /Issue \d/.exec(title ?? "")?.[0]);
+  const titles = (view: ListView) => view.rows.map(([title]) => title);
 
   test("starts on the issues assigned to that account, in any case of letters, under one removable filter chip", async () => {
     const [loaded] = await list("#/issues");

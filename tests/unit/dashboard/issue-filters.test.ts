@@ -1,11 +1,14 @@
-// The Issues page's filter bar and the shared pieces it is built from: the Open, Active and Closed tabs
-// with their counts, an issue's sub-issues beside its title, each categorical field filters alone and combined, a menu counts rows under the other filters, a chosen value is marked by a check,
-// aria-checked and a named chip, the sort is set from the column headers only, and the filters and
-// sort live in the address so a reload or a copied link restores them.
+// The Issues page's filter bar and its list: the Open, Active and Closed tabs with their counts, each
+// categorical field filters alone and combined, a menu counts rows under the other filters, a chosen
+// value is marked by a check, aria-checked and a named chip, and the filters and sort live in the
+// address so a reload or a copied link restores them. Each issue is a row of two lines behind one hollow
+// circle, whose shape says the status and whose colour the priority.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { ISSUE_STATUS_CATEGORIES, ISSUE_STATUSES, STARTED } from "./engine-values.ts";
-import type { IssueListView } from "./issue-filters-render.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { IssueListView, OpenedView } from "./issue-filters-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -194,7 +197,7 @@ describe("the Open, Active and Closed tabs", () => {
   });
 
   test("Active holds exactly the open issues whose status category is started, whatever the status is named", async () => {
-    const { STARTED_CATEGORY } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
+    const { STARTED_CATEGORY } = await import(path.join(WEB, "views", "issues", "issueWords.ts"));
     expect(STARTED_CATEGORY).toBe(STARTED);
     const rows: Row[] = [
       ...ISSUE_STATUS_CATEGORIES.map((category: string) => ({ id: `open ${category}`, state: "open", status: "Any name", status_category: category })),
@@ -238,50 +241,197 @@ describe("the address keeps the filters and the sort", () => {
   });
 });
 
+async function rendered<T>(rows: Row[], start: string, only?: string): Promise<T> {
+  const proc = Bun.spawn(["bun", RENDER, JSON.stringify(rows), start, ...(only ? [only] : [])], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`issue-filters-render.ts exited ${code}: ${err}`);
+  return JSON.parse(out) as T;
+}
+const loadedAt = async (rows: Row[], start: string) => (await rendered<IssueListView[]>(rows, start, "loaded"))[0]!;
+
+describe("the status circle", () => {
+  const RING = "M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z";
+  let circle: (issue: Row) => string;
+  let primer: Record<"draft" | "opened" | "closed" | "skip", string>;
+  const drawing = (html: string) => /<svg[^]*<\/svg>/.exec(html)![0];
+  const nameOf = (html: string) => /aria-label="([^"]*)"/.exec(html)![1];
+  const colourOf = (html: string) => /class="[^"]*\btext-(\(--[\w-]+\)|fg)/.exec(html)![1];
+  const open = (fields: Row) => ({ state: "open", ...fields });
+  const closed = (fields: Row) => ({ state: "closed", ...fields });
+
+  beforeAll(async () => {
+    const { IssueStatusCircle } = await import(path.join(WEB, "views", "issues", "IssueStatusCircle.tsx"));
+    circle = (issue) => renderToStaticMarkup(createElement(IssueStatusCircle, { issue }));
+    const icons = await import("@primer/octicons-react");
+    const drawn = (icon: Parameters<typeof createElement>[0]) => renderToStaticMarkup(createElement(icon, { size: 16, "aria-hidden": "true" } as object));
+    primer = { draft: drawn(icons.IssueDraftIcon), opened: drawn(icons.IssueOpenedIcon), closed: drawn(icons.IssueClosedIcon), skip: drawn(icons.SkipIcon) };
+  });
+
+  test("is Primer's own icon, unchanged, for each status Primer draws", () => {
+    const shapes = [open({ status: "draft" }), open({ status: "backlog" }), open({}), closed({ status: "done" }), closed({}), closed({ status: "not_planned" }), closed({ status: "duplicate" })].map((issue) => drawing(circle(issue)));
+    expect(shapes).toEqual([primer.draft, primer.opened, primer.opened, primer.closed, primer.closed, primer.skip, primer.skip]);
+  });
+
+  test.each([
+    ["todo", "M8 4a4 4 0 0 1 4 4"],
+    ["in_progress", "M8 4a4 4 0 0 1 0 8"],
+    ["in_review", "M8 4a4 4 0 1 1-4 4"],
+  ])("is Primer's ring with an arc of its own in the same line for %s", (status, arc) => {
+    const svg = drawing(circle(open({ status })));
+    expect(svg).toContain('viewBox="0 0 16 16" width="16" height="16"');
+    expect(svg).toContain(`<path fill="currentColor" d="${RING}"></path>`);
+    expect(svg).toContain(`<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="${arc}"></path>`);
+  });
+
+  test("of a status the map does not know follows its category, or else its state", () => {
+    expect(drawing(circle(open({ status: "Any name", status_category: STARTED })))).toBe(drawing(circle(open({ status: "in_progress" }))));
+    expect(drawing(circle(open({ status: "Any name", status_category: "planned" })))).toBe(primer.opened);
+    expect(drawing(circle(closed({ status: "Any name", status_category: STARTED })))).toBe(primer.closed);
+  });
+
+  test("takes its colour from the priority of an open issue that is no draft", () => {
+    const colours = ["urgent", "high", "medium", "low", null].map((priority) => colourOf(circle(open({ status: "todo", priority }))));
+    expect(colours).toEqual(["(--tmb-priority-urgent)", "(--tmb-priority-high)", "(--tmb-priority-medium)", "(--tmb-priority-low)", "fg"]);
+  });
+
+  test("is purple for done and grey for draft, not planned and duplicate, whatever the priority", () => {
+    const colours = [closed({ status: "done" }), closed({}), open({ status: "draft" }), closed({ status: "not_planned" }), closed({ status: "duplicate" })].map((issue) => colourOf(circle({ ...issue, priority: "urgent" })));
+    expect(colours).toEqual(["(--tmb-issue-done)", "(--tmb-issue-done)", "(--tmb-priority-low)", "(--tmb-priority-low)", "(--tmb-priority-low)"]);
+  });
+
+  test("says the status on hover and to a screen reader, and the priority wherever its colour does", () => {
+    const names = [open({ status: "in_review", priority: "high" }), open({ status: "todo" }), closed({ status: "done", priority: "high" }), open({ status: "draft", priority: "high" }), open({ priority: "low" })].map(circle);
+    expect(names.map(nameOf)).toEqual(["In review, high priority", "Todo, no priority", "Done", "Draft", "Open, low priority"]);
+    for (const html of names) expect(html).toContain(`role="img" aria-label="${nameOf(html)}" title="${nameOf(html)}"`);
+  });
+
+  test("stands beside its word in the Status cell the milestone page shows", async () => {
+    const { ISSUE_COLUMNS } = await import(path.join(WEB, "views", "issues", "issueColumns.tsx"));
+    const issue = open({ status: "in_progress", priority: "high" });
+    const cell = renderToStaticMarkup(ISSUE_COLUMNS.find((c: { key: string }) => c.key === "state").cell(issue));
+    expect(cell).toContain(circle(issue));
+    expect(cell).toContain('<span aria-hidden="true">In progress</span>');
+  });
+});
+
+describe("an issue's row", () => {
+  const FULL: Row = {
+    id: "full", title: "A title long enough that a table would have cut it after a few of its words", state: "open", status: "in_review", status_category: "started", type: "Bug", priority: "high", labels: ["ui", "area/dashboard", "good first issue"],
+    remote_url: "https://github.com/o/shop/issues/9", author: "octocat", opened_at: "2020-01-02T00:00:00Z", updated_at: "2021-03-04T00:00:00Z", milestone: "v1", task_count: 3, tasks_done: 1, sub_issue_count: 7, sub_issues_closed: 3,
+    planners: [{ host: "claude-code", name: "Checkout", told_by: "name", host_session_ids: ["s1"] }], assignees: ["zax", "kim"],
+  };
+  const BARE: Row = { id: "bare", title: "Bare", state: "open", labels: [], assignees: [], opened_at: "2020-01-01T00:00:00Z" };
+  let full: IssueListView["rows"][number];
+  let bare: IssueListView["rows"][number];
+  beforeAll(async () => {
+    const loaded = await loadedAt([FULL, BARE], "#/issues");
+    expect(loaded.tables).toBe(0);
+    [full, bare] = loaded.rows as [typeof full, typeof bare];
+  });
+
+  test("has the whole title, linked to the issue, and every label on its first line", () => {
+    expect(full).toMatchObject({ title: String(FULL["title"]), href: "#/issues/full", labels: ["ui", "area/dashboard", "good first issue"], circle: { status: "in_review", name: "In review, high priority" } });
+  });
+
+  test("has priority, type, sync and number, author, age, milestone, tasks and sub-issues on its second line, in that order", () => {
+    expect(full.facts.map((fact) => fact.replace(/\s+/g, " "))).toEqual(["High", "Bug", "Synced #9", "OCoctocat", expect.stringMatching(/^opened on .*2020$/), "v1", "1 of 3 tasks closed 1/3", "3 of 7 sub-issues closed 3/7"]);
+  });
+
+  test("leaves out what the issue does not have", () => {
+    expect(bare.facts).toEqual(["Local", expect.stringMatching(/^opened /)]);
+    expect([bare.labels, bare.people]).toEqual([[], []]);
+  });
+
+  test("has the planner's tile and each assignee's at its right edge", () => {
+    expect(full.people).toHaveLength(3);
+    expect(full.people[0]).toContain("Checkout");
+    expect(full.people.slice(1)).toEqual(["Assigned to zax", "Assigned to kim"]);
+  });
+
+  test("says when the issue was updated while the list is sorted by that", async () => {
+    const [row] = (await loadedAt([FULL], "#/issues?sort=updated_at&order=desc")).rows;
+    expect(row!.facts[4]).toMatch(/^updated on .*2021$/);
+  });
+
+  test("draws an icon of its own for each type, and one other for any type it does not know", async () => {
+    const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
+    const iconOf = (type: string) => {
+      const html = renderToStaticMarkup(createElement(IssueRows, { rows: [{ ...BARE, type }], sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+      const [, name, icon] = /data-issue-type="[^"]*" role="img" aria-label="([^"]*)" title="\1"[^>]*><svg[^>]*class="octicon (octicon-[\w-]+)"/.exec(html)!;
+      return { name, icon };
+    };
+    const known = ["bug", "feature", "improvement", "docs", "test", "chore", "research", "task"].map(iconOf);
+    expect(known.map(({ name }) => name)).toEqual(["Bug", "Feature", "Improvement", "Docs", "Test", "Chore", "Research", "Task"]);
+    const other = iconOf("epic");
+    expect(new Set([...known, other].map(({ icon }) => icon)).size).toBe(9);
+    expect(iconOf("Bug")).toEqual(known[0]!);
+    expect(iconOf("spike")).toEqual({ name: "Spike", icon: other.icon });
+  });
+});
+
+describe("opening and pinning an issue from its row", () => {
+  const rows: Row[] = [
+    { id: "one", title: "One", state: "open", remote_url: "https://github.com/o/shop/issues/9", opened_at: "2026-01-02T00:00:00Z" },
+    { id: "two", title: "Two", state: "open", opened_at: "2026-01-01T00:00:00Z" },
+    { id: "kept", title: "Kept", state: "closed", opened_at: "2026-01-03T00:00:00Z" },
+  ];
+  let opened: OpenedView;
+  beforeAll(async () => {
+    opened = await rendered<OpenedView>(rows, "#/issues", "open");
+  });
+
+  test("a click on the row, or Enter or Space on it, opens the issue; its links and its pin button do not", () => {
+    expect(opened.led).toEqual({
+      click: "#/issues/one",
+      Enter: "#/issues/one",
+      Space: "#/issues/one",
+      "another key": "#/issues",
+      "click on the pin": "#/issues",
+      "Enter on the pin": "#/issues",
+      "Enter on the title": "#/issues",
+      "click on the remote link": "#/issues",
+      "click on the pinned row": "#/issues/kept",
+    });
+    expect(opened.toggled).toEqual([{ id: "one", pinned: false }]);
+  });
+
+  test("a pinned issue stands first whatever the filters and is not repeated below, and a refused pin says why", () => {
+    expect(opened.view.rows.map(({ title, pinned }) => [title, pinned])).toEqual([["Kept", true], ["One", false], ["Two", false]]);
+    expect(opened.view.titles).toEqual(["One", "Two"]);
+    expect(opened.error).toBe("issues keeps at most 3 pinned rows");
+  });
+
+  test("the pinned rows are a list named Pinned", async () => {
+    const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
+    const pins = { rows: rows.slice(2), keyOf: (r: Row) => String(r["id"]), nameOf: (r: Row) => String(r["title"]), toggle() {}, busy: false, error: null };
+    const html = renderToStaticMarkup(createElement(IssueRows, { rows, pins, sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+    const [, id] = /<p id="([^"]+)" class="tmb-pinned-label">.*?Pinned/.exec(html)!;
+    expect(html).toContain(`<ul role="list" aria-labelledby="${id}" data-pinned-rows=""`);
+    expect(html).toContain('data-tour="pin"');
+  });
+});
+
 describe("the Issues page in a browser", () => {
   let steps: IssueListView[];
   const step = (name: string) => steps.find((s) => s.step === name)!;
 
   beforeAll(async () => {
-    const run = async (start: string) => {
-      const proc = Bun.spawn(["bun", RENDER, JSON.stringify(ROWS), start], { stdout: "pipe", stderr: "pipe" });
-      const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      if (code !== 0) throw new Error(`issue-filters-render.ts exited ${code}: ${err}`);
-      return JSON.parse(out) as IssueListView[];
-    };
-    steps = await run("#/issues?repo=shop");
+    steps = await rendered<IssueListView[]>(ROWS, "#/issues?repo=shop");
   });
 
-  test("the Status column shows each issue's status, or its state when it has none, and sorts by that word", () => {
-    expect(step("loaded").statuses).toEqual(["Open", "Open", "In progress"]);
-    expect(step("sorted by status").statuses).toEqual(["In progress", "Open", "Open"]);
+  test("each row's circle says the issue's status, or its state when it has none, and sort=state orders by that word", () => {
+    expect(step("loaded").rows.map((r) => r.circle.status)).toEqual(["open", "open", "in_progress"]);
+    expect(step("sorted by status").rows.map((r) => r.circle.status)).toEqual(["in_progress", "open", "open"]);
   });
 
   test("each row's hover highlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
     expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
-    expect(step("loaded").highlightTones).toEqual(["ok", "ok", "run"]);
+    expect(step("loaded").rows.map((r) => r.tone)).toEqual(["ok", "ok", "run"]);
     const { issueTone } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
     // The state is one no issue has, so a category without a tone of its own would show.
     const tones = ISSUE_STATUS_CATEGORIES.map((category: string) => [category, issueTone({ status: "Any name", status_category: category, state: "failed" })]);
     expect(Object.fromEntries(tones)).toEqual({ backlog: "neutral", planned: "neutral", started: "run", completed: "ok", not_planned: "neutral", duplicate: "neutral" });
     expect(issueTone({ status: "in_progress", status_category: null, state: "closed" })).toBe("neutral");
-  });
-
-  test("the table's columns read Priority, Status, Title, Sync, Planner, Author, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
-    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "Status", "Title", "Sync", "Planner", "Author", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
-  });
-
-  // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
-  test.each([
-    ["1280 px", 80, ["Author", "Milestone", "Type", "Assignees", "Opened", "Updated"]],
-    ["1512 px", 88, ["Author", "Milestone", "Assignees", "Updated"]],
-    ["1920 px", 85, ["Author", "Milestone", "Assignees", "Updated"]],
-    ["2000 px", 83, ["Author", "Milestone", "Assignees", "Updated"]],
-    ["2400 px", 96, ["Author", "Milestone", "Assignees", "Updated"]],
-    ["2560 px", 102, ["Updated"]],
-  ])("at a %s window the table hides only the columns that do not fit, Author, Milestone and Assignees before Type and Opened", (_window, cardRem, hidden) => {
-    const below = step("loaded").headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem);
-    expect(below.map((h) => h.text)).toEqual(hidden);
   });
 
   const REMOTE_ROWS: Row[] = [
@@ -291,29 +441,20 @@ describe("the Issues page in a browser", () => {
     { id: "d", title: "Hundred", state: "open", remote_url: "https://github.com/o/shop/issues/100", opened_at: "2026-01-04T00:00:00Z" },
     { id: "e", title: "Closed", state: "closed", remote_url: "https://github.com/o/shop/issues/7", opened_at: "2026-01-05T00:00:00Z" },
   ];
-  const loadedAt = async (rows: Row[], start: string) => {
-    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(rows), start, "loaded"], { stdout: "pipe", stderr: "pipe" });
-    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    if (code !== 0) throw new Error(`issue-filters-render.ts exited ${code}: ${err}`);
-    return (JSON.parse(out) as IssueListView[])[0]!;
-  };
-
-  test("the Sync column says Local or Synced for each issue, as a word with an icon", async () => {
-    const open = await loadedAt(REMOTE_ROWS, "#/issues");
-    expect(open.titles).toEqual(["Hundred", "Large", "Local", "Nine"]);
-    expect(open.syncStatuses).toEqual([
-      { status: "synced", word: "Synced", icons: 1 },
-      { status: "synced", word: "Synced", icons: 1 },
-      { status: "local", word: "Local", icons: 1 },
-      { status: "synced", word: "Synced", icons: 1 },
-    ]);
+  test("each row's sync mark is an icon that says its word, Synced on hover alone and the others beside it", async () => {
+    const waiting = { state: "open", remote_url: "https://github.com/o/shop/issues/5" };
+    const open = await loadedAt([...REMOTE_ROWS, { id: "p", title: "Waits", ...waiting, pending_change: "waiting" }, { id: "q", title: "Clashes", ...waiting, pending_change: "conflict" }], "#/issues");
+    const sync = Object.fromEntries(open.rows.map((r) => [r.title, [r.sync, r.facts[0]]]));
+    expect(sync).toMatchObject({
+      Hundred: [{ status: "synced", words: "Synced", icons: 1 }, "Synced #100"],
+      Local: [{ status: "local", words: "Local", icons: 1 }, "Local"],
+      Waits: [{ status: "pending", words: "Pending", icons: 1 }, "Pending#5"],
+      Clashes: [{ status: "conflict", words: "Conflict", icons: 1 }, "Conflict#5"],
+    });
   });
 
   test("choosing Synced in the Sync filter narrows the list and the tabs' counts, with a chip, and the address keeps it", async () => {
-    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(REMOTE_ROWS), "#/issues", "sync"], { stdout: "pipe", stderr: "pipe" });
-    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    if (code !== 0) throw new Error(`issue-filters-render.ts exited ${code}: ${err}`);
-    const [loaded, synced] = JSON.parse(out) as IssueListView[];
+    const [loaded, synced] = await rendered<IssueListView[]>(REMOTE_ROWS, "#/issues", "sync");
     expect(loaded!.menus["sync"]!.items.map((i) => i.name)).toEqual(["Any sync", "Local", "Synced"]);
     expect(loaded!.tabs.map((t) => t.text)).toEqual(["Open 4", "Active 0", "Closed 1"]);
     expect(synced!.hash).toBe("#/issues?sync=synced");
@@ -326,26 +467,25 @@ describe("the Issues page in a browser", () => {
     expect(local.chips).toEqual(["Sync: Local|Remove filter Sync: Local"]);
   });
 
-  test("the Sync column links each synced issue's number to its page on the remote in a new tab, and names no number for a local issue", async () => {
+  test("a row links a synced issue's number to its page on the remote in a new tab, and names no number for a local issue", async () => {
     const open = await loadedAt(REMOTE_ROWS, "#/issues");
     expect(open.titles).toEqual(["Hundred", "Large", "Local", "Nine"]);
-    expect(open.remotes[1]).toEqual({
-      cell: "Synced#10896",
-      besideTitle: "#10896",
-      href: "https://github.com/o/tools/issues/10896",
-      tooltip: "o/tools#10896",
-      target: "_blank",
-      leaves: "opens on the remote",
-    });
-    expect(open.remotes[2]).toEqual({ cell: "Local", besideTitle: "", href: null, tooltip: null, target: null, leaves: null });
-    expect(open.headers.find((h) => h.text === "Sync")!.tooltip).toContain("number on its remote");
-    expect((await loadedAt(REMOTE_ROWS, "#/issues?state=closed")).remotes.map((r) => r.cell)).toEqual(["Synced#7"]);
+    expect(open.rows[1]!.remote).toEqual({ text: "#10896", href: "https://github.com/o/tools/issues/10896", tooltip: "o/tools#10896", target: "_blank", leaves: "opens on the remote" });
+    expect(open.rows[2]!.remote).toBeNull();
+    expect((await loadedAt(REMOTE_ROWS, "#/issues?state=closed")).rows.map((r) => r.remote!.text)).toEqual(["#7"]);
   });
 
-  test("the Sync column sorts by number, with local issues last in both directions", async () => {
+  test("sort=remote_url in the address orders by number, with local issues last in both directions", async () => {
     const [ascending, descending] = await Promise.all(["asc", "desc"].map((order) => loadedAt(REMOTE_ROWS, `#/issues?sort=remote_url&order=${order}`)));
-    expect(ascending!.remotes.map((r) => r.cell)).toEqual(["Synced#9", "Synced#100", "Synced#10896", "Local"]);
-    expect(descending!.remotes.map((r) => r.cell)).toEqual(["Synced#10896", "Synced#100", "Synced#9", "Local"]);
+    expect(ascending!.titles).toEqual(["Nine", "Hundred", "Large", "Local"]);
+    expect(descending!.titles).toEqual(["Large", "Hundred", "Nine", "Local"]);
+  });
+
+  test("a link with an old column's sort still sorts by its rule, and one that names no column shows newest first", async () => {
+    const titles = async (query: string) => (await loadedAt(ROWS, `#/issues?${query}`)).titles;
+    expect(await titles("sort=priority&order=asc")).toEqual(["Alpha", "Delta", "Bravo"]);
+    expect(await titles("sort=updated_at&order=desc")).toEqual(["Delta", "Alpha", "Bravo"]);
+    expect(await titles("sort=gone&order=asc")).toEqual(["Delta", "Bravo", "Alpha"]);
   });
 
   test("open issues show newest first, with no sort control among the filters", () => {
@@ -362,8 +502,6 @@ describe("the Issues page in a browser", () => {
     ]);
     expect(loaded.chips).toEqual([]);
     expect(loaded.clearFilters).toBe(false);
-    expect(loaded.headers.find((h) => h.text === "Opened")).toMatchObject({ ariaSort: "descending", button: true });
-    expect(loaded.headers.every((h) => h.button)).toBe(true);
   });
 
   test("a chosen value is said on its filters' button and by a chip naming it", () => {
@@ -376,13 +514,12 @@ describe("the Issues page in a browser", () => {
     expect(s.tabs.map((t) => t.text)).toEqual(["Open 2", "Active 1", "Closed 0"]);
   });
 
-  test("filters combine, and a column header sorts, both kept in the address", () => {
+  test("filters combine, and keep beside a sort in the address", () => {
     expect(step("priority High").titles).toEqual(["Alpha"]);
     expect(step("priority High").hash).toBe("#/issues?repo=shop&label=ui&priority=high");
     const sorted = step("sorted by title");
     expect(sorted.hash).toBe("#/issues?repo=shop&label=ui&priority=high&sort=title&order=asc");
-    expect(sorted.headers.find((h) => h.text === "Title")!.ariaSort).toBe("ascending");
-    expect(sorted.headers.find((h) => h.text === "Opened")!.ariaSort).toBe("none");
+    expect(sorted.titles).toEqual(["Alpha"]);
   });
 
   test("removing a chip drops that value; Clear filters drops every filter and keeps the repo, tab and sort", () => {
@@ -420,20 +557,14 @@ describe("the Issues page in a browser", () => {
   });
 
   test("a reload of a copied link restores the same filters and sort", async () => {
-    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(ROWS), step("sorted by title").hash, "loaded"], { stdout: "pipe", stderr: "pipe" });
-    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    expect(code).toBe(0);
-    const reloaded = (JSON.parse(out) as IssueListView[])[0]!;
+    const reloaded = await loadedAt(ROWS, step("sorted by title").hash);
     expect(reloaded.titles).toEqual(step("sorted by title").titles);
     expect(reloaded.chips).toEqual(step("sorted by title").chips);
-    expect(reloaded.headers.find((h) => h.text === "Title")!.ariaSort).toBe("ascending");
+    expect((await loadedAt(ROWS, step("cleared").hash)).titles).toEqual(["Alpha", "Bravo", "Delta"]);
   });
 
   test("filters that leave no row show an empty state naming them, with a way to clear them", async () => {
-    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(ROWS), "#/issues?state=closed&priority=low", "loaded"], { stdout: "pipe", stderr: "pipe" });
-    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    expect(code).toBe(0);
-    const empty = (JSON.parse(out) as IssueListView[])[0]!;
+    const empty = await loadedAt(ROWS, "#/issues?state=closed&priority=low");
     expect(empty.titles).toEqual([]);
     expect(empty.empty).toBe("No closed issues match these filters");
     expect(empty.emptyDescription).toBe("Filters in force: Priority: Low.");

@@ -58,6 +58,10 @@ type El = {
 };
 type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string }; HTMLInputElement: { prototype: object } };
 
+/** A row of a table, or of the Issues page's list, and its parts: a table row's cells, or an issue's title, labels and facts. */
+const ROWS = "tbody tr[data-hover-highlight-row], ul > li[data-hover-highlight-row]";
+const CELLS = "td, [data-issue-title] > a, [data-issue-label], [data-issue-facts]";
+
 async function main(): Promise<void> {
   const [file, exportName, propsJson, hash, stepsJson] = process.argv.slice(2);
   if (file === undefined || exportName === undefined || propsJson === undefined || hash === undefined) {
@@ -92,8 +96,8 @@ async function main(): Promise<void> {
     step,
     hash: dom.location.hash,
     hashChanges,
-    rows: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => all(tr, "td").map((td) => td.textContent ?? "")),
-    visibleRows: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => all(tr, "td").map(visibleText)),
+    rows: all(root, ROWS).map((row) => all(row, CELLS).map((cell) => cell.textContent ?? "")),
+    visibleRows: all(root, ROWS).map((row) => all(row, CELLS).map(visibleText)),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
@@ -135,10 +139,10 @@ async function main(): Promise<void> {
         ];
       }),
     ),
-    highlightTones: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => tr.getAttribute("data-hover-highlight-tone")),
-    empty: root.querySelector("tbody h2")?.textContent ?? null,
-    emptyDescription: root.querySelector("tbody p")?.textContent ?? null,
-    emptyActions: all(root, "tbody a").map((a) => a.textContent ?? ""),
+    highlightTones: all(root, ROWS).map((row) => row.getAttribute("data-hover-highlight-tone")),
+    empty: root.querySelector("[data-scrollspy-skip] h2")?.textContent ?? null,
+    emptyDescription: root.querySelector("[data-scrollspy-skip] p")?.textContent ?? null,
+    emptyActions: all(root, "[data-scrollspy-skip] a").map((a) => a.textContent ?? ""),
   });
   const click = async (el: El | null | undefined, what: string) => {
     if (!el) throw new Error(`nothing to click: ${what}`);

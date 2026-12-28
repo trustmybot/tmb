@@ -247,7 +247,7 @@ describe("the Milestones card and a milestone's page", () => {
     const headings = `${cards} > h3`;
     const iconed = `${cards} > h3 > svg[aria-hidden="true"]`;
     const name = `${DRAWER} > div > h2`;
-    const behind = "main tbody tr";
+    const behind = "main li[data-hover-highlight-row]";
     const pageTitles = "main h2";
     const backLinks = 'a[aria-label^="Back to"]';
     const selectors = [DRAWER, name, headings, iconed, behind, pageTitles, backLinks, "[data-drawer-backdrop]", `${DRAWER} button[aria-label="Close ${MANAGE}"]`, `${IN_MILESTONES} button`];
@@ -307,8 +307,8 @@ describe("the Milestones card and a milestone's page", () => {
     const pinned = issues.find((issue) => issue.title === "beta closed 2")!;
     const pin = (to: string) => request(`pins/issues/${to}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ kind: "issue", id: pinned.id }) });
     expect((await pin("pin")).status).toBe(200);
-    const marked = "main tr[data-pinned-row]";
-    const unpin = 'main tr[data-pinned-row] button[aria-label="Unpin beta closed 2"][aria-pressed="true"]';
+    const marked = "main li[data-pinned-row]";
+    const unpin = 'main li[data-pinned-row] button[aria-label="Unpin beta closed 2"][aria-pressed="true"]';
     const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["New issue", "In no milestone"], selectors: [marked, unpin, "main h2"] }]);
     expect(list!.found[marked]).toHaveLength(1);
     expect(list!.found[marked]![0]).toContain("Pinned");
