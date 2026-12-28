@@ -125,7 +125,7 @@ flowchart LR
     C --> D["File summaries, symbols and their edges"]
     D --> E["The lookup is answered from the fresh graph"]
     U["tmb index, run by the user, also with the dashboard's Update button, or by the planner"] --> B
-    D --> W["tmb index: lists the areas and concepts that named commits made outdated, for the planner to update"]
+    D --> W["tmb index: lists the areas and concepts that named commits made outdated, and the new code files with no concept, for the planner to settle"]
 ```
 
 ### 3.1 Task
