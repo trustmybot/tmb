@@ -31,7 +31,7 @@ beforeAll(() => {
   record = openRecord();
   db = new Database(record.path);
   queries = new RecordQueries(db);
-  work(1, [["subscription", "anthropic"], [null, "openrouter"], [null, "openrouter"]]);
+  work(1, [["subscription", "anthropic"], [null, "openrouter"], ["api", "anthropic"], ["subscription", "customEndpoint"]]);
   work(2, [["subscription", "local"]]);
   work(3, []);
   for (const [name, billing] of [["one", "subscription"], ["two", "api"]] as const) {
@@ -47,11 +47,11 @@ afterAll(() => {
 
 const LISTS = { issues: () => queries.issues(), tasks: () => queries.tasks(), pullRequests: () => queries.pullRequests() };
 
-test.each(Object.entries(LISTS))("%s gives each row the billings of its work, none for work with no agent run", (_list, read) => {
-  expect(read().map((row) => (row as { billings: string[] }).billings)).toEqual([["OpenRouter API", "Subscription"], ["Local"], []]);
+test.each(Object.entries(LISTS))("%s gives each row the billings of its work, its APIs once, none for work with no agent run", (_list, read) => {
+  expect(read().map((row) => (row as { billings: string[] }).billings)).toEqual([["API", "Subscription"], ["Local"], []]);
 });
 
-test("Insights counts the runs and the main sessions billed so, and its menu offers each billing with how many hold it", () => {
+test("Insights counts the runs and the main sessions billed so, every API under one, and its menu offers each billing with how many hold it", () => {
   const scope = (query: string) => {
     const params = new URLSearchParams(query);
     return { period: { from: null, to: queries.today(0) }, filters: parseFilters((name) => params.getAll(name)), tzOffset: 0 };
@@ -60,12 +60,11 @@ test("Insights counts the runs and the main sessions billed so, and its menu off
     const { runs, sessions } = queries.insightTokens(scope(query));
     return [runs, sessions];
   };
-  expect(["", "billing=Subscription", "billing=OpenRouter+API", "billing=Anthropic+API", "billing=Local", "billing=Local&billing=Subscription"].map(counted)).toEqual([[4, 2], [1, 1], [2, 0], [0, 1], [1, 0], [2, 1]]);
+  expect(["", "billing=Subscription", "billing=API", "billing=Local", "billing=Local&billing=Subscription"].map(counted)).toEqual([[5, 2], [1, 1], [3, 1], [1, 0], [2, 1]]);
   const { billing, model } = queries.insightFilterOptions(scope("billing=Local"));
   expect(billing.toSorted((a, b) => a.value!.localeCompare(b.value!))).toEqual([
-    { value: "Anthropic API", runs: 0, sessions: 1 },
+    { value: "API", runs: 3, sessions: 1 },
     { value: "Local", runs: 1, sessions: 0 },
-    { value: "OpenRouter API", runs: 2, sessions: 0 },
     { value: "Subscription", runs: 1, sessions: 1 },
   ]);
   expect(model).toEqual([{ value: "opus", runs: 1, sessions: 0 }]);

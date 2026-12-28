@@ -603,7 +603,7 @@ export interface InsightFilterOptions {
   family: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
-  /** By name, such as "Subscription" or "OpenRouter API". */
+  /** By kind: "Subscription", "API", "Local" or "Not recorded". */
   billing: InsightFilterOption[];
   /** By issue id, every intent of the repo's issues, those with no run included. */
   intent: InsightFilterOption[];
