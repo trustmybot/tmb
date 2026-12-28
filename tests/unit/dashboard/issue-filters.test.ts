@@ -1,12 +1,13 @@
 // The Issues page's list and its own header: the Open, Active and Closed tabs with their counts, each
 // categorical field filters alone and combined, a menu counts rows under the other filters, a chosen
-// value is marked by a check and aria-checked and said by its filter's button, three pairs of filters share a button each, one Sort menu orders the rows,
+// value is marked by a check and aria-checked and said by its filter's button, filters of one value an issue holds are chosen by wheel picker and three pairs of them share a button each, one Sort menu orders the rows,
 // the filters a narrow header has no room for go into More, and the filters and sort live in the
 // address so a reload or a copied link restores them. Each issue is a row of two lines behind one hollow
 // circle, whose shape says the status and whose colour the priority.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { ISSUE_STATUS_CATEGORIES, ISSUE_STATUSES, STARTED } from "./engine-values.ts";
+import { IssueOpenedIcon } from "@primer/octicons-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { IssueListView, OpenedView, SelectStep, SelectView } from "./issue-filters-render.ts";
@@ -60,9 +61,9 @@ const field = (key: string) => narrowing.find((f) => f.key === key)!;
 const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, narrowing, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers status, priority, type, label, milestone, assignee, author, intent, billing and sync filters, in that order, status straight after the state's tabs, and no State filter", () => {
+  test("the Issues page offers status, priority, type, milestone, label, author, assignee, intent, billing and sync filters, in that order, status straight after the state's tabs, and no State filter", () => {
     expect(narrowing.slice(0, 2).map((f) => f.key)).toEqual(["state", "status"]);
-    expect(fields.map((f) => f.key)).toEqual(["status", "priority", "type", "label", "milestone", "assignee", "author", "intent", "billing", "sync"]);
+    expect(fields.map((f) => f.key)).toEqual(["status", "priority", "type", "milestone", "label", "author", "assignee", "intent", "billing", "sync"]);
     expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["label", "assignee", "intent", "billing"]);
   });
 
@@ -467,16 +468,17 @@ describe("the Issues page in a browser", () => {
 
   test("choosing Synced in the Sync filter narrows the list and the tabs' counts, its button says it, and the address keeps it", async () => {
     const [loaded, synced] = await rendered<IssueListView[]>(REMOTE_ROWS, "#/issues", "sync");
-    expect(loaded!.menus["sync"]!.items.map((i) => i.name)).toEqual(["Any sync", "Local", "Synced"]);
+    const wheels = (await rendered<IssueListView[]>(REMOTE_ROWS, "#/issues", "pairs")).find((view) => view.step === "sync")!.pairs["sync"]!.wheels;
+    expect(wheels.map(({ items }) => items)).toEqual([["Any sync", "Local", "Synced"]]);
     expect(loaded!.tabs.map((t) => t.text)).toEqual(["Open 4", "Active 0", "Closed 1"]);
     expect(synced!.hash).toBe("#/issues?sync=synced");
     expect(synced!.titles).toEqual(["Hundred", "Large", "Nine"]);
     expect(synced!.tabs.map((t) => t.text)).toEqual(["Open 3", "Active 0", "Closed 1"]);
-    expect(synced!.menus["sync"]).toMatchObject({ trigger: "Synced", name: "Filter by sync: Synced" });
+    expect(synced!.pairs["sync"]).toMatchObject({ trigger: "Synced", name: "Filter by sync: Synced" });
     const local = await loadedAt(REMOTE_ROWS, "#/issues?sync=local");
     expect(local.titles).toEqual(["Local"]);
     expect(local.tabs.map((t) => t.text)).toEqual(["Open 1", "Active 0", "Closed 0"]);
-    expect(local.menus["sync"]!.name).toBe("Filter by sync: Local");
+    expect(local.pairs["sync"]!.name).toBe("Filter by sync: Local");
   });
 
   test("a row links a synced issue's number to its page on the remote in a new tab, and names no number for a local issue", async () => {
@@ -500,7 +502,7 @@ describe("the Issues page in a browser", () => {
     expect(await titles("sort=gone&order=asc")).toEqual(["Delta", "Bravo", "Alpha"]);
   });
 
-  const FILTER_NAMES = ["status and priority", "type and label", "milestone", "author and assignee", "intent", "billing", "sync"].map((key) => `Filter by ${key}`);
+  const FILTER_NAMES = ["status and priority", "type and milestone", "label", "author and assignee", "intent", "billing", "sync"].map((key) => `Filter by ${key}`);
   test("the list's own header holds the search, the tabs, a button per pair and per single filter, Sort and the page's actions in that order, and nothing stands above the list", () => {
     const loaded = step("loaded");
     expect(loaded.header).toEqual(["search", "Issues by state", ...FILTER_NAMES, "Sort: newest first", "New issue"]);
@@ -536,9 +538,9 @@ describe("the Issues page in a browser", () => {
     for (const [key, menu] of Object.entries(step("loaded").menus)) expect(menu).toMatchObject({ trigger: "", mark: null, name: `Filter by ${key}`, tooltip: `Filter by ${key}`, tour: `filter-${key}` });
     for (const [pair, button] of Object.entries(step("loaded").pairs)) {
       const [first, second] = pair.split("+");
-      const name = `Filter by ${first} and ${second}`;
-      expect(button).toMatchObject({ trigger: "", shown: [], name, tooltip: name, tours: [`filter-${first}`, `filter-${second}`] });
-      expect(button.icons.match(/<svg/g)).toHaveLength(2);
+      const name = second ? `Filter by ${first} and ${second}` : `Filter by ${first}`;
+      expect(button).toMatchObject({ trigger: "", shown: [], name, tooltip: name, tours: [`filter-${first}`, second ? `filter-${second}` : null] });
+      expect(button.icon.match(/<svg/g)).toHaveLength(1);
     }
     expect(step("loaded").clearFilters).toBe(0);
   });
@@ -547,13 +549,13 @@ describe("the Issues page in a browser", () => {
     const one = step("label ui");
     expect(one.hash).toBe("#/issues?repo=shop&label=ui");
     expect(one.titles).toEqual(["Bravo", "Alpha"]);
-    const uiName = "Filter by type and label. Label: ui";
-    expect(one.pairs["type+label"]).toMatchObject({ shown: [{ text: "ui", mark: null }], name: uiName, tooltip: uiName });
+    const uiName = "Filter by label: ui";
+    expect(one.menus["label"]).toMatchObject({ trigger: "ui", mark: null, name: uiName, tooltip: uiName });
     expect(one.clearFilters).toBe(1);
     expect(one.tabs.map((t) => t.text)).toEqual(["Open 2", "Active 1", "Closed 0"]);
     const both = step("label ui and dashboard");
-    const bothName = "Filter by type and label. Label: 2 chosen (ui, dashboard)";
-    expect(both.pairs["type+label"]).toMatchObject({ shown: [{ text: "2 chosen", mark: null }], name: bothName, tooltip: bothName });
+    const bothName = "Filter by label: 2 chosen (ui, dashboard)";
+    expect(both.menus["label"]).toMatchObject({ trigger: "2 chosen", mark: null, name: bothName, tooltip: bothName });
     expect(both.titles).toEqual(["Alpha"]);
   });
 
@@ -565,8 +567,9 @@ describe("the Issues page in a browser", () => {
     expect(sorted.titles).toEqual(["Alpha"]);
   });
 
-  test("turning a wheel back to any drops its value; Clear filters drops every filter and keeps the repo, tab and sort", () => {
-    expect(step("label any").hash).toBe("#/issues?repo=shop&priority=high&sort=title&order=asc");
+  test("turning a wheel back to any, or a list's value unticked, drops the value; Clear filters drops every filter and keeps the repo, tab and sort", () => {
+    expect(step("label unticked").hash).toBe("#/issues?repo=shop&priority=high&sort=title&order=asc");
+    expect(step("priority any").hash).toBe("#/issues?repo=shop&sort=title&order=asc");
     const cleared = step("cleared");
     expect(cleared.hash).toBe("#/issues?repo=shop&sort=title&order=asc");
     expect(cleared.titles).toEqual(["Alpha", "Bravo", "Delta"]);
@@ -701,25 +704,39 @@ describe("the marks in the filters' menus and on their wheels", () => {
     expect(marks("author")).toEqual({ "Any author": "", octocat: draw(AuthorChip, { author: namedAuthor("octocat") }), User: draw(AuthorChip, { author: namedAuthor("human") }) });
   });
 
-  test("a billing has the cloud or the computer a chip draws, a subscription none, and a wheel of a field with no mark keeps no slot", () => {
+  test("a billing has the cloud or the computer a chip draws, a subscription none, and a field with no mark keeps no slot", () => {
     const billing = marks("billing");
     expect([svgs(billing["OpenRouter API"]!).length, svgs(billing["Local"]!).length, billing["Subscription"]]).toEqual([1, 1, ""]);
     expect(billing["OpenRouter API"]).not.toBe(billing["Local"]);
-    expect(marks("label")).toEqual({ "Any label": null, ui: null });
+    expect(marks("label")).toEqual({ ui: null });
   });
 
-  test("a filter's button shows its one value's mark beside the name, and none for several", async () => {
+  test("a value's own mark and name stand in place of its button's icon, and one with no mark, or several, keep the icon before the name", async () => {
     const { menus, pairs } = await loadedAt(MARKED, "#/issues?status=todo&priority=high&billing=Local&billing=Subscription");
     const markOf = (key: string, value: string) => choices(key).find(({ name }) => name === value)!.mark;
     expect(pairs["status+priority"]).toMatchObject({ name: "Filter by status and priority. Status: Todo, Priority: High", shown: [{ text: "Todo", mark: markOf("status", "Todo") }, { text: "High", mark: markOf("priority", "High") }] });
-    expect(menus["billing"]).toMatchObject({ trigger: "2 chosen", mark: null });
+    expect(pairs["status+priority"]!.icon).toBe("");
+    expect(menus["billing"]).toMatchObject({ trigger: "2 chosen", mark: null, fieldIcon: loaded.menus["billing"]!.fieldIcon });
+    const single = await loadedAt(MARKED, "#/issues?billing=Local&sync=synced&type=bug&milestone=~none&assignee=~none&author=octocat");
+    expect(single.menus["billing"]).toMatchObject({ trigger: "Local", mark: markOf("billing", "Local"), fieldIcon: "" });
+    expect(single.pairs["sync"]).toMatchObject({ shown: [{ text: "Synced", mark: markOf("sync", "Synced") }], icon: "" });
+    expect(single.pairs["type+milestone"]).toMatchObject({ shown: [{ text: "bug", mark: markOf("type", "bug") }, { text: "No milestone", mark: null }], icon: loaded.pairs["type+milestone"]!.icon });
+    expect(single.pairs["author+assignee"]).toMatchObject({ shown: [{ text: "octocat", mark: markOf("author", "octocat") }, { text: "No one", mark: null }], icon: loaded.pairs["author+assignee"]!.icon });
   });
 
-  test("the buttons' own icons are the rows': the opened circle, a ring in the four priority colours, the neutral type icon, the milestone and the sync icon", () => {
-    const [ringed, typed] = [loaded.pairs["status+priority"]!.icons, loaded.pairs["type+label"]!.icons];
+  test("a link that names several values of a wheel's field says 2 chosen, keeps the rows of either, and its wheel rests on any", async () => {
+    const { pairs, titles } = await loadedAt(MARKED, "#/issues?status=todo&status=draft&sync=local&sync=synced");
+    expect([pairs["status+priority"]!.shown.map(({ text }) => text), pairs["sync"]!.shown.map(({ text }) => text)]).toEqual([["2 chosen"], ["2 chosen"]]);
+    expect(titles.toSorted()).toEqual(["draft", "todo"]);
+  });
+
+  test("each button has one icon: a ring in the four priority colours with the opened circle's dot in it, the type's, the people, and each single filter's own", () => {
+    const ringed = loaded.pairs["status+priority"]!.icon;
+    expect(ringed.match(/<svg/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(createElement(IssueOpenedIcon))).toContain(/fill="currentColor" d="([^"]+)"/.exec(ringed)![1]!);
     expect([...ringed.matchAll(/stroke="var\((--tmb-priority-\w+)\)"/g)].map((m) => m[1])).toEqual(["urgent", "high", "medium", "low"].map((name) => `--tmb-priority-${name}`));
-    const names = [ringed, typed, ...["milestone", "sync"].map((key) => loaded.menus[key]!.fieldIcon)].map((icon) => /octicon (octicon-[\w-]+)/.exec(icon)![1]);
-    expect(names).toEqual(["octicon-issue-opened", "octicon-diamond", "octicon-milestone", "octicon-sync"]);
+    const icons = [...["type+milestone", "author+assignee", "intent", "sync"].map((key) => loaded.pairs[key]!.icon), ...["label", "billing"].map((key) => loaded.menus[key]!.fieldIcon)];
+    expect(icons.map((icon) => [...icon.matchAll(/octicon (octicon-[\w-]+)/g)].map((m) => m[1]))).toEqual([["octicon-diamond"], ["octicon-people"], ["octicon-goal"], ["octicon-sync"], ["octicon-tag"], ["octicon-credit-card"]]);
   });
 });
 
@@ -773,30 +790,30 @@ describe("the header where it is too narrow for every filter", () => {
 
   test("puts the filters that do not fit, from the end of the order, into More, and keeps one in force outside", async () => {
     const outside = (view: IssueListView | undefined) => [Object.keys(view!.pairs), Object.keys(view!.menus), view!.more];
-    expect(outside((await narrow(720))[0])).toEqual([["status+priority", "type+label", "author+assignee"], ["milestone"], ["Intent", "Billing", "Sync"]]);
-    expect(outside((await narrow(720, "#/issues?sync=local"))[0])).toEqual([[], ["sync"], ["Status and priority", "Type and label", "Milestone", "Author and assignee", "Intent", "Billing"]]);
-    expect(outside((await narrow(720, "#/issues?assignee=kim"))[0])).toEqual([["author+assignee"], [], ["Status and priority", "Type and label", "Milestone", "Intent", "Billing", "Sync"]]);
+    expect(outside((await narrow(720))[0])).toEqual([["status+priority", "type+milestone", "author+assignee", "intent"], ["label"], ["Billing", "Sync"]]);
+    expect(outside((await narrow(720, "#/issues?sync=local"))[0])).toEqual([["sync"], [], ["Status and priority", "Type and milestone", "Label", "Author and assignee", "Intent", "Billing"]]);
+    expect(outside((await narrow(720, "#/issues?assignee=kim"))[0])).toEqual([["author+assignee"], [], ["Status and priority", "Type and milestone", "Label", "Intent", "Billing", "Sync"]]);
     expect((await narrow(836, "#/issues?state=open"))[0]!.more).toBeNull();
   });
 
   test("a filter opens from More by keyboard with the same choices, goes back when left unused, and stays out once a value is chosen", async () => {
     const steps = await narrow(720);
-    const wide = (await loadedAt(ROWS, "#/issues")).menus["sync"]!;
     const [more, opened, closed, left] = ["More open", "sync open", "sync closed", "sync left"].map((name) => steps.find((s) => s.step === name)!);
     expect([more!.openMenu, more!.focused]).toEqual(["More filters", "Sync"]);
-    expect([opened!.openMenu, opened!.focused, opened!.menus["sync"]!.items]).toEqual(["Filter by sync", "Any sync", wide.items]);
+    expect([opened!.pairs["sync"]!.dialog, opened!.focused]).toEqual(["Filter by sync", "Sync"]);
+    expect(opened!.pairs["sync"]!.wheels.map(({ label, items }) => [label, items])).toEqual([["Sync", ["Any sync", "Local"]]]);
     expect(opened!.more).not.toContain("Sync");
-    expect([closed!.openMenu, closed!.focused]).toEqual([null, "Filter by sync"]);
+    expect([closed!.pairs["sync"]!.dialog, closed!.focused]).toEqual([null, "Filter by sync"]);
     expect(left!.more).toEqual(steps[0]!.more);
     const chosen = steps.at(-1)!;
-    expect([chosen.hash, chosen.menus["sync"]!.name, chosen.focused]).toEqual(["#/issues?sync=local", "Filter by sync: Local", "Filter by sync: Local"]);
+    expect([chosen.hash, chosen.pairs["sync"]!.name, chosen.focused]).toEqual(["#/issues?sync=local", "Filter by sync: Local", "Filter by sync: Local"]);
     expect(chosen.more).not.toContain("Sync");
   });
 
   test("a pair opens from More with its first wheel in focus, goes back when left unused, and stays out once a value is chosen", async () => {
     const PAIR = "author+assignee";
     const [loaded, opened, closed, left, chosen] = await rendered<IssueListView[]>(ROWS, "#/issues", "narrow-pair", "640");
-    expect(loaded!.more).toEqual(["Milestone", "Author and assignee", "Intent", "Billing", "Sync"]);
+    expect(loaded!.more).toEqual(["Author and assignee", "Intent", "Billing", "Sync"]);
     expect(opened!.pairs[PAIR]).toMatchObject({ dialog: "Filter by author and assignee", expanded: "true" });
     expect(opened!.pairs[PAIR]!.wheels.map(({ label, focused }) => [label, focused])).toEqual([["Author", true], ["Assignee", false]]);
     expect([closed!.pairs[PAIR]!.dialog, closed!.focused]).toEqual([null, "Filter by author and assignee"]);
@@ -817,7 +834,7 @@ describe("the header where it is too narrow for every filter", () => {
     expect(at(330)).toMatchObject({ compact: true, stacked: true, shown: 6 });
     expect(at(330, 9, [300])).toMatchObject({ stacked: true, shown: 0 });
     expect(at(100, 0)).toMatchObject({ stacked: true, shown: 0 });
-    // A pair's button is wider than More's, so fewer of them fit.
+    // Wider buttons than More's: fewer of them fit.
     expect(at(330, 10, [], 50)).toMatchObject({ stacked: true, shown: 4 });
   });
 });

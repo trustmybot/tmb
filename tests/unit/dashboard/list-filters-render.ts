@@ -5,9 +5,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { drawnPage } from "./drawn-page.ts";
-import { pairViews, pickInPair, type PairStep, type PairView, settleBeforeWheelsRest, takePairStep } from "./filter-pair-driver.ts";
+import { pairViews, pickInPair, type PairStep, type PairView, leave, type Leaving, takePairStep } from "./filter-pair-driver.ts";
 
-export type ListStep = { menu: string; item: string } | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
+/** One act on a drop-down list: its button, a tick of a value, a key where the focus is in it, or what leaves it. */
+export type ListMenuStep = { list: string } & ({ open: true } | { tick: string } | { press: string } | { close: Leaving });
+export type ListStep = { menu: string; item: string } | ListMenuStep | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
 
 export type ListView = {
   step: string;
@@ -31,7 +33,7 @@ export type ListView = {
   cutLists: string[];
   /** The rows of the panel that holds the prices behind an amount, null while none is open. */
   amountPanel: string[][] | null;
-  menus: Record<string, { trigger: string; /** The button's accessible name where it is an icon alone. */ name: string | null; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  menus: Record<string, { trigger: string; /** The button's accessible name where it is an icon alone. */ name: string | null; expanded: string | null; items: Array<{ name: string; title: string | null; role: string | null; checked: string | null; checkShown: boolean }> }>;
   /** Each button two filters share, by their keys as "type+label". */
   pairs: Record<string, PairView>;
   /** The collapsed Model menu's button, null on a page without one. */
@@ -58,6 +60,7 @@ type El = {
   cloneNode(deep: boolean): El;
   remove(): void;
   classList: { contains(name: string): boolean };
+  focus(): void;
 };
 type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string }; HTMLInputElement: { prototype: object } };
 
@@ -78,7 +81,7 @@ async function main(): Promise<void> {
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
   // The panel behind an amount is drawn in the body, beside the list.
-  const settle = await settleBeforeWheelsRest(drawnPage(dom.document.body));
+  const settle = drawnPage(dom.document.body);
   createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
 
   let hashChanges = 0;
@@ -113,14 +116,16 @@ async function main(): Promise<void> {
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
     amountPanel: amountPanelOf(dom.document.body.querySelector("[data-amount-panel]")),
     menus: Object.fromEntries(
-      all(root, "[data-filter-menu]").map((m) => [
+      all(root, '[data-filter-menu]:has(> [aria-haspopup="menu"])').map((m) => [
         m.getAttribute("data-filter-menu")!,
         {
           trigger: Array.from(m.querySelector("button")?.children ?? []).filter((part) => part.getAttribute("aria-hidden") !== "true").map((part) => part.textContent ?? "").join(""),
           name: m.querySelector("button")?.getAttribute("aria-label") ?? null,
+          expanded: m.querySelector("button")?.getAttribute("aria-expanded") ?? null,
           items: all(m, "[role=menu] button").map((b) => ({
             name: choiceName(b),
             role: b.getAttribute("role"),
+            title: b.getAttribute("title"),
             checked: b.getAttribute("aria-checked"),
             checkShown: !(b.querySelector("svg")?.classList.contains("invisible") ?? true),
           })),
@@ -156,11 +161,17 @@ async function main(): Promise<void> {
     await settle();
   };
 
+  const listMenu = (key: string) => {
+    const menu = root.querySelector(`[data-filter-menu="${key}"]`);
+    if (!menu) throw new Error(`no filter ${key}`);
+    return { trigger: menu.querySelector("button")!, choice: (name: string) => all(menu, "[role=menu] button").find((b) => choiceName(b) === name) };
+  };
+
   await settle();
   const out: ListView[] = [view("loaded")];
   for (const step of JSON.parse(stepsJson ?? "[]") as ListStep[]) {
     if ("pair" in step) {
-      await takePairStep(root, dom.document.body, step);
+      takePairStep(root, dom.document.body, step);
       await settle();
       const { pair, ...taken } = step;
       out.push(view(`${pair} ${Object.entries(taken).flat().join(" ")}`));
@@ -169,9 +180,20 @@ async function main(): Promise<void> {
         out.push(view(`${step.menu} ${step.item}`));
         continue;
       }
-      const item = all(root, `[data-filter-menu="${step.menu}"] [role=menu] button`).find((b) => choiceName(b) === step.item);
-      await click(item, `${step.menu} ${step.item}`);
+      const menu = listMenu(step.menu);
+      await click(menu.trigger, `${step.menu} filter`);
+      await click(menu.choice(step.item), `${step.menu} ${step.item}`);
+      if (menu.trigger.getAttribute("aria-expanded") === "true") await click(menu.trigger, `${step.menu} filter`);
       out.push(view(`${step.menu} ${step.item}`));
+    } else if ("list" in step) {
+      const menu = listMenu(step.list);
+      if ("open" in step) menu.trigger.click();
+      else if ("tick" in step) menu.choice(step.tick)!.click();
+      else if ("press" in step) (dom.document.activeElement as El).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
+      else leave(menu.trigger, dom.document.body, step.close);
+      await settle();
+      const { list, ...taken } = step;
+      out.push(view(`${list} ${Object.entries(taken).flat().join(" ")}`));
     } else if ("header" in step) {
       await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
       out.push(view(`header ${step.header}`));

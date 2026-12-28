@@ -1,7 +1,5 @@
-// Reads and drives a filter bar's paired filters in a rendered page: the buttons two filters share, and the
-// popover each opens with one wheel picker per filter. The render scripts of the list pages share it.
-import path from "node:path";
-
+// Reads and drives the filters chosen by wheel picker in a rendered page: the buttons, one filter's or two filters',
+// and the popover each opens with one wheel picker per filter, and what leaves an open menu. The render scripts of the list pages share it.
 export type PairEl = {
   textContent: string | null;
   innerHTML: string;
@@ -9,6 +7,7 @@ export type PairEl = {
   querySelector(selector: string): PairEl | null;
   querySelectorAll(selector: string): ArrayLike<PairEl>;
   dispatchEvent(event: Event): boolean;
+  focus(): void;
   click(): void;
 };
 
@@ -20,8 +19,8 @@ export type PairView = {
   /** The button's accessible name and tooltip where it is icons alone, null where its words name it. */
   name: string | null;
   tooltip: string | null;
-  /** The button's icons as drawn, "" where it has its words. */
-  icons: string;
+  /** The icon of a button that is no words, "" where a value's mark or its words stand in its place. */
+  icon: string;
   /** The values an icon button shows, each with its mark. */
   shown: Array<{ text: string; mark: string | null }>;
   /** The keys the product tour finds the pair by. */
@@ -42,11 +41,16 @@ export type PairView = {
 /** A layout the DOM under test has none of: where the pair's button stands, and how wide its popover and the window are. */
 export type PairLayout = { buttonLeft: number; buttonWidth: number; popoverWidth: number; windowWidth: number };
 
-/** One step on the pair named as its two keys, "type+label". `layout` gives the page a layout and tells it the window was resized; `press` sends a key to the wheel named; `rest` waits until the wheels have rested for the settle time. */
-export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { rest: true } | { layout: PairLayout } | { close: "outside" | "trigger" });
+/** One step on the pair named as its two keys, "type+label", or a single wheel's one key. `layout` gives the page a layout and tells it the window was resized; `press` sends a key to the wheel named. */
+export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { layout: PairLayout } | { close: Leaving });
+
+/** What leaves an open menu: a click beside it, its own button, or the keyboard taking the focus past it. */
+export type Leaving = "outside" | "trigger" | "focus";
 
 const all = (el: PairEl, selector: string) => Array.from(el.querySelectorAll(selector));
-const pairOf = (root: PairEl, pair: string) => root.querySelector(`[data-filter-pair="${pair}"]`);
+const WHEEL_MENUS = '[data-filter-pair], [data-filter-menu]:has(> [aria-haspopup="dialog"])';
+const keysOf = (el: PairEl) => el.getAttribute("data-filter-pair") ?? el.getAttribute("data-filter-menu")!;
+const pairOf = (root: PairEl, pair: string) => all(root, WHEEL_MENUS).find((el) => keysOf(el) === pair);
 /** An option's name, without its mark, which may hold an avatar's letters. */
 const optionName = (option: PairEl) => (option.querySelector("[data-filter-mark]") ? option.querySelector(".truncate")! : option).textContent ?? "";
 const markIn = (el: PairEl) => el.querySelector("[data-filter-mark]")?.innerHTML ?? null;
@@ -67,16 +71,16 @@ const wheelOf = (el: PairEl, label: string) => el.querySelector(`[role=listbox][
 
 export const pairViews = (root: PairEl, activeElement: () => unknown): Record<string, PairView> =>
   Object.fromEntries(
-    all(root, "[data-filter-pair]").map((el) => {
+    all(root, WHEEL_MENUS).map((el) => {
       const trigger = el.querySelector("button")!;
       const dialog = el.querySelector("[role=dialog]");
       return [
-        el.getAttribute("data-filter-pair")!,
+        keysOf(el),
         {
           trigger: trigger.textContent ?? "",
           name: trigger.getAttribute("aria-label"),
           tooltip: trigger.getAttribute("title"),
-          icons: trigger.querySelector("[data-trigger-icons]")?.innerHTML ?? "",
+          icon: trigger.querySelector("[data-trigger-icon]")?.innerHTML ?? "",
           shown: shownOn(trigger),
           tours: [el, trigger].map((part) => part.getAttribute("data-tour")),
           popover: trigger.getAttribute("aria-haspopup"),
@@ -105,42 +109,6 @@ const found = <T>(value: T | null | undefined, what: string): T => {
   return value;
 };
 
-// A non-literal path keeps the dashboard's components, which its own tsconfig checks, out of the root typecheck.
-const WHEEL_PICKERS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "MonthYearWheelPicker.tsx");
-const REST_MARGIN_MS = 80;
-
-async function wheelsRest(): Promise<void> {
-  const { SETTLE_MS } = (await import(WHEEL_PICKERS)) as { SETTLE_MS: number };
-  await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + REST_MARGIN_MS));
-}
-
-/**
- * `settle`, with the wheels' settle time counted only from its end: a process the machine holds up takes longer than
- * that to see the page settle, and the wheels would rest during the step that turned them.
- */
-export async function settleBeforeWheelsRest(settle: () => Promise<void>): Promise<() => Promise<void>> {
-  const { SETTLE_MS } = (await import(WHEEL_PICKERS)) as { SETTLE_MS: number };
-  const { setTimeout: start, clearTimeout: stop } = globalThis;
-  const held = new Map<unknown, () => void>();
-  const started = new Map<unknown, ReturnType<typeof start>>();
-  const hold = (run: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
-    if (delay !== SETTLE_MS) return start(run, delay, ...args);
-    const timer = {};
-    held.set(timer, () => run(...args));
-    return timer;
-  };
-  const clear = (timer: ReturnType<typeof start>) => {
-    held.delete(timer);
-    stop(started.get(timer) ?? timer);
-  };
-  Object.assign(globalThis, { setTimeout: hold, clearTimeout: clear });
-  return async () => {
-    await settle();
-    for (const [timer, run] of held) started.set(timer, start(run, SETTLE_MS));
-    held.clear();
-  };
-}
-
 function layOut(trigger: PairEl, { buttonLeft, buttonWidth, popoverWidth, windowWidth }: PairLayout): void {
   const view = globalThis as unknown as { HTMLElement: { prototype: object }; dispatchEvent(event: Event): boolean };
   Object.assign(trigger, { getBoundingClientRect: () => ({ left: buttonLeft, width: buttonWidth, right: buttonLeft + buttonWidth, top: 0, bottom: 0, height: 0 }) });
@@ -149,23 +117,35 @@ function layOut(trigger: PairEl, { buttonLeft, buttonWidth, popoverWidth, window
   view.dispatchEvent(new Event("resize"));
 }
 
-export async function takePairStep(root: PairEl, body: PairEl, step: PairStep): Promise<void> {
+export function takePairStep(root: PairEl, body: PairEl, step: PairStep): void {
   const el = found(pairOf(root, step.pair), `the pair ${step.pair}`);
   const trigger = el.querySelector("button")!;
   if ("open" in step) trigger.click();
   else if ("turn" in step) found(all(found(wheelOf(el, step.turn), `the ${step.turn} wheel picker`), "[role=option]").find((o) => optionName(o) === step.to), `${step.turn}: ${step.to}`).click();
   else if ("press" in step) found(wheelOf(el, step.on), `the ${step.on} wheel picker`).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
-  else if ("rest" in step) await wheelsRest();
   else if ("layout" in step) layOut(trigger, step.layout);
-  else if (step.close === "trigger") trigger.click();
-  else body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  else leave(trigger, body, step.close);
 }
 
-/** Chooses `item` in the wheel picker of the paired filter `key` and closes the popover by its own button, which applies the choice; false when no pair holds the filter. */
+/** Leaves the open menu of `trigger`: a click beside it is a press and its click, and `focus` moves the focus to a button that stands after everything. */
+export function leave(trigger: PairEl, body: PairEl, by: Leaving): void {
+  if (by === "trigger") return trigger.click();
+  if (by === "outside") {
+    for (const type of ["pointerdown", "pointerup", "click"]) body.dispatchEvent(new Event(type, { bubbles: true }));
+    return;
+  }
+  const { document } = globalThis as unknown as { document: { createElement(tag: string): PairEl & { remove(): void } } };
+  const after = document.createElement("button");
+  (body as PairEl & { appendChild(child: PairEl): void }).appendChild(after);
+  after.focus();
+  after.remove();
+}
+
+/** Chooses `item` in the wheel picker of the filter `key` and closes the popover by its own button, which applies the choice; false when the filter has no wheel picker. */
 export async function pickInPair(root: PairEl, key: string, item: string, settle: () => Promise<unknown>): Promise<boolean> {
-  const el = all(root, "[data-filter-pair]").find((pair) => pair.getAttribute("data-filter-pair")!.split("+").includes(key));
+  const el = all(root, WHEEL_MENUS).find((pair) => keysOf(pair).split("+").includes(key));
   if (!el) return false;
-  const at = el.getAttribute("data-filter-pair")!.split("+").indexOf(key);
+  const at = keysOf(el).split("+").indexOf(key);
   el.querySelector("button")!.click();
   await settle();
   found(all(found(all(el, "[role=listbox]")[at], `the wheel picker of ${key}`), "[role=option]").find((o) => optionName(o) === item), `${key}: ${item}`).click();
