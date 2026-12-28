@@ -5,11 +5,12 @@
 // by a click outside, Escape, Enter or its own button. The popover stands under the button's left edge, or under
 // its right edge when the window has no room for that; it is placed as it opens and as the window is resized.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { type CSSProperties, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
-import { popoverLeft, SETTLE_MS, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
+import { SETTLE_MS, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
 import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type ListField, occurringOptions, valueName } from './facets.ts';
 import { FILTER_TRIGGER } from './FilterMenu.tsx';
+import { usePopoverLeft } from './useMenu.ts';
 
 export interface FilterPairMenuProps {
   fields: readonly [FilterField, FilterField];
@@ -32,7 +33,6 @@ const sameValues = (a: readonly string[], b: readonly string[]) => a.length === 
 export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: FilterPairMenuProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>({});
-  const [left, setLeft] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [first, second] = fields;
@@ -50,16 +50,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: Fil
     const settle = setTimeout(() => rest.current(), SETTLE_MS);
     return () => clearTimeout(settle);
   }, [draft]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const popover = root.current?.querySelector<HTMLElement>('[role="dialog"]');
-      if (popover && trigger.current) setLeft(popoverLeft(trigger.current.getBoundingClientRect(), popover.offsetWidth, window.innerWidth));
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [open]);
+  const left = usePopoverLeft(open, trigger, () => root.current?.querySelector<HTMLElement>('[role="dialog"]'));
   const close = (returnFocus: boolean) => {
     rest.current();
     setOpen(false);

@@ -4,9 +4,9 @@ import { type ReactNode, useId, useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, PinButton, PINNED_LABEL, plannerColumn, plannersOf, type TablePins, type TableSort, time, type Tone, unpinned, useOrderedRows } from '../../shared/index.ts';
 import { Box, Flash, Label } from '../../ui/index.ts';
-import { ISSUE_COLUMNS, SubIssues, TaskCount } from './issueColumns.tsx';
+import { ISSUE_LIST_COLUMNS, SubIssues, TaskCount } from './issueColumns.tsx';
 import { IssueStatusCircle } from './IssueStatusCircle.tsx';
-import { capitalized } from './issueWords.ts';
+import { capitalized, NEWEST_FIRST } from './issueWords.ts';
 import { Named } from './NamedIcon.tsx';
 import { RemoteIssue, SyncMark } from './remote.tsx';
 
@@ -108,7 +108,9 @@ function People({ issue }: { issue: Row }) {
 
 type IssueRowsProps = {
   rows: Row[];
-  /** One of ISSUE_COLUMNS by its key, and the direction. */
+  /** The list's own header, over the rows in the same card. */
+  header?: ReactNode;
+  /** One of ISSUE_LIST_COLUMNS by its key, and the direction. */
   sort: TableSort;
   /** Pinned rows drawn above the list whatever its filters and sort, and a pin button on each row. */
   pins?: TablePins;
@@ -118,10 +120,10 @@ type IssueRowsProps = {
   empty: ReactNode;
 };
 
-export function IssueRows({ rows, sort, pins, rowTone, empty }: IssueRowsProps) {
+export function IssueRows({ rows, header, sort, pins, rowTone, empty }: IssueRowsProps) {
   const pinnedLabel = useId();
   const listed = useMemo(() => unpinned(rows, pins), [rows, pins]);
-  const ordered = useOrderedRows(listed, ISSUE_COLUMNS, sort);
+  const ordered = useOrderedRows(listed, ISSUE_LIST_COLUMNS, sort, NEWEST_FIRST);
   const ageBy = sort.key === 'updated_at' ? 'updated_at' : 'opened_at';
   const renderRow = (issue: Row, pinned: boolean) => (
     <li
@@ -152,18 +154,21 @@ export function IssueRows({ rows, sort, pins, rowTone, empty }: IssueRowsProps) 
   return (
     <div className="space-y-3">
       {pins?.error && <Flash variant="danger">{pins.error}</Flash>}
-      <Box className="@container overflow-hidden text-sm">
-        {hasPinned && (
-          <>
-            <p id={pinnedLabel} className="tmb-pinned-label">
-              {PINNED_LABEL}
-            </p>
-            <ul role="list" aria-labelledby={pinnedLabel} data-pinned-rows="" className="border-b border-(--tmb-line-strong)">
-              {pins.rows.map((issue) => renderRow(issue, true))}
-            </ul>
-          </>
-        )}
-        {ordered.length > 0 ? <ul role="list">{ordered.map((issue) => renderRow(issue, false))}</ul> : empty}
+      <Box className="text-sm">
+        {header}
+        <div className="@container overflow-hidden rounded-b-card">
+          {hasPinned && (
+            <>
+              <p id={pinnedLabel} className="tmb-pinned-label">
+                {PINNED_LABEL}
+              </p>
+              <ul role="list" aria-labelledby={pinnedLabel} data-pinned-rows="" className="border-b border-(--tmb-line-strong)">
+                {pins.rows.map((issue) => renderRow(issue, true))}
+              </ul>
+            </>
+          )}
+          {ordered.length > 0 ? <ul role="list">{ordered.map((issue) => renderRow(issue, false))}</ul> : empty}
+        </div>
       </Box>
     </div>
   );

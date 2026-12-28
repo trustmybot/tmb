@@ -93,10 +93,10 @@ const columnDefs = (columns: readonly Column[]): ColumnDef<typeof features, Row>
 
 const sortingBy = (sort: TableSort | null | undefined): SortingState => (sort ? [{ id: sort.key, desc: sort.desc }] : []);
 
-/** Rows in the order a DataTable of `columns` shows them, for a list drawn another way. */
-export function useOrderedRows(rows: Row[], columns: readonly Column[], sort: TableSort): Row[] {
+/** Rows in the order a DataTable of `columns` shows them, for a list drawn another way; rows equal in `sort` stand by `then`. */
+export function useOrderedRows(rows: Row[], columns: readonly Column[], sort: TableSort, then: TableSort): Row[] {
   const defs = useMemo(() => columnDefs(columns), [columns]);
-  const table = useTable({ features, data: rows, columns: defs, state: { sorting: sortingBy(sort) } });
+  const table = useTable({ features, data: rows, columns: defs, state: { sorting: [...sortingBy(sort), ...sortingBy(then)] } });
   return table.getRowModel().rows.map((row) => row.original);
 }
 

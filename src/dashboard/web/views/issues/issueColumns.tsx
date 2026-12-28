@@ -3,13 +3,17 @@ import type { Row } from '../../api/index.ts';
 import { authorCell, authorOf, authorText, type Column, ENTITY_LINK, hrefFor, listValues, plannerColumn, statusLook, time, toneClass } from '../../shared/index.ts';
 import { Label, ProgressBar } from '../../ui/index.ts';
 import { IssueStatusCircle } from './IssueStatusCircle.tsx';
-import { capitalized, PRIORITIES, shownStatus, words } from './issueWords.ts';
+import { capitalized, ISSUE_STATUS_ORDER, PRIORITIES, shownStatus, words } from './issueWords.ts';
 import { RemoteIssue, remoteNumber, SyncStatus } from './remote.tsx';
 
-const priorityRank = (r: Row) => {
-  const at = PRIORITIES.indexOf(String(r['priority'] ?? '') as (typeof PRIORITIES)[number]);
-  return r['priority'] ? (at === -1 ? PRIORITIES.length : at) : undefined;
+/** A value's place in `order`, after them all when it is not one of them, and none for a row that holds no value. */
+const rankIn = (order: readonly string[], key: string) => (r: Row) => {
+  if (!r[key]) return undefined;
+  const at = order.indexOf(String(r[key]));
+  return at === -1 ? order.length : at;
 };
+
+const priorityRank = rankIn(PRIORITIES, 'priority');
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
@@ -58,7 +62,7 @@ export const TaskCount = ({ issue }: { issue: Row }) => (
   </span>
 );
 
-/** An issue's columns, as a table of issues shows them and the Issues page's rows are sorted by them. */
+/** An issue's columns, as a table of issues shows them. */
 export const ISSUE_COLUMNS: Column[] = [
   { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
   { key: 'state', header: 'Status', sortValue: (r) => words(shownStatus(r)), cell: (r) => <StatusCell issue={r} /> },
@@ -118,3 +122,9 @@ export const ISSUE_COLUMNS: Column[] = [
   { key: 'opened_at', header: 'Opened', cell: time('opened_at'), hideBelow: 'laptop' },
   { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '3xl' },
 ];
+
+/** What the Issues page's rows differ in from a table of issues: an issue with no priority or no status stands last in both directions, and statuses stand in the engine's order. */
+const LIST_SORTS: Readonly<Record<string, Partial<Column>>> = { priority: { emptyLast: true }, state: { sortValue: rankIn(ISSUE_STATUS_ORDER, 'status'), emptyLast: true } };
+
+/** The columns the Issues page's rows are sorted by. */
+export const ISSUE_LIST_COLUMNS: Column[] = ISSUE_COLUMNS.map((column) => ({ ...column, ...LIST_SORTS[column.key] }));
