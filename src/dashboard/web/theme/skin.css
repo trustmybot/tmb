@@ -119,6 +119,14 @@
   --tone-accent: var(--tmb-teal);
   --tone-accent-text: var(--fgColor-default);
 
+  /* An issue's status circle: its priority's colour while it is open, and the colour of one that is done.
+     Each stands off a card at 3:1 or more; the circle's name says the priority too. */
+  --tmb-priority-urgent: light-dark(var(--tone-bad), var(--tone-bad-text));
+  --tmb-priority-high: light-dark(#bf5600, #f0a030);
+  --tmb-priority-medium: light-dark(#0969da, #6cb6ff);
+  --tmb-priority-low: var(--tone-neutral);
+  --tmb-issue-done: var(--tmb-period-3);
+
   /* The charts' tokens (ui/charts): ordinary series step down the teal and end on the neutral grey,
      as the language bars do; the wash, an opacity with a night value below, is the series' fill behind a hatched, dotted or outlined series. */
   --tmb-chart-series-0: light-dark(#0d9488, #2dd4bf);

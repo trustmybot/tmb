@@ -5,13 +5,11 @@ import {
   applyFilters,
   authorName,
   BILLING_FIELD,
-  DataTable,
   FilterBar,
   FilteredEmpty,
   type FilterField,
   type FilterPair,
   goQuery,
-  hrefFor,
   intentField,
   intentsIn,
   listValues,
@@ -31,14 +29,13 @@ import {
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { capitalized, ISSUE_COLUMNS, PRIORITIES, words } from './issueColumns.tsx';
+import { ISSUE_COLUMNS } from './issueColumns.tsx';
+import { IssueRows } from './IssueRows.tsx';
+import { capitalized, PRIORITIES, STARTED_CATEGORY, words } from './issueWords.ts';
 import { SYNC_STATUS_ORDER, syncStatus, syncStatusName } from './remote.tsx';
 
 // The engine's ISSUE_STATUSES, in its order: the dashboard's web code may not import the engine (a test keeps the two equal).
 export const ISSUE_STATUS_ORDER = ['draft', 'backlog', 'todo', 'in_progress', 'in_review', 'done', 'not_planned', 'duplicate'] as const;
-
-// The engine's STARTED, which the web code may not import (a test keeps the two equal).
-export const STARTED_CATEGORY = 'started';
 
 /** The tabs an issue is under. Active issues are open ones too. */
 const tabsOf = (r: Row) => (r['state'] !== 'open' ? ['closed'] : r['status_category'] === STARTED_CATEGORY ? ['open', 'active'] : ['open']);
@@ -79,6 +76,9 @@ export const issueTone = (r: Row): Tone => CATEGORY_TONE[String(r['status_catego
 
 export const ISSUE_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
+/** The sort the address names, or the default when it names no column an issue has. */
+const knownSort = (sort: TableSort) => (ISSUE_COLUMNS.some(({ key }) => key === sort.key) ? sort : ISSUE_DEFAULT_SORT);
+
 const matches = (issue: Row, needle: string) =>
   matchesSearch(needle, [issue['id'], issue['title'], issue['milestone'], issue['type'], ...listValues('labels')(issue), ...listValues('assignees')(issue)]);
 
@@ -103,18 +103,7 @@ export function IssueList({ rows, pins, action, account = null }: { rows: Row[];
         {counted} {tab} {counted === 1 ? 'issue' : 'issues'}
       </p>
       <SegmentedControl data-tour="issue-tabs" label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />
-      <DataTable
-        rows={shown}
-        columns={ISSUE_COLUMNS}
-        filter={false}
-        sort={query.sort}
-        onSort={query.setSort}
-        pins={pins}
-        compact
-        rowTone={issueTone}
-        onRowClick={(r) => (window.location.hash = hrefFor('issue', r['id']))}
-        empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}
-      />
+      <IssueRows rows={shown} sort={knownSort(query.sort)} pins={pins} rowTone={issueTone} empty={<FilteredEmpty list={query} noun={`${tab} issues`} />} />
     </div>
   );
 }

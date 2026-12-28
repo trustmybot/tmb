@@ -3,7 +3,7 @@ import { type Author, AuthorLine, authorOf, Avatar, Badge, billedWords, chosenRe
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
-import { capitalized, PRIORITIES } from './issueColumns.tsx';
+import { capitalized, PRIORITIES } from './issueWords.ts';
 import { milestoneName } from './NewIssue.tsx';
 import { Relationships } from './Relationships.tsx';
 import { IssueMessages } from './IssueMessages.tsx';

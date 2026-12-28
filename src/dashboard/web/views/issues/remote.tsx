@@ -1,6 +1,7 @@
 import { AlertIcon, ClockIcon, DeviceDesktopIcon, SyncIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { RemoteLink } from '../../shared/index.ts';
+import { Named } from './NamedIcon.tsx';
 
 /** When it was opened: the remote's own time for a mirrored row, the record's for a local one. */
 export const openedAt = (row: Row): unknown => row['remote_created_at'] ?? row['created_at'];
@@ -45,6 +46,18 @@ export function SyncStatusLook({ status }: { status: SyncStatusName }) {
       <StatusIcon size={14} aria-hidden="true" />
       {name}
     </span>
+  );
+}
+
+/** The issue's sync status where space is short: Synced is its icon alone, beside the number, and any other keeps its word. */
+export function SyncMark({ row }: { row: Row }) {
+  const status = syncStatus(row);
+  if (status !== 'synced') return <SyncStatusLook status={status} />;
+  const { name, icon: StatusIcon } = SYNC_LOOK[status];
+  return (
+    <Named name={name} data-sync-status={status}>
+      <StatusIcon size={14} aria-hidden="true" />
+    </Named>
   );
 }
 
