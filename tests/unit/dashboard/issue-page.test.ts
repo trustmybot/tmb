@@ -15,6 +15,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const { IssuePage } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "IssuePage.tsx"));
+const { ISSUE_COLUMNS } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "issueColumns.tsx"));
 const { firstLine } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts"));
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -160,6 +161,14 @@ describe("who acted on an issue", () => {
     expect(one.calls).toBeGreaterThan(1);
     expect(many.calls).toBe(one.calls);
   });
+});
+
+test("a narrowing list of issues hides Milestone before Author, which stands right after Sync", () => {
+  const columns: Array<{ key: string; hideBelow?: string }> = ISSUE_COLUMNS;
+  const keys = columns.map(({ key }) => key);
+  expect(keys[keys.indexOf("remote_url") + 1]).toBe("author");
+  const hideBelow = (key: string) => columns.find((column) => column.key === key)?.hideBelow;
+  expect({ author: hideBelow("author"), milestone: hideBelow("milestone") }).toEqual({ author: "xl", milestone: "monitor" });
 });
 
 describe("the first line of a text", () => {

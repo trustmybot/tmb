@@ -95,10 +95,6 @@ export const ISSUE_COLUMNS: Column[] = [
       </span>
     ),
   },
-  { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },
-  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'laptop' },
-  { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
-  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'monitor' },
   {
     key: 'author',
     header: 'Author',
@@ -106,9 +102,13 @@ export const ISSUE_COLUMNS: Column[] = [
       const author = authorOf(r);
       return author === null ? undefined : authorText(author);
     },
-    cell: authorCell,
-    hideBelow: 'monitor',
+    cell: (r) => <div className="max-w-28">{authorCell(r)}</div>,
+    hideBelow: 'xl',
   },
+  { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'monitor' },
+  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'laptop' },
+  { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
+  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'monitor' },
   {
     key: 'task_count',
     header: 'Tasks',

@@ -26,6 +26,8 @@ test.each([
   ["openai/gpt-oss-120b", "OpenAI"],
   ["google/gemini-3-pro", "Google"],
   ["opus", "Anthropic"],
+  ["opus[1m]", "Anthropic"],
+  ["claude-opus-5-6[1m]", "Anthropic"],
   ["deepseek/deepseek-v4", "unknown"],
   [null, "unknown"],
 ])("%s is made by %s, whoever serves it", (model, maker) => {

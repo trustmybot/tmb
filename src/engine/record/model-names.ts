@@ -25,5 +25,8 @@ export function vendorAndFamilyOf(model: string | null): { vendor: string; famil
 /** A reseller's prefix on a model's name: a path such as `anthropic/`, or Bedrock's `us.anthropic.`. */
 const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
 
+/** A variant's suffix on a model's name, such as the `[1m]` of `opus[1m]`. */
+const BRACKETED_SUFFIX = /\[[^\]]*\]$/;
+
 /** The vendor that made a model, whoever served it; `UNKNOWN_GROUP` when its name tells none. */
-export const makerOf = (model: string | null): string => vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "") ?? null).vendor;
+export const makerOf = (model: string | null): string => vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "").replace(BRACKETED_SUFFIX, "") ?? null).vendor;
