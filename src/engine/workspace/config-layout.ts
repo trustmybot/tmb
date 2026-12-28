@@ -141,10 +141,9 @@ const asToml = (value: unknown): TomlValue => value as TomlValue;
  * `sync` as dotted keys, so the keys after it stay top-level ones, in up to three parts, each after
  * a blank line: `enabled`, the keys a preset sets, then those it never changes, each kind's in the
  * kinds' order. With `everyKey`, a key left out is a commented-out line with the value in force, as
- * writing it would make a named preset `custom`; else it is left out, and so is a part with nothing to
- * hold. An empty setting, or an empty kind, is one empty inline table, so it reads back as set; no
- * commented-out key stands beside it, as TOML refuses a key added to an inline table. An empty kind
- * stands where its `enabled` would.
+ * nobody set it; else it is left out, and so is a part with nothing to hold. An empty setting, or an
+ * empty kind, is one empty inline table, so it reads back as set; no commented-out key stands beside
+ * it, as TOML refuses a key added to an inline table. An empty kind stands where its `enabled` would.
  */
 function syncLines(sync: SyncSettings | null, everyKey: boolean): string[] {
   const ownKeys = Object.keys(SYNC_OWN_VALUES) as (keyof typeof SYNC_OWN_VALUES)[];

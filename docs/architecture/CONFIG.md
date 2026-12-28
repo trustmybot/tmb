@@ -45,7 +45,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
 - **Example 3.** A write names an unknown key, a blank text or a value of the wrong shape. tmb refuses it.
-- **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a setting's value from it. The dashboard's pins are not a setting in this file: they are kept as setting changes in the record, and read from there ([TRAJECTORY.md](TRAJECTORY.md)).
+- **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a setting's value from it. When `tmb init` adds the settings an older file does not show, no value changes, so it records nothing. The dashboard's pins are not a setting in this file: they are kept as setting changes in the record, and read from there ([TRAJECTORY.md](TRAJECTORY.md)).
 - **Example 5.** The file is local. git ignores tmb's folder, so the file is never committed.
 - **Example 6.** The file's first line is a comment that says who may edit it: the user, or an agent with the user's approval. That line is the whole fence. No guard watches the file.
 - **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
@@ -171,7 +171,7 @@ base_branch = "main" # a branch name
 
 - **Written with the default:** `pr_merger`, `wake_from`, `attribution`, `tmb_files`, `role_hosts`, `graph_resolution` and each key of `dashboard`. A default written into the file stays when a later version of tmb changes that default. While code-graph is not loaded, tmb does not know the default of `graph_resolution` and comments it out.
 - **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, and a repo its `base_branch`.
-- **A key of `sync` left out** is commented out with the value in force under the preset, as writing it would make the preset `custom`.
+- **A key of `sync` left out** is commented out with the value in force, because nobody set it. Writing a key that a named preset sets would also make the preset `custom`; writing any other key leaves the preset as it is.
 - **A repo's own table** shows only what the repo sets.
 
 ### No setting holds a key
@@ -749,7 +749,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 
 ## Unset means not set
 
-**Every key is null until it is first set. A null key reads as its Default column says; a key with no default, `base_branch` or `checks`, blocks the work that needs it, and tmb never picks a value for it.**
+**A key the file comments out is null until someone sets it. A key tmb writes with its default reads as that default from tmb's first write of the file on ([which keys are which](#how-the-file-shows-an-unset-setting)). A null key reads as its Default column says; a key with no default, `base_branch` or `checks`, blocks the work that needs it, and tmb never picks a value for it.**
 
 - **Example.** A session starts as the planner and `base_branch` or `checks` is empty. The session start says so, and the planner applies the base branch and the checks ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
 
