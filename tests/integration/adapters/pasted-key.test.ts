@@ -1,4 +1,4 @@
-// A key pasted by mistake where tmb asks how a host is billed, in every shape and through every input that
+// A key pasted by mistake on an older session's card that asks how a host is billed, in every shape and through every input that
 // reaches those paths (trustmybot/tmb#838): no answer, no recorded change and no config file holds it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import "../../../src/adapters/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { configFilePath, readSettings, writeSetting } from "../../../src/engine/workspace/index.ts";
+import { olderSessionQuestions } from "../../lib/setup-questions.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -82,13 +83,31 @@ describe.each(Object.entries(PASTES))("a key pasted as %s", (_, paste) => {
 
   test.each([["with cards", true], ["with no card", false]] as const)("is not repeated or stored by settings_answer, %s", async (_, cards) => {
     for (const under of ["host_billing:codex", ...(cards ? [CARD] : [])]) {
-      const text = await refusedCall("settings_answer", { answers: { issue_sync: "ignore", [under]: paste } }, cards);
+      const text = await refusedCall("settings_answer", { answers: { [under]: paste } }, cards);
       expect(text).toContain(`"${CARD}"`);
       expect(text).toContain(CHOICES);
     }
-    const sync = await refusedCall("settings_answer", { answers: { "host_billing:codex": "api", issue_sync: paste } }, cards);
+    const sync = await refusedCall("settings_answer", { answers: { issue_sync: paste } }, cards);
     expect(sync).toContain('"How much of the GitHub repo should tmb bring in?" Its answers are: All activity, Participating, Ignore.');
   });
+});
+
+test.each([["with cards", true], ["with no card", false]] as const)("a key pasted beside good answers, %s, is refused with its question's answers, not repeated, and leaves them stored", async (_, cards) => {
+  for (const under of ["host_billing:codex", KEY]) {
+    const session = new ToolSession(project, "claude-code", false, undefined, undefined, undefined, undefined, undefined, cards ? askUserQuestion : undefined);
+    try {
+      const answer = await session.call("settings_answer", { answers: { issue_sync: "ignore", [under]: KEY }, role: "planner" });
+      const text = (answer.content[0] as { text: string }).text;
+      expect(answer.isError).toBeUndefined();
+      expect(text).not.toContain(PIECE);
+      expect(JSON.parse(text)).toMatchObject({ refused: [{ why: expect.stringContaining("as it may be a key pasted by mistake") }] });
+      expect(readFileSync(configFilePath(store.folder), "utf8")).not.toContain(PIECE);
+      expect(JSON.stringify(store.listSettingChanges())).not.toContain(PIECE);
+      expect(readSettings(store)).toMatchObject({ host_billing: null, sync: { preset: "ignore" } });
+    } finally {
+      session.close();
+    }
+  }
 });
 
 describe("a key pasted where repos or a repo's policy should be an object (trustmybot/tmb#1048)", () => {
@@ -108,7 +127,7 @@ describe("a key pasted where repos or a repo's policy should be an object (trust
 describe.each([["with cards", true], ["with no card", false]] as const)("settings_answer, %s", (_, cards) => {
   test("does not repeat an unknown question id, and gives the ids it takes", async () => {
     for (const id of [KEY, `host_billing:${KEY}`, `role_model:${KEY}`, `How is ${KEY} billed?`, `a\n${KEY}`]) {
-      const text = await refusedCall("settings_answer", { answers: { issue_sync: "ignore", [id]: "api" } }, cards);
+      const text = await refusedCall("settings_answer", { answers: { [id]: "api" } }, cards);
       expect(text).toContain("host_billing:claude-code, host_billing:codex");
     }
     for (const id of [`workflow:${KEY}`, `review_mode:${KEY}`]) await refusedCall("settings_answer", { answers: { [id]: "api" } }, cards);
@@ -119,15 +138,14 @@ describe.each([["with cards", true], ["with no card", false]] as const)("setting
   });
 });
 
-test("the cards' own answers are still taken, and the refusal of a normal mistake names the question and its choices", async () => {
+test("an older card's own answers are still taken, and the refusal of a normal mistake names the question and its choices", async () => {
   const session = new ToolSession(project, "claude-code", false, undefined, undefined, undefined, undefined, undefined, askUserQuestion);
   try {
     const mistaken = await session.call("settings_answer", { answers: { [CARD]: "monthly" }, role: "planner" });
     expect((mistaken.content[0] as { text: string }).text).toBe(
       `Billing: what was given is not an answer to "${CARD}" ${CHOICES} What was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key. Nothing was stored.`,
     );
-    const asked = JSON.parse(((await session.call("settings_questions", { role: "planner" })).content[0] as { text: string }).text) as { ask: AskUserQuestionLayout };
-    expect(Object.keys(asked.ask.ids)).toContain(CARD);
+    expect(Object.keys((askUserQuestion.layOut(olderSessionQuestions(store, project)) as AskUserQuestionLayout).ids)).toContain(CARD);
     expect((await session.call("settings_answer", { answers: { [CARD]: "API key" }, role: "planner" })).isError).toBeUndefined();
     expect(readSettings(store).host_billing).toEqual({ codex: "api" });
   } finally {

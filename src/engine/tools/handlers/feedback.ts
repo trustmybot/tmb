@@ -2,7 +2,7 @@
 // itself and asks what to do with it, one carries out the Human's answer. Nothing goes out without
 // that answer, and in a run where no one can answer nothing is drafted for sending.
 import { runningName } from "../../platform/index.ts";
-import { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
+import { addToMatch, BareIdError, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
 import { type Actor, NewerRecordError, type Store } from "../../record/index.ts";
 import { AnswerError, checkAnswer, feedbackQuestionnaire, refusedAnswer, SEND_NEW, SEND_NOTHING } from "../../session/index.ts";
 import { answersById, AS_TEXT_FIELD, withQuestions } from "./asked-questions.ts";
@@ -19,10 +19,7 @@ function feedbackOf(context: OperationContext): FeedbackEnv {
 function requireOn(env: FeedbackEnv, operation: string): void {
   const status = statusOf(env);
   if (status.on) return;
-  const why =
-    status.reason === "setting" || status.reason === "default"
-      ? `it is off for ${env.program.name} on this machine${status.reason === "default" ? ` (the ${channelFor(env)} channel's default)` : ""}`
-      : `${status.reason}=1 turns it off`;
+  const why = status.reason === "setting" ? `it is off for ${env.program.name} on this machine` : `${status.reason}=1 turns it off`;
   throw new HandlerError("refused", `${operation}: the feedback program is off: ${why}. Do not offer a report; the user can still run \`${env.program.name} feedback\` themselves.`);
 }
 

@@ -10,7 +10,8 @@ import { configFilePath, configFileText, normalisedSettings, readConfigFile, res
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
-import { hostBillingsRefusal, keyShapeRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
+import { isBranchName } from "./base-branch.ts";
+import { hostBillingsRefusal, keyShapeRefusal, NOT_REPEATED, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -62,6 +63,16 @@ export function writeSetting(store: Store, actor: Actor, name: SettingName, valu
   return writeSettings(store, actor, { [name]: value }).length > 0;
 }
 
+/** Refuses a base branch that `next` sets to a name git does not allow. One stored before is left as it is, so another write still goes through. */
+function requireBranchNames(settings: Settings, next: Settings): void {
+  const refuseUnlessName = (name: string | null | undefined, stored: string | null | undefined, whose: string, at: string[]) => {
+    if (name == null || name === stored || isBranchName(name)) return;
+    throw new SettingError(`${whose} must be one name that git allows for a branch, such as main or release/1.0; ${NOT_REPEATED}`, at);
+  };
+  refuseUnlessName(next.base_branch, settings.base_branch, "the base branch", ["base_branch"]);
+  for (const [repo, policy] of Object.entries(next.repos ?? {})) refuseUnlessName(policy.base_branch, settings.repos?.[repo]?.base_branch, `the repo ${repo}'s base branch`, ["repos", repo, "base_branch"]);
+}
+
 /**
  * Sets several settings at once, each as writeSetting does, by one write of the file. Those checked with one another,
  * `account`, `sync` and a repo's own, are judged by what the call leaves behind, whatever the order. Returns the names of
@@ -80,6 +91,7 @@ export function writeSettings(store: Store, actor: Actor, values: Partial<Record
     // A repo's list already in the file that breaks the rules is carried as it is by a write that does not change it.
     const inFile = (repo: string, labels: unknown) => Bun.deepEquals(settings.repos?.[repo]?.labels, labels, true);
     const next = { ...settings, ...Object.fromEntries(names.map((name) => [name, name === "repos" ? validateRepoPolicies(values.repos, inFile) : checked.get(name)])) } as Settings;
+    requireBranchNames(settings, next);
     if (names.includes("role_models")) {
       next.role_models = withoutStalePairs(store, settings.role_models, next.role_models!);
       const refusal = roleModelsRefusal(store, next.role_models);

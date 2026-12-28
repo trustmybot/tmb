@@ -123,11 +123,11 @@ describe("what a host still needs", () => {
     expect(text).toContain(`long. (whole line: .tmb/init-problems.json) Fix: ${fix}\n`);
     expect(text).toContain("Posted by Codex via [Trust My Bot](https://trustmy.bot)\n");
     expect(text).toContain("## What `tmb doctor` finds\n\nThings need a look.\n");
-    expect(text).toContain("Unset: base branch, checks. Unanswered: issue sync");
+    expect(text).toContain("Unset: base branch, checks, issue sync");
     expect(text).toContain("Code graph incomplete (`tmb doctor`): tell the user.\n");
   });
 
-  const DEEP = `/Users/someone/${"a long folder name/".replaceAll(" ", "-").repeat(9)}shop`;
+  const DEEP = `/Users/someone/${"a long folder name/".replaceAll(" ", "-").repeat(12)}shop`;
   test.each([
     ["a config.toml that is not valid TOML", `tmb could not set up Codex: ${DEEP}/.codex/config.toml is not valid TOML (TOML Parse error: Expected a value but found '='); fix it, then run tmb again.`, "config.toml is not valid TOML (TOML Parse error: Expected a value but found '=')"],
     ["an agent file that cannot be written", `the change is recorded, but Codex's agent files were not rewritten: EACCES: permission denied, open '${DEEP}/.codex/agents/worker.toml'. Run \`tmb init\` to write them again.`, "EACCES: permission denied, open '…/agents/worker.toml'"],

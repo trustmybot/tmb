@@ -10,10 +10,10 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
+import { attributionOn, billingOf, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -35,28 +35,26 @@ export const ATTRIBUTION_HEADING = "## Attribution lines";
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
-/** A question the Human has not answered yet: its short name and its line. */
-type UnansweredQuestion = { name: string; line: string };
+/** A setting on the remote that is not set yet: its short name and its line. */
+type UnsetRemoteSetting = { name: string; line: string };
 
-/** The questions the Human has not answered yet, each with its one line: issue sync, issue lists, and host billing. */
-function unansweredQuestions(store: Store, projectDir: string): UnansweredQuestion[] {
+/** Each setting on the remote that setup sets a default for and is not set yet: issue sync and the issue lists. */
+function unsetRemoteSettings(store: Store, projectDir: string): UnsetRemoteSetting[] {
   const settings = readSettings(store);
-  const sync = syncAnswered(settings.sync) ? [] : [{ name: "issue sync", line: issueSyncUnansweredLine(settings.sync) }];
-  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [{ name: "issue lists", line: LISTS_UNANSWERED_LINE }] : [];
-  const billing = billingUnansweredLines(settings).map((line) => ({ name: "billing", line }));
-  return [...sync, ...lists, ...billing];
+  const sync = syncUnset(settings.sync) ? [{ name: "issue sync", line: ISSUE_SYNC_UNSET_LINE }] : [];
+  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [{ name: "issue lists", line: LISTS_UNSET_LINE }] : [];
+  return [...sync, ...lists];
 }
 
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
  * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
- * all are set, only the lines of the questions the Human has not answered, `unanswered`, else empty.
+ * all are set, only the lines of the unset settings on the remote, `unsetRemote`, else empty.
  */
-function emptySettingsSection(store: Store, projectDir: string, unanswered: readonly string[]): string {
+function emptySettingsSection(store: Store, projectDir: string, unsetRemote: readonly string[]): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
-  if (empty.length === 0) return unanswered.map((line) => `\n\n${line}`).join("");
-  const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
+  if (empty.length === 0) return unsetRemote.map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -64,33 +62,21 @@ function emptySettingsSection(store: Store, projectDir: string, unanswered: read
     ...(detected.repos === undefined
       ? [`base branch: ${detected.base_branch === null ? "none found, as this is not a git work tree" : branch(detected.base_branch)}`, `checks: ${checks}`]
       : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}`)),
-    ...(sync.length === 0 ? [] : [ISSUE_SYNC_FACT]),
+    ...(syncUnset(settings.sync) ? [ISSUE_SYNC_FACT] : []),
   ];
-  const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`, ...unanswered];
+  const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`, ...unsetRemote];
   facts.push("The planner changes the settings when the user asks, or the user edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 
-/**
- * Issue sync is the Human's own question with no default of theirs, so it stays named at each
- * session start until they answer, even once the other settings are set (finding 26). A fact
- * only, as the rest of the section: acting on it is the onboarding skill's.
- */
-function issueSyncUnansweredLine(sync: SyncSettings | null): string {
-  return `Issue sync is not answered yet (${NAMED_PRESETS.slice(0, -1).join(", ")} or ${NAMED_PRESETS.at(-1)}); until it is, ${syncPresetOf(sync)} is in force.`;
-}
+/** Named at each session start until it is set, even once the other settings are (finding 26). A fact only, as the rest of the section: acting on it is the onboarding skill's. */
+const ISSUE_SYNC_UNSET_LINE = `Issue sync is not set yet (${NAMED_PRESETS.slice(0, -1).join(", ")} or ${NAMED_PRESETS.at(-1)}); until it is, ${DEFAULT_SYNC_PRESET} is in force.`;
 
-/** The answers to issue sync, beside what tmb found in the project. */
+/** The presets issue sync takes, beside what tmb found in the project. */
 const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (the least: the user's own pull requests and the issues tmb is asked to work on)";
 
-/** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
-const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
-
-/** The Human's answer on how a host is billed stands where its session file does not say, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
-function billingUnansweredLines(settings: Settings): string[] {
-  const hosts = hostsWithNoBilling(settings).map(hostNameOf);
-  return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown unless the host's session file says.`];
-}
+/** Lists were read from a remote, and no label list is set for that repo. */
+const LISTS_UNSET_LINE = "Which issue lists to use, the remote's or tmb's, is not set yet; until it is, tmb's default labels are in force.";
 
 /** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */
 function incompleteGraphSection(projectDir: string, store: Store): string {
@@ -446,12 +432,12 @@ type RecordStates = {
     outsideFull: { text: string; told: readonly string[] };
     frozen: string;
     attribution: string;
-    questions: string;
-    /** The settings not set and the questions not answered, for the short line that stands for their sections. */
+    unsetRemote: string;
+    /** The settings not set, the remote's apart, for the short line that stands for their sections. */
     open: OpenPoints;
     /** The section on the incomplete code graph; empty with none. */
     gaps: string;
-    /** The section on the settings that are not set, without the questions; empty with none. */
+    /** The section on the settings that are not set, without the remote's; empty with none. */
     unsetSettings: string;
     /** The shortest version's project map, and the short line for what it says is left to compare; that line is empty with none left. */
     map: { section: string; short: string };
@@ -499,9 +485,9 @@ class SessionStart {
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
    * the normal order; when not even the shortest fits, what is left from the setup comes before what can wait: the
    * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
-   * unanswered questions, as many stalled runs as fit whole, then the messages, pending news and outside changes that fit
-   * whole, and the shortest version's other lists take what is left (without repeating the questions in the settings
-   * section). Doctor's findings, the questions, the settings not set, the incomplete code graph and the base commits
+   * unset settings on the remote, as many stalled runs as fit whole, then the messages, pending news and outside changes that fit
+   * whole, and the shortest version's other lists take what is left (without repeating those lines in the settings
+   * section). Doctor's findings, the settings not set, the incomplete code graph and the base commits
    * not compared each keep a short line where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
    * attribution lines and those short lines whole, and its first item always. Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
@@ -563,9 +549,9 @@ class SessionStart {
     const size = (text: string) => textSize(text, unit);
     /** What a text takes with the blank line that parts it from the next; nothing when empty. */
     const cost = (text: string) => (text === "" ? 0 : size(text) + 2);
-    const { frozen, attribution, questions, open, gaps, unsetSettings, map } = news;
-    const shortLines = ({ questions: whole, ...rest }: WholeSections & { questions: boolean }) =>
-      [onboardingShortLine({ unset: rest.settings ? [] : open.unset, unanswered: whole ? [] : open.unanswered }), rest.gaps || gaps === "" ? "" : graphShortLine(), rest.map ? "" : map.short].filter((line) => line !== "").join("\n");
+    const { frozen, attribution, unsetRemote, open, gaps, unsetSettings, map } = news;
+    const shortLines = ({ remote: whole, ...rest }: WholeSections & { remote: boolean }) =>
+      [onboardingShortLine({ unset: rest.settings ? [] : open.unset, remote: whole ? [] : open.remote }), rest.gaps || gaps === "" ? "" : graphShortLine(), rest.map ? "" : map.short].filter((line) => line !== "").join("\n");
     const doctor = this.doctorTexts(news.doctorHasRun);
 
     const parts: string[] = [];
@@ -577,7 +563,7 @@ class SessionStart {
     };
     const room = () => limit - used;
 
-    let reserved = cost(doctor.short) + cost(shortLines({ ...NONE_WHOLE, questions: false }));
+    let reserved = cost(doctor.short) + cost(shortLines({ ...NONE_WHOLE, remote: false }));
     const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNote, left, frozen, attribution]).trimEnd());
     const shortest = openings.at(-1)!;
     // The first item left from the setup stays whole, and so do the freeze line and the attribution lines where they fit: they
@@ -589,11 +575,11 @@ class SessionStart {
     add(sliceToSize(this.hostFilesSection(), room() - reserved - 2, unit).trimEnd());
     reserved -= cost(doctor.short);
     add(cost(doctor.full) <= room() - reserved ? doctor.full : doctor.short);
-    const questionsWhole = cost(questions) <= room() - cost(shortLines({ ...NONE_WHOLE, questions: true }));
-    if (questionsWhole) add(questions);
+    const remoteWhole = cost(unsetRemote) <= room() - cost(shortLines({ ...NONE_WHOLE, remote: true }));
+    if (remoteWhole) add(unsetRemote);
     // The short lines keep their room while the lists below are fitted, and give it back where the full text came after all.
     const before = parts.length;
-    used += cost(shortLines({ ...NONE_WHOLE, questions: questionsWhole }));
+    used += cost(shortLines({ ...NONE_WHOLE, remote: remoteWhole }));
 
     // Before the news and the other lists: a stalled run holds work back until the planner acts.
     const stalled = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => news.stalled(STALLED_RUNS_MAX - left).trim()).find((text) => size(text) <= room());
@@ -606,7 +592,7 @@ class SessionStart {
     });
 
     const texts = WHOLE_SECTIONS.map((whole) => {
-      const short = shortLines({ ...whole, questions: questionsWhole });
+      const short = shortLines({ ...whole, remote: remoteWhole });
       const rest = joined([news.shortestRest(whole), ...ending]).trimEnd();
       const text = sliceToSize([...parts.slice(0, before), short, ...parts.slice(before), rest].filter((part) => part !== "").join("\n\n"), limit, unit).trimEnd();
       const isWhole = (!whole.gaps || text.includes(gaps.trim())) && (!whole.settings || text.includes(unsetSettings.trim())) && (!whole.map || map.short === "" || text.includes(map.section.trim()));
@@ -678,12 +664,12 @@ class SessionStart {
       // Judged from the record as it is: the poll of the remote runs after this start (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName(), refs);
       const changed = drift === "" ? "" : `\n\n${drift}`;
-      const asked = unansweredQuestions(opened.store, projectDir);
-      const unanswered = asked.map(({ line }) => line);
-      const open = { unset: emptySettings(readSettings(opened.store)).map((name) => SETTING_LABELS[name]), unanswered: asked.map(({ name }) => name) };
+      const unsetOnRemote = unsetRemoteSettings(opened.store, projectDir);
+      const remoteLines = unsetOnRemote.map(({ line }) => line);
+      const open = { unset: emptySettings(readSettings(opened.store)).map((name) => SETTING_LABELS[name]), remote: unsetOnRemote.map(({ name }) => name) };
       const doctorHasRun = opened.store.startChecks.state().found !== null;
-      const settings = emptySettingsSection(opened.store, projectDir, unanswered);
-      const questions = unanswered.join("\n\n");
+      const settings = emptySettingsSection(opened.store, projectDir, remoteLines);
+      const unsetRemote = remoteLines.join("\n\n");
       const unsetSettings = emptySettingsSection(opened.store, projectDir, []);
       const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
       this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
@@ -732,7 +718,7 @@ class SessionStart {
         `${whole.gaps && gaps !== "" ? `${gaps}\n\n` : ""}${shortest.withheld}${shortest.workWithoutStalled}${whole.settings ? unsetSettings : ""}${fromRemote}${backfills}${shortest.map}`;
       return {
         states,
-        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, questions, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, stalled, shortestRest },
+        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

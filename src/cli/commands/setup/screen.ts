@@ -1,5 +1,5 @@
 // What init shows on the screen: which hosts tmb is set up for, how the user starts each until its planner reads its
-// prompt, whether something is left for the planner, and where the log is. Everything else is in the log.
+// prompt, whether something is left for the planner, that the feedback program is on, and where the log is. Everything else is in the log.
 import { CONFLICT_LOG_SHOWN, type HostAdapter, type StartWay } from "../../../adapters/index.ts";
 import type { HostRole } from "../../../engine/index.ts";
 import { Paint } from "../../program/index.ts";

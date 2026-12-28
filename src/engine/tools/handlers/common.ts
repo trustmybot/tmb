@@ -2,7 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubGuardReader, type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, CommandPlans, ProjectConnections, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, Question, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
@@ -12,11 +12,11 @@ import { HandlerError } from "../errors.ts";
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
 export type LocalRoleStart = { readonly id: string; readonly model: string };
 
-/**
- * How a session last showed each questionnaire, by its name: whether as numbered text, and, for each
- * question last shown so, by its id, its options' values in the order numbered.
- */
-export type ShownQuestions = Map<string, { asText: boolean; numbered: Map<string, readonly string[]> }>;
+/** A question as the session last showed it, and whether as numbered text, whose numbers then count in its answer. */
+export type ShownQuestion = { question: Question; asText: boolean };
+
+/** How a session last showed each questionnaire, by its name: whether as numbered text, and each question shown, by its id. */
+export type ShownQuestions = Map<string, { asText: boolean; questions: Map<string, ShownQuestion> }>;
 
 /**
  * A tool's answer that asks the user something, before it is known how the questions reach them. It is
@@ -80,11 +80,11 @@ export type OperationContext = {
   remoteLists?: RemoteListsReader;
   /** The most one settings_questions waits for those reads; LISTS_READ_TIMEOUT_MS unless a test shortens it. */
   remoteListsTimeoutMs?: number;
-  /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
+  /** Finds local model servers on this machine when settings_questions is asked for a role's model, never on a plain call; without it none is searched. */
   localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
   askInForms?: AskInForms;
-  /** What the numbers in an answer stand for, kept for the session; without it, no number is read. */
+  /** The questions as the session last showed them, which their answers are read against; without it, the present ones are, and no number is read. */
   shownQuestions?: ShownQuestions;
   /** The plans of the commands that ask, given by the entry point; without it the command_ tools refuse. */
   commandPlans?: CommandPlans;
@@ -96,6 +96,8 @@ export type OperationContext = {
   hostCheckVariables?: readonly string[];
   spawnName?: SpawnNamer;
   tmbCommand?: readonly string[];
+  /** The program the project's wiring calls, by name, for tmb's line in another tool's pre-push hook; the running one without it. */
+  wiredProgram?: () => string | null;
   /** The local server, model and optional effort of a local planner session, when the tool server runs in one. */
   localSession?: LocalSession;
   /** The start id and model of a local role start, when the tool server runs in one. */

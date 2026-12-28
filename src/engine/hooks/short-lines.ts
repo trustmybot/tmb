@@ -3,16 +3,13 @@
 import { namingProgram } from "../platform/index.ts";
 import { type NotCompared, oneLineText } from "../session/index.ts";
 
-/** The onboarding points still open: the settings not set, by label, and the questions not answered, by name. */
-export type OpenPoints = { unset: readonly string[]; unanswered: readonly string[] };
+/** The onboarding points still open, by name: the settings of the project that are not set, and those on the remote. */
+export type OpenPoints = { unset: readonly string[]; remote: readonly string[] };
 
-/** One line for the settings not set and the questions not answered; empty with none of either. */
-export function onboardingShortLine({ unset, unanswered }: OpenPoints): string {
-  const open = [
-    ...(unset.length === 0 ? [] : [`Unset: ${unset.join(", ")}.`]),
-    ...(unanswered.length === 0 ? [] : [`Unanswered: ${unanswered.join(", ")}.`]),
-  ];
-  return open.length === 0 ? "" : `${open.join(" ")} Load tmb-onboarding.`;
+/** One line for the settings not set; empty with none. */
+export function onboardingShortLine({ unset, remote }: OpenPoints): string {
+  const open = [...unset, ...remote];
+  return open.length === 0 ? "" : `Unset: ${open.join(", ")}. Load tmb-onboarding.`;
 }
 
 /** The line for the section on the incomplete code graph. */

@@ -74,6 +74,15 @@ describe("reading ask_question's answers", () => {
     expect(read({ several: [a, "make lint"], typed: "something" })).toEqual({ several: ["a", "make lint"], typed: "something" });
   });
 
+  test("reads picks joined with a typed text apart, the typed text whole, and refuses what cannot be told apart", () => {
+    const checks = only({ kind: "pick_several", options: [option("npm run lint", { label: "npm run lint", recommended: true }), option("npm test", { label: "npm test" })], other: "another command" });
+    const [lint, plain] = layout(checks).questions[0]!.options;
+    expect(read({ model: `${lint}, make verify` }, checks)).toEqual({ model: ["npm run lint", "make verify"] });
+    expect(read({ model: `make verify, ${plain}` }, checks)).toEqual({ model: ["make verify", "npm test"] });
+    expect(read({ model: "npm run lint, eslint a,b, npm test" }, checks)).toEqual({ model: ["npm run lint", "eslint a,b", "npm test"] });
+    for (const given of [`eslint a, ${plain}, b`, `(stored now) old: Runs today, make verify`, ["(stored now) old: Runs today, make verify"]]) expect(() => read({ model: given }, checks), String(given)).toThrow("cannot be told apart");
+  });
+
   test("a question left out, given as an empty list or answered with None of these has no answer", () => {
     expect(read({})).toEqual({});
     expect(read({ several: [], lone: "None of these", [layout().questions[4]!.question]: "None of these: Leave this as it is." })).toEqual({});
@@ -84,10 +93,12 @@ describe("reading ask_question's answers", () => {
     expect(read({ "What tmb does. tmb found: the branch dev. Which one?": "Label b" })).toEqual({ one: "b" });
   });
 
-  test("a marked option that is no longer offered answers with its label alone", () => {
+  test("a marked option that is no longer offered answers with its label, and is refused with a detail tmb no longer knows", () => {
     const model = "m:8b at http://127.0.0.1:11434";
     const [shown] = layout(only({ options: [option(model, { label: model, whole: true, stored: true }), option("b")] })).questions[0]!.options;
-    expect(read({ model: shown }, only({ other: "a model" }))).toEqual({ model });
+    const later = only({ options: [option("b"), option("c")], other: "a model" });
+    expect(read({ model: `(stored now) ${model}` }, later)).toEqual({ model });
+    expect(() => read({ model: shown }, later)).toThrow("not an answer");
   });
 
   test("labels that differ only in case each answer as picked", () => {

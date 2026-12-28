@@ -1,11 +1,12 @@
 // Onboard's answers: each one checked against its question and as the setting it becomes, and
 // the checked answers sorted, by question id, into the settings they are for.
-import { type Answer, AnswerError, type Answers, checkAnswer, type Question, refusedAnswer, YES } from "./questionnaire.ts";
+import { checkAnswer } from "./answer-options.ts";
+import { type Answer, AnswerError, type Answers, type Question, refusedAnswer, YES } from "./questionnaire.ts";
 import { refusedNumber } from "./questionnaire-text.ts";
 import type { ListsAnswer } from "./onboard-lists.ts";
-import { onboardQuestionOf } from "./onboard-question-ids.ts";
+import { onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
-import { HOST_DEFAULT_MODEL } from "./onboard-model-questions.ts";
+import { HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE } from "./onboard-model-questions.ts";
 import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, parseRoleModel, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
 /** Why an account answer is refused, before the question. */
@@ -25,13 +26,23 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     // A text is taken as typed on many cards, so only the shape stops a pasted key (trustmybot/tmb#1059).
     const keyed = keyShapeRefusal(given);
     if (keyed !== null) throw keyed;
-    if (kind === "account") return answer === NO_ACCOUNT ? [] : validateSetting("account", typedLogins(answer as string));
+    if (kind === "account") {
+      if (answer === NO_ACCOUNT) return [];
+      const logins = typedLogins(answer as string);
+      if (logins.some((login) => login.toLowerCase() === NO_ACCOUNT)) throw refusedAnswer(question, `"${NO_ACCOUNT}" is picked alone, not with a login, so what was given does not answer`);
+      return validateSetting("account", logins);
+    }
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
     // A number past the options known here, which may be fewer than the user was shown: no model is named so.
-    if (kind === "role_model" && /^\d+$/.test(answer as string)) throw refusedNumber(question);
-    if (kind === "role_model") return answer === HOST_DEFAULT_MODEL ? HOST_DEFAULT_MODEL : roleModelText(parseRoleModel(answer as string));
+    if ((kind === "role_model" || kind === "local_model") && /^\d+$/.test(answer as string)) throw refusedNumber(question);
+    if (kind === "role_model") return answer === HOST_DEFAULT_MODEL || answer === LOCAL_MODEL_CHOICE ? answer : roleModelText(parseRoleModel(answer as string));
+    if (kind === "local_model") {
+      const pair = parseRoleModel(answer as string);
+      if (pair.server === undefined) throw refusedAnswer(question);
+      return roleModelText(pair);
+    }
   } catch (error) {
     if (error instanceof SettingError) throw kind === "account" ? refusedAnswer(question, NO_LOGIN) : refusedAnswer(question);
     throw error;
@@ -54,26 +65,32 @@ export type OnboardAnswers = {
   lists?: ListsAnswer;
   /** Each role's model by the role's name: its pair, the session's included, or null for the host's default, which is no pair; the handler records them under the host that offered them. */
   role_models: Record<string, RoleModel | null>;
+  /** The roles to run on a local model that no answer names yet. */
+  localToName: string[];
   /** How each answered host is billed, by its id. */
   host_billing: HostBillings;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
-  /** The folders whose pre-push hook the Human said yes to. */
-  pushGates: string[];
+  /** The Human's yes to tmb's line in the pre-push hooks the question named. */
+  pushGate: boolean;
 };
 
 /** Sorts checked answers, by question id, into the settings they are for. */
 export function onboardAnswers(answers: Answers): OnboardAnswers {
-  const sorted: OnboardAnswers = { role_models: {}, host_billing: {}, repos: {}, pushGates: [] };
+  const sorted: OnboardAnswers = { role_models: {}, localToName: [], host_billing: {}, repos: {}, pushGate: false };
   for (const [id, answer] of Object.entries(answers)) {
     const named = onboardQuestionOf(id);
     if (named === null) throw new AnswerError("an answer is under an id that is not one of onboard's questions");
     const { kind, about } = named;
     if (kind === "push_gate") {
-      if (answer === YES && about !== null) sorted.pushGates.push(about);
+      sorted.pushGate = answer === YES;
       continue;
     }
-    if (kind === "role_model") {
+    if (kind === "role_model" && answer === LOCAL_MODEL_CHOICE) {
+      if (about !== null && answers[onboardQuestionId("local_model", about)] === undefined) sorted.localToName.push(about);
+      continue;
+    }
+    if (kind === "role_model" || kind === "local_model") {
       if (about !== null) sorted.role_models[about] = answer === HOST_DEFAULT_MODEL ? null : parseRoleModel(answer as string);
       continue;
     }

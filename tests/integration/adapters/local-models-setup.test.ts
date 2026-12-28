@@ -1,17 +1,17 @@
-// Local models at setup on Claude Code and Codex, through the tool server's session: what the user picks
-// on the real cards is what is stored, although the answer reaches a session that never searched.
+// Local models at setup on Claude Code and Codex, through the tool server's session: setup searches for none
+// and asks nothing about models, a user who wants another model is asked by id, and what the user picks, on an
+// older session's cards too, is what is stored.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AskUserQuestionLayout, CardQuestion } from "../../../src/adapters/claude-code/ask-user-question.ts";
 import { adapterById } from "../../../src/adapters/index.ts";
-import { findLocalModels, type LocalModelsFinder, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, type ModelAdvice, type Question, type QuestionUi, readSettings, type Store, type TextLayout, writeSetting } from "../../../src/engine/index.ts";
-import { TOOL_ANSWER_CAP } from "../../../src/engine/tools/index.ts";
+import { findLocalModels, type LocalModelsFinder, type ModelAdvice, readSettings, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { questionsAsGiven } from "../../lib/questions-as-given.ts";
+import { olderSessionQuestions, type Shown, signedIn } from "../../lib/setup-questions.ts";
 import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -59,13 +59,13 @@ afterEach(async () => {
 
 const searching: LocalModelsFinder = (roleModels) => findLocalModels({ roleModels, candidates: [{ name: "Ollama", url: `http://127.0.0.1:${port}` }] });
 const neverSearching: LocalModelsFinder = () => {
-  throw new Error("settings_answer searches no server");
+  throw new Error("setup searches no server");
 };
 
 /** A tool session as `tmb mcp` builds it for the host, with its own question UI and model advice. */
-function toolSession(host: string, localModels: LocalModelsFinder, advice: ModelAdvice | undefined = adapterById(host).recommendModels, questionUi: QuestionUi | undefined = adapterById(host).askHuman): ToolSession {
+function toolSession(host: string, localModels: LocalModelsFinder, advice: ModelAdvice | undefined = adapterById(host).recommendModels): ToolSession {
   const none = undefined;
-  const session = new ToolSession(project, host, false, none, none, none, none, none, questionUi, advice, none, null, none, none, none, none, none, none, none, none, none, none, none, none, localModels);
+  const session = new ToolSession(project, host, false, none, none, none, none, none, adapterById(host).askHuman, advice, none, null, none, none, none, none, none, none, none, none, none, none, none, none, localModels);
   sessions.push(session);
   return session;
 }
@@ -77,10 +77,14 @@ async function called<T>(session: ToolSession, tool: string, args: Record<string
   return JSON.parse(text) as T;
 }
 
-/** The worker's card questions, as a new Claude Code session asks them. */
+/** The questions an older session asks on `host`, with the local models found. */
+const olderQuestions = async (host: string, models: ModelAdvice | undefined = adapterById(host).recommendModels) =>
+  olderSessionQuestions(store, project, { models, host, localModels: await searching(readSettings(store).role_models) });
+
+/** The worker's card questions, as an older Claude Code session asks them. */
 async function workerCards(): Promise<CardQuestion[]> {
-  const { ask } = await called<{ ask: AskUserQuestionLayout }>(toolSession("claude-code", searching), "settings_questions");
-  return ask.cards.flatMap((card) => card.questions).filter((question) => question.question.includes("for the worker?"));
+  const layout = adapterById("claude-code").askHuman!.layOut(await olderQuestions("claude-code")) as AskUserQuestionLayout;
+  return layout.cards.flatMap((card) => card.questions).filter((question) => question.question.includes("for the worker?"));
 }
 
 /** Answers in a session that never searched, as after an update's hand-over or a resume. */
@@ -88,7 +92,109 @@ const answered = (host: string, answers: Record<string, unknown>) => called<{ st
 
 const labelOf = (cards: CardQuestion[], model: string) => cards.flatMap((card) => card.options.map((option) => ({ card, label: option.label }))).find(({ label }) => label.startsWith(model.slice(0, 20)))!;
 
-describe("a local model picked on Claude Code's cards", () => {
+test.each(["claude-code", "codex", "antigravity"])("on %s, a new project with one login, five local models and three hosts is asked nothing and no server is searched", async (host) => {
+  models = Array.from({ length: 5 }, (_, at) => `m-${at}`);
+  writeSetting(store, { kind: "human" }, "host_roles", { "claude-code": "planner", codex: "planner", antigravity: "planner" });
+  signedIn(store, project, "octo/shop", "octo");
+  const answer = await called<{ ask?: unknown; may_ask: unknown; recommended: unknown }>(toolSession(host, searching), "settings_questions");
+  const { ask, may_ask, recommended } = answer;
+  expect(ask).toBeUndefined();
+  expect(JSON.stringify(may_ask)).not.toMatch(/model|billing|billed/);
+  expect(recommended).toMatchObject({ account: ["octo"], sync: { preset: "all-activity" } });
+  expect(listsAsked).toBe(0);
+});
+
+describe("the models asked for by id on Claude Code, with five local models found", () => {
+  const ROLES = ["worker", "reviewer"];
+  const idsOf = (kind: string) => ROLES.map((role) => `${kind}:${role}`);
+  const server = () => `http://127.0.0.1:${port}`;
+  const cardsOf = async (session: ToolSession, ask: string[]) => (await called<{ ask: Shown<AskUserQuestionLayout> }>(session, "settings_questions", { ask })).ask.flatMap(({ show }) => show.cards.flatMap((card) => card.questions));
+
+  beforeEach(() => {
+    models = Array.from({ length: 5 }, (_, at) => `m-${at}`);
+  });
+
+  test("are one question a role, none split, with one option for a local model, whose pick leads to one question a role and is stored with its server", async () => {
+    writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: { model: "claude-opus-5-5", effort: "high" } } });
+    const session = toolSession("claude-code", searching);
+    const cards = await cardsOf(session, idsOf("role_model"));
+    expect(cards.map(({ question }) => question)).toEqual(ROLES.map((role) => expect.stringContaining(`Model and effort for the ${role}?`)));
+    for (const { question, options } of cards) {
+      expect(options).toHaveLength(4);
+      expect(options.at(-1)!.label).toBe("A local model");
+      expect(question).not.toContain("Part ");
+    }
+    expect(cards[0]!.options[0]!.label).toEndWith("(stored now)");
+
+    const picked = await called<{ stored: string[]; next: string }>(session, "settings_answer", { answers: Object.fromEntries(cards.map(({ question }) => [question, "A local model"])) });
+    expect(picked).toMatchObject({ stored: [], next: expect.stringContaining(JSON.stringify(idsOf("local_model"))) });
+    const local = await cardsOf(session, idsOf("local_model"));
+    expect(local.map(({ options }) => options.map(({ label }) => label))).toEqual(ROLES.map(() => [0, 1, 2, 3].map((at) => `m-${at} at ${server()}`)));
+    expect(local[0]!.question).toContain(`m-4 at ${server()}`);
+    const answers = { [local[0]!.question]: local[0]!.options[2]!.label, [local[1]!.question]: `m-4 at ${server()}` };
+    expect(await answered("claude-code", answers)).toEqual({ stored: ["Worker model", "Review model"], unchanged: [] });
+    expect(readSettings(store).role_models?.["claude-code"]).toEqual({ worker: { model: "m-2", server: server() }, reviewer: { model: "m-4", server: server() } });
+    const [again] = await cardsOf(session, ["local_model:worker"]);
+    expect(again!.options.map(({ label }) => label)).toEqual([`m-2 at ${server()} (stored now)`, ...[0, 1, 3].map((at) => `m-${at} at ${server()}`)]);
+    expect(await answered("claude-code", { [again!.question]: again!.options[0]!.label })).toEqual({ stored: [], unchanged: ["Worker model"] });
+  });
+
+  test("with one local model, None of these beside it leaves the role as it is", async () => {
+    models = ["m-0"];
+    const [card] = await cardsOf(toolSession("claude-code", searching), ["local_model:worker"]);
+    expect(card!.options.map(({ label }) => label)).toEqual([`m-0 at ${server()}`, "None of these"]);
+    expect(await answered("claude-code", { [card!.question]: "None of these" })).toEqual({ stored: [], unchanged: [] });
+    expect(readSettings(store).role_models).toBeNull();
+  });
+
+  test("in numbered text take the numbers it shows, and a refused answer leaves the others stored", async () => {
+    const session = toolSession("claude-code", searching);
+    await called(session, "settings_questions", { ask: [...idsOf("local_model"), "role_model:worker"], as_text: true });
+    const { stored, refused, next } = await called<{ stored: string[]; refused: { id: string }[]; next: string }>(session, "settings_answer", { answers: { "local_model:worker": "2", "local_model:reviewer": "9" } });
+    expect(stored).toEqual(["Worker model"]);
+    expect(refused.map(({ id }) => id)).toEqual(["local_model:reviewer"]);
+    expect(next).toContain('ask ["local_model:reviewer"] and as_text true.');
+    expect(readSettings(store).role_models?.["claude-code"]).toEqual({ worker: { model: "m-1", server: server() } });
+  });
+
+  test("a refused answer on the cards leaves the others stored, and only its question is laid out again", async () => {
+    const session = toolSession("claude-code", searching);
+    const ids = ["issue_sync", "role_model:worker", "role_model:reviewer"];
+    signedIn(store, project, "octo/shop", "octo");
+    const cards = await cardsOf(session, ids);
+    const [sync, worker, reviewer] = cards.map(({ question }) => question);
+    const result = await called<{ stored: string[]; refused: { id: string; why: string }[]; next: string }>(session, "settings_answer", { answers: { [sync!]: "Ignore", [worker!]: ["Opus, high effort", "A local model"], [reviewer!]: "Opus, high effort" } });
+    expect(result.stored).toEqual(["Issue sync", "Review model"]);
+    expect(result.refused).toMatchObject([{ id: "role_model:worker", why: expect.stringContaining("Its answers are: ") }]);
+    const again = JSON.parse(/ask (\[.*?\])/.exec(result.next)![1]!) as string[];
+    expect((await cardsOf(session, again)).map(({ question }) => question)).toEqual([worker!]);
+  });
+
+  test("a setup question with more options than four is not split either: the rest are named, and taken typed", async () => {
+    writeFileSync(path.join(project, "package.json"), JSON.stringify({ scripts: { lint: "l", typecheck: "t", test: "u" } }));
+    for (const file of ["Cargo.toml", "go.mod"]) writeFileSync(path.join(project, file), "");
+    const cards = await cardsOf(toolSession("claude-code", neverSearching), ["checks"]);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.options.map(({ label }) => label).at(-1)).toBe("No checks");
+    expect(cards[0]!.options).toHaveLength(4);
+    expect(cards[0]!.question).toMatch(/more answers to type: .*cargo test/);
+    await answered("claude-code", { [cards[0]!.question]: [cards[0]!.options[0]!.label, "cargo test"] });
+    expect(readSettings(store).checks).toEqual([expect.stringContaining("run "), "cargo test"]);
+  });
+
+  test("a model question's options past four are named by their labels, which are read as those options", async () => {
+    const own = { model: "claude-own", effort: "high" };
+    writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: own } });
+    const session = toolSession("claude-code", searching);
+    const [card] = await cardsOf(session, ["role_model:worker"]);
+    const named = /more answers to type: ([^.;]+)/.exec(card!.question)![1]!.split(", ");
+    expect(named).toContain("Same as this session");
+    await called(session, "settings_answer", { answers: { [card!.question]: "Same as this session" } });
+    expect(readSettings(store).role_models!["claude-code"]!.worker).toEqual({ model: "session" });
+  });
+});
+
+describe("a local model picked on an older session's cards on Claude Code", () => {
   for (const model of MODELS) {
     test(`${model}: its label, under the card's text or the question's id, and its value store it with its server in a session that never searched`, async () => {
       const server = `http://127.0.0.1:${port}`;
@@ -148,9 +254,9 @@ describe("a local model picked on Claude Code's cards", () => {
 test("a server role_models names as localhost and found at 127.0.0.1 is asked once and offered once, its stored pair marked", async () => {
   const server = `http://localhost:${port}`;
   await answered("claude-code", { "role_model:worker": `qwen3:8b at ${server}` });
-  const labels = (await workerCards()).flatMap((card) => card.options.map((option) => option.label));
+  const { ask } = await called<{ ask: Shown<AskUserQuestionLayout> }>(toolSession("claude-code", searching), "settings_questions", { ask: ["local_model:worker"] });
   expect(listsAsked).toBe(1);
-  expect(labels.filter((label) => label.includes(" at http"))).toEqual([`qwen3:8b at ${server} (stored now)`, `llama3.1:latest at ${server}`, `${LONG_MODEL} at ${server}`]);
+  expect(ask[0]!.show.cards[0]!.questions[0]!.options.map(({ label }) => label)).toEqual([`qwen3:8b at ${server} (stored now)`, `llama3.1:latest at ${server}`, `${LONG_MODEL} at ${server}`]);
 });
 
 /** A host whose adapter recommends no pair. */
@@ -158,7 +264,7 @@ const NO_PAIRS: ModelAdvice = { choices: () => [] };
 
 test("on a host that recommends no pair, picking its default after a local model removes the pair, and with none stored changes nothing", async () => {
   const answered = (host: string, answers: Record<string, unknown>) => called<{ stored: string[]; unchanged: string[] }>(toolSession(host, neverSearching, NO_PAIRS), "settings_answer", { answers });
-  const workerQuestion = async () => (await called<{ ask: Question[] }>(toolSession("codex", searching, NO_PAIRS, questionsAsGiven), "settings_questions")).ask.find((question) => question.id === "role_model:worker")!;
+  const workerQuestion = async () => (await olderQuestions("codex", NO_PAIRS)).questions.find((question) => question.id === "role_model:worker")!;
   const fresh = await workerQuestion();
   const byDefault = fresh.options[0]!;
   expect(byDefault).toMatchObject({ label: "Use Codex's default", stored: true, recommended: true });
@@ -173,55 +279,6 @@ test("on a host that recommends no pair, picking its default after a local model
   expect(await answered("codex", { "role_model:worker": byDefault.label })).toEqual({ stored: ["Worker model"], unchanged: [] });
   expect(readSettings(store).role_models?.codex?.worker).toBeUndefined();
   expect(await answered("codex", { "role_model:worker": byDefault.value })).toEqual({ stored: [], unchanged: ["Worker model"] });
-});
-
-describe("with more local models than the question offers and 100 without tools, long names all", () => {
-  const LEFT_OUT = 100;
-  const longName = (kind: string, at: number) => `hf.co/bartowski/${kind}-Coder-30B-A3B-Instruct-GGUF-${at}:Q4_K_M`;
-
-  beforeEach(() => {
-    const usable = Array.from({ length: 2 * MAX_LOCAL_MODEL_OPTIONS }, (_, at) => longName("Qwen3", at));
-    const useless = Array.from({ length: LEFT_OUT }, (_, at) => longName("Gemma3", at));
-    models = [...useless, ...usable];
-    withoutTools = new Set(useless);
-    writeSetting(store, { kind: "human" }, "host_roles", { "claude-code": "planner", codex: "planner" });
-  });
-
-  /** The whole text of settings_questions on `host`, with a typed pair stored for each role, so that every option there can be is offered. */
-  async function asked(host: string): Promise<string> {
-    const server = `http://127.0.0.1:${port}`;
-    await answered(host, { "role_model:worker": `${longName("Mine", 0)}, medium effort at ${server}`, "role_model:reviewer": `${longName("Mine", 1)}, medium effort at ${server}` });
-    const result = await toolSession(host, async (roleModels) => findLocalModels({ roleModels, candidates: [{ name: "Ollama", url: server }], timeoutMs: 20_000 })).call("settings_questions", {});
-    return (result.content[0] as { text: string }).text;
-  }
-
-  test("Claude Code gets every card whole, and each option of both roles", async () => {
-    const text = await asked("claude-code");
-    expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
-    const answer = JSON.parse(text) as { ask: AskUserQuestionLayout; answer_cut?: string };
-    expect(answer.answer_cut).toBeUndefined();
-    const cards = answer.ask.cards.flatMap((card) => card.questions);
-    expect([...new Set(Object.values(answer.ask.ids))]).toEqual(expect.arrayContaining(["role_model:worker", "role_model:reviewer", "issue_sync", "host_billing:claude-code", "host_billing:codex"]));
-    expect(cards.length + answer.ask.in_a_message.length).toBe(Object.keys(answer.ask.ids).length);
-    for (const role of ["worker", "reviewer"]) {
-      const labels = cards.filter((card) => card.question.includes(`for the ${role}?`)).flatMap((card) => card.options.map((option) => option.label));
-      expect(labels.filter((label) => label.includes(" at http"))).toHaveLength(MAX_LOCAL_MODEL_OPTIONS + 1);
-    }
-    expect(text).toContain(`${LEFT_OUT - MAX_EXCLUDED_NAMED} more local models left out`);
-  });
-
-  test("Codex gets every question whole", async () => {
-    const text = await asked("codex");
-    expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
-    const answer = JSON.parse(text) as { ask: TextLayout; answer_cut?: string };
-    expect(answer.answer_cut).toBeUndefined();
-    expect(Object.values(answer.ask.ids)).toEqual(expect.arrayContaining(["role_model:worker", "role_model:reviewer", "issue_sync", "host_billing:claude-code", "host_billing:codex"]));
-    for (const role of ["worker", "reviewer"]) {
-      const shown = answer.ask.text.split("\n\n").find((part) => part.includes(`for the ${role}?`))!;
-      expect(shown.split("\n").filter((line) => /^ {2}\d+\. /.test(line))).toHaveLength(3 + 1 + 1 + MAX_LOCAL_MODEL_OPTIONS);
-      expect(shown).toContain(`${LEFT_OUT - MAX_EXCLUDED_NAMED} more local models left out`);
-    }
-  });
 });
 
 describe("a stored local pair, picked again on the cards", () => {

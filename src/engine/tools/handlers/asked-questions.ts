@@ -1,6 +1,6 @@
 // How a tool hands the planner a questionnaire and reads the answers back: laid out for the host's
 // question UI, answered in a form the tool server showed, or as numbered text where neither can be used.
-import { type Answers, askAsText, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
+import { AnswerError, type Answers, askAsText, givenTexts, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
 import { KEY_BELONGS, keyShapeRefusal, NOT_REPEATED } from "../../workspace/index.ts";
 import type { Asking, FormAsking, OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -13,14 +13,11 @@ function isAskedAsText(context: OperationContext, asText: boolean | undefined): 
   return asText === true || context.questionUi === undefined;
 }
 
-/** Has the session remember how it shows a questionnaire, and the numbers of the questions it shows as text. */
+/** Has the session remember the questions as it shows them, those of `numbered` as text. */
 function remember({ name, questions }: Questionnaire, context: Shown, asText: boolean, numbered: readonly Question[]): void {
-  const shown = { asText, numbered: new Map(context.shownQuestions?.get(name)?.numbered) };
-  for (const question of questions) {
-    if (numbered.includes(question)) shown.numbered.set(question.id, question.options.map((option) => option.value));
-    else shown.numbered.delete(question.id);
-  }
-  context.shownQuestions?.set(name, shown);
+  const before = context.shownQuestions?.get(name)?.questions ?? [];
+  const now = questions.map((question) => [question.id, { question, asText: numbered.includes(question) }] as const);
+  context.shownQuestions?.set(name, { asText, questions: new Map([...before, ...now]) });
 }
 
 type Shown = Pick<OperationContext, "shownQuestions">;
@@ -69,27 +66,72 @@ export function lastAsText({ name }: Questionnaire, context: Shown): boolean | u
   return context.shownQuestions?.get(name)?.asText;
 }
 
+/** The questionnaire an answer is read against: each question as the session last showed it, or as it is now where it showed none. */
+export function asShown({ name, questions }: Questionnaire, context: Shown): Questionnaire {
+  const shown = context.shownQuestions?.get(name)?.questions;
+  return { name, questions: questions.map((question) => shown?.get(question.id)?.question ?? question) };
+}
+
 /** A JSON number as the text a question UI gives. */
 function numbersAsText(answer: unknown): unknown {
   if (Array.isArray(answer)) return answer.map(numbersAsText);
   return typeof answer === "number" ? String(answer) : answer;
 }
 
+/** The answers of a host with no question UI, each under its question's id, read as the texts it holds. */
+function readWithoutUi({ questions }: Questionnaire, given: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(given).map(([id, answer]) => {
+      const question = questions.find((candidate) => candidate.id === id);
+      if (question === undefined) return [id, answer];
+      const texts = givenTexts(question, answer);
+      return [id, typeof answer === "string" && texts.length === 1 ? answer : texts];
+    }),
+  );
+}
+
 /**
- * The answers by question id. A number is read as an option only by the numbered text the session last
- * showed the question as. Throws AnswerError for a number with no such text, and for an answer the
+ * The answers by question id, each read against its question as the session last showed it. A number is read
+ * as an option only where that was as numbered text. Throws AnswerError for a number with no such text, and for an answer the
  * question UI cannot place.
  */
-export function answersById(questionnaire: Questionnaire, given: Record<string, unknown>, context: OperationContext): Record<string, unknown> {
+export function answersById(present: Questionnaire, given: Record<string, unknown>, context: OperationContext): Record<string, unknown> {
+  const questionnaire = asShown(present, context);
   const texts = Object.fromEntries(Object.entries(given).map(([key, answer]) => [key, numbersAsText(answer)]));
-  const read: Record<string, unknown> | Answers = context.questionUi === undefined ? texts : context.questionUi.readAnswers(questionnaire, texts);
-  const numbered = context.shownQuestions?.get(questionnaire.name)?.numbered;
+  const read: Record<string, unknown> | Answers = context.questionUi === undefined ? readWithoutUi(questionnaire, texts) : context.questionUi.readAnswers(questionnaire, texts);
+  const shown = context.shownQuestions?.get(questionnaire.name)?.questions;
   return Object.fromEntries(
     Object.entries(read).map(([id, answer]) => {
       const question = questionnaire.questions.find((candidate) => candidate.id === id);
       if (question === undefined) return [id, answer];
-      const values = numbered?.get(id);
-      return [id, values === undefined ? withoutNumbers(question, answer) : numbersAsValues(question, answer, values)];
+      return [id, shown?.get(id)?.asText === true ? numbersAsValues(question, answer) : withoutNumbers(question, answer)];
     }),
   );
+}
+
+/** The answers given for one question, as they were given, or under a key that names none. */
+export type GivenFor = { id: string | null; given: Record<string, unknown> };
+
+/** A text no question has as an option, given under a key to learn which question the key names. */
+const PROBE = "x";
+
+/** The answers sorted by the question their key names, so that one that cannot be read leaves the others: a question split over several cards has several keys. */
+export function byQuestion(questionnaire: Questionnaire, given: Record<string, unknown>, { questionUi }: OperationContext): GivenFor[] {
+  const idUnder = (key: string): string | null => {
+    if (questionnaire.questions.some(({ id }) => id === key)) return key;
+    try {
+      return Object.keys(questionUi?.readAnswers(questionnaire, { [key]: PROBE }) ?? {})[0] ?? null;
+    } catch (error) {
+      if (error instanceof AnswerError) return null;
+      throw error;
+    }
+  };
+  const sorted: GivenFor[] = [];
+  for (const [key, answer] of Object.entries(given)) {
+    const id = idUnder(key);
+    const same = id === null ? undefined : sorted.find((one) => one.id === id);
+    if (same === undefined) sorted.push({ id, given: { [key]: answer } });
+    else same.given[key] = answer;
+  }
+  return sorted;
 }

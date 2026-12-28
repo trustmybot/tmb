@@ -1,9 +1,10 @@
 // The numbered text a questionnaire is shown as where no question UI can be used, and the numbers read
 // back, by settings_questions and settings_answer (trustmybot/tmb#594).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { numbersAsValues, type Question, questionnaireText, type QuestionOption, readSettings, registerHostModels, type TextLayout, withoutNumbers } from "../../../../src/engine/index.ts";
+import { givenTexts, joinedLabels, MAX_COMMAS, numbersAsValues, type Question, questionnaireText, type QuestionOption, readSettings, registerHostModels, type TextLayout, unsetSetting, withoutNumbers } from "../../../../src/engine/index.ts";
 import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
-import { context, PLANNER, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
+import { LOGINS, olderSessionQuestions, severalLogins, type Shown } from "../../../lib/setup-questions.ts";
+import { context, PLANNER, project, refusal, setUpEachTest, store, HUMAN } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -62,53 +63,97 @@ describe("a questionnaire as text", () => {
   });
 });
 
+describe("an answer with many commas", () => {
+  const several = (other: string | null) => question([option("a", { label: "a" }), option("b", { label: "a,a" })], { kind: "pick_several", other });
+  const commas = (count: number, end = "a") => `${"a,".repeat(count)}${end}`;
+  /** How many texts were looked up as a label while `read` ran. */
+  const lookups = (read: (named: (text: string) => unknown) => unknown): number => {
+    let count = 0;
+    const named = (text: string) => {
+      count++;
+      return ["a", "a,a"].includes(text.trim()) ? text.trim() : undefined;
+    };
+    try {
+      read(named);
+    } catch (error) {
+      expect((error as Error).name).toBe("AnswerError");
+    }
+    return count;
+  };
+
+  test("is read up to the bound, and refused by name past it, in one text, a list or with a number", () => {
+    const typed = (count: number) => `make ${",x".repeat(count)}`;
+    expect(givenTexts(several("a command"), typed(MAX_COMMAS))).toEqual([typed(MAX_COMMAS)]);
+    for (const given of [typed(1000), [typed(1000)], commas(1000)]) for (const other of ["a command", null]) expect(() => givenTexts(several(other), given)).toThrow(/^Topic: .*commas/);
+    expect(() => numbersAsValues(question([option("x")]), `1${",z".repeat(1000)}`)).toThrow(/^Topic: .*commas/);
+  });
+
+  test("takes a number of lookups that the bound limits, whatever the labels", () => {
+    const runs = ((MAX_COMMAS + 1) * (MAX_COMMAS + 2)) / 2;
+    for (const other of ["a command", null]) {
+      for (const end of ["a", "x"]) {
+        for (const shape of [(text: string) => text, (text: string) => [text]]) {
+          expect(lookups((named) => givenTexts(several(other), shape(commas(1000, end)), named))).toBeLessThanOrEqual(1);
+          expect(lookups((named) => givenTexts(several(other), shape(commas(MAX_COMMAS, end)), named))).toBeLessThanOrEqual(2 * runs + 1);
+        }
+      }
+    }
+    expect(lookups((named) => joinedLabels(commas(MAX_COMMAS, "x"), (text) => named(text) !== undefined))).toBeLessThanOrEqual(runs + 1);
+  });
+});
+
 describe("the settings questions as text", () => {
+  const ASK = { ask: ["account"] };
+
   test("come with as_text on a host with a question UI, and as cards without it", async () => {
-    const plain = (await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).ask as TextLayout;
-    expect((await onboardQuestions(store, PLANNER, { as_text: true }, context())).ask).toEqual(plain);
-    const cards = await onboardQuestions(store, PLANNER, {}, context());
-    expect(await onboardQuestions(store, PLANNER, { as_text: false }, context())).toEqual(cards);
+    severalLogins(store, project);
+    const plain = (await onboardQuestions(store, PLANNER, ASK, context({ ui: false }))).ask;
+    expect((await onboardQuestions(store, PLANNER, { ...ASK, as_text: true }, context())).ask).toEqual(plain);
+    const cards = await onboardQuestions(store, PLANNER, ASK, context());
+    expect(await onboardQuestions(store, PLANNER, { ...ASK, as_text: false }, context())).toEqual(cards);
     expect(cards.ask).not.toEqual(plain);
   });
 
   test("an answer by number, value or label is stored the same, on a host with a question UI and without", async () => {
+    severalLogins(store, project);
     for (const ui of [true, false]) {
       const on = { ...context({ ui }), shownQuestions: new Map() };
-      const { text } = (await onboardQuestions(store, PLANNER, { as_text: true }, on)).ask as TextLayout;
-      expect(text).toContain("  1. All activity");
-      for (const given of ["1", 1, "all-activity", "All activity"]) {
-        onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore" } }, on);
-        onboardAnswer(store, PLANNER, { answers: { issue_sync: given } }, on);
-        expect(readSettings(store).sync?.preset, String(given)).toBe("all-activity");
+      for (const given of ["2", 2, LOGINS[1], LOGINS[1].toUpperCase()]) {
+        unsetSetting(store, HUMAN, "account");
+        const { text } = ((await onboardQuestions(store, PLANNER, { ...ASK, as_text: true }, on)).ask as Shown<TextLayout>)[0]!.show;
+        expect(text).toContain(`  2. ${LOGINS[1]}`);
+        onboardAnswer(store, PLANNER, { answers: { account: given } }, on);
+        expect(readSettings(store).account, String(given)).toEqual([LOGINS[1]]);
       }
     }
   });
 
-  test("a number is refused and stores nothing where cards were shown last or nothing is known to be, and a label and a value are stored", async () => {
+  test("a number is refused and stores nothing where cards were shown last or nothing is known to be, and a label is stored", async () => {
+    severalLogins(store, project);
     for (const ui of [true, false]) {
+      unsetSetting(store, HUMAN, "account");
       const on = { ...context({ ui }), shownQuestions: new Map() };
       if (ui) {
-        await onboardQuestions(store, PLANNER, { as_text: true }, on);
-        await onboardQuestions(store, PLANNER, {}, on);
+        await onboardQuestions(store, PLANNER, { ...ASK, as_text: true }, on);
+        await onboardQuestions(store, PLANNER, ASK, on);
       }
-      onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore" } }, on);
-      for (const given of ["1", 1, ["1"], "9"]) {
-        expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: given } }, on)).message, String(given)).toMatch(/option's label.*as_text.*Nothing was stored/);
-        expect(readSettings(store).sync?.preset).toBe("ignore");
+      for (const given of ["1", 1, ["1"]]) {
+        expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { account: given } }, on)).message, String(given)).toMatch(/option's label.*as_text.*Nothing was stored/);
+        expect(readSettings(store).account).toBeNull();
       }
-      for (const given of ["all-activity", "Ignore"]) {
-        onboardAnswer(store, PLANNER, { answers: { issue_sync: given } }, on);
-        expect(readSettings(store).sync?.preset).toBe(given.toLowerCase() as "ignore");
-      }
+      onboardAnswer(store, PLANNER, { answers: { account: LOGINS[0] } }, on);
+      expect(readSettings(store).account).toEqual([LOGINS[0]]);
     }
   });
 
-  test("a number for a model stands for the option the session showed, and is refused where none was shown", async () => {
+  test("a number for a model stands for the option an older session's text showed, and is refused where none was shown", () => {
     registerHostModels("host-a", { takesServer: true });
     try {
       const url = "http://127.0.0.1:11434";
-      const on = { ...context({ ui: false }), shownQuestions: new Map(), localModels: async () => [{ name: "Ollama", url, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }] };
-      await onboardQuestions(store, PLANNER, {}, on);
+      const localModels = [{ name: "Ollama", url, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
+      const { name, questions } = olderSessionQuestions(store, project, { host: "host-a", localModels });
+      const shown = new Map(questions.map((question) => [question.id, { question, asText: true }]));
+      const on = { ...context({ ui: false }), shownQuestions: new Map([[name, { asText: true, questions: shown }]]) };
       onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "2" } }, on);
       expect(readSettings(store).role_models?.["host-a"]?.worker).toEqual({ model: "qwen3:8b", server: url });
       expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "9" } }, context({ ui: false }))).message).toContain("model");

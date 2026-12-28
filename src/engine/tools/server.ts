@@ -82,7 +82,7 @@ function newerRecordRefusal(name: string, error: NewerRecordError, ran: boolean)
 }
 
 /**
- * Told the project's shared folders each time a settings_set changes them, so the host's own files
+ * Told the project's shared folders each time a tool changes them, so the host's own files
  * catch up: the command line hands it to the host's adapter. The engine names no host.
  */
 export type SharedFoldersListener = (projectDir: string, folders: readonly string[]) => void;
@@ -137,13 +137,18 @@ const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) 
   team_role_create: (input) => (typeof input.name === "string" ? input.name : undefined),
   team_role_permission_set: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
 };
-/** The tools that may change a role's model or host, which reaches the hosts' agent files too. */
-const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
+/** The tools that store settings; the shared folders and a role's model or host reach the hosts' own files too. */
+const SETTINGS_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
 
 /** The settings that say which model each role runs on, on each host, and which host starts it. */
 function roleSettings(store: Store): string {
   const { role_models, role_hosts } = readSettings(store);
   return JSON.stringify({ role_models, role_hosts });
+}
+
+/** The project's shared folders as stored, to tell whether a call changed them. */
+function sharedFolders(store: Store): string {
+  return JSON.stringify(readSettings(store).shared_folders);
 }
 
 function describe(error: unknown): string {
@@ -155,7 +160,7 @@ export class ToolSession {
   private store: Store | null = null;
   /** The `sessions` row of each host session id a call named, once a call has found or opened it. */
   private readonly sessionIds = new Map<string, string>();
-  /** How the questions were last shown, for the numbers in an answer. */
+  /** The questions as they were last shown, which their answers are read against. */
   readonly shownQuestions: ShownQuestions = new Map();
 
   constructor(
@@ -205,7 +210,7 @@ export class ToolSession {
     private readonly hostFamily?: string,
     /** The start id and model of a local role start, when the server runs in one. */
     private readonly localRoleStart?: LocalRoleStart,
-    /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
+    /** Finds local model servers on this machine when settings_questions is asked for a role's model, never on a plain call; without it none is searched. */
     private readonly localModels?: LocalModelsFinder,
     /** The sessions whose tool servers run: the command line hands it the leases' reader. */
     private readonly connections?: ProjectConnections,
@@ -221,6 +226,8 @@ export class ToolSession {
     private readonly namesInToolCall = false,
     /** What stands in for the session start hook, on a host that does not run tmb's hooks; absent when it does. */
     private readonly unrunHooks?: UnrunHooks,
+    /** The program the project's wiring calls: the command line hands it the wiring's reader. */
+    private readonly wiredProgram?: () => string | null,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -306,7 +313,9 @@ export class ToolSession {
       const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? this.sessionRole(store, session), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
-      const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? roleSettings(store) : null;
+      const storesSettings = SETTINGS_TOOLS.includes(name);
+      const modelsBefore = storesSettings ? roleSettings(store) : null;
+      const foldersBefore = storesSettings ? sharedFolders(store) : null;
       ran = true;
       const result = await runTool(name, store, actor, input, {
         remoteLists: this.remoteLists,
@@ -328,6 +337,7 @@ export class ToolSession {
         hostCheckVariables: this.hostCheckVariables,
         spawnName: this.spawnName,
         tmbCommand: this.tmbCommand,
+        wiredProgram: this.wiredProgram,
         localSession: this.localSession,
         localRoleStart: this.localRoleStart,
         activity: this.activity,
@@ -336,7 +346,7 @@ export class ToolSession {
         sessionWakers: this.sessionWakers,
         onPostQueued: () => void this.recordRead(),
       });
-      if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
+      if (foldersBefore !== null && foldersBefore !== sharedFolders(store)) {
         try {
           this.onSharedFolders?.(this.projectDir, sharedFoldersOf(readSettings(store), null));
         } catch {
@@ -624,6 +634,8 @@ export async function serveTools(options: {
   namesInToolCall?: boolean;
   /** What stands in for the session start hook where the host does not run tmb's hooks, which its adapter tells; none when not given. */
   unrunHooks?: UnrunHooks;
+  /** The program the project's wiring calls, by name, which the adapters' files tell; the running one when not given. */
+  wiredProgram?: () => string | null;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -658,6 +670,7 @@ export async function serveTools(options: {
     options.formUi,
     options.namesInToolCall,
     options.unrunHooks,
+    options.wiredProgram,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

@@ -1,5 +1,5 @@
-// Onboard's one question on the lists a project's remotes hold: its labels, issue types and issue
-// fields, or tmb's own. Built from the lists kept in the record, never from the remote.
+// The lists a project's remotes hold, its labels, issue types and issue fields, or tmb's own: what
+// setup recommends for each repo, and the one question whose answer an older session's card gives. Built from the lists kept in the record, never from the remote.
 import type { Store } from "../record/index.ts";
 import {
   DEFAULT_LABEL_LIST,
@@ -32,7 +32,7 @@ export function listsReads(store: Store, projectDir: string, settings: Settings)
   });
 }
 
-/** The repos the question covers: one with tmb's own labels takes them with no question. */
+/** The repos the lists question covers: one with tmb's own labels follows them whatever is picked. */
 export const askedReads = (reads: readonly ListsRead[]): ListsRead[] => reads.filter((read) => read.converted.kind !== "tmb");
 
 const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -120,4 +120,11 @@ export function listsGiven(settings: Settings, reads: readonly ListsRead[], answ
   return asked.map((read) =>
     answer === "remote" && (!own || read.converted.kind === "own") ? remoteListsOf(settings, read) : { repo: read.repo, labels: structuredClone(DEFAULT_LABEL_LIST) },
   );
+}
+
+/** The lists setup sets for every repo read, with no question: the ones its question recommends, and its remote's for a repo that holds tmb's own. */
+export function recommendedLists(settings: Settings, reads: readonly ListsRead[]): ListsGiven[] {
+  const asked = askedReads(reads);
+  const answer = listsQuestion(reads)?.options.find((option) => option.recommended)?.value as ListsAnswer | undefined;
+  return [...reads.filter((read) => !asked.includes(read)).map((read) => remoteListsOf(settings, read)), ...(answer === undefined ? [] : listsGiven(settings, reads, answer))];
 }

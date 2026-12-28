@@ -388,7 +388,7 @@ const DEFINITIONS = {
     title: "Change the settings",
     permission: "settings.set",
     description:
-      "Set the project's settings; only those you pass change. Use it to fill empty ones with your recommendations, and when the user asks for a change.",
+      "Set the project's settings; only those you pass change. Use it to fill unset ones with your recommendations and settings_questions' `recommended`, which needs no word of the user's, and when the user asks for a change.",
     inputSchema: settings.settingsSetSchema,
     run: settings.settingsSet,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -397,8 +397,8 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read the user's onboarding questions for your host's question UI, or their answers where a form asked: the account, issue sync, whose mentions count, the remote's issue lists, role models and how each host is billed, plus tmb's values for unasked empty settings. " +
-      "Use it when settings are unset or an answer changes; then settings_answer.",
+      "Read tmb's `recommended` values for the unset settings, to set without asking (the account, issue sync, whose mentions count, the issue lists, base branch, checks), and `may_ask`, the ranked questions you may pick from, often none. With `ask`, the ids you pick, it lays those out for your host's question UI, or gives the user's answers where a form asked. " +
+      "Use it when settings are unset, and when the user wants other models: ask role_model:worker and role_model:reviewer, never listed. Then settings_set, or settings_answer for answers.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -444,7 +444,7 @@ const DEFINITIONS = {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,
     possiblePermissions: onboard.ONBOARD_ANSWER_PERMISSIONS,
     description:
-      "Store the user's answers to settings_questions in one call, the picked lists included; if one is not a valid answer, none is stored. Use it once the user has answered. Only the user's answers, never yours.",
+      "Store the user's answers to settings_questions in one call. Each valid one is stored; `refused` names the others with why, and `next` what to ask again or next. Use it once the user has answered. Only the user's answers, never yours.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },

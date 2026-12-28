@@ -1,12 +1,14 @@
 // tmb init with fake host adapters: choosing the host, an unsupported host, and what init sets.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { InitCommand } from "../../../src/cli/commands/init.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
 import { writeSettings } from "../../lib/config.ts";
+import { fakeEnv } from "../../lib/feedback.ts";
 import { git } from "../../lib/git.ts";
 import { TEST_AUTHOR } from "../../lib/values.ts";
 import { A, auditCount, B, fakeHost, init, MISSING, output, project, screen, settings, setUpEachTest, setUpWith, withoutGitIdentity } from "./setup-fixtures.ts";
@@ -352,6 +354,32 @@ describe("tmb init --add-push-gate (trustmybot/tmb#184)", () => {
     const off = output.find((said) => said.startsWith("The push gate is off in"));
     expect(off).toContain("`tmb init --add-push-gate`");
     expect(output.join("\n")).not.toContain("onboard");
+  });
+});
+
+describe("the feedback program in init's output", () => {
+  test("is one line of the screen and the log at each run while it is on, with what a report holds once on a terminal, and nothing while it is off", async () => {
+    const stateDir = mkdtempSync(path.join(tmpdir(), "tmb-init-feedback-"));
+    try {
+      const feedback = fakeEnv({ stateDir });
+      await init();
+      const without = [...screen];
+      const LINE = "The feedback program is on for tmb-dev: a bug report about tmb goes out only on your yes. `tmb-dev feedback off` turns the program off.";
+      const shown = async (options: Parameters<typeof init>[0]) => {
+        screen.length = 0;
+        output.length = 0;
+        await init(options);
+        return [...screen];
+      };
+      const withLines = (...lines: string[]) => [...without.slice(0, -1), ...lines, without.at(-1)!];
+      expect(await shown({ feedback })).toEqual(withLines(LINE));
+      expect(output).toContain(LINE);
+      expect(await shown({ feedback, attended: true })).toEqual(withLines(LINE, expect.stringContaining("It never holds source code") as unknown as string));
+      expect(await shown({ feedback, attended: true })).toEqual(withLines(LINE));
+      expect(await shown({ feedback: fakeEnv({ stateDir, env: { TMB_NO_FEEDBACK: "1" } }), attended: true })).toEqual(without);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });
 

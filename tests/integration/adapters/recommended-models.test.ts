@@ -14,12 +14,14 @@ import { InitCommand } from "../../../src/cli/commands/init.ts";
 import { runInit, type SetupOptions } from "../../../src/cli/commands/setup.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
-import { onboardAnswer, onboardQuestions } from "../../../src/engine/tools/handlers/index.ts";
-import { type HostRoleModels, type Question, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
+import { onboardAnswer } from "../../../src/engine/tools/handlers/index.ts";
+import { type HostRoleModels, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { isolateCodexProgram } from "../../lib/codex-home.ts";
+import { fakeEnv } from "../../lib/feedback.ts";
 import { initLogLines } from "../../lib/init-log.ts";
 import { questionsAsGiven } from "../../lib/questions-as-given.ts";
+import { olderSessionQuestions } from "../../lib/setup-questions.ts";
 import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -44,9 +46,12 @@ afterEach(() => {
 
 const context = () => ({ projectDir: project, questionUi: askUserQuestion, modelAdvice: adapter.recommendModels, host: adapter.id });
 
-describe("the session's questions on Claude Code", () => {
+/** The cards an older session shows, which asked each role's model. */
+const olderCards = () => askUserQuestion.layOut(olderSessionQuestions(store, project, { models: adapter.recommendModels, host: adapter.id })) as AskUserQuestionLayout;
+
+describe("an older session's questions on Claude Code", () => {
   test("ask issue sync, the worker's model and the reviewer's on one card, and no workflow, Opus at medium effort first, within the tool's limits", async () => {
-    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
+    const layout = olderCards();
     expect(layout.tool).toBe(ASK_TOOL.name);
     expect(layout.cards).toHaveLength(1);
     const asked = layout.cards.flatMap((card) => card.questions);
@@ -67,7 +72,7 @@ describe("the session's questions on Claude Code", () => {
   });
 
   test("the Human's picks are stored, and each role's agent file then carries its model and effort", async () => {
-    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
+    const layout = olderCards();
     const answers: Record<string, string> = {};
     for (const question of layout.cards.flatMap((card) => card.questions)) {
       if (question.header === "Worker model") answers[question.question] = question.options[0]!.label;
@@ -181,7 +186,7 @@ describe("the default pairs tmb init writes", () => {
         return initOptions(["codex"]);
       }
     }
-    expect(await new OnCodex({ attended: false } as Runtime).run([])).toBe(1);
+    expect(await new OnCodex({ attended: false, feedbackEnvironment: () => fakeEnv({ env: { TMB_NO_FEEDBACK: "1" } }) } as unknown as Runtime).run([])).toBe(1);
   });
 });
 
@@ -210,14 +215,14 @@ describe("a role on its default pair", () => {
   }
 });
 
-describe("the subagent roles' models at onboarding", () => {
+describe("the subagent roles' models on an older session's cards", () => {
   for (const id of IDS) {
     test(`${id}: asks each, the default first, recommended and stored after init, and stores the answer under that host`, async () => {
       await init(IDS);
       const planner: Actor = { kind: "agent", role: "planner", host: id };
       const on = { projectDir: project, modelAdvice: adapterById(id).recommendModels, host: id, questionUi: questionsAsGiven };
-      const asked = async () => ((await onboardQuestions(store, planner, {}, on)).ask as Question[]).filter((question) => question.id.startsWith("role_model:"));
-      const questions = await asked();
+      const asked = () => olderSessionQuestions(store, project, { models: on.modelAdvice, host: id }).questions.filter((question) => question.id.startsWith("role_model:"));
+      const questions = asked();
       expect(questions.map((question) => question.id)).toEqual(["role_model:worker", "role_model:reviewer"]);
       for (const question of questions) {
         expect(question.options).toHaveLength(4);
@@ -228,7 +233,7 @@ describe("the subagent roles' models at onboarding", () => {
       onboardAnswer(store, planner, { answers: { "role_model:worker": other.label, "role_model:reviewer": "session" } }, on);
       const { model, effort } = adapterById(id).recommendModels!.choices("worker")[2]!;
       expect(readSettings(store).role_models).toEqual({ ...DEFAULTS, [id]: { ...DEFAULTS[id]!, worker: { model, ...(effort === undefined ? {} : { effort }) }, reviewer: { model: "session" } } });
-      const again = (await asked())[0]!.options;
+      const again = asked()[0]!.options;
       expect(again[0]).toMatchObject({ recommended: true });
       expect(again[0]!.stored).toBeUndefined();
       expect(again[1]).toMatchObject({ value: other.value, stored: true });
@@ -237,7 +242,7 @@ describe("the subagent roles' models at onboarding", () => {
 
   test("a stored pair no longer offered is offered as the model set now", async () => {
     writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: { model: "claude-opus-5-5", effort: "medium" } } });
-    const [worker] = ((await onboardQuestions(store, PLANNER, {}, { projectDir: project, modelAdvice: adapter.recommendModels, host: adapter.id, questionUi: questionsAsGiven })).ask as Question[]).filter((question) => question.id === "role_model:worker");
+    const [worker] = olderSessionQuestions(store, project, { models: adapter.recommendModels, host: adapter.id }).questions.filter((question) => question.id === "role_model:worker");
     expect(worker!.options.slice(0, 2)).toMatchObject([{ value: "claude-opus-5-6:medium", recommended: true }, { value: "claude-opus-5-5:medium", detail: "The model set now", stored: true }]);
   });
 });

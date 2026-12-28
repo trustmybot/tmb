@@ -121,7 +121,7 @@ export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDrif
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
 export { endLostStart, inLocalRoleStart, keepStartProcesses, recordHostRun, ROLE_START_VARIABLES, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole, withoutRoleStartVariables } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
-export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
+export { FEEDBACK_HEADING, feedbackAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
@@ -140,9 +140,10 @@ export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDe
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./session/index.ts";
-export { askAsText, joinedLabels, numbersAsValues, questionnaireText, type TextLayout, withoutNumbers } from "./session/index.ts";
+export { askAsText, givenTexts, joinedLabels, MAX_COMMAS, type Naming, numbersAsValues, questionnaireText, type TextLayout, withoutNumbers } from "./session/index.ts";
+export { cardMarksOf, DETAIL, type OfferedOption, offeredOption, unofferedValue } from "./session/index.ts";
 export { applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanEffect, type PlannedRun, type PlanOutcome } from "./session/index.ts";
-export { HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
+export { HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE, MAX_EXCLUDED_NAMED, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, pickedGroups, SETUP_LIMITS, setupGroups } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";

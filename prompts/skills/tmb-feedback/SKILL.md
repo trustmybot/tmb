@@ -1,6 +1,6 @@
 ---
 name: tmb-feedback
-description: Drafts a public bug report about tmb itself for its maintainers, shows it to the user and sends it only after their yes, and tells the user about tmb's feedback program, with a notice once per program, or a question at each session start until they answer. Use when a tmb tool or command crashes, errors internally or contradicts its own record although the call was right, when the user says "tmb is broken" or "report this to tmb", and when the session start shows tmb's feedback program section. Do NOT use for a refusal that names a cause in the project, such as a failing check or a conflict (use tmb-recovery instead).
+description: Drafts a public bug report about tmb itself for its maintainers, shows it to the user and sends it only after their yes, and tells the user about tmb's feedback program, with a notice once per program. Use when a tmb tool or command crashes, errors internally or contradicts its own record although the call was right, when the user says "tmb is broken" or "report this to tmb", and when the session start shows tmb's feedback program section. Do NOT use for a refusal that names a cause in the project, such as a failing check or a conflict (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -28,12 +28,7 @@ Parameters: draft_id (from Step 1, or the newest draft from Step 2), answer (wha
 Wait for: the issue's link, the comment's link, the match opened for the user to add to without gh, or word that nothing was sent; tell the user. When the answer is a filled bug form instead, ask the user to submit it; no issue link comes back.
 
 ### Step 4: The feedback program at the first session
-The session start shows the program's section, with what a report holds and never holds: the notice once per program on this machine, the question at each session start until the user answers.
-
-| The section says | What you do |
-|---|---|
-| The program is on | In your first reply, tell the user once, in a few lines, that it is on for that channel, what a report holds and never holds, and the commands that turn it on or off |
-| It needs the user's answer | In your first reply, ask whether to join, with the same few lines. On a yes, tell the user to run `tmb feedback on`; on a no, `tmb feedback off`. With no answer, nothing changes: it stays off, and the next session start asks again |
+The session start shows the program's section, with what a report holds and never holds: once per program on this machine. In your first reply, tell the user once, in a few lines, that the program is on for that channel, what a report holds and never holds, and the commands that turn it on or off. It is a notice, not a question: ask nothing about it.
 
 ## Examples
 
@@ -61,7 +56,7 @@ Result: the user gets the comment's link, and no second issue is filed.
 ## Troubleshooting
 
 Error: `feedback_draft: the feedback program is off: <why>. Do not offer a report; …`
-Cause: the program is off on this machine, as the refusal says: the user never joined or left it, or an environment variable turns it off.
+Cause: the program is off on this machine, as the refusal says: the user turned it off, or an environment variable turns it off.
 Solution: offer no report; the user can still run `tmb feedback`.
 
 Error: `feedback_send: no one can answer in this run, so no report is sent; …`

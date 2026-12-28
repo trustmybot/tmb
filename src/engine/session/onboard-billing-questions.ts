@@ -1,5 +1,5 @@
-// Onboard's questions on how each host set up in the project is billed (trustmybot/tmb#838): the Human's answer,
-// which a run keeps where its host's own session file does not say, as tmb looks at no login, key or environment to find out.
+// The questions on how each host set up in the project is billed (trustmybot/tmb#838), which setup no longer asks
+// (trustmybot/tmb#1275): they are built only to read an answer to a card an older session shows.
 import type { Question } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { HOST_BILLINGS, type HostBilling, hostNameOf, hostsWithNoBilling, type Settings } from "../workspace/index.ts";
@@ -11,7 +11,7 @@ const DETAILS: Record<HostBilling, string> = {
   unknown: "tmb goes by its session file and asks no more",
 };
 
-/** One question for each host with no answer yet, Not sure being one; it has no recommended option, as tmb cannot tell before a run. */
+/** One question for each host with no answer yet, Not sure being one. */
 export function hostBillingQuestions(settings: Settings): Question[] {
   return hostsWithNoBilling(settings).map((host) => ({
     id: onboardQuestionId("host_billing", host),

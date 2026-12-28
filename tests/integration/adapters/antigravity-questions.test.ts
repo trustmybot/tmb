@@ -7,10 +7,11 @@ import path from "node:path";
 import type { AskQuestionLayout } from "../../../src/adapters/antigravity/ask-question.ts";
 import { adapter } from "../../../src/adapters/antigravity/index.ts";
 import { plannedDoctor } from "../../../src/cli/commands/doctor/index.ts";
-import { readSettings, type RoleModel, type TextLayout, writeSetting } from "../../../src/engine/index.ts";
+import { onboardQuestionnaire, readSettings, type RoleModel, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { type CommandApplyResult, feedbackDraft, feedbackSend, type OperationContext, OPERATIONS, type ShownPlan } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
+import { LOGINS, olderSessionQuestions, severalLogins } from "../../lib/setup-questions.ts";
 import * as feedback from "../../lib/feedback.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 import { buildDir, endedSession, oldBuild, sessionFile } from "../../unit/cli/doctor-fixable.ts";
@@ -44,11 +45,24 @@ describe("onboarding's questions", () => {
     if (result.isError) throw new Error(text);
     return JSON.parse(text) as T;
   }
-  const asked = async () => (await called<{ ask: AskQuestionLayout }>("settings_questions")).ask;
+  /** The cards an older session shows, which settings_questions no longer asks. */
+  const olderCards = () => adapter.askHuman!.layOut(olderSessionQuestions(store, project, { models: adapter.recommendModels, host: "antigravity" })) as AskQuestionLayout;
   const about = ({ questions }: AskQuestionLayout, words: string) => questions.find(({ question }) => question.includes(words))!;
 
-  test("are laid out for ask_question, and the picks and a typed model are stored", async () => {
-    const layout = await asked();
+  test("are laid out for ask_question once picked, and stored by the option taken", async () => {
+    expect((await called<{ ask?: unknown }>("settings_questions")).ask).toBeUndefined();
+    severalLogins(store, project);
+    const [{ show: ask }] = (await called<{ ask: [{ show: AskQuestionLayout }] }>("settings_questions", { ask: ["account"] })).ask;
+    expect(ask.tool).toBe("ask_question");
+    expect(ask.questions.map(({ question }) => question)).toEqual(["Which GitHub login is yours?"]);
+    const pick = ask.questions[0]!.options.find((text) => text.includes(LOGINS[1]))!;
+    await called("settings_answer", { answers: { [ask.questions[0]!.question]: pick } });
+    expect(readSettings(store).account).toEqual([LOGINS[1]]);
+    expect((await called<{ ask?: unknown }>("settings_questions")).ask).toBeUndefined();
+  });
+
+  test("on an older session's cards store the picks and a typed model", async () => {
+    const layout = olderCards();
     expect(layout.tool).toBe("ask_question");
     const sync = about(layout, "GitHub repo");
     const worker = about(layout, "for the worker?");
@@ -59,7 +73,7 @@ describe("onboarding's questions", () => {
     await called("settings_answer", { answers: { [sync.question]: ignore, [worker.question]: high, [reviewer.question]: "gemini-helium-high" } });
     expect(readSettings(store).sync).toMatchObject({ preset: "ignore" });
     expect(readSettings(store).role_models?.antigravity).toMatchObject({ worker: { model: "gemini-4-neon-high" }, reviewer: { model: "gemini-helium-high" } });
-    expect(about(await asked(), "for the worker?").options).toContain(`(stored now) ${high}`);
+    expect(about(olderCards(), "for the worker?").options).toContain(`(stored now) ${high}`);
   });
 
   const storeWorker = (worker: RoleModel) => writeSetting(store, { kind: "human" }, "role_models", { antigravity: { worker } });
@@ -67,7 +81,7 @@ describe("onboarding's questions", () => {
   test("a stored model whose effort repeats its id's is listed once, and picking it by its text, label or value changes nothing", async () => {
     const stored = { model: "gemini-4-neon-medium", effort: "medium" };
     storeWorker(stored);
-    const worker = about(await asked(), "for the worker?");
+    const worker = about(olderCards(), "for the worker?");
     expect(worker.options).toHaveLength(4);
     expect(worker.options.filter((text) => text.includes("neon-medium") || text.includes("Neon, medium"))).toEqual([worker.options[0]!]);
     expect(worker.options[0]).toStartWith("(Recommended) (stored now) Gemini 4 Neon, medium effort: ");
@@ -77,35 +91,51 @@ describe("onboarding's questions", () => {
     }
   });
 
-  test("a stored model that is not offered is offered as the model set now", async () => {
+  test("a stored model that is not offered is offered as the model set now", () => {
     storeWorker({ model: "pro" });
-    const { options } = about(await asked(), "for the worker?");
+    const { options } = about(olderCards(), "for the worker?");
     expect(options).toHaveLength(5);
     expect(options).toContain("(stored now) pro: The model set now");
   });
 
-  test("a skipped question stores nothing and is asked again, and an answer that fits none stores none of them", async () => {
-    const layout = await asked();
+  test("a skipped question stores nothing, and an answer that fits none is refused and leaves the others stored", async () => {
+    const layout = olderCards();
     const sync = about(layout, "GitHub repo");
     const worker = about(layout, "for the worker?");
     const before = readSettings(store);
-    for (const answers of [{ [sync.question]: "sometimes", [worker.question]: worker.options[1] }, { "Which colour?": "blue", [worker.question]: worker.options[1] }]) {
+    for (const answers of [{ [sync.question]: "sometimes" }, { "Which colour?": "blue" }]) {
       await expect(called("settings_answer", { answers })).rejects.toThrow("Nothing was stored.");
       expect(readSettings(store)).toEqual(before);
+      const kept = await called<{ stored: string[]; refused: unknown[] }>("settings_answer", { answers: { ...answers, [worker.question]: worker.options[1] } });
+      expect(kept).toMatchObject({ stored: ["Worker model"], refused: [{ why: expect.any(String) }] });
+      unsetSetting(store, { kind: "human" }, "role_models");
     }
     await called("settings_answer", { answers: { [worker.question]: worker.options[1] } });
     expect(readSettings(store).sync).toEqual(before.sync);
-    expect((await asked()).questions).toContainEqual(sync);
   });
 
-  test("as_text gives every one of them as numbered text, stores nothing, and its numbers answer", async () => {
-    const layout = await asked();
-    const before = readSettings(store);
-    const { ask } = await called<{ ask: TextLayout }>("settings_questions", { as_text: true });
-    expect(Object.values(ask.ids).toSorted()).toEqual(Object.values(layout.ids).toSorted());
-    expect(readSettings(store)).toEqual(before);
-    await called("settings_answer", { answers: { "role_model:worker": "2" } });
-    expect(readSettings(store).role_models?.antigravity?.worker).toEqual({ model: "gemini-4-neon-high" });
+  test("a check picked and one typed, joined in one text, are stored apart, beside numbers too, and one that cannot be read is refused by name", async () => {
+    await called("settings_set", { checks: ["npm run lint", "npm test"] });
+    const answered = (checks: unknown) => called<{ refused?: unknown[] }>("settings_answer", { answers: { checks, shared_folders: "vendor" } });
+    await answered("(stored now) npm run lint: Runs today, make verify");
+    expect(readSettings(store).checks).toEqual(["npm run lint", "make verify"]);
+    expect(await answered("eslint a, make verify, b")).toMatchObject({ refused: [{ id: "checks", why: expect.stringContaining("cannot be told apart") }] });
+    expect(readSettings(store)).toMatchObject({ checks: ["npm run lint", "make verify"], shared_folders: ["vendor"] });
+    unsetSetting(store, { kind: "human" }, "shared_folders");
+    await called("settings_set", { checks: ["a", "b", "c"] });
+    const question = onboardQuestionnaire(project, readSettings(store)).questions.find(({ id }) => id === "checks")!;
+    session.shownQuestions.set("onboard", { asText: true, questions: new Map([["checks", { question, asText: true }]]) });
+    await answered("1, b, 3");
+    expect(readSettings(store).checks).toEqual(["a", "b", "c"]);
+  });
+
+  test("as_text gives them as numbered text, stores nothing, and its numbers answer", async () => {
+    severalLogins(store, project);
+    const [{ show: ask }] = (await called<{ ask: [{ show: TextLayout }] }>("settings_questions", { ask: ["account"], as_text: true })).ask;
+    expect(Object.values(ask.ids)).toEqual(["account"]);
+    expect(readSettings(store).account).toBeNull();
+    await called("settings_answer", { answers: { account: "2" } });
+    expect(readSettings(store).account).toEqual([LOGINS[1]]);
   });
 });
 

@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gatedDirs, hookPath, isOurs, projectFromTop, shellQuote } from "./pre-push-hook.ts";
-import { runningName } from "../platform/index.ts";
+import { cleanMessageOf, runningName } from "../platform/index.ts";
 import { openProjectStore, readSettings, type RepoPolicies } from "../workspace/index.ts";
 
 // --- a pre-push hook that is not tmb's (trustmybot/tmb#184) -------------------------------
@@ -99,15 +99,43 @@ export function handCallLine(hook: ForeignHook, program: string, projectDir: str
 /** A repo whose pre-push hook is not tmb's and does not run the push gate: its folder and the hook file. */
 export type ForeignHook = { dir: string; file: string; /** The hook's program when it is not a shell script, which tmb leaves alone; null for a shell script. */ program: string | null };
 
+/** The hook of `dir` at `file`, when it is another tool's and does not run the push gate; else null. */
+function foreignHookAt(dir: string, file: string): ForeignHook | null {
+  if (!existsSync(file) || isOurs(file)) return null;
+  const text = readFileSync(file, "utf8");
+  // An added line that is not first, or an older one, can miss git's ref lines: the gate is off until it is moved.
+  return runsAddedLineFirst(text) ? null : { dir, file, program: nonShellProgram(text) };
+}
+
 /** The repos, among those that should run the push gate, whose pre-push hook is another tool's and does not run it. */
 export function foreignHooks(projectDir: string, repos: RepoPolicies | null): ForeignHook[] {
   return gatedDirs(projectDir, repos, false).flatMap((dir) => {
     const file = hookPath(dir);
-    if (file === null || !existsSync(file) || isOurs(file)) return [];
-    const text = readFileSync(file, "utf8");
-    // An added line that is not first, or an older one, can miss git's ref lines: the gate is off until it is moved.
-    return runsAddedLineFirst(text) ? [] : [{ dir, file, program: nonShellProgram(text) }];
+    return (file === null ? null : foreignHookAt(dir, file)) ?? [];
   });
+}
+
+/** Whether the push gate is on in a repo after the user's yes to tmb's line, whether the line was written now, and what was done or why it is off. */
+export type AddedGate = { dir: string; on: boolean; added: boolean; said: string };
+
+/**
+ * Adds tmb's line to the pre-push hook of `dir` after the user's yes, as the hook is now: it may have
+ * changed since the user was asked. Never throws, so one repo's failure leaves the others going.
+ */
+export function addGateLine(dir: string, program: string, projectDir: string): AddedGate {
+  const off = (said: string): AddedGate => ({ dir, on: false, added: false, said });
+  try {
+    const file = hookPath(dir);
+    if (file === null) return off(`The push gate is off in ${dir}: it is not a git work tree.`);
+    if (!existsSync(file)) return off(`The push gate is off in ${dir}: its pre-push hook ${file} is gone. \`${runningName()} init\` writes tmb's own.`);
+    const hook = foreignHookAt(dir, file);
+    if (hook === null) return { dir, on: true, added: false, said: `git's pre-push hook ${file} already runs the push gate.` };
+    const said = addToForeignHook(hook, program, projectDir);
+    const on = foreignHookAt(dir, file) === null;
+    return { dir, on, added: on, said };
+  } catch (error) {
+    return off(`The push gate is off in ${dir}: tmb's line could not be added to its pre-push hook (${cleanMessageOf(error)}).`);
+  }
 }
 
 /**

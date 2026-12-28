@@ -6,6 +6,6 @@ import { setFeedback } from "../../src/engine/feedback/setting.ts";
 
 export function writeEngineState(stateDir: string): void {
   keepLastError(stateDir, { at: new Date().toISOString(), command: "doctor", message: "boom", stack: null });
-  setFeedback(stateDir, "stable", "off");
+  setFeedback(stateDir, "off");
   setExplanationStyle(stateDir, "adaptive");
 }

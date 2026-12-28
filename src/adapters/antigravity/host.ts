@@ -149,7 +149,6 @@ export const MODEL_COUNTERPARTS: ReadonlyMap<string, { readonly family: string; 
 export const ASK_TOOL = {
   name: "ask_question",
   minOptions: 2,
-  marks: { recommended: "(Recommended)", stored: "(stored now)" },
 } as const;
 
 /**

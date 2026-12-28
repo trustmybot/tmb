@@ -1,7 +1,7 @@
 // "Ask the Human" on Claude Code: a questionnaire laid out as the cards its AskUserQuestion tool
 // takes, and that tool's answers read back by question. The tool's limits live in host.ts.
-import { type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi } from "../../engine/index.ts";
-import { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, optionNamed, pickedTexts, questionText, type ShownOption, typedTexts, unknownKey } from "../common/index.ts";
+import { type Answers, cardMarksOf, foundSentence, givenTexts, type OfferedOption, offeredOption, type Question, type Questionnaire, type QuestionOption, type QuestionUi, unofferedValue } from "../../engine/index.ts";
+import { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, questionText, typedTexts, unknownKey } from "../common/index.ts";
 import { ASK_TOOL } from "./host.ts";
 
 /** One option of a card's question, as AskUserQuestion takes it. */
@@ -21,24 +21,19 @@ export type AskUserQuestionLayout = {
   ids: Record<string, string>;
 };
 
-/** A card question with the option each of its labels stands for in the questionnaire. */
-type Part = { id: string; card: CardQuestion; labelled: ShownOption[] };
+/** A card question, and its question's id in the questionnaire. */
+type Part = { id: string; card: CardQuestion };
 
 function clip(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
 }
 
-const MARKS = { both: " (stored now, recommended)", stored: " (stored now)", recommended: " (Recommended)" } as const;
-
-function labelOf(option: QuestionOption): string {
-  const mark = option.stored && option.recommended ? MARKS.both : option.stored ? MARKS.stored : option.recommended ? MARKS.recommended : "";
-  return `${option.whole ? option.label : clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
-}
-
-/** A picked label without the mark labelOf put on it: the options may have changed since the cards were laid out. */
-function unmarked(label: string): string {
-  const mark = Object.values(MARKS).find((each) => label.toLowerCase().endsWith(each.toLowerCase()));
-  return mark === undefined ? label : label.slice(0, -mark.length);
+/** An option's label, cut to leave room for its marks, and with them. */
+function labelOf(option: QuestionOption): { cut: string; label: string } {
+  const marks = cardMarksOf(option);
+  const mark = marks === "" ? "" : ` ${marks}`;
+  const cut = option.whole ? option.label : clip(option.label, ASK_TOOL.labelLength - mark.length);
+  return { cut, label: `${cut}${mark}` };
 }
 
 function header(topic: string, part: number, parts: number): string {
@@ -66,13 +61,11 @@ function partsOf(question: Question): Part[] {
   const groups: QuestionOption[][] = [];
   for (let at = 0; at < offered.length; at += size) groups.push(offered.slice(at, at + size));
   return groups.map((group, at) => {
-    const labelled = group.map((option) => ({ label: labelOf(option), unmarked: option.label, option }));
-    const options = labelled.map(({ label, option }) => ({ label, description: option.detail }));
+    const options = group.map((option) => ({ label: labelOf(option).label, description: option.detail }));
     if (padded) options.push({ label: NOT_HERE, description: clearing ? "Leave these as they are." : split ? "The answer is in another part of this question, or is not listed." : LEAVE_AS_IS });
     return {
       id: question.id,
       card: { question: textOf(question, at + 1, groups.length), header: header(question.topic, at + 1, groups.length), multiSelect: question.kind === "pick_several", options },
-      labelled,
     };
   });
 }
@@ -87,29 +80,15 @@ function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id
   return { parts, typed };
 }
 
-/** What the Human picked in one part of `question`: the labels, as the tool gives them, joined with commas in a pick-several question, or as a list. */
-function picked(question: Question, part: Part, given: unknown): string[] {
-  return pickedTexts(question, given, (label) => isNotHere(label) || part.labelled.some((each) => each.label.toLowerCase() === label.trim().toLowerCase()));
-}
-
-/** What a picked label or a typed text answers: the value of the option it names, else the text itself without a mark. */
-function valueOf({ labelled }: Part, given: string): string {
-  const text = given.trim();
-  const bare = unmarked(text);
-  return optionNamed(labelled, text, bare)?.value ?? bare;
-}
+/** The options of a question, whatever part of it each is on, with their labels as the cards show them. */
+const labelled = (question: Question): OfferedOption[] => question.options.map((option) => ({ option, ...labelOf(option) }));
 
 /**
  * The card question an answer's key names: by its text, or by its question's id, which still
- * matches when the text changed since the cards were laid out. An id names every part of a split
- * question, so its labels are read across all of them.
+ * matches when the text changed since the cards were laid out.
  */
 function cardPartFor(parts: Part[], key: string): Part | undefined {
-  const byText = parts.find((candidate) => candidate.card.question === key);
-  if (byText !== undefined) return byText;
-  const byId = parts.filter((candidate) => candidate.id === key);
-  if (byId.length === 0) return undefined;
-  return { id: key, card: byId[0]!.card, labelled: byId.flatMap((candidate) => candidate.labelled) };
+  return parts.find((candidate) => candidate.card.question === key) ?? parts.find((candidate) => candidate.id === key);
 }
 
 export const askUserQuestion: QuestionUi = {
@@ -136,11 +115,13 @@ export const askUserQuestion: QuestionUi = {
       const part = cardPartFor(parts, key);
       if (part !== undefined) {
         const question = questions.get(part.id)!;
-        const labels = picked(question, part, answer);
+        const offered = labelled(question);
+        const labels = givenTexts(question, answer, (text) => (isNotHere(text) ? NOT_HERE : offeredOption(question, text, offered)));
         const values = labels
           .filter((label) => !isNotHere(label))
-          .map((label) => valueOf(part, label));
-        if (key === part.card.question && values.length > 0 && values.length < labels.length && question.options.some((option) => option.clears)) {
+          .map((label) => offeredOption(question, label, offered)?.value ?? unofferedValue(question, label));
+        const isOnePart = key === part.card.question || parts.filter(({ id }) => id === part.id).length === 1;
+        if (isOnePart && values.length > 0 && values.length < labels.length) {
           throw notHereAlone(question);
         }
         lists.set(part.id, [...(lists.get(part.id) ?? []), ...values]);
@@ -148,7 +129,8 @@ export const askUserQuestion: QuestionUi = {
       }
       const id = typed.find((candidate) => candidate.question === key)?.id ?? (questions.has(key) ? key : undefined);
       if (id === undefined) throw unknownKey(questionnaire);
-      lists.set(id, [...(lists.get(id) ?? []), ...typedTexts(answer)]);
+      // The question may have had options, and so marks and "none of these", when its card was laid out.
+      lists.set(id, [...(lists.get(id) ?? []), ...typedTexts(answer).filter((text) => !isNotHere(text)).map((text) => unofferedValue(questions.get(id)!, text))]);
     }
     // Every part answered with "none of these" is the question's own "none".
     return answersOf(questionnaire, lists);

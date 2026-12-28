@@ -1,7 +1,7 @@
 // The entry point to the project on disk: its folder, repos and settings. Other engine folders import this folder only through this file.
 export { CONFIG_FILE_HEADER, configFileContents, configFilePath, configFileText, defaultSettings, readProjectSettings, restoreConfigFile } from "./config-file.ts";
 export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey } from "./retired-keys.ts";
-export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
+export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH, isBranchName } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, isProseOrImage } from "./docs-files.ts";
 export { type OldGraph, oldGraphs } from "./old-graph.ts";
 export { baseBranchOf, baseGraphStanding, baseLayerState, type Freshness, graphFault, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";

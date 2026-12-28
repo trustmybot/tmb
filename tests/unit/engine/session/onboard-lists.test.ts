@@ -1,12 +1,14 @@
-// The one onboarding question on the lists a project's remotes hold: what is read and kept, the
-// card, what each answer writes, and what then follows the remote. The remote's answers are stubbed.
+// The lists a project's remotes hold: what is read and kept, what setup recommends with no question,
+// an older session's card and what each answer to it writes, and what then follows the remote. The remote's answers are stubbed.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_LABEL_LIST, type LabelList, labelsInForce, handleEvent, keptRemoteLists, readSettings, type RemoteLists, type RemoteListsReader, writeSetting } from "../../../../src/engine/index.ts";
 import { onboardAnswer, onboardQuestions, settingsGet, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
+import { listsReads } from "../../../../src/engine/session/index.ts";
+import { olderSessionQuestions } from "../../../lib/setup-questions.ts";
+import { context, HUMAN, PLANNER, project, questionUi, setUpEachTest, store } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -49,13 +51,20 @@ const remote =
   };
 
 const ask = (answers: Record<string, RemoteLists>, more: { unattended?: boolean } = {}) => onboardQuestions(store, PLANNER, {}, { ...context(more), remoteLists: remote(answers) });
-const cardOf = (result: Awaited<ReturnType<typeof ask>>) => (result.ask as Cards).cards.flatMap((card) => card.questions).filter((question) => question.header === "Lists");
+/** The card an older session showed on the lists read, once settings_questions asked nothing about them. */
+const cardOf = (result: Awaited<ReturnType<typeof ask>>) => {
+  expect(result.ask).toBeUndefined();
+  const layout = questionUi.layOut(olderSessionQuestions(store, project, { lists: listsReads(store, project, readSettings(store)) })) as Cards;
+  return layout.cards.flatMap((card) => card.questions).filter((question) => question.header === "Lists");
+};
 const answer = (value: "remote" | "tmb") => onboardAnswer(store, PLANNER, { answers: { lists: value } }, context());
 
 describe("one repo", () => {
-  test("with its own lists is asked one question, the remote's lists recommended and first", async () => {
+  test("with its own lists follows them by default, as an older card recommends first", async () => {
     origin(project, "app");
-    const [card, ...others] = cardOf(await ask({ ".": OWN }));
+    const result = await ask({ ".": OWN });
+    expect(result.recommended).toMatchObject({ labels: "remote", types: "remote" });
+    const [card, ...others] = cardOf(result);
     expect(others).toEqual([]);
     expect(card!.question).toBe(
       "tmb found: this repo: 3 labels, 1 type; needs-triage counts as tmb's status/triage. Which issue lists should tmb use? Nothing on GitHub changes.",
@@ -78,9 +87,12 @@ describe("one repo", () => {
     expect(cardOf(await ask({ ".": OWN }))).toEqual([]);
   });
 
-  test("with stock lists has tmb's recommended; picking tmb's writes the default list", async () => {
+  test("with stock lists takes tmb's by default; picking tmb's writes the default list", async () => {
     origin(project, "app");
-    const [card] = cardOf(await ask({ ".": STOCK }));
+    const result = await ask({ ".": STOCK });
+    expect(result.recommended.labels).toEqual(DEFAULT_LABEL_LIST);
+    expect(result.recommended.types).toBeUndefined();
+    const [card] = cardOf(result);
     expect(card!.options.map((option) => option.label)).toEqual(["tmb's own lists (Recommended)", "The lists on GitHub"]);
     answer("tmb");
     expect(readSettings(store).labels).toEqual(DEFAULT_LABEL_LIST);
@@ -93,7 +105,7 @@ describe("one repo", () => {
     const result = await ask({ ".": TMB });
     expect(cardOf(result)).toEqual([]);
     expect(result.recommended).toMatchObject({ labels: "remote", types: "remote" });
-    expect(result.no_question).toContain("Apply the lists in `recommended`");
+    expect(result.no_question).toContain("`labels`, `types` as given");
     const { labels, types } = result.recommended;
     const view = settingsSet(store, PLANNER, { labels, types }, context());
     expect(view.settings.labels).toBe("remote");
@@ -132,7 +144,7 @@ describe("one repo", () => {
     expect(result.recommended.labels).toBeUndefined();
   });
 
-  test("has the session start say the question is open, only once lists were read", async () => {
+  test("has the session start say the lists are not set, only once lists were read", async () => {
     origin(project, "app");
     const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
     expect(start()).not.toContain("Which issue lists to use");
@@ -144,7 +156,7 @@ describe("one repo", () => {
 });
 
 describe("a workspace", () => {
-  test("of repos that differ is asked once, names those that hold the same together, and each gets its pick", async () => {
+  test("of repos that differ gets each repo's own default, and an older card names those that hold the same together", async () => {
     workspace("api", "web", "old", "gone", "kit");
     const result = await ask({ api: OWN, web: OWN, old: STOCK, kit: TMB });
     const [card, ...others] = cardOf(result);
@@ -153,8 +165,9 @@ describe("a workspace", () => {
     expect(card!.question).not.toContain("kit");
     expect(card!.options[0]!.description).toBe("Own lists are kept, stock repos take tmb's");
     expect(result.unread_lists).toContain("gone (no network)");
-    expect(Object.keys(result.recommended.repos!)).toEqual(["kit"]);
-    expect(result.recommended.repos!.kit).toMatchObject({ base_branch: "main", labels: "remote", types: "remote" });
+    expect(Object.keys(result.recommended.repos!).toSorted()).toEqual(["api", "kit", "old", "web"]);
+    for (const name of ["api", "web", "kit"]) expect(result.recommended.repos![name]).toMatchObject({ base_branch: "main", labels: "remote", types: "remote" });
+    expect(result.recommended.repos!.old).toEqual({ base_branch: "main", labels: DEFAULT_LABEL_LIST });
     answer("remote");
     const repos = readSettings(store).repos!;
     expect(labelsInForce(store, readSettings(store), "api").list.other).toHaveProperty("needs design");

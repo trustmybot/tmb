@@ -76,9 +76,9 @@ A suggestion is not a default. The default is the value a question takes when no
 
 - **Example 1.** All answers are allowed values. tmb applies them, and the record holds what each step records when it runs any other way.
 - **Example 2.** One answer names a fix that is not in the plan. Nothing is changed, and the refusal says which of the answers is at fault, by its place, and what is allowed. It repeats no answer, as a key can be pasted into one.
-- **Example 3.** On a second run, each question marks its stored option, so the same answers change nothing and record nothing. The stored option comes first, except on [the model questions](../flows/2_ONBOARD.md#local-models-at-setup).
+- **Example 3.** On a second run, each question marks its stored option, so the same answers change nothing and record nothing. The stored option comes first.
 - **Example 4.** The question was last shown as numbered text, and the user answers "1, 3". Each number is the option that text numbers so. The same holds for a number beside labels, as in "1, Old build 1.1.0".
-- **Edge case 1.** The question was last shown as cards, or tmb does not know how, as after a restart. A card numbers nothing, so a number that is no option's value or label is refused, under a card's text or the question's id, and nothing changes. The refusal says to answer with an option's label or to ask again with `as_text`. A question that takes typed text keeps a number above its count of options as typed text, except on a role's model, as no model is named so. `settings_answer` and `feedback_send` follow the same rule, and for a report only its own draft's question counts.
+- **Edge case 1.** The question was last shown as cards, or tmb does not know how, as after a restart. A card numbers nothing, so a number that is no option's value or label is refused, under a card's text or the question's id, and nothing changes. The refusal says to answer with an option's label or to ask again with `as_text`. An answer of numbers alone that names no option is refused too, also where the question takes typed text and has no option of that number, and so is one that starts as an option's number: [ADAPTERS.md](ADAPTERS.md#questions-reach-the-user-the-hosts-way) has the rule, and says which numbers are part of a typed text. `settings_answer` and `feedback_send` read a number by the same rule, and for a report only its own draft's question counts. `settings_answer` refuses that one answer and [stores the good ones](../flows/2_ONBOARD.md#answers-are-stored-one-by-one).
 - **Edge case 2.** A fix that fails, or that keeps what it is about because its state moved while it ran, stops none of the others. The apply names it under `not_done`, with why.
 - **Edge case 3.** In an unattended run the plan can be read, and an apply that names a fix needing a yes is refused.
 
@@ -88,10 +88,10 @@ A suggestion is not a default. The default is the value a question takes when no
 
 | Mark | What it means | How the answer comes back | Example |
 |---|---|---|---|
-| The user must answer | The planner asks and never picks | The planner's card | Issue sync, whose mentions count |
+| The user must answer | The planner asks and never picks | The planner's card | [What setup may ask](../flows/2_ONBOARD.md#what-setup-may-ask), such as which of several logins is the user's |
 | A step only the user may take | The user decides it ([PERMISSIONS.md](PERMISSIONS.md)) | The planner names the terminal command and never takes the step; the user types yes on a terminal. | A role's actions, in a plan of `tmb role grant` |
 
-- **Example 1.** Onboarding's issue sync card is the user's: the planner shows it, the user picks a preset, and the planner stores the answer. It comes from `settings_questions`, not from a plan.
+- **Example 1.** Onboarding's account card is the user's: the planner shows it, the user picks a login, and the planner stores the answer. It comes from `settings_questions`, not from a plan.
 - **Example 2.** The user asks to remove tmb. `tmb remove` asks no questions and has no plan. The planner gives the user the command to type on a terminal.
 - **Edge case.** An unattended run. A step only the user may take is not applied, as [the reference](../reference/README.md#steps-only-you-may-take) says.
 
