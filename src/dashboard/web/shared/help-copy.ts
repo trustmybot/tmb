@@ -72,7 +72,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     {
       target: 'select-issues',
       title: 'Change several issues',
-      text: 'Press this checkbox to select issues and change or pin them together. The pinned ones stay above the list for everyone who opens this dashboard, up to three in each repo.',
+      text: 'Press this checkbox to select issues, change or pin them together, then save with the check mark beside it. The pinned ones stay above the list for everyone who opens this dashboard, up to three in each repo.',
     },
     { target: 'manage-issues', title: 'Issue lists and sync', text: '[Manage] opens four cards in a drawer: [Milestones], [Labels] and [Types], the lists an issue takes its own from, and [Sync], which says what tmb sends to GitHub.' },
     trajectoryStep('issues'),

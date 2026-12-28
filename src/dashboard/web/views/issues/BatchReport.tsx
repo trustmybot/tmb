@@ -1,4 +1,4 @@
-// The line under the Issues list's head that says for how many issues a change worked, and names each it failed for with the reason.
+// The line under the Issues list's head that says for how many issues the changes worked, and names each it failed for with the reason.
 import { XIcon } from '@primer/octicons-react';
 import type { BatchResult } from '../../api/index.ts';
 import { ENTITY_LINK, FOCUS_RING, hrefFor } from '../../shared/index.ts';
@@ -14,12 +14,12 @@ export function BatchReport({ result, onDismiss }: { result: BatchResult | null;
             <p>{resultWords(result).join(', ')}</p>
             {result.failed.length > 0 && (
               <ul className="max-h-48 space-y-1 overflow-y-auto text-xs wrap-anywhere text-fg-muted">
-                {result.failed.map(({ issue, reason }) => (
+                {result.failed.map(({ issue, reasons }) => (
                   <li key={String(issue['id'])} data-batch-failure="">
                     <a href={hrefFor('issue', issue['id'])} className={`${ENTITY_LINK} font-semibold text-fg`}>
                       {String(issue['title'] || issue['id'])}
                     </a>
-                    : {sentence(reason)}
+                    : {reasons.map(sentence).join(' ')}
                   </li>
                 ))}
               </ul>

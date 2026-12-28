@@ -1911,11 +1911,13 @@ async function sendListChoice(client: QueryClient, id: string, field: ChoiceFiel
 /** A single value a change sets on one of several issues, by the fields the edit takes. */
 export type SetValue = { state: string; status: string } | { type: string } | { priority: string } | { milestone: string };
 
-/** Sets a value on `issue`, a list's row as the person was shown it, in the line of its page: over a read made right before, as no page keeps the row's own up to date. */
+/** Sets a value on `issue`, a list's row as the person was shown it, in the line of its page: over a read made right before, as no page keeps the row's own up to date. Nothing is sent where the record holds the value already, unless a kept change still asks for another one. */
 export const sendRowValue = (client: QueryClient, issue: Row, change: SetValue): Promise<unknown> => {
   const id = String(issue['id']);
   return issueWrites(id).run(async () => {
-    await readIssue(client, id);
+    const now = await readIssue(client, id);
+    const isHeld = (field: IssueFieldName) => sameValues(valuesOf(change, field), valuesOf(now.issue, field)) && !now.pending.some((kept) => kept.field === field);
+    if (fieldsSetBy(change).every(isHeld)) return rereadIssue(client, id);
     return sendIssueChange(client, id, 'edit', { over: issue, change }, rereadIssue);
   });
 };

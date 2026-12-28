@@ -1,7 +1,7 @@
 // A list's own header, one flat bar at the top of its card: the search and the tabs, then a button per filter or pair of filters, Sort and the page's actions.
 // With no room for them in one row, the tabs, the search and the actions stand in a row over the filters and Sort.
 // While its own width has no room for every filter, those not in force go from the end into one More menu.
-// While rows are being selected, buttons that change them stand in place of the filters, Sort and the page's actions.
+// While rows are being selected, buttons that choose changes for them stand in place of the filters, Sort and the page's actions.
 import { KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -39,7 +39,6 @@ export interface HeaderSelecting {
   /** Says how many are selected. */
   words: ReactNode;
   buttons: readonly HeaderButton[];
-  cancel: ReactNode;
 }
 
 export interface ListHeaderProps {
@@ -55,7 +54,7 @@ export interface ListHeaderProps {
   tabs: ReactNode;
   sort: Omit<SortMenuProps, 'onSort'>;
   actions?: ReactNode;
-  /** Stands first in the bar: the checkbox that turns on selecting and then selects every row. */
+  /** Stands first in the bar: the checkbox that turns on selecting and then selects every row, with what saves and ends it. */
   select?: ReactNode;
   selecting?: HeaderSelecting | null;
 }
@@ -206,11 +205,6 @@ export function ListHeader({ list, filters, pairs = [], rows, searchLabel, searc
           )}
           {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
           {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
-          {selecting && (
-            <div className="shrink-0" data-after-filters="">
-              {selecting.cancel}
-            </div>
-          )}
           {!selecting && list.active && (
             <a href={queryHref(list.clearChanges)} className={`${CLEAR_ALL} min-h-[28px] min-w-[28px] shrink-0 justify-center whitespace-nowrap`} title="Clear filters" data-after-filters="">
               <XIcon size={layout.compact ? 16 : 12} aria-hidden="true" />

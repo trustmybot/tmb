@@ -1,7 +1,8 @@
 // Renders the Issues page's list in a DOM of its own process, as data-table-render.ts does, at the
 // address given, then clicks through it, and prints what a user would see after each step as JSON.
 //
-// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync | pairs | open | sort | narrow | narrow-pair] ['<header width>']
+// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [select | loaded | sync | pairs | open | sort | narrow | narrow-pair] ['<header width>']
+// With `select` the last argument is a list of SelectStep, taken on a list whose writes are recorded and not sent.
 // With `loaded` it clicks nothing and prints the first view only. With `sync` it then chooses Synced
 // in the Sync filter's menu and prints that view too. With `pairs` it opens each paired filter in turn and prints a view of each open. With `open` the last row is pinned, and it presses
 // and clicks a row and what is on it, and prints where each led. With `sort` it chooses each of the Sort
@@ -60,6 +61,23 @@ export type IssueListView = {
 /** Where the address stood after each act on a list with a pinned row, the list then, and how many pin buttons and checkboxes it has. */
 export type OpenedView = { led: Record<string, string>; view: IssueListView; pinButtons: number; checkboxes: number };
 
+export type SelectStep = { box: true } | { row: string } | { menu: string; items: string[] } | { press: string } | { escape: true } | { goTo: string } | { reread: Array<Record<string, unknown>> } | { refuse: string[] };
+export type SelectView = {
+  count: string | null;
+  /** The header's first controls in the order they stand, by name. */
+  lead: string[];
+  apply: { name: string | null; words: string; dimmed: boolean; primary: boolean } | null;
+  rows: Array<{ title: string; selected: boolean | null; status: string | null; circle: string | null; labels: string[]; changes: string[] }>;
+  menu: Array<[string, string | null]>;
+  report: string | null;
+  failures: string[];
+  focused: string | null;
+  /** The issues sent so far, each press of Apply a list of them, with what is chosen for each. */
+  sent: Array<Array<{ title: unknown; changes: unknown[] }>>;
+  /** Every address read so far. */
+  reads: string[];
+};
+
 type El = {
   matches(selector: string): boolean;
   textContent: string | null;
@@ -106,6 +124,92 @@ function layOut(dom: Dom, headerWidth: number): void {
   });
 }
 
+/** What the reads of a workspace of two repos answer. */
+const OPTIONS = { milestones: [{ title: "v1", state: "open", on_remote: true }, { title: "v2", state: "open", on_remote: true }], types: ["Bug", "Docs"], assignees: ["kim", "lee"], label_groups: [{ name: "area", at_most: null, labels: ["ui", "api"].map((name) => ({ name, description: name })) }] };
+
+async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first: Array<Record<string, unknown>>, steps: SelectStep[], IssueList: unknown, createRoot: (el: El) => { render(node: unknown): void }): Promise<SelectView[]> {
+  const issues = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues");
+  const [{ useSelection }, { useCollected }, react, { QueryClient, QueryClientProvider }] = await Promise.all([import(path.join(issues, "selection.ts")), import(path.join(issues, "collected.ts")), import("react"), import("@tanstack/react-query")]);
+  const reads: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const read = String(input).replace(/^.*\/api\//, "");
+    reads.push(read);
+    return Response.json(read.startsWith("graph/repos") ? { repos: ["shop", "tools"] } : OPTIONS);
+  }) as typeof fetch;
+  const sent: SelectView["sent"] = [];
+  let refused: string[] = [];
+  let reread: (rows: Array<Record<string, unknown>>) => void = () => {};
+  type Changes = { issue: Record<string, unknown>; chosen: Array<{ change: unknown }> };
+  function Harness() {
+    const [rows, setRows] = react.useState(first);
+    const [result, setResult] = react.useState<unknown>(null);
+    reread = setRows;
+    const batch = {
+      progress: null,
+      result,
+      dismiss: () => setResult(null),
+      apply: async (all: Changes[]) => {
+        sent.push(all.map(({ issue, chosen }) => ({ title: issue["title"], changes: chosen.map(({ change }) => change) })));
+        const failed = all.filter(({ issue }) => refused.includes(String(issue["title"]))).map((each) => ({ ...each, reasons: ["not now"] }));
+        const answer = { changed: all.length - failed.length, waiting: 0, failed };
+        setResult(answer);
+        return answer;
+      },
+    };
+    return react.createElement(IssueList as never, { rows, changing: { selection: useSelection(), collected: useCollected(), batch } } as never);
+  }
+  createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient() }, react.createElement(Harness)));
+  await settle();
+  const all = (selector: string, from: El = root) => Array.from(from.querySelectorAll(selector));
+  const text = (el: El | null | undefined) => (el?.textContent ?? "").trim();
+  const named = (el: El) => el.getAttribute("aria-label") ?? text(el);
+  const press = async (find: () => El | undefined, what: string) => {
+    // The menus' values are read first.
+    for (let tries = 0; tries < 50 && !find(); tries += 1) await settle();
+    const el = find();
+    if (!el) throw new Error(`nothing to press: ${what}`);
+    el.click();
+    await settle();
+  };
+  const button = (name: string) => () => all("[data-list-header] button").find((el) => named(el) === name && !el.hasAttribute("disabled"));
+  const views: SelectView[] = [];
+  for (const step of steps) {
+    if ("box" in step) await press(() => all('[data-tour="select-issues"] input')[0], "the checkbox");
+    else if ("row" in step) await press(() => all("li[data-hover-highlight-row]").find((row) => text(row.querySelector("[data-issue-title] > a")) === step.row), step.row);
+    else if ("press" in step) await press(button(step.press), step.press);
+    else if ("menu" in step) {
+      await press(button(step.menu), step.menu);
+      for (const item of step.items) await press(() => all('[role="menu"]:not([hidden]) [role^="menuitem"]').find((el) => choiceName(el) === item || text(el) === item), item);
+    } else if ("escape" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    else if ("goTo" in step) dom.location.hash = step.goTo;
+    else if ("refuse" in step) refused = step.refuse;
+    else reread(step.reread);
+    await settle();
+    const count = root.querySelector("[data-selected-count]");
+    const apply = all("[data-list-header] button").find((el) => /to apply$|^Apply/.test(el.getAttribute("aria-label") ?? ""));
+    views.push({
+      count: count && text(count),
+      lead: all("[data-list-header] input, [data-list-header] button").slice(0, 4).map(named),
+      apply: apply ? { name: apply.getAttribute("title"), words: text(apply), dimmed: apply.getAttribute("aria-disabled") === "true", primary: apply.classList.contains("tmb-button-primary") } : null,
+      rows: all("li[data-hover-highlight-row]").map((row) => ({
+        title: text(row.querySelector("[data-issue-title] > a")),
+        selected: (row.querySelector("input") as (El & { checked: boolean }) | null)?.checked ?? null,
+        status: row.querySelector("[data-issue-status]")!.getAttribute("data-issue-status"),
+        circle: row.querySelector("[data-issue-status]")!.getAttribute("aria-label"),
+        labels: all("[data-issue-label]", row).map(text),
+        changes: all("[data-issue-change]", row).map(text),
+      })),
+      menu: all('[role="menu"]:not([hidden]) [role="menuitemcheckbox"]').map((el) => [choiceName(el), el.getAttribute("aria-checked")]),
+      report: text(root.querySelector("[data-batch-report] p")) || null,
+      failures: all("[data-batch-failure]").map(text),
+      focused: dom.document.activeElement?.getAttribute("aria-label") ?? null,
+      sent: structuredClone(sent),
+      reads: [...reads],
+    });
+  }
+  return views;
+}
+
 async function main(): Promise<void> {
   const [rowsJson, hash, only, headerWidth] = process.argv.slice(2);
   if (rowsJson === undefined || hash === undefined) throw new Error("usage: bun issue-filters-render.ts '<rows>' '<hash>' [loaded]");
@@ -123,6 +227,7 @@ async function main(): Promise<void> {
     rows: rows.slice(-1),
     keyOf: (r: Record<string, unknown>) => String(r["id"]),
   };
+  if (only === "select") return void process.stdout.write(JSON.stringify(await selecting(dom, root, settle, rows, JSON.parse(headerWidth!) as SelectStep[], IssueList, createRoot)));
   createRoot(root).render(react.createElement(IssueList, { rows, actions: react.createElement("button", { type: "button", "aria-label": "New issue" }), ...(only === "open" && { pins }) }));
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));

@@ -9,7 +9,7 @@ interface SelectBoxProps {
   onPress?: () => void;
 }
 
-const BOX = 'size-4 shrink-0 cursor-pointer accent-(--tmb-teal) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed';
+const BOX = 'tmb-select-box size-4 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed disabled:opacity-50';
 
 /** A checkbox of the list, with a mixed state where only some of what it stands for is selected. */
 export function SelectBox({ name, held, disabled, onPress = () => {} }: SelectBoxProps) {

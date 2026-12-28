@@ -1,8 +1,8 @@
 // Selecting rows of the Issues list and changing them together: which rows a press selects, what all or some of them
-// hold, which issues a change is sent for and at what pace, and what is said of those changed, waiting and failed.
+// hold, the changes collected for each, at what pace they are sent, and what is said of those changed, waiting and failed.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import type { ApiError as ApiErrorClass, BatchChange, BatchResult, IssueOptions, Row, runBatch as RunBatch, alreadyHolds as AlreadyHolds } from "../../../src/dashboard/web/api/index.ts";
+import type { ApiError as ApiErrorClass, BatchChange, BatchResult, ChosenChange, IssueChanges, IssueOptions, Row, runBatch as RunBatch, alreadyHolds as AlreadyHolds } from "../../../src/dashboard/web/api/index.ts";
 import { valuesToSend } from "../../../src/dashboard/web/api/issueWrites.ts";
 
 type Selected = { ids: ReadonlySet<string>; last: string | null };
@@ -19,7 +19,14 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { alreadyHolds, ApiError, runBatch } = (await import(path.join(WEB, "api", "index.ts"))) as { alreadyHolds: typeof AlreadyHolds; ApiError: typeof ApiErrorClass; runBatch: typeof RunBatch };
 const { heldBy, NONE_SELECTED, onlyShown, pressed } = (await import(path.join(WEB, "views", "issues", "selection.ts"))) as SelectionModule;
-const { resultWords } = (await import(path.join(WEB, "views", "issues", "batchWords.ts"))) as { resultWords(result: BatchResult): string[] };
+const { applyName, resultWords } = (await import(path.join(WEB, "views", "issues", "batchWords.ts"))) as { applyName(count: number): string; resultWords(result: BatchResult): string[] };
+type Collected = ReadonlyMap<string, IssueChanges>;
+const { changeWords, collect, pinnedAfter, withChanges } = (await import(path.join(WEB, "views", "issues", "collected.ts"))) as {
+  changeWords(changes: IssueChanges): string[];
+  collect(collected: Collected, issues: readonly Row[], change: BatchChange, isPinned: (issue: Row) => boolean): Collected;
+  pinnedAfter(isPinned: boolean, changes: IssueChanges | undefined): boolean;
+  withChanges(issue: Row, changes: IssueChanges | undefined): Row;
+};
 const { choicesOfAll } = (await import(path.join(WEB, "views", "issues", "repoChoices.ts"))) as { choicesOfAll(repos: IssueOptions[], field: string, onRemoteOnly: boolean): { value: string }[] };
 
 const SHOWN = ["a", "b", "c", "d", "e"];
@@ -83,16 +90,49 @@ describe("the issues a change is for", () => {
   });
 });
 
-describe("running a change", () => {
-  const issues = ["a", "b", "c", "d", "e", "f"].map((id) => issue(id));
-  const waits = (state: string) => new ApiError(409, { error: "refused", message: "kept", pending: [{ id: "p", field: "priority", value: "high", state, askedAt: "" }] });
+describe("collecting changes", () => {
+  const LOW = issue("a", { priority: "low", labels: ["ui", "old"] });
+  const chosen = (from: Row, ...changes: BatchChange[]) => changes.reduce<Collected>((all, change) => collect(all, [from], change, () => false), new Map());
+  const wordsIn = (all: Collected, id = "a") => (all.has(id) ? changeWords(all.get(id)!) : null);
+  const labels = (add: string[], remove: string[]): BatchChange => ({ kind: "list", field: "labels", add, remove });
 
-  test("sends at most four at a time and tells how far it is", async () => {
+  test("an issue holds one change per field, the newest, and several fields together, a status and the pin last", () => {
+    const all = chosen(LOW, { kind: "pin", pin: true }, { kind: "status", state: "closed", status: "not_planned" }, HIGH, { ...HIGH, value: "" }, { kind: "value", field: "milestone", value: "v1" });
+    expect(wordsIn(all)).toEqual(["Low → No priority", "No milestone → v1", "Todo → Not planned", "Pin"]);
+    expect(withChanges(LOW, all.get("a"))).toMatchObject({ state: "closed", status: "not_planned", priority: null, milestone: "v1" });
+    expect([pinnedAfter(false, all.get("a")), pinnedAfter(true, undefined)]).toEqual([true, true]);
+  });
+
+  test("a change back drops out, and so does an issue that already holds it", () => {
+    expect(chosen(LOW, HIGH, { ...HIGH, value: "low" }).size).toBe(0);
+    expect(chosen(LOW, labels(["new"], ["ui"]), labels(["ui"], ["new"])).size).toBe(0);
+    expect([...collect(new Map(), [LOW, issue("b", { priority: "high" })], HIGH, () => false).keys()]).toEqual(["a"]);
+  });
+
+  test("a list's additions and removals add up over several choices", () => {
+    const all = chosen(LOW, labels(["new", "x"], []), labels([], ["ui", "x"]));
+    expect(wordsIn(all)).toEqual(["+new", "−ui"]);
+    expect(withChanges(LOW, all.get("a"))["labels"]).toEqual(["old", "new"]);
+  });
+
+  test("a change keeps the issue as it was shown when it was chosen, and one chosen again takes the issue as shown then", () => {
+    const later = { ...LOW, priority: "medium" };
+    const once = chosen(LOW, HIGH);
+    expect(once.get("a")!.chosen[0]!.over).toBe(LOW);
+    expect(collect(once, [later], HIGH, () => false).get("a")!.chosen[0]!.over).toBe(later);
+  });
+});
+
+describe("sending the changes", () => {
+  const issues = ["a", "b", "c", "d", "e", "f"].map((id): IssueChanges => ({ issue: issue(id), chosen: [{ change: HIGH, over: issue(id) }] }));
+  const waits = (state: string) => new ApiError(409, { error: "refused", message: "kept", pending: [{ id: "p", field: "priority", value: "high", state, askedAt: "" }] });
+  const idOf = ({ over }: ChosenChange) => String(over["id"]);
+
+  test("sends at most four issues at a time and tells how far it is", async () => {
     let [running, most] = [0, 0];
     const told: string[] = [];
     const result = await runBatch(
       issues,
-      HIGH,
       async () => {
         most = Math.max(most, (running += 1));
         await Bun.sleep(1);
@@ -102,27 +142,52 @@ describe("running a change", () => {
     );
     expect(most).toBe(4);
     expect([told[0], told.at(-1)]).toEqual(["1 of 6", "6 of 6"]);
-    expect(result).toEqual({ change: HIGH, changed: 6, waiting: 0, failed: [] });
+    expect(result).toEqual({ changed: 6, waiting: 0, failed: [] });
   });
 
   test("tells apart what is changed, what waits for GitHub and what failed, in the list's order", async () => {
-    const answers: Record<string, Error> = { a: new Error("no answer"), b: waits("waiting"), d: waits("conflict"), e: new ApiError(409, { error: "conflict", message: "GitHub holds low", conflicts: [{ field: "priority" }] }) };
-    const send = async ({ id }: Row) => {
-      const error = answers[String(id)];
+    const answers: Record<string, Error> = { a: new Error("no answer"), b: waits("waiting"), d: waits("conflict"), e: new ApiError(409, { error: "conflict", message: "GitHub holds low", conflicts: [{ field: "priority" }] }), f: new ApiError(409, { error: "stale", message: "Changed elsewhere." }) };
+    const send = async (chosen: ChosenChange) => {
+      const error = answers[idOf(chosen)];
       if (error) throw error;
     };
-    const result = await runBatch(issues, HIGH, send, () => {});
-    expect([result.changed, result.waiting]).toEqual([2, 1]);
-    expect(result.failed.map(({ issue, reason }) => [issue["id"], reason])).toEqual([["a", "no answer"], ["d", "kept"], ["e", "GitHub holds low"]]);
-    expect(resultWords(result)).toEqual(["Changed 2 issues", "1 waits for GitHub", "3 not changed"]);
+    const result = await runBatch(issues, send, () => {});
+    expect([result.changed, result.waiting]).toEqual([1, 1]);
+    expect(result.failed.map(({ issue, reasons }) => [issue["id"], reasons])).toEqual([["a", ["no answer"]], ["d", ["kept"]], ["e", ["GitHub holds low"]], ["f", ["Changed elsewhere. Choose the value again to set it over the one held now."]]]);
+    expect(resultWords(result)).toEqual(["Changed 1 issue", "1 waits for GitHub", "4 not changed"]);
   });
 
-  test("says pins as pins, one as one, and a change nobody needed", () => {
-    const words = (change: BatchChange, changed: number, waiting = 0) => resultWords({ change, changed, waiting, failed: [] });
-    expect(words({ kind: "pin", pin: true }, 1)).toEqual(["Pinned 1 issue"]);
-    expect(words({ kind: "pin", pin: false }, 3)).toEqual(["Unpinned 3 issues"]);
-    expect(words(HIGH, 0, 2)).toEqual(["Changed 0 issues", "2 wait for GitHub"]);
-    expect(words(HIGH, 0)).toEqual(["Nothing to change: every selected issue already has it"]);
+  test("an issue's changes go one after the other, and only those that failed are kept", async () => {
+    const TYPE: BatchChange = { kind: "value", field: "type", value: "Bug" };
+    const sent: unknown[] = [];
+    const over = issue("a");
+    const { changed, failed } = await runBatch(
+      [{ issue: over, chosen: [HIGH, TYPE].map((change) => ({ change, over })) }],
+      async ({ change }) => {
+        sent.push(change);
+        if (change === HIGH) throw new Error("refused");
+      },
+      () => {},
+    );
+    expect(sent).toEqual([HIGH, TYPE]);
+    expect([changed, failed]).toEqual([0, [{ issue: over, chosen: [{ change: HIGH, over }], reasons: ["refused"] }]]);
+  });
+
+  test("an issue is pinned only once those to unpin have made room", async () => {
+    const order: string[] = [];
+    const pin = (id: string, pins: boolean): IssueChanges => ({ issue: issue(id), chosen: [{ change: { kind: "pin", pin: pins }, over: issue(id) }] });
+    const send = async (chosen: ChosenChange) => {
+      if (idOf(chosen) === "old") await Bun.sleep(5);
+      order.push(idOf(chosen));
+    };
+    await runBatch([pin("new", true), pin("old", false)], send, () => {});
+    expect(order).toEqual(["old", "new"]);
+  });
+
+  test("the result leaves out what is zero, and Apply is named by how many issues it changes", () => {
+    const words = (changed: number, waiting: number, failed: number) => resultWords({ changed, waiting, failed: Array(failed).fill({}) as BatchResult["failed"] }).join(", ");
+    expect([words(2, 0, 0), words(0, 1, 0), words(0, 2, 1), words(0, 0, 1)]).toEqual(["Changed 2 issues", "1 issue waits for GitHub", "2 issues wait for GitHub, 1 not changed", "1 issue not changed"]);
+    expect([0, 1, 2].map(applyName)).toEqual(["No changes to apply", "Apply changes to 1 issue", "Apply changes to 2 issues"]);
   });
 });
 

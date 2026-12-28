@@ -1,5 +1,5 @@
-// A menu on a list's header that changes the selected rows, in the look of the filters' menus: a check marks what every row holds, a dash what
-// only some hold. One value is set as it is picked; of a list, values are added and removed, and sent together by the menu's last button.
+// A menu on a list's header that chooses a change for the selected rows, in the look of the filters' menus: a check marks what every row holds, a dash what
+// only some hold. One value is taken as it is picked; of a list, values are added and removed, and taken together by the menu's last button.
 import { CheckIcon, DashIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { MENU_ITEM } from '../../ui/index.ts';
@@ -39,7 +39,7 @@ interface ChangeMenuProps {
   disabled: boolean;
   startsOpen: boolean;
   onOpen: () => void;
-  /** Takes the value picked, or a list's edits, sent by a button with these words. */
+  /** Takes the value picked, or a list's edits, taken by a button with these words. */
   takes: { pick: (value: string) => void } | { applyWords: string; apply: (edits: ListEdits) => void };
 }
 

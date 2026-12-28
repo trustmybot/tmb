@@ -560,6 +560,37 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-hl);
   }
 
+  /* A checkbox that is hollow while unmarked, as GitHub's: the browser fills its own grey. */
+  .tmb-select-box {
+    display: inline-grid;
+    place-content: center;
+    border: 1px solid var(--fgColor-muted);
+    border-radius: 3px;
+    background: transparent;
+    appearance: none;
+  }
+  .tmb-select-box:checked,
+  .tmb-select-box:indeterminate {
+    border-color: var(--tmb-teal);
+    background: var(--tmb-teal);
+  }
+  .tmb-select-box:checked::before,
+  .tmb-select-box:indeterminate::before {
+    width: 10px;
+    height: 10px;
+    background: var(--tmb-bg);
+    clip-path: polygon(10% 48%, 0 60%, 38% 95%, 100% 20%, 88% 8%, 37% 70%);
+    content: "";
+  }
+  .tmb-select-box:indeterminate::before {
+    clip-path: inset(40% 5%);
+  }
+  @media (forced-colors: active) {
+    .tmb-select-box {
+      appearance: auto;
+    }
+  }
+
   .tmb-tinted {
     border: 1px solid rgb(from var(--tone) r g b / 58%);
     background-color: rgb(from var(--tone) r g b / 21%);
@@ -578,7 +609,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-color: rgb(from var(--tmb-teal) r g b / 45%);
     background: linear-gradient(135deg, var(--tmb-primary-from), var(--tmb-primary-to)), var(--tmb-field);
   }
-  .tmb-button-primary:not(:disabled):hover {
+  .tmb-button-primary:not(:disabled, [aria-disabled="true"]):hover {
     --tmb-primary-from: rgb(from var(--tmb-teal) r g b / 40%);
     --tmb-primary-to: rgb(from var(--tmb-teal) r g b / 34%);
     border-color: rgb(from var(--tmb-teal) r g b / 65%);

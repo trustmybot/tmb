@@ -26,7 +26,9 @@ import {
   unpinned,
   type PinnedRows,
   type PinnedShape,
+  useChosenRepo,
   useListQuery,
+  useOrderedRows,
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
@@ -37,6 +39,7 @@ import { IssueRows } from './IssueRows.tsx';
 import { PriorityIcon } from './IssueStatusCircle.tsx';
 import { capitalized, ISSUE_STATUS_ORDER, NEWEST_FIRST, PRIORITIES, STARTED_CATEGORY, words } from './issueWords.ts';
 import { SYNC_STATUS_ORDER, syncStatus, syncStatusName } from './remote.tsx';
+import { useKeptPlaces } from './keptPlaces.ts';
 import { selectingHeader, SelectIssues, useSelecting } from './SelectingHeader.tsx';
 import type { Changing } from './selection.ts';
 import { OTHER_TYPE_ICON } from './TypeIcon.tsx';
@@ -97,7 +100,6 @@ const matches = (issue: Row, needle: string) =>
 
 export const ISSUE_PINS: PinnedShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }) };
 
-
 /** `account` is the selected account, whose issues the Assignee filter starts on until the address names an assignee. Without `changing` no issue can be selected. */
 export function IssueList({ rows, pins, actions, account = null, changing }: { rows: Row[]; pins?: PinnedRows; actions?: ReactNode; account?: string | null; changing?: Changing }) {
   const fields = useMemo(() => issueFilters(rows, account), [rows, account]);
@@ -107,11 +109,13 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
   const tab = query.choice[ISSUE_TABS.key]![0]!;
   const tabs = tabCounts(searched, query.narrowing, query.choice, ISSUE_TABS).map(({ value, name, count }) => ({ value, label: name, count }));
   const sort = knownSort(query.sort);
-  const listed = unpinned(shown, pins);
-  const counted = listed.length;
+  const ordered = useOrderedRows(unpinned(shown, pins), ISSUE_LIST_COLUMNS, sort, NEWEST_FIRST);
+  const chosenRepo = useChosenRepo();
+  const places = useKeptPlaces({ pinned: pins?.rows ?? [], listed: ordered }, rows, JSON.stringify([query.choice, query.needle, sort, chosenRepo]), (changing?.collected.changes.size ?? 0) > 0);
+  const counted = places.listed.length;
   const box = useRef<HTMLDivElement>(null);
   const words = useRef<HTMLSpanElement>(null);
-  const showing = [...(pins?.rows ?? []), ...listed];
+  const showing = [...places.pinned, ...places.listed];
   const isSelecting = useSelecting(changing, showing, box);
   return (
     <div className="space-y-4" {...scrollspyStops('Issue')}>
@@ -132,14 +136,14 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
               sort={{ choices: ISSUE_SORTS, sort, columns: ISSUE_LIST_COLUMNS }}
               actions={actions}
               select={changing && <SelectIssues {...changing} showing={showing} box={box} />}
-              selecting={changing && isSelecting ? selectingHeader({ ...changing, showing, pins, words, box }) : null}
+              selecting={changing && isSelecting ? selectingHeader({ ...changing, showing, pins, words }) : null}
             />
             {changing && <BatchReport result={changing.batch.progress === null ? changing.batch.result : null} onDismiss={changing.batch.dismiss} />}
           </>
         }
-        rows={shown}
+        {...places}
         sort={sort}
-        pins={pins}
+        changes={changing?.collected.changes}
         selection={changing && isSelecting ? { ids: changing.selection.ids, isBusy: changing.batch.progress !== null, press: changing.selection.press } : null}
         rowTone={issueTone}
         empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { IssueBatch, Row } from '../../api/index.ts';
 import type { ChangeHeld } from '../../shared/index.ts';
+import type { Collected } from './collected.ts';
 
 export interface Selected {
   ids: ReadonlySet<string>;
@@ -47,7 +48,14 @@ export interface Selection extends Selected {
 /** What lets several issues of the list be changed at once. */
 export interface Changing {
   selection: Selection;
+  collected: Collected;
   batch: IssueBatch;
+}
+
+/** Ends selecting and drops every change not saved. */
+export function leaveSelecting({ selection, collected }: Changing): void {
+  collected.keep([]);
+  selection.leave();
 }
 
 export function useSelection(): Selection {

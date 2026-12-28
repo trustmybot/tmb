@@ -1,6 +1,5 @@
 // What the issue sidebar offers for an issue, for several selected issues at once: only what the repo of every one of them has.
 import type { IssueOptions, Row } from '../../api/index.ts';
-import { useApis } from '../../api/index.ts';
 import { repoRead, showsRepoMenu, useAccountReads, useRepoFilter } from '../../shared/index.ts';
 import { milestoneName } from './NewIssue.tsx';
 import { remoteUrl } from './remote.tsx';
@@ -28,19 +27,16 @@ export function choicesOfAll(repos: readonly IssueOptions[], field: OfferedField
   return first.filter(({ value }) => others.every((choices) => choices.some((choice) => choice.value === value)));
 }
 
-/** The choices of `field` for the `issues`, undefined until they are read, or why they could not be. A row does not name its repo, so with every repo shown each repo's own list tells which issues are its. */
+/** The choices of `field` for the `issues`, undefined until they are read, or why they could not be. With every repo shown, each row names its own. */
 export function useRepoChoices(field: OfferedField, issues: readonly Row[]): { choices: OfferedChoice[] | undefined; problem: string | undefined } {
   const { repos, chosen, ready } = useRepoFilter();
   const isAcrossRepos = chosen === null && showsRepoMenu(repos);
-  const lists = useApis<Row[]>(isAcrossRepos ? repos.map((repo) => repoRead('issues', repo)) : []);
-  const isPlaced = ready && lists.every(({ data }) => data !== undefined);
-  const ids = new Set(issues.map((issue) => issue['id']));
-  const held = isAcrossRepos ? repos.filter((_, at) => lists[at]?.data?.some((row) => ids.has(row['id']))) : [chosen];
-  const reads = useAccountReads<IssueOptions>(isPlaced ? held.map((repo) => repoRead('issues/new', repo)) : []);
+  const held = isAcrossRepos ? repos.filter((repo) => issues.some((issue) => issue['repo'] === repo)) : [chosen];
+  const reads = useAccountReads<IssueOptions>(ready ? held.map((repo) => repoRead('issues/new', repo)) : []);
   const options = reads.flatMap(({ data }) => data ?? []);
-  const isRead = isPlaced && options.length === reads.length;
+  const isRead = ready && options.length === reads.length;
   return {
     choices: isRead ? choicesOfAll(options, field, issues.some((issue) => remoteUrl(issue) !== null)) : undefined,
-    problem: [...lists, ...reads].find(({ data, error }) => data === undefined && error !== null)?.error?.message,
+    problem: reads.find(({ data, error }) => data === undefined && error !== null)?.error?.message,
   };
 }

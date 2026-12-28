@@ -9,7 +9,7 @@ import path from "node:path";
 import { ISSUE_STATUS_CATEGORIES, ISSUE_STATUSES, STARTED } from "./engine-values.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { IssueListView, OpenedView } from "./issue-filters-render.ts";
+import type { IssueListView, OpenedView, SelectStep, SelectView } from "./issue-filters-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -370,7 +370,7 @@ describe("an issue's row", () => {
   test("draws an icon of its own for each type, and one other for any type it does not know", async () => {
     const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
     const iconOf = (type: string) => {
-      const html = renderToStaticMarkup(createElement(IssueRows, { rows: [{ ...BARE, type }], sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+      const html = renderToStaticMarkup(createElement(IssueRows, { pinned: [], listed: [{ ...BARE, type }], sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
       const [, name, icon] = /data-issue-type="[^"]*" role="img" aria-label="([^"]*)" title="\1"[^>]*><svg[^>]*class="octicon (octicon-[\w-]+)"/.exec(html)!;
       return { name, icon };
     };
@@ -417,8 +417,7 @@ describe("opening an issue from its row, and the pinned rows", () => {
 
   test("the pinned rows are a list named Pinned", async () => {
     const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
-    const pins = { rows: rows.slice(2), keyOf: (r: Row) => String(r["id"]) };
-    const html = renderToStaticMarkup(createElement(IssueRows, { rows, pins, sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+    const html = renderToStaticMarkup(createElement(IssueRows, { pinned: rows.slice(2), listed: rows.slice(0, 2), sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
     const [, id] = /<p id="([^"]+)" class="tmb-pinned-label">.*?Pinned/.exec(html)!;
     expect(html).toContain(`<ul role="list" aria-labelledby="${id}" data-pinned-rows=""`);
   });
@@ -798,5 +797,67 @@ describe("the header where it is too narrow for every filter", () => {
     expect(at(100, 0)).toMatchObject({ stacked: true, shown: 0 });
     // A pair's button is wider than More's, so fewer of them fit.
     expect(at(330, 10, [], 50)).toMatchObject({ stacked: true, shown: 4 });
+  });
+});
+
+describe("collecting changes for the selected issues", () => {
+  const issue = (title: string, fields: Row = {}): Row => ({ id: title, title, state: "open", status: "todo", status_category: "planned", priority: "low", type: "Bug", milestone: null, labels: ["ui"], assignees: [], repo: "shop", remote_url: null, opened_at: `2026-01-0${title.length}T00:00:00.000Z`, updated_at: "2026-01-09T00:00:00.000Z", ...fields });
+  const THREE = [issue("A"), issue("BB"), issue("CCC", { repo: "tools", labels: [] })];
+  const OLDEST_FIRST = "#/issues?sort=opened_at&order=asc";
+  const steps = async (...taken: SelectStep[]) => (await rendered<SelectView[]>(THREE, OLDEST_FIRST, "select", JSON.stringify(taken)));
+  const changes = (view: SelectView) => Object.fromEntries(view.rows.map(({ title, changes }) => [title, changes]));
+  const selected = (view: SelectView) => view.rows.filter((row) => row.selected).map((row) => row.title);
+
+  test("each issue holds its own changes, shown on its row and in the menus, and nothing is sent or read again", async () => {
+    const views = await steps({ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }, { menu: "Mark as", items: ["Done"] }, { row: "A" }, { row: "BB" }, { menu: "Set priority", items: ["Urgent"] }, { menu: "Change labels", items: ["ui", "api", "Set for 1 issue"] }, { row: "A" }, { menu: "Set priority", items: [] });
+    const last = views.at(-1)!;
+    expect(changes(last)).toEqual({ A: ["Low → High", "Todo → Done"], BB: ["Low → Urgent", "+api", "−ui"], CCC: [] });
+    expect(last.rows[0]).toMatchObject({ status: "done", circle: "Done, high priority" });
+    expect(last.rows[1]!.labels).toEqual(["api"]);
+    expect(views[2]!.count).toBe("1 selected");
+    expect(last.menu.filter(([, checked]) => checked !== "false")).toEqual([["Urgent", "mixed"], ["High", "mixed"]]);
+    expect(last.apply).toEqual({ name: "Apply changes to 2 issues", words: "2", dimmed: false, primary: true });
+    expect(last.sent).toEqual([]);
+    expect(last.reads.filter((read) => !/^(graph\/repos|issues\/new\?repo=shop$)/.test(read))).toEqual([]);
+    expect(views[3]!.reads).toEqual(views[1]!.reads);
+  });
+
+  test("a change back to what the issue holds drops out, and Apply then stays, dimmed, and does nothing", async () => {
+    const [on, , , back, pinned, unpinned, pressed] = await steps({ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }, { menu: "Set priority", items: ["Low"] }, { press: "Pin" }, { press: "Unpin" }, { press: "No changes to apply" });
+    const NOTHING = { name: "No changes to apply", words: "0", dimmed: true, primary: true };
+    expect([on!.lead.slice(0, 3), on!.apply]).toEqual([["Select all issues shown", "No changes to apply", "Cancel"], NOTHING]);
+    expect([changes(back!)["A"], back!.apply]).toEqual([[], NOTHING]);
+    expect([changes(pinned!)["A"], pinned!.apply!.name]).toEqual([["Pin"], "Apply changes to 1 issue"]);
+    expect(unpinned!.apply).toEqual(NOTHING);
+    expect([pressed!.sent, pressed!.count]).toEqual([[], "1 selected"]);
+  });
+
+  test("changes and the rows' places hold through a background read, and changes through another tab and a search", async () => {
+    const moved = [issue("DDDD"), issue("CCC", { repo: "tools" }), issue("BB", { state: "closed", status: "done" }), issue("A", { opened_at: "2026-02-01T00:00:00.000Z", priority: "medium" })];
+    const [, , , reread, closed, found, back] = await steps({ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }, { reread: moved }, { goTo: `${OLDEST_FIRST}&state=closed` }, { goTo: `${OLDEST_FIRST}&q=ccc` }, { goTo: OLDEST_FIRST });
+    expect(reread!.rows.map(({ title }) => title)).toEqual(["A", "BB", "CCC", "DDDD"]);
+    expect([changes(reread!)["A"], selected(reread!)]).toEqual([["Low → High"], ["A"]]);
+    expect([closed!.rows.map(({ title }) => title), closed!.apply!.name]).toEqual([["BB"], "Apply changes to 1 issue"]);
+    expect([found!.rows.map(({ title }) => title), found!.apply!.name]).toEqual([["CCC"], "Apply changes to 1 issue"]);
+    expect(changes(back!)["A"]).toEqual(["Low → High"]);
+  });
+
+  test("Apply sends all in one go and ends the mode; an issue that fails stays selected with its change, named, and can be sent again", async () => {
+    const [, , , , , , failed, , again] = await steps({ box: true }, { box: true }, { menu: "Set priority", items: ["High"] }, { box: true }, { row: "BB" }, { refuse: ["BB"] }, { press: "Apply changes to 3 issues" }, { refuse: [] }, { press: "Apply changes to 1 issue" });
+    const HIGH = { kind: "value", field: "priority", value: "high" };
+    expect(failed!.sent).toEqual([["A", "BB", "CCC"].map((title) => ({ title, changes: [HIGH] }))]);
+    expect([failed!.report, failed!.failures, selected(failed!), changes(failed!)]).toEqual(["Changed 2 issues, 1 not changed", ["BB: Not now."], ["BB"], { A: [], BB: ["Low → High"], CCC: [] }]);
+    expect(again!.sent[1]).toEqual([{ title: "BB", changes: [HIGH] }]);
+    expect([again!.report, again!.count, again!.apply, again!.focused]).toEqual(["Changed 1 issue", null, null, "Select issues"]);
+  });
+
+  test("Cancel, and Escape once no menu is open, drop every change and end the mode", async () => {
+    const chosen: SelectStep[] = [{ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }];
+    const [cancelled, begun] = (await steps(...chosen, { press: "Cancel" }, { box: true })).slice(3);
+    expect([cancelled!.count, changes(cancelled!)["A"], cancelled!.focused]).toEqual([null, [], "Select issues"]);
+    expect(begun!.apply!.dimmed).toBe(true);
+    const [closed, ended] = (await steps(...chosen, { menu: "Mark as", items: [] }, { escape: true }, { escape: true })).slice(4);
+    expect([closed!.menu, closed!.apply!.name]).toEqual([[], "Apply changes to 1 issue"]);
+    expect([ended!.count, changes(ended!)["A"], ended!.sent]).toEqual([null, [], []]);
   });
 });

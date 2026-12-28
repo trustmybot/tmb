@@ -105,6 +105,11 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect(ids(await read<Row[]>("issues", repo))).toEqual(sorted([mine().issue, mine().closedIssue]));
   });
 
+  test("Issues: each row names its repo, with and without the filter", async () => {
+    const repoOf = async (named?: string) => (await read<Row[]>("issues", named)).find((row) => row["id"] === mine().issue)!["repo"];
+    expect([await repoOf(repo), await repoOf()]).toEqual([repo, repo]);
+  });
+
   test("Tasks: its tasks and pull requests by their repo", async () => {
     const tasks = await read<Row[]>("tasks", repo);
     expect(tasks).toHaveLength(3);
@@ -165,6 +170,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
 describe("without a repo", () => {
   test("every read answers every repo's rows and those of no repo", async () => {
     expect(ids(await read<Row[]>("issues"))).toEqual(sorted([...all("issue"), ...all("closedIssue"), unattributed.folderIssue]));
+    expect((await read<Row[]>("issues")).find((row) => row["id"] === unattributed.folderIssue)!["repo"]).toBeNull();
     expect(await read<Row[]>("tasks")).toHaveLength(6);
     expect(ids(await read<Row[]>("pull-requests"))).toEqual(sorted(all("pullRequest")));
     expect(ids(await read<Row[]>("runs?limit=50"))).toEqual(sorted([...all("run"), ...all("recentRun"), unattributed.plannerRun]));

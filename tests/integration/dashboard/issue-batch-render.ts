@@ -2,17 +2,17 @@
 // in a process of its own, as new-issue-render.ts does, and prints what the page showed after each step as JSON.
 //
 // Usage: bun issue-batch-render.ts <base url> <hash> '<steps as JSON>'
-// A step presses the head's checkbox, a row (with Shift, or by Space), a button by its name, a menu's items, or Escape, or goes to another address.
+// A step presses the head's checkbox, a row (with Shift, or by Space), a button by its name, a menu's items, or Escape, goes to another address, or changes an issue by its id as another page would.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type BatchStep = { box: true } | { row: string; shift?: true; space?: true } | { press: string } | { menu: string; items: string[] } | { escape: true } | { goTo: string };
+export type BatchStep = { box: true } | { row: string; shift?: true; space?: true } | { press: string } | { menu: string; items: string[] } | { escape: true } | { goTo: string } | { elsewhere: string; change: Record<string, unknown> };
 export type BatchView = {
   hash: string;
   box: { name: string | null; checked: boolean; mixed: string | null } | null;
-  /** Each row in the order shown: its title, whether it is pinned, and whether its checkbox is on, null for none. */
-  rows: Array<{ title: string; pinned: boolean; selected: boolean | null }>;
+  /** Each row in the order shown: its title, whether it is pinned, whether its checkbox is on, null for none, and the changes not saved. */
+  rows: Array<{ title: string; pinned: boolean; selected: boolean | null; changes?: string[] }>;
   pinButtons: number;
   count: string | null;
   live: string | null;
@@ -22,6 +22,8 @@ export type BatchView = {
   menu: Array<[string, string | null]>;
   report: string | null;
   failures: Array<{ text: string; href: string | null }>;
+  /** How often the list was read so far. */
+  listReads: number;
   /** The changes sent so far. */
   writes: Array<{ path: string; body: Record<string, unknown> }>;
 };
@@ -50,9 +52,11 @@ async function main(): Promise<void> {
   if (base === undefined || hash === undefined || stepsJson === undefined) throw new Error("usage: bun issue-batch-render.ts <base url> <hash> '<steps as JSON>'");
   GlobalRegistrator.register({ url: base });
   const writes: BatchView["writes"] = [];
+  let listReads = 0;
   const serverFetch = globalThis.fetch;
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     if (init?.method === "POST") writes.push({ path: String(input), body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    else if (/\/api\/issues(\?|$)/.test(String(input))) listReads += 1;
     return serverFetch(input, init);
   }) as typeof fetch;
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
@@ -93,9 +97,15 @@ async function main(): Promise<void> {
     } else if ("press" in step) (await until(`the button ${step.press}`, () => button(step.press))).click();
     else if ("menu" in step) {
       (await until(`the button ${step.menu}`, () => button(step.menu))).click();
-      for (const item of step.items) (await until(`the item ${item}`, () => all('[role="menu"]:not([hidden]) [role^="menuitem"]').find((el) => text(el) === item && !el.disabled))).click();
+      for (const item of step.items) (await until(`the item ${item}`, () => all('[role="menu"]:not([hidden]) [role^="menuitem"]').find((el) => [text(el), text(el.querySelector("span.truncate"))].includes(item) && !el.disabled))).click();
     } else if ("escape" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    else dom.window.location.hash = step.goTo;
+    else if ("goTo" in step) dom.window.location.hash = step.goTo;
+    else {
+      const { token } = (await (await serverFetch(new URL("/api/token", base))).json()) as { token: string };
+      const { issue } = (await (await serverFetch(new URL(`/api/issues/${step.elsewhere}`, base))).json()) as { issue: { updated_at: string } };
+      const answer = await serverFetch(new URL(`/api/issues/${step.elsewhere}/edit`, base), { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token, origin: new URL(base).origin }, body: JSON.stringify({ updated_at: issue.updated_at, ...step.change }) });
+      if (!answer.ok) throw new Error(`the change elsewhere was refused: ${await answer.text()}`);
+    }
     await settle();
     await until("the end of the change", () => client.isMutating() === 0);
     await settle();
@@ -111,7 +121,7 @@ async function main(): Promise<void> {
     views.push({
       hash: dom.window.location.hash,
       box: head && { name: head.getAttribute("aria-label"), checked: head.checked, mixed: head.getAttribute("aria-checked") },
-      rows: rows().map((row) => ({ title: titleOf(row), pinned: row.hasAttribute("data-pinned-row"), selected: row.querySelector("input[type=checkbox]")?.checked ?? null })),
+      rows: rows().map((row) => ({ title: titleOf(row), pinned: row.hasAttribute("data-pinned-row"), selected: row.querySelector("input[type=checkbox]")?.checked ?? null, ...(row.querySelector("[data-issue-change]") && { changes: all("[data-issue-change]", row).map(text) }) })),
       pinButtons: all("[data-pin]").length,
       count: count && text(count),
       live: count?.getAttribute("aria-live") ?? null,
@@ -119,6 +129,7 @@ async function main(): Promise<void> {
       menu: all('[role="menu"]:not([hidden]) [role^="menuitem"]').map((el) => [text(el), el.getAttribute("aria-checked")]),
       report: text(root.querySelector("[data-batch-report] p")) || null,
       failures: all("[data-batch-failure]").map((el) => ({ text: text(el), href: el.querySelector("a")!.getAttribute("href") })),
+      listReads,
       writes: [...writes],
     });
   }

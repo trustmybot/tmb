@@ -1,16 +1,16 @@
-// What a change to several issues came to, in words.
-import type { BatchChange, BatchResult } from '../../api/index.ts';
+// What the changes to several issues came to, in words.
+import type { BatchResult } from '../../api/index.ts';
 
 const issuesInWords = (count: number) => `${count} ${count === 1 ? 'issue' : 'issues'}`;
 
-export const doneWord = (change: BatchChange): string => (change.kind !== 'pin' ? 'Changed' : change.pin ? 'Pinned' : 'Unpinned');
-
-/** The result's parts in the order they are said, such as "Changed 11 issues" and "2 wait for GitHub"; the count of those that failed is the last. */
-export function resultWords({ change, changed, waiting, failed }: BatchResult): string[] {
-  if (changed + waiting + failed.length === 0) return ['Nothing to change: every selected issue already has it'];
+/** The result's parts in the order they are said, without those that are zero, such as "Changed 11 issues" and "2 wait for GitHub"; the first names the issues. */
+export function resultWords({ changed, waiting, failed }: BatchResult): string[] {
+  const counted = (count: number, isFirst: boolean) => (isFirst ? issuesInWords(count) : String(count));
   return [
-    `${doneWord(change)} ${issuesInWords(changed)}`,
-    ...(waiting === 0 ? [] : [`${waiting} ${waiting === 1 ? 'waits' : 'wait'} for GitHub`]),
-    ...(failed.length === 0 ? [] : [`${failed.length} not ${doneWord(change).toLowerCase()}`]),
+    ...(changed === 0 ? [] : [`Changed ${issuesInWords(changed)}`]),
+    ...(waiting === 0 ? [] : [`${counted(waiting, changed === 0)} ${waiting === 1 ? 'waits' : 'wait'} for GitHub`]),
+    ...(failed.length === 0 ? [] : [`${counted(failed.length, changed + waiting === 0)} not changed`]),
   ];
 }
+
+export const applyName = (count: number): string => (count === 0 ? 'No changes to apply' : `Apply changes to ${issuesInWords(count)}`);

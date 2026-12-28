@@ -1,12 +1,12 @@
 // The Issues page's list: a two-line row per issue, its title and labels first and its other facts quieter below.
-import { MilestoneIcon } from '@primer/octicons-react';
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useId, useMemo } from 'react';
+import { MilestoneIcon, PencilIcon } from '@primer/octicons-react';
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useId } from 'react';
 import type { Row } from '../../api/index.ts';
-import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, type PinnedRows, PINNED_LABEL, plannerColumn, plannersOf, type TableSort, type Tone, unpinned, useOrderedRows } from '../../shared/index.ts';
+import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, PINNED_LABEL, plannerColumn, plannersOf, type TableSort, type Tone } from '../../shared/index.ts';
 import { Box, Label, RelativeTime } from '../../ui/index.ts';
-import { ISSUE_LIST_COLUMNS, SubIssues, TaskCount } from './issueColumns.tsx';
+import { type CollectedChanges, changeWords, withChanges } from './collected.ts';
+import { SubIssues, TaskCount } from './issueColumns.tsx';
 import { IssueStatusCircle } from './IssueStatusCircle.tsx';
-import { NEWEST_FIRST } from './issueWords.ts';
 import { Named } from './NamedIcon.tsx';
 import { RemoteIssue, SyncMark } from './remote.tsx';
 import { SelectBox } from './SelectBox.tsx';
@@ -39,7 +39,20 @@ function TitleLine({ issue }: { issue: Row }) {
   );
 }
 
-function FactsLine({ issue, ageBy }: { issue: Row; ageBy: 'opened_at' | 'updated_at' }) {
+/** What waits to be saved on a row, in words. */
+const NotSaved = ({ changes }: { changes: readonly string[] }) => (
+  <span data-issue-changes="" title="Not saved yet" className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-semibold text-fg">
+    <PencilIcon size={14} aria-hidden="true" className="shrink-0" />
+    <span className="sr-only">Not saved yet: </span>
+    {changes.map((change) => (
+      <span key={change} data-issue-change="" className="wrap-anywhere">
+        {change}
+      </span>
+    ))}
+  </span>
+);
+
+function FactsLine({ issue, ageBy, changes }: { issue: Row; ageBy: 'opened_at' | 'updated_at'; changes: readonly string[] }) {
   const taskCount = Number(issue['task_count'] ?? 0);
   return (
     <div data-issue-facts="" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
@@ -62,6 +75,7 @@ function FactsLine({ issue, ageBy }: { issue: Row; ageBy: 'opened_at' | 'updated
         </Named>
       )}
       <SubIssues issue={issue} />
+      {changes.length > 0 && <NotSaved changes={changes} />}
     </div>
   );
 }
@@ -108,13 +122,16 @@ const selectsOnRow = (press: (isRange: boolean) => void, open: () => void) => ({
 });
 
 type IssueRowsProps = {
-  rows: Row[];
+  /** The rows drawn above the list, whatever its filters and sort. */
+  pinned: readonly Row[];
+  /** The list's rows, in order. */
+  listed: readonly Row[];
   /** The list's own header, over the rows in the same card. */
   header?: ReactNode;
-  /** One of ISSUE_LIST_COLUMNS by its key, and the direction. */
+  /** The sort the rows are in, by a key of ISSUE_LIST_COLUMNS. */
   sort: TableSort;
-  /** Pinned rows drawn above the list whatever its filters and sort. */
-  pins?: PinnedRows;
+  /** The changes chosen and not saved, which their rows show. */
+  changes?: CollectedChanges;
   selection?: RowsSelection | null;
   /** A row's tone for its hover highlight. */
   rowTone: (row: Row) => Tone;
@@ -122,14 +139,14 @@ type IssueRowsProps = {
   empty: ReactNode;
 };
 
-export function IssueRows({ rows, header, sort, pins, selection = null, rowTone, empty }: IssueRowsProps) {
+export function IssueRows({ pinned, listed, header, sort, changes, selection = null, rowTone, empty }: IssueRowsProps) {
   const pinnedLabel = useId();
-  const listed = useMemo(() => unpinned(rows, pins), [rows, pins]);
-  const ordered = useOrderedRows(listed, ISSUE_LIST_COLUMNS, sort, NEWEST_FIRST);
   const ageBy = sort.key === 'updated_at' ? 'updated_at' : 'opened_at';
-  const shown = [...(pins?.rows ?? []), ...ordered].map((issue) => String(issue['id']));
-  const renderRow = (issue: Row, pinned: boolean) => {
-    const id = String(issue['id']);
+  const shown = [...pinned, ...listed].map((issue) => String(issue['id']));
+  const renderRow = (saved: Row, isPinned: boolean) => {
+    const id = String(saved['id']);
+    const chosen = changes?.get(id);
+    const issue = withChanges(saved, chosen);
     const isSelected = selection?.ids.has(id) ?? false;
     const open = () => (window.location.hash = hrefFor('issue', id));
     const press = (isRange: boolean) => {
@@ -140,7 +157,7 @@ export function IssueRows({ rows, header, sort, pins, selection = null, rowTone,
         key={id}
         data-hover-highlight-row=""
         data-hover-highlight-tone={rowTone(issue)}
-        data-pinned-row={pinned ? '' : undefined}
+        data-pinned-row={isPinned ? '' : undefined}
         data-selected-row={isSelected ? '' : undefined}
         className={`tmb-row-hover flex cursor-pointer items-start gap-2 border-t border-(--tmb-line) px-3 py-2 transition-colors first:border-t-0 ${isSelected ? 'bg-(--control-transparent-bgColor-selected)' : ''} ${FOCUS_RING}`}
         {...(selection ? selectsOnRow(press, open) : opensOnRow(open))}
@@ -150,34 +167,33 @@ export function IssueRows({ rows, header, sort, pins, selection = null, rowTone,
             <SelectBox name={`Select ${String(issue['title'] || id)}`} held={isSelected ? 'all' : 'none'} disabled={selection.isBusy} />
           </span>
         )}
-        {pinned && <span className="sr-only">Pinned</span>}
+        {isPinned && <span className="sr-only">Pinned</span>}
         <span className="flex h-6 shrink-0 items-center">
           <IssueStatusCircle issue={issue} />
         </span>
         <div className="min-w-0 flex-1 space-y-1">
           <TitleLine issue={issue} />
-          <FactsLine issue={issue} ageBy={ageBy} />
+          <FactsLine issue={issue} ageBy={ageBy} changes={chosen ? changeWords(chosen) : []} />
         </div>
         <People issue={issue} />
       </li>
     );
   };
-  const hasPinned = pins !== undefined && pins.rows.length > 0;
   return (
     <Box className="text-sm">
       {header}
       <div className="@container overflow-hidden rounded-b-card">
-        {hasPinned && (
+        {pinned.length > 0 && (
           <>
             <p id={pinnedLabel} className="tmb-pinned-label">
               {PINNED_LABEL}
             </p>
             <ul role="list" aria-labelledby={pinnedLabel} data-pinned-rows="" className="border-b border-(--tmb-line-strong)">
-              {pins.rows.map((issue) => renderRow(issue, true))}
+              {pinned.map((issue) => renderRow(issue, true))}
             </ul>
           </>
         )}
-        {ordered.length > 0 ? <ul role="list">{ordered.map((issue) => renderRow(issue, false))}</ul> : empty}
+        {listed.length > 0 ? <ul role="list">{listed.map((issue) => renderRow(issue, false))}</ul> : empty}
       </div>
     </Box>
   );

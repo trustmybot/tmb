@@ -1,5 +1,5 @@
-// Several issues of the Issues page changed at once, against a running dashboard: the status, the labels and the pin, with
-// an issue the engine refuses named with its reason and left selected, those that hold the value not sent, and labels nobody touched kept.
+// Several issues of the Issues page changed at once, against a running dashboard: changes of every field are collected on several issues and
+// saved by one Apply, with an issue refused, by the engine or as it changed elsewhere, named with its reason and left selected with its change.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,8 +35,9 @@ beforeAll(async () => {
     const labels: Record<string, string[]> = { First: ["kind/ui"], Second: ["kind/api"], Third: ["kind/ui", "kind/api"], Busy: [] };
     for (const [title, held] of Object.entries(labels)) {
       made[title] = store.createIssue(HUMAN, { title, body: "" });
-      store.updateIssue(HUMAN, made[title]!, { labels: held, status: "todo", type: "Bug", priority: "low" });
+      store.updateIssue(HUMAN, made[title]!, { assignees: title === "Busy" ? ["kim"] : [], labels: held, status: "todo", type: "Bug", priority: "low" });
     }
+    store.milestones.createMilestone(HUMAN, { title: "v1", repoId: store.registerRepo(HUMAN, null) });
     store.appendTask(PLANNER, { issueId: made["Busy"]!, title: "Still open", state: "in_progress", kind: "code" });
   });
   server = await spawnDashboard(project);
@@ -63,7 +64,7 @@ describe("selecting", () => {
     expect(on!.box).toEqual({ name: "Select all issues shown", checked: false, mixed: null });
     expect(on!.rows).toEqual(["First", "Second", "Third", "Busy"].map((title) => ({ title, pinned: false, selected: false })));
     expect([on!.count, on!.live, on!.pinButtons]).toEqual(["0 selected", "polite", 0]);
-    expect(on!.head).toEqual([...on!.head.slice(0, -9), ...ACTIONS.map((name) => `[${name}]`), "Cancel"]);
+    expect(on!.head).toEqual(["No changes to apply", "Cancel", ...on!.head.slice(2, -8), ...ACTIONS.map((name) => `[${name}]`)]);
     expect([one!.count, one!.box!.mixed, one!.hash]).toEqual(["1 selected", "mixed", on!.hash]);
     expect(selected(range!)).toEqual(["First", "Second", "Third"]);
     expect(selected(spaced!)).toEqual(["First", "Third"]);
@@ -84,7 +85,7 @@ describe("selecting", () => {
       { escape: true },
     ]);
     expect(menu!.menu).toEqual([["kind/ui", "mixed"], ["kind/api", "mixed"], ["kind/cli", "false"], ...menu!.menu.slice(3)]);
-    expect(menu!.menu.at(-1)).toEqual(["Apply to 4 issues", null]);
+    expect(menu!.menu.at(-1)).toEqual(["Set for 4 issues", null]);
     expect([closed!.menu, closed!.count]).toEqual([[], "4 selected"]);
     expect(narrowed!.count).toBe("2 selected");
     expect(selected(back!)).toEqual(["First", "Third"]);
@@ -92,39 +93,78 @@ describe("selecting", () => {
   });
 });
 
+const changes = (view: BatchView) => Object.fromEntries(view.rows.flatMap(({ title, changes }) => (changes ? [[title, changes]] : [])));
+
 describe("changing", () => {
-  test("labels are added and removed for each issue, those not touched stay, and an issue that needs nothing is not sent", async () => {
-    const views = await page([{ box: true }, { row: "First" }, { row: "Third", shift: true }, { menu: "Change labels", items: ["kind/ui", "Apply to 3 issues"] }]);
-    const last = views.at(-1)!;
-    expect([last.report, last.count, last.failures]).toEqual(["Changed 1 issue", "0 selected", []]);
-    expect(last.writes).toEqual([{ path: `/api/issues/${made["Second"]}/edit`, body: { updated_at: expect.any(String), labels: ["kind/api", "kind/ui"] } }]);
-    expect(["First", "Second", "Third"].map((title) => issueOf(title).labels.toSorted())).toEqual([["kind/ui"], ["kind/api", "kind/ui"], ["kind/api", "kind/ui"]]);
+  test("several changes on several issues, each its own, are saved by one Apply, and nothing is sent or read before", async () => {
+    const views = await page([
+      { box: true },
+      { row: "First" },
+      { menu: "Set priority", items: ["High"] },
+      { menu: "Set milestone", items: ["v1"] },
+      { menu: "Change assignees", items: ["kim", "Set for 1 issue"] },
+      { row: "Second" },
+      { menu: "Set type", items: ["No type"] },
+      { row: "First" },
+      { menu: "Change labels", items: ["kind/ui", "Set for 1 issue"] },
+      { press: "Apply changes to 2 issues" },
+    ]);
+    const [before, saved] = views.slice(-2);
+    expect(changes(before!)).toEqual({ First: ["Low → High", "Bug → No type", "No milestone → v1", "+kim"], Second: ["Bug → No type", "+kind/ui"] });
+    expect([before!.writes, before!.listReads, before!.report]).toEqual([[], views[0]!.listReads, null]);
+    expect([saved!.report, saved!.count, saved!.failures, changes(saved!)]).toEqual(["Changed 2 issues", null, [], {}]);
+    expect(saved!.writes).toHaveLength(6);
+    const now = Object.fromEntries(["First", "Second", "Third"].map((title) => [title, issueOf(title)]));
+    expect(now["First"]).toMatchObject({ priority: "high", type: null, milestone: "v1", assignees: ["kim"] });
+    expect(now["Second"]).toMatchObject({ priority: "low", type: null, assignees: [] });
+    expect(["First", "Second"].map((title) => now[title]!.labels.filter((label) => label.startsWith("kind/")).toSorted())).toEqual([["kind/ui"], ["kind/api", "kind/ui"]]);
+    expect(now["Third"]).toMatchObject({ priority: "low", type: "Bug" });
+  });
+
+  test("a value changed elsewhere since the change was chosen is not overwritten, until it is chosen again", async () => {
+    const views = await page([
+      { box: true },
+      { row: "First" },
+      { row: "Third" },
+      { menu: "Set priority", items: ["Urgent"] },
+      { elsewhere: made["Third"]!, change: { priority: "medium" } },
+      { press: "Apply changes to 2 issues" },
+      { press: "Apply changes to 1 issue" },
+      { menu: "Set priority", items: ["Urgent"] },
+      { press: "Apply changes to 1 issue" },
+    ]);
+    const [failed, again, chosen, saved] = views.slice(-4);
+    expect([failed!.report, selected(failed!), changes(failed!)]).toEqual(["Changed 1 issue, 1 not changed", ["Third"], { Third: ["Low → Urgent"] }]);
+    expect(failed!.failures).toEqual([{ text: expect.stringMatching(/^Third: Changed elsewhere .*priority.* Choose the value again/), href: `#/issues/${made["Third"]}` }]);
+    expect([again!.report, again!.writes.length]).toEqual(["1 issue not changed", 1]);
+    expect(changes(chosen!)).toEqual({ Third: ["Medium → Urgent"] });
+    expect([saved!.report, saved!.count]).toEqual(["Changed 1 issue", null]);
+    expect(["First", "Third"].map((title) => issueOf(title).priority)).toEqual(["urgent", "urgent"]);
   });
 
   test("issues are pinned and unpinned, and one past the cap is named with the reason and stays selected", async () => {
-    const [, , pinned, dismissed, , unpinned] = await page([{ box: true }, { box: true }, { press: "Pin" }, { press: "Dismiss" }, { box: true }, { press: "Unpin" }]);
-    expect(pinned!.report).toBe("Pinned 3 issues, 1 not pinned");
+    const [, , , pinned, cancelled, , , , unpinned] = await page([{ box: true }, { box: true }, { press: "Pin" }, { press: "Apply changes to 4 issues" }, { press: "Cancel" }, { box: true }, { box: true }, { press: "Unpin" }, { press: "Apply changes to 3 issues" }]);
+    expect(pinned!.report).toBe("Changed 3 issues, 1 not changed");
     expect(pinned!.failures[0]!.text).toContain("Issues keeps at most 3 pinned rows per repo; unpin one before pinning another.");
-    expect(pinned!.rows.filter((row) => row.pinned)).toHaveLength(3);
-    expect(selected(pinned!)).toEqual(pinned!.rows.filter((row) => !row.pinned).map((row) => row.title));
-    expect(dismissed!.report).toBeNull();
-    expect(unpinned!.report).toBe("Unpinned 3 issues");
+    expect(pinned!.rows.filter((row) => row.selected)).toEqual([expect.objectContaining({ changes: ["Pin"] })]);
+    expect(cancelled!.rows.filter((row) => row.pinned)).toHaveLength(3);
+    expect(unpinned!.report).toBe("Changed 3 issues");
     expect(unpinned!.rows.some((row) => row.pinned)).toBe(false);
   });
 
   test("a status closes the issues it can, and names the one the engine refuses, which stays selected and open", async () => {
-    const views = await page([{ box: true }, { box: true }, { menu: "Mark as", items: ["Done"] }]);
+    const views = await page([{ box: true }, { box: true }, { menu: "Mark as", items: ["Done"] }, { press: "Apply changes to 4 issues" }]);
     const last = views.at(-1)!;
     expect(last.report).toBe("Changed 3 issues, 1 not changed");
     expect(last.failures).toEqual([{ text: expect.stringMatching(/^Busy: .*task/), href: `#/issues/${made["Busy"]}` }]);
-    expect([last.count, selected(last)]).toEqual(["1 selected", ["Busy"]]);
+    expect([last.count, selected(last), changes(last)]).toEqual(["1 selected", ["Busy"], { Busy: ["Todo → Done"] }]);
     expect(last.writes.map(({ body }) => [body["state"], body["status"]])).toEqual(Array(4).fill(["closed", "done"]));
     expect(["First", "Second", "Third", "Busy"].map((title) => [issueOf(title).state, issueOf(title).status])).toEqual([["closed", "done"], ["closed", "done"], ["closed", "done"], ["open", "todo"]]);
   });
 
   test("a status that is open opens closed issues again, and the filters come back with their own", async () => {
-    const views = await page([{ box: true }, { box: true }, { menu: "Mark as", items: ["Backlog"] }, { press: "Cancel" }], "#/issues?state=closed");
-    expect(views[2]!.report).toBe("Changed 3 issues");
+    const views = await page([{ box: true }, { box: true }, { menu: "Mark as", items: ["Backlog"] }, { press: "Apply changes to 3 issues" }], "#/issues?state=closed");
+    expect(views[3]!.report).toBe("Changed 3 issues");
     expect(["First", "Second", "Third"].map((title) => [issueOf(title).state, issueOf(title).status])).toEqual(Array(3).fill(["open", "backlog"]));
     expect(views[3]!.head).toContain("Filter by status and priority");
   });

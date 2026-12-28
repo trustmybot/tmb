@@ -315,15 +315,18 @@ function narrowed(repo: string | undefined, select: string, inRepo: RepoConditio
   return { sql, params: repo === undefined ? [] : [repo] };
 }
 
-/** The Issues list's rows: each issue with its tasks, and its sub-issues from the live parent links that name it, in one grouped read. */
+/** The `repos.path` of the project folder itself, which tools name as no repo. */
+const PROJECT_FOLDER = ".";
+
+/** The Issues list's rows: each issue with its repo's name, null for the project folder, its tasks, and its sub-issues from the live parent links that name it, in one grouped read. */
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.status, i.status_category, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.decided_by, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, i.status, i.status_category, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.decided_by, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at, nullif(p.path, '${PROJECT_FOLDER}') AS repo,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
   (SELECT count(*) FROM comments d WHERE d.issue_id = i.id) AS comment_count,
   COALESCE(s.total, 0) AS sub_issue_count, COALESCE(s.closed, 0) AS sub_issues_closed
-FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id
+FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id LEFT JOIN repos p ON p.id = i.repo_id
 LEFT JOIN (SELECT l.target_id, count(*) AS total, count(*) FILTER (WHERE c.state = 'closed') AS closed
   FROM issue_links l JOIN issues c ON c.id = l.issue_id
   WHERE l.kind = 'parent' AND l.removed_at IS NULL GROUP BY l.target_id) s ON s.target_id = i.id`;
@@ -1177,9 +1180,6 @@ const WORK_IN_REPO: Record<AttentionWorkKind, string> = {
   feature: `${CHOSEN_REPO}SELECT 1 FROM features f WHERE f.id = ? AND ${FEATURE_IN_REPO}`,
   issue: `${CHOSEN_REPO}SELECT 1 FROM issues i WHERE i.id = ? AND ${ISSUE_IN_REPO}`,
 };
-
-/** The `repos.path` of the project folder itself, which tools name as no repo. */
-const PROJECT_FOLDER = ".";
 
 /**
  * The lists the dashboard shows pins on, and their kinds of row. The engine also knows the list
