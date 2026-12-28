@@ -87,6 +87,8 @@ const ROWS: readonly Row[] = [
   [`(Recommended) 1. ${LINT}`, REFUSED],
   [`${VERIFY}, 1) ${LINT}`, REFUSED],
   ["7z t a.zip", ["7z t a.zip"]],
+  [`${VERIFY},1`, [`${VERIFY},1`]],
+  [`${VERIFY}, 2, x`, REFUSED],
   [`${LINT}:fix`, [`${LINT}:fix`]],
 ];
 
@@ -98,12 +100,12 @@ const STORED: readonly Row[] = [
   [`(Recommended) ${LINT}: ${DETAIL}, ${VERIFY}`, [LINT, VERIFY]],
   [[`${LINT} (Recommended), ${VERIFY}`], REFUSED],
   [`${VERIFY} (recommended)`, [`${VERIFY} (recommended)`]],
-  ...[`${LINT}: ${DETAIL} (recommended)`, "1.", `1) ${LINT}`, "1 and 2", `(Recommended) 1. ${LINT}`].map((text): Row => [text, REFUSED]),
+  ...[`${LINT}: ${DETAIL} (recommended)`, "1.", `1) ${LINT}`, "1 and 2", `(Recommended) 1. ${LINT}`, `1, ${VERIFY}`, `1,${VERIFY}`, `${VERIFY}, 1`].map((text): Row => [text, REFUSED]),
   ["7z t a.zip", ["7z t a.zip"]],
 ];
 
 /** Checks whose commas stand before numbers, stored as they stand. */
-const WITH_NUMBERS = ["awk 'length(substr($0, 81)) > 0 {exit 1}' src", "awk 'length(substr($0, 1, 80)) > 0 {exit 1}' src", 'python3 -c "import m; assert m.add(1, 2) == 3"'].flatMap((command): Row[] => [
+const WITH_NUMBERS = ["awk 'length(substr($0, 81)) > 0 {exit 1}' src", "awk 'length(substr($0, 1, 80)) > 0 {exit 1}' src", 'python3 -c "import m; assert m.add(1, 2) == 3"', "cut -f1,2,3 x", "sort -t, -k1,2 f", "cut -f1,2"].flatMap((command): Row[] => [
   [command, [command]],
   [[command], [command]],
   [`${LINT}, ${command}`, [LINT, command]],

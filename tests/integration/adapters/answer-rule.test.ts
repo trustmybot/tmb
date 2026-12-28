@@ -68,6 +68,13 @@ const COMMANDS_WITH_NUMBERS = [
   "awk 'length(substr($0, 1, 80)) > 0 {exit 1}' src",
   'python3 -c "import m; assert m.add(1, 2) == 3"',
   'python3 -c "import m; assert m.of([1, 2., 3]) == (4, 5)"',
+  'python3 -c "f(1, 2)"',
+  "python3 -c 'f(a, 1, b)'",
+  "echo 'a, 1, b'",
+  "cut -f1,2,3 x",
+  "cut -f1,2",
+  "sort -t, -k1,2 f",
+  "seq 1,2",
 ];
 const LOGINS = ["zax", "octo-2", "mia, kim"];
 const MARK = "\\((?:stored now|recommended)(?:, (?:stored now|recommended))*\\)";
@@ -123,6 +130,12 @@ function commandFrom(random: Random): string {
   return `${oneOf(random, ["awk", "python3 -c", "7z"])} ${quote}${callFrom(random)} == ${callFrom(random)}${quote}${oneOf(random, ["", " src", " 2"])}`;
 }
 
+/** A typed command with a list of numbers that has no space after its commas, at its end or before more. */
+function numberListFrom(random: Random): string {
+  const numbers = Array.from({ length: 2 + Math.floor(random() * 4) }, () => 1 + Math.floor(random() * 9));
+  return `${oneOf(random, ["cut -f", "sort -t, -k", "seq ", "sed -n "])}${numbers.join(",")}${oneOf(random, ["", " x", " a,b", " -d, y"])}`;
+}
+
 type Case = { question: Question; parts: Part[]; answer: string | string[] };
 
 function caseFrom(random: Random, question: Question, shown: Map<QuestionOption, string>, asText: boolean, typed: readonly string[]): Case {
@@ -133,7 +146,10 @@ function caseFrom(random: Random, question: Question, shown: Map<QuestionOption,
     return { ...oneOf(random, shownForms(question, option, shown.get(option), asText)), option };
   });
   const texts = parts.map(({ text }) => text);
-  const joined = texts.join(chance(random, 0.8) ? ", " : ",");
+  // A number right after a typed text's comma is that text's own, so no option is picked by it.
+  const firstTyped = parts.findIndex(({ option }) => option === null);
+  const holdsNumberAfterTyped = firstTyped >= 0 && texts.slice(firstTyped).some((text) => /^\d+$/.test(text));
+  const joined = texts.join(chance(random, 0.8) || holdsNumberAfterTyped ? ", " : ",");
   return { question, parts, answer: chance(random, 0.6) ? joined : chance(random, 0.7) ? texts : [joined] };
 }
 
@@ -184,7 +200,7 @@ describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
       const random = randomFrom(seed);
       const question = questionFrom(random);
       const shown = shownOn(question);
-      const typed = [...TYPED, ...COMMANDS_WITH_NUMBERS, ...Array.from({ length: 6 }, () => commandFrom(random))];
+      const typed = [...TYPED, ...COMMANDS_WITH_NUMBERS, ...Array.from({ length: 6 }, () => commandFrom(random)), numberListFrom(random), numberListFrom(random)];
       return Array.from({ length: 20 }, () => caseFrom(random, question, shown, asText, typed)).flatMap((one) => {
         const got = read(one, ui, asText);
         const why = broken(one, got, shown);
@@ -200,7 +216,7 @@ describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
       const question = { ...questionFrom(random), other: "another" };
       const { label, value } = question.options[0]!;
       const isSeveral = question.kind === "pick_several";
-      return [...COMMANDS_WITH_NUMBERS, commandFrom(random), commandFrom(random)].flatMap((command) => {
+      return [...COMMANDS_WITH_NUMBERS, commandFrom(random), commandFrom(random), numberListFrom(random), numberListFrom(random)].flatMap((command) => {
         const alone = isSeveral ? [command] : command;
         const answers: [string | string[], unknown][] = [[command, alone], [[command], alone]];
         if (isSeveral) answers.push([`${label}, ${command}`, [value, command]], [`${command}, ${label}`, [command, value]], [[label, command], [value, command]]);
@@ -216,7 +232,7 @@ describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
   test.each(WAYS)("asked as $way refuses a text that is an attempt to name an option", ({ asText }) => {
     const option = (label: string): QuestionOption => ({ value: label, label, detail: "Runs today" });
     const question: Question = { ...questionFrom(randomFrom(1)), kind: "pick_several", other: "another", options: [option("npm run lint"), option("eslint a,b")], toType: [option("cargo test")] };
-    for (const answer of ["9", "1.", "(1)", "1 and 2", "1, 2 and 3", "9 & 10", "1) npm run lint", "make verify, 1) npm run lint", "make verify, 1) eslint a,b", "make verify, (Recommended) 1. npm run lint (stored now)", "0. cargo test", "1. cargo test", "make verify, 0. cargo test", "1. make verify", "1, make verify", "f(1, 2), 2"]) {
+    for (const answer of ["9", "1.", "(1)", "1 and 2", "1, 2 and 3", "9 & 10", "1) npm run lint", "make verify, 1) npm run lint", "make verify, 1) eslint a,b", "make verify, (Recommended) 1. npm run lint (stored now)", "0. cargo test", "1. cargo test", "make verify, 0. cargo test", "1. make verify", "1, make verify", "1,make verify", "make verify, 1", "make verify, 2, x", "cut -f1,2, 1", "f(1, 2), 2"]) {
       for (const given of [answer, [answer]]) expect(read({ question, parts: [], answer: given }, ui, asText), answer).toBe(REFUSED);
     }
     expect(read({ question, parts: [], answer: "cargo test" }, ui, asText)).toEqual(["cargo test"]);

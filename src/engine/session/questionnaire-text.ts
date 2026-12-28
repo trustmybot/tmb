@@ -89,10 +89,15 @@ function endsInside(text: string): boolean {
   return count(/[([{]/g) > count(/[)\]}]/g) || count(/'/g) % 2 === 1 || count(/"/g) % 2 === 1;
 }
 
-/** Whether a text holds a number that picks an option, between its commas; `f(a, 1, b)` holds none. */
+/** Whether the piece `at` stands where a person joins picks: first, or after a comma and a space outside brackets and quotes. */
+function isJoined(pieces: readonly string[], at: number): boolean {
+  return at === 0 || (/^\s/.test(pieces[at]!) && !endsInside(pieces.slice(0, at).join(",")));
+}
+
+/** Whether a text holds a number that picks an option, between its commas; `f(a, 1, b)` and `cut -f1,2,3 x` hold none where the question takes typed text. */
 function holdsPick(question: Question, text: string, count: number): boolean {
   const pieces = text.split(",");
-  return !namesOption(question, text) && pieces.some((part, at) => isPick(question, part, count) && !endsInside(pieces.slice(0, at).join(",")));
+  return !namesOption(question, text) && pieces.some((part, at) => isPick(question, part, count) && (question.other === null || isJoined(pieces, at)));
 }
 
 /** The refusal of a text whose picks and typed text cannot be told apart. */
