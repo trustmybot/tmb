@@ -2188,7 +2188,7 @@ Where the host's file does not say:
 | `run_id` | TEXT | PK | FK → `runs.id` |  |
 | `build_id` | TEXT | nullable | FK → [`model_builds.id`](#model_builds) |  |
 | `server` | TEXT | nullable | Ollama, vLLM, LM Studio or llama.cpp |  |
-| `server_version`, `server_engine`, `server_address` | TEXT | nullable | The address is its origin and path alone |  |
+| `server_version`, `server_engine`, `server_address` | TEXT | nullable | The address is its origin alone |  |
 | `context_window` | INTEGER | nullable | The context in force, in tokens; what the build supports is its `max_context` |  |
 | `sampling` | TEXT | nullable | The sampling settings in force. A later write replaces the whole object. CHECK: a JSON object |  |
 | `gpu_share` | REAL | nullable | The part of the model on the GPU. CHECK from 0 to 1 |  |

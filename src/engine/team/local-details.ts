@@ -19,12 +19,19 @@ export const BULK_MEMBERS: ReadonlySet<string> = new Set(["license", "licenses",
 const TOKENIZER_PREFIX = "tokenizer.";
 /** The end of a credential's name, its letters alone. `tokens` is not one: it names a count. */
 const CREDENTIAL_NAME = /(?:token|(?:secret|password|passwd|passphrase|credential|authorization|cookie|(?:api|access|private)key)s?)$/i;
-const AUTHORIZATION_CHARACTER = "[A-Za-z0-9._~+/=:-]";
-/** A plain word after the scheme, as in "Basic authentication", is no value; nor is a private key's header, which withoutKeys needs whole. */
-const AUTHORIZATION_VALUE = new RegExp(
-  String.raw`([Bb]earer|BEARER|[Bb]asic|BASIC)((?:\s|%20)+)(?!-----BEGIN |[A-Za-z][a-z]{0,18}[.:]?(?!${AUTHORIZATION_CHARACTER}))${AUTHORIZATION_CHARACTER}{8,}`,
-  "g",
+const PRIVATE_KEY_START = "-----BEGIN ";
+const AUTHORIZATION_SCHEME = "(?:bearer|basic)";
+/** What may stand between a scheme and its value, percent-encoded too. */
+const AUTHORIZATION_GAP = String.raw`(?:[\s:="'\x60\\]|%(?:20|22|27|3A|3D))`;
+/** The word after a scheme, unless it is a scheme with a value of its own. It ends before a private key's header, which withoutKeys needs whole. */
+const AUTHORIZATION = new RegExp(
+  String.raw`(${AUTHORIZATION_SCHEME})(${AUTHORIZATION_GAP}+)(?!${AUTHORIZATION_GAP}|${AUTHORIZATION_SCHEME}${AUTHORIZATION_GAP})((?:(?!${PRIVATE_KEY_START})[^\s"'\x60\\,;<>(){}[\]])+)`,
+  "gi",
 );
+/** After `Basic`, a word as in "Basic authentication" is no value. */
+const PLAIN_WORD = /^[A-Za-z][a-z]*[.:!?]?$/;
+/** The member of Ollama's answer that holds its settings as `name value` lines. */
+const SETTING_LINES_MEMBER = "parameters";
 
 type Answers = Readonly<Record<string, unknown>>;
 type Request = { readonly path: string; readonly query?: string; readonly body?: unknown; readonly parse?: (text: string) => unknown };
@@ -84,14 +91,28 @@ function onlyOf(answer: unknown, model: string): unknown {
 }
 
 const isCredentialName = (name: string): boolean => CREDENTIAL_NAME.test(name.replace(/[^A-Za-z]/g, ""));
-const withoutCredentialText = (text: string): string => withoutKeys(text.replace(AUTHORIZATION_VALUE, `$1$2${REMOVED}`));
+const isCredentialMember = (name: string, value: unknown): boolean => typeof value !== "boolean" && value !== null && isCredentialName(name);
+const withoutAuthorization = (text: string): string =>
+  text.replace(AUTHORIZATION, (found: string, scheme: string, gap: string, value: string) => (scheme.toLowerCase() === "basic" && PLAIN_WORD.test(value) ? found : `${scheme}${gap}${REMOVED}`));
+const withoutCredentialText = (text: string): string => withoutKeys(withoutAuthorization(text));
+
+/** `text` without the lines a credential's name starts. Each line is cleaned alone, so a scheme that ends one cannot take the next one's name. */
+function withoutCredentialLines(text: string): string {
+  const lines = text.split("\n").flatMap((line) => {
+    if (!isCredentialName(/^\s*([^\s=:]+)/.exec(line)?.[1] ?? "")) return [withoutAuthorization(line)];
+    const header = line.indexOf(PRIVATE_KEY_START);
+    // The key's other lines follow, and withoutKeys finds them by their header alone.
+    return header === -1 ? [] : [line.slice(header)];
+  });
+  return withoutKeys(lines.join("\n"));
+}
 
 /** An answer without its bulk text and with no credential in what is left. */
 function cleaned(value: unknown, within?: string): unknown {
-  if (typeof value === "string") return withoutCredentialText(value);
+  if (typeof value === "string") return within === SETTING_LINES_MEMBER ? withoutCredentialLines(value) : withoutCredentialText(value);
   if (Array.isArray(value)) return value.map((entry) => cleaned(entry));
   if (!isObject(value)) return value;
-  const kept = Object.entries(value).filter(([key]) => !BULK_MEMBERS.has(key) && !isCredentialName(key) && !(within === "model_info" && key.startsWith(TOKENIZER_PREFIX)));
+  const kept = Object.entries(value).filter(([key, member]) => !BULK_MEMBERS.has(key) && !isCredentialMember(key, member) && !(within === "model_info" && key.startsWith(TOKENIZER_PREFIX)));
   return Object.fromEntries(kept.map(([key, member]) => [withoutCredentialText(key), cleaned(member, key)]));
 }
 
@@ -265,7 +286,7 @@ const READERS: readonly ServerReader[] = [
           serverEngine: textOf(at(loaded, "runner")),
           contextWindow: countOf(at(loaded, "context_length")),
           gpuShare: shareOf(at(loaded, "size_vram"), at(loaded, "size")),
-          sampling: settingLines(at(shown, "parameters")),
+          sampling: settingLines(at(shown, SETTING_LINES_MEMBER)),
         },
       };
     },
@@ -335,15 +356,18 @@ function storedAnswer(rounds: Readonly<Record<"before" | "after", Answers>>): Re
   return stored();
 }
 
-/** The server's origin and path; null when `server` is no address. */
-function addressOf(server: string): string | null {
+/** Where a server is asked, and its origin, the only part of its address that is stored: a path may hold a credential in any spelling. */
+type ServerAddress = { readonly origin: string; readonly base: string };
+
+/** Null when `server` is no address. */
+function addressOf(server: string): ServerAddress | null {
   const url = URL.parse(server);
-  return url === null || url.origin === "null" ? null : `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  return url === null || url.origin === "null" ? null : { origin: url.origin, base: `${url.origin}${url.pathname.replace(/\/+$/, "")}` };
 }
 
-/** This computer, when the server at `address` is on it. */
-function computerOf(address: string): Pick<LocalRunDetails, "chip" | "memoryBytes" | "os"> | undefined {
-  return isLoopbackServerUrl(address) ? { chip: textOf(cpus()[0]?.model), memoryBytes: countOf(totalmem()), os: `${type()} ${release()}` } : undefined;
+/** This computer, when the server at `origin` is on it. */
+function computerOf(origin: string): Pick<LocalRunDetails, "chip" | "memoryBytes" | "os"> | undefined {
+  return isLoopbackServerUrl(origin) ? { chip: textOf(cpus()[0]?.model), memoryBytes: countOf(totalmem()), os: `${type()} ${release()}` } : undefined;
 }
 
 /** Resolves to undefined after `ms`, and then ends what waits on `signal`; `stop` ends it early. */
@@ -361,7 +385,7 @@ function timeLimit(ms: number): { readonly signal: AbortSignal; readonly over: P
 
 /** Asks one server about one model around one run. */
 export class LocalServerDetails {
-  private readonly address: string | null;
+  private readonly address: ServerAddress | null;
   private readonly fetcher: LocalServerFetch;
   private readonly requestMs: number;
   private readonly roundMs: number;
@@ -396,11 +420,11 @@ export class LocalServerDetails {
         server: reader?.name ?? null,
         serverVersion: first?.run?.serverVersion ?? last?.run?.serverVersion ?? null,
         serverEngine: last?.run?.serverEngine ?? null,
-        serverAddress: this.address === null ? null : withoutCredentialText(this.address),
+        serverAddress: this.address?.origin ?? null,
         contextWindow: last?.run?.contextWindow ?? null,
         sampling: last?.run?.sampling ?? first?.run?.sampling ?? null,
         gpuShare: last?.run?.gpuShare ?? null,
-        ...(this.address === null ? {} : computerOf(this.address)),
+        ...(this.address === null ? {} : computerOf(this.address.origin)),
         ...speedOf(reader?.counters, before.answers["/metrics"], after.answers["/metrics"]),
         serverAnswer: storedAnswer({ before: before.answers, after: after.answers }),
       },
@@ -447,7 +471,7 @@ export class LocalServerDetails {
   private async ask({ path, query, body, parse }: Request, round: ReturnType<typeof timeLimit>): Promise<unknown> {
     if (this.address === null) return undefined;
     const limit = timeLimit(this.requestMs);
-    const url = `${this.address}${path}${query === undefined ? "" : `?${query}`}`;
+    const url = `${this.address.base}${path}${query === undefined ? "" : `?${query}`}`;
     const init: RequestInit = {
       redirect: "manual",
       signal: AbortSignal.any([limit.signal, round.signal]),

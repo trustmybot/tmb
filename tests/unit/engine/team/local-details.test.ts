@@ -328,6 +328,12 @@ describe("credentials and the computer", () => {
     return detailsOf(standIn({ ...routes, "/api/version": { version }, "/api/show": { ...(routes["/api/show"] as object), ...shown } }).url, "gpt-oss:20b");
   };
 
+  const expectNowhere = (found: unknown, secret: string) => {
+    const stored = JSON.stringify(found);
+    const decoded = stored.replace(/(?:%[0-9a-f]{2})+/gi, (encoded) => Buffer.from(encoded.replaceAll("%", ""), "hex").toString());
+    for (const text of [stored, decoded]) for (const form of [secret, decodeURIComponent(secret)]) expect(text).not.toContain(form);
+  };
+
   test.each(["token", "client_secret", "x-api-key", "hfToken", "HF_TOKEN", "apiKey", "APIKey", "apikey", "authtoken", "set-cookie", "dbPassword", "passwd", "key_passphrase", "credential", "awsCredentials", "Proxy-Authorization", "secretAccessKey", "private_key", "api_keys"])(
     "a member named %s is left out at any depth",
     async (name) => {
@@ -342,25 +348,45 @@ describe("credentials and the computer", () => {
     expect((await foundWith({ counts })).run.serverAnswer).toMatchObject({ before: { "/api/show": { counts } } });
   });
 
+  test.each([true, false, null])("a member with a credential's name that is %p stays", async (add_bos_token) => {
+    expect((await foundWith({ add_bos_token })).run.serverAnswer).toMatchObject({ before: { "/api/show": { add_bos_token } } });
+  });
+
+  const ENCODED_BASIC = encodeURIComponent(btoa("a?>:made-up?>"));
+  const ENCODED_BEARER = ["AbCd12", "FghIj34"].join("%2F");
   test.each([
     [`Authorization: Bearer ${PLAIN}`, PLAIN, "Authorization: Bearer <removed>"],
     [`{"h":"bearer ${"abcdefgh".repeat(4)}"}`, "abcdefgh", '{"h":"bearer <removed>"}'],
     [`Authorization: Basic ${BASIC}, then more`, BASIC, "Authorization: Basic <removed>, then more"],
     [`Bearer ${KEY}`, KEY, "Bearer <removed>"],
+    [`bEaReR ${PLAIN}`, PLAIN, "bEaReR <removed>"],
+    [`bAsIc ${BASIC}`, BASIC, "bAsIc <removed>"],
+    ["Bearer hunter", "hunter", "Bearer <removed>"],
+    ["Bearer p@ss!w0rd", "ss!w0rd", "Bearer <removed>"],
+    [`Bearer: ${PLAIN}`, PLAIN, "Bearer: <removed>"],
+    [`Bearer=${PLAIN}`, PLAIN, "Bearer=<removed>"],
+    [`Bearer "${PLAIN}"`, PLAIN, 'Bearer "<removed>"'],
+    [`{\\"h\\":\\"Bearer \\"${PLAIN}\\"}`, PLAIN, '{\\"h\\":\\"Bearer \\"<removed>\\"}'],
+    [`Basic: ${BASIC}`, BASIC, "Basic: <removed>"],
+    [`Basic='${BASIC}'`, BASIC, "Basic='<removed>'"],
+    [`Bearer%20${ENCODED_BEARER}`, ENCODED_BEARER, "Bearer%20<removed>"],
+    [`Bearer%3a%20${PLAIN}`, PLAIN, "Bearer%3a%20<removed>"],
+    [`Basic ${ENCODED_BASIC}`, ENCODED_BASIC, "Basic <removed>"],
+    [`Bearer Basic ${BASIC}`, BASIC, "Bearer Basic <removed>"],
   ])("an authorization value in text goes (%#)", async (text, secret, clean) => {
     const found = await foundWith({ note: text, [text]: 1 }, text);
-    expect(JSON.stringify(found)).not.toContain(secret);
+    expectNowhere(found, secret);
     expect(found.run).toMatchObject({ serverVersion: clean, serverAnswer: { before: { "/api/show": { note: clean } } } });
   });
 
-  test("a private key after a scheme's name goes whole", async () => {
+  test.each(["Bearer ", "Basic: ", "Bearer=", "Bearer x"])("a private key after %p goes whole", async (before) => {
     const body = "MIIEvAb1".repeat(8);
-    const found = await foundWith({ note: `Bearer ${["-----BEGIN", "PRIVATE", "KEY-----"].join(" ")}\n${body}\n` });
+    const found = await foundWith({ note: `${before}${["-----BEGIN", "PRIVATE", "KEY-----"].join(" ")}\n${body}\n` });
     expect(JSON.stringify(found)).not.toContain(body);
   });
 
-  test("words after Basic and Bearer stay", async () => {
-    const note = "Basic authentication. Bearer tokens, basic understanding";
+  test("a plain word after Basic stays", async () => {
+    const note = "Basic authentication. basic understanding, Basic: auth";
     expect((await foundWith({ note })).run.serverAnswer).toMatchObject({ before: { "/api/show": { note } } });
   });
 
@@ -385,14 +411,28 @@ describe("credentials and the computer", () => {
     for (const secret of [PLAIN, KEY]) expect(JSON.stringify(other)).not.toContain(secret);
   });
 
+  test("a line of Ollama's parameters with a credential's name is stored neither in the answer nor in sampling", async () => {
+    const body = "MIIEvAb1".repeat(8);
+    const header = ["-----BEGIN", "PRIVATE", "KEY-----"].join(" ");
+    const parameters = [`api_key   ${PLAIN}`, "temperature 1", 'stop "Bearer"', `  hfToken "${PLAIN}"`, `client_secret=${PLAIN}`, "num_ctx 4096", `private_key ${header}`, body, `api_key ${PLAIN}`].join("\n");
+    const found = await foundWith({ parameters });
+    for (const secret of [PLAIN, body]) expectNowhere(found, secret);
+    expect(found.run.sampling).toEqual({ temperature: 1, stop: ["Bearer"], num_ctx: 4096 });
+    expect(JSON.stringify(found)).not.toMatch(/api_key|hfToken|client_secret|private_key/);
+  });
+
   test.each([
-    [KEY, "<removed>", KEY],
-    [`Bearer%20${PLAIN}`, "Bearer%20<removed>", PLAIN],
-  ])("a credential in the address's path is not stored, and the requests still carry it (%#)", async (part, clean, secret) => {
+    ["an ordinary path", "team-a", "team-a"],
+    ["a key", KEY, KEY],
+    ["an encoded Basic value", `Basic%20${ENCODED_BASIC}`, ENCODED_BASIC],
+    ["an encoded Bearer value", `Bearer%20${ENCODED_BEARER}`, ENCODED_BEARER],
+    ["an encoded key", KEY.replaceAll("-", "%2D"), KEY],
+  ])("%s in the address's path is asked but not stored", async (_, part, secret) => {
     const { url, asked } = standIn(Object.fromEntries(Object.entries(ollama()).map(([path, answer]) => [`/${part}${path}`, answer])));
-    const found = await detailsOf(`${url}/${part}`, "gpt-oss:20b");
-    expect(found.run).toMatchObject({ server: "Ollama", serverAddress: `${url}/${clean}`, memoryBytes: expect.any(Number) });
-    expect(JSON.stringify(found)).not.toContain(secret);
+    const found = await detailsOf(`${url}/${part}/`, "gpt-oss:20b");
+    expect(found.run).toMatchObject({ server: "Ollama", serverAddress: url, memoryBytes: expect.any(Number) });
+    expectNowhere(found, secret);
+    expect(asked.length).toBeGreaterThan(0);
     for (const { path } of asked) expect(path).toStartWith(`/${part}/`);
   });
 
