@@ -1,5 +1,5 @@
 // A model's vendor and family, read from how its name begins: the one table of model names, read by
-// the dashboard's Insights page and by the planner's attribution line.
+// the dashboard and by the planner's attribution line.
 
 /** The vendor or family of a model whose name tells none, a group of its own. */
 export const UNKNOWN_GROUP = "unknown";
@@ -21,3 +21,9 @@ export function vendorAndFamilyOf(model: string | null): { vendor: string; famil
   const known = MODEL_PREFIXES.find(({ prefixes }) => prefixes.some((prefix) => `${name}-`.startsWith(`${prefix}-`)));
   return { vendor: known?.vendor ?? UNKNOWN_GROUP, family: known?.family ?? UNKNOWN_GROUP };
 }
+
+/** A reseller's prefix on a model's name: a path such as `anthropic/`, or Bedrock's `us.anthropic.`. */
+const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
+
+/** The vendor that made a model, whoever served it; `UNKNOWN_GROUP` when its name tells none. */
+export const makerOf = (model: string | null): string => vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "") ?? null).vendor;

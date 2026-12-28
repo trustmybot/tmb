@@ -37,6 +37,7 @@ import {
   repoRead,
   ReviewedDelivery,
   runAmountCell,
+  recorderOf,
   runAuthor,
   runDurationCell,
   runModelText,
@@ -256,10 +257,11 @@ const taskCell = entityLink('task', 'task_id', 'task_title');
 /** A column that says nothing of a remote check, which no agent runs: its cell is empty there. */
 const localOnly = (column: Column): Column => ({ ...column, cell: (r) => (isRemoteCheck(r) ? null : column.cell!(r)) });
 
-/** Who ran the row; null when it names no one. */
+/** Who ran the row; null when it names no one. A check's maker is who recorded it. */
 function whoRan(r: Row): Author | null {
   if (!r['role']) return null;
-  return isCheck(r) && hostOf(actorOf(r)) === null ? namedAuthor(String(r['role'])) : runAuthor(r);
+  if (!isCheck(r)) return runAuthor(r);
+  return hostOf(actorOf(r)) === null ? namedAuthor(String(r['role'])) : recorderOf(r);
 }
 
 export const RUN_LIST_COLUMNS: Column[] = [

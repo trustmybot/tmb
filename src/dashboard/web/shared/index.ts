@@ -5,7 +5,7 @@ export { AfterApp, AppLogo } from './AppLogo.tsx';
 export { agentAuthor, type Author, AuthorCell, AuthorChip, AuthorLine, AuthorName, authorName, authorOf, authorText, isPlanner, namedAuthor, PLANNER, recorderOf, runAuthor } from './Author.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
-export { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
+export { EntryRow, modelAndApi, MARKER, MarkerTile } from './EntryRow.tsx';
 export { EntryKind } from './EntryKind.tsx';
 export { entryHref, FoldsProvider, useFold, useFolds } from './folds.tsx';
 export { Facts, joinedFacts } from './Facts.tsx';

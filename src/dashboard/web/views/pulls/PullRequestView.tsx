@@ -158,7 +158,7 @@ function PullRequestSidebar({ detail }: { detail: PullRequestDetail }) {
           { term: 'Checks', detail: <ChecksCell row={pull} /> },
           { term: 'Review Decision', detail: pull['review_decision'] ? capitalized(String(pull['review_decision'])) : MUTED_DASH },
           ...(pull['auto_merge'] ? [{ term: 'Auto-merge', detail: `on (${String(pull['auto_merge'])})` }] : []),
-          { term: 'Author', detail: author === null ? MUTED_DASH : <AuthorLine author={author} withApp inText /> },
+          { term: 'Author', detail: author === null ? MUTED_DASH : <AuthorLine author={author} inText /> },
           {
             term: 'Labels',
             detail: pull['labels'] === null ? <span className="text-fg-muted">{NOT_READ}</span> : labels.length === 0 ? MUTED_DASH : <span className="flex flex-wrap gap-1">{labels.map((label) => <Label key={label}>{label}</Label>)}</span>,

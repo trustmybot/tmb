@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LiveRun, LiveSession } from '../../api/index.ts';
-import { AfterApp, agentAuthor, AppLogo, AuthorChip, AuthorName, Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, isAppInWords, PLANNER, ReviewedDelivery, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
+import { agentAuthor, AuthorChip, AuthorName, Badge, capitalized, ENTITY_LINK, hrefFor, joinedFacts, PLANNER, ReviewedDelivery, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 import { runState } from './runState.ts';
 
@@ -25,8 +25,8 @@ function placeWords({ launch_folder: folder, repos }: LiveSession, inWorkspace: 
 
 function RunRow({ run, now }: { run: LiveRun; now: number }) {
   const { status, words } = runState(run, now);
-  const author = agentAuthor({ role: run.role, host: run.host, session: run.author_session, words: capitalized(run.role) });
-  const modelAndEffort = [runModelText(run.model, run.requested_model) ?? MODEL_NOT_RECORDED, run.effort && `${run.effort} effort`].filter(Boolean).join(' · ');
+  const author = agentAuthor({ role: run.role, host: run.host, session: run.author_session, ranOn: run, words: capitalized(run.role) });
+  const ranOn = joinedFacts([runModelText(run.model, run.requested_model) ?? MODEL_NOT_RECORDED, run.effort ? `${run.effort} effort` : null, run.api]);
   return (
     <BoxRow
       data-live-run={run.id}
@@ -56,9 +56,7 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
             </a>
           )}
         </span>
-        <span className="block break-words text-xs text-fg-muted">
-          <AfterApp host={run.host}>{modelAndEffort}</AfterApp>
-        </span>
+        <span className="block break-words text-xs text-fg-muted">{ranOn}</span>
         {run.issue_id !== null && (
           <a href={hrefFor('issue', run.issue_id)} className={`${ENTITY_LINK} block truncate text-xs`} title="Issue">
             {run.issue_title || run.issue_id}
@@ -72,12 +70,16 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
   );
 }
 
-function RunCard({ heading, note, runs, now }: { heading: ReactNode; note: ReactNode; runs: readonly LiveRun[]; now: number }) {
+/** `logo` stands beside both rows of the card's heading: `heading`, then `note`. */
+function RunCard({ logo, heading, note, runs, now }: { logo?: ReactNode; heading: ReactNode; note: ReactNode; runs: readonly LiveRun[]; now: number }) {
   return (
     <Box className="min-w-0" data-live-session="">
-      <BoxHeader className="space-y-1">
-        {heading}
-        <p className="text-xs text-fg-muted">{note}</p>
+      <BoxHeader className="flex items-center gap-2.5">
+        {logo}
+        <div className="min-w-0 flex-1 space-y-1">
+          {heading}
+          <p className="text-xs text-fg-muted">{note}</p>
+        </div>
       </BoxHeader>
       {runs.length === 0 ? <BoxRow className="text-sm text-fg-muted">No agent is running under it.</BoxRow> : runs.map((run) => <RunRow key={run.id} run={run} now={now} />)}
     </Box>
@@ -91,9 +93,9 @@ export function SessionCard({ session, runs, now, inWorkspace }: { session: Live
   const signal = session.live_by === null ? null : LIVE_SIGNALS[session.live_by];
   return (
     <RunCard
+      logo={<AuthorChip author={agentAuthor({ role: session.role, host: session.host, session, ranOn: session.ran_on })} size="medium" />}
       heading={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {isPlanner ? <AppLogo host={session.host} size="small" isNamedBeside={isAppInWords(session)} /> : <Avatar author={session.role} size="small" />}
           <h3 className="text-sm font-semibold text-fg">{isPlanner ? sessionWords(session) : <SessionName session={session} />}</h3>
           {signal !== null && (
             <span title={signal.title} data-live-by={session.live_by}>

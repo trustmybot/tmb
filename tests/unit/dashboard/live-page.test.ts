@@ -21,14 +21,14 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000)
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
 const NOT_LIVE = { live: false, live_by: null } as const;
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", on_api: false, ran_on: null, role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
-  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), author_session: null, ...extra,
+  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), author_session: null, maker: "OpenAI", api: null, ...extra,
 });
 const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", pull_request: null, repo: null,
-  run_id: "1", run_role: "worker", run_host: "codex", run_session: null, run_outcome: null, run_ended_at: null, ...extra,
+  run_id: "1", run_role: "worker", run_host: "codex", run_ran_on: { maker: "OpenAI", api: null }, run_session: null, run_outcome: null, run_ended_at: null, ...extra,
 });
 const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown, inWorkspace: false }));
@@ -36,7 +36,7 @@ const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(L
 describe("the Live page", () => {
   const html = render(work({
     sessions: [session("A", "claude-code", { name: "Dashboard", address: "dashboard" }), session("B", "codex", { repos: ["api"] })],
-    runs: [run("1", "A", { host: "claude-code" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
+    runs: [run("1", "A", { host: "claude-code", maker: "Anthropic", api: "OpenRouter API" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
     tasks: [task(), task({ id: "T2", title: "Task 2", state: "in_review", run_id: "2", run_role: "reviewer" }), task({ id: "T4", title: "Task 4", run_id: "4", run_outcome: "stopped", run_ended_at: ago(5) })],
   }));
   const text = textOf(html);
@@ -51,16 +51,27 @@ describe("the Live page", () => {
     expect(text).not.toContain("Planner");
   });
 
-  test("a session of another role keeps its role's icon and word, with the bare logo before its name", () => {
-    const worker = card({ role: "worker", name: "Dashboard" }, "codex");
-    expect(worker).toMatch(/lucide-code-xml.*<h3[^>]*><span role="img" aria-label="Codex" title="Codex"[^>]*><svg.*<\/svg><\/span>Dashboard<\/h3>/s);
+  test("a session of another role has its model's maker's logo and its role in words, with its app's bare logo before its name", () => {
+    const worker = card({ role: "worker", name: "Dashboard", ran_on: { maker: "Google", api: null } }, "codex");
+    expect(worker).toMatch(/<span role="img" aria-label="Google" title="Google" data-maker-logo="Google" class="[^"]*size-10[^"]*">.*<h3[^>]*><span role="img" aria-label="Codex" title="Codex"[^>]*><svg.*<\/svg><\/span>Dashboard<\/h3>/s);
     expect(textOf(worker)).toContain("Worker · No repo · started ");
   });
 
   test("heads each planner's card with its app's logo on the chip and its name, and no app or model in words", () => {
     expect([...html.matchAll(/<h3.*?<\/h3>/gs)].map(([found]) => textOf(found))).toEqual(["Dashboard", "Codex", "No session recorded"]);
-    expect(card({ name: "Dashboard" })).toMatch(/<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code" class="[^"]*size-5[^"]*"><svg.*<h3[^>]*>Dashboard<\/h3>/s);
+    expect(card({ name: "Dashboard" })).toMatch(/<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code" class="[^"]*size-10[^"]*"><svg.*<h3[^>]*>Dashboard<\/h3>/s);
     expect(card({ name: "Dashboard" })).not.toContain("lucide-cpu");
+  });
+
+  test("the logo stands beside both rows of the heading: the name, then the details", () => {
+    expect(card({ name: "Dashboard" })).toMatch(/<header class="[^"]*\bflex items-center\b[^"]*"><span role="img"[^>]*><svg[^>]*><path[^>]*><\/path><\/svg><\/span><div class="[^"]*"><div class="[^"]*"><h3.*<\/div><p class="text-xs/s);
+  });
+
+  test("a planner's card is marked only when its session is billed by the API", () => {
+    const billed = card({ name: "Dashboard", on_api: true });
+    expect(billed).toContain('<span role="img" aria-label="Claude Code, billed by the API" title="Claude Code, billed by the API"');
+    expect(billed).toContain("data-api-border");
+    expect(card({ name: "Dashboard" })).not.toMatch(/data-api-border|billed by the API/);
   });
 
   test("names a session with no name by its short name, and one with neither by its app", () => {
@@ -83,12 +94,15 @@ describe("the Live page", () => {
     expect(heading({ name: "You" })).toBe("bro “You”");
   });
 
-  test("each run has its role, its app's bare logo, model, effort, linked task, its issue and hours and minutes", () => {
-    for (const words of ["Worker", "Reviewer", "gpt-x · high effort", "The issue", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
-    for (const [id, app] of [["1", "Claude Code"], ["2", "Codex"]]) {
+  test("each run has its model's maker's logo, its role, model, effort, the API that billed it, linked task, its issue and hours and minutes", () => {
+    for (const words of ["Worker", "Reviewer", "gpt-x · high effort · OpenRouter API", "The issue", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
+    for (const [id, label, isMarked] of [["1", "Anthropic, billed by the API", true], ["2", "OpenAI", false]] as const) {
       const row = html.slice(html.indexOf(`data-live-run="${id}"`));
-      expect(row.slice(0, row.indexOf("gpt-x"))).toMatch(new RegExp(`<span role="img" aria-label="${app}" title="${app}"[^>]*><svg[^>]*>.*</svg></span>$`, "s"));
-      expect(textOf(row.slice(0, row.indexOf("gpt-x")))).not.toContain(app);
+      const title = row.slice(0, row.indexOf("gpt-x"));
+      expect(title).toContain(`<span role="img" aria-label="${label}" title="${label}"`);
+      expect(title.includes("data-api-border")).toBe(isMarked);
+      expect(title).not.toContain("data-app-logo");
+      expect(textOf(title)).not.toMatch(/API|OpenAI|Anthropic/);
     }
     expect(html).toContain('href="#/tasks/T1"');
     expect(html.slice(0, html.indexOf("<table"))).toContain('href="#/issues/I1"');
@@ -114,15 +128,15 @@ describe("the Live page", () => {
     expect(html.indexOf('data-live-run="3"')).toBeGreaterThan(html.indexOf("No session recorded"));
   });
 
-  test("the table gives each task its state and its latest run's role, app and state", () => {
+  test("the table gives each task its state and its latest run's maker's logo, role and state", () => {
     const table = textOf(html.slice(html.indexOf("<table")));
-    for (const words of ["Task 1", "in review", "The issue", "Reviewer ", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
+    for (const words of ["Task 1", "in review", "The issue", "Reviewer", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
     expect(table).not.toContain("Codex");
-    expect(html.slice(html.indexOf("<table"))).toMatch(/lucide-search-code.*Reviewer <span role="img" aria-label="Codex" title="Codex"/s);
+    expect(html.slice(html.indexOf("<table"))).toMatch(/<span role="img" aria-label="OpenAI" title="OpenAI".*Reviewer/s);
   });
 
   test("a planner's own run and a task it ran last show its app's logo on the chip and its session's name, or Planner with no session", () => {
-    const own = { address: "dashboard", host: "codex", name: "Dashboard", started_at: ago(180), told_by: "name" } as const;
+    const own = { address: "dashboard", host: "codex", name: "Dashboard", started_at: ago(180), told_by: "name", on_api: false } as const;
     const planner = { role: "planner", host: "codex" };
     const shown = (session: typeof own | null) => render(work({ runs: [run("1", null, { ...planner, author_session: session })], tasks: [task({ run_id: "9", run_role: "planner", run_session: session })] }));
     for (const [session, name] of [[own, "Dashboard"], [null, "Planner"]] as const) {

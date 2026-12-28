@@ -27,8 +27,8 @@ export function hrefFor(kind: EntityKind, id: unknown): string {
   }
 }
 
-/** A row's author, a subagent with its app. */
-export const authorCell = (r: Row) => <AuthorCell author={authorOf(r)} withApp />;
+/** A row's author. */
+export const authorCell = (r: Row) => <AuthorCell author={authorOf(r)} />;
 
 export const entityLink = (kind: EntityKind, idKey: string, labelKey: string = idKey) => (r: Row) =>
   r[idKey] === null || r[idKey] === undefined || r[idKey] === '' ? (

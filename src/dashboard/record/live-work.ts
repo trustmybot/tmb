@@ -2,9 +2,10 @@
 import type { LiveSignal, RunSigns } from "../../engine/index.ts";
 import type { NamedSession } from "./named-sessions.ts";
 import type { BoundPullRequest } from "./pull-request-reads.ts";
+import type { RanOn } from "./ran-on.ts";
 
 /** A run with no end in the record; `session_id` is null when the record names no session for it. */
-export type LiveRun = RunSigns & {
+export type LiveRun = RunSigns & RanOn & {
   id: string;
   session_id: string | null;
   role: string;
@@ -25,8 +26,9 @@ export type LiveRun = RunSigns & {
  * An open host session, or an ended one that a run without an end still names; `repos` are those of its tasks and runs, none in a
  * project of one repo. `launch_folder` is the folder it was launched in, relative to the project root, `.` for the root,
  * null when the record has none. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
+ * `ran_on` is what the run claimed by a session of another role than the planner ran on; null for a planner's.
  */
-export type LiveSession = NamedSession & { id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
+export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
 
 /** A task in progress or in review with its latest run; `run_open` tells whether that run is among the live ones. */
 export type LiveTask = {
@@ -40,6 +42,8 @@ export type LiveTask = {
   run_id: string | null;
   run_role: string | null;
   run_host: string | null;
+  /** What the latest run ran on; null with no run. */
+  run_ran_on: RanOn | null;
   /** The session of a latest run that is a planner's own. */
   run_session: NamedSession | null;
   run_outcome: string | null;

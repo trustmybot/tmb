@@ -415,9 +415,9 @@ describe("a pull request's issues and tasks", () => {
     const [own, onBranch] = queries.pullRequestDetail(ids.branch)!.tasks;
     expect(onBranch).toEqual({
       id: ids.branchTask, title: "On the branch", state: "in_progress", kind: listed.kind, intent: null, commit_sha: "abcdef1234567", agent_runs: 3, tokens: listed.tokens, amount: listed.amount, closed_at: null,
-      host: "antigravity", model: "opus", requested_model: "best", work_ms: 360_000, issue: { id: ids.issue, title: "The goal", state: "open" },
+      maker: "Anthropic", api: null, model: "opus", requested_model: "best", work_ms: 360_000, issue: { id: ids.issue, title: "The goal", state: "open" },
     } as never);
-    expect(own).toMatchObject({ id: ids.ownTask, agent_runs: 0, host: null, model: null, requested_model: null, work_ms: null, commit_sha: null });
+    expect(own).toMatchObject({ id: ids.ownTask, agent_runs: 0, maker: null, api: null, model: null, requested_model: null, work_ms: null, commit_sha: null });
   });
 
   test("each task is one closed entry, as a run of the task's page is: marker, the word Task, its title linking to it, its state in icon and word, the facts the record holds and no other, and its issue", () => {
@@ -429,7 +429,8 @@ describe("a pull request's issues and tasks", () => {
       { state: "in_progress", text: `|Task|Own pull request|${IN_PROGRESS}|Issue |The goal|` },
       { state: "in_progress", text: `|Task|On the branch|${IN_PROGRESS}|opus · took 6 min · 1 run · |abcdef1| · |Issue |The goal|` },
     ]);
-    expect(section).toContain('<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code"');
+    expect(section).toContain('<span role="img" aria-label="Anthropic" title="Anthropic" data-maker-logo="Anthropic"');
+    expect(section.split('role="img"')).toHaveLength(2);
     expect(section).toContain(`<a href="#/tasks/${ids.branchTask}" title="On the branch"`);
     expect(section).toContain(`href="#/issues/${ids.issue}"`);
     expect(section).toContain("octicon-");

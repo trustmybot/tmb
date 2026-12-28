@@ -1,12 +1,14 @@
-// Who a session is to a person: the name its host shows, its address and its host, and what tells it from another session of that name.
-import { oneWordName, type Session, type Store } from "../../engine/index.ts";
+// Who a session is to a person: the name its host shows, its address and its host, and what tells it from another session of that name;
+// and what the run of an agent that is no planner ran on.
+import { type Actor, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
+import { NOT_RECORDED, type RanOn, ranOn } from "./ran-on.ts";
 
 /**
  * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
  * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
- * One with no address is told by `started_at` in its place.
+ * One with no address is told by `started_at` in its place. `on_api` says that it is billed by the API.
  */
-export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address" };
+export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address"; on_api: boolean };
 
 /** Two names that differ only in case, spaces or marks are one to a reader. */
 function nameKey({ hostName, name, host }: Session): string {
@@ -21,9 +23,12 @@ function toldBy({ host }: Session, namesakes: readonly Session[]): NamedSession[
   return isElsewhere ? "app" : "name";
 }
 
+const ranOnOfRun = (run: ReturnType<Store["getRun"]>): RanOn => (run === null ? NOT_RECORDED : ranOn({ ...run, requested_model: run.requestedModel }));
+
 export class NamedSessions {
   /** By the id asked for and by its newest one, so an id asked for again runs no query. */
   private readonly known = new Map<string, NamedSession | null>();
+  private readonly claimed = new Map<string, RanOn>();
   private namesakes: ReadonlyMap<string, readonly Session[]> | null = null;
 
   constructor(private readonly store: Store) {}
@@ -43,10 +48,24 @@ export class NamedSessions {
     return named;
   }
 
+  /** What the agent that acted ran on: its own run's, `runId` when the entry names one, else the run its session claimed; null for a planner and for whoever is no agent. */
+  ranOnOf(actor: Actor | null, runId: string | null): RanOn | null {
+    if (actor?.kind !== "agent" || actor.role === PLANNER_ROLE) return null;
+    if (runId !== null) return ranOnOfRun(this.store.getRun(runId));
+    return actor.session === undefined ? NOT_RECORDED : this.ranOnOfClaimed(actor.session);
+  }
+
+  /** What the run a session claimed as its own ran on. */
+  ranOnOfClaimed(sessionId: string): RanOn {
+    const held = this.claimed.get(sessionId) ?? ranOnOfRun(this.store.claimedRun(sessionId));
+    this.claimed.set(sessionId, held);
+    return held;
+  }
+
   private read(id: string): NamedSession | null {
     const session = this.store.getSession(id);
     if (session === null) return null;
-    return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)) };
+    return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), on_api: session.billing === "api" };
   }
 
   /** The project's other sessions of this name, each clear's chain as its newest one. */

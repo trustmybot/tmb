@@ -1,5 +1,5 @@
 import { type IssueDetail, type IssueOptions, type Row, useIssueChoices } from '../../api/index.ts';
-import { type Author, AuthorLine, authorOf, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
+import { type Author, AuthorLine, authorOf, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, isPlanner, listValues, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
@@ -21,8 +21,8 @@ const Assignee = ({ name }: { name: string }) => (
   </span>
 );
 
-/** What tells one participant from another: a planner by its session, or by its app when none is named, anyone else by name. */
-const participantKey = ({ name, words, agent }: Author): string => (agent?.session ? JSON.stringify(agent.session) : words === name ? name : `${words} ${agent?.host ?? ''}`);
+/** What tells one participant from another: a planner by its session, or by its app when none is named, a subagent by its role and what it ran on, anyone else by name. */
+const participantKey = (author: Author): string => JSON.stringify([author.name, author.agent && (isPlanner(author) ? (author.agent.session ?? author.agent.host) : author.agent.ranOn)]);
 
 /** Everyone who wrote on the issue, each once, in the order they first did. */
 const participantsOf = (rows: readonly Row[]): Map<string, Author> => {
@@ -97,7 +97,7 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
         </span>
       </Section>
       <Section title="Recorded By">
-        <span className="text-fg">{recorder === null ? '—' : <AuthorLine author={recorder} withApp inText />}</span>
+        <span className="text-fg">{recorder === null ? '—' : <AuthorLine author={recorder} inText />}</span>
       </Section>
       <Section title="Id">
         <code className="font-mono break-all text-fg">{String(issue['id'])}</code>

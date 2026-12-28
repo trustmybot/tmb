@@ -2,7 +2,7 @@ export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRole
 export { ABANDONED, APPROVED, type Billing, BILLINGS, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, FAILED_CHECK_PLACES, type FailedCheckPlace, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, PRIORITY_FIELD, priorityIn, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, MILESTONE_STATES, OPEN, PANEL_REPORT, RENAMED_STATES, REVIEW_STRATEGIES, type ReviewStrategy, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, AMOUNT_SOURCES, type AmountSource, EFFORT_SOURCES, type EffortSource, isDay, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, unwritableRecord } from "./open.ts";
 export { agentFamilyOf, type Attribution, type AttributionColumns, attributionColumns, CODE_FENCE, attributionLines, attributionOf, authorName, DECIDED_BY, type DecidedBy, localAgentFamilyOf, readAttribution, readOwnAttribution, writeAttribution } from "./attribution.ts";
-export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts";
+export { makerOf, MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts";
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
@@ -140,7 +140,7 @@ export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
 export { pricesModel, type Spent, spentOf } from "./spending.ts";
 export type { ComparedRange, RepoCompared } from "./compared-commits.ts";
 export type { StartChecksState } from "./start-checks.ts";
-export { type Amount, type AmountLine, amountOf, amountSourceOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf } from "./amounts.ts";
+export { type Amount, type AmountLine, amountOf, amountSourceOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf, vendorOf } from "./amounts.ts";
 export { vendorReportedCostOf } from "./host-report.ts";
 export { isAfterMerge, issueWorkDone, reopenedBy, tasksMergedAt } from "./issue-work.ts";
 export { metOutcomes, newlyMet, type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes, unticked } from "./required-outcomes.ts";

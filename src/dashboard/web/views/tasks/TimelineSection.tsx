@@ -1,7 +1,7 @@
 import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskAmountTotal, TaskDetail, TaskReview } from '../../api/index.ts';
-import { agentAuthor, AmountBreakdown, amountOf, type Author, AuthorChip, AuthorName, authorOf, Avatar, Badge, branchPlace, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, hostAndModel, isExplained, isPlanner, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runAuthor, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
+import { agentAuthor, AmountBreakdown, amountOf, type Author, AuthorChip, AuthorName, authorOf, Badge, branchPlace, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, modelAndApi, isExplained, isPlanner, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runAuthor, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
@@ -73,7 +73,7 @@ function drawnRun(name: ReactNode, marker: ReactNode, run: Row): Drawn {
         <Badge value={run['ended_at'] ? (run['outcome'] ?? 'ended') : 'running'} />
       </>
     ),
-    facts: [run['stop_cause'] ? statusText(run['stop_cause']) : null, hostAndModel(run)],
+    facts: [run['stop_cause'] ? statusText(run['stop_cause']) : null, modelAndApi(run)],
     run,
     details: <RunDetails run={run} />,
   };
@@ -84,10 +84,11 @@ function findingsText(findings: ReviewFinding[]): string {
   return `${counted(findings.length, 'finding')}${blocking > 0 ? `, ${blocking} blocking` : ''}`;
 }
 
-/** Who gave the review: the planner for its ruling on a panel, else a reviewer. */
+/** Who gave the review: the planner for its ruling on a panel, else a reviewer, by its run. */
 function reviewAuthor(review: TaskReview): Author {
   const by = authorOf(review);
-  return by && isPlanner(by) ? by : agentAuthor({ role: 'reviewer', host: null, session: null });
+  if (by && isPlanner(by)) return by;
+  return review.run ? runAuthor(review.run) : agentAuthor({ role: 'reviewer', host: null, session: null, ranOn: null });
 }
 
 /** A review by its number and verdict, or a panel reviewer's report or answer, which has neither, as `number` null. */
@@ -108,7 +109,7 @@ function drawnReview(number: number | null, review: TaskReview, usageIn: string 
         {review.shared_with === null ? null : <span>review covering {counted(review.shared_with, 'task')}</span>}
       </>
     ),
-    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, review.run && hostAndModel(review.run), usageIn && `same run as ${usageIn}, its tokens counted there`],
+    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, review.run && modelAndApi(review.run), usageIn && `same run as ${usageIn}, its tokens counted there`],
     run: usageIn === null ? review.run : null,
     details: <ReviewDetails review={review} />,
   };
@@ -191,7 +192,7 @@ function drawnRemoteCheck(check: FailedRemoteCheck, taskId: string): Drawn {
 function drawn(entry: TimelineEntry, taskId: string): Drawn {
   switch (entry.kind) {
     case 'work':
-      return drawnRun(`Work ${entry.number}`, <Avatar author="worker" size={MARKER.avatar} />, entry.run);
+      return drawnRun(`Work ${entry.number}`, <AuthorChip author={runAuthor(entry.run)} size={MARKER.avatar} />, entry.run);
     case 'review':
       return drawnReview(entry.number, entry.review, entry.usageIn);
     case 'panel_report':

@@ -40,7 +40,7 @@ export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
               DASH
             ),
           },
-          { term: 'Recorded By', detail: recorder === null ? DASH : <AuthorLine author={recorder} withApp inText /> },
+          { term: 'Recorded By', detail: recorder === null ? DASH : <AuthorLine author={recorder} inText /> },
           { term: 'Created', detail: <RelativeTime value={task['created_at']} /> },
           { term: 'Updated', detail: <RelativeTime value={task['updated_at']} /> },
         ]}

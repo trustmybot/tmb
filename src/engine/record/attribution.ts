@@ -3,7 +3,7 @@
 // agents post with any tool, so the record learns this from the text itself, read by the syncer and by
 // the issue tools. This module owns the two lines, their address, and reading and writing them. A
 // post's text comes from the remote and is untrusted: every pattern is anchored with bounded repeats, so matching stays linear.
-import { vendorAndFamilyOf } from "./model-names.ts";
+import { makerOf } from "./model-names.ts";
 import { ValueError } from "./values.ts";
 
 export const DECIDED_BY = ["human", "planner"] as const;
@@ -93,13 +93,9 @@ export function writeAttribution(text: string, { decidedBy, family }: Attributio
 /** The family a planner's line names for each vendor's models. */
 const FAMILY_BY_VENDOR: Readonly<Record<string, string>> = { Anthropic: "Claude", OpenAI: "Codex", Google: "Gemini" };
 
-/** A reseller's prefix on a model's name: a path such as `anthropic/`, or Bedrock's `us.anthropic.`. */
-const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
-
 /** The family of an agent's model, else `hostFamily` when no model is named or its name tells no vendor. */
 export function agentFamilyOf<Host extends string | null>(model: string | null | undefined, hostFamily: Host): string | Host {
-  const { vendor } = vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "") ?? null);
-  return FAMILY_BY_VENDOR[vendor] ?? hostFamily;
+  return FAMILY_BY_VENDOR[makerOf(model ?? null)] ?? hostFamily;
 }
 
 /**

@@ -7,7 +7,7 @@ const REPO_COLUMN: Column = { key: 'repo', header: 'Repo' };
 const latestRun = (r: Row) => {
   const task = r as LiveTask;
   if (task.run_role === null) return <span className="text-fg-muted">No run yet</span>;
-  return <AuthorLine author={agentAuthor({ role: task.run_role, host: task.run_host, session: task.run_session, words: capitalized(task.run_role) })} withApp />;
+  return <AuthorLine author={agentAuthor({ role: task.run_role, host: task.run_host, session: task.run_session, ranOn: task.run_ran_on, words: capitalized(task.run_role) })} />;
 };
 
 function columns(open: ReadonlyMap<string, LiveRun>, now: number, withRepo: boolean): Column[] {

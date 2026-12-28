@@ -1,14 +1,12 @@
-// Icons from Lucide (lucide.dev, ISC licence) for tmb's built-in agent roles and from Tabler for the user, all the user's picks.
+// Icons from Lucide (lucide.dev, ISC licence) for a planner whose app has no logo and from Tabler for the user, both the user's picks.
 import type { ComponentType, SVGProps } from 'react';
-import { CodeXml, Cpu, SearchCode } from 'lucide-react';
+import { Cpu } from 'lucide-react';
 import { UserHexagonIcon } from './UserHexagonIcon.tsx';
 
 type RoleIcon = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
 
 export const ROLE_ICONS: Readonly<Record<string, RoleIcon>> = {
   planner: Cpu,
-  worker: CodeXml,
-  reviewer: SearchCode,
   human: UserHexagonIcon,
 };
 

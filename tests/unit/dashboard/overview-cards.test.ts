@@ -113,6 +113,8 @@ const run = (id: string, running: boolean, extra: Record<string, unknown> = {}):
     task_title: `Task ${id}`,
     host: "claude-code",
     model: "opus",
+    maker: "Anthropic",
+    api: null,
     started_at: new Date(now - 125_000).toISOString(),
     ended_at: running ? null : new Date(now - 60_000).toISOString(),
     outcome: running ? null : "finished",
@@ -121,15 +123,26 @@ const run = (id: string, running: boolean, extra: Record<string, unknown> = {}):
 };
 
 describe("Live activity", () => {
-  test("a running row has the running badge, its role, linked task, its app's bare logo and model, and an elapsed time", () => {
+  test("a running row has the running badge, its model's maker's logo, its role, linked task and model, and an elapsed time", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("a", true), run("b", false)], error: null } }));
     expect(html).toContain('href="#/tasks/task-a"');
-    expect(html).toMatch(/<span role="img" aria-label="Claude Code" title="Claude Code"[^>]*><svg[^>]*><path[^>]*><\/path><\/svg><\/span>opus</);
+    expect(html).toContain('<span role="img" aria-label="Anthropic" title="Anthropic" data-maker-logo="Anthropic"');
+    expect(html).toContain(">opus</span>");
+    expect(html).not.toContain("data-app-logo");
     expect(textOf(html)).not.toMatch(/claude/i);
     expect(html).toContain('data-status-tone="run"');
     expect(html).toContain('class="sr-only">running for 2 minutes<');
     expect(textOf(html)).toContain("finished");
     expect(textOf(html)).toContain("ended");
+  });
+
+  test("a run billed by the API says which after its model and is marked on its chip, and its title does not", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("f", true, { model: "anthropic/claude-opus-5-6", api: "OpenRouter API" })], error: null } }));
+    expect(textOf(html, "|")).toContain("|anthropic/claude-opus-5-6 · OpenRouter API|");
+    expect(textOf(html).split("API")).toHaveLength(2);
+    expect(html).toContain('aria-label="Anthropic, billed by the API"');
+    expect(html.split("data-api-border")).toHaveLength(2);
+    expect(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("g", true)], error: null } }))).not.toMatch(/API|data-api-border/);
   });
 
   test("a run whose model is not reported yet shows it as asked for, not as run on", () => {

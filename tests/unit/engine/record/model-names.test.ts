@@ -1,6 +1,6 @@
 // A model's vendor and family, read from how its name begins.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { vendorAndFamilyOf } from "../../../../src/engine/record/index.ts";
+import { makerOf, vendorAndFamilyOf } from "../../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -17,4 +17,17 @@ test.each([
   [null, "unknown", "unknown"],
 ])("%s is of vendor %s and family %s", (model, vendor, family) => {
   expect(vendorAndFamilyOf(model)).toEqual({ vendor, family });
+});
+
+test.each([
+  ["anthropic/claude-opus-5-6", "Anthropic"],
+  ["us.anthropic.claude-sonnet-5", "Anthropic"],
+  ["gpt-oss:20b", "OpenAI"],
+  ["openai/gpt-oss-120b", "OpenAI"],
+  ["google/gemini-3-pro", "Google"],
+  ["opus", "Anthropic"],
+  ["deepseek/deepseek-v4", "unknown"],
+  [null, "unknown"],
+])("%s is made by %s, whoever serves it", (model, maker) => {
+  expect(makerOf(model)).toBe(maker);
 });

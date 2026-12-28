@@ -286,4 +286,44 @@ describe("who made a row", () => {
     expect(one(runs, made.ownRun)).toMatchObject({ role: "planner", author_session: session });
     expect(one(runs, made.workerRun)).toMatchObject({ role: "worker", author_session: null });
   });
+
+  test("a run and what its agent recorded carry the maker of its model, whoever served it, and the API that billed it, and a planner's session whether the API bills it", async () => {
+    const made = onRecordAt(projectDir(), (store) => {
+      const planner: Actor = { kind: "agent", role: "planner", host: "codex", session: store.openSession({ host: "codex", hostSessionId: "by-api", role: "planner", billing: "api" }) };
+      const worker: Actor = { kind: "agent", role: "worker", host: "codex" };
+      const issueId = store.createIssue(planner, { title: "Made on the API", body: "" });
+      store.appendComment(worker, { issueId, kind: "note", body: "Tied to no run." });
+      const runOn = (model: string | null, billing: "api" | "subscription" | null, provider: string | null, requestedModel?: string) => {
+        const taskId = store.appendTask(planner, { issueId, title: `On ${model}` });
+        const id = store.appendRun(planner, { taskId, role: "worker", requestedModel, billing });
+        store["log"].db.query("UPDATE runs SET model = ?, provider = ? WHERE id = ?").run(model, provider, id);
+        return { id, taskId };
+      };
+      const cases = [
+        [runOn("anthropic/claude-opus-5-6", null, "openrouter"), { maker: "Anthropic", api: "OpenRouter API" }],
+        [runOn("gpt-oss:20b", null, "ollama"), { maker: "OpenAI", api: null }],
+        [runOn("gemini-3-pro", "api", "gemini"), { maker: "Google", api: "Google API" }],
+        [runOn("claude-opus-5-6", "subscription", "firstParty"), { maker: "Anthropic", api: null }],
+        [runOn("claude-opus-5-6", "api", "firstParty"), { maker: "Anthropic", api: "Anthropic API" }],
+        [runOn("mystery-1", "api", "some-cloud"), { maker: "unknown", api: "API" }],
+        [runOn(null, "api", null, "opus"), { maker: "Anthropic", api: "API" }],
+        [runOn(null, null, null), { maker: null, api: null }],
+      ] as const;
+      const [{ id: runId, taskId }] = cases[0];
+      const checkId = store.appendCheckRun(worker, { taskId, commitSha: "a".repeat(40) });
+      writeGateDecision(store, worker, { event: "PreToolUse", decision: "deny", reason: "", runId });
+      return { issueId, taskId, checkId, cases };
+    }, false);
+    const runs = await api<Row[]>("runs");
+    for (const [{ id }, ranOn] of made.cases) expect(runs.find((run) => run.id === id)).toMatchObject(ranOn);
+    expect(runs[0]).not.toHaveProperty("provider");
+    const own = { author_ran_on: made.cases[0][1] };
+    expect((await api<Row[]>("checks")).find((check) => check.id === made.checkId)).toMatchObject(own);
+    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject(own);
+    const issue = await api<IssueDetail>(`issues/${made.issueId}`);
+    expect(issue.issue).toMatchObject({ author_session: { on_api: true }, author_ran_on: null });
+    expect(issue.comments[0]).toMatchObject({ author_ran_on: { maker: null, api: null } });
+    const tasks = issue.task_groups.flatMap((group) => group.tasks);
+    for (const [{ taskId }, ranOn] of made.cases) expect(tasks.find((task) => task.id === taskId)).toMatchObject(ranOn);
+  });
 });

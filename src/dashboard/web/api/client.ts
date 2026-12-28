@@ -48,8 +48,11 @@ export type AttentionEntry = {
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
 
+/** What a run ran on: its model's maker, `unknown` when the model's name tells none and null with no model recorded, and the API that billed it, null for any other billing. */
+export type RanOn = { maker: string | null; api: string | null };
+
 /** GET /api/live: a run with no end; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it. */
-export type LiveRun = {
+export type LiveRun = RanOn & {
   id: string;
   session_id: string | null;
   role: string;
@@ -70,7 +73,7 @@ export type LiveRun = {
   /** What a review of a whole feature branch judges; any other run has none. */
   delivery?: WorkDelivery;
 };
-export type LiveSession = NamedSession & { id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
+export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
 export type LiveTask = {
   id: string;
   title: string;
@@ -82,6 +85,8 @@ export type LiveTask = {
   run_id: string | null;
   run_role: string | null;
   run_host: string | null;
+  /** What the latest run ran on; null with no run. */
+  run_ran_on: RanOn | null;
   /** The session of a latest run that is a planner's own. */
   run_session: NamedSession | null;
   run_outcome: string | null;
@@ -297,7 +302,7 @@ export interface TaskGroup {
 export type TasksUsage = Pick<PullRequestTask, 'tokens' | 'amount'>;
 
 /** A task as a pull request's page draws it: its state, its agent facts and the issue it serves. A fact the record lacks is null. */
-export interface PullRequestTask extends TitledState {
+export interface PullRequestTask extends TitledState, RanOn {
   kind: string | null;
   intent: string | null;
   commit_sha: string | null;
@@ -305,8 +310,7 @@ export interface PullRequestTask extends TitledState {
   tokens: TaskTokenTotal;
   amount: TaskAmountTotal;
   closed_at: string | null;
-  /** Its newest worker run's. */
-  host: string | null;
+  /** Its newest worker run's, as are its maker and API. */
   model: string | null;
   requested_model: string | null;
   /** How long its ended worker runs took together. */
@@ -470,9 +474,9 @@ export interface FailedRemoteCheck {
 /**
  * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
  * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
- * One with no address is told by `started_at` in its place.
+ * One with no address is told by `started_at` in its place. `on_api` says that it is billed by the API.
  */
-export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: 'name' | 'app' | 'address' | 'app_and_address' };
+export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: 'name' | 'app' | 'address' | 'app_and_address'; on_api: boolean };
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
 export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
 /** The issue or the pull request an outside change was made to. */
@@ -768,6 +772,8 @@ export interface GateRefusal {
   /** The app of the agent it stopped, and the session when that was a planner. */
   by_host: string | null;
   by_session: NamedSession | null;
+  /** What the stopped agent ran on, when it is no planner. */
+  by_ran_on: RanOn | null;
   task: LinkedTask | null;
   at: string;
 }

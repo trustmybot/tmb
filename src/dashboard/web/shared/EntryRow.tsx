@@ -4,9 +4,8 @@ import type { Icon } from '@primer/octicons-react';
 import { type ComponentProps, type ReactNode, useId } from 'react';
 import type { Row } from '../api/index.ts';
 import { Disclosure } from '../ui/index.ts';
-import { AfterApp, AppLogo } from './AppLogo.tsx';
-import { runAuthor } from './Author.tsx';
 import { runModelText } from './columns.tsx';
+import { joinedFacts } from './Facts.tsx';
 import { OwnFolds, useFold, useScrollWhenLinked } from './folds.tsx';
 
 /** Every entry's marker size: `tile` and `icon` repeat the medium Avatar's, for the marker that is not a role's. */
@@ -20,13 +19,8 @@ export const MarkerTile = ({ icon: MarkerIcon }: { icon: Icon }) => (
 
 export const ENTRY_INSET = 'px-4 py-2';
 
-/** What an agent ran on, as one fact: its app's bare logo, then its model; null when the record names neither. */
-export function hostAndModel(run: Row): ReactNode {
-  const host = runAuthor(run).agent!.host;
-  const model = runModelText(run['model'], run['requested_model']);
-  if (!host) return model;
-  return model === null ? <AppLogo host={host} /> : <AfterApp host={host}>{model}</AfterApp>;
-}
+/** What an agent ran on, as one fact: its model, then the API that billed it; null when the record names neither. */
+export const modelAndApi = (run: Row): string | null => joinedFacts([runModelText(run['model'], run['requested_model']), (run['api'] ?? null) as string | null]) || null;
 
 type RailEntryProps = {
   marker: ReactNode;

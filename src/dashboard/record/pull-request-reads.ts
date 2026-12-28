@@ -6,6 +6,7 @@ import type { TaskAmountTotal } from "./amounts.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
 import { NUMBERED_ISSUES_SQL } from "./intents.ts";
 import type { NamedSession } from "./named-sessions.ts";
+import type { RanOn } from "./ran-on.ts";
 
 /**
  * With sync off, a merge tmb finds itself is written on the feature branch alone, so its newest pull
@@ -53,16 +54,16 @@ type Mirrored = {
 /** GET /api/pull-requests: `labels` and `closes`, the numbers of the issues it closes, are null while the syncer has not read them. */
 export type PullRequestRow = Mirrored & Opener & { draft: boolean; labels: string[] | null; closes: number[] | null };
 
-/** Who made the record's row of a pull request, and the session when that was a planner. */
-type Opener = { created_by: Actor | null; author_session: NamedSession | null };
+/** Who made the record's row of a pull request, the session when that was a planner, and what any other agent ran on. */
+type Opener = { created_by: Actor | null; author_session: NamedSession | null; author_ran_on: RanOn | null };
 /** Reads the stored `created_by`. */
 export type OpenerReader = (createdBy: string) => Opener;
 
 type Named = { id: string; title: string; state: string };
 /** What only a pull request's own page reads; the list leaves it out. Each is null while not stored. */
 type DescriptionAndSize = { body: string | null; additions: number | null; deletions: number | null; changed_files: number | null; commit_count: number | null };
-/** A task as a pull request's page draws it: what the Tasks page lists of it, its issue, and its worker's host, model and time. */
-export type PullRequestTask = Named & {
+/** A task as a pull request's page draws it: what the Tasks page lists of it, its issue, and its worker's model and time. */
+export type PullRequestTask = Named & RanOn & {
   /** Null for a task recorded before tasks had a kind. */
   kind: string | null;
   /** Its spec's intent in full; null when the spec holds none. */
@@ -73,8 +74,7 @@ export type PullRequestTask = Named & {
   amount: TaskAmountTotal;
   /** When it was last marked done; null when it is not done or no event tells. */
   closed_at: string | null;
-  /** Its newest worker run's host and models; each null when it has no worker run or the run names none. */
-  host: string | null;
+  /** Its newest worker run's models, as are its maker and API; each null when it has no worker run or the run names none. */
   model: string | null;
   requested_model: string | null;
   /** How long its ended worker runs took together; null when none has ended. */

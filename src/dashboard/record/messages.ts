@@ -7,7 +7,7 @@ import { type NamedSession, NamedSessions } from "./named-sessions.ts";
 
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
 export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
-const THE_USER = { is_user: true, address: null, host: null, name: null, started_at: null, told_by: null } as const satisfies MessageParty;
+const THE_USER = { is_user: true, address: null, host: null, name: null, started_at: null, told_by: null, on_api: null } as const satisfies MessageParty;
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: "issue" | "pull_request"; id: string; title: string };
 /**

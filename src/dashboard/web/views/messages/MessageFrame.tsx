@@ -13,7 +13,7 @@ export function MessageFrame({ sender, to, at, children }: { sender: MessagePart
           <PersonIcon size={16} />
         </span>
       ) : (
-        <AppLogo host={sender.host} size="medium" isNamedBeside={isAppInWords(sender)} />
+        <AppLogo host={sender.host} size="medium" isNamedBeside={isAppInWords(sender)} onApi={sender.on_api} />
       )}
       <div className="min-w-0 flex-1 space-y-1">
         <p className="break-words">

@@ -1,6 +1,5 @@
-// The role tile: tmb shows its logo mark, the user Tabler's user-hexagon and the built-in roles their
-// Lucide icon, every other name its two letters, and
-// the role's name stays in words wherever a tile is shown.
+// The mark of whoever acted: tmb's logo mark, the user's user-hexagon, a planner's app or its own icon, the logo of a
+// subagent's model's maker, every other name's two letters; and the name in words wherever a mark is shown.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ComponentType, type ReactElement } from "react";
@@ -12,50 +11,30 @@ setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const SIZES = ["small", "medium"] as const;
-const ICON_OF = { planner: "lucide-cpu", worker: "lucide-code-xml", reviewer: "lucide-search-code" } as const;
+const PLANNER_ICON = "lucide-cpu";
 
 type Column = { key: string; cell: (r: Record<string, unknown>) => ReactElement };
 let Avatar: ComponentType<{ author: string; size?: (typeof SIZES)[number] }>;
 let RUN_COLUMNS: Column[];
 let authorCell: (r: Record<string, unknown>) => ReactElement;
-let LiveActivity: ComponentType<{ q: { data?: Record<string, unknown>[]; error: Error | null } }>;
 
 beforeAll(async () => {
   ({ Avatar } = await import(path.join(WEB, "shared", "Avatar.tsx")));
   ({ RUN_COLUMNS, authorCell } = await import(path.join(WEB, "shared", "columns.tsx")));
-  ({ LiveActivity } = await import(path.join(WEB, "views", "overview", "LiveActivity.tsx")));
 });
 
 const tile = (author: string, size: (typeof SIZES)[number]) => renderToStaticMarkup(createElement(Avatar, { author, size }));
 
-describe("a built-in role's tile", () => {
-  for (const [role, icon] of Object.entries(ICON_OF)) {
-    for (const size of SIZES) {
-      test(`${role} at ${size} shows Lucide's ${icon.slice(7)} icon and no letters`, () => {
-        const html = tile(role, size);
-        expect(html).toContain(icon);
-        expect(html).toContain("<svg");
-        expect(textOf(html).trim()).toBe("");
-      });
+describe("the planner's tile", () => {
+  test("shows Lucide's cpu icon in the text colour, sized to the tile, with no letters, hidden from assistive technology", () => {
+    for (const [size, px] of [["small", 12], ["medium", 20]] as const) {
+      const html = tile("PLANNER", size);
+      expect(html).toContain(PLANNER_ICON);
+      expect(html).toMatch(/^<span aria-hidden="true" class="[^"]*\btext-fg\b/);
+      expect(html).toContain('stroke="currentColor"');
+      expect(html).toContain(`width="${px}"`);
+      expect(textOf(html).trim()).toBe("");
     }
-  }
-
-  test("matches the role without regard to case", () => {
-    expect(tile("Worker", "small")).toContain(ICON_OF.worker);
-    expect(tile("PLANNER", "medium")).toContain(ICON_OF.planner);
-    expect(tile("reViewer", "small")).toContain(ICON_OF.reviewer);
-  });
-
-  test("the icon takes the tile's text colour and the tile stays hidden from assistive technology", () => {
-    const html = tile("worker", "small");
-    expect(html).toMatch(/^<span aria-hidden="true" class="[^"]*\btext-fg\b/);
-    expect(html).toContain('stroke="currentColor"');
-    expect(html).not.toMatch(/tmb-tone-(run|ok|warn|bad|done)/);
-  });
-
-  test("the icon is sized to each tile", () => {
-    expect(tile("planner", "small")).toContain('width="12"');
-    expect(tile("planner", "medium")).toContain('width="20"');
   });
 });
 
@@ -93,7 +72,7 @@ describe("every other name", () => {
   for (const [name, letters] of [
     ["swe", "SW"],
     ["Alice", "AL"],
-    ["workers", "WO"],
+    ["worker", "WO"],
     ["constructor", "CO"],
     ["", "?"],
   ] as const) {
@@ -107,31 +86,46 @@ describe("every other name", () => {
   }
 });
 
-describe("the role's name in words beside its tile", () => {
-  test("the Runs & Gates Role column", () => {
-    const role = RUN_COLUMNS.find((c) => c.key === "role")!;
-    const html = renderToStaticMarkup(role.cell({ role: "reviewer" }));
-    expect(html).toContain(ICON_OF.reviewer);
-    expect(textOf(html)).toBe("reviewer");
+describe("a subagent's chip", () => {
+  const byRole = (run: Record<string, unknown>) => renderToStaticMarkup(RUN_COLUMNS.find((c) => c.key === "role")!.cell(run));
+  const LOGO = (name: string) => `<span role="img" aria-label="${name}" title="${name}"`;
+
+  test("is its model's maker's logo, in the text colour, for every role, which stands in words", () => {
+    for (const role of ["worker", "reviewer", "auditor"]) {
+      for (const [maker, path] of [["Anthropic", "M4.709 15.955"], ["OpenAI", "M9.205 8.658"], ["Google", "M11.04 19.32"]] as const) {
+        const html = byRole({ role, host: "codex", maker, api: null });
+        expect(html).toContain(LOGO(maker));
+        expect(html).toContain(path);
+        expect(html).toContain('fill="currentColor"');
+        expect(html).not.toMatch(/data-app-logo|data-api-border/);
+        expect(textOf(html)).toBe(role);
+      }
+    }
   });
 
-  test("an author cell", () => {
-    const html = renderToStaticMarkup(authorCell({ author: "worker" }));
-    expect(html).toContain(ICON_OF.worker);
-    expect(textOf(html)).toBe("worker");
+  test("is a named question mark for a maker with no logo here and for a model not recorded", () => {
+    for (const [maker, name] of [["unknown", "Logo not available"], ["constructor", "Logo not available"], [null, "Model not recorded"]] as const) {
+      const html = byRole({ role: "worker", maker, api: null });
+      expect(html).toContain(LOGO(name));
+      expect(html).toContain("octicon-question");
+      expect(textOf(html)).toBe("worker");
+    }
   });
 
-  test("the Overview's Live Activity row", () => {
-    const run = { id: "r", running: false, role: "worker", task_id: "t", task_title: "A task", outcome: "finished", started_at: null, ended_at: null };
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run], error: null } }));
-    expect(html).toContain(ICON_OF.worker);
-    expect(textOf(html, " ")).toMatch(/\bworker\b/);
+  test("has a dashed border and says so when the API billed the run, a question mark's too", () => {
+    for (const [maker, name] of [["Anthropic", "Anthropic"], [null, "Model not recorded"]] as const) {
+      const html = byRole({ role: "worker", maker, api: "OpenRouter API" });
+      expect(html).toContain(LOGO(`${name}, billed by the API`));
+      expect(html).toContain("data-api-border");
+      expect(html).toContain("border-transparent");
+      expect(textOf(html)).toBe("worker");
+    }
   });
 });
 
 describe("who made a row", () => {
   const agent = (role: string, host = "codex") => ({ kind: "agent", role, host });
-  const session: NamedSession = { address: "dash", host: "codex", name: "Dashboard", started_at: "2026-12-20T10:00:00.000Z", told_by: "name" };
+  const session: NamedSession = { address: "dash", host: "codex", name: "Dashboard", started_at: "2026-12-20T10:00:00.000Z", told_by: "name", on_api: false };
   const cell = (row: Record<string, unknown>) => renderToStaticMarkup(authorCell(row));
   const CHIP = /^<span[^>]*><span[^>]*><span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5/;
 
@@ -140,7 +134,7 @@ describe("who made a row", () => {
     const unnamed = cell({ author: "planner", created_by: agent("planner"), author_session: null });
     for (const html of [named, unnamed]) {
       expect(html).toMatch(CHIP);
-      expect(html).not.toContain(ICON_OF.planner);
+      expect(html).not.toContain(PLANNER_ICON);
     }
     expect(textOf(named)).toBe("Dashboard");
     expect(textOf(unnamed)).toBe("Planner");
@@ -158,17 +152,24 @@ describe("who made a row", () => {
 
   test("a planner on an app with no logo keeps the planner's icon, named by its app", () => {
     const html = cell({ author: "planner", created_by: agent("planner", "other-app"), author_session: null });
-    expect(html).toMatch(/<span role="img" aria-label="([^"]+)" title="\1"[^>]*><span[^>]*><svg[^>]*lucide-cpu/);
+    expect(html).toMatch(/<span role="img" aria-label="([^"]+)" title="\1"[^>]*><svg[^>]*lucide-cpu/);
     expect(textOf(html)).toBe("Planner");
   });
 
-  test("a subagent keeps its icon or letters on the chip, then its role and its app's bare logo", () => {
-    for (const [role, mark] of [["worker", ICON_OF.worker], ["reviewer", ICON_OF.reviewer], ["auditor", ">AU<"]] as const) {
-      const html = cell({ author: role, created_by: agent(role), author_session: null });
-      expect(html).toContain(mark);
-      expect(html).toMatch(new RegExp(`${role} <span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="mr-`));
-      expect(textOf(html)).not.toContain("Codex");
+  test("a planner's chip is marked when its session is billed by the API, on an app with no logo too", () => {
+    for (const host of ["codex", "other-app"]) {
+      const html = cell({ author: "planner", created_by: agent("planner", host), author_session: { ...session, host, on_api: true } });
+      expect(html).toMatch(/aria-label="[^"]+, billed by the API"/);
+      expect(html).toContain("data-api-border");
     }
+  });
+
+  test("a subagent's entry is by what its own run ran on, and a question mark when none is tied to it", () => {
+    const by = (author_ran_on: unknown) => cell({ author: "worker", created_by: agent("worker"), author_session: null, author_ran_on });
+    expect(by({ maker: "OpenAI", api: null })).toContain('aria-label="OpenAI"');
+    for (const none of [null, undefined, { maker: null, api: null }]) expect(by(none)).toContain('aria-label="Model not recorded"');
+    expect(textOf(by(null))).toBe("worker");
+    expect(by(null)).not.toContain("data-app-logo");
   });
 
   test("the user's decision a planner recorded is the user's, and a person on the remote and tmb are as they are named", () => {

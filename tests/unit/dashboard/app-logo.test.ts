@@ -9,7 +9,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const SHARED = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "index.ts");
-type LogoProps = { host: string | null; size?: "text" | "small" | "medium"; isNamedBeside?: boolean };
+type LogoProps = { host: string | null; size?: "text" | "small" | "medium"; isNamedBeside?: boolean; onApi?: boolean };
 const { AppLogo, SessionName, sessionText } = (await import(SHARED)) as {
   AppLogo: ComponentType<LogoProps>;
   SessionName: ComponentType<{ session: NamedSession }>;
@@ -42,6 +42,30 @@ describe("an app's logo", () => {
     expect(html).not.toMatch(/title=|aria-label=/);
   });
 
+  test("on the chip of a session billed by the API has a dashed border and always says so, and a bare one has no mark", () => {
+    for (const isNamedBeside of [false, true]) {
+      const html = logo({ host: "codex", size: "medium", isNamedBeside, onApi: true });
+      expect(html).toStartWith('<span role="img" aria-label="Codex, billed by the API" title="Codex, billed by the API"');
+      expect(html).toContain("data-api-border");
+    }
+    expect(logo({ host: "codex", size: "medium" })).not.toContain("data-api-border");
+    expect(logo({ host: "codex", onApi: true })).toBe(logo({ host: "codex" }));
+  });
+
+  test("the API's dashes are even, sized to the chip, with one centred on the middle of each side", () => {
+    for (const [size, side, radius, stroke, dashes] of [["small", 20, 7, 1.25, 12], ["medium", 40, 11, 1.5, 16]] as const) {
+      const html = logo({ host: "codex", size, onApi: true });
+      const [, dash, gap] = /stroke-dasharray="([\d.]+) ([\d.]+)"/.exec(html)!.map(Number);
+      const offset = Number(/stroke-dashoffset="([-\d.]+)"/.exec(html)![1]);
+      expect([dash, dash! + gap!]).toEqual([0.42, 1]);
+      for (const attribute of [`width="${side - stroke}"`, `rx="${radius - stroke / 2}"`, `pathLength="${dashes}"`, `stroke-width="${stroke}"`, 'stroke-linecap="round"']) expect(html).toContain(attribute);
+      const straight = side - 2 * radius;
+      const middleOfTop = (dashes * straight) / 2 / (4 * straight + 2 * Math.PI * (radius - stroke / 2));
+      expect(middleOfTop + offset).toBeCloseTo(0.42 / 2, 2);
+      expect(dashes % 4).toBe(0);
+    }
+  });
+
   test("gives way to the app's name in words for a host with none", () => {
     for (const size of ["text", "small", "medium"] as const) expect(logo({ host: "host-quiet", size })).toBe("<span>Host Quiet</span>");
     expect(logo({ host: "constructor" })).toBe("<span>Constructor</span>");
@@ -51,7 +75,7 @@ describe("an app's logo", () => {
 });
 
 describe("a session", () => {
-  const session = (extra: Partial<NamedSession> = {}): NamedSession => ({ host: "codex", address: null, name: null, started_at: "2025-12-20T10:00:00.000Z", told_by: "name", ...extra });
+  const session = (extra: Partial<NamedSession> = {}): NamedSession => ({ host: "codex", address: null, name: null, started_at: "2025-12-20T10:00:00.000Z", told_by: "name", on_api: false, ...extra });
   const inLine = (extra?: Partial<NamedSession>) => textOf(renderToStaticMarkup(createElement(SessionName, { session: session(extra) })));
   const both = (extra?: Partial<NamedSession>) => [inLine(extra), sessionText(session(extra))];
   const started = (words: string) => expect(words).toMatch(/^[^(]+ \(started .*2025.*:00.*\)$/);

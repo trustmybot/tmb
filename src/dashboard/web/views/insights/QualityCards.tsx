@@ -68,7 +68,7 @@ export function RefusalList({ model }: { model: GateRefusalsModel }) {
               {refusal.by && (
                 <>
                   {' · '}
-                  <AuthorLine author={refusal.by_host === null ? namedAuthor(refusal.by) : agentAuthor({ role: refusal.by, host: refusal.by_host, session: refusal.by_session })} inText />
+                  <AuthorLine author={refusal.by_host === null ? namedAuthor(refusal.by) : agentAuthor({ role: refusal.by, host: refusal.by_host, session: refusal.by_session, ranOn: refusal.by_ran_on })} inText />
                 </>
               )}{' '}
               · {refusal.task === null ? NO_TASK : <a href={hrefFor('task', refusal.task.id)} className={`${ENTITY_LINK} break-words`}>{refusal.task.title}</a>} · <time dateTime={refusal.at}>{startedWords(refusal.at)}</time>
