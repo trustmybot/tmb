@@ -5,6 +5,7 @@ import path from "node:path";
 import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NamedSession } from "../../../src/dashboard/record/index.ts";
+import type { ModelVendor } from "../../../src/engine/record/model-names.ts";
 import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
@@ -22,6 +23,12 @@ beforeAll(async () => {
   ({ Avatar } = await import(path.join(WEB, "shared", "Avatar.tsx")));
   ({ RUN_COLUMNS, authorCell } = await import(path.join(WEB, "shared", "columns.tsx")));
 });
+
+/** Every vendor in the engine's table of model names: the type check fails when the table gains or loses one. */
+const VENDORS: Record<ModelVendor, true> = {
+  Anthropic: true, OpenAI: true, Google: true, Alibaba: true, DeepSeek: true, Meta: true, "Z.ai": true, "Moonshot AI": true, "Mistral AI": true, MiniMax: true,
+  NVIDIA: true, Xiaomi: true, Microsoft: true, IBM: true, xAI: true, Cohere: true, Ai2: true, Tencent: true, StepFun: true, ByteDance: true,
+};
 
 const tile = (author: string, size: (typeof SIZES)[number]) => renderToStaticMarkup(createElement(Avatar, { author, size }));
 
@@ -101,6 +108,18 @@ describe("a subagent's chip", () => {
         expect(textOf(html)).toBe(role);
       }
     }
+  });
+
+  test("is a logo in the text colour, each maker's own, for every vendor in the table of model names", () => {
+    const vendors = Object.keys(VENDORS);
+    const paths = vendors.map((maker) => {
+      const html = byRole({ role: "worker", maker, api: null });
+      expect(html).toContain(LOGO(maker));
+      expect(html).toContain('fill="currentColor"');
+      expect(html).not.toContain("octicon-question");
+      return / d="([^"]+)"/.exec(html)![1];
+    });
+    expect(new Set(paths).size).toBe(vendors.length);
   });
 
   test("is a named question mark for a maker with no logo here and for a model not recorded", () => {
