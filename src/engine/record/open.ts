@@ -78,6 +78,10 @@ function isBusy(error: unknown): boolean {
   return error instanceof SQLiteError && (error.code === "SQLITE_BUSY" || error.code?.startsWith("SQLITE_BUSY_") === true);
 }
 
+function isReadOnly(error: unknown): boolean {
+  return error instanceof SQLiteError && error.code?.startsWith("SQLITE_READONLY") === true;
+}
+
 /**
  * Puts the database in WAL mode. The switch needs the file to itself, and SQLite answers
  * busy at once, without waiting, when another process opening the same new file holds it
@@ -152,6 +156,15 @@ function upgrade(db: Database, dbPath: string, writer: ShapeWriter): void {
   }).immediate();
 }
 
+/** Fills the model names this tmb can tell; a record locked or not writable now keeps them for its next open, as nothing else waits for them. */
+function fillModelNames(store: Store): void {
+  try {
+    store.models.fillUnknownParts();
+  } catch (error) {
+    if (!isBusy(error) && !isReadOnly(error)) throw error;
+  }
+}
+
 /**
  * Opens the record database at `dbPath`. With `create`, a missing file is made and
  * given the current schema; a database an older tmb made is copied beside itself, then upgraded. Refuses a missing file without `create`, an empty file without `create`, a file that is not
@@ -197,7 +210,9 @@ export function openStore(dbPath: string, options: { create: boolean; writer?: S
     // Foreign keys go on after the upgrade: SQLite cannot turn them off inside its transaction.
     if (header.version < SCHEMA_VERSION) upgrade(db, dbPath, options.writer ?? currentWriter());
     db.run("PRAGMA foreign_keys = ON");
-    return { ok: true, store: new Store(db) };
+    const store = new Store(db);
+    fillModelNames(store);
+    return { ok: true, store };
   } catch (error) {
     db.close();
     if (error instanceof CopyFailed && !DAMAGED.test(error.message) && unwritableOf(dbPath) === null) {

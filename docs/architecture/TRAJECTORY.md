@@ -1357,16 +1357,16 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 75` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 76` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file and append-only. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1376,6 +1376,7 @@ flowchart LR
     Y["The syncer"] -->|"a change on the remote"| W
     Y --> T["sync_state"]
     Y -->|"the published price file"| Q["prices, exchange_rates (append-only)"]
+    E -->|"a model ID named first, live only"| M["models"]
 ```
 
 ### Design requirements
@@ -1404,6 +1405,9 @@ erDiagram
     tasks ||--o{ check_runs : "checked by"
     runs |o--o{ reviews : "wrote"
     runs ||--o{ questions : "asked"
+    runs ||--o| local_runs : "served locally as"
+    models ||--o{ model_builds : "built as"
+    model_builds |o--o{ local_runs : "ran in"
     features |o--o{ reviews : "judged"
     tasks |o--o{ reviews : "judged"
     reviews |o--o{ reviews : "carried from"
@@ -2154,6 +2158,29 @@ Where the host's file does not say:
 - **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host` and `runner` say so from its start and its `model` from its stop; the session's row does not change.
 - **Edge case.** A worker starts with `sonnet` asked for, and its host dies before any stop. Its `requested_model` is `sonnet` and its `model` stays NULL: no one reported what it ran on.
 
+#### `local_runs`
+
+**One row per run a local server served: which build ran, on which server and computer, with which settings and how fast.** It is one to one with its `runs` row, and a run no local server served has none. It is folded from `local_run` in the run's updated events, so a rebuild gives the same rows. It is written when the run's host process ended. A resumed run may write again: the later write replaces the values it knows and leaves those it does not. NULL is always unknown.
+
+| Column | Type | Null | Holds and constraints | Planned |
+|---|---|---|---|---|
+| `run_id` | TEXT | PK | FK → `runs.id` |  |
+| `build_id` | TEXT | nullable | FK → [`model_builds.id`](#model_builds) |  |
+| `server` | TEXT | nullable | Ollama, vLLM, LM Studio or llama.cpp |  |
+| `server_version`, `server_engine`, `server_address` | TEXT | nullable |  |  |
+| `context_window` | INTEGER | nullable | The context in force, in tokens; what the build supports is its `max_context` |  |
+| `sampling` | TEXT | nullable | The sampling settings in force. A later write replaces the whole object. CHECK: a JSON object |  |
+| `gpu_share` | REAL | nullable | The part of the model on the GPU. CHECK from 0 to 1 |  |
+| `chip`, `os` | TEXT | nullable | The computer the server ran on |  |
+| `memory_bytes` | INTEGER | nullable | That computer's memory |  |
+| `read_tokens_per_second`, `write_tokens_per_second` | REAL | nullable | How fast the prompt was read and the answer written |  |
+| `load_ms` | REAL | nullable | How long the model took to load |  |
+| `server_answer` | TEXT | nullable | The server's own answers, in full. CHECK `server_answer IS NULL OR json_valid(server_answer)` |  |
+
+- **Example.** A run ends with `server` Ollama and `gpu_share` 0.85. It is resumed, and the second write knows only `load_ms`: the row holds all three.
+- **Edge case.** The server answers nothing. The run has a row all the same, with every other column NULL.
+- **Edge case.** A local run from before version 76 has no row, and its build stays unknown.
+
 #### `questions`
 
 **One row per question a role asked the planner in the middle of its run, with its answer (trustmybot/tmb#1167).** [How a role asks and goes on](ADAPTERS.md#a-role-that-asks-a-question). The row is made when the role asks and changes once, when a planner session of the project answers, be it the one that started the role or another. The run that goes on with the answer is a run of its own, whose `resumed_from` is the run that asked, in the same session. A run has at most one question with no answer. The table is local: no question is synced or in the dashboard's data.
@@ -2427,6 +2454,58 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | `rates` | TEXT | NOT NULL | JSON `{currency: units}`. CHECK: a JSON object |
 | `fetched_at` | TEXT | NOT NULL |  |
 
+#### `models`
+
+**One row per model ID a run or a session names**, in a run's `model` or in an entry of either's `cost`, spelled exactly as they hold it, so a join needs no rewriting. The row is added in the transaction of the event that first names the ID. `<synthetic>`, which Claude Code writes for a message no model made, gets none. The vendor is no column: who served a run is that run's [`provider`](#how-a-run-was-billed-and-by-whom-its-model-was-served).
+
+It is not folded from events, since its names come from the running tmb's own table of names, and a rebuild leaves it alone.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK | The model ID. CHECK not blank |
+| `family` | TEXT | nullable | The brand, such as Claude |
+| `model` | TEXT | nullable | The tier, such as Opus |
+| `version` | TEXT | nullable | The number with dots, such as `5.6` |
+
+**NULL means that tmb could not tell the part.** When a later build of tmb can, opening the record fills it. A part that is set never changes, so two builds of tmb on one record do not undo each other.
+
+- **Example.** An older tmb does not know a new brand and leaves all three NULL. The next tmb knows it: its first open fills them, and the older one leaves them as they are.
+- **Edge case.** The record is locked or read-only at that open. The open succeeds, and the next one fills the parts.
+- **Edge case.** The upgrade to version 76 added a row for each ID the runs and sessions held then, with no names, and its own open filled them. An ID that only an older event names, such as a short name the upgrade to version 48 replaced, has no row.
+
+##### How a model's names are read from its ID
+
+The ID is read in lower case, without a reseller's prefix or a bracketed variant, from its brand to the first word that is neither a tier nor a version. What stands after that word is not read, since a set part is never corrected.
+
+| Rule | Example | Edge case |
+|---|---|---|
+| The family is the brand the ID begins with, by the one table of names in `model-names.ts` | `gpt-6-luna` → GPT / Luna / 6 | `mystery-1` begins with no brand the table knows: all three are NULL |
+| A reseller's prefix and a bracketed variant are dropped | `anthropic/claude-opus-5.6[1m]` → Claude / Opus / 5.6 | `hf.co/someone/Llama-3.2-3B` → Llama / NULL / 3.2: the whole path goes |
+| The model is the words beside the version | `gemini-3-flash-lite` → Gemini / Flash Lite / 3 | A prefix that is itself a model names it: `codestral:22b` → Mistral / Codestral / NULL |
+| The version is the first number, or two whole numbers side by side | `claude-opus-5-6` → Claude / Opus / 5.6 | `o3-mini` → OpenAI o-series / Mini / 3: the digit in the brand's name is the version |
+| A size, after a colon or as a word, is no version | `gpt-oss:20b` → GPT / OSS / NULL | `llama3.2:3b` → Llama / NULL / 3.2: a number joined to the brand is one |
+| A trailing date or build number is no version | `claude-haiku-4-5-20251001` → Claude / Haiku / 4.5 | `gpt-5-2026-08-07` → GPT / NULL / 5: the parts of a date are not read as numbers |
+| A trailing effort, `minimal`, `low`, `medium`, `high` or `xhigh`, is no part | `gemini-4-neon-medium` → Gemini / Neon / 4 | `gpt-5.1-codex-max` → GPT / Codex Max / 5.1: `max` also names tiers, so it stays |
+| A word on how the model was tuned or packed, such as `instruct` or `preview`, ends the reading | `gemini-3-pro-preview` → Gemini / Pro / 3 | `deepseek-chat` → DeepSeek / NULL / NULL |
+| Letters and digits in one word end it too | `deepseek-r1` → DeepSeek / NULL / NULL | `deepseek-v4` → DeepSeek / NULL / 4: a `v` before a number is a version |
+
+#### `model_builds`
+
+**One row per exact build of a local model**, so two builds under one name are two rows. Two answers of a server are the same build when every column but `id` is the same, NULL counting as equal to NULL. A row is added when no held one is the same, and never changes. It is not folded from events, since it is a fact about a file a server holds and not state of the project; a rebuild leaves it alone, so the ids that [`local_runs`](#local_runs) and its events name stay valid.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK | ULID |
+| `model_id` | TEXT | NOT NULL | FK → `models.id`, whose row is added with the build when there is none |
+| `digest`, `quantization`, `format` | TEXT | nullable |  |
+| `size_bytes` | INTEGER | nullable |  |
+| `parameter_size` | TEXT | nullable | As the server writes it, such as `20.9B` |
+| `architecture` | TEXT | nullable |  |
+| `max_context` | INTEGER | nullable | The longest context it supports, in tokens |
+
+- **Example.** `gpt-oss:20b` is pulled again and its digest changes. The next run adds a second row under the same `model_id`.
+- **Edge case.** A server gives no digest once. That answer is a build of its own, as tmb cannot tell that it is the one it knows.
+
 ### The remote columns
 
 **Every record the remote also holds carries the remote's own id.** The four mirrored tables are `issues`, `comments`, `pull_requests` and `milestones`; [`releases`](#releases) has the same columns by rules of its own.
@@ -2568,6 +2647,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_releases_commit` | `releases` | `commit_sha, remote` | no |
 | `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
+| `idx_model_builds_model` | `model_builds` | `model_id, id` | no |
+| `idx_local_runs_build` | `local_runs` | `build_id, run_id` | no |
 | `idx_prices_model` | `prices` | `model, id` | no |
 | `idx_setting_changes_key` | `setting_changes` | `key, repo_id, id` | no |
 | `idx_issues_remote`, `idx_comments_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |

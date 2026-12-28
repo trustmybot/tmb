@@ -107,6 +107,7 @@ describe("events", () => {
     s.remoteEdits.arrive(synced, { issueId: mirrored }, { field: "body", inForce: "Mine", theirs: "Theirs", attribution: { decided_by: null, agent_family: null }, address: "https://github.com/acme/app/issues/7", remoteUpdatedAt: null });
     s.pendingChanges.update(synced, waiting.id, { state: "superseded", why: null, theirs: { value: "Theirs", changedAt: "2026-11-18T00:00:05Z", changedBy: "ann", token: null } });
     const question = s.questions.ask(WORKER, { runId: s.appendRun(WORKER, { taskId, role: "worker" }), question: "A or B?", options: ["A", "B"] });
+    s.localRuns.record(WORKER, question.runId, { server: "Ollama" });
     s.questions.answer(PLANNER, question.id, "A", "planner");
     s.messages.create(PLANNER, { kind: "notice", fromSession: session, body: "Hold merges" });
     s.linkIssues(issueId, "blocked_by", other, PLANNER);

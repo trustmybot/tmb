@@ -65,6 +65,16 @@ export function peek<T>(read: (db: Database) => T): T {
   }
 }
 
+/** Runs `sql` on the test's database file outside the store, as another build of tmb or an older one could have left it. */
+export function raw(sql: string): void {
+  const db = new Database(dbPath);
+  try {
+    db.run(sql);
+  } finally {
+    db.close();
+  }
+}
+
 /** A WHERE condition that leaves out the events the upgrades to versions 43 and 49 write to give a local issue its status and that status's category, which an older record never held. */
 export const NOT_STATUS_UPGRADE =
   "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND coalesce(json_type(data, '$.status'), json_type(data, '$.status_category')) IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
@@ -124,8 +134,14 @@ export function downgradeRemoteEditsToV73(db: Database): void {
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'remote_edit'"));
 }
 
+/** Turns a current database, none of whose runs a local server served, back into what version 75 stored: no model has a row. The caller sets the user_version. */
+export function downgradeModelsToV75(db: Database): void {
+  for (const table of ["local_runs", "model_builds", "models"]) db.run(`DROP TABLE ${table}`);
+}
+
 /** Turns a current database, whose failed checks all ran on a pull request, back into what version 74 stored: none says where it ran, and none is tied to more pull requests. The caller sets the user_version. */
 export function downgradeFailedCheckPlacesToV74(db: Database): void {
+  downgradeModelsToV75(db);
   db.run(`
     CREATE TABLE failed_checks_before (
       id TEXT PRIMARY KEY, pull_request_id TEXT NOT NULL REFERENCES pull_requests(id), remote_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, head_commit TEXT NOT NULL,
@@ -226,7 +242,7 @@ const V52_COLUMNS = {
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
 /** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71, 73, 74 and 75 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question, no post, no edit on the remote and no pull request tied to a failed check. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [], failed_check_pull_requests: [] };
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [], failed_check_pull_requests: [], local_runs: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };
