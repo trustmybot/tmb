@@ -36,10 +36,10 @@ export interface Column {
   colour?: string;
   cell?: (row: Row) => ReactNode;
   truncate?: boolean | 'fill';
-  /** The table's main text column: it takes the room left and keeps 40 characters, so the table scrolls inside its card before it squeezes. */
+  /** The table's main text column: it takes the room left and keeps 40 characters, 32 in a compact table, so the table scrolls inside its card before it squeezes. */
   main?: boolean;
-  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, laptop 82rem, 2xl 96rem, monitor 100rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
-  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | 'laptop' | '2xl' | 'monitor' | '3xl';
+  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, laptop 82rem, desktop 85rem, 2xl 96rem, monitor 100rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
+  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | 'laptop' | 'desktop' | '2xl' | 'monitor' | '3xl';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
   sortValue?: (row: Row) => unknown;
   /** Orders two rows that both have a sort value, when it is not one text or number. */
@@ -56,6 +56,7 @@ const HIDE_BELOW = {
   lg: '@max-[70rem]:hidden',
   xl: '@max-[80rem]:hidden',
   laptop: '@max-[82rem]:hidden',
+  desktop: '@max-[85rem]:hidden',
   '2xl': '@max-[96rem]:hidden',
   monitor: '@max-[100rem]:hidden',
   '3xl': '@max-[120rem]:hidden',
@@ -78,10 +79,10 @@ const features = tableFeatures({
 
 const cx = (...classes: Array<string | false | undefined>) => classes.filter(Boolean).join(' ');
 
-// Each density's cell padding, and the main column's 40 characters with that padding round them.
+// Each density's cell padding, and the characters the main column keeps, with that padding round them.
 const DENSITY = {
   regular: { padding: 'px-4', mainWidth: '@min-[48rem]:min-w-[calc(40ch+2rem)]' },
-  compact: { padding: 'px-2.5', mainWidth: '@min-[48rem]:min-w-[calc(40ch+1.25rem)]' },
+  compact: { padding: 'px-2.5', mainWidth: '@min-[48rem]:min-w-[calc(32ch+1.25rem)]' },
 } as const;
 
 const cellWidth = (col: Column, mainWidth: string) => {
@@ -142,7 +143,7 @@ export function DataTable({
   rowTone?: (row: Row) => Tone | undefined;
   /** Pinned rows drawn above the list whatever its filters and sort, and a pin button on each row. */
   pins?: TablePins;
-  /** Narrower cell padding, for a table of many columns. */
+  /** Narrower cell padding and main column, for a table of many columns. */
   compact?: boolean;
 }) {
   const density = DENSITY[compact ? 'compact' : 'regular'];

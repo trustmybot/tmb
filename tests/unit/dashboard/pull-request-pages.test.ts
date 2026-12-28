@@ -108,6 +108,15 @@ describe("the Pull Requests list", () => {
     expect(textOf(linkedCell(ids.branch), "|").replaceAll(/\|+/g, "|")).toBe("|The goal|and 1 more|");
   });
 
+  test("cuts a first linked issue the record does not hold inside its cell, whole on hover, and never its icon or the count of the others", () => {
+    const id = pullRequest(52, { closes: JSON.stringify([98, 99]), closes_read: 1 });
+    const markup = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "linked_to").cell(queries.pullRequests().find((row) => row.id === id)!));
+    expect(markup).toMatch(new RegExp(`<a href="https://${REMOTE}/issues/98" title="#98, not in this record"[^>]* class="[^"]*\\bflex min-w-0\\b`));
+    expect(markup).toContain('<span class="min-w-0 truncate">#98, not in this record</span>');
+    expect(markup).toMatch(/<svg[^>]*class="[^"]*\bshrink-0\b[^"]*"[^>]*aria-label="opens on the remote"|<svg[^>]*aria-label="opens on the remote"[^>]*class="[^"]*\bshrink-0\b/);
+    expect(markup).toMatch(/<span class="shrink-0 [^"]*">and 1 more<\/span>/);
+  });
+
   test("shows the stored title over its repo and number, and search finds it by either", () => {
     const titled = pullRequest(20, { title: "Draw the burn-up chart" });
     const row = queries.pullRequests().find((pull) => pull.id === titled)!;
@@ -123,9 +132,16 @@ describe("the Pull Requests list", () => {
     const row = queries.pullRequests().find((pull) => pull.id === titled)!;
     const remote = PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "url");
     expect(remote.hideBelow).toBe("md");
-    expect(cellWords(PULL_REQUEST_COLUMNS, "url", row)).toContain("o/r#20");
+    expect(cellWords(PULL_REQUEST_COLUMNS, "url", row)).toBe("o/r|#20");
     const title = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "title").cell(row));
     expect(title).toMatch(/<span class="[^"]*@min-\[48rem\]:hidden[^"]*">o\/r#20<\/span>/);
+  });
+
+  test("cuts a long repo name in the Remote column, whole on hover, and never its number", () => {
+    const url = "https://github.com/trustmybot/marketplace-dev/pull/12";
+    const markup = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "url").cell({ url }));
+    expect(markup).toContain(`<a href="${url}" title="trustmybot/marketplace-dev#12"`);
+    expect(markup).toContain('<span class="min-w-0 truncate">trustmybot/marketplace-dev</span><span class="shrink-0">#12</span>');
   });
 
   test("each filter keeps the right rows, alone and combined", () => {
@@ -228,6 +244,50 @@ describe("a pull request's page", () => {
         expect(markup).not.toContain("octicon-issue-closed");
       }
     }
+  });
+
+  test("says who opened it: a person on the remote by their account, a planner by its app's logo and its session's name, or Planner with no session", () => {
+    const session = store.openSession({ host: "codex", hostSessionId: "own", role: "planner" });
+    store.sessions.setHostName(PLANNER, session, "Dashboard");
+    const openedBy = (number: number, actor: Actor) => store.mirror.createMirrored(actor, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: `P${number}` });
+    const named = openedBy(61, { kind: "agent", role: "planner", host: "codex", session });
+    const unnamed = openedBy(62, { kind: "agent", role: "planner", host: "codex" });
+    const authorOf = (id: string) => renderToStaticMarkup(createElement("p", null, PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "author").cell(queries.pullRequests().find((row) => row.id === id)!)));
+    for (const [id, name] of [[named, "Dashboard"], [unnamed, "Planner"]] as const) {
+      expect(textOf(authorOf(id))).toBe(name);
+      for (const markup of [authorOf(id), page(id)]) expect(markup).toContain('aria-label="Codex" title="Codex" data-app-logo="codex"');
+      expect(textOf(page(id))).toContain(` by ${name}`);
+    }
+    expect(textOf(authorOf(ids.task))).toBe("ADada");
+    expect(authorOf(ids.task)).not.toContain("data-app-logo");
+    expect(textOf(authorOf(ids.nothing))).toBe("—");
+  });
+
+  test("names the planner behind it before its author, in its row and with its app's own session id on its page, as its task's page does in place of who recorded it", () => {
+    const keys = PULL_REQUEST_COLUMNS.map((column: { key: string }) => column.key);
+    expect(keys[keys.indexOf("author") - 1]).toBe("planner");
+    const shownFrom = Object.fromEntries(PULL_REQUEST_COLUMNS.map((column: { key: string; hideBelow?: string }) => [column.key, column.hideBelow]));
+    expect(shownFrom).toMatchObject({ url: "md", planner: "lg", author: "monitor" });
+    const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
+    expect(cellWords(PULL_REQUEST_COLUMNS, "planner", rowOf(ids.branch))).toBe("—");
+    expect(textOf(page(ids.branch), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|—|");
+    const sidebar = (id: string) => renderToStaticMarkup(createElement(TaskSidebar, { task: queries.taskDetail(id)!.task }));
+    expect(textOf(sidebar(ids.branchTask))).toContain("Recorded By");
+
+    const started = (hostSessionId: string, name: string) => {
+      const session = store.openSession({ host: "codex", hostSessionId, role: "planner" });
+      store.sessions.setHostName(PLANNER, session, name);
+      return store.appendTask({ kind: "agent", role: "planner", host: "codex", session }, { issueId: ids.issue, title: name, featureId: ids.feature, state: "in_progress", repo: "tools" });
+    };
+    started("first-id", "Checkout");
+    const newest = started("second-id", "Dashboard");
+    const cell = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "planner").cell(rowOf(ids.branch)));
+    expect(textOf(cell)).toBe("Dashboard+1");
+    expect(cell).toContain('title="Dashboard, Checkout"');
+    const markup = page(ids.branch);
+    for (const own of ["first-id", "second-id"]) expect(markup).toContain(`aria-label="Copy session id ${own}"`);
+    expect(textOf(sidebar(newest), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|Dashboard|Codex|second-id|");
+    expect(textOf(sidebar(newest))).not.toContain("Recorded By");
   });
 
   test("is headed by its title, with its branches, its times and its author, and by its repo and number when no title is stored", () => {
@@ -398,9 +458,9 @@ describe("a pull request's issues and tasks", () => {
     const [own, onBranch] = queries.pullRequestDetail(ids.branch)!.tasks;
     expect(onBranch).toEqual({
       id: ids.branchTask, title: "On the branch", state: "in_progress", kind: listed.kind, intent: null, commit_sha: "abcdef1234567", agent_runs: 3, tokens: listed.tokens, amount: listed.amount, closed_at: null,
-      host: "antigravity", model: "opus", requested_model: "best", work_ms: 360_000, issue: { id: ids.issue, title: "The goal", state: "open" },
+      maker: "Anthropic", billed_as: "not_recorded", api: null, model: "opus", requested_model: "best", ran_another_model: false, work_ms: 360_000, issue: { id: ids.issue, title: "The goal", state: "open" },
     } as never);
-    expect(own).toMatchObject({ id: ids.ownTask, agent_runs: 0, host: null, model: null, requested_model: null, work_ms: null, commit_sha: null });
+    expect(own).toMatchObject({ id: ids.ownTask, agent_runs: 0, maker: null, billed_as: "not_recorded", api: null, ran_another_model: false, model: null, requested_model: null, work_ms: null, commit_sha: null });
   });
 
   test("each task is one closed entry, as a run of the task's page is: marker, the word Task, its title linking to it, its state in icon and word, the facts the record holds and no other, and its issue", () => {
@@ -410,8 +470,10 @@ describe("a pull request's issues and tasks", () => {
     const section = container(page(ids.branch), "Tasks");
     expect(rowsOf(section)).toEqual([
       { state: "in_progress", text: `|Task|Own pull request|${IN_PROGRESS}|Issue |The goal|` },
-      { state: "in_progress", text: `|Task|On the branch|${IN_PROGRESS}|Claude Code · opus · took 6 min · 1 run · |abcdef1| · |Issue |The goal|` },
+      { state: "in_progress", text: `|Task|On the branch|${IN_PROGRESS}|opus · took 6 min · 1 run · |abcdef1| · |Issue |The goal|` },
     ]);
+    expect(section).toContain('<span role="img" aria-label="Anthropic" title="Anthropic" data-maker-logo="Anthropic"');
+    expect(section.split('role="img"')).toHaveLength(2);
     expect(section).toContain(`<a href="#/tasks/${ids.branchTask}" title="On the branch"`);
     expect(section).toContain(`href="#/issues/${ids.issue}"`);
     expect(section).toContain("octicon-");

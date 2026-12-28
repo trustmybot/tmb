@@ -1,5 +1,5 @@
 import type { InsightQuality } from '../../api/index.ts';
-import { authorName, ENTITY_LINK, hrefFor, pageHref } from '../../shared/index.ts';
+import { agentAuthor, AuthorLine, ENTITY_LINK, hrefFor, namedAuthor, pageHref } from '../../shared/index.ts';
 import { BarList, RateTile, StackedBar } from '../../ui/index.ts';
 import { plural } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
@@ -65,7 +65,13 @@ export function RefusalList({ model }: { model: GateRefusalsModel }) {
             <p className="break-words text-sm text-fg">{refusal.reason}</p>
             <p className="text-fg-muted tabular-nums">
               {gateWord(refusal.gate)}
-              {refusal.by && ` · ${authorName(refusal.by)}`} · {refusal.task === null ? NO_TASK : <a href={hrefFor('task', refusal.task.id)} className={`${ENTITY_LINK} break-words`}>{refusal.task.title}</a>} · <time dateTime={refusal.at}>{startedWords(refusal.at)}</time>
+              {refusal.by && (
+                <>
+                  {' · '}
+                  <AuthorLine author={refusal.by_host === null ? namedAuthor(refusal.by) : agentAuthor({ role: refusal.by, host: refusal.by_host, session: refusal.by_session, ranOn: refusal.by_ran_on })} inText />
+                </>
+              )}{' '}
+              · {refusal.task === null ? NO_TASK : <a href={hrefFor('task', refusal.task.id)} className={`${ENTITY_LINK} break-words`}>{refusal.task.title}</a>} · <time dateTime={refusal.at}>{startedWords(refusal.at)}</time>
             </p>
           </li>
         ))}

@@ -61,6 +61,16 @@ describe("Needs attention", () => {
     expect(html).toContain("<time");
   });
 
+  test("a row is its words, then its status above its time, which stand under the words in a narrow card", () => {
+    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1")], error: null } }));
+    const row = html.slice(html.indexOf("data-attention="));
+    const places = [">task T1<", "Task · resolve with", "data-status-tone", "<time"].map((part) => row.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(row).toMatch(/^[^>]*class="[^"]*grid-cols-\[minmax\(0,1fr\)\] [^"]*@lg:grid-cols-\[minmax\(0,1fr\)_auto\]/);
+    expect(row).toContain("@lg:flex-col @lg:items-end");
+  });
+
   test("work on a feature branch reads as a delivery, by its pull request or by the issues it serves, and never names the branch", () => {
     const rowOf = (delivery: Delivery) => renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("feature", "review_failed", "F1"), work_name: "feat/one", delivery }], error: null } }));
     const pullRequest = rowOf({ pull_request: { id: "P1", title: null, url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 2 });
@@ -113,6 +123,8 @@ const run = (id: string, running: boolean, extra: Record<string, unknown> = {}):
     task_title: `Task ${id}`,
     host: "claude-code",
     model: "opus",
+    maker: "Anthropic",
+    api: null,
     started_at: new Date(now - 125_000).toISOString(),
     ended_at: running ? null : new Date(now - 60_000).toISOString(),
     outcome: running ? null : "finished",
@@ -121,19 +133,41 @@ const run = (id: string, running: boolean, extra: Record<string, unknown> = {}):
 };
 
 describe("Live activity", () => {
-  test("a running row has the running badge, its role, linked task, host and model, and an elapsed time", () => {
+  test("a running row has the running badge, its model's maker's logo, its role, linked task and model, and an elapsed time", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("a", true), run("b", false)], error: null } }));
     expect(html).toContain('href="#/tasks/task-a"');
-    expect(textOf(html)).toContain("claude-code · opus");
+    expect(html).toContain('<span role="img" aria-label="Anthropic" title="Anthropic" data-maker-logo="Anthropic"');
+    expect(html).toContain(">opus</span>");
+    expect(html).not.toContain("data-app-logo");
+    expect(textOf(html)).not.toMatch(/claude/i);
     expect(html).toContain('data-status-tone="run"');
     expect(html).toContain('class="sr-only">running for 2 minutes<');
     expect(textOf(html)).toContain("finished");
     expect(textOf(html)).toContain("ended");
   });
 
-  test("a run whose model is not reported yet shows it as asked for, not as run on", () => {
+  test("a run billed by the API says which after its model and is marked on its chip, and its title does not", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("f", true, { model: "anthropic/claude-opus-5-6", billed_as: "api", api: "OpenRouter API" })], error: null } }));
+    expect(textOf(html, "|")).toContain("|anthropic/claude-opus-5-6 · OpenRouter API|");
+    expect(textOf(html).split("API")).toHaveLength(2);
+    expect(html).toContain('aria-label="Anthropic, billed by the API"');
+    expect(html.split("data-api-border")).toHaveLength(2);
+    expect(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("g", true)], error: null } }))).not.toMatch(/API|data-api-border/);
+  });
+
+  test("a run whose model is not reported yet shows the requested one by itself", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("d", true, { model: null, requested_model: "sonnet" })], error: null } }));
-    expect(textOf(html)).toContain("claude-code · asked: sonnet");
+    expect(textOf(html, "|")).toContain("|sonnet|");
+  });
+
+  test("a row is its large logo, then its role and work over its model, effort and API, then its status above its time", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("h", true, { effort: "high", api: "Anthropic API" })], error: null } }));
+    const row = html.slice(html.indexOf("data-run="));
+    expect(row).toMatch(/^[^>]*><span [^>]*data-maker-logo="Anthropic" class="[^"]*size-10/);
+    const places = ["data-maker-logo", ">worker<", ">Task h<", ">opus · high effort · Anthropic API<", "data-status-tone", "running for"].map((part) => row.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(row).toContain("sm:flex-col sm:items-end");
   });
 
   test("a run with no host or model shows neither, and a run on no task says so", () => {

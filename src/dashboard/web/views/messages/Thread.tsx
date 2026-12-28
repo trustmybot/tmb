@@ -1,18 +1,18 @@
 import { ArrowRightIcon, CheckCircleIcon, CircleIcon, type Icon } from '@primer/octicons-react';
-import { Fragment } from 'react';
-import type { ChangedItem, MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage, UnreadSession } from '../../api/index.ts';
-import { ENTITY_LINK, hrefFor, RemoteLink } from '../../shared/index.ts';
+import { Fragment, type ReactNode } from 'react';
+import type { ChangedItem, MessageEvent, MessageThreadDetail, NamedSession, ThreadMessage, UnreadSession } from '../../api/index.ts';
+import { ENTITY_LINK, hrefFor, RemoteLink, SessionName } from '../../shared/index.ts';
 import { Markdown } from '../../ui/index.ts';
-import { hearsWords, MessageTime, partyName, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle } from './looks.tsx';
+import { hearsWords, MessageTime, PartyName, SessionList, stateLook, ThreadParties, ThreadState, threadTitle } from './looks.tsx';
 import { MessageFrame } from './MessageFrame.tsx';
 
 const LINK = `${ENTITY_LINK} underline`;
 
 /** What happened to a message, in words after the name of who did it, with the icon of the state it left; a handover has its own. */
-const EVENT: Record<MessageEvent['kind'], { icon: Icon; words: (event: MessageEvent) => string }> = {
+const EVENT: Record<MessageEvent['kind'], { icon: Icon; words: (event: MessageEvent) => ReactNode }> = {
   claimed: { icon: stateLook('working').icon, words: () => 'claimed this' },
   taken_over: { icon: stateLook('working').icon, words: () => 'took this over' },
-  handed_over: { icon: ArrowRightIcon, words: ({ to }) => `handed this to ${to === null ? 'another bro' : sessionName(to)}` },
+  handed_over: { icon: ArrowRightIcon, words: ({ to }) => <>handed this to {to === null ? 'another bro' : <SessionName session={to} />}</> },
   withdrawn: { icon: stateLook('canceled').icon, words: () => 'withdrew this' },
   declined: { icon: stateLook('rejected').icon, words: () => 'declined this' },
   given_up: { icon: stateLook('failed').icon, words: () => 'gave this up' },
@@ -23,10 +23,10 @@ const EVENT: Record<MessageEvent['kind'], { icon: Icon; words: (event: MessageEv
 function EventLine({ event }: { event: MessageEvent }) {
   const { icon: EventIcon, words } = EVENT[event.kind];
   return (
-    <li className="ml-10 flex items-start gap-2 text-xs text-fg-muted" data-message-event={event.kind}>
+    <li className="ml-[3.125rem] flex items-start gap-2 text-xs text-fg-muted" data-message-event={event.kind}>
       <EventIcon size={14} aria-hidden="true" className="mt-px shrink-0" />
       <span className="min-w-0 break-words">
-        {`${partyName(event.by)} ${words(event)}, `}
+        <PartyName party={event.by} /> {words(event)}{', '}
         <MessageTime at={event.at} />
         {event.why !== null && `: ${event.why}`}
       </span>
@@ -42,12 +42,15 @@ function NotRead({ sessions }: { sessions: readonly UnreadSession[] }) {
   });
 }
 
-function Readers({ icon: ReadIcon, words, sessions, then = '' }: { icon: Icon; words: string; sessions: readonly MessageSession[]; then?: string }) {
+function Readers({ icon: ReadIcon, words, sessions, then = '' }: { icon: Icon; words: string; sessions: readonly NamedSession[]; then?: string }) {
   if (sessions.length === 0) return null;
   return (
     <span className="inline-flex items-start gap-1.5">
       <ReadIcon size={14} aria-hidden="true" className="mt-px shrink-0" />
-      <span className="min-w-0 break-words">{`${words} ${sessionList(sessions)}${then}`}</span>
+      <span className="min-w-0 break-words">
+        {words} <SessionList sessions={sessions} />
+        {then}
+      </span>
     </span>
   );
 }
@@ -112,7 +115,7 @@ export function Thread({ detail: { thread, messages } }: { detail: MessageThread
         <div className="min-w-0 flex-1 basis-60">
           <h2 className="text-base font-semibold break-words text-fg">{threadTitle(thread)}</h2>
           <p className="text-xs break-words text-fg-muted">
-            {threadParties(thread)}
+            <ThreadParties thread={thread} />
             {thread.issue !== null && (
               <>
                 {', about issue '}

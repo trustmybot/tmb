@@ -1,6 +1,7 @@
 // Runs & Gates' list over rows a test gives, answered as the server answers them: each address is filtered,
 // searched, sorted and cut by the record's own pageOfRuns, so a step that changes the address shows what the
 // page would. `onMore` reads the next page.
+import { billedName, billedOf } from "../../../src/dashboard/record/index.ts";
 import path from "node:path";
 import { createElement, useState } from "react";
 import type { Intent } from "../../../src/dashboard/record/index.ts";
@@ -24,7 +25,7 @@ function listed(kind: "run" | "check", row: Row): ListedRun {
     kind,
     id: String(row.id),
     title: textOrNull(row.task_title),
-    dimensions: { role: actor.role, vendor: null, family: null, model: textOrNull(row.model), effort: null },
+    dimensions: { role: actor.role, vendor: null, family: null, model: textOrNull(row.model), effort: null, billing: kind === "run" ? billedName(billedOf({ billing: null, provider: null, ...row })) : null },
     outcome: row.ended_at ? String(kind === "run" ? row.outcome : row.result) : "running",
     ending: null,
     host: actor.host,
@@ -42,7 +43,7 @@ const listedRemote = (row: Row): ListedRun => ({
   ...listed("check", { ...row, created_by: {} }),
   kind: "remote_check",
   title: String(row.name),
-  dimensions: { role: null, vendor: null, family: null, model: null, effort: null },
+  dimensions: { role: null, vendor: null, family: null, model: null, effort: null, billing: null },
   outcome: `check_${textOrNull(row.ending) ?? "not_known"}`,
   ending: textOrNull(row.ending),
   host: null,

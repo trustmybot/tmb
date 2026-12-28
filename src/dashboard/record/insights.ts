@@ -547,8 +547,8 @@ export const RUN_DIMENSIONS = ["role", "model", "effort"] as const;
 export type RunDimension = (typeof RUN_DIMENSIONS)[number];
 /** The dimensions that describe a run's model, highest first: a choice in one narrows the values each later one offers. */
 export const MODEL_DIMENSIONS = ["vendor", "family", "model", "effort"] as const;
-/** The dimensions an Insights read filters its runs by: vendor and family are the model's, the others columns of the run. */
-export const INSIGHT_DIMENSIONS = ["role", ...MODEL_DIMENSIONS] as const;
+/** The dimensions an Insights read filters its runs by: vendor and family are the model's, billing the name of how it was billed, the others columns of the run. */
+export const INSIGHT_DIMENSIONS = ["role", ...MODEL_DIMENSIONS, "billing"] as const;
 export type InsightDimension = (typeof INSIGHT_DIMENSIONS)[number];
 /** The filter value for runs that name no value in a dimension, such as a run with no effort. */
 export const FILTER_NONE = "~none";
@@ -561,7 +561,7 @@ export type FilterName = (typeof FILTER_NAMES)[number];
 /** The values chosen per filter, null for "names none"; an empty list keeps every run. */
 export type InsightFilters = Record<FilterName, Array<string | null>>;
 
-export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [], intent: [] };
+export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [], billing: [], intent: [] };
 
 /** Whether any filter has a value chosen. */
 export const hasFilters = (filters: InsightFilters): boolean => FILTER_NAMES.some((name) => filters[name].length > 0);
@@ -572,14 +572,14 @@ export const parseChosen = (values: readonly string[]): Array<string | null> => 
 /** The filters the parameters name: each one's values, repeated, FILTER_NONE for none. */
 export function parseFilters(valuesOf: (name: FilterName) => readonly string[]): InsightFilters {
   const chosen = (name: FilterName) => parseChosen(valuesOf(name));
-  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort"), intent: chosen("intent") };
+  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort"), billing: chosen("billing"), intent: chosen("intent") };
 }
 
 /** A run's values in the filters' dimensions. */
 export type DimensionValues = Record<InsightDimension, string | null>;
 
-/** The filter values of a run whose columns hold `run`. */
-export const dimensionValuesOf = (run: Record<RunDimension, string | null>): DimensionValues => ({ ...run, ...vendorAndFamilyOf(run.model) });
+/** The filter values of a run whose columns hold `run`, billed under the name `billing`. */
+export const dimensionValuesOf = (run: Record<RunDimension | "billing", string | null>): DimensionValues => ({ ...run, ...vendorAndFamilyOf(run.model) });
 
 /** Whether a run's values are among those chosen in every dimension but `except`; its intent is told apart, by keepsIntents. */
 export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: FilterName): boolean {
@@ -597,13 +597,13 @@ export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): 
   return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const]), ...(intentKeepsSessions(scope.filters) ? [] : ["intent" as const])];
 }
 
-/** A session's values in the filters' dimensions: its role, and every model its cost names. */
-export type SessionValues = { role: string; models: readonly string[] };
+/** A session's values in the filters' dimensions: its role, how it was billed, and every model its cost names. */
+export type SessionValues = { role: string; billing: string; models: readonly string[] };
 
 /** A session's filter values, one set per model its cost names, or one that names none. */
-export const sessionDimensionValues = ({ role, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [null] : models).map((model) => dimensionValuesOf({ role, model, effort: null }));
+export const sessionDimensionValues = ({ role, billing, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [null] : models).map((model) => dimensionValuesOf({ role, model, effort: null, billing }));
 
-/** Whether the filters, but `except`'s, keep a session: by its role and any one of its models; an effort filter, or an intent, keeps no session, and a choice of model, or of none recorded, keeps none that used no tokens. */
+/** Whether the filters, but `except`'s, keep a session: by its role, its billing and any one of its models; an effort filter, or an intent, keeps no session, and a choice of model, or of none recorded, keeps none that used no tokens. */
 export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: FilterName): boolean {
   if (except !== "intent" && !intentKeepsSessions(filters)) return false;
   if (except !== "effort" && filters.effort.length > 0) return false;
@@ -611,7 +611,7 @@ export function sessionPassesFilters(session: SessionValues, filters: InsightFil
   return sessionDimensionValues(session).some((values) => passesFilters(values, { ...filters, effort: [] }, except));
 }
 
-/** Whether the choices above `dimension` leave `values` among those it offers; nothing narrows the role. */
+/** Whether the choices above `dimension` leave `values` among those it offers; nothing narrows the role or the billing. */
 export function offeredUnder(values: Partial<DimensionValues>, dimension: InsightDimension, filters: InsightFilters): boolean {
   const above = MODEL_DIMENSIONS.slice(0, Math.max(0, MODEL_DIMENSIONS.findIndex((d) => d === dimension)));
   return above.every((d) => filters[d].length === 0 || values[d] === undefined || filters[d].includes(values[d]));

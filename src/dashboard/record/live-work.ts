@@ -1,9 +1,11 @@
 // The shapes of the Live page's read. The engine judges which run may have stalled and which session is live.
-import { type LiveSignal, type ModelUsage, runCostOf, type RunSigns } from "../../engine/index.ts";
+import type { LiveSignal, RunSigns } from "../../engine/index.ts";
+import type { NamedSession } from "./named-sessions.ts";
 import type { BoundPullRequest } from "./pull-request-reads.ts";
+import type { RanOn, RunRanOn } from "./ran-on.ts";
 
 /** A run with no end in the record; `session_id` is null when the record names no session for it. */
-export type LiveRun = RunSigns & {
+export type LiveRun = RunSigns & RunRanOn & {
   id: string;
   session_id: string | null;
   role: string;
@@ -16,14 +18,17 @@ export type LiveRun = RunSigns & {
   issue_id: string | null;
   issue_title: string | null;
   started_at: string;
+  /** The session of a planner's own run; null for any other role's. */
+  author_session: NamedSession | null;
 };
 
 /**
  * An open host session, or an ended one that a run without an end still names; `repos` are those of its tasks and runs, none in a
  * project of one repo. `launch_folder` is the folder it was launched in, relative to the project root, `.` for the root,
  * null when the record has none. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
+ * `ran_on` is what the run claimed by a session of another role than the planner ran on; null for a planner's.
  */
-export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
+export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
 
 /** A task in progress or in review with its latest run; `run_open` tells whether that run is among the live ones. */
 export type LiveTask = {
@@ -37,6 +42,10 @@ export type LiveTask = {
   run_id: string | null;
   run_role: string | null;
   run_host: string | null;
+  /** What the latest run ran on; null with no run. */
+  run_ran_on: RanOn | null;
+  /** The session of a latest run that is a planner's own. */
+  run_session: NamedSession | null;
   run_outcome: string | null;
   run_ended_at: string | null;
 };
@@ -52,11 +61,3 @@ export type LiveWork = {
   tasks: LiveTask[];
   last_run_at: string | null;
 };
-
-/** The model a session's main agent used last, as its usage names it; null until usage is read. */
-export function latestModel(cost: unknown): string | null {
-  const used = runCostOf(cost);
-  if (!Array.isArray(used)) return null;
-  const latest = (used as ModelUsage[]).reduce<ModelUsage | null>((held, usage) => (held === null || (usage.lastUsedAt ?? "") > (held.lastUsedAt ?? "") ? usage : held), null);
-  return latest?.model ?? null;
-}

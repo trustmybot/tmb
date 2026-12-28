@@ -4,6 +4,7 @@ import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
   authorName,
+  BILLING_FIELD,
   DataTable,
   FilterBar,
   FilteredEmpty,
@@ -52,6 +53,7 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
   { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author'), name: authorName },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
   intentField(intentsIn(rows)),
+  BILLING_FIELD,
   { key: 'type', label: 'Type', icon: TypographyIcon, values: textValues('type'), noneLabel: 'No type' },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', defaults: account === null ? [] : startingAssignees(rows, account) },

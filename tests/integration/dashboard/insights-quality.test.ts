@@ -173,8 +173,8 @@ describe("the quality read", () => {
     const { stoppedRuns } = await quality();
     expect(stoppedRuns).toMatchObject({ stopped: 2, ended: 6, notMeasured: 0, runs: { more: 0 } });
     expect(stoppedRuns.runs.rows).toEqual([
-      { runId: ids.shopStopped, taskId: ids.dear, taskTitle: "Dear task", role: "worker", model: "opus", requestedModel: null, startedAt: at(1), durationMs: 5 * MINUTE_MS, stopCause: "max_turns" },
-      { runId: ids.lintStopped, taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: "sonnet", startedAt: at(3), durationMs: MINUTE_MS, stopCause: null },
+      { runId: ids.shopStopped, taskId: ids.dear, taskTitle: "Dear task", role: "worker", model: "opus", requestedModel: null, ranAnotherModel: false, startedAt: at(1), durationMs: 5 * MINUTE_MS, stopCause: "max_turns" },
+      { runId: ids.lintStopped, taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: "sonnet", ranAnotherModel: false, startedAt: at(3), durationMs: MINUTE_MS, stopCause: null },
     ]);
     expect((await quality("days=7&model=opus")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
     expect((await quality("days=7&repo=shop")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
@@ -233,7 +233,7 @@ describe("the page", () => {
     for (const words of ["On 2 tasks with measured runs, too few to compare", "3 runs; 1 run not measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("worker · opus · started");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("5 min · max turns");
-    expect(page!.found["[data-stopped-runs]"]![0]).toContain("asked: sonnet");
+    expect(page!.found["[data-stopped-runs]"]![0]).toContain("reviewer · sonnet · started");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("cause not recorded");
   });
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { MessageThread, UserThread } from '../../api/index.ts';
 import { queryHref } from '../../shared/index.ts';
-import { othersIn, readersWords, sessionList, threadParties, threadPath, ThreadState, threadTitle } from './looks.tsx';
+import { othersIn, readersWords, SessionList, ThreadParties, threadPath, ThreadState, threadTitle } from './looks.tsx';
 
 const ITEM =
   'block rounded-inner border-l-4 px-3 py-2 text-fg no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
@@ -31,8 +31,13 @@ export const ThreadList = ({ threads, openId }: { threads: readonly MessageThrea
       const others = othersIn(thread);
       return (
         <ThreadItem key={thread.id} thread={thread} isOpen={thread.id === openId}>
-          {threadParties(thread)}
-          {others.length > 0 && `, with ${sessionList(others)}`}
+          <ThreadParties thread={thread} />
+          {others.length > 0 && (
+            <>
+              {', with '}
+              <SessionList sessions={others} />
+            </>
+          )}
         </ThreadItem>
       );
     })}

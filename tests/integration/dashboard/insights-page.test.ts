@@ -361,9 +361,9 @@ describe("the Insights page", () => {
     }
     for (const step of [filtered!, moved!]) expect(step.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model: opus", "Effort: high"]);
     expect(filtered!.labels).toContain("Remove filter Model: opus");
-    expect(moved!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model or effort");
+    expect(moved!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model, effort or billing");
     expect(filtered!.text).toContain("Main sessions are left out while the effort filter is set: a session records no effort.");
-    expect(checked!.text).toContain("The check pass rate ignores the role, vendor, family, model and effort filters");
+    expect(checked!.text).toContain("The check pass rate ignores the role, vendor, family, model, effort and billing filters");
     expect(checked!.text).toContain("a check run names no agent run");
     const shown = words(filtered!);
     expect(shown).toContain("50 output tokens in the last 30 days");
@@ -380,7 +380,7 @@ describe("the Insights page", () => {
       { hash: picked, texts: ["Vendor: Anthropic"], press: [tile("family")], selectors: [MODEL_BUTTON, CHOICES] },
     ]);
     expect(opened!.found[MODEL_BUTTON]).toEqual(["Model: All models"]);
-    expect(opened!.found["[data-filter-menu]"]).toHaveLength(2);
+    expect(opened!.found["[data-filter-menu]"]).toHaveLength(3);
     expect(opened!.found["[data-filter-count]"]).toEqual(["No filters"]);
     expect(opened!.labels.filter((l) => /^(Vendor|Family|Model|Effort): /.test(l))).toEqual(["Vendor: All vendors", "Family: All families", "Model: All models", "Effort: All efforts"]);
     expect(new URLSearchParams(chosen!.hash.split("?")[1]).getAll("vendor")).toEqual(["Anthropic"]);

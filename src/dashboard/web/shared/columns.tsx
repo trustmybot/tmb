@@ -1,7 +1,8 @@
-import type { Actor, Row } from '../api/index.ts';
+import type { Row } from '../api/index.ts';
 import type { Column } from './DataTable.tsx';
 import { RelativeTime } from '../ui/index.ts';
-import { Avatar } from './Avatar.tsx';
+import { AppName } from './AppLogo.tsx';
+import { AuthorCell, authorOf, runAuthor } from './Author.tsx';
 import { Badge } from './Badge.tsx';
 import { exactCount } from './counts.ts';
 import { pageHref } from './route.ts';
@@ -26,30 +27,8 @@ export function hrefFor(kind: EntityKind, id: unknown): string {
   }
 }
 
-const USER_NAME = 'User';
-
-/** An author or a role as the pages name it: the user's stored `human` in words, any other name as it is. */
-export const authorName = (author: string) => (author === 'human' ? USER_NAME : author);
-
-/** Who made a record, as the pages name it: the user, or the agent's role on its host. */
-export function actorText(actor: unknown): string {
-  const a = actor as Actor | null | undefined;
-  if (!a) return '—';
-  if (a.kind === 'tmb') return `tmb's ${a.source}`;
-  return a.kind === 'human' ? USER_NAME : `${a.role} on ${a.host}`;
-}
-
-export const authorCell = (r: Row) => {
-  const name = String(r['author'] ?? '');
-  return name ? (
-    <span className="inline-flex items-center gap-1.5" title={actorText(r['created_by'])}>
-      <Avatar author={name} size="small" />
-      {authorName(name)}
-    </span>
-  ) : (
-    <span className="text-fg-muted">—</span>
-  );
-};
+/** A row's author. */
+export const authorCell = (r: Row) => <AuthorCell author={authorOf(r)} />;
 
 export const entityLink = (kind: EntityKind, idKey: string, labelKey: string = idKey) => (r: Row) =>
   r[idKey] === null || r[idKey] === undefined || r[idKey] === '' ? (
@@ -108,11 +87,15 @@ export const modelTokensCell = (key: string) => (r: Row) => {
 
 const textCell = (key: string) => (r: Row) => (r[key] === null || r[key] === undefined || r[key] === '' ? MUTED_DASH : String(r[key]));
 
-/** The model a run ran on, with the requested one when it differs: "claude-sonnet-5-5 (asked: sonnet)"; "asked: sonnet" until its host reports one; null when neither is known. */
-export function runModelText(model: unknown, requested: unknown): string | null {
-  const ran = typeof model === 'string' && model !== '' ? model : null;
-  const asked = typeof requested === 'string' && requested !== '' && requested !== ran ? `asked: ${requested}` : null;
-  return ran !== null && asked !== null ? `${ran} (${asked})` : (ran ?? asked);
+const nameOf = (model: unknown): string | null => (typeof model === 'string' && model !== '' ? model : null);
+
+type RunModels = { model: string | null; requested_model: string | null; ran_another_model: boolean };
+
+/** The model a run ran on, else the one requested until its host reports one; both, as "claude-sonnet-5-6, opus requested", when the record's read says they clearly differ; null when neither is known. */
+export function runModelText({ model, requested_model, ran_another_model }: Row | RunModels): string | null {
+  const ran = nameOf(model);
+  const wanted = nameOf(requested_model);
+  return ran_another_model === true ? `${ran}, ${wanted} requested` : (ran ?? wanted);
 }
 
 const MODEL_NOT_RECORDED = 'The model was not recorded for this run';
@@ -125,7 +108,7 @@ export const NO_MODEL_CELL = (
   </span>
 );
 
-export const runModelCell = (r: Row) => runModelText(r['model'], r['requested_model']) ?? NO_MODEL_CELL;
+export const runModelCell = (r: Row) => runModelText(r) ?? NO_MODEL_CELL;
 
 export const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));
@@ -133,13 +116,19 @@ export const runDurationCell = (r: Row) => {
   return Number.isNaN(started) || Number.isNaN(ended) ? MUTED_DASH : durationText(ended - started);
 };
 
+/** The app a run ran on. */
+const hostCell = (r: Row) => {
+  const host = runAuthor(r).agent!.host;
+  return host ? <AppName host={host} /> : MUTED_DASH;
+};
+
 export const TASK_TITLE_COLUMN: Column = { key: 'task_title', header: 'Task', cell: entityLink('task', 'task_id', 'task_title'), truncate: true };
 
 export const RUN_COLUMNS: Column[] = [
-  { key: 'role', header: 'Role', cell: (r) => <span className="inline-flex items-center gap-1.5"><Avatar author={String(r['role'])} size="small" />{String(r['role'])}</span> },
-  { key: 'outcome', header: 'Outcome', cell: endedBadge('outcome', 'ended') },
+  { key: 'role', header: 'Role', cell: (r) => <AuthorCell author={runAuthor(r)} /> },
+  { key: 'outcome', header: 'Status', cell: endedBadge('outcome', 'ended') },
   TASK_TITLE_COLUMN,
-  { key: 'host', header: 'Host', cell: (r) => actorText(r['created_by']), hideBelow: 'md' },
+  { key: 'host', header: 'Host', cell: hostCell, hideBelow: 'md' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: time('ended_at'), hideBelow: 'sm' },
   { key: 'model', header: 'Model', cell: runModelCell, truncate: true, hideBelow: 'sm' },

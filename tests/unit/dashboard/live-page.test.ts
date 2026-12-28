@@ -21,33 +21,130 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000)
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
 const NOT_LIVE = { live: false, live_by: null } as const;
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", billed_as: "subscription", api: null, ran_on: null, role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
-  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
+  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), author_session: null, maker: "OpenAI", billed_as: "subscription", api: null, ran_another_model: false, ...extra,
 });
 const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", pull_request: null, repo: null,
-  run_id: "1", run_role: "worker", run_host: "codex", run_outcome: null, run_ended_at: null, ...extra,
+  run_id: "1", run_role: "worker", run_host: "codex", run_ran_on: { maker: "OpenAI", billed_as: "subscription", api: null }, run_session: null, run_outcome: null, run_ended_at: null, ...extra,
 });
 const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown, inWorkspace: false }));
 
 describe("the Live page", () => {
   const html = render(work({
-    sessions: [session("A", "claude-code"), session("B", "codex", { model: null, repos: ["api"] })],
-    runs: [run("1", "A", { host: "claude-code" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
+    sessions: [session("A", "claude-code", { name: "Dashboard", address: "dashboard" }), session("B", "codex", { repos: ["api"] })],
+    runs: [run("1", "A", { host: "claude-code", maker: "Anthropic", billed_as: "api", api: "OpenRouter API" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
     tasks: [task(), task({ id: "T2", title: "Task 2", state: "in_review", run_id: "2", run_role: "reviewer" }), task({ id: "T4", title: "Task 4", run_id: "4", run_outcome: "stopped", run_ended_at: ago(5) })],
   }));
   const text = textOf(html);
 
-  test("names each session's host and model in words, its role and its repo, and that none is recorded", () => {
-    for (const words of ["Claude Code · opus", "Codex · model not recorded", "Planner · No repo", "Planner · api"]) expect(text).toContain(words);
-    expect(text).not.toContain("Planner · shop");
+  const card = (extra: Partial<LiveSession>, host = "claude-code") => /data-live-session.*?<\/p>/s.exec(render(work({ sessions: [session("A", host, extra)] })))![0];
+  const heading = (extra: Partial<LiveSession>, host?: string) => textOf(/<h3.*?<\/h3>/s.exec(card(extra, host))![0]);
+
+  test("says where each planner's session works and never its role, as every card is a planner's", () => {
+    const lines = [...html.matchAll(/<p class="text-xs text-fg-muted">(.*?)<\/p>/gs)].map(([, line]) => textOf(line!));
+    expect(lines[0]).toStartWith("No repo · started ");
+    expect(lines[1]).toStartWith("api · started ");
+    expect(text).not.toContain("Planner");
   });
 
-  test("each run has its role, host, model, effort, linked task, its issue and hours and minutes", () => {
-    for (const words of ["Worker", "Reviewer", "Claude Code · gpt-x · high effort", "Codex · gpt-x · high effort", "The issue", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
+  test("a session of another role has its model's maker's logo and its role in words, with its app's bare logo before its name", () => {
+    const worker = card({ role: "worker", name: "Dashboard", ran_on: { maker: "Google", billed_as: "subscription", api: null } }, "codex");
+    expect(worker).toMatch(/<span role="img" aria-label="Google" title="Google" data-maker-logo="Google" class="[^"]*size-10[^"]*">.*<h3[^>]*><span role="img" aria-label="Codex" title="Codex"[^>]*><svg.*<\/svg><\/span>Dashboard<\/h3>/s);
+    expect(textOf(worker)).toContain("Worker · No repo · started ");
+  });
+
+  test("heads each planner's card with its app's logo on the chip and its name, and no app or model in words", () => {
+    expect([...html.matchAll(/<h3.*?<\/h3>/gs)].map(([found]) => textOf(found))).toEqual(["Dashboard", "Codex", "No session recorded"]);
+    expect(card({ name: "Dashboard" })).toMatch(/<span role="img" aria-label="Claude Code" title="Claude Code" data-app-logo="claude-code" class="[^"]*size-10[^"]*"><svg.*<h3[^>]*>Dashboard<\/h3>/s);
+    expect(card({ name: "Dashboard" })).not.toContain("lucide-cpu");
+  });
+
+  test("the logo stands beside both rows of the heading: the name, then the details", () => {
+    expect(card({ name: "Dashboard" })).toMatch(/<header class="[^"]*\bflex items-center\b[^"]*"><span role="img"[^>]*><svg[^>]*><path[^>]*><\/path><\/svg><\/span><div class="[^"]*"><div class="[^"]*"><h3[^>]*>Dashboard<\/h3><p class="text-xs/s);
+  });
+
+  test("a planner's card is marked only when its session is billed by the API", () => {
+    const billed = card({ name: "Dashboard", billed_as: "api", api: "Custom endpoint" });
+    expect(billed).toContain('<span role="img" aria-label="Claude Code, billed by the API" title="Claude Code, billed by the API"');
+    expect(billed).toContain("data-api-border");
+    expect(textOf(billed)).toContain("No repo · Custom endpoint · started ");
+    expect(card({ name: "Dashboard" })).not.toMatch(/data-api-border|billed by the API|data-local-mark|local model/);
+  });
+
+  test("a planner's session on a local model shows the small computer on a solid border, and Local before when it started", () => {
+    const local = card({ name: "Dashboard", billed_as: "local" });
+    expect(local).toContain('<span role="img" aria-label="Claude Code, local model" title="Claude Code, local model"');
+    expect(local).toContain("data-local-mark");
+    expect(local).not.toMatch(/data-api-border|border-transparent/);
+    expect(textOf(local)).toContain("No repo · Local · started ");
+  });
+
+  test("a run on a local model shows the small computer and says Local after its model and effort", () => {
+    const local = render(work({ runs: [run("1", null, { model: "gpt-oss:20b", billed_as: "local" })] }));
+    expect(local).toContain('aria-label="OpenAI, local model"');
+    expect(local).toContain("data-local-mark");
+    expect(textOf(local)).toContain("gpt-oss:20b · high effort · Local");
+  });
+
+  test("names a session with no name by its short name, and one with neither by its app", () => {
+    expect(heading({ address: "codex-3" }, "codex")).toBe("Codex 3");
+    expect(heading({ address: "code-graph" })).toBe("Code Graph");
+    expect(heading({})).toBe("Claude Code");
+    expect(card({})).not.toContain("role=\"img\"");
+  });
+
+  test("tells sessions of one name on one app apart by the address, else by when each started, and on two apps by the logo alone", () => {
+    const planner = { name: "Planner", address: "planner-2" };
+    expect(heading({ ...planner, told_by: "app" }, "codex")).toBe("Planner");
+    for (const told_by of ["address", "app_and_address"] as const) expect(heading({ ...planner, told_by })).toBe("Planner (planner-2)");
+    const unaddressed = [180, 240].map((minutes) => heading({ name: "Planner", told_by: "address", started_at: ago(minutes) }));
+    for (const words of unaddressed) expect(words).toMatch(/^Planner \(started .*\d\d?:\d\d.*\)$/);
+    expect(new Set(unaddressed).size).toBe(2);
+    const inOneMinute = (told_by: LiveSession["told_by"]) => ["05", "40"].map((second) => heading({ name: "Planner", told_by, started_at: `2026-12-20T10:00:${second}.000Z` }));
+    for (const told_by of ["second", "app_and_second"] as const) {
+      const [first, second] = inOneMinute(told_by);
+      expect(first).toMatch(/:00:05\b/);
+      expect(second).toMatch(/:00:40\b/);
+    }
+    expect(new Set(inOneMinute("address")).size).toBe(1);
+  });
+
+  test("a planner's card shows its logo, then its words, then its status at the right end, under the words on a narrow page", () => {
+    const shown = render(work({ sessions: [session("A", "codex", { name: "Dashboard", live_by: "recent_event" })] }));
+    const header = /<header.*?<\/header>/s.exec(shown.slice(shown.indexOf("data-live-session")))![0];
+    const places = ["data-app-logo", ">Dashboard</h3>", "last event", "data-live-by"].map((part) => header.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(header).toContain("flex-col gap-x-3 gap-y-1 sm:flex-row");
+  });
+
+  test("an agent's row starts with the small logo in a column as wide as the planner's, then its words, then its status above the time", () => {
+    const row = html.slice(html.indexOf('data-live-run="1"'), html.indexOf('data-live-run="2"'));
+    expect(row).toMatch(/^[^>]*><span class="flex w-10 justify-center"><span [^>]*data-maker-logo="Anthropic" class="[^"]*size-5/);
+    const places = ["data-maker-logo", ">Worker<", "high effort", 'title="Issue"', "data-status-tone", "running for"].map((part) => row.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(row).toContain("sm:flex-col sm:items-end");
+  });
+
+  test("marks a session whose name reads as the user", () => {
+    expect(heading({ name: "You" })).toBe("bro “You”");
+  });
+
+  test("each run has its model's maker's logo, its role, model, effort, the API that billed it, linked task, its issue and hours and minutes", () => {
+    for (const words of ["Worker", "Reviewer", "gpt-x · high effort · OpenRouter API", "The issue", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
+    for (const [id, label, isMarked] of [["1", "Anthropic, billed by the API", true], ["2", "OpenAI", false]] as const) {
+      const row = html.slice(html.indexOf(`data-live-run="${id}"`));
+      const title = row.slice(0, row.indexOf("gpt-x"));
+      expect(title).toContain(`<span role="img" aria-label="${label}" title="${label}"`);
+      expect(title.includes("data-api-border")).toBe(isMarked);
+      expect(title).not.toContain("data-app-logo");
+      expect(textOf(title)).not.toMatch(/API|OpenAI|Anthropic/);
+    }
     expect(html).toContain('href="#/tasks/T1"');
     expect(html.slice(0, html.indexOf("<table"))).toContain('href="#/issues/I1"');
   });
@@ -72,9 +169,24 @@ describe("the Live page", () => {
     expect(html.indexOf('data-live-run="3"')).toBeGreaterThan(html.indexOf("No session recorded"));
   });
 
-  test("the table gives each task its state and its latest run's role, host and state", () => {
+  test("the table gives each task its state and its latest run's maker's logo, role and state", () => {
     const table = textOf(html.slice(html.indexOf("<table")));
-    for (const words of ["Task 1", "in review", "The issue", "Reviewer · Codex", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
+    for (const words of ["Task 1", "in review", "The issue", "Reviewer", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
+    expect(table).not.toContain("Codex");
+    expect(html.slice(html.indexOf("<table"))).toMatch(/<span role="img" aria-label="OpenAI" title="OpenAI".*Reviewer/s);
+  });
+
+  test("a planner's own run and a task it ran last show its app's logo on the chip and its session's name, or Planner with no session", () => {
+    const own = { address: "dashboard", host: "codex", name: "Dashboard", started_at: ago(180), told_by: "name", billed_as: "subscription", api: null } as const;
+    const planner = { role: "planner", host: "codex" };
+    const shown = (session: typeof own | null) => render(work({ runs: [run("1", null, { ...planner, author_session: session })], tasks: [task({ run_id: "9", run_role: "planner", run_session: session })] }));
+    for (const [session, name] of [[own, "Dashboard"], [null, "Planner"]] as const) {
+      const markup = shown(session);
+      const chipThenName = (between: string) => new RegExp(`<span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5[^"]*"><svg[^>]*><path[^>]*></path></svg></span>${between}<span class="[^"]*">${name}</span>`);
+      expect(markup.slice(0, markup.indexOf("<table"))).toMatch(chipThenName('</span><span class="min-w-0"><span class="[^"]*">'));
+      expect(markup.slice(markup.indexOf("<table"))).toMatch(chipThenName(""));
+      expect(markup).not.toContain("lucide-cpu");
+    }
   });
 
   test("the table gives each task its pull request by number and state in words, or says it is in none yet", () => {
@@ -131,9 +243,9 @@ describe("the Live page's sessions", () => {
   });
 
   test("a live session is listed above, and the others in a collapsed section named with their count", () => {
-    expect(html.indexOf("Claude Code · opus")).toBeLessThan(silentAt);
-    expect(html.indexOf("Antigravity · opus")).toBeGreaterThan(silentAt);
-    expect(html.indexOf("Codex · opus")).toBeGreaterThan(silentAt);
+    expect(html.indexOf(">Claude Code</h3>")).toBeLessThan(silentAt);
+    expect(html.indexOf(">Antigravity</h3>")).toBeGreaterThan(silentAt);
+    expect(html.indexOf(">Codex</h3>")).toBeGreaterThan(silentAt);
     expect(text).toContain("Not live (2)");
     expect(html.slice(silentAt)).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/);
   });
@@ -141,11 +253,11 @@ describe("the Live page's sessions", () => {
   test("each live session's card says in words which signal made it live, and one not live says neither", () => {
     const cards = render(work({ sessions: [session("A", "claude-code"), session("B", "codex", { live_by: "recent_event" }), session("C", "antigravity", NOT_LIVE)] }));
     const card = (name: string) => textOf(cards.slice(cards.indexOf(name)).split("data-live-session")[0]!);
-    expect(card("Claude Code · opus")).toContain("Connected");
-    expect(card("Claude Code · opus")).not.toContain("Recent event");
-    expect(card("Codex · opus")).toContain("Recent event");
-    expect(card("Codex · opus")).not.toContain("Connected");
-    expect(card("Antigravity · opus")).not.toMatch(/Connected|Recent event/);
+    expect(card(">Claude Code</h3>")).toContain("Connected");
+    expect(card(">Claude Code</h3>")).not.toContain("Recent event");
+    expect(card(">Codex</h3>")).toContain("Recent event");
+    expect(card(">Codex</h3>")).not.toContain("Connected");
+    expect(card(">Antigravity</h3>")).not.toMatch(/Connected|Recent event/);
   });
 
   /** A session's line on the page as the browser draws it, in a project whose workspace has `workspaceRepos`, none for a project of one repo. */
@@ -158,20 +270,22 @@ describe("the Live page's sessions", () => {
 
   test("in a workspace, shows where a session was launched before its repos", () => {
     const line = (extra: Partial<LiveSession>) => note(["api", "shop"], extra);
-    expect(line({ launch_folder: "." })).toContain("Planner · Whole workspace · started");
-    expect(line({ launch_folder: ".", repos: ["api", "shop"] })).toContain("Planner · Whole workspace · api, shop · started");
-    expect(line({ launch_folder: "shop/web" })).toContain("Planner · Folder shop/web · started");
-    expect(line({ launch_folder: "shop/web", repos: ["shop"] })).toContain("Planner · Folder shop/web · shop · started");
+    expect(line({ role: "reviewer", launch_folder: "." })).toContain("Reviewer · Whole workspace · started");
+    expect(line({ launch_folder: "." })).toContain("Whole workspace · started");
+    expect(line({ launch_folder: ".", repos: ["api", "shop"] })).toContain("Whole workspace · api, shop · started");
+    expect(line({ launch_folder: "shop/web" })).toContain("Folder shop/web · started");
+    expect(line({ launch_folder: "shop/web", repos: ["shop"] })).toContain("Folder shop/web · shop · started");
   });
 
   test("in a project of one repo, names a folder below the root and says nothing for the root", () => {
-    expect(note([], { launch_folder: "." })).toContain("Planner · started");
-    expect(note([], { launch_folder: "src/web" })).toContain("Planner · Folder src/web · started");
+    expect(note([], { launch_folder: "." })).toMatch(/Codexstarted .*Connected/);
+    expect(note([], { launch_folder: ".", role: "worker" })).toContain("Worker · started");
+    expect(note([], { launch_folder: "src/web" })).toContain("Folder src/web · started");
   });
 
   test("a session whose folder is not in the record reads as before in both", () => {
-    for (const repos of [[], ["api", "shop"]]) expect(note(repos, {})).toContain("Planner · No repo · started");
-    expect(note(["api", "shop"], { repos: ["api"] })).toContain("Planner · api · started");
+    for (const repos of [[], ["api", "shop"]]) expect(note(repos, {})).toContain("No repo · started");
+    expect(note(["api", "shop"], { repos: ["api"] })).toContain("api · started");
   });
 
   test("a session with no recent event keeps the time of its last event", () => {

@@ -1,16 +1,15 @@
 // A task wherever a page lists tasks: the word Task, its title, its state as icon and word, then on their own
 // line below it the facts the record holds. Medium is an entry that opens; small is the title and state alone.
-import { FileIcon } from '@primer/octicons-react';
+import { FileIcon, TasklistIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { LinkedTask, PullRequestTask } from '../api/index.ts';
 import { RelativeTime } from '../ui/index.ts';
 import { TaskAmount } from './amounts.tsx';
-import { Avatar } from './Avatar.tsx';
+import { agentAuthor, AuthorChip } from './Author.tsx';
 import { Badge } from './Badge.tsx';
 import { durationText, ENTITY_LINK, hrefFor, Sha } from './columns.tsx';
-import { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
+import { EntryRow, modelAndApi, MARKER, MarkerTile } from './EntryRow.tsx';
 import { Facts } from './Facts.tsx';
-import { hostWords } from './hosts.ts';
 import { TaskTokens } from './usage.tsx';
 
 const DOCS_KIND = 'docs';
@@ -30,9 +29,16 @@ function TaskHead({ task, wraps = false }: { task: LinkedTask; wraps?: boolean }
   );
 }
 
+/** What stands before a task: the logo of its worker's model's maker, or a neutral tile for a docs task and one no agent has run yet. */
+function TaskMarker({ task: { kind, agent_runs, maker, billed_as, api } }: { task: PullRequestTask }) {
+  if (kind === DOCS_KIND) return <MarkerTile icon={FileIcon} />;
+  if (agent_runs === 0) return <MarkerTile icon={TasklistIcon} />;
+  return <AuthorChip author={agentAuthor({ role: 'worker', host: null, session: null, ranOn: { maker, billed_as, api } })} size={MARKER.avatar} />;
+}
+
 /** The facts the record holds of a task, in the order the row shows them; one it lacks is null. */
 const taskFacts = (task: PullRequestTask): ReactNode[] => [
-  ...hostAndModel(task, hostWords),
+  modelAndApi({ ...task }),
   task.closed_at ? <>closed <RelativeTime value={task.closed_at} /></> : null,
   task.work_ms === null ? null : `took ${durationText(task.work_ms)}`,
   task.agent_runs > 0 ? `${task.agent_runs} ${task.agent_runs === 1 ? 'run' : 'runs'}` : null,
@@ -58,7 +64,7 @@ export function TaskRow({ task, work, rail = false, children }: TaskRowProps) {
       entryId={task.id}
       oneLine
       rail={rail}
-      marker={task.kind === DOCS_KIND ? <MarkerTile icon={FileIcon} /> : <Avatar author="worker" size={MARKER.avatar} />}
+      marker={<TaskMarker task={task} />}
       summary={
         <span data-task-line className="flex min-w-0 flex-1 flex-col gap-y-0.5">
           <span data-title-line className="flex min-w-0 items-center gap-2">

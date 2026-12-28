@@ -2,9 +2,11 @@
 // holds its details. A timeline joins its entries by a rail.
 import type { Icon } from '@primer/octicons-react';
 import { type ComponentProps, type ReactNode, useId } from 'react';
-import type { Actor } from '../api/index.ts';
+import type { Row } from '../api/index.ts';
 import { Disclosure } from '../ui/index.ts';
+import { billedWords } from './billing.ts';
 import { runModelText } from './columns.tsx';
+import { joinedFacts } from './Facts.tsx';
 import { OwnFolds, useFold, useScrollWhenLinked } from './folds.tsx';
 
 /** Every entry's marker size: `tile` and `icon` repeat the medium Avatar's, for the marker that is not a role's. */
@@ -18,12 +20,14 @@ export const MarkerTile = ({ icon: MarkerIcon }: { icon: Icon }) => (
 
 export const ENTRY_INSET = 'px-4 py-2';
 
-/** The host and the model an agent ran on, each null when the record names none; `hostName` writes the host. */
-export function hostAndModel(run: { host?: unknown; model?: unknown; requested_model?: unknown; created_by?: unknown }, hostName: (host: string) => string = String): (string | null)[] {
-  const actor = run.created_by as Actor | null | undefined;
-  const host = run.host ?? (actor?.kind === 'agent' ? actor.host : null);
-  return [host ? hostName(String(host)) : null, runModelText(run.model, run.requested_model)];
-}
+/** What an agent ran on, as one fact: its model, then the API that billed it or that it is local; null when the record names neither. */
+export const modelAndApi = (run: Row): string | null => joinedFacts([runModelText(run), billedWords(run)]) || null;
+
+/** The effort a run ran at, as a fact; null when the record names none. */
+export const effortWords = (effort: unknown): string | null => (typeof effort === 'string' && effort !== '' ? `${effort} effort` : null);
+
+/** Where an agent run's row has its status, then its time: a column at the row's right end, or a line under its words on a narrow page. */
+export const RUN_STATUS = 'col-start-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted sm:col-start-auto sm:flex-col sm:items-end';
 
 type RailEntryProps = {
   marker: ReactNode;

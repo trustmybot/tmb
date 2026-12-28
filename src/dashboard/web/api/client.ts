@@ -48,8 +48,18 @@ export type AttentionEntry = {
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
 
+/** How a run or a planner's session was billed: `api` names the API, null for every other kind. */
+export type Billed = { billed_as: 'subscription' | 'api' | 'local' | 'not_recorded'; api: string | null };
+/** What a run ran on: its model's maker, `unknown` when the model's name tells none and null with no model recorded, and how it was billed. */
+export type RanOn = { maker: string | null } & Billed;
+/** What a run ran on, and whether its model is clearly not the one requested. */
+export type RunRanOn = RanOn & { ran_another_model: boolean };
+
+/** A planner's session behind a piece of work, named as it is now, with its host's own ids of the sessions that did the work: more than one when a clear came between. */
+export type WorkPlanner = NamedSession & { host_session_ids: string[] };
+
 /** GET /api/live: a run with no end; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it. */
-export type LiveRun = {
+export type LiveRun = RunRanOn & {
   id: string;
   session_id: string | null;
   role: string;
@@ -65,10 +75,12 @@ export type LiveRun = {
   stalled: boolean;
   stalled_at: string | null;
   last_event_at: string;
+  /** The session of a planner's own run; null for any other role's. */
+  author_session: NamedSession | null;
   /** What a review of a whole feature branch judges; any other run has none. */
   delivery?: WorkDelivery;
 };
-export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
+export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
 export type LiveTask = {
   id: string;
   title: string;
@@ -80,6 +92,10 @@ export type LiveTask = {
   run_id: string | null;
   run_role: string | null;
   run_host: string | null;
+  /** What the latest run ran on; null with no run. */
+  run_ran_on: RanOn | null;
+  /** The session of a latest run that is a planner's own. */
+  run_session: NamedSession | null;
   run_outcome: string | null;
   run_ended_at: string | null;
 };
@@ -293,7 +309,7 @@ export interface TaskGroup {
 export type TasksUsage = Pick<PullRequestTask, 'tokens' | 'amount'>;
 
 /** A task as a pull request's page draws it: its state, its agent facts and the issue it serves. A fact the record lacks is null. */
-export interface PullRequestTask extends TitledState {
+export interface PullRequestTask extends TitledState, RunRanOn {
   kind: string | null;
   intent: string | null;
   commit_sha: string | null;
@@ -301,8 +317,7 @@ export interface PullRequestTask extends TitledState {
   tokens: TaskTokenTotal;
   amount: TaskAmountTotal;
   closed_at: string | null;
-  /** Its newest worker run's. */
-  host: string | null;
+  /** Its newest worker run's, as are its maker and API. */
   model: string | null;
   requested_model: string | null;
   /** How long its ended worker runs took together. */
@@ -464,12 +479,13 @@ export interface FailedRemoteCheck {
 }
 
 /**
- * A session as the page names it: by the name its host shows, else by its address, else by its host. `model` is in words, null when not known.
- * `told_by` is what tells it from the project's other sessions: its name, or beside it its model, or its address too.
+ * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
+ * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
+ * One with no address is told by `started_at` in its place, to the `second` when another with none started in the same minute. `billed_as` and `api` say how it is billed.
  */
-export type MessageSession = { address: string | null; host: string; name: string | null; model: string | null; told_by: 'name' | 'model' | 'address' };
+export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: 'name' | 'app' | 'address' | 'app_and_address' | 'second' | 'app_and_second' } & Billed;
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
-export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof MessageSession, null>);
+export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
 /**
@@ -484,16 +500,16 @@ export type MessageThread = {
   title: string;
   kind: 'notice' | 'request';
   state: 'active' | 'lifted' | 'submitted' | 'working' | 'completed' | 'canceled' | 'failed' | 'rejected';
-  holder: MessageSession | null;
+  holder: NamedSession | null;
   /** Whether it is claimed by a session that is no longer open. */
   holder_gone: boolean;
   sender: MessageParty;
   /** Null for every session. */
-  to: MessageSession | null;
+  to: NamedSession | null;
   /** Whether it is the claim of a change on the remote, which was sent to no session. */
   about_change: boolean;
   /** Every session that wrote in it or claimed it, the sender first; the user is none. */
-  sessions: MessageSession[];
+  sessions: NamedSession[];
   issue: { id: string; title: string } | null;
   changed_at: string;
 };
@@ -504,12 +520,12 @@ export type UserThread = MessageThread & { readers: { read: number; of: number }
 /** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
 export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withdrawn' | 'declined' | 'given_up' | 'done' | 'lifted';
 /** `place` orders the thread's messages and events together, by when each was recorded. */
-export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
+export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: NamedSession | null; why: string | null };
 
 /** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = MessageSession & { hears_at: 'woken' | 'turn' | 'start' | null };
+export type UnreadSession = NamedSession & { hears_at: 'woken' | 'turn' | 'start' | null };
 
-export type ReadSession = MessageSession & { read_at: string };
+export type ReadSession = NamedSession & { read_at: string };
 
 export type ThreadMessage = {
   id: string;
@@ -544,7 +560,7 @@ export type OfferedThreads = Pick<MessageThread, 'kind' | 'state'> & { sessions:
  * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
  * whose page has none of these, they are empty, and only the threads about it are read and counted.
  */
-export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: MessageSession[] };
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: NamedSession[] };
 
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {
@@ -553,7 +569,7 @@ export interface RunListPage {
   matching: number;
   total: number;
   /** What the menus count: how many of the rows the search and the Model menu leave hold these values together. */
-  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; intents: Intent[]; count: number }>;
+  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; billings: string[]; intents: Intent[]; count: number }>;
   /** Every intent of the record, for the filter to name. */
   intents: Intent[];
 }
@@ -587,6 +603,8 @@ export interface InsightFilterOptions {
   family: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
+  /** By name, such as "Subscription" or "OpenRouter API". */
+  billing: InsightFilterOption[];
   /** By issue id, every intent of the repo's issues, those with no run included. */
   intent: InsightFilterOption[];
   /** Every intent of the record, for the filter to name. */
@@ -749,6 +767,8 @@ export interface StoppedRun {
   model: string | null;
   /** The model its start asked for; all that is known until `model` is reported. */
   requestedModel: string | null;
+  /** Whether `model` is clearly not the one requested. */
+  ranAnotherModel: boolean;
   startedAt: string;
   durationMs: number | null;
   stopCause: string | null;
@@ -760,6 +780,11 @@ export interface GateRefusal {
   gate: string;
   reason: string;
   by: string | null;
+  /** The app of the agent it stopped, and the session when that was a planner. */
+  by_host: string | null;
+  by_session: NamedSession | null;
+  /** What the stopped agent ran on, when it is no planner. */
+  by_ran_on: RanOn | null;
   task: LinkedTask | null;
   at: string;
 }

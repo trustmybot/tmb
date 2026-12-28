@@ -6,6 +6,7 @@ import {
   amountColumn,
   applyFilters,
   Badge,
+  BILLING_FIELD,
   capitalized,
   type Column,
   DataTable,
@@ -24,6 +25,7 @@ import {
   Loading,
   matchesSearch,
   NOT_IN_PULL_REQUEST,
+  plannerColumn,
   PULL_REQUEST_COLUMN,
   readChoice,
   statusLook,
@@ -95,6 +97,7 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
     DELIVERY_FIELD,
     { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
     intentField(intentsIn(rows)),
+    BILLING_FIELD,
     { key: 'remote_check', label: 'Remote check', icon: CloudIcon, values: listValues('remote_checks'), name: (v) => REMOTE_CHECK_NAME[v] ?? v, order: Object.keys(REMOTE_CHECK_NAME) },
     timeRangeField({ key: 'closed', label: 'Closed', icon: CalendarIcon }, (r) => (typeof r['closed_at'] === 'string' ? r['closed_at'] : null)),
     { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },
@@ -140,6 +143,7 @@ export const TASK_COLUMNS: Column[] = [
       </>
     ),
   },
+  plannerColumn('lg'),
   PULL_REQUEST_COLUMN,
   { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '3xl' },
   {
@@ -160,7 +164,7 @@ export const TASK_COLUMNS: Column[] = [
     hideBelow: 'monitor',
     cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
   },
-  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted' },
+  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted', hideBelow: '3xl' },
   {
     key: 'tokens',
     header: 'Tokens',

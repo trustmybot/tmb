@@ -3,11 +3,11 @@
 import type { Database } from "bun:sqlite";
 import { type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
 import { branchCheckSentence, changeSentence, inOneLine } from "./change-sentences.ts";
-import { type MessageSession, MessageSessions } from "./message-sessions.ts";
+import { type NamedSession, NamedSessions } from "./named-sessions.ts";
 
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
-export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof MessageSession, null>);
-const THE_USER = { is_user: true, address: null, host: null, name: null, model: null, told_by: null } as const satisfies MessageParty;
+export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
+const THE_USER = { is_user: true, address: null, host: null, name: null, started_at: null, told_by: null, billed_as: null, api: null } as const satisfies MessageParty;
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: "issue" | "pull_request"; id: string; title: string };
 /**
@@ -22,16 +22,16 @@ export type MessageThread = {
   title: string;
   kind: "notice" | "request";
   state: MessageState;
-  holder: MessageSession | null;
+  holder: NamedSession | null;
   /** Whether it is claimed by a session that is no longer open. */
   holder_gone: boolean;
   sender: MessageParty;
   /** Null for every session. */
-  to: MessageSession | null;
+  to: NamedSession | null;
   /** Whether it is the claim of a change on the remote, which was sent to no session. */
   about_change: boolean;
   /** Every session that wrote in it or claimed it, the sender first; the user is none. */
-  sessions: MessageSession[];
+  sessions: NamedSession[];
   issue: { id: string; title: string } | null;
   changed_at: string;
 };
@@ -42,15 +42,15 @@ export type UserThread = MessageThread & { readers: { read: number; of: number }
 /** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
 export type MessageEventKind = "claimed" | "taken_over" | "handed_over" | "withdrawn" | "declined" | "given_up" | "done" | "lifted";
 /** `place` orders the thread's messages and events together, by when each was recorded. */
-export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
+export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: NamedSession | null; why: string | null };
 
 /** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = MessageSession & { hears_at: "woken" | "turn" | "start" | null };
+export type UnreadSession = NamedSession & { hears_at: "woken" | "turn" | "start" | null };
 
 /** How an open session hears of a message that wakes it. */
 export type HearingReader = (session: Session) => Hearing;
 
-export type ReadSession = MessageSession & { read_at: string };
+export type ReadSession = NamedSession & { read_at: string };
 
 export type ThreadMessage = {
   id: string;
@@ -85,7 +85,7 @@ export type OfferedThreads = Pick<MessageThread, "kind" | "state"> & { sessions:
  * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
  * whose page has none of these, they are empty, and only the threads about it are read and counted.
  */
-export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: MessageSession[] };
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: NamedSession[] };
 
 export type MessageFilters = { session: string[]; kind: string[]; state: string[]; issue: string[]; search: string };
 
@@ -102,7 +102,7 @@ function changedWords(changed: ChangedItem | CheckedBranch): string {
 }
 
 /** The value the session filter holds for a session: an address has no colon, so none is read as a host. */
-const filterValue = ({ address, host }: MessageSession): string => address ?? `${HOST_PREFIX}${host}`;
+const filterValue = ({ address, host }: NamedSession): string => address ?? `${HOST_PREFIX}${host}`;
 
 export function parseMessageFilters(params: URLSearchParams): MessageFilters {
   const chosen = (name: string) => params.getAll(name).filter((value) => value !== "");
@@ -120,7 +120,7 @@ const firstLineOf = (text: string): string => text.split("\n").map((line) => lin
 
 /** One read of the threads: each session and each change is looked up once. */
 class ThreadReader {
-  private readonly sessions: MessageSessions;
+  private readonly sessions: NamedSessions;
   private readonly changes: ReadonlyMap<string, ChangeFacts>;
   private logins: ReturnType<typeof loginsByRepo> | null = null;
   private openNow: ReadonlyMap<string, Session> | null = null;
@@ -131,7 +131,7 @@ class ThreadReader {
     private readonly signs: SessionSigns,
     threads: readonly (readonly Message[])[],
   ) {
-    this.sessions = new MessageSessions(store);
+    this.sessions = new NamedSessions(store);
     this.changes = changeFacts(store, threads.flat().flatMap(({ aboutEvent }) => aboutEvent ?? []));
   }
 
@@ -141,7 +141,7 @@ class ThreadReader {
     return this.openNow;
   }
 
-  private session(id: string): MessageSession {
+  private session(id: string): NamedSession {
     return this.sessions.now(id);
   }
 
@@ -276,7 +276,7 @@ class ThreadReader {
         return {
           id: message.id,
           place: recorded.indexOf(sent),
-          sender: message.fromSession === null ? THE_USER : this.sessions.writerAt(message.fromSession, message.createdAt),
+          sender: this.party(message.fromSession),
           at: message.createdAt,
           ...(message.aboutEvent === null ? { text: message.body!, changed: null } : this.change(message.aboutEvent)),
           read_by: read!.map((id) => ({ ...this.session(id), read_at: readers.readAt.get(id)! })),
@@ -313,12 +313,12 @@ function threadIds(db: Database, issues: readonly string[]): string[] {
   return rows.map(({ id }) => id);
 }
 
-const sessionsOf = ({ sessions, to }: MessageThread): MessageSession[] => [...sessions, ...(to === null ? [] : [to])];
+const sessionsOf = ({ sessions, to }: MessageThread): NamedSession[] => [...sessions, ...(to === null ? [] : [to])];
 
 /** What the menus offer of these threads, in the order the threads first hold it. */
 function offeredOf(threads: readonly MessageThread[]): Pick<MessageThreads, "offered" | "sessions"> {
   const groups = new Map<string, OfferedThreads>();
-  const named = new Map<string, MessageSession>();
+  const named = new Map<string, NamedSession>();
   for (const thread of threads) {
     const { kind, state } = thread;
     const held = new Map(sessionsOf(thread).map((session) => [filterValue(session), session]));

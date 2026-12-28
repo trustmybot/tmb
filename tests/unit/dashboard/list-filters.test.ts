@@ -68,11 +68,21 @@ describe("the Tasks page", () => {
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(TASKS, fields, choice));
 
   test("filters by state, kind and issue, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "delivery", "issue", "intent", "remote_check", "closed", "agent_runs"]);
+    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "delivery", "issue", "intent", "billing", "remote_check", "closed", "agent_runs"]);
     expect(filtered({ state: ["done"] })).toEqual(["t2", "t4"]);
     expect(filtered({ kind: ["docs"] })).toEqual(["t2"]);
     expect(filtered({ issue: ["i2"] })).toEqual(["t3", "t4"]);
     expect(filtered({ state: ["done"], kind: ["code"], issue: ["i2"] })).toEqual(["t4"]);
+  });
+
+  test("Billing keeps a task under each billing its agent runs had, in the address and a chip, and one with no run only while nothing is chosen", async () => {
+    const rows = TASKS.map((task, i) => ({ ...task, billings: [["OpenRouter API", "Subscription"], [], ["Local"], ["Not recorded"]][i] }));
+    const [, chosen, cleared] = await render("views/tasks/TasksView.tsx", "TaskList", { rows }, "#/tasks", [{ menu: "billing", item: "OpenRouter API" }, { clear: true }]);
+    expect(chosen!.menus["billing"]!.items.map(({ name }) => name).toSorted()).toEqual(["Local", "Not recorded", "OpenRouter API", "Subscription"]);
+    expect([chosen!.hash, chosen!.chips, cell(chosen!, "Title")]).toEqual(["#/tasks?billing=OpenRouter+API", ["Billing: OpenRouter API|Remove filter Billing: OpenRouter API"], ["Alpha task"]]);
+    expect(cleared!.rows).toHaveLength(4);
+    const [several] = await render("views/tasks/TasksView.tsx", "TaskList", { rows }, "#/tasks?billing=Subscription&billing=Local");
+    expect(cell(several!, "Title")).toEqual(["Alpha task", "Charlie task"]);
   });
 
   test("names an issue by its title, not its id", () => {
@@ -129,7 +139,7 @@ describe("the Tasks page", () => {
     test("shows every task, most recently updated first, with menus and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Title")).toEqual(["Delta task", "Alpha task", "Charlie task", "Bravo task"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "delivery", "issue", "intent"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "delivery", "issue", "intent", "billing"]);
       expect(Object.keys(loaded.pairs)).toEqual(["state+remote_check"]);
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
@@ -207,18 +217,18 @@ describe("the Tasks page", () => {
       }
     });
 
-    test("Issue, then Last check, then Kind and Branch show only on wider cards, so the list does not scroll sideways", () => {
+    test("Issue, then Last check, then Kind, Branch and Agent runs show only on wider cards, so the list does not scroll sideways", () => {
       const shownFrom = Object.fromEntries(columns.map((c) => [c.header, c.hideBelow]));
-      expect(shownFrom).toMatchObject({ Issue: "2xl", "Last check": "monitor", Kind: "3xl", Branch: "3xl" });
-      for (const always of ["State", "Title", "Pull request", "Agent runs", "Updated"]) expect(shownFrom[always]).toBeUndefined();
+      expect(shownFrom).toMatchObject({ Issue: "2xl", "Last check": "monitor", Kind: "3xl", Branch: "3xl", "Agent runs": "3xl", Planner: "lg" });
+      for (const always of ["State", "Title", "Pull request", "Updated"]) expect(shownFrom[always]).toBeUndefined();
     });
 
     // The card's width in rem at each window's width, as a browser lays it out.
     test.each([
-      ["1280 px", 80, ["Kind", "Issue", "Branch", "Last check"]],
-      ["1512 px", 88, ["Kind", "Issue", "Branch", "Last check"]],
-      ["1920 px", 85, ["Kind", "Issue", "Branch", "Last check"]],
-      ["2560 px", 102, ["Kind", "Branch"]],
+      ["1280 px", 80, ["Kind", "Issue", "Branch", "Last check", "Agent runs"]],
+      ["1512 px", 88, ["Kind", "Issue", "Branch", "Last check", "Agent runs"]],
+      ["1920 px", 85, ["Kind", "Issue", "Branch", "Last check", "Agent runs"]],
+      ["2560 px", 102, ["Kind", "Branch", "Agent runs"]],
       ["3000 px", 121, []],
     ])("at a %s window the table hides only the columns that do not fit, Issue last", async (_window, cardRem, hidden) => {
       const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
@@ -230,13 +240,13 @@ describe("the Tasks page", () => {
       // longest usual content (tokens with 12 of 15 runs not measured, a partial amount), and the columns
       // hidden at that width were shown for the measurement. Pull request's alone is worked out, from its
       // cell's fixed width and padding.
-      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Kind: 76, Issue: 184, "Pull request": 148, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 212, Amount: 151, Updated: 149 };
+      const LEAST_PX: Record<string, number> = { State: 137, Title: 295, Planner: 161, Kind: 76, Issue: 184, "Pull request": 148, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 212, Amount: 151, Updated: 149 };
       const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
       const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
       const widthOf = (headers: ListView["headers"]) => headers.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX);
       const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
       expect(view!.compact).toBe(true);
-      expect(shown.map((h) => h.text)).toEqual(["State", "Title", "Pull request", "Agent runs", "Tokens", "Amount", "Updated"]);
+      expect(shown.map((h) => h.text)).toEqual(["State", "Title", "Planner", "Pull request", "Tokens", "Amount", "Updated"]);
       expect(widthOf(shown)).toBeLessThanOrEqual(CARD_PX);
       expect(widthOf([...shown, view!.headers.find((h) => h.text === "Issue")!])).toBeGreaterThan(CARD_PX);
     });
@@ -328,13 +338,30 @@ describe("the Pull Requests page", () => {
 
   test("lists newest first with its menus, and keeps in its address the choices that narrow it", async () => {
     const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue" }]);
-    expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Author", "Checks", "Linked to", "Opened"]);
+    expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Planner", "Author", "Checks", "Linked to", "Opened"]);
     expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
-    expect(Object.keys(loaded!.menus)).toEqual(["author"]);
+    expect(Object.keys(loaded!.menus)).toEqual(["author", "billing"]);
     expect(Object.keys(loaded!.pairs)).toEqual(["state+failed_check", "linked_to+intent"]);
     expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
     expect(cleared!.rows).toEqual(loaded!.rows);
     expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
+  });
+
+  test("Billing keeps a pull request under each billing of its tasks' runs, and one with no run only while nothing is chosen", async () => {
+    const rows = [pull(1, { billings: ["Local", "Subscription"] }), pull(2, { billings: [] }), pull(3, { billings: ["Custom endpoint"] })];
+    const kept = async (hash: string) => cell((await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows }, hash))[0]!, "Title");
+    expect(await Promise.all(["#/pulls", "#/pulls?billing=Subscription", "#/pulls?billing=Local&billing=Custom+endpoint"].map(kept))).toEqual([["o/r#3", "o/r#2", "o/r#1"], ["o/r#1"], ["o/r#3", "o/r#1"]]);
+  });
+
+  // The card's width in rem at each window's width, as a browser lays it out.
+  test.each([
+    ["1280 px", 75, ["Author"]],
+    ["1440 px", 80, ["Author"]],
+    ["1720 px", 87, ["Author"]],
+    ["2560 px", 102, []],
+  ])("at a %s window the table hides only Author, before the planner", async (_window, cardRem, hidden) => {
+    const [view] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls");
+    expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
   });
 
   describe("with the project's account set", () => {
@@ -432,7 +459,7 @@ describe("the Runs & Gates page", () => {
   });
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(rows, fields, choice));
 
-  test("lists agent runs and check runs together, each with its kind, role, host and outcome", () => {
+  test("lists agent runs and check runs together, each with its kind, role, host and status", () => {
     expect(rows.map((r) => [r["id"], r["kind"], r["role"], r["host"], r["status"]])).toEqual([
       ["run:1", "run", "worker", "claude-code", "finished"],
       ["run:2", "run", "reviewer", "codex", "running"],
@@ -441,15 +468,15 @@ describe("the Runs & Gates page", () => {
     ]);
   });
 
-  test("a run's Model cell names an unreported model as asked for", () => {
+  test("a run's Model cell shows the requested model while none is reported", () => {
     const cell = columns.find((c) => c.key === "model")!.cell!;
     const unresolved = { ...rows[2]!, requested_model: "sonnet" };
-    expect(renderToStaticMarkup(cell(unresolved) as ReactElement)).toContain(">asked: sonnet<");
+    expect(renderToStaticMarkup(cell(unresolved) as ReactElement)).toContain(">sonnet<");
     expect(renderToStaticMarkup(cell(rows[2]!) as ReactElement)).toContain("—");
   });
 
-  test("filters by kind, role, outcome and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "intent", "stop_cause", "started"]);
+  test("filters by kind, role, status and host, alone and combined", () => {
+    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "billing", "intent", "stop_cause", "started"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ kind: ["run", "check"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
@@ -474,8 +501,8 @@ describe("the Runs & Gates page", () => {
   });
 
   describe("the columns by the kinds shown", () => {
-    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Host", "Duration", "Started"];
-    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
+    const CHECK_COLUMNS = ["Kind", "Status", "Task", "Planner", "Host", "Duration", "Started"];
+    const EVERY_COLUMN = ["Kind", "Role", "Status", "Task", "Planner", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
     const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render(RUN_LIST, "ServedRunList", props, hash, steps);
     const headers = (view: ListView) => view.headers.map((h) => h.text);
 
@@ -484,7 +511,7 @@ describe("the Runs & Gates page", () => {
       expect(headers(loaded!)).toEqual(EVERY_COLUMN);
       expect(headers(checks!)).toEqual(CHECK_COLUMNS);
       expect(headers(both!)).toEqual(CHECK_COLUMNS);
-      expect(headers(remote!)).toEqual(["Kind", "Outcome", "Task", "Started"]);
+      expect(headers(remote!)).toEqual(["Kind", "Status", "Task", "Started"]);
       expect(headers(runs!)).toEqual(EVERY_COLUMN);
       expect(headers((await show("#/runs?kind=check&kind=remote_check"))[0]!)).toEqual(CHECK_COLUMNS);
       expect(headers((await show("#/runs?kind=check&kind=run"))[0]!)).toEqual(EVERY_COLUMN);
@@ -556,7 +583,7 @@ describe("the Runs & Gates page", () => {
     expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
     const [first] = view!.rows;
     const shown = Object.fromEntries(view!.headers.map((h, i) => [h.text, first![i]]));
-    expect(shown).toMatchObject({ Kind: "Remote check", Outcome: "fixed", Task: "test on #12", Role: "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
+    expect(shown).toMatchObject({ Kind: "Remote check", Status: "fixed", Task: "test on #12", Role: "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
     expect(shown["Started"]).not.toBe("");
     const noTime = view!.rows.at(-1)!;
     expect(noTime.filter((text) => text !== "")).toEqual(["Remote check", "not known yet", "build on #12"]);
@@ -574,11 +601,11 @@ describe("the Runs & Gates page", () => {
 
   // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
   test.each([
-    ["1280 px", 80, ["Model", "Host", "Duration"]],
-    ["1512 px", 88, ["Model", "Host"]],
-    ["1920 px", 85, ["Model", "Host"]],
-    ["2560 px", 102, ["Host"]],
-  ])("at a %s window the table hides only the columns that do not fit, Model before Duration, Tokens and Amount", async (_window, cardRem, hidden) => {
+    ["1280 px", 80, ["Model", "Host", "Amount", "Duration"]],
+    ["1512 px", 88, ["Model", "Host", "Duration"]],
+    ["1920 px", 85, ["Model", "Host", "Duration"]],
+    ["2560 px", 102, ["Host", "Duration"]],
+  ])("at a %s window the table hides only the columns that do not fit, Duration before Model, and Model before Amount and Tokens", async (_window, cardRem, hidden) => {
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
   });
@@ -587,7 +614,7 @@ describe("the Runs & Gates page", () => {
     // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: rows were given the
     // longest usual content (a remote check, a run that stopped before it started, a start in an earlier year), and the
     // columns hidden at that width were shown for the measurement. None is worked out.
-    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
+    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 168, Status: 213, Task: 295, Planner: 161, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
     const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
@@ -613,6 +640,7 @@ describe("the Runs & Gates page", () => {
     test("a filter finds a row older than the first page", async () => {
       const [failed] = await render(RUN_LIST, "ServedRunList", { checks }, "#/runs?outcome=failed");
       expect(cell(failed!, "Task")).toEqual(["Task 1"]);
+      expect(failed!.chips).toEqual(["Status: Failed|Remove filter Status: Failed"]);
       expect(failed!.listCount).toBe(`Showing 1 of 1 matching, ${checks.length} in all`);
       expect(failed!.more).toBe(false);
     });
@@ -663,11 +691,11 @@ describe("the Runs & Gates page", () => {
       steps = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs", [{ menu: "kind", item: "Agent run" }, { menu: "role", item: "worker" }, { header: "Duration" }]);
     });
 
-    test("shows newest first, with the outcome's reason in words, and no sort control among the filters", () => {
+    test("shows newest first, with the status's reason in words, and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
-      expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "outcome", "ended_as", "intent"]);
+      expect(cell(loaded, "Status").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "outcome", "ended_as", "billing", "intent"]);
       expect(Object.keys(loaded.pairs)).toEqual(["role+host"]);
       expect(loaded.modelMenu!.text).toBe("Model: All models");
       expect(loaded.selects).toBe(0);

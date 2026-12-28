@@ -1,18 +1,17 @@
 // The Live page's read: open sessions of every host, runs with no end judged by the engine's stale rule from
 // the record and the hosts' own activity, tasks in progress, a freeze, and one repo's share of them.
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Connections } from "../../../src/dashboard/record/index.ts";
 import type { ActivitySource, Store } from "../../../src/engine/index.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { continueCleared, openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN = { kind: "human" } as const;
 const MINUTE = 60_000;
-const COUNTS = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 /** Ahead of every event the tests write, so each is this long ago. */
 const LATER = 40 * MINUTE;
 
@@ -45,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setSystemTime();
   db.close();
   record.close();
 });
@@ -60,19 +60,17 @@ describe("the Live read", () => {
     expect(["root", "inside", "none"].map((id) => byId.get(store.sessionOf("codex", id)!.id))).toEqual([".", "shop", null]);
   });
 
-  test("sessions of two hosts come together, each with its host, its latest model and its running run on a task", () => {
+  test("sessions of two hosts come together, each with its host, its name and its running run on a task", () => {
     const first = openSession("claude-code");
     const second = openSession("codex");
-    store.sessions.recordUsage("claude-code", "claude-code-1", [
-      { model: "zeta", ...COUNTS, lastUsedAt: "2026-01-02T00:00:00.000Z" },
-      { model: "alpha", ...COUNTS, lastUsedAt: "2026-01-01T00:00:00.000Z" },
-    ]);
+    store.sessions.setHostName(first.planner, first.session, "Planner");
+    store.sessions.setName(second.planner, second.session, "codex-3", "tmb");
     const tasks = [taskOf(first.planner, "one"), taskOf(second.planner, "two")];
     store.appendRun(first.worker, { taskId: tasks[0]!, role: "worker", requestedModel: "opus", effort: "high" });
     store.appendRun(second.worker, { taskId: tasks[1]!, role: "worker" });
 
     const read = live();
-    expect(new Map(read.sessions.map((s) => [s.host, s.model]))).toEqual(new Map([["claude-code", "zeta"], ["codex", null]]));
+    expect(new Map(read.sessions.map((s) => [s.host, [s.name, s.address, s.told_by]]))).toEqual(new Map([["claude-code", ["Planner", null, "name"]], ["codex", [null, "codex-3", "name"]]]));
     expect(read.runs.map((r) => [r.host, r.session_id, r.task_title, r.issue_title, r.stalled]).sort()).toEqual([
       ["claude-code", first.session, "one", "Issue of one", false],
       ["codex", second.session, "two", "Issue of two", false],
@@ -80,6 +78,48 @@ describe("the Live read", () => {
     expect(read.runs.find((r) => r.host === "claude-code")).toMatchObject({ role: "worker", requested_model: "opus", effort: "high" });
     expect(read).toMatchObject({ tasks_in_no_pull_request: 2 });
     expect(read.tasks).toHaveLength(2);
+  });
+
+  test("a session that shares its name with one of another host is told by its app, also when that one is closed", () => {
+    for (const host of ["claude-code", "codex"]) {
+      const { session, planner } = openSession(host);
+      store.sessions.setHostName(planner, session, "Planner");
+    }
+    store.endSession("codex", "codex-1");
+    expect(live().sessions).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "app" }]);
+  });
+
+  test("two sessions of one name on one app are told by the address, and each has its own start to be told by without one", () => {
+    const starts = ["2026-12-20T10:00:00.000Z", "2026-12-20T11:00:00.000Z"];
+    starts.forEach((at, index) => {
+      setSystemTime(new Date(at));
+      const id = store.openSession({ host: "codex", hostSessionId: `twin-${index}`, role: "planner" });
+      store.sessions.setHostName(HUMAN, id, "Fix login");
+    });
+    expect(live().sessions.map((s) => [s.address, s.told_by, s.started_at]).sort()).toEqual(starts.map((at) => [null, "address", at]));
+  });
+
+  test("two sessions of one name on one app with no address are told by the second only when they started in one minute", () => {
+    const open = (id: string, at: string, name: string) => {
+      setSystemTime(new Date(at));
+      store.sessions.setHostName(HUMAN, store.openSession({ host: "codex", hostSessionId: id, role: "planner" }), name);
+    };
+    open("a", "2026-12-20T10:00:05.000Z", "Fix login");
+    open("b", "2026-12-20T10:00:40.000Z", "Fix login");
+    open("c", "2026-12-20T10:01:10.000Z", "Fix login");
+    open("d", "2026-12-20T10:00:06.000Z", "Other");
+    expect(live().sessions.map((s) => [s.started_at.slice(11, 19), s.told_by]).sort()).toEqual([["10:00:05", "second"], ["10:00:06", "name"], ["10:00:40", "second"], ["10:01:10", "address"]]);
+  });
+
+  test("a session a clear ended, which a run still names, has the name of the one that carries it on", () => {
+    const { session, worker, planner } = openSession("claude-code");
+    store.sessions.setHostName(planner, session, "Planner");
+    store.appendRun(worker, { role: "worker" });
+    store.sessions.endSession("claude-code", "claude-code-1", null, true);
+    const next = store.openSession({ host: "claude-code", hostSessionId: "claude-code-2", role: "planner" });
+    continueCleared(store, next);
+    store.sessions.setHostName(planner, next, "Release Notes");
+    expect(new Map(live().sessions.map((s) => [s.id, [s.name, s.told_by]]))).toEqual(new Map([[session, ["Release Notes", "name"]], [next, ["Release Notes", "name"]]]));
   });
 
   test("an ended session is left out, unless a run without an end still names it, which the rule holds quiet", () => {

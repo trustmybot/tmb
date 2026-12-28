@@ -1,10 +1,12 @@
 // The Pull Requests pages' reads, and the pull request each task shows. They mirror the record's
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
 import type { Database } from "bun:sqlite";
-import { remoteEditsOfPullRequest, type ShownRemoteEdit, type Store } from "../../engine/index.ts";
+import { type Actor, remoteEditsOfPullRequest, type ShownRemoteEdit, type Store } from "../../engine/index.ts";
 import type { TaskAmountTotal } from "./amounts.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
 import { NUMBERED_ISSUES_SQL } from "./intents.ts";
+import type { NamedSession } from "./named-sessions.ts";
+import type { RanOn, RunRanOn } from "./ran-on.ts";
 
 /**
  * With sync off, a merge tmb finds itself is written on the feature branch alone, so its newest pull
@@ -50,13 +52,18 @@ type Mirrored = {
   remote_gone_at: string | null;
 };
 /** GET /api/pull-requests: `labels` and `closes`, the numbers of the issues it closes, are null while the syncer has not read them. */
-export type PullRequestRow = Mirrored & { draft: boolean; labels: string[] | null; closes: number[] | null };
+export type PullRequestRow = Mirrored & Opener & { draft: boolean; labels: string[] | null; closes: number[] | null };
+
+/** Who made the record's row of a pull request, the session when that was a planner, and what any other agent ran on. */
+type Opener = { created_by: Actor | null; author_session: NamedSession | null; author_ran_on: RanOn | null };
+/** Reads the stored `created_by`. */
+export type OpenerReader = (createdBy: string) => Opener;
 
 type Named = { id: string; title: string; state: string };
 /** What only a pull request's own page reads; the list leaves it out. Each is null while not stored. */
 type DescriptionAndSize = { body: string | null; additions: number | null; deletions: number | null; changed_files: number | null; commit_count: number | null };
-/** A task as a pull request's page draws it: what the Tasks page lists of it, its issue, and its worker's host, model and time. */
-export type PullRequestTask = Named & {
+/** A task as a pull request's page draws it: what the Tasks page lists of it, its issue, and its worker's model and time. */
+export type PullRequestTask = Named & RunRanOn & {
   /** Null for a task recorded before tasks had a kind. */
   kind: string | null;
   /** Its spec's intent in full; null when the spec holds none. */
@@ -67,8 +74,7 @@ export type PullRequestTask = Named & {
   amount: TaskAmountTotal;
   /** When it was last marked done; null when it is not done or no event tells. */
   closed_at: string | null;
-  /** Its newest worker run's host and models; each null when it has no worker run or the run names none. */
-  host: string | null;
+  /** Its newest worker run's models, as are its maker and billing; each null when it has no worker run or the run names none. */
   model: string | null;
   requested_model: string | null;
   /** How long its ended worker runs took together; null when none has ended. */
@@ -99,7 +105,7 @@ export type PullRequestDetail = {
 };
 
 const PULL_REQUEST_SQL = `
-SELECT p.id, p.url, p.title, p.head_branch, p.base_branch, p.link_source, p.remote_merged_at AS merged_at, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.checks, p.review_decision, p.auto_merge, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
+SELECT p.id, p.url, p.title, p.head_branch, p.base_branch, p.link_source, p.remote_merged_at AS merged_at, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.created_by, p.checks, p.review_decision, p.auto_merge, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
   p.task_id, t.title AS task_title, p.feature_id, f.name AS feature_name, m.title AS milestone,
   COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_updated_at, p.updated_at) AS updated_at,
   (SELECT count(*) FROM failed_checks c WHERE c.pull_request_id = p.id)
@@ -108,15 +114,19 @@ SELECT p.id, p.url, p.title, p.head_branch, p.base_branch, p.link_source, p.remo
 FROM pull_requests p JOIN repos r ON r.id = p.repo_id
 LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN milestones m ON m.id = p.milestone_id`;
 
-type StoredRow = Mirrored & { draft: number; labels: string | null; closes: string; closes_read: number | null };
+type StoredRow = Mirrored & { created_by: string; draft: number; labels: string | null; closes: string; closes_read: number | null };
 
-function shaped({ closes_read, ...row }: StoredRow): PullRequestRow {
-  return { ...row, draft: row.draft === 1, labels: row.labels === null ? null : (JSON.parse(row.labels) as string[]), closes: closes_read === 1 ? (JSON.parse(row.closes) as number[]) : null };
-}
+const shaped = (openerOf: OpenerReader) => ({ closes_read, created_by, ...row }: StoredRow): PullRequestRow => ({
+  ...row,
+  ...openerOf(created_by),
+  draft: row.draft === 1,
+  labels: row.labels === null ? null : (JSON.parse(row.labels) as string[]),
+  closes: closes_read === 1 ? (JSON.parse(row.closes) as number[]) : null,
+});
 
 /** Every pull request the record holds, of `repo` when it names one, oldest first. */
-export const pullRequestRows = (db: Database, repo: string | null): PullRequestRow[] =>
-  (db.query(`${PULL_REQUEST_SQL} WHERE ?1 IS NULL OR r.path = ?1 ORDER BY p.id`).all(repo) as StoredRow[]).map(shaped);
+export const pullRequestRows = (db: Database, repo: string | null, openerOf: OpenerReader): PullRequestRow[] =>
+  (db.query(`${PULL_REQUEST_SQL} WHERE ?1 IS NULL OR r.path = ?1 ORDER BY p.id`).all(repo) as StoredRow[]).map(shaped(openerOf));
 
 /** Whether pull request `p` closes issue `i`, `c` being a number of its `closes`. */
 const CLOSES_ISSUE_SQL = "i.remote = p.remote AND i.remote_url LIKE '%/issues/' || c.value";
@@ -171,13 +181,14 @@ export function pullRequestDetail(
   db: Database,
   store: Store,
   id: string,
+  openerOf: OpenerReader,
   tasksOf: (pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]) => Pick<PullRequestDetail, "tasks" | "tasks_usage" | "issue_tasks">,
 ): PullRequestDetail | null {
   const found = db.query(`${PULL_REQUEST_SQL} WHERE p.id = ?`).get(id) as StoredRow | null;
   if (found === null) return null;
   const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (Named | Record<keyof Named, null>)>;
   return {
-    pull_request: { ...shaped(found), ...(db.query("SELECT body, additions, deletions, changed_files, commit_count FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
+    pull_request: { ...shaped(openerOf)(found), ...(db.query("SELECT body, additions, deletions, changed_files, commit_count FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
     failed_checks: failedRemoteChecks(store, { pullRequestIds: [id], ranOn: ["pull_request", "merge_queue"] }),
     issues: closed.map(({ number, ...issue }) => ({ number, url: issueUrl(found.url, number), issue: issue.id === null ? null : issue })),
     ...tasksOf(found, closed.flatMap((issue) => (issue.id === null ? [] : [issue.id]))),

@@ -1,6 +1,6 @@
 // An issue's page over a seeded record: its comments and its tasks, each folded to a summary, then its sidebar.
 import { Database } from "bun:sqlite";
-import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
@@ -15,6 +15,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const { IssuePage } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "IssuePage.tsx"));
+const { ISSUE_COLUMNS } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "issueColumns.tsx"));
 const { firstLine } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts"));
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -70,7 +71,7 @@ describe("an issue's comments", () => {
     const markup = page(id);
     const entries = entriesOf(markup);
     expect(entries.map(lineOf)).toEqual(["Goal: A dark mode for the page.", LONG, "Use localStorage", "Ship it now."]);
-    expect(entries.map((entry) => factsOf(entry))).toEqual([["Description", "tmb"], ["Note", "User"], ["Earlier decision", "planner"], ["Newest decision", "User"]]);
+    expect(entries.map((entry) => factsOf(entry))).toEqual([["Description", "tmb"], ["Note", "User"], ["Earlier decision", "Planner"], ["Newest decision", "User"]]);
     for (const entry of entries) {
       expect(entry).toMatch(/<details class/);
       expect(entry).toMatch(/<time /);
@@ -98,6 +99,95 @@ describe("an issue's comments", () => {
     const note = record.store.appendComment(HUMAN, { issueId: id, kind: "note", body: "Tested on a phone." });
     expect(entriesOf(page(id))[1]).toContain(`href="#/issues/${id}?entry=${note}"`);
   });
+});
+
+describe("who acted on an issue", () => {
+  /** A planner in a session of its own, which its host shows as `name`. */
+  function planner(name: string, host = "claude-code"): Actor {
+    const session = record.store.openSession({ host, hostSessionId: name, role: "planner" });
+    record.store.sessions.setHostName(PLANNER, session, name);
+    return { kind: "agent", role: "planner", host, session };
+  }
+  const comment = (actor: Actor, issueId: string, fields: Record<string, unknown> = {}) => record.store.appendComment(actor, { issueId, kind: "note", body: "Read it.", ...fields });
+  const authored = (id: string) => (queries.issueDetail(id)!.comments as Array<Record<string, unknown>>).map((row) => [row.author, row.author_session && (row.author_session as { name: string }).name]);
+
+  test("two planners are two participants, each by its app's logo and its session's name, and one with no session is Planner", () => {
+    const [dashboard, search] = [planner("Dashboard"), planner("Search", "codex")];
+    const id = record.store.createIssue(dashboard, { title: "The goal", body: "" });
+    for (const actor of [search, dashboard, { ...PLANNER, host: "codex" }, HUMAN]) comment(actor, id);
+    const markup = page(id);
+    const participants = sidebarOf(markup, "Participants");
+    expect(shown(participants)).toBe("|Participants|Dashboard|Search|Planner|User|");
+    expect([...participants.matchAll(/role="img" aria-label="([^"]+)" title="\1" data-app-logo/g)].map(([, app]) => app)).toEqual(["Claude Code", "Codex", "Codex"]);
+    expect(shown(markup)).toMatch(/ by \|Dashboard\|/);
+    expect(shown(sidebarOf(markup, "Recorded By"))).toBe("|Recorded By|Dashboard|");
+    expect(container(markup, "Comments")).toMatch(/aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-10/);
+  });
+
+  test("a decision of the user's that a planner recorded reads as the user's", () => {
+    const actor = planner("Dashboard");
+    const id = record.store.createIssue(HUMAN, { title: "The goal", body: "" });
+    comment(actor, id, { kind: "decision", attribution: { decidedBy: "human", family: null } });
+    comment(actor, id, { kind: "decision", attribution: { decidedBy: "planner", family: "Claude" } });
+    expect(authored(id)).toEqual([["human", "Dashboard"], ["planner", "Dashboard"]]);
+    const markup = page(id);
+    expect(shown(sidebarOf(markup, "Participants"))).toBe("|Participants|User|Dashboard|");
+    expect(container(markup, "Comments").split("data-app-logo")).toHaveLength(2);
+  });
+
+  test("a session the record does not hold is none", () => {
+    const id = record.store.createIssue(PLANNER, { title: "The goal", body: "" });
+    comment(planner("Dashboard"), id);
+    const writable = new Database(record.path);
+    writable.query("UPDATE comments SET created_by = json_set(created_by, '$.session', 'gone')").run();
+    writable.close();
+    expect(authored(id)).toEqual([["planner", null]]);
+  });
+
+  test("a list resolves each session once, however many rows name it", () => {
+    const actor = planner("Dashboard");
+    const queriesOfList = () => {
+      const spy = spyOn(db, "query");
+      const listed = queries.issues();
+      const calls = spy.mock.calls.length;
+      spy.mockRestore();
+      return { listed: listed.length, calls };
+    };
+    record.store.createIssue(actor, { title: "The first", body: "" });
+    const one = queriesOfList();
+    for (let n = 0; n < 30; n++) record.store.createIssue(actor, { title: `Another ${n}`, body: "" });
+    const many = queriesOfList();
+    expect([one.listed, many.listed]).toEqual([1, 31]);
+    expect(one.calls).toBeGreaterThan(1);
+    expect(many.calls).toBe(one.calls);
+  });
+});
+
+test("a narrowing list of issues hides Author and Milestone before Planner, which stands right after Sync", () => {
+  const columns: Array<{ key: string; hideBelow?: string }> = ISSUE_COLUMNS;
+  const keys = columns.map(({ key }) => key);
+  const sync = keys.indexOf("remote_url");
+  expect(keys.slice(sync, sync + 4)).toEqual(["remote_url", "planner", "author", "milestone"]);
+  const hideBelow = (key: string) => columns.find((column) => column.key === key)?.hideBelow;
+  expect({ planner: hideBelow("planner"), author: hideBelow("author"), milestone: hideBelow("milestone") }).toEqual({ planner: "xl", author: "monitor", milestone: "monitor" });
+});
+
+test("an issue's sidebar names each planner behind its tasks, with its app and the app's own id to copy, and shows a dash for none", () => {
+  const id = mirrored({});
+  expect(shown(sidebarOf(page(id), "Planner"))).toBe("|Planner|—|");
+  for (const [host, hostSessionId, name] of [["codex", "codex-own-id", "Checkout"], ["claude-code", "claude-own-id", "Dashboard"]] as const) {
+    const session = record.store.openSession({ host, hostSessionId, role: "planner" });
+    record.store.sessions.setHostName(PLANNER, session, name);
+    record.store.appendTask({ kind: "agent", role: "planner", host, session }, { issueId: id, title: name });
+  }
+  const section = sidebarOf(page(id), "Planner");
+  expect(shown(section)).toBe("|Planner|Dashboard|Claude Code|claude-own-id|Checkout|Codex|codex-own-id|");
+  for (const own of ["codex-own-id", "claude-own-id"]) {
+    expect(section).toMatch(new RegExp(`<code class="[^"]*font-mono[^"]*">${own}</code>`));
+    expect(section).toContain(`aria-label="Copy session id ${own}"`);
+  }
+  const { planners: _none, ...unread } = queries.issueDetail(id)!.issue as Record<string, unknown>;
+  expect(shown(sidebarOf(page(id, { issue: unread }), "Planner"))).toBe("|Planner|—|");
 });
 
 describe("the first line of a text", () => {

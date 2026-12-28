@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { IssueDetail, IssueWrite } from '../../api/index.ts';
-import { authorName, Badge, TaskPullRequest } from '../../shared/index.ts';
+import { AuthorLine, authorOf, Badge, TaskPullRequest } from '../../shared/index.ts';
 import { Button, RelativeTime } from '../../ui/index.ts';
 import { TasksSection } from '../tasks/index.ts';
 import { Comments, DESCRIPTION } from './Comments.tsx';
@@ -46,6 +46,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
   };
   const { markOn, dialog } = useRemoteEdits(id, detail.remote_edits, () => page.current?.querySelector<HTMLElement>('[data-edit-issue]') ?? null);
   const { issue, comments, decision_in_force: inForce } = detail;
+  const author = authorOf(issue);
   const open = issue['state'] === 'open';
   const pullRequestOf = new Map(detail.task_groups.flatMap((group) => group.tasks.map((task) => [task.id, group.pull_request] as const)));
   const tasks = detail.task_groups.flatMap((group) => group.tasks).sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -76,7 +77,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
             <Badge value={issue['status'] || (open ? 'open' : 'closed')} size="medium">{issue['status'] ? undefined : open ? 'Open' : 'Closed'}</Badge>
             {issue['locked'] === 1 && <Badge value="locked" size="medium">{issue['lock_reason'] ? `Locked: ${String(issue['lock_reason'])}` : 'Locked'}</Badge>}
             <span>
-              opened <RelativeTime value={openedAt(issue)} /> by {authorName(String(issue['author'] ?? '—'))}
+              opened <RelativeTime value={openedAt(issue)} /> by {author === null ? '—' : <AuthorLine author={author} inText />}
             </span>
             <MirroredFrom row={issue} />
             <Button size="small" className="ml-auto" data-edit-issue="" onClick={() => setForm({ id: Symbol(), isAnswering: false })}>Edit</Button>

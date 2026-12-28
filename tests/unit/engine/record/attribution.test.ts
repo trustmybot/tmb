@@ -87,3 +87,19 @@ describe("local model family names", () => {
     expect(readAttribution(attributionLines(model ?? undefined, "Claude", true).planner)?.family).toBe(expected);
   });
 });
+
+describe("hosted model family names", () => {
+  test.each([
+    ["gemma-3-27b-it", "Claude"],
+    ["google/gemma3:27b", "Claude"],
+    ["gemini-3-pro", "Gemini"],
+    ["google/gemini-3-flash", "Gemini"],
+    ["claude-opus-5-6", "Claude"],
+    ["gpt-oss-120b", "Codex"],
+    ["gpt-6", "Codex"],
+    ["qwen3-coder", "Claude"],
+    [undefined, "Claude"],
+  ])("a planner on hosted %p signs as %s in Claude Code", (model, expected) => {
+    expect(readAttribution(attributionLines(model, "Claude").planner)?.family).toBe(expected);
+  });
+});

@@ -251,13 +251,13 @@ describe("the filters", () => {
 
   test("each dimension's values, repeated, deduplicated, ~none for runs that name none", () => {
     const params = new URLSearchParams("role=worker&role=reviewer&role=worker&vendor=Anthropic&family=Claude+Opus&model=&effort=~none");
-    expect(parseFilters((name) => params.getAll(name))).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["Claude Opus"], model: [], effort: [null], intent: [] });
+    expect(parseFilters((name) => params.getAll(name))).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["Claude Opus"], model: [], effort: [null], billing: [], intent: [] });
     expect(FILTER_NONE).toBe("~none");
   });
 
   test("a run passes when its value is among those chosen in every dimension but the one left out", () => {
     const filters = chosen({ role: ["worker"], effort: [null] });
-    const run = (role: string, effort: string | null) => dimensionValuesOf({ role, model: "a", effort });
+    const run = (role: string, effort: string | null) => dimensionValuesOf({ role, model: "a", effort, billing: "Subscription" });
     expect(passesFilters(run("worker", null), filters)).toBe(true);
     expect(passesFilters(run("reviewer", null), filters)).toBe(false);
     expect(passesFilters(run("worker", "high"), filters)).toBe(false);
@@ -265,27 +265,27 @@ describe("the filters", () => {
   });
 
   test("vendor and family are the model's own: any one of a setting's values keeps a run, every setting must", () => {
-    const opus = dimensionValuesOf({ role: "worker", model: "claude-opus-5-5", effort: null });
+    const opus = dimensionValuesOf({ role: "worker", model: "claude-opus-5-5", effort: null, billing: null });
     expect(opus).toMatchObject({ vendor: "Anthropic", family: "Claude Opus" });
     expect(passesFilters(opus, chosen({ vendor: ["OpenAI", "Anthropic"] }))).toBe(true);
     expect(passesFilters(opus, chosen({ vendor: ["Anthropic"], family: ["Claude Haiku"] }))).toBe(false);
-    expect(passesFilters(dimensionValuesOf({ role: "worker", model: null, effort: null }), chosen({ vendor: ["unknown"] }))).toBe(true);
+    expect(passesFilters(dimensionValuesOf({ role: "worker", model: null, effort: null, billing: null }), chosen({ vendor: ["unknown"] }))).toBe(true);
   });
 
   test("a session passes by its role and any of its models, one that used no tokens under no choice of model, and never under an effort filter", () => {
-    const session = { role: "planner", models: ["a", "b"] };
+    const session = { role: "planner", billing: "Subscription", models: ["a", "b"] };
     expect(sessionPassesFilters(session, chosen({}))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["planner"], model: ["b", "c"] }))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["worker"] }))).toBe(false);
     expect(sessionPassesFilters(session, chosen({ role: ["worker"] }), "role")).toBe(true);
     expect(sessionPassesFilters(session, chosen({ model: [null] }))).toBe(false);
-    expect(sessionPassesFilters({ role: "planner", models: [] }, chosen({ role: ["planner"] }))).toBe(true);
-    for (const none of [{ model: [null] }, { vendor: ["unknown"] }, { family: ["unknown"] }]) expect(sessionPassesFilters({ role: "planner", models: [] }, chosen(none))).toBe(false);
+    expect(sessionPassesFilters({ role: "planner", billing: "Subscription", models: [] }, chosen({ role: ["planner"] }))).toBe(true);
+    for (const none of [{ model: [null] }, { vendor: ["unknown"] }, { family: ["unknown"] }]) expect(sessionPassesFilters({ role: "planner", billing: "Subscription", models: [] }, chosen(none))).toBe(false);
     for (const effort of [["high"], [null]]) expect(sessionPassesFilters(session, chosen({ effort }))).toBe(false);
   });
 
   test("a session passes only when one and the same model satisfies vendor, family and model", () => {
-    const session = { role: "planner", models: ["claude-opus-5-5", "gpt-6"] };
+    const session = { role: "planner", billing: "Subscription", models: ["claude-opus-5-5", "gpt-6"] };
     expect(sessionPassesFilters(session, chosen({ vendor: ["OpenAI"], family: ["GPT"] }))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ vendor: ["OpenAI"], model: ["claude-opus-5-5"] }))).toBe(false);
   });

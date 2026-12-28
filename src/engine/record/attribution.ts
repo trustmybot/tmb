@@ -93,13 +93,13 @@ export function writeAttribution(text: string, { decidedBy, family }: Attributio
 /** The family a planner's line names for each vendor's models. */
 const FAMILY_BY_VENDOR: Readonly<Record<string, string>> = { Anthropic: "Claude", OpenAI: "Codex", Google: "Gemini" };
 
-/** A reseller's prefix on a model's name: a path such as `anthropic/`, or Bedrock's `us.anthropic.`. */
-const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
+/** Google's open models, which are not Gemini and so never sign as it. */
+const GEMMA = "Gemma";
 
-/** The family of an agent's model, else `hostFamily` when no model is named or its name tells no vendor. */
+/** The family of an agent's model, else `hostFamily` when no model is named, its name tells no vendor, or it is a Gemma. */
 export function agentFamilyOf<Host extends string | null>(model: string | null | undefined, hostFamily: Host): string | Host {
-  const { vendor } = vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "") ?? null);
-  return FAMILY_BY_VENDOR[vendor] ?? hostFamily;
+  const { vendor, family } = vendorAndFamilyOf(model ?? null);
+  return family === GEMMA ? hostFamily : (FAMILY_BY_VENDOR[vendor] ?? hostFamily);
 }
 
 /**

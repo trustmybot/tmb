@@ -1,11 +1,14 @@
 import { CalendarIcon, ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { type ReactNode, useMemo } from 'react';
-import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages, type WorkDelivery } from '../../api/index.ts';
+import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type NamedSession, type Row, type RunListPage, type RunTotals, useApiPages, type WorkDelivery } from '../../api/index.ts';
 import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
-  Avatar,
+  AppName,
+  type Author,
+  AuthorCell,
   Badge,
+  BILLING_FIELD,
   capitalized,
   type Column,
   DataTable,
@@ -24,6 +27,8 @@ import {
   type FilterPair,
   intentField,
   MODEL_FIELDS,
+  namedAuthor,
+  plannerColumn,
   ModelMenu,
   modelTokensCell,
   NO_MODEL_CELL,
@@ -34,10 +39,14 @@ import {
   repoRead,
   ReviewedDelivery,
   runAmountCell,
+  recorderOf,
+  runAuthor,
   runDurationCell,
   runModelText,
   runTokensCell,
   runTokenTotal,
+  SessionName,
+  sessionText,
   statusText,
   type TableSort,
   textValues,
@@ -67,9 +76,11 @@ export const GATE_DECISION_COLUMNS: Column[] = [
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
 
+const sessionIn = (r: Row) => r as unknown as NamedSession;
+
 export const SESSION_MEASURE_COLUMNS: Column[] = [
+  { key: 'session', header: 'Session', sortValue: (r) => sessionText(sessionIn(r)), cell: (r) => <SessionName session={sessionIn(r)} /> },
   { key: 'role', header: 'Role' },
-  { key: 'host', header: 'Host', hideBelow: 'sm' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'runs', header: 'Runs', cell: count('runs') },
   { key: 'unmeasured', header: 'Unmeasured', cell: count('unmeasured'), hideBelow: 'sm' },
@@ -94,8 +105,8 @@ const KINDS = Object.keys(KIND_NAME) as RunKind[];
 
 /** The columns each kind of row can fill; a column shows while the Kind filter leaves a kind that fills it. */
 export const KIND_COLUMNS: Record<RunKind, readonly string[]> = {
-  run: ['kind', 'role', 'status', 'task_title', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
-  check: ['kind', 'status', 'task_title', 'host', 'duration', 'started_at'],
+  run: ['kind', 'role', 'status', 'task_title', 'planner', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
+  check: ['kind', 'status', 'task_title', 'planner', 'host', 'duration', 'started_at'],
   remote_check: ['kind', 'status', 'task_title', 'started_at'],
 };
 
@@ -160,10 +171,11 @@ const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ 
 const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
   { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), multi: 'any', name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
   { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), name: authorName, noneLabel: 'No role', appliesTo: isLocal },
-  { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
+  { key: 'outcome', label: 'Status', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
   ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
+  BILLING_FIELD,
   { ...intentField(intents), filteredByRead: true },
   { key: 'stop_cause', label: 'Stop cause', icon: StopIcon, values: textValues('stop_cause'), name: capitalized, chipOnly: true, filteredByRead: true },
   timeRangeField({ key: 'started', label: 'Started', icon: CalendarIcon, filteredByRead: true }, (r) => (typeof r['started_at'] === 'string' ? r['started_at'] : null)),
@@ -171,11 +183,11 @@ const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
 
 export const RUN_FILTERS = runFilters([]);
 
-/** The filters a reader narrows together: who ran it and where. Outcome and Ended as stay apart, since no row holds both. */
+/** The filters a reader narrows together: who ran it and where. Status and Ended as stay apart, since no row holds both. */
 export const RUN_FILTER_PAIRS: readonly FilterPair[] = [['role', 'host']];
 
 /** The filters whose choice narrows what the Model menu counts. */
-const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
+const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'billing' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 
@@ -185,7 +197,7 @@ const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v =
 const NOT_APPLICABLE = <span className="sr-only">not applicable to a check run</span>;
 
 const modelCell = (r: Row) => {
-  const model = runModelText(r['model'], r['requested_model']);
+  const model = runModelText(r);
   if (model === null) return NO_MODEL_CELL;
   return (
     <span className="block max-w-48 truncate text-fg-muted" title={model}>
@@ -207,7 +219,7 @@ function KindCell({ kind }: { kind: unknown }) {
 }
 
 /** The run's status, with why it stopped or, for a check, how many commands failed. */
-function OutcomeCell({ row }: { row: Row }) {
+function StatusCell({ row }: { row: Row }) {
   const note =
     isCheck(row)
       ? failedCommands(row) > 0
@@ -248,28 +260,28 @@ const taskCell = entityLink('task', 'task_id', 'task_title');
 /** A column that says nothing of a remote check, which no agent runs: its cell is empty there. */
 const localOnly = (column: Column): Column => ({ ...column, cell: (r) => (isRemoteCheck(r) ? null : column.cell!(r)) });
 
+/** Who ran the row; null when it names no one. A check's maker is who recorded it. */
+function whoRan(r: Row): Author | null {
+  if (!r['role']) return null;
+  if (!isCheck(r)) return runAuthor(r);
+  return hostOf(actorOf(r)) === null ? namedAuthor(String(r['role'])) : recorderOf(r);
+}
+
 export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'kind', header: 'Kind', cell: (r) => <KindCell kind={r['kind']} /> },
   localOnly({
     key: 'role',
     header: 'Role',
-    cell: (r) =>
-      r['role'] ? (
-        <span className="inline-flex items-center gap-1.5">
-          <Avatar author={String(r['role'])} size="small" />
-          {authorName(String(r['role']))}
-        </span>
-      ) : (
-        muted(null)
-      ),
+    cell: (r) => <AuthorCell author={whoRan(r)} />,
   }),
-  { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
+  { key: 'status', header: 'Status', cell: (r) => <StatusCell row={r} /> },
   { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : r['delivery'] ? <ReviewedDelivery delivery={r['delivery'] as WorkDelivery} /> : taskCell(r)) },
+  localOnly(plannerColumn('lg')),
   localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
-  localOnly({ key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '3xl' }),
+  localOnly({ key: 'host', header: 'Host', cell: (r) => (r['host'] ? <AppName host={String(r['host'])} /> : muted(null)), hideBelow: '3xl' }),
   localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
-  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'xl' })),
-  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'laptop' }),
+  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'desktop' })),
+  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: '3xl' }),
   { key: 'started_at', header: 'Started', title: 'When a run started; for a remote check, when it ended', cell: (r) => (isRemoteCheck(r) && r['started_at'] === null ? null : time('started_at')(r)) },
 ];
 

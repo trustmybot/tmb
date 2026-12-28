@@ -4,10 +4,11 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SEED } from "./record.ts";
-import { api, type ApiFailure, base, type GraphRead, ids, onceBuilt, realFetch, startServer, stopServer, WEB } from "./server.ts";
+import { onRecordAt, SEED } from "./record.ts";
+import { api, type ApiFailure, base, type GraphRead, ids, onceBuilt, projectDir, realFetch, startServer, stopServer, WEB } from "./server.ts";
 import type { DiagramResult, FileResult, FunctionResult, SearchHit, TreeResult } from "../../../src/dashboard/graph/code-graph-types.ts";
-import type { DatabaseOverview } from "../../../src/engine/index.ts";
+import type { Actor, DatabaseOverview } from "../../../src/engine/index.ts";
+import { writeGateDecision } from "../../lib/record-rows.ts";
 import type { IssueDetail, Row, Summary, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
 
 /** One day of the run measures, as the days read answers it; the record's queries type it as a plain row. */
@@ -92,7 +93,7 @@ describe("the API reads the record", () => {
   test("issues and one issue in full", async () => {
     const list = await api<Row[]>("issues");
     const issue = list.find((i) => i.id === ids.issueId);
-    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner", type: "feature", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"] });
+    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner", author_session: null, type: "feature", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"] });
     expect(list.find((i) => i.id === ids.closedIssueId)).toMatchObject({ type: null, priority: null, labels: [], assignees: [] });
     expect(list.find((i) => i.id === ids.closedIssueId)).toMatchObject({ state: "closed", author: "human" });
     // A mirrored issue names the remote account that opened it, and its age is the remote's.
@@ -144,7 +145,7 @@ describe("the API reads the record", () => {
     expect(runs.find((r) => r.role === "reviewer")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api<Row[]>("runs?limit=1")).toHaveLength(1);
     expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed", feature_id: ids.featureId, feature_name: SEED.featureName });
-    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
+    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker", author_session: null });
     for (const gone of ["api/audit", "api/features"]) expect((await realFetch(new URL(gone, base))).status).toBe(404);
     expect(typeof (await api<{ data_version: number }>("version")).data_version).toBe("number");
   });
@@ -180,7 +181,7 @@ describe("the API reads the run measures (trustmybot/tmb#256)", () => {
     const sessions = await api<Row[]>("run-measures/sessions");
     expect(sessions).toHaveLength(1);
     const session = sessions[0]!;
-    expect(session).toMatchObject({ id: ids.sessionId, role: "worker", host: "claude-code", runs: 2, unmeasured: 0 });
+    expect(session).toMatchObject({ id: ids.sessionId, address: null, name: null, told_by: "name", role: "worker", host: "claude-code", runs: 2, unmeasured: 0 });
     expect(typeof session.started_at).toBe("string");
     expect(typeof session.ended_at).toBe("string");
     expect(session.tokens).toEqual([haiku, { model: "opus", input: 1010, output: 201, cacheRead: 5100, cacheWrite: 305 }, sonnet]);
@@ -258,5 +259,73 @@ describe("the API reads the code graph", () => {
       const res = await realFetch(new URL(`api/${route}`, base));
       expect(res.status).toBe(404);
     }
+  });
+});
+
+// Last, as it adds to the record the tests above count.
+describe("who made a row", () => {
+  test("a row a planner's session made carries that session, for issues, comments, tasks, runs and gate decisions, and a worker's run in it does not", async () => {
+    const made = onRecordAt(projectDir(), (store) => {
+      const session = store.openSession({ host: "codex", hostSessionId: "named", role: "planner" });
+      const planner: Actor = { kind: "agent", role: "planner", host: "codex", session };
+      store.sessions.setHostName(planner, session, "Dashboard");
+      const issueId = store.createIssue(planner, { title: "Made in a session", body: "" });
+      store.appendComment(planner, { issueId, kind: "note", body: "Noted." });
+      const taskId = store.appendTask(planner, { issueId, title: "Started in a session" });
+      const ownRun = store.appendRun(planner, { taskId, role: "planner" });
+      const workerRun = store.appendRun(planner, { taskId, role: "worker" });
+      writeGateDecision(store, planner, { event: "PreToolUse", decision: "allow", reason: "" });
+      return { issueId, taskId, ownRun, workerRun };
+    }, false);
+    const session = { host: "codex", name: "Dashboard", told_by: "name" };
+    const one = (rows: Row[], id: string) => rows.find((row) => row.id === id);
+    expect(one(await api<Row[]>("issues"), made.issueId)).toMatchObject({ author: "planner", author_session: session });
+    const issue = await api<IssueDetail>(`issues/${made.issueId}`);
+    for (const row of [issue.issue, issue.comments[0]!, one(await api<Row[]>("tasks"), made.taskId)!, (await api<TaskDetail>(`tasks/${made.taskId}`)).task, (await api<Row[]>("gate-decisions"))[0]!]) expect(row).toMatchObject({ author_session: session });
+    const runs = await api<Row[]>("runs");
+    expect(one(runs, made.ownRun)).toMatchObject({ role: "planner", author_session: session });
+    expect(one(runs, made.workerRun)).toMatchObject({ role: "worker", author_session: null });
+  });
+
+  test("a run and what its agent recorded carry the maker of its model, whoever served it, and the API that billed it, and a planner's session whether the API bills it", async () => {
+    const made = onRecordAt(projectDir(), (store) => {
+      const planner: Actor = { kind: "agent", role: "planner", host: "codex", session: store.openSession({ host: "codex", hostSessionId: "by-api", role: "planner", billing: "api" }) };
+      const worker: Actor = { kind: "agent", role: "worker", host: "codex" };
+      const issueId = store.createIssue(planner, { title: "Made on the API", body: "" });
+      store.appendComment(worker, { issueId, kind: "note", body: "Tied to no run." });
+      const runOn = (model: string | null, billing: "api" | "subscription" | null, provider: string | null, requestedModel?: string) => {
+        const taskId = store.appendTask(planner, { issueId, title: `On ${model}` });
+        const id = store.appendRun(planner, { taskId, role: "worker", requestedModel, billing });
+        store["log"].db.query("UPDATE runs SET model = ?, provider = ? WHERE id = ?").run(model, provider, id);
+        return { id, taskId };
+      };
+      const cases = [
+        [runOn("anthropic/claude-opus-5-6", null, "openrouter"), { maker: "Anthropic", api: "OpenRouter API", billed_as: "api" }],
+        [runOn("gpt-oss:20b", null, "local"), { maker: "OpenAI", billed_as: "local", api: null }],
+        [runOn("claude-opus-5-6", "subscription", "customEndpoint"), { maker: "Anthropic", billed_as: "api", api: "Custom endpoint" }],
+        [runOn("gpt-oss:20b", null, "ollama"), { maker: "OpenAI", billed_as: "not_recorded", api: null }],
+        [runOn("gemini-3-pro", "api", "gemini"), { maker: "Google", api: "Google API" }],
+        [runOn("claude-opus-5-6", "subscription", "firstParty"), { maker: "Anthropic", api: null }],
+        [runOn("claude-opus-5-6", "api", "firstParty"), { maker: "Anthropic", api: "Anthropic API" }],
+        [runOn("mystery-1", "api", "some-cloud"), { maker: "unknown", api: "API" }],
+        [runOn(null, "api", null, "opus"), { maker: "Anthropic", api: "API" }],
+        [runOn(null, null, null), { maker: null, api: null }],
+      ] as const;
+      const [{ id: runId, taskId }] = cases[0];
+      const checkId = store.appendCheckRun(worker, { taskId, commitSha: "a".repeat(40) });
+      writeGateDecision(store, worker, { event: "PreToolUse", decision: "deny", reason: "", runId });
+      return { issueId, taskId, checkId, cases };
+    }, false);
+    const runs = await api<Row[]>("runs");
+    for (const [{ id }, ranOn] of made.cases) expect(runs.find((run) => run.id === id)).toMatchObject(ranOn);
+    expect(runs[0]).not.toHaveProperty("provider");
+    const own = { author_ran_on: made.cases[0][1] };
+    expect((await api<Row[]>("checks")).find((check) => check.id === made.checkId)).toMatchObject(own);
+    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject(own);
+    const issue = await api<IssueDetail>(`issues/${made.issueId}`);
+    expect(issue.issue).toMatchObject({ author_session: { billed_as: "api", api: "API" }, author_ran_on: null });
+    expect(issue.comments[0]).toMatchObject({ author_ran_on: { maker: null, billed_as: "not_recorded", api: null } });
+    const tasks = issue.task_groups.flatMap((group) => group.tasks);
+    for (const [{ taskId }, ranOn] of made.cases) expect(tasks.find((task) => task.id === taskId)).toMatchObject(ranOn);
   });
 });

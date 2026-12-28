@@ -378,13 +378,13 @@ describe("the period", () => {
 });
 
 describe("the filters", () => {
-  test("the address's role, vendor, family, model and effort are the filters, each value a parameter of the reads", () => {
-    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=~none&effort=high"));
-    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["~none"], effort: ["high"], intent: [] });
-    expect(filters.activeFilterCount(chosen)).toBe(6);
-    expect(new URLSearchParams(filters.filterParams(chosen)).toString()).toBe("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=%7Enone&effort=high");
-    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Vendor: Anthropic", "Family: Unknown", "Model: No model recorded", "Effort: high"]);
-    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null, intent: null });
+  test("the address's role, vendor, family, model, effort and billing are the filters, each value a parameter of the reads", () => {
+    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=~none&effort=high&billing=OpenRouter+API"));
+    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["~none"], effort: ["high"], billing: ["OpenRouter API"], intent: [] });
+    expect(filters.activeFilterCount(chosen)).toBe(7);
+    expect(new URLSearchParams(filters.filterParams(chosen)).toString()).toBe("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=%7Enone&effort=high&billing=OpenRouter+API");
+    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Vendor: Anthropic", "Family: Unknown", "Model: No model recorded", "Effort: high", "Billing: OpenRouter API"]);
+    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null, billing: null, intent: null });
   });
 
   test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option, whose tooltip says sessions with no token use are counted", () => {
@@ -413,6 +413,7 @@ describe("the filters", () => {
       family: ["GPT", "Claude Opus"],
       model: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
       effort: ["medium", "high", null, "low"],
+      billing: ["Subscription", "Local", "OpenRouter API"],
       intent: [null],
     };
     const read = Object.fromEntries(Object.entries(given).map(([key, values]) => [key, values.map((value, i) => ({ value, runs: 9 - i, sessions: 0 }))]));
@@ -423,6 +424,7 @@ describe("the filters", () => {
       ["Claude Opus", "GPT"],
       ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.10-sol", "Haiku", "opus", "zeta", "No model recorded"],
       ["high", "low", "medium", "No effort"],
+      ["Local", "OpenRouter API", "Subscription"],
       ["No intent"],
     ]);
   });
@@ -812,7 +814,7 @@ const quality: InsightQuality = {
   },
   expensiveTasks: { amount: unpriced(3), byAmount: { rows: [], more: 0 }, tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1, amount: unpriced(3) }], more: 1 }, measuredTasks: 2, notMeasured: 1, withoutTask: 2 },
   stoppedRuns: {
-    runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: null, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
+    runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: null, ranAnotherModel: false, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
     stopped: 5,
     ended: 20,
     notMeasured: 0,
@@ -820,8 +822,8 @@ const quality: InsightQuality = {
   gateRefusals: {
     refusals: {
       rows: [
-        { id: "g2", gate: "before-push", reason: "no review", by: "human", task: { id: "t1", title: "Dear" }, at: "2026-12-21T12:00:00.000Z" },
-        { id: "g1", gate: "PreToolUse", reason: "outside the worktree", by: null, task: null, at: "2026-12-20T12:00:00.000Z" },
+        { id: "g2", gate: "before-push", reason: "no review", by: "human", by_host: null, by_session: null, by_ran_on: null, task: { id: "t1", title: "Dear" }, at: "2026-12-21T12:00:00.000Z" },
+        { id: "g1", gate: "PreToolUse", reason: "outside the worktree", by: null, by_host: null, by_session: null, by_ran_on: null, task: null, at: "2026-12-20T12:00:00.000Z" },
       ],
       more: 3,
     },
@@ -1154,9 +1156,9 @@ describe("quality", () => {
     expect(markup).toContain('<svg role="group"');
   });
 
-  test("a stopped run whose model its host never reported shows it as asked for", () => {
+  test("a stopped run whose model its host never reported shows the requested one", () => {
     const read = { ...quality, stoppedRuns: { ...quality.stoppedRuns, runs: { ...quality.stoppedRuns.runs, rows: quality.stoppedRuns.runs.rows.map((r: object) => ({ ...r, requestedModel: "sonnet" })) } } };
-    expect(map.stoppedRunList(read).runs.map((r: { model: string }) => r.model)).toEqual(["asked: sonnet"]);
+    expect(map.stoppedRunList(read).runs.map((r: { model: string }) => r.model)).toEqual(["sonnet"]);
   });
 
   test("stopped runs say what was not measured or recorded, and link a run with no task to Runs & Gates", () => {
@@ -1178,6 +1180,11 @@ describe("quality", () => {
     expect(markup).toContain('href="#/tasks/t1"');
     expect(textOf(markup).indexOf("no review")).toBeLessThan(textOf(markup).indexOf("outside the worktree"));
     for (const words of ["before push · User · Dear", "PreToolUse · no task named", "3 older refusals left out: the list holds the newest 2"]) expect(textOf(markup)).toContain(words);
+    const session = { address: null, host: "codex", name: "Dashboard", started_at: "2026-12-20T12:00:00.000Z", told_by: "name" as const, billed_as: "not_recorded" as const, api: null };
+    const byPlanner = { ...quality.gateRefusals, refusals: { rows: [{ ...quality.gateRefusals.refusals.rows[0]!, by: "planner", by_host: "codex", by_session: session }], more: 0 } };
+    const named = renderToStaticMarkup(createElement(RefusalList, { model: map.gateRefusals({ ...quality, gateRefusals: byPlanner }) }));
+    expect(named).toContain('data-app-logo="codex"');
+    expect(textOf(named)).toContain("before push · Dashboard · Dear");
     const nothing = { ...quality.gateRefusals, refusals: { rows: [], more: 0 }, refused: 0 };
     expect(map.gateRefusals({ ...quality, gateRefusals: nothing })).toMatchObject({ empty: true, emptyText: "The gate refused nothing", basis: "30 gate decisions" });
     expect(map.gateRefusals({ ...quality, gateRefusals: { ...nothing, decisions: 0 } }).emptyText).toBeUndefined();

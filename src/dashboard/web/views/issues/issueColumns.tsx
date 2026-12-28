@@ -1,6 +1,6 @@
 import { TasklistIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { type Column, ENTITY_LINK, hrefFor, listValues, statusLook, time, toneClass } from '../../shared/index.ts';
+import { authorCell, authorOf, authorText, type Column, ENTITY_LINK, hrefFor, listValues, plannerColumn, statusLook, time, toneClass } from '../../shared/index.ts';
 import { Label, ProgressBar } from '../../ui/index.ts';
 import { RemoteIssue, remoteNumber, SyncStatus } from './remote.tsx';
 
@@ -95,7 +95,18 @@ export const ISSUE_COLUMNS: Column[] = [
       </span>
     ),
   },
-  { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },
+  plannerColumn('xl'),
+  {
+    key: 'author',
+    header: 'Author',
+    sortValue: (r) => {
+      const author = authorOf(r);
+      return author === null ? undefined : authorText(author);
+    },
+    cell: (r) => <div className="max-w-28">{authorCell(r)}</div>,
+    hideBelow: 'monitor',
+  },
+  { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'monitor' },
   { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'laptop' },
   { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
   { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'monitor' },

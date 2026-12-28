@@ -76,8 +76,8 @@ const found = (row: FilteredRun, search: string) =>
     .toLowerCase()
     .includes(search);
 
-/** Whether a filter of the Model menu is chosen: only an agent run has a model, so any choice keeps no other kind. */
-const choosesModel = (filters: RunFilters) => MODEL_DIMENSIONS.some((d) => filters[d].length > 0);
+/** Whether a filter of the Model menu or a billing is chosen: only an agent run has either, so any choice keeps no other kind. */
+const choosesModelOrBilling = (filters: RunFilters) => [...MODEL_DIMENSIONS, "billing" as const].some((d) => filters[d].length > 0);
 
 /** Whether a row passes the filters no menu offers, which only a link or an address names. */
 const passesLinked = (row: FilteredRun, { started, stopCause }: RunFilters) =>
@@ -85,7 +85,7 @@ const passesLinked = (row: FilteredRun, { started, stopCause }: RunFilters) =>
 
 export function passesRunFilters(row: FilteredRun, filters: RunFilters): boolean {
   if (!holds(filters.kind, row.kind) || !found(row, filters.search) || !passesLinked(row, filters) || !keepsIntents(row.intents, filters.intent)) return false;
-  if (row.kind !== "run" && choosesModel(filters)) return false;
+  if (row.kind !== "run" && choosesModelOrBilling(filters)) return false;
   if (row.kind === "remote_check") return holds(filters.endedAs, row.ending) && [filters.role, filters.outcome, filters.host].every((chosen) => chosen.length === 0);
   return filters.endedAs.length === 0 && holds(filters.outcome, row.outcome) && holds(filters.host, row.host) && passesFilters(row.dimensions, filters);
 }
@@ -95,6 +95,8 @@ export type ListedRun = FilteredRun & {
   id: string;
   title: string | null;
   durationMs: number | null;
+  /** The name of the planner's session it ran under, null for none and left out for a remote check; read only when the list sorts by it. */
+  planner?: () => string | null;
   /** Read from the stored usage only when the list sorts by them. */
   tokens: () => number | null;
   amount: () => AmountTotal[];
@@ -110,6 +112,7 @@ const SORT_VALUES = {
   task_title: (row) => row.title,
   model: (row) => row.dimensions.model,
   host: (row) => row.host,
+  planner: (row) => row.planner?.() ?? null,
   tokens: (row) => row.tokens(),
   duration: (row) => row.durationMs,
   started_at: (row) => (row.startedAt === null ? null : Date.parse(row.startedAt)),
@@ -167,7 +170,7 @@ function sorted(rows: readonly ListedRun[], { key, desc }: RunSort): ListedRun[]
 export const RUN_PAGE_SIZE = 100;
 
 /** How many rows hold these values, for the page's menus to count, each value under the field's name in the list's rows. */
-export type OfferedRuns = { kind: RunKind; role: string | null; status: string; ending: string | null; host: string | null; intents: readonly Intent[]; count: number };
+export type OfferedRuns = { kind: RunKind; role: string | null; status: string; ending: string | null; host: string | null; billings: readonly string[]; intents: readonly Intent[]; count: number };
 
 export type RunPage = {
   page: ListedRun[];
@@ -185,7 +188,7 @@ function offeredOf(rows: readonly ListedRun[], filters: RunFilters): OfferedRuns
   const groups = new Map<string, OfferedRuns>();
   for (const row of rows) {
     if (!found(row, filters.search) || !passesLinked(row, filters) || (row.kind === "run" && !passesRunFilters(row, byModel))) continue;
-    const values = { kind: row.kind, role: row.dimensions.role, status: row.outcome, ending: row.ending, host: row.host, intents: row.intents };
+    const values = { kind: row.kind, role: row.dimensions.role, status: row.outcome, ending: row.ending, host: row.host, billings: row.dimensions.billing === null ? [] : [row.dimensions.billing], intents: row.intents };
     const key = JSON.stringify(Object.values(values));
     const group = groups.get(key);
     if (group === undefined) groups.set(key, { ...values, count: 1 });

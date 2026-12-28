@@ -40,10 +40,10 @@ const BUG_AND_ADAPTERS: ListStep[] = [{ pair: PAIR, open: true }, { pair: PAIR, 
 
 describe("which filters pair on each page", () => {
   const PAGES: Array<{ page: string; file: string; pairs: string; fields: (mod: Record<string, unknown>) => readonly Field[]; expected: Pair[]; alone: string[] }> = [
-    { page: "Issues", file: "views/issues/IssueList.tsx", pairs: "ISSUE_FILTER_PAIRS", fields: (m) => m["ISSUE_FILTERS"] as Field[], expected: [["type", "label"], ["author", "assignee"], ["status", "priority"], ["milestone", "intent"]], alone: ["sync"] },
-    { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_PAIRS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["state", "failed_check"], ["linked_to", "intent"]], alone: ["author"] },
-    { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_PAIRS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"]], alone: ["kind", "delivery", "issue", "intent", "agent_runs"] },
-    { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_PAIRS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"]], alone: ["kind", "outcome", "ended_as", "vendor", "family", "model", "effort", "intent"] },
+    { page: "Issues", file: "views/issues/IssueList.tsx", pairs: "ISSUE_FILTER_PAIRS", fields: (m) => m["ISSUE_FILTERS"] as Field[], expected: [["type", "label"], ["author", "assignee"], ["status", "priority"], ["milestone", "intent"]], alone: ["billing", "sync"] },
+    { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_PAIRS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["state", "failed_check"], ["linked_to", "intent"]], alone: ["author", "billing"] },
+    { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_PAIRS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"]], alone: ["kind", "delivery", "issue", "intent", "billing", "agent_runs"] },
+    { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_PAIRS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"]], alone: ["kind", "outcome", "ended_as", "vendor", "family", "model", "effort", "billing", "intent"] },
   ];
 
   test.each(PAGES)("$page declares its pairs in one list, each of two filters the bar offers, and no filter twice", async ({ file, pairs, fields, expected, alone }) => {
@@ -57,7 +57,7 @@ describe("which filters pair on each page", () => {
     expect(offered.filter((key) => !paired.includes(key))).toEqual(alone);
   });
 
-  test("on Issues the bar holds Search and four buttons, each naming its two filters, and the Sync filter's menu alone", async () => {
+  test("on Issues the bar holds Search and four buttons, each naming its two filters, and the Billing and Sync filters' menus alone", async () => {
     const [loaded] = await issues("#/issues");
     expect(Object.entries(loaded!.pairs).map(([pair, { trigger }]) => [pair, trigger])).toEqual([
       ["status+priority", "Status · Priority"],
@@ -65,7 +65,7 @@ describe("which filters pair on each page", () => {
       ["milestone+intent", "Milestone · Intent"],
       ["type+label", "Type · Label"],
     ]);
-    expect(Object.entries(loaded!.menus).map(([menu, { trigger }]) => [menu, trigger])).toEqual([["sync", "Sync"]]);
+    expect(Object.entries(loaded!.menus).map(([menu, { trigger }]) => [menu, trigger])).toEqual([["billing", "Billing"], ["sync", "Sync"]]);
     expect(Object.values(loaded!.pairs).map(({ popover, expanded, dialog }) => [popover, expanded, dialog])).toEqual(Array(4).fill(["dialog", "false", null]));
   });
 });

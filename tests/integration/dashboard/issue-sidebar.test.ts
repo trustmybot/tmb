@@ -115,7 +115,7 @@ const lastActor = (id: string) => withStore((store) => store.history(id).at(-1)!
 describe("what the sidebar shows", () => {
   test("its sections stand in GitHub's order, then the record's own, and an empty one says None", async () => {
     const [view] = await page(made["Plain"]!, [{ wait: "Choose labels" }]);
-    expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Sync", "Recorded By", "Id"]);
+    expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Planner", "Participants", "Sync", "Recorded By", "Id"]);
     expect(view!.sections["Sync"]).toBe("SyncLocal");
     expect(view!.sections).toMatchObject({ Relationships: "RelationshipsAddNone" });
     expect(view!.sections["Development"]).toBe("DevelopmentPull RequestsNone");
@@ -123,7 +123,7 @@ describe("what the sidebar shows", () => {
     expect(view!.selects).toBe(0);
   });
 
-  test("the values the issue has, and each participant once by name", async () => {
+  test("the values the issue has, and each participant once, a planner with no session as Planner", async () => {
     const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
     const { sections } = view!;
     expect(sections["Assignees"]).toContain("zax");
@@ -131,7 +131,7 @@ describe("what the sidebar shows", () => {
     expect(sections["Type"]).toContain("feature");
     expect(sections["Priority"]).toContain("High");
     expect(sections["Milestone"]).toContain(SEED.milestone);
-    expect(sections["Participants"]).toBe("ParticipantsplannerUser");
+    expect(sections["Participants"]).toBe("ParticipantsPlannerUser");
   });
 
   test("each relationship as a link with its state, sub-issues closed of total in words, and no removed link", async () => {

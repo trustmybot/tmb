@@ -1,31 +1,52 @@
-// The dashboard's Model column for a run: the resolved model, with the requested one when it differs, or the requested one alone, named as asked for.
+// The dashboard's Model column for a run: the model that ran, else the requested one, and both in words when they clearly differ.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ranAnotherModel } from "../../../src/dashboard/record/ran-on.ts";
+import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
 
 // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
 const COLUMNS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "columns.tsx");
 type Cell = (row: Record<string, unknown>) => unknown;
+/** A run as the server answers it. */
+const answered = (run: { model: string; requested_model: string | null }) => ({ ...run, ran_another_model: ranAnotherModel(run) });
 const runModelCell = async (): Promise<Cell> => ((await import(COLUMNS)) as { runModelCell: Cell }).runModelCell;
 
 describe("a run row's Model column", () => {
-  test("shows the resolved model and the alias it was asked for when they differ", async () => {
-    expect((await runModelCell())({ model: "claude-sonnet-5-5", requested_model: "sonnet" })).toBe("claude-sonnet-5-5 (asked: sonnet)");
+  test.each([
+    ["claude-opus-5-6", "opus"],
+    ["claude-opus-5-6", "opus[1m]"],
+    ["claude-opus-5-6", "claude-opus-5-6[1m]"],
+    ["claude-opus-5-6[1m]", "claude-opus-5-6"],
+    ["us.anthropic.claude-opus-5-6-20261101-v1:0", "claude-opus-5-6"],
+    ["claude-opus-5-6", "anthropic/claude-opus-5-6"],
+    ["anthropic/claude-opus-5.6", "claude-opus-5-6"],
+    ["claude-opus-5-6", "best"],
+    ["mystery", "opus"],
+    ["claude-opus-5-6", "claude-opus-5-6"],
+    ["claude-opus-5-6", null],
+  ])("shows %s alone when %s was requested", async (model, requested_model) => {
+    expect((await runModelCell())(answered({ model, requested_model }))).toBe(model);
   });
 
-  test("shows the model alone when the requested one is the same, or NULL on an old row", async () => {
-    const cell = await runModelCell();
-    expect(cell({ model: "claude-sonnet-5-5", requested_model: "claude-sonnet-5-5" })).toBe("claude-sonnet-5-5");
-    expect(cell({ model: "claude-sonnet-5-5", requested_model: null })).toBe("claude-sonnet-5-5");
+  test.each([
+    ["claude-sonnet-5-6", "opus"],
+    ["claude-sonnet-5-6", "opus[1m]"],
+    ["openai/gpt-oss-120b", "sonnet"],
+    ["claude-opus-5-6", "claude-opus-5-5"],
+    ["anthropic/claude-opus-5.5", "claude-opus-5-6"],
+    ["mystery-2", "mystery-1"],
+  ])("says in words that %s ran when %s was requested, a clearly different model", async (model, requested_model) => {
+    expect((await runModelCell())(answered({ model, requested_model }))).toBe(`${model}, ${requested_model} requested`);
   });
 
-  test("shows a run whose model its host has not reported as asked for, and a dash when neither is known", async () => {
+  test("shows the requested model by itself until its host reports one, and a dash when neither is known", async () => {
     const cell = await runModelCell();
-    for (const model of [null, undefined, ""]) expect(cell({ model, requested_model: "sonnet" })).toBe("asked: sonnet");
-    for (const asked of [null, undefined, ""]) expect(renderToStaticMarkup(cell({ model: null, requested_model: asked }) as ReactElement)).toContain("—");
+    for (const model of [null, undefined, ""]) expect(cell({ model, requested_model: "opus" })).toBe("opus");
+    for (const none of [null, undefined, ""]) expect(renderToStaticMarkup(cell({ model: null, requested_model: none }) as ReactElement)).toContain("—");
   });
 
   test("an empty cell says in a tooltip, and to a screen reader, that the model was not recorded, in the run list too; a check's does not", async () => {
@@ -40,5 +61,19 @@ describe("a run row's Model column", () => {
     expect(markup(listCell, { kind: "check", model: null })).not.toContain(words);
     expect(listCell({ kind: "remote_check" })).toBeNull();
     expect(markup(listCell, { kind: "run", model: "claude-sonnet-5-5" })).not.toContain(words);
+  });
+});
+
+describe("a run row's Host column", () => {
+  test("is its app's logo on the same chip as the role's, then the app's name in words, in the run list too", async () => {
+    const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: Array<{ key: string; cell: Cell }> };
+    const { RUN_LIST_COLUMNS } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "RunsView.tsx"))) as { RUN_LIST_COLUMNS: Array<{ key: string; cell: Cell }> };
+    for (const columns of [RUN_COLUMNS, RUN_LIST_COLUMNS]) {
+      const shown = (host: string | null) => renderToStaticMarkup(columns.find((column) => column.key === "host")!.cell({ kind: "run", role: "worker", host }) as ReactElement);
+      expect(shown("claude-code")).toMatch(/<span aria-hidden="true" data-app-logo="claude-code" class="[^"]*size-5/);
+      expect(textOf(shown("claude-code"))).toBe("Claude Code");
+      expect(textOf(shown("host-quiet"))).toBe("Host Quiet");
+      expect(textOf(shown(null))).toBe("—");
+    }
   });
 });

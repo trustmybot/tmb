@@ -1,8 +1,8 @@
 // The filters every chart reads: the Role menu, the Model button that folds vendor, family, model and
-// effort, the Intent menu, how many filters are in force, a named chip per chosen value with its own remove button, and
+// effort, the Billing and Intent menus, how many filters are in force, a named chip per chosen value with its own remove button, and
 // Clear filters. A chosen value that a higher choice excludes is dropped from the address.
 import { XIcon } from '@primer/octicons-react';
-import { type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';
+import { BILLING_FIELD, type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';
 import { activeFilterCount, clearFilterChanges, filterFields, ROLE_FIELD } from './filters.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
 
@@ -20,6 +20,7 @@ export function InsightFilters({ scope }: { scope: InsightScope }) {
       <div className="flex flex-wrap items-center gap-2">
         {menuOf(ROLE_FIELD)}
         <ModelMenu filters={scope.filters} options={q.data} onChange={setValues} />
+        {menuOf(BILLING_FIELD)}
         {menuOf(intent)}
         <span className="text-xs text-fg-muted" data-filter-count="">
           {count === 0 ? 'No filters' : count === 1 ? '1 filter' : `${count} filters`}

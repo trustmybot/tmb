@@ -1,9 +1,12 @@
-import { GitPullRequestIcon, IssueOpenedIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
+import { GitPullRequestIcon, IssueOpenedIcon, LinkExternalIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { IssueOfPullRequest, Row } from '../../api/index.ts';
 import {
   applyFilters,
-  Avatar,
+  authorCell,
+  authorOf,
+  authorText,
+  BILLING_FIELD,
   capitalized,
   checksStatus,
   type Column,
@@ -20,10 +23,10 @@ import {
   loginAsSpelled,
   Loading,
   matchesSearch,
-  MUTED_DASH,
   NamedLink,
   NO_VALUE,
   ONLY_BELOW_MD,
+  plannerColumn,
   pullRequestStatus,
   RemoteLink,
   statusLook,
@@ -57,6 +60,7 @@ const pullRequestFilters = (rows: readonly Row[], account: string | null): reado
   { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
   { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
   intentField(intentsIn(rows)),
+  BILLING_FIELD,
 ];
 
 export const PULL_REQUEST_FILTERS = pullRequestFilters([], null);
@@ -69,7 +73,7 @@ export const PULL_REQUEST_FILTER_PAIRS: readonly FilterPair[] = [
 
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
-const LINKED_LINE = 'flex max-w-56 items-center gap-1.5';
+const LINKED_LINE = 'flex max-w-40 items-center gap-1.5 @min-[86rem]:max-w-56';
 const LINKED_LINK = `${ENTITY_LINK} min-w-0 truncate`;
 
 /** The first issue the row is linked to and how many more, over its own task when it has one. */
@@ -82,7 +86,7 @@ function LinkedCell({ row }: { row: Row }) {
       {first ? (
         <span className={LINKED_LINE}>
           <IssueOpenedIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME['issue']} />
-          {first.id === null ? <RemoteLink href={first.url}>{`#${first.number}, not in this record`}</RemoteLink> : <NamedLink href={hrefFor('issue', first.id)} name={first.title} className={LINKED_LINK} />}
+          {first.id === null ? <RemoteLink href={first.url} truncate>{`#${first.number}, not in this record`}</RemoteLink> : <NamedLink href={hrefFor('issue', first.id)} name={first.title} className={LINKED_LINK} />}
           {others.length > 0 ? <span className="shrink-0 text-fg-muted">{`and ${others.length} more`}</span> : null}
         </span>
       ) : null}
@@ -93,6 +97,24 @@ function LinkedCell({ row }: { row: Row }) {
         </span>
       ) : null}
     </>
+  );
+}
+
+/** As wide as this name and the icon need in the skin's own font, with 4px to spare since browsers round text widths, whatever repo a row names, so that the longest one never makes the list scroll sideways. */
+const REMOTE_WIDTH = "inline-grid before:invisible before:h-0 before:pr-5 before:content-['trustmybot/tmb#1345']";
+
+/** Its repo, cut when it is long and whole on hover, and its number, never cut. */
+function RemoteCell({ row }: { row: Row }) {
+  const name = pullRequestName(row);
+  const [repo, number] = name.split(/(?=#\d+$)/);
+  return (
+    <a href={String(row['url'])} title={name} target="_blank" rel="noreferrer noopener" className={`${ENTITY_LINK} ${REMOTE_WIDTH} whitespace-nowrap text-fg-muted`} onClick={(e) => e.stopPropagation()}>
+      <span className="flex w-0 min-w-full items-center">
+        <span className="min-w-0 truncate">{repo}</span>
+        {number !== undefined && <span className="shrink-0">{number}</span>}
+        <LinkExternalIcon size={12} className="ml-1 shrink-0" aria-label="opens on the remote" />
+      </span>
+    </a>
   );
 }
 
@@ -113,20 +135,17 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
       </>
     ),
   },
-  { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: pullRequestName, hideBelow: 'md', cell: (r) => <span className="text-fg-muted"><RemoteLink href={String(r['url'])}>{pullRequestName(r)}</RemoteLink></span> },
+  { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: pullRequestName, hideBelow: 'md', cell: (r) => <RemoteCell row={r} /> },
+  plannerColumn('lg'),
   {
     key: 'author',
     header: 'Author',
-    hideBelow: 'md',
-    cell: (r) =>
-      r['author'] ? (
-        <span className="inline-flex items-center gap-1.5">
-          <Avatar author={String(r['author'])} size="small" />
-          {String(r['author'])}
-        </span>
-      ) : (
-        MUTED_DASH
-      ),
+    hideBelow: 'monitor',
+    sortValue: (r) => {
+      const author = authorOf(r);
+      return author === null ? undefined : authorText(author);
+    },
+    cell: (r) => <div className="max-w-28">{authorCell(r)}</div>,
   },
   {
     key: 'checks',
