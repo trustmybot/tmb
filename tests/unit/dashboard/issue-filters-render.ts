@@ -30,7 +30,7 @@ export type IssueListView = {
   titles: string[];
   rows: IssueRowView[];
   tables: number;
-  tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
+  tabs: Array<{ text: string; checked: string | null; bold: boolean; underlined: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
   /** What stands above the list's card for the eye. */
   above: number;
@@ -44,7 +44,8 @@ export type IssueListView = {
   /** The open menu's name. */
   openMenu: string | null;
   focused: string | null;
-  menus: Record<string, { trigger: string; name: string | null; tooltip: string | null; tour: string | null; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  /** Each filter's button and choices; a mark is its drawing, "" for a slot kept empty and null for no slot. */
+  menus: Record<string, { trigger: string; name: string | null; tooltip: string | null; tour: string | null; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean; mark: string | null }>; mark: string | null; fieldIcon: string }>;
   empty: string | null;
   emptyDescription: string | null;
   emptyActions: string[];
@@ -53,6 +54,7 @@ export type IssueListView = {
 export type OpenedView = { led: Record<string, string>; toggled: Array<{ id: unknown; pinned: boolean }>; view: IssueListView; error: string | null };
 
 type El = {
+  matches(selector: string): boolean;
   textContent: string | null;
   getAttribute(name: string): string | null;
   querySelector(selector: string): El | null;
@@ -68,6 +70,11 @@ type El = {
 };
 type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El; activeElement: El | null }; location: { hash: string }; HTMLElement: { prototype: object }; KeyboardEvent: new (type: string, init: object) => Event };
 
+/** The words of a button's own parts, without a mark, which may hold an avatar's letters. */
+const wordsOf = (el: El | null) => Array.from(el?.children ?? []).filter((child) => child.getAttribute("aria-hidden") !== "true").map((child) => child.textContent ?? "").join("");
+const choiceName = (choice: El) => Array.from(choice.children).find((part) => part.matches("span:not([aria-hidden])"))?.textContent ?? "";
+const markIn = (el: El | null) => (el?.querySelector("[data-filter-mark]") as { innerHTML: string } | null | undefined)?.innerHTML ?? null;
+
 /** The widths a browser would give the header's parts, which the DOM under test does not lay out. */
 export const WIDTHS = { search: 90, tabs: 270, icon: 36, inForce: 80, clear: 100, actions: 80 } as const;
 
@@ -78,7 +85,8 @@ function layOut(dom: Dom, headerWidth: number): void {
     if (el.children[0]?.getAttribute("role") === "radiogroup") return WIDTHS.tabs;
     if (el.hasAttribute("data-filter-menu")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.icon;
     if (el.hasAttribute("data-more-filters")) return WIDTHS.icon;
-    if (el.hasAttribute("data-after-filters")) return el.getAttribute("href") ? WIDTHS.clear : el.querySelector("[data-sort-menu]") ? WIDTHS.icon : WIDTHS.actions;
+    if (el.hasAttribute("data-after-filters")) return el.getAttribute("href") ? WIDTHS.clear : WIDTHS.icon;
+    if (el.hasAttribute("data-header-actions")) return WIDTHS.actions;
     return null;
   };
   const unlaid = (dom.HTMLElement.prototype as { getBoundingClientRect(): object }).getBoundingClientRect;
@@ -151,14 +159,14 @@ async function main(): Promise<void> {
       text: b.textContent ?? "",
       checked: b.getAttribute("aria-checked"),
       bold: b.classList.contains("font-semibold"),
-      outlined: b.classList.contains("tmb-selected"),
+      underlined: b.classList.contains("tmb-bar-tab-open"),
     })),
     subIssues: all(root, "[data-sub-issues]").map((s) => {
       const bar = s.querySelector("[role=progressbar]")!;
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
     above: siblingsBefore(root.querySelector(".tmb-card")!).filter((el) => !el.classList.contains("sr-only")).length,
-    header: all(header(), "[role=search], [role=radiogroup], button[aria-haspopup=menu], a, [data-after-filters] > button").map((el) => (el.getAttribute("role") === "search" ? "search" : el.getAttribute("aria-label")) ?? el.textContent ?? ""),
+    header: all(header(), "[role=search], [role=radiogroup], button[aria-haspopup=menu], a, [data-header-actions] > button").map((el) => (el.getAttribute("role") === "search" ? "search" : el.getAttribute("aria-label")) ?? el.textContent ?? ""),
     chips: all(root, "[data-filter-chip]").length,
     clearFilters: all(header(), "a").filter((a) => a.textContent === "Clear filters").length,
     sort: {
@@ -173,12 +181,15 @@ async function main(): Promise<void> {
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,
         {
-          trigger: m.querySelector("button")?.textContent ?? "",
+          trigger: wordsOf(m.querySelector("button")),
+          mark: markIn(m.querySelector("button")),
+          fieldIcon: (m.querySelector("button > svg") as unknown as { outerHTML: string }).outerHTML,
           name: m.querySelector("button")?.getAttribute("aria-label") ?? null,
           tooltip: m.querySelector("button")?.getAttribute("title") ?? null,
           tour: m.getAttribute("data-tour"),
           items: all(m, "[role=menu] button").map((b) => ({
-            name: all(b, "span")[0]?.textContent ?? "",
+            name: choiceName(b),
+            mark: markIn(b),
             role: b.getAttribute("role"),
             checked: b.getAttribute("aria-checked"),
             checkShown: !(b.querySelector("svg")?.classList.contains("invisible") ?? true),
@@ -198,7 +209,7 @@ async function main(): Promise<void> {
   const pick = async (key: string, name: string) => {
     const menu = root.querySelector(`[data-filter-menu="${key}"]`);
     if (menu?.querySelector("button")?.getAttribute("aria-expanded") !== "true") await click(menu?.querySelector("button"), `${key} filter`);
-    await click(all(menu!, "[role=menu] button").find((b) => all(b, "span")[0]?.textContent === name), `${name} in the ${key} filter`);
+    await click(all(menu!, "[role=menu] button").find((b) => choiceName(b) === name), `${name} in the ${key} filter`);
   };
   const goTo = async (hash: string) => {
     dom.location.hash = hash;

@@ -201,27 +201,37 @@ const contrast = (a: number[], b: number[]) => {
 };
 
 describe("an issue's status circle", () => {
-  const PRIORITY = { urgent: "#ff6a60", high: "#f0a030", medium: "#6cb6ff", low: "#8b949e" };
-  /** A token's hex colour in one mode, through the tokens it reuses. */
-  const colour = (name: string, mode: "day" | "night"): string => {
+  /** Primer's own token for each priority. */
+  const PRIMER = { urgent: "--fgColor-sponsors", high: "--fgColor-danger", medium: "--fgColor-severe", low: "--fgColor-accent", none: "--fgColor-muted" };
+  const HEX_OF = { day: (name: string) => primerText(name, "light"), night: (name: string) => primerText(name, "dark") };
+  /** A token's colour in one mode, through the Primer token it reuses. */
+  const colour = (name: string, mode: "day" | "night"): number[] => {
     const value = new RegExp(`\\n\\s*${name}:\\s*([^;]+);`).exec(SKIN)![1]!;
-    const [, day, night] = /^light-dark\((var\([^)]*\)|[^,]+), (.+)\)$/.exec(value) ?? [, value, value];
-    const picked = (mode === "day" ? day : night)!;
-    const reused = /^var\((--[\w-]+)\)$/.exec(picked)?.[1];
-    return reused ? colour(reused, mode) : picked;
+    const reused = /^var\((--fgColor-[\w-]+)\)$/.exec(value)?.[1];
+    if (reused) return HEX_OF[mode](reused);
+    const [, day, night] = /^light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)$/.exec(value)!;
+    return hex(mode === "day" ? day! : night!);
   };
 
-  test("has a colour for each priority and for done, each told from the others and at 3:1 or more on the list's surface, by day and by night", () => {
-    const names = [...Object.keys(PRIORITY).map((priority) => `--tmb-priority-${priority}`), "--tmb-issue-done"];
-    expect(Object.fromEntries(Object.keys(PRIORITY).map((priority) => [priority, colour(`--tmb-priority-${priority}`, "night")]))).toEqual(PRIORITY);
+  test("has Primer's own colour for each priority and for none, each at 3:1 or more on the list's surface, by day and by night", () => {
     for (const mode of ["day", "night"] as const) {
-      const [page] = rgba(colour("--tmb-bg", mode));
-      const [surface, alpha] = rgba(colour("--tmb-surface", mode));
+      const t = tokens();
+      const [page] = rgba(t.get("--tmb-bg")![mode]);
+      const [surface, alpha] = rgba(t.get("--tmb-surface")![mode]);
       const card = over(surface, alpha, page);
-      const colours = names.map((name) => colour(name, mode));
-      expect(new Set(colours).size).toBe(names.length);
-      for (const [i, name] of names.entries()) expect({ name, mode, reads: contrast(hex(colours[i]!), card) >= 3 }).toEqual({ name, mode, reads: true });
+      for (const [priority, primer] of Object.entries(PRIMER)) {
+        const drawn = colour(`--tmb-priority-${priority}`, mode);
+        expect({ priority, mode, drawn }).toEqual({ priority, mode, drawn: HEX_OF[mode](primer) });
+        expect({ priority, mode, reads: contrast(drawn, card) >= 3 }).toEqual({ priority, mode, reads: true });
+      }
     }
+  });
+
+  test("reuses no Primer token the skin gives a colour of its own", () => {
+    const reused = [...SKIN.matchAll(/--tmb-priority-\w+: var\((--fgColor-\w+)\);/g)].map((m) => m[1]!);
+    expect(reused).toEqual(["--fgColor-sponsors", "--fgColor-severe", "--fgColor-muted"]);
+    const skinned = /:root\[data-color-mode\]\[data-light-theme\]\[data-dark-theme\] \{[^}]*\}/.exec(SKIN)![0];
+    for (const name of reused) expect(skinned).not.toContain(`${name}:`);
   });
 });
 

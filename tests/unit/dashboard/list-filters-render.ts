@@ -44,6 +44,8 @@ export type ListView = {
 };
 
 type El = {
+  matches(selector: string): boolean;
+  children: ArrayLike<El>;
   textContent: string | null;
   value?: string;
   id: string;
@@ -82,6 +84,8 @@ async function main(): Promise<void> {
   addEventListener("hashchange", () => hashChanges++);
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
+  /** A choice's name, without its mark, which may hold an avatar's letters. */
+  const choiceName = (choice: El) => Array.from(choice.children).find((part) => part.matches("span:not([aria-hidden])"))?.textContent ?? "";
   /** The page's filter bar, or the whole root on a part of a page that has none. */
   const bar = () => root.querySelector("[data-filter-bar]") ?? root;
   const visibleText = (el: El) => {
@@ -111,10 +115,10 @@ async function main(): Promise<void> {
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,
         {
-          trigger: m.querySelector("button")?.textContent ?? "",
+          trigger: Array.from(m.querySelector("button")?.children ?? []).filter((part) => part.getAttribute("aria-hidden") !== "true").map((part) => part.textContent ?? "").join(""),
           name: m.querySelector("button")?.getAttribute("aria-label") ?? null,
           items: all(m, "[role=menu] button").map((b) => ({
-            name: all(b, "span")[0]?.textContent ?? "",
+            name: choiceName(b),
             role: b.getAttribute("role"),
             checked: b.getAttribute("aria-checked"),
             checkShown: !(b.querySelector("svg")?.classList.contains("invisible") ?? true),
@@ -164,7 +168,7 @@ async function main(): Promise<void> {
         out.push(view(`${step.menu} ${step.item}`));
         continue;
       }
-      const item = all(root, `[data-filter-menu="${step.menu}"] [role=menu] button`).find((b) => all(b, "span")[0]?.textContent === step.item);
+      const item = all(root, `[data-filter-menu="${step.menu}"] [role=menu] button`).find((b) => choiceName(b) === step.item);
       await click(item, `${step.menu} ${step.item}`);
       out.push(view(`${step.menu} ${step.item}`));
     } else if ("header" in step) {
