@@ -314,6 +314,22 @@ describe("an issue's linked branches", () => {
   });
 });
 
+describe("the GitHub Projects an issue is in", () => {
+  test("are each named in the sidebar after the milestone, with the field values, the project icon and nothing to press", () => {
+    const markup = page(mirrored({ fields: JSON.stringify({ Priority: "High", projects: { Roadmap: { Status: "In progress", Sprint: "Sprint 7" }, Launch: {} } }) }));
+    const projects = sidebarOf(markup, "Projects");
+    expect(shown(projects)).toBe("|Projects|Roadmap|Status|In progress|Sprint|Sprint 7|Launch|");
+    expect(projects.match(/octicon-project/g)).toHaveLength(2);
+    expect(projects).not.toMatch(/<(a|button|input|select)\b/);
+    expect(markup.indexOf('data-sidebar-section="Projects"')).toBeGreaterThan(markup.indexOf('data-sidebar-section="Milestone"'));
+  });
+
+  test("have no section for an issue in none, one with an issue field named projects, or a local one", () => {
+    const local = record.store.createIssue(HUMAN, { title: "Local", body: "" });
+    for (const id of [mirrored({ fields: JSON.stringify({ projects: "Roadmap" }) }), local]) expect(page(id)).not.toContain('data-sidebar-section="Projects"');
+  });
+});
+
 describe("a locked issue", () => {
   test("shows a lock icon and the word, with the stored reason", () => {
     const markup = page(mirrored({ locked: 1, lock_reason: "too heated" }));

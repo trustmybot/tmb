@@ -315,12 +315,24 @@ function narrowed(repo: string | undefined, select: string, inRepo: RepoConditio
   return { sql, params: repo === undefined ? [] : [repo] };
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A GitHub Project an issue is in, with the issue's value of each of its fields, by the field's name. */
+export type IssueProject = { title: string; fields: Record<string, string> };
+
+/** The Projects in an issue's stored `fields`. An issue field itself named `projects` holds text there, which is no Project. */
+function projectsOf(storedFields: unknown): IssueProject[] {
+  const fields = parseJson(storedFields, null);
+  if (!isObject(fields) || !isObject(fields.projects)) return [];
+  return Object.entries(fields.projects).map(([title, values]) => ({ title, fields: isObject(values) ? Object.fromEntries(Object.entries(values).map(([name, value]) => [name, String(value)])) : {} }));
+}
+
 /** The `repos.path` of the project folder itself, which tools name as no repo. */
 const PROJECT_FOLDER = ".";
 
-/** The Issues list's rows: each issue with its repo's name, null for the project folder, its tasks, and its sub-issues from the live parent links that name it, in one grouped read. */
+/** The Issues list's rows: each issue with its repo's name, null for the project folder, its stored `fields`, its tasks, and its sub-issues from the live parent links that name it, in one grouped read. */
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.status, i.status_category, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.decided_by, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at, nullif(p.path, '${PROJECT_FOLDER}') AS repo,
+SELECT i.id, i.title, i.state, i.status, i.status_category, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.fields, i.decided_by, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at, nullif(p.path, '${PROJECT_FOLDER}') AS repo,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
@@ -647,7 +659,8 @@ const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row =
   return out;
 };
 const checkRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row => ({ ...shape(names, r, { commands: [] }), planners: plannersOfRun(names, sessionOfCheck(r), task_created_by) });
-const issueRow = (names: NamedSessions) => (r: Row) => shape(names, r, { labels: [], assignees: [] });
+/** An issue as the lists answer it: the titles of its Projects in place of its stored `fields`. */
+const issueRow = (names: NamedSessions) => ({ fields, ...r }: Row): Row => ({ ...shape(names, r, { labels: [], assignees: [] }), projects: projectsOf(fields).map(({ title }) => title) });
 
 /** A task as every read answers it: its spec through `specOf`. */
 const taskRow = (names: NamedSessions) => (r: Row): Row => {
@@ -1379,6 +1392,7 @@ export class RecordQueries {
       remote_edits: remoteEditsOfIssue(this.store, id),
       ticks_to_confirm: ticksToConfirm(this.store, id),
       repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
+      projects: projectsOf(issue.fields),
       relationships: this.relationships(id),
       intent: workIntents(this.db).of({ issue: id }).find((intent) => intent.id !== id) ?? null,
       pull_requests: this.all(ISSUE_PULL_REQUEST_SQL, id).map((r) => ({ ...r, draft: r.draft === 1 })),

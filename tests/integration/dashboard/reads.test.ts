@@ -262,7 +262,28 @@ describe("the API reads the code graph", () => {
   });
 });
 
-// Last, as it adds to the record the tests above count.
+// These last ones add to the record the tests above count.
+describe("the GitHub Projects an issue is in", () => {
+  test("the list names each issue's Projects, and the issue's own read their field values too; an issue field named projects is no Project", async () => {
+    const HELD = {
+      two: { Priority: "High", projects: { Roadmap: { Status: "In progress", Sprint: "Sprint 7" }, Launch: {} } },
+      none: { Priority: "High" },
+      field: { projects: "Roadmap" },
+      unread: null,
+    };
+    const made = onRecordAt(projectDir(), (store) =>
+      Object.entries(HELD).map(([name, fields]) => ({
+        name,
+        id: store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: name, body: "", remote: "github.com/o/r", remote_id: `P-${name}`, remote_url: `https://github.com/o/r/issues/9${name.length}`, fields: fields && JSON.stringify(fields) }),
+      })), false);
+    const list = await api<Row[]>("issues");
+    const listed = made.map(({ name, id }) => [name, list.find((row) => row.id === id)!.projects]);
+    expect(listed).toEqual([["two", ["Roadmap", "Launch"]], ["none", []], ["field", []], ["unread", []]]);
+    const read = await Promise.all(made.map(async ({ name, id }) => [name, (await api<IssueDetail>(`issues/${id}`)).projects]));
+    expect(read).toEqual([["two", [{ title: "Roadmap", fields: { Status: "In progress", Sprint: "Sprint 7" } }, { title: "Launch", fields: {} }]], ["none", []], ["field", []], ["unread", []]]);
+  });
+});
+
 describe("who made a row", () => {
   test("a row a planner's session made carries that session, for issues, comments, tasks, runs and gate decisions, and a worker's run in it does not", async () => {
     const made = onRecordAt(projectDir(), (store) => {

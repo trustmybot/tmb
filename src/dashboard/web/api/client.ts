@@ -236,10 +236,17 @@ export interface Intent {
   state: string;
 }
 
+/** A GitHub Project an issue is in, with the issue's value of each of its fields, by the field's name. */
+export interface IssueProject {
+  title: string;
+  fields: Record<string, string>;
+}
+
 export interface IssueDetail {
   issue: Row;
   /** The repo's path in the project, `.` for the project folder; null when the issue names none. */
   repo: string | null;
+  projects: IssueProject[];
   /** `links` are the issue's own; `linked` are those other issues hold to it, such as a sub-issue's parent link. */
   relationships: { links: LinkedIssue[]; linked: LinkedIssue[] };
   /** Null for an issue that has none or is itself one. */

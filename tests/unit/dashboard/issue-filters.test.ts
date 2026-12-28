@@ -616,6 +616,28 @@ describe("the Issues page in a browser", () => {
   });
 });
 
+describe("the Project filter", () => {
+  const issue = (title: string, projects: string[]): Row => ({ id: title, title, state: "open", labels: [], assignees: [], opened_at: "2026-01-01T00:00:00Z", projects });
+  const IN_PROJECTS = [issue("Both", ["Roadmap", "Launch"]), issue("One", ["Launch"]), issue("None", [])];
+
+  test("stands after the label filter as a list with Primer's project icon and No project, any Project chosen keeping the row", async () => {
+    const all = await loadedAt(IN_PROJECTS, "#/issues");
+    expect(all.header.slice(3, 6)).toEqual(["Filter by type and label", "Filter by project", "Filter by milestone"]);
+    const menu = all.menus["project"]!;
+    expect(menu.fieldIcon).toContain("octicon-project");
+    expect(menu.items.map(({ name, role }) => [name, role])).toEqual(["Launch", "Roadmap", "No project"].map((name) => [name, "menuitemcheckbox"]));
+    const titles = async (query: string) => (await loadedAt(IN_PROJECTS, `#/issues?${query}`)).titles.toSorted();
+    expect(await titles("project=Roadmap")).toEqual(["Both"]);
+    expect(await titles("project=Roadmap&project=Launch")).toEqual(["Both", "One"]);
+    expect(await titles(`project=${facets.NO_VALUE}`)).toEqual(["None"]);
+    expect(await titles(`project=Roadmap&project=${facets.NO_VALUE}`)).toEqual(["Both", "None"]);
+  });
+
+  test("is not offered while no row is in a Project", async () => {
+    expect((await loadedAt([issue("None", [])], "#/issues")).header).not.toContain("Filter by project");
+  });
+});
+
 describe("the marks in the filters' menus and on their wheels", () => {
   const issue = (id: string, more: Row): Row => ({ id, title: id, state: "open", labels: ["ui"], assignees: [], opened_at: "2026-01-01T00:00:00Z", billings: [], ...more });
   const remote_url = "https://github.com/o/shop/issues/9";
