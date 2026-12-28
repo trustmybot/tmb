@@ -23,6 +23,8 @@ const CREDENTIAL_NAME = /(?:token|(?:secret|password|passwd|passphrase|credentia
 const AUTHORIZATION_SCHEME = /(?:bearer|basic)(?!\p{L})/iu;
 /** The member of Ollama's answer that holds its settings as `name value` lines. */
 const SETTING_LINES_MEMBER = "parameters";
+/** Any control character but a tab, a Unicode line or paragraph separator, or a line end written as an escape. */
+const LINE_BREAK = /(?!\t)[\p{Cc}\p{Zl}\p{Zp}]|\\+[nr]/u;
 
 type Answers = Readonly<Record<string, unknown>>;
 type Request = { readonly path: string; readonly query?: string; readonly body?: unknown; readonly parse?: (text: string) => unknown };
@@ -83,23 +85,16 @@ function onlyOf(answer: unknown, model: string): unknown {
 
 const isCredentialName = (name: string): boolean => CREDENTIAL_NAME.test(name.replace(/[^A-Za-z]/g, ""));
 const isCredentialMember = (name: string, value: unknown): boolean => typeof value !== "boolean" && value !== null && isCredentialName(name);
-/** A text that names an authorization scheme goes whole, as nothing tells where its credential starts or ends. */
-const withoutCredentialText = (text: string): string => (AUTHORIZATION_SCHEME.test(text) ? REMOVED : withoutKeys(text));
+const holdsCredential = (text: string): boolean => AUTHORIZATION_SCHEME.test(text) || withoutKeys(text) !== text;
+const startsWithCredentialName = (line: string): boolean => isCredentialName(/^[^\p{L}\p{N}]*([\p{L}\p{N}][^\s=:"',;<([{]*)/u.exec(line)?.[1] ?? "");
 
-/** `text` without the lines a credential's name starts, dropped last, as withoutKeys needs a private key's lines whole. */
-const withoutCredentialLines = (text: string): string =>
-  withoutCredentialText(text)
-    .split("\n")
-    .filter((line) => !isCredentialName(/^\s*([^\s=:]+)/.exec(line)?.[1] ?? ""))
-    .join("\n");
-
-/** An answer without its bulk text and with no credential in what is left. */
+/** An answer without its bulk text and its credentials. A text that holds one goes whole: a part cut out could hide another credential from the next test. */
 function cleaned(value: unknown, within?: string): unknown {
-  if (typeof value === "string") return within === SETTING_LINES_MEMBER ? withoutCredentialLines(value) : withoutCredentialText(value);
+  if (typeof value === "string") return holdsCredential(value) || (within === SETTING_LINES_MEMBER && value.split(LINE_BREAK).some(startsWithCredentialName)) ? REMOVED : value;
   if (Array.isArray(value)) return value.map((entry) => cleaned(entry));
   if (!isObject(value)) return value;
-  const kept = Object.entries(value).filter(([key, member]) => !BULK_MEMBERS.has(key) && !isCredentialMember(key, member) && !(within === "model_info" && key.startsWith(TOKENIZER_PREFIX)));
-  return Object.fromEntries(kept.map(([key, member]) => [withoutCredentialText(key), cleaned(member, key)]));
+  const kept = Object.entries(value).filter(([key, member]) => !BULK_MEMBERS.has(key) && !isCredentialMember(key, member) && !holdsCredential(key) && !(within === "model_info" && key.startsWith(TOKENIZER_PREFIX)));
+  return Object.fromEntries(kept.map(([key, member]) => [key, cleaned(member, key)]));
 }
 
 /** What is kept of an answer about `model`, whose entries are picked first, as cleaning may change its name; undefined when it is nested too deep to read. */

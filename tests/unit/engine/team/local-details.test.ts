@@ -314,7 +314,7 @@ describe("credentials and the computer", () => {
       "/api/show": { ...(routes["/api/show"] as object), remote_host: "https://bob:pa55word@mirror.example/v1?token=abcdef", api_key: "plain-secret" },
     });
     const found = await detailsOf(url, "gpt-oss:20b");
-    expect(found.run).toMatchObject({ serverVersion: "1 from https://mirror.example/x" });
+    expect(found.run).toMatchObject({ serverVersion: "<removed>" });
     for (const secret of ["bob", "pa55word", "abcdef", "plain-secret"]) expect(JSON.stringify(found)).not.toContain(secret);
   });
 
@@ -335,6 +335,8 @@ describe("credentials and the computer", () => {
   };
 
   const shownIn = ({ run }: Awaited<ReturnType<typeof foundWith>>) => (run.serverAnswer as { before: Record<string, unknown> }).before["/api/show"];
+
+  const aboutIn = (found: Awaited<ReturnType<typeof foundWith>>) => (shownIn(found) as { about: unknown }).about;
 
   test.each(["token", "client_secret", "x-api-key", "hfToken", "HF_TOKEN", "apiKey", "APIKey", "apikey", "authtoken", "set-cookie", "dbPassword", "passwd", "key_passphrase", "credential", "awsCredentials", "Proxy-Authorization", "secretAccessKey", "private_key", "api_keys"])(
     "a member named %s is left out at any depth",
@@ -382,11 +384,11 @@ describe("credentials and the computer", () => {
     [`${PLAIN} is the Bearer`, PLAIN],
     [`https://h.example/x?auth=Bearer ${PLAIN}`, PLAIN],
     ["Basic authentication", "authentication"],
-  ])("a text or a member's name with an authorization scheme goes whole (%#)", async (text, secret) => {
+  ])("a text or a member's name with an authorization scheme is not stored (%#)", async (text, secret) => {
     const found = await foundWith({ about: { note: text, [text]: 1 } }, text);
     expectNowhere(found, secret);
     expect(found.run.serverVersion).toBe("<removed>");
-    expect(shownIn(found)).toMatchObject({ about: { note: "<removed>", "<removed>": 1 } });
+    expect(aboutIn(found)).toEqual({ note: "<removed>" });
   });
 
   test("a longer word that starts as a scheme does is none", async () => {
@@ -399,13 +401,13 @@ describe("credentials and the computer", () => {
   const privateKey = (lines: readonly string[]): string => [["-----BEGIN", "PRIVATE", "KEY-----"].join(" "), ...lines, ["-----END", "PRIVATE", "KEY-----"].join(" ")].join("\n");
 
   test.each([
-    ["no scheme", "key: ", KEY_LINES, "key: <removed>\nafter"],
-    ["a scheme before it", "Bearer ", KEY_LINES, "<removed>"],
-    ["a scheme's word in its body", "key: ", SCHEME_KEY_LINES, "<removed>"],
-  ])("a private key over several lines with %s goes whole", async (_, before, lines, stored) => {
+    ["no scheme", "key: ", KEY_LINES],
+    ["a scheme before it", "Bearer ", KEY_LINES],
+    ["a scheme's word in its body", "key: ", SCHEME_KEY_LINES],
+  ])("a private key over several lines with %s goes whole", async (_, before, lines) => {
     const found = await foundWith({ note: `${before}${privateKey(lines)}\nafter` });
     for (const part of lines.flatMap((line) => line.split("Basic/"))) expectNowhere(found, part);
-    expect(shownIn(found)).toMatchObject({ note: stored });
+    expect(shownIn(found)).toMatchObject({ note: "<removed>" });
   });
 
   test("a credential in a value with a field of its own is stored in none", async () => {
@@ -429,13 +431,56 @@ describe("credentials and the computer", () => {
     for (const secret of [PLAIN, KEY]) expect(JSON.stringify(other)).not.toContain(secret);
   });
 
-  test("a line of Ollama's parameters with a credential's name is stored neither in the answer nor in sampling", async () => {
-    const parameters = [`api_key   ${PLAIN}`, "temperature 1", `  hfToken "${PLAIN}"`, `client_secret=${PLAIN}`, "num_ctx 4096", `private_key ${privateKey(KEY_LINES)}`, "top_k 40", `api_key ${PLAIN}`].join("\n");
+  test.each([
+    ["a key", `before ${KEY} after`],
+    ["a credential in an address", `see https://ana:${PLAIN}@h.example/x for more`],
+  ])("a text with %s in its middle goes whole", async (_, note) => {
+    expect(aboutIn(await foundWith({ about: { note, list: [note] } }))).toEqual({ note: "<removed>", list: ["<removed>"] });
+  });
+
+  test("members whose names hold a credential are left out, each with its value", async () => {
+    const about = { [`Bearer ${PLAIN}`]: "first", [KEY]: "second", beside: "kept" };
+    expect(aboutIn(await foundWith({ about }))).toEqual({ beside: "kept" });
+  });
+
+  test("a text with no credential is kept byte for byte", async () => {
+    const note = "  two  spaces\t\r\n\n\u00a0caf\u00e9 \\n https://h.example/x?page=2#top <removed> token count \n ";
+    expect(aboutIn(await foundWith({ about: { note, [note]: note } }))).toEqual({ note, [note]: note });
+  });
+
+  const expectParametersGone = (found: Awaited<ReturnType<typeof foundWith>>, secrets: readonly string[]) => {
+    for (const secret of secrets) expectNowhere(found, secret);
+    expect(found.run.sampling).toBeNull();
+    expect(shownIn(found)).toMatchObject({ parameters: "<removed>" });
+  };
+
+  test.each([
+    ["HF_TOKEN", "\n"],
+    ["api_key", "\n"],
+    ["apiKey", "\n"],
+    ["HF_TOKEN", "\\n"],
+  ])("a private key without its END line before a line of %s, parted by %j, is stored nowhere", async (name, lineEnd) => {
+    const cutKey = privateKey(KEY_LINES).split("\n").slice(0, -1);
+    const parameters = `temperature 1\nstop "${[...cutKey, `${name} ${PLAIN}`].join(lineEnd)}"`;
+    expectParametersGone(await foundWith({ parameters }), [PLAIN, ...KEY_LINES]);
+  });
+
+  test.each([
+    ["first", `api_key   ${PLAIN}\ntemperature 1`],
+    ["last", `temperature 1\n  hfToken "${PLAIN}"`],
+    ["behind a colon", `temperature 1\n:api_key ${PLAIN}\ntop_k 40`],
+    ["with an equals sign", `temperature 1\nclient_secret=${PLAIN}\ntop_k 40`],
+    ["with its value in quotes right after the name", `api_key"${PLAIN}"`],
+    ...["\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029", "\\n", "\\r"].map((lineBreak) => [`after ${JSON.stringify(lineBreak)}`, `temperature 1${lineBreak}api_key ${PLAIN}`] as const),
+  ])("Ollama's parameters with a credential's line %s go whole", async (_, parameters) => {
+    expectParametersGone(await foundWith({ parameters }), [PLAIN]);
+  });
+
+  test("Ollama's parameters with no credential keep every setting", async () => {
+    const parameters = 'temperature   1\nmax_tokens\t9\nstop          "<|end|>"\nstop          "user token:"\r\nnum_ctx 4096\n';
     const found = await foundWith({ parameters });
-    for (const secret of [PLAIN, ...KEY_LINES]) expectNowhere(found, secret);
-    expect(found.run.sampling).toEqual({ temperature: 1, num_ctx: 4096, top_k: 40 });
-    expect(shownIn(found)).toMatchObject({ parameters: "temperature 1\nnum_ctx 4096\ntop_k 40" });
-    expect(JSON.stringify(found)).not.toMatch(/api_key|hfToken|client_secret|private_key/);
+    expect(shownIn(found)).toMatchObject({ parameters });
+    expect(found.run.sampling).toEqual({ temperature: 1, max_tokens: 9, stop: ["<|end|>", "user token:"], num_ctx: 4096 });
   });
 
   test.each([
@@ -444,9 +489,7 @@ describe("credentials and the computer", () => {
     ["in a private key's body", `private_key ${privateKey(SCHEME_KEY_LINES)}`, SCHEME_KEY_LINES.flatMap((line) => line.split("Basic/"))],
   ])("Ollama's parameters with a scheme %s go whole and leave sampling unknown", async (_, line, secrets) => {
     const found = await foundWith({ parameters: ["temperature 1", line, "num_ctx 4096"].join("\n") });
-    for (const secret of secrets) expectNowhere(found, secret);
-    expect(found.run.sampling).toBeNull();
-    expect(shownIn(found)).toMatchObject({ parameters: "<removed>" });
+    expectParametersGone(found, secrets);
   });
 
   test.each([
