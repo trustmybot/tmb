@@ -9,6 +9,7 @@ export { entryHref, FoldsProvider, useFold, useFolds } from './folds.tsx';
 export { Facts, joinedFacts } from './Facts.tsx';
 export { deliveryWords, shareLine, taskCount } from './taskWords.ts';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
+export { addressName, ownName, sessionHeading, sessionName, wordsIn, YOU } from './sessionNames.ts';
 export { SmallTaskRow, TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
 export { Dialog } from './Dialog.tsx';

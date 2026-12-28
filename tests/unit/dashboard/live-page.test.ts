@@ -21,7 +21,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000)
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
 const NOT_LIVE = { live: false, live_by: null } as const;
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
   issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
@@ -35,15 +35,39 @@ const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(L
 
 describe("the Live page", () => {
   const html = render(work({
-    sessions: [session("A", "claude-code"), session("B", "codex", { model: null, repos: ["api"] })],
+    sessions: [session("A", "claude-code", { name: "Dashboard", address: "dashboard" }), session("B", "codex", { repos: ["api"] })],
     runs: [run("1", "A", { host: "claude-code" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
     tasks: [task(), task({ id: "T2", title: "Task 2", state: "in_review", run_id: "2", run_role: "reviewer" }), task({ id: "T4", title: "Task 4", run_id: "4", run_outcome: "stopped", run_ended_at: ago(5) })],
   }));
   const text = textOf(html);
 
-  test("names each session's host and model in words, its role and its repo, and that none is recorded", () => {
-    for (const words of ["Claude Code · opus", "Codex · model not recorded", "Planner · No repo", "Planner · api"]) expect(text).toContain(words);
+  test("names each session's role and its repo, and that none is recorded", () => {
+    for (const words of ["Planner · No repo", "Planner · api"]) expect(text).toContain(words);
     expect(text).not.toContain("Planner · shop");
+  });
+
+  const heading = (extra: Partial<LiveSession>, host = "claude-code") => textOf(/<h3.*?<\/h3>/s.exec(render(work({ sessions: [session("A", host, extra)] })))![0]);
+
+  test("heads each session's card with its app and its name, and no model", () => {
+    expect([...html.matchAll(/<h3.*?<\/h3>/gs)].map(([found]) => textOf(found))).toEqual(["Claude Code · Dashboard", "Codex", "No session recorded"]);
+  });
+
+  test("says the app once for a name that starts with it, and for a session with no name", () => {
+    expect(heading({ address: "codex-3" }, "codex")).toBe("Codex 3");
+    expect(heading({ name: "codex: billing", address: "codex-billing" }, "codex")).toBe("codex: billing");
+    expect(heading({ address: "codex-3" })).toBe("Claude Code · Codex 3");
+    expect(heading({ name: "Codexes" }, "codex")).toBe("Codex · Codexes");
+    expect(heading({ told_by: "address" })).toBe("Claude Code");
+  });
+
+  test("tells sessions of one name apart by the app, and by the address where they share that too", () => {
+    const planner = { name: "Planner", address: "planner-2" };
+    expect(heading({ ...planner, told_by: "app" }, "codex")).toBe("Codex · Planner");
+    expect(heading({ ...planner, told_by: "address" })).toBe("Claude Code · Planner (planner-2)");
+  });
+
+  test("marks a session whose name reads as the user", () => {
+    expect(heading({ name: "You" })).toBe("Claude Code · bro “You”");
   });
 
   test("each run has its role, host, model, effort, linked task, its issue and hours and minutes", () => {
@@ -131,9 +155,9 @@ describe("the Live page's sessions", () => {
   });
 
   test("a live session is listed above, and the others in a collapsed section named with their count", () => {
-    expect(html.indexOf("Claude Code · opus")).toBeLessThan(silentAt);
-    expect(html.indexOf("Antigravity · opus")).toBeGreaterThan(silentAt);
-    expect(html.indexOf("Codex · opus")).toBeGreaterThan(silentAt);
+    expect(html.indexOf(">Claude Code</h3>")).toBeLessThan(silentAt);
+    expect(html.indexOf(">Antigravity</h3>")).toBeGreaterThan(silentAt);
+    expect(html.indexOf(">Codex</h3>")).toBeGreaterThan(silentAt);
     expect(text).toContain("Not live (2)");
     expect(html.slice(silentAt)).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/);
   });
@@ -141,11 +165,11 @@ describe("the Live page's sessions", () => {
   test("each live session's card says in words which signal made it live, and one not live says neither", () => {
     const cards = render(work({ sessions: [session("A", "claude-code"), session("B", "codex", { live_by: "recent_event" }), session("C", "antigravity", NOT_LIVE)] }));
     const card = (name: string) => textOf(cards.slice(cards.indexOf(name)).split("data-live-session")[0]!);
-    expect(card("Claude Code · opus")).toContain("Connected");
-    expect(card("Claude Code · opus")).not.toContain("Recent event");
-    expect(card("Codex · opus")).toContain("Recent event");
-    expect(card("Codex · opus")).not.toContain("Connected");
-    expect(card("Antigravity · opus")).not.toMatch(/Connected|Recent event/);
+    expect(card(">Claude Code</h3>")).toContain("Connected");
+    expect(card(">Claude Code</h3>")).not.toContain("Recent event");
+    expect(card(">Codex</h3>")).toContain("Recent event");
+    expect(card(">Codex</h3>")).not.toContain("Connected");
+    expect(card(">Antigravity</h3>")).not.toMatch(/Connected|Recent event/);
   });
 
   /** A session's line on the page as the browser draws it, in a project whose workspace has `workspaceRepos`, none for a project of one repo. */

@@ -1,9 +1,9 @@
 import { ArrowRightIcon, CheckCircleIcon, CircleIcon, type Icon } from '@primer/octicons-react';
 import { Fragment } from 'react';
-import type { ChangedItem, MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage, UnreadSession } from '../../api/index.ts';
-import { ENTITY_LINK, hrefFor, RemoteLink } from '../../shared/index.ts';
+import type { ChangedItem, MessageEvent, MessageThreadDetail, NamedSession, ThreadMessage, UnreadSession } from '../../api/index.ts';
+import { ENTITY_LINK, hrefFor, RemoteLink, sessionName } from '../../shared/index.ts';
 import { Markdown } from '../../ui/index.ts';
-import { hearsWords, MessageTime, partyName, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle } from './looks.tsx';
+import { hearsWords, MessageTime, partyName, sessionList, stateLook, threadParties, ThreadState, threadTitle } from './looks.tsx';
 import { MessageFrame } from './MessageFrame.tsx';
 
 const LINK = `${ENTITY_LINK} underline`;
@@ -42,7 +42,7 @@ function NotRead({ sessions }: { sessions: readonly UnreadSession[] }) {
   });
 }
 
-function Readers({ icon: ReadIcon, words, sessions, then = '' }: { icon: Icon; words: string; sessions: readonly MessageSession[]; then?: string }) {
+function Readers({ icon: ReadIcon, words, sessions, then = '' }: { icon: Icon; words: string; sessions: readonly NamedSession[]; then?: string }) {
   if (sessions.length === 0) return null;
   return (
     <span className="inline-flex items-start gap-1.5">

@@ -1,0 +1,44 @@
+// Who a session is to a person: the name its host shows, its address and its host, and what tells it from another session of that name.
+import { oneWordName, type Session, type Store } from "../../engine/index.ts";
+
+/**
+ * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
+ * `told_by` is what tells it from the project's other sessions: its name, or beside it its app, which is its host, or its address too.
+ */
+export type NamedSession = { address: string | null; host: string; name: string | null; told_by: "name" | "app" | "address" };
+
+/** Two names that differ only in case, spaces or marks are one to a reader. */
+function nameKey({ hostName, name, host }: Session): string {
+  const shown = hostName ?? name ?? host;
+  return oneWordName(shown) || shown;
+}
+
+export class NamedSessions {
+  private readonly known = new Map<string, NamedSession>();
+  private namesakes: ReadonlyMap<string, readonly Session[]> | null = null;
+
+  constructor(private readonly store: Store) {}
+
+  /** The session as it is now: the one that carries it on, once a clear ended it. */
+  now(id: string): NamedSession {
+    const newest = this.store.sessions.newestOf(id);
+    const held = this.known.get(newest);
+    if (held !== undefined) return held;
+    const session = this.store.getSession(newest)!;
+    const others = this.othersOf(session);
+    const isAppShared = others.some(({ host }) => host === session.host);
+    const named: NamedSession = { address: session.name, host: session.host, name: session.hostName, told_by: others.length === 0 ? "name" : isAppShared ? "address" : "app" };
+    this.known.set(newest, named);
+    return named;
+  }
+
+  /** The project's other sessions of this name, each clear's chain as its newest one. */
+  private othersOf(session: Session): readonly Session[] {
+    if (this.namesakes === null) {
+      const all = this.store.sessions.plannerSessions();
+      const carriedOn = new Set(all.map(({ continuesId }) => continuesId));
+      this.namesakes = Map.groupBy(all.filter(({ id }) => !carriedOn.has(id)), nameKey);
+    }
+    return (this.namesakes.get(nameKey(session)) ?? []).filter(({ id }) => id !== session.id);
+  }
+}

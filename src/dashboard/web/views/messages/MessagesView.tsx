@@ -1,9 +1,9 @@
 import { CommentDiscussionIcon, PaperAirplaneIcon, PersonIcon, StackIcon, VerifiedIcon } from '@primer/octicons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type MessageSession, type MessageThread, type MessageThreadDetail, type MessageThreads, type Row, useApi, useApiPages } from '../../api/index.ts';
-import { BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, listValues, queryHref, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
+import { type MessageThread, type MessageThreadDetail, type MessageThreads, type NamedSession, type Row, useApi, useApiPages } from '../../api/index.ts';
+import { addressName, BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, listValues, queryHref, sessionName, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
-import { addressName, KIND_NAME, sessionName, stateName, threadPath } from './looks.tsx';
+import { KIND_NAME, stateName, threadPath } from './looks.tsx';
 import { MessageDialog, type Source } from './MessageDialog.tsx';
 import { Thread } from './Thread.tsx';
 import { ThreadList, UserMessageList } from './ThreadList.tsx';
@@ -22,7 +22,7 @@ export const MESSAGE_FILTERS: readonly FilterField[] = [
 ];
 
 /** The list's query with each session the threads hold under its name, for the menu and the chips; a value they do not hold keeps the filter's own words. */
-function withSessionNames(query: ListQuery, sessions: readonly MessageSession[]): ListQuery {
+function withSessionNames(query: ListQuery, sessions: readonly NamedSession[]): ListQuery {
   const names = new Map(sessions.flatMap((session) => (session.address === null ? [] : [[session.address, sessionName(session)] as const])));
   const nameIn = (field: ListField): ListField => (field.key === SESSION ? { ...field, name: (value: string) => names.get(value) ?? valueName(field, value) } : field);
   const fields = query.fields.map(nameIn);

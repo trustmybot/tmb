@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LiveRun, LiveSession } from '../../api/index.ts';
-import { Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, ReviewedDelivery, runModelText } from '../../shared/index.ts';
+import { Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, ReviewedDelivery, runModelText, sessionHeading } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 import { hostWords, runState } from './runState.ts';
 
@@ -87,7 +87,7 @@ export function SessionCard({ session, runs, now, inWorkspace }: { session: Live
       heading={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Avatar author={session.role} size="small" />
-          <h3 className="text-sm font-semibold text-fg">{`${hostWords(session.host)} · ${session.model ?? MODEL_NOT_RECORDED}`}</h3>
+          <h3 className="text-sm font-semibold text-fg">{sessionHeading(session)}</h3>
           {signal !== null && (
             <span title={signal.title} data-live-by={session.live_by}>
               <Badge value={session.live_by}>{signal.label}</Badge>

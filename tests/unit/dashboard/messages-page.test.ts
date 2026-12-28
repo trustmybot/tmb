@@ -172,8 +172,6 @@ describe("the user's messages", () => {
 
   test("open as from You to @all, with who has read it and when, and when each other session will, and no field to answer in", () => {
     record.open("agy", "Schema", QUIET_HOST);
-    record.used("dashboard", { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
-    record.used("code graph", { model: "claude-sonnet-5-5", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
     const { id } = record.user.notice("Stop starting **tasks**");
     record.tell("dashboard");
     const html = page(id);
@@ -182,11 +180,11 @@ describe("the user's messages", () => {
     expect(open).toMatch(/<span aria-hidden="true"[^>]*><svg/);
     expect(open).toContain("<strong>tasks</strong>");
     const readers = items(open.replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it");
-    expect(readers.map(words)[0]).toMatch(/^Opus 5\.6 · dashboard Read, .*\d\d:\d\d/);
+    expect(readers.map(words)[0]).toMatch(/^Claude Code · dashboard Read, .*\d\d:\d\d/);
     expect(readers.map(words).slice(1).sort()).toEqual([
+      "Claude Code · code graph Not read yet: reads it at its next turn",
       "Claude Code · communication Not read yet: reads it at its next turn",
       "Host Quiet · Schema Not read yet: reads it when it starts or lists its messages",
-      "Sonnet 5.5 · code graph Not read yet: reads it at its next turn",
     ]);
     for (const reader of readers) expect(reader).toMatch(/^<li><svg/);
     expect(open).not.toMatch(/<(?:textarea|input)\b/);
@@ -329,33 +327,44 @@ describe("an open thread", () => {
 });
 
 describe("a session's name", () => {
-  const OPUS = { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" };
-  const SONNET = { ...OPUS, model: "claude-sonnet-5-5" };
-
-  test("stands with its model at the head of a message, and alone in the small lines", () => {
+  test("stands with its app at the head of a message, and alone in the small lines, and no model is named", () => {
     record.open("d1", "Release Notes");
-    record.used("d1", OPUS);
+    record.used("d1", { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
     const { id } = record.as("d1").request("Who can review this?");
     record.as("code graph").claim({ message: id });
     const html = page(id);
-    expect(words(entries(html)[0]!)).toMatch(/^RNOpus 5\.6 · Release Notes \S/);
+    expect(words(entries(html)[0]!)).toMatch(/^RNClaude Code · Release Notes \S/);
     expect(words(items(html)[0]!)).toContain("Request from Release Notes to everyone");
+    expect(html).not.toMatch(/opus/i);
   });
 
-  test("has its model beside it where two sessions share it, and its address where the models are the same", () => {
-    for (const session of ["one", "two"]) record.open(session, "Planner");
-    record.used("one", OPUS);
-    record.used("two", SONNET);
+  test("has its app beside it where two sessions share it, and its address too where the apps are the same", () => {
+    record.open("one", "Planner");
+    record.open("two", "Planner", "codex");
     const { id } = record.as("one").request("Who can review this?");
     record.as("two").claim({ message: id });
     const apart = page(id);
-    expect(words(items(apart)[0]!)).toContain("Claimed by Planner (Sonnet 5.5)");
-    expect(words(items(apart)[0]!)).toContain("Request from Planner (Opus 5.6) to everyone, with Planner (Sonnet 5.5)");
-    expect(words(entries(apart)[1]!)).toStartWith("Planner (Sonnet 5.5) claimed this");
-    record.used("two", { ...OPUS, from: "2026-12-01T02:00:00.000Z", to: "2026-12-01T03:00:00.000Z" });
+    expect(words(items(apart)[0]!)).toContain("Claimed by Planner (Codex)");
+    expect(words(items(apart)[0]!)).toContain("Request from Planner (Claude Code) to everyone, with Planner (Codex)");
+    expect(words(entries(apart)[0]!)).toMatch(/^PLClaude Code · Planner \d/);
+    expect(words(entries(apart)[1]!)).toStartWith("Planner (Codex) claimed this");
+    record.open("three", "Planner", "codex");
     const alike = page(id);
-    expect(words(entries(alike)[0]!)).toMatch(/^PLOpus 5\.6 · Planner \(planner\) /);
-    expect(words(items(alike)[0]!)).toContain("Claimed by Planner (Opus 5.6, planner-2)");
+    expect(words(entries(alike)[0]!)).toMatch(/^PLClaude Code · Planner \d/);
+    expect(words(items(alike)[0]!)).toContain("Claimed by Planner (Codex, planner-2)");
+    record.as("two").answer(id, "Reviewed");
+    expect(words(entries(page(id)).at(-2)!)).toMatch(/^PLCodex · Planner \(planner-2\) /);
+  });
+
+  test("that starts with its app's words does not say the app again", () => {
+    record.open("bare", null, "codex");
+    const { id } = record.as("bare").notice("Hold merges into dev");
+    record.open("twin", "Codex");
+    const html = page(id);
+    expect(words(entries(html)[0]!)).toMatch(/^COCodex \d/);
+    expect(words(items(html)[0]!)).toContain("Notice from Codex to everyone");
+    const other = record.as("twin").notice("Later").id;
+    expect(words(items(page(other))[0]!)).toContain("Notice from Codex (Claude Code) to everyone");
   });
 
   test("is its address in the same form when its host shows none, and the filter keeps the address as its value", () => {
@@ -408,7 +417,7 @@ describe("a session whose name reads as the user", () => {
 
 describe("words", () => {
   test("a sender's two letters are its first two words' initials, else its first two letters", () => {
-    const letters = (address: string | null, host = "claude-code", name: string | null = null) => lettersOf({ address, host, name, model: null, told_by: "name" });
+    const letters = (address: string | null, host = "claude-code", name: string | null = null) => lettersOf({ address, host, name, told_by: "name" });
     expect(letters("dashboard-2", "codex", "Paper Review")).toBe("PR");
     expect([letters("code-graph"), letters("communication"), letters("x"), letters(null, "codex"), letters(null)]).toEqual(["CG", "CO", "X", "CO", "CC"]);
   });

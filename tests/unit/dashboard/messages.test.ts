@@ -3,7 +3,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { changeFacts, registerNewsAtStartOnly } from "../../lib/record.ts";
 import { changeSentence } from "../../../src/dashboard/record/change-sentences.ts";
-import { modelWords } from "../../../src/dashboard/record/message-sessions.ts";
 import type { MessageEvent, MessageThread } from "../../../src/dashboard/record/index.ts";
 import { MessagesRecord } from "./messages-record.ts";
 
@@ -46,7 +45,7 @@ describe("a thread", () => {
     const { id } = record.user.notice("Stop starting tasks");
     record.tell("beta");
     record.user.end(id);
-    const theUser = { is_user: true, address: null, host: null, name: null, model: null, told_by: null };
+    const theUser = { is_user: true, address: null, host: null, name: null, told_by: null };
     const { thread, messages } = record.detail(id)!;
     expect(messages[0]!.read_by[0]!.read_at <= messages[0]!.events[0]!.at).toBe(true);
     expect(thread).toMatchObject({ title: "Stop starting tasks", kind: "notice", state: "lifted", sender: theUser, to: null, sessions: [] });
@@ -155,7 +154,7 @@ describe("a thread", () => {
     const { id } = record.as("alpha").notice("Hold merges");
     record.open("nameless", null, "codex");
     record.tell("nameless");
-    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, model: null, told_by: "name", read_at: expect.any(String) as unknown as string }]);
+    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, told_by: "name", read_at: expect.any(String) as unknown as string }]);
   });
 
   test("the record does not hold is null, and an answer's id names no thread", () => {
@@ -320,54 +319,24 @@ describe("a claimed outside change", () => {
 });
 
 describe("a session", () => {
-  const SENT = "2026-12-20T10:15:00.000Z";
-  const at = (time: string) => `2026-12-20T${time}:00.000Z`;
-  const sent = (session: string) => {
-    let id = "";
-    record.store.backdated(SENT, () => void (id = record.as(session).notice(`From ${session}`).id));
-    return record.detail(id)!;
-  };
+  const sent = (session: string) => record.detail(record.as(session).notice(`From ${session}`).id)!;
 
-  test("writes under the model it used by the time of the message, and is named by the one it used last", () => {
-    record.used("alpha", { model: "claude-sonnet-5-5", from: at("09:00"), to: at("10:10") }, { model: "claude-opus-5-6", from: at("10:20"), to: at("11:00") });
-    const { thread, messages } = sent("alpha");
-    expect(messages[0]!.sender).toMatchObject({ name: "alpha", model: "Sonnet 5.5", told_by: "name" });
-    expect(thread.sender.model).toBe("Opus 5.6");
-  });
-
-  test("whose usage cannot tell the model of a message is under the one it used last", () => {
-    record.used("alpha", { model: "claude-sonnet-5-5", from: at("09:00"), to: at("10:30") }, { model: "claude-opus-5-6", from: at("10:05"), to: at("11:00") });
-    expect(sent("alpha").messages[0]!.sender.model).toBe("Opus 5.6");
-  });
-
-  test("shares its name with another: its model tells it, and its address too where the models are the same", () => {
+  test("shares its name with another: its app tells it, and its address too where the apps are the same", () => {
     record.open("one", "Dashboard");
-    record.open("two", "dashboard");
-    record.used("one", { model: "claude-opus-5-6", from: at("09:00"), to: at("10:00") });
-    record.used("two", { model: "claude-sonnet-5-5", from: at("09:00"), to: at("10:00") });
-    expect(sent("one").thread.sender).toMatchObject({ name: "Dashboard", address: "dashboard", told_by: "model" });
-    expect(sent("one").messages[0]!.sender.told_by).toBe("model");
-    record.used("two", { model: "claude-opus-5-6", from: at("10:01"), to: at("10:02") });
-    expect(sent("two").thread.sender).toMatchObject({ address: "dashboard-2", model: "Opus 5.6", told_by: "address" });
-    expect(sent("two").messages[0]!.sender.told_by).toBe("address");
+    record.open("two", "dashboard", "codex");
+    const expected = { name: "Dashboard", address: "dashboard", host: "claude-code" };
+    expect(sent("one").thread.sender).toEqual({ ...expected, told_by: "app" });
+    expect(sent("one").messages[0]!.sender).toEqual({ ...expected, told_by: "app" });
+    record.open("three", "Dashboard", "codex");
+    expect(sent("one").thread.sender.told_by).toBe("app");
+    expect(sent("two").thread.sender).toMatchObject({ address: "dashboard-2", told_by: "address" });
+    expect(sent("three").messages[0]!.sender).toMatchObject({ address: "dashboard-3", told_by: "address" });
     expect(sent("alpha").thread.sender.told_by).toBe("name");
   });
 
   test("that a clear carried on shares its name with no one", () => {
     record.clear("beta", "beta again");
     expect(sent("beta again").thread.sender).toMatchObject({ address: "beta", name: "beta", told_by: "name" });
-  });
-
-  test.each([
-    ["claude-opus-5-6", "Opus 5.6"],
-    ["claude-sonnet-5-20260114", "Sonnet 5"],
-    ["opus", "Opus"],
-    ["gpt-5.6-codex", "GPT 5.6 Codex"],
-    ["o3-pro", "o3 Pro"],
-    ["anthropic/claude-haiku-5-5", "Haiku 5.5"],
-    ["qwen3-coder:30b", "qwen3-coder:30b"],
-  ])("writes the model %s as %s", (model, shown) => {
-    expect(modelWords(model)).toBe(shown);
   });
 });
 

@@ -1,6 +1,6 @@
 import { CalendarIcon, ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { type ReactNode, useMemo } from 'react';
-import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages, type WorkDelivery } from '../../api/index.ts';
+import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type NamedSession, type Row, type RunListPage, type RunTotals, useApiPages, type WorkDelivery } from '../../api/index.ts';
 import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
@@ -26,7 +26,9 @@ import {
   MODEL_FIELDS,
   ModelMenu,
   modelTokensCell,
+  MUTED_DASH,
   NO_MODEL_CELL,
+  ownName,
   MayComeFrom,
   RanOn,
   RemoteLink,
@@ -38,6 +40,7 @@ import {
   runModelText,
   runTokensCell,
   runTokenTotal,
+  sessionName,
   statusText,
   type TableSort,
   textValues,
@@ -67,7 +70,14 @@ export const GATE_DECISION_COLUMNS: Column[] = [
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
 
+/** A session's name; null for one with no name and no address, as Host says all that is known of it. */
+function nameInRow(r: Row): string | null {
+  const session = r as unknown as NamedSession;
+  return ownName(session) === null ? null : sessionName(session);
+}
+
 export const SESSION_MEASURE_COLUMNS: Column[] = [
+  { key: 'session', header: 'Session', sortValue: (r) => nameInRow(r) ?? '', cell: (r) => nameInRow(r) ?? MUTED_DASH },
   { key: 'role', header: 'Role' },
   { key: 'host', header: 'Host', hideBelow: 'sm' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },

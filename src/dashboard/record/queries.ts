@@ -168,8 +168,9 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
-import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork } from "./live-work.ts";
+import type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
 import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
+import { NamedSessions } from "./named-sessions.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
@@ -1661,7 +1662,7 @@ export class RecordQueries {
   }
 
   /**
-   * One row per session, newest first: its runs, those with no cost, and its tokens per model, the
+   * One row per session, newest first: its name, its runs, those with no cost, and its tokens per model, the
    * session's own cost and its runs' summed. Narrowed to a repo or filtered: only the sessions with a
    * run kept, each with only those runs and their tokens, as a session's own cost is no run's.
    */
@@ -1675,12 +1676,13 @@ export class RecordQueries {
     const select = "SELECT s.id, s.role, s.host, s.started_at, s.ended_at, s.cost FROM sessions s";
     const newest = "ORDER BY s.started_at DESC, s.id DESC LIMIT ?";
     const sessions = every ? this.all(`${select} ${newest}`, limit) : this.all(`${select} WHERE s.id IN ${LISTED} ${newest}`, JSON.stringify([...runsOf.keys()]), limit);
+    const names = new NamedSessions(this.store);
     return sessions.map((s) => {
       const costs = (runsOf.get(s.id) ?? []).map((run) => runCostOf(run.cost));
       const tokens = new TokensPerModel();
       if (every) tokens.add(runCostOf(s.cost));
       for (const cost of costs) tokens.add(cost);
-      return { id: s.id, role: s.role, host: s.host, started_at: s.started_at, ended_at: s.ended_at, runs: costs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows() };
+      return { ...names.now(String(s.id)), id: s.id, role: s.role, started_at: s.started_at, ended_at: s.ended_at, runs: costs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows() };
     });
   }
 
@@ -3494,16 +3496,17 @@ export class RecordQueries {
 
   /** The open sessions and those `named` by a run without an end, newest activity first. */
   private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, repo?: string): LiveSession[] {
-    const rows = this.all("SELECT id, host, role, cost, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
+    const rows = this.all("SELECT id, host, role, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
     const ids = JSON.stringify(rows.map((s) => s.id));
     const lastEvents = this.store.sessions.lastEventsAt(rows.map((s) => String(s.id)));
     const repos = Map.groupBy(this.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);
+    const names = new NamedSessions(this.store);
     return rows
-      .map(({ cost, ...s }) => {
+      .map((s) => {
         const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
         const last_event_at = lastEvents.get(String(s.id)) ?? String(s.started_at);
         const live_by = liveBy({ id: String(s.id), host: String(s.host), last_event_at });
-        return { ...s, model: latestModel(cost), repos: worked, last_event_at, live: live_by !== null, live_by } as LiveSession;
+        return { ...s, ...names.now(String(s.id)), repos: worked, last_event_at, live: live_by !== null, live_by } as LiveSession;
       })
       .filter((s) => repo === undefined || named.has(s.id) || s.repos.includes(repo))
       .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at));

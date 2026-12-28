@@ -68,7 +68,7 @@ export type LiveRun = {
   /** What a review of a whole feature branch judges; any other run has none. */
   delivery?: WorkDelivery;
 };
-export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
+export type LiveSession = NamedSession & { id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
 export type LiveTask = {
   id: string;
   title: string;
@@ -464,12 +464,12 @@ export interface FailedRemoteCheck {
 }
 
 /**
- * A session as the page names it: by the name its host shows, else by its address, else by its host. `model` is in words, null when not known.
- * `told_by` is what tells it from the project's other sessions: its name, or beside it its model, or its address too.
+ * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
+ * `told_by` is what tells it from the project's other sessions: its name, or beside it its app, which is its host, or its address too.
  */
-export type MessageSession = { address: string | null; host: string; name: string | null; model: string | null; told_by: 'name' | 'model' | 'address' };
+export type NamedSession = { address: string | null; host: string; name: string | null; told_by: 'name' | 'app' | 'address' };
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
-export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof MessageSession, null>);
+export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
 /**
@@ -484,16 +484,16 @@ export type MessageThread = {
   title: string;
   kind: 'notice' | 'request';
   state: 'active' | 'lifted' | 'submitted' | 'working' | 'completed' | 'canceled' | 'failed' | 'rejected';
-  holder: MessageSession | null;
+  holder: NamedSession | null;
   /** Whether it is claimed by a session that is no longer open. */
   holder_gone: boolean;
   sender: MessageParty;
   /** Null for every session. */
-  to: MessageSession | null;
+  to: NamedSession | null;
   /** Whether it is the claim of a change on the remote, which was sent to no session. */
   about_change: boolean;
   /** Every session that wrote in it or claimed it, the sender first; the user is none. */
-  sessions: MessageSession[];
+  sessions: NamedSession[];
   issue: { id: string; title: string } | null;
   changed_at: string;
 };
@@ -504,12 +504,12 @@ export type UserThread = MessageThread & { readers: { read: number; of: number }
 /** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
 export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withdrawn' | 'declined' | 'given_up' | 'done' | 'lifted';
 /** `place` orders the thread's messages and events together, by when each was recorded. */
-export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
+export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: NamedSession | null; why: string | null };
 
 /** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = MessageSession & { hears_at: 'woken' | 'turn' | 'start' | null };
+export type UnreadSession = NamedSession & { hears_at: 'woken' | 'turn' | 'start' | null };
 
-export type ReadSession = MessageSession & { read_at: string };
+export type ReadSession = NamedSession & { read_at: string };
 
 export type ThreadMessage = {
   id: string;
@@ -544,7 +544,7 @@ export type OfferedThreads = Pick<MessageThread, 'kind' | 'state'> & { sessions:
  * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
  * whose page has none of these, they are empty, and only the threads about it are read and counted.
  */
-export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: MessageSession[] };
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: NamedSession[] };
 
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {

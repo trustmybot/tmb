@@ -180,7 +180,7 @@ describe("the API reads the run measures (trustmybot/tmb#256)", () => {
     const sessions = await api<Row[]>("run-measures/sessions");
     expect(sessions).toHaveLength(1);
     const session = sessions[0]!;
-    expect(session).toMatchObject({ id: ids.sessionId, role: "worker", host: "claude-code", runs: 2, unmeasured: 0 });
+    expect(session).toMatchObject({ id: ids.sessionId, address: null, name: null, told_by: "name", role: "worker", host: "claude-code", runs: 2, unmeasured: 0 });
     expect(typeof session.started_at).toBe("string");
     expect(typeof session.ended_at).toBe("string");
     expect(session.tokens).toEqual([haiku, { model: "opus", input: 1010, output: 201, cacheRead: 5100, cacheWrite: 305 }, sonnet]);
