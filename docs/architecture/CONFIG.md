@@ -171,7 +171,7 @@ base_branch = "main" # a branch name
 
 - **Written with the default:** `pr_merger`, `wake_from`, `attribution`, `tmb_files`, `role_hosts`, `graph_resolution` and each key of `dashboard`. A default written into the file stays when a later version of tmb changes that default. While code-graph is not loaded, tmb does not know the default of `graph_resolution` and comments it out.
 - **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, and a repo its `base_branch`.
-- **A key of `sync` left out** is commented out with the value in force, because nobody set it. Writing a key that a named preset sets would also make the preset `custom`; writing any other key leaves the preset as it is.
+- **A key of `sync` left out** is commented out with the value in force, because nobody set it. Beside a named preset in the file, writing a key that the preset sets would also make it `custom`; writing any other key leaves the preset as it is.
 - **A repo's own table** shows only what the repo sets.
 
 ### No setting holds a key
