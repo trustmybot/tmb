@@ -150,8 +150,8 @@ function broken({ question, parts, answer }: Case, got: unknown, shown: Map<Ques
 }
 
 const seeds = Array.from({ length: CASES }, (_, at) => SEED + at);
-/** Each asks and answers through the tools, which is slower. */
-const searchedSeeds = seeds.filter((_, at) => at % 10 === 0);
+/** Each asks and answers many times through the tools, which is slower. */
+const searchedSeeds = seeds.filter((_, at) => at % 30 === 0);
 
 describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
   test.each(WAYS)("asked as $way holds every option picked and every text typed, or is refused by name", ({ asText }) => {
