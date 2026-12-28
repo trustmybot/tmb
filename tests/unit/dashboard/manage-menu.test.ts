@@ -67,7 +67,7 @@ describe("the Manage button", () => {
 
   test("comes after the New issue button in the Issues page's actions", () => {
     const view = read("views", "issues", "IssuesView.tsx");
-    expect(view).toMatch(/New issue\s*<\/Button>\s*<ManageButton open=\{managing\} \/>/);
+    expect(view).toMatch(/aria-label=\{NEW_ISSUE\}[^]*?<\/button>\s*<ManageButton open=\{managing\} \/>/);
     expect(view.match(/<ManageButton\b/g)).toHaveLength(1);
   });
 

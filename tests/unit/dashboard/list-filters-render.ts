@@ -31,7 +31,7 @@ export type ListView = {
   cutLists: string[];
   /** The rows of the panel that holds the prices behind an amount, null while none is open. */
   amountPanel: string[][] | null;
-  menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  menus: Record<string, { trigger: string; /** The button's accessible name where it is an icon alone. */ name: string | null; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
   /** Each button two filters share, by their keys as "type+label". */
   pairs: Record<string, PairView>;
   /** The collapsed Model menu's button, null on a page without one. */
@@ -112,6 +112,7 @@ async function main(): Promise<void> {
         m.getAttribute("data-filter-menu")!,
         {
           trigger: m.querySelector("button")?.textContent ?? "",
+          name: m.querySelector("button")?.getAttribute("aria-label") ?? null,
           items: all(m, "[role=menu] button").map((b) => ({
             name: all(b, "span")[0]?.textContent ?? "",
             role: b.getAttribute("role"),

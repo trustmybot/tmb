@@ -183,8 +183,8 @@ describe("the Milestones card and a milestone's page", () => {
   test("the Issues list, Milestones, a milestone, Labels and Types show the side navigation of the four Trajectory pages only, Issues marked, and none named Pinned or Recent activity", async () => {
     const current = `${DOCK} [aria-current="page"]`;
     const pages: [string, string][] = [
-      ["#/issues", "New issue"],
-      ["#/issues?sort=updated_at&order=desc", "New issue"],
+      ["#/issues", "In no milestone"],
+      ["#/issues?sort=updated_at&order=desc", "In no milestone"],
       ["#/milestones", NOTE],
       [`#/milestones/${milestoneIds.beta}`, "beta open 1"],
       ["#/labels", "Labels"],
@@ -220,10 +220,10 @@ describe("the Milestones card and a milestone's page", () => {
     const menu = `[role="menu"][aria-label="${MANAGE}"]`;
     const button = `main button[data-tour="manage-issues"][aria-haspopup="dialog"]`;
     const named = `${button}[aria-label="${MANAGE}"][title="${MANAGE}"]`;
-    const lastAfterNewIssue = `main button:first-child + button:last-child[data-tour="manage-issues"]`;
+    const lastAfterNewIssue = `main button[aria-label="New issue"][title="New issue"] + button:last-child[data-tour="manage-issues"]`;
     const [list, opened, issue] = await render([
-      { hash: "#/issues", texts: ["New issue", "In no milestone"], selectors: [managed, menu, button, named, lastAfterNewIssue, `${button}[aria-expanded="false"]`, DRAWER] },
-      { hash: "#/issues?q=milestone&state=closed", texts: ["New issue"], press: [button], selectors: [`${button}[aria-expanded="true"]`, DRAWER, menu] },
+      { hash: "#/issues", texts: ["In no milestone"], selectors: [managed, menu, button, named, lastAfterNewIssue, `${button}[aria-expanded="false"]`, DRAWER] },
+      { hash: "#/issues?q=milestone&state=closed", texts: ["closed issues"], press: [button], selectors: [`${button}[aria-expanded="true"]`, DRAWER, menu] },
       { hash: "#/issues/missing", texts: ["no such record"], selectors: [DOCK, button, DRAWER] },
     ]);
     expect(list!.found[button]).toEqual([""]);
@@ -277,10 +277,10 @@ describe("the Milestones card and a milestone's page", () => {
     const cardTab = `${IN_MILESTONES} [role="radio"][aria-checked="true"]`;
     const closedCardTab = `${IN_MILESTONES} [role="radio"][aria-checked="false"]`;
     const [before, opened, switched, after] = await render([
-      { hash: "#/issues?q=beta&state=closed", texts: ["New issue"], selectors: [issuesTab] },
-      { hash: "#/issues?q=beta&state=closed", texts: ["New issue", NOTE], press: [gear], selectors: [issuesTab, cardTab] },
-      { hash: "#/milestones?q=beta&state=closed&milestone_state=open", texts: ["New issue", "Done"], press: [closedCardTab], selectors: [issuesTab, cardTab] },
-      { hash: "#/milestones?q=beta&state=closed&milestone_state=closed", texts: ["New issue"], press: [close], selectors: [issuesTab, DRAWER] },
+      { hash: "#/issues?q=beta&state=closed", texts: ["2 closed issues"], selectors: [issuesTab] },
+      { hash: "#/issues?q=beta&state=closed", texts: ["2 closed issues", NOTE], press: [gear], selectors: [issuesTab, cardTab] },
+      { hash: "#/milestones?q=beta&state=closed&milestone_state=open", texts: ["2 closed issues", "Done"], press: [closedCardTab], selectors: [issuesTab, cardTab] },
+      { hash: "#/milestones?q=beta&state=closed&milestone_state=closed", texts: ["2 closed issues"], press: [close], selectors: [issuesTab, DRAWER] },
     ]);
     expect(before!.found[issuesTab]).toHaveLength(1);
     expect(before!.found[issuesTab]![0]).toMatch(/^Closed /);
@@ -294,8 +294,8 @@ describe("the Milestones card and a milestone's page", () => {
 
   test("the close button and a press on the backdrop close the drawer to the Issues list, keeping the list's search", async () => {
     const [byButton, byBackdrop] = await render([
-      { hash: "#/labels", texts: ["New issue"], press: [`${DRAWER} button[aria-label="Close ${MANAGE}"]`], selectors: [DRAWER, "[data-drawer-backdrop]"] },
-      { hash: "#/milestones?state=closed&q=beta", texts: ["New issue"], press: ["[data-drawer-backdrop]"], selectors: [DRAWER, "[data-drawer-backdrop]"] },
+      { hash: "#/labels", texts: ["open issues"], press: [`${DRAWER} button[aria-label="Close ${MANAGE}"]`], selectors: [DRAWER, "[data-drawer-backdrop]"] },
+      { hash: "#/milestones?state=closed&q=beta", texts: ["open issue"], press: ["[data-drawer-backdrop]"], selectors: [DRAWER, "[data-drawer-backdrop]"] },
     ]);
     expect(byButton).toMatchObject({ hash: "#/issues", found: { [DRAWER]: [], "[data-drawer-backdrop]": [] } });
     expect(byBackdrop).toMatchObject({ hash: "#/issues?q=beta", found: { [DRAWER]: [], "[data-drawer-backdrop]": [] } });
@@ -309,7 +309,7 @@ describe("the Milestones card and a milestone's page", () => {
     expect((await pin("pin")).status).toBe(200);
     const marked = "main li[data-pinned-row]";
     const unpin = 'main li[data-pinned-row] button[aria-label="Unpin beta closed 2"][aria-pressed="true"]';
-    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["New issue", "In no milestone"], selectors: [marked, unpin, "main h2"] }]);
+    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["In no milestone"], selectors: [marked, unpin, "main h2"] }]);
     expect(list!.found[marked]).toHaveLength(1);
     expect(list!.found[marked]![0]).toContain("Pinned");
     expect(list!.found[marked]![0]).toContain("beta closed 2");

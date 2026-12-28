@@ -1,6 +1,7 @@
-// The Issues page's filter bar and its list: the Open, Active and Closed tabs with their counts, each
+// The Issues page's list and its own header: the Open, Active and Closed tabs with their counts, each
 // categorical field filters alone and combined, a menu counts rows under the other filters, a chosen
-// value is marked by a check, aria-checked and a named chip, and the filters and sort live in the
+// value is marked by a check and aria-checked and said by its filter's button, one Sort menu orders the rows,
+// the filters a narrow header has no room for go into More, and the filters and sort live in the
 // address so a reload or a copied link restores them. Each issue is a row of two lines behind one hollow
 // circle, whose shape says the status and whose colour the priority.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -59,10 +60,10 @@ const field = (key: string) => narrowing.find((f) => f.key === key)!;
 const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, narrowing, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers status, author, milestone, intent, billing, type, label, assignee, priority and sync filters, status straight after the state's tabs, and no State filter", () => {
+  test("the Issues page offers status, priority, type, label, milestone, assignee, author, intent, billing and sync filters, in that order, status straight after the state's tabs, and no State filter", () => {
     expect(narrowing.slice(0, 2).map((f) => f.key)).toEqual(["state", "status"]);
-    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "intent", "billing", "type", "label", "assignee", "priority", "sync"]);
-    expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["intent", "billing", "label", "assignee"]);
+    expect(fields.map((f) => f.key)).toEqual(["status", "priority", "type", "label", "milestone", "assignee", "author", "intent", "billing", "sync"]);
+    expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["label", "assignee", "intent", "billing"]);
   });
 
   test("the Status filter has no default, says No status for an issue without one and words statuses with spaces", () => {
@@ -83,9 +84,7 @@ describe("the Issues page's filters", () => {
     expect(field("status").order).toEqual([...ISSUE_STATUSES]);
   });
 
-  test("the Sync filter offers Local, Synced, Pending and Conflict, in no pair, and narrows the list and its counts by them, a change that waits in place of Synced", async () => {
-    const { ISSUE_FILTER_PAIRS } = (await import(path.join(WEB, "views", "issues", "IssueList.tsx"))) as { ISSUE_FILTER_PAIRS: readonly (readonly string[])[] };
-    expect(ISSUE_FILTER_PAIRS.flat()).not.toContain("sync");
+  test("the Sync filter offers Local, Synced, Pending and Conflict, and narrows the list and its counts by them, a change that waits in place of Synced", async () => {
     const rows: Row[] = [
       { id: "l", state: "open", remote_url: null },
       { id: "e", state: "open", remote_url: "" },
@@ -241,8 +240,8 @@ describe("the address keeps the filters and the sort", () => {
   });
 });
 
-async function rendered<T>(rows: Row[], start: string, only?: string): Promise<T> {
-  const proc = Bun.spawn(["bun", RENDER, JSON.stringify(rows), start, ...(only ? [only] : [])], { stdout: "pipe", stderr: "pipe" });
+async function rendered<T>(rows: Row[], start: string, ...only: string[]): Promise<T> {
+  const proc = Bun.spawn(["bun", RENDER, JSON.stringify(rows), start, ...only], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`issue-filters-render.ts exited ${code}: ${err}`);
   return JSON.parse(out) as T;
@@ -419,7 +418,7 @@ describe("the Issues page in a browser", () => {
     steps = await rendered<IssueListView[]>(ROWS, "#/issues?repo=shop");
   });
 
-  test("each row's circle says the issue's status, or its state when it has none, and sort=state orders by that word", () => {
+  test("each row's circle says the issue's status, or its state when it has none, and sort=state orders by the engine's statuses, those with none last", () => {
     expect(step("loaded").rows.map((r) => r.circle.status)).toEqual(["open", "open", "in_progress"]);
     expect(step("sorted by status").rows.map((r) => r.circle.status)).toEqual(["in_progress", "open", "open"]);
   });
@@ -453,18 +452,18 @@ describe("the Issues page in a browser", () => {
     });
   });
 
-  test("choosing Synced in the Sync filter narrows the list and the tabs' counts, with a chip, and the address keeps it", async () => {
+  test("choosing Synced in the Sync filter narrows the list and the tabs' counts, its button says it, and the address keeps it", async () => {
     const [loaded, synced] = await rendered<IssueListView[]>(REMOTE_ROWS, "#/issues", "sync");
     expect(loaded!.menus["sync"]!.items.map((i) => i.name)).toEqual(["Any sync", "Local", "Synced"]);
     expect(loaded!.tabs.map((t) => t.text)).toEqual(["Open 4", "Active 0", "Closed 1"]);
     expect(synced!.hash).toBe("#/issues?sync=synced");
     expect(synced!.titles).toEqual(["Hundred", "Large", "Nine"]);
     expect(synced!.tabs.map((t) => t.text)).toEqual(["Open 3", "Active 0", "Closed 1"]);
-    expect(synced!.chips).toEqual(["Sync: Synced|Remove filter Sync: Synced"]);
+    expect(synced!.menus["sync"]).toMatchObject({ trigger: "Synced", name: "Filter by sync: Synced" });
     const local = await loadedAt(REMOTE_ROWS, "#/issues?sync=local");
     expect(local.titles).toEqual(["Local"]);
     expect(local.tabs.map((t) => t.text)).toEqual(["Open 1", "Active 0", "Closed 0"]);
-    expect(local.chips).toEqual(["Sync: Local|Remove filter Sync: Local"]);
+    expect(local.menus["sync"]!.name).toBe("Filter by sync: Local");
   });
 
   test("a row links a synced issue's number to its page on the remote in a new tab, and names no number for a local issue", async () => {
@@ -483,35 +482,45 @@ describe("the Issues page in a browser", () => {
 
   test("a link with an old column's sort still sorts by its rule, and one that names no column shows newest first", async () => {
     const titles = async (query: string) => (await loadedAt(ROWS, `#/issues?${query}`)).titles;
-    expect(await titles("sort=priority&order=asc")).toEqual(["Alpha", "Delta", "Bravo"]);
+    expect(await titles("sort=priority&order=asc")).toEqual(["Delta", "Alpha", "Bravo"]);
     expect(await titles("sort=updated_at&order=desc")).toEqual(["Delta", "Alpha", "Bravo"]);
     expect(await titles("sort=gone&order=asc")).toEqual(["Delta", "Bravo", "Alpha"]);
   });
 
-  test("open issues show newest first, with no sort control among the filters", () => {
+  const FILTER_NAMES = ["status", "priority", "type", "label", "milestone", "assignee", "author", "intent", "billing", "sync"].map((key) => `Filter by ${key}`);
+  test("the list's own header holds the search, the tabs, a button per filter, Sort and the page's actions in that order, and nothing stands above the list", () => {
     const loaded = step("loaded");
+    expect(loaded.header).toEqual(["search", "Issues by state", ...FILTER_NAMES, "Sort: newest first", "New issue"]);
+    expect([loaded.above, loaded.chips, loaded.more]).toEqual([0, 0, null]);
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
-    expect(loaded.selects).toBe(0);
-    expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual(["billing", "sync"]);
-    expect(Object.keys(loaded.pairs)).toEqual(["status+priority", "author+assignee", "milestone+intent", "type+label"]);
     expect(loaded.tabs).toEqual([
       { text: "Open 3", checked: "true", bold: true, outlined: true },
       { text: "Active 1", checked: "false", bold: false, outlined: false },
       { text: "Closed 1", checked: "false", bold: false, outlined: false },
     ]);
-    expect(loaded.chips).toEqual([]);
-    expect(loaded.clearFilters).toBe(false);
   });
 
-  test("a chosen value is said on its filters' button and by a chip naming it", () => {
-    const s = step("label ui");
-    expect(s.hash).toBe("#/issues?repo=shop&label=ui");
-    expect(s.titles).toEqual(["Bravo", "Alpha"]);
-    expect(s.pairs["type+label"]!.trigger).toBe("Type · LabelAny type · ui");
-    expect(s.chips).toEqual(["Label: ui|Remove filter Label: ui"]);
-    expect(s.clearFilters).toBe(true);
-    expect(s.tabs.map((t) => t.text)).toEqual(["Open 2", "Active 1", "Closed 0"]);
+  test("the header stays while no row is shown", () => {
+    expect(step("Active tab").rows).toEqual([]);
+    expect(step("Active tab").header.slice(0, 2)).toEqual(["search", "Issues by state"]);
+  });
+
+  test("a filter not in force is an icon alone, named by its tooltip and accessible name, and keeps its tour target", () => {
+    for (const [key, menu] of Object.entries(step("loaded").menus)) expect(menu).toMatchObject({ trigger: "", name: `Filter by ${key}`, tooltip: `Filter by ${key}`, tour: `filter-${key}` });
+    expect(step("loaded").clearFilters).toBe(0);
+  });
+
+  test("a filter in force says its value on its button, 2 chosen for several, and in full in its name and tooltip", () => {
+    const one = step("label ui");
+    expect(one.hash).toBe("#/issues?repo=shop&label=ui");
+    expect(one.titles).toEqual(["Bravo", "Alpha"]);
+    expect(one.menus["label"]).toMatchObject({ trigger: "ui", name: "Filter by label: ui", tooltip: "Filter by label: ui" });
+    expect(one.menus["label"]!.items.map((i) => [i.name, i.role, i.checked, i.checkShown])).toEqual([["dashboard", "menuitemcheckbox", "false", false], ["ui", "menuitemcheckbox", "true", true], ["No labels", "menuitemcheckbox", "false", false]]);
+    expect(one.clearFilters).toBe(1);
+    expect(one.tabs.map((t) => t.text)).toEqual(["Open 2", "Active 1", "Closed 0"]);
+    const both = step("label ui and dashboard");
+    expect(both.menus["label"]).toMatchObject({ trigger: "2 chosen", name: "Filter by label: 2 chosen (ui, dashboard)", tooltip: "Filter by label: 2 chosen (ui, dashboard)" });
+    expect(both.openMenu).toBe("Filter by label");
   });
 
   test("filters combine, and keep beside a sort in the address", () => {
@@ -522,22 +531,22 @@ describe("the Issues page in a browser", () => {
     expect(sorted.titles).toEqual(["Alpha"]);
   });
 
-  test("removing a chip drops that value; Clear filters drops every filter and keeps the repo, tab and sort", () => {
-    expect(step("first chip removed").hash).toBe("#/issues?repo=shop&priority=high&sort=title&order=asc");
+  test("unchecking a value drops it; Clear filters drops every filter and keeps the repo, tab and sort", () => {
+    expect(step("label ui unchecked").hash).toBe("#/issues?repo=shop&priority=high&sort=title&order=asc");
     const cleared = step("cleared");
     expect(cleared.hash).toBe("#/issues?repo=shop&sort=title&order=asc");
     expect(cleared.titles).toEqual(["Alpha", "Bravo", "Delta"]);
-    expect(cleared.chips).toEqual([]);
+    expect(cleared.clearFilters).toBe(0);
   });
 
-  test("Author and Assignee combine, each with a chip and its place in the address, and the tab counts follow them", () => {
+  test("Author and Assignee combine, each on its button and in its place in the address, and the tab counts follow them", () => {
     const author = step("author octocat");
     expect(author.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat");
     expect(author.titles).toEqual(["Bravo"]);
     expect(author.tabs.map((t) => t.text)).toEqual(["Open 1", "Active 0", "Closed 1"]);
     const both = step("assignee No one");
     expect(both.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone");
-    expect(both.chips).toEqual(["Author: octocat|Remove filter Author: octocat", "Assignee: No one|Remove filter Assignee: No one"]);
+    expect([both.menus["author"]!.name, both.menus["assignee"]!.name]).toEqual(["Filter by author: octocat", "Filter by assignee: No one"]);
     expect(both.tabs.map((t) => t.text)).toEqual(["Open 1", "Active 0", "Closed 0"]);
   });
 
@@ -559,7 +568,7 @@ describe("the Issues page in a browser", () => {
   test("a reload of a copied link restores the same filters and sort", async () => {
     const reloaded = await loadedAt(ROWS, step("sorted by title").hash);
     expect(reloaded.titles).toEqual(step("sorted by title").titles);
-    expect(reloaded.chips).toEqual(step("sorted by title").chips);
+    expect(reloaded.menus).toEqual(step("sorted by title").menus);
     expect((await loadedAt(ROWS, step("cleared").hash)).titles).toEqual(["Alpha", "Bravo", "Delta"]);
   });
 
@@ -569,5 +578,91 @@ describe("the Issues page in a browser", () => {
     expect(empty.empty).toBe("No closed issues match these filters");
     expect(empty.emptyDescription).toBe("Filters in force: Priority: Low.");
     expect(empty.emptyActions).toEqual(["Clear filters"]);
+  });
+});
+
+describe("the Sort menu", () => {
+  const issue = (title: string, day: number, more: Row): Row => ({ id: title, title, state: "open", labels: [], assignees: [], opened_at: `2026-01-0${day}T00:00:00Z`, updated_at: `2026-02-0${7 - day}T00:00:00Z`, ...more });
+  const SORTED: Row[] = [
+    issue("Low review", 1, { priority: "low", status: "in_review" }),
+    issue("Urgent draft", 2, { priority: "urgent", status: "draft" }),
+    issue("None todo", 3, { priority: null, status: "todo" }),
+    issue("Low backlog", 4, { priority: "low", status: "backlog" }),
+    issue("High none", 5, { priority: "high", status: null }),
+    issue("None todo later", 6, { priority: null, status: "todo" }),
+  ];
+  const NEWEST = ["None todo later", "High none", "Low backlog", "None todo", "Urgent draft", "Low review"];
+  let steps: IssueListView[];
+  beforeAll(async () => {
+    steps = await rendered<IssueListView[]>(SORTED, "#/issues?label=~any", "sort");
+  });
+
+  test.each([
+    ["Newest first", "", NEWEST],
+    ["Oldest first", "&sort=opened_at&order=asc", NEWEST.toReversed()],
+    ["Recently updated", "&sort=updated_at&order=desc", NEWEST.toReversed()],
+    ["Least recently updated", "&sort=updated_at&order=asc", NEWEST],
+    ["Highest priority", "&sort=priority&order=asc", ["Urgent draft", "High none", "Low backlog", "Low review", "None todo later", "None todo"]],
+    ["Lowest priority", "&sort=priority&order=desc", ["Low backlog", "Low review", "High none", "Urgent draft", "None todo later", "None todo"]],
+    ["Status", "&sort=state&order=asc", ["Urgent draft", "Low backlog", "None todo later", "None todo", "Low review", "High none"]],
+  ])("%s orders the rows, equal ones newest first, is the one choice checked, and is in the address", (name, address, titles) => {
+    const s = steps.find((view) => view.step === name)!;
+    expect(s.titles).toEqual(titles);
+    expect(s.hash).toBe(`#/issues?label=%7Eany${address}`);
+    expect(s.sort.items.filter((item) => item.checked === "true").map((item) => item.name)).toEqual([name]);
+    expect([s.sort.name, s.sort.value]).toEqual([`Sort: ${name.charAt(0).toLowerCase()}${name.slice(1)}`, name === "Newest first" ? "" : name]);
+  });
+
+  test("offers the seven orders, the default first", () => {
+    expect(steps[0]!.sort.items.map((item) => item.name)).toEqual(steps.slice(1).map((view) => view.step));
+    expect(steps).toHaveLength(8);
+  });
+
+  test("names the column and the direction of a sort an old link holds, with no choice checked", async () => {
+    const { sort } = await loadedAt(SORTED, "#/issues?sort=title&order=asc");
+    expect([sort.name, sort.value, sort.items.filter((item) => item.checked === "true")]).toEqual(["Sort: title, ascending", "Title, ascending", []]);
+    expect((await loadedAt(SORTED, "#/issues?sort=state&order=desc")).sort.name).toBe("Sort: status, descending");
+    expect((await loadedAt(SORTED, "#/issues?sort=gone&order=asc")).sort.name).toBe("Sort: newest first");
+  });
+});
+
+describe("the header where it is too narrow for every filter", () => {
+  const narrow = (width: number, hash = "#/issues") => rendered<IssueListView[]>(ROWS, hash, "narrow", String(width));
+
+  test("puts the filters that do not fit, from the end of the order, into More, and keeps one in force outside", async () => {
+    // 720 less the search, the tabs, Sort and the actions leaves room for six icons, one of them More.
+    const [loaded] = await narrow(720);
+    expect([Object.keys(loaded!.menus), loaded!.more]).toEqual([["status", "priority", "type", "label", "milestone"], ["Assignee", "Author", "Intent", "Billing", "Sync"]]);
+    const [inForce] = await narrow(720, "#/issues?sync=local");
+    expect([Object.keys(inForce!.menus), inForce!.more]).toEqual([["sync"], ["Status", "Priority", "Type", "Label", "Milestone", "Assignee", "Author", "Intent", "Billing"]]);
+    expect((await narrow(836, "#/issues?state=open"))[0]!.more).toBeNull();
+  });
+
+  test("a filter opens from More by keyboard with the same choices, goes back when left unused, and stays out once a value is chosen", async () => {
+    const steps = await narrow(720);
+    const wide = (await loadedAt(ROWS, "#/issues")).menus["sync"]!;
+    const [more, opened, closed, left] = ["More open", "sync open", "sync closed", "sync left"].map((name) => steps.find((s) => s.step === name)!);
+    expect([more!.openMenu, more!.focused]).toEqual(["More filters", "Sync"]);
+    expect([opened!.openMenu, opened!.focused, opened!.menus["sync"]!.items]).toEqual(["Filter by sync", "Any sync", wide.items]);
+    expect(opened!.more).toEqual(["Milestone", "Assignee", "Author", "Intent", "Billing"]);
+    expect([closed!.openMenu, closed!.focused]).toEqual([null, "Filter by sync"]);
+    expect(left!.more).toEqual(steps[0]!.more);
+    const chosen = steps.at(-1)!;
+    expect([chosen.hash, chosen.menus["sync"]!.name, chosen.focused]).toEqual(["#/issues?sync=local", "Filter by sync: Local", "Filter by sync: Local"]);
+    expect(chosen.more).not.toContain("Sync");
+  });
+
+  test("takes one row while the least it must show fits, then two, and never puts one filter alone into More", async () => {
+    const { headerLayout } = (await import(path.join(WEB, "shared", "filters", "headerLayout.ts"))) as { headerLayout(widths: object, loose: number): { compact: boolean; stacked: boolean; shown: number } };
+    const at = (header: number, loose = 10, kept: number[] = []) => headerLayout({ header, gap: 6, search: 90, tabs: 270, kept, after: [36, 78], button: 36 }, loose);
+    const ALL = 90 + 270 + 12 + 11 * 6 + 10 * 36 + 36 + 78;
+    expect(at(ALL)).toEqual({ compact: false, stacked: false, shown: 10 });
+    expect(at(ALL - 1)).toEqual({ compact: false, stacked: false, shown: 8 });
+    const LEAST = 90 + 270 + 12 + 12 + 36 + 36 + 78;
+    expect(at(LEAST)).toEqual({ compact: false, stacked: false, shown: 0 });
+    expect(at(LEAST - 1)).toMatchObject({ stacked: true, shown: 6 });
+    expect(at(330)).toMatchObject({ compact: true, stacked: true, shown: 1 });
+    expect(at(330, 9, [300])).toMatchObject({ stacked: true, shown: 0 });
+    expect(at(100, 0)).toMatchObject({ stacked: true, shown: 0 });
   });
 });

@@ -1,14 +1,15 @@
 // Renders the Issues page's list in a DOM of its own process, as data-table-render.ts does, at the
 // address given, then clicks through it, and prints what a user would see after each step as JSON.
 //
-// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync | open]
+// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync | open | sort | narrow] ['<header width>']
 // With `loaded` it clicks nothing and prints the first view only. With `sync` it then chooses Synced
 // in the Sync filter's menu and prints that view too. With `open` it pins the last row, then presses
-// and clicks a row and what is on it, and prints where each led.
+// and clicks a row and what is on it, and prints where each led. With `sort` it chooses each of the Sort
+// menu's choices in turn and prints a view after each. With `narrow` the header has that width in pixels,
+// and at an address that names no filter it opens one from the More menu by keyboard, leaves it unused, then chooses a value in it.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { drawnPage } from "./drawn-page.ts";
-import { pairViews, pickInPair, type PairView } from "./filter-pair-driver.ts";
 
 export type IssueRowView = {
   pinned: boolean;
@@ -31,12 +32,19 @@ export type IssueListView = {
   tables: number;
   tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
-  chips: string[];
-  clearFilters: boolean;
-  selects: number;
-  sortWords: boolean;
-  menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
-  pairs: Record<string, PairView>;
+  /** What stands above the list's card for the eye. */
+  above: number;
+  /** The header's controls in order: the search, the tabs, then each button by its name. */
+  header: string[];
+  chips: number;
+  clearFilters: number;
+  sort: { name: string | null; value: string; items: Array<{ name: string; checked: string | null }> };
+  /** The filters in the More menu, null while there is none. */
+  more: string[] | null;
+  /** The open menu's name. */
+  openMenu: string | null;
+  focused: string | null;
+  menus: Record<string, { trigger: string; name: string | null; tooltip: string | null; tour: string | null; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
   empty: string | null;
   emptyDescription: string | null;
   emptyActions: string[];
@@ -50,15 +58,40 @@ type El = {
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
   click(): void;
+  blur(): void;
   dispatchEvent(event: Event): boolean;
   classList: { contains(name: string): boolean };
   children: ArrayLike<El>;
   hasAttribute(name: string): boolean;
+  previousElementSibling: El | null;
+  parentElement: El | null;
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string }; KeyboardEvent: new (type: string, init: object) => Event };
+type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El; activeElement: El | null }; location: { hash: string }; HTMLElement: { prototype: object }; KeyboardEvent: new (type: string, init: object) => Event };
+
+/** The widths a browser would give the header's parts, which the DOM under test does not lay out. */
+export const WIDTHS = { search: 90, tabs: 270, icon: 36, inForce: 80, clear: 100, actions: 80 } as const;
+
+function layOut(dom: Dom, headerWidth: number): void {
+  const widthOf = (el: El): number | null => {
+    if (el.getAttribute("role") === "search") return WIDTHS.search;
+    if (el.parentElement?.hasAttribute("data-list-header")) return headerWidth;
+    if (el.children[0]?.getAttribute("role") === "radiogroup") return WIDTHS.tabs;
+    if (el.hasAttribute("data-filter-menu")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.icon;
+    if (el.hasAttribute("data-more-filters")) return WIDTHS.icon;
+    if (el.hasAttribute("data-after-filters")) return el.getAttribute("href") ? WIDTHS.clear : el.querySelector("[data-sort-menu]") ? WIDTHS.icon : WIDTHS.actions;
+    return null;
+  };
+  const unlaid = (dom.HTMLElement.prototype as { getBoundingClientRect(): object }).getBoundingClientRect;
+  Object.assign(dom.HTMLElement.prototype, {
+    getBoundingClientRect(this: El) {
+      const width = widthOf(this);
+      return width === null ? unlaid.call(this) : { left: 0, top: 0, width, height: 0 };
+    },
+  });
+}
 
 async function main(): Promise<void> {
-  const [rowsJson, hash, only] = process.argv.slice(2);
+  const [rowsJson, hash, only, headerWidth] = process.argv.slice(2);
   if (rowsJson === undefined || hash === undefined) throw new Error("usage: bun issue-filters-render.ts '<rows>' '<hash>' [loaded]");
   GlobalRegistrator.register({ url: `http://127.0.0.1/${hash}` });
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
@@ -68,6 +101,7 @@ async function main(): Promise<void> {
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
   const settle = drawnPage(root);
+  if (only === "narrow") layOut(dom, Number(headerWidth));
   const rows = JSON.parse(rowsJson) as Array<Record<string, unknown>>;
   const toggled: OpenedView["toggled"] = [];
   const pins = {
@@ -78,10 +112,10 @@ async function main(): Promise<void> {
     busy: false,
     error: "issues keeps at most 3 pinned rows",
   };
-  createRoot(root).render(react.createElement(IssueList, { rows, ...(only === "open" && { pins }) }));
+  createRoot(root).render(react.createElement(IssueList, { rows, actions: react.createElement("button", { type: "button", "aria-label": "New issue" }), ...(only === "open" && { pins }) }));
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
-  const bar = () => root.querySelector("[data-filter-bar]")!;
+  const header = () => root.querySelector("[data-list-header]")!;
   const named = (el: El) => el.getAttribute("aria-label") ?? Array.from(el.children, (child) => child.getAttribute("aria-label")).find((name) => name !== null) ?? "";
   const rowView = (row: El): IssueRowView => {
     const link = row.querySelector("[data-issue-title] > a")!;
@@ -103,6 +137,9 @@ async function main(): Promise<void> {
       people: Array.from(row.querySelector("[data-issue-people]")?.children ?? [], (person) => named(person) || (person.textContent ?? "")),
     };
   };
+  const siblingsBefore = (el: El): El[] => (el.previousElementSibling ? [...siblingsBefore(el.previousElementSibling), el.previousElementSibling] : []);
+  const sortMenu = () => root.querySelector("[data-sort-menu]")!;
+  const moreItems = () => (root.querySelector("[data-more-filters]") ? all(root, "[data-more-filters] [role=menuitem]") : null);
   const listed = () => all(root, "ul:not([data-pinned-rows]) > li[data-hover-highlight-row]");
   const view = (step: string): IssueListView => ({
     step,
@@ -120,15 +157,26 @@ async function main(): Promise<void> {
       const bar = s.querySelector("[role=progressbar]")!;
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
-    chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
-    clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
-    selects: all(bar(), "select").length,
-    sortWords: /\bSort\b/.test(bar().textContent ?? ""),
+    above: siblingsBefore(root.querySelector(".tmb-card")!).filter((el) => !el.classList.contains("sr-only")).length,
+    header: all(header(), "[role=search], [role=radiogroup], button[aria-haspopup=menu], a, [data-after-filters] > button").map((el) => (el.getAttribute("role") === "search" ? "search" : el.getAttribute("aria-label")) ?? el.textContent ?? ""),
+    chips: all(root, "[data-filter-chip]").length,
+    clearFilters: all(header(), "a").filter((a) => a.textContent === "Clear filters").length,
+    sort: {
+      name: sortMenu().querySelector("button")!.getAttribute("aria-label"),
+      value: sortMenu().querySelector("button")!.textContent ?? "",
+      items: all(sortMenu(), "[role=menuitemradio]").map((b) => ({ name: b.textContent ?? "", checked: b.getAttribute("aria-checked") })),
+    },
+    more: moreItems()?.map((b) => b.textContent ?? "") ?? null,
+    openMenu: all(root, "[role=menu]").find((m) => !m.hasAttribute("hidden"))?.getAttribute("aria-label") ?? null,
+    focused: dom.document.activeElement?.getAttribute("aria-label") ?? dom.document.activeElement?.textContent ?? null,
     menus: Object.fromEntries(
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,
         {
           trigger: m.querySelector("button")?.textContent ?? "",
+          name: m.querySelector("button")?.getAttribute("aria-label") ?? null,
+          tooltip: m.querySelector("button")?.getAttribute("title") ?? null,
+          tour: m.getAttribute("data-tour"),
           items: all(m, "[role=menu] button").map((b) => ({
             name: all(b, "span")[0]?.textContent ?? "",
             role: b.getAttribute("role"),
@@ -138,7 +186,6 @@ async function main(): Promise<void> {
         },
       ]),
     ),
-    pairs: pairViews(root, () => dom.document.activeElement),
     empty: root.querySelector("[data-scrollspy-skip] h2")?.textContent ?? null,
     emptyDescription: root.querySelector("[data-scrollspy-skip] p")?.textContent ?? null,
     emptyActions: all(root, "[data-scrollspy-skip] a").map((a) => a.textContent ?? ""),
@@ -149,10 +196,17 @@ async function main(): Promise<void> {
     await settle();
   };
   const pick = async (key: string, name: string) => {
-    if (!(await pickInPair(root, key, name, settle))) throw new Error(`no pair holds ${key}`);
+    const menu = root.querySelector(`[data-filter-menu="${key}"]`);
+    if (menu?.querySelector("button")?.getAttribute("aria-expanded") !== "true") await click(menu?.querySelector("button"), `${key} filter`);
+    await click(all(menu!, "[role=menu] button").find((b) => all(b, "span")[0]?.textContent === name), `${name} in the ${key} filter`);
   };
   const goTo = async (hash: string) => {
     dom.location.hash = hash;
+    await settle();
+  };
+
+  const press = async (el: El, key: string) => {
+    el.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     await settle();
   };
 
@@ -160,18 +214,43 @@ async function main(): Promise<void> {
   const out: IssueListView[] = [view("loaded")];
   if (only === "loaded") return void process.stdout.write(JSON.stringify(out));
   if (only === "sync") {
-    const menu = root.querySelector('[data-filter-menu="sync"]');
-    await click(menu?.querySelector("button"), "Sync filter");
-    await click(all(menu!, "[role=menu] button").find((b) => all(b, "span")[0]?.textContent === "Synced"), "Synced in the Sync filter");
+    await pick("sync", "Synced");
     out.push(view("sync Synced"));
+    return void process.stdout.write(JSON.stringify(out));
+  }
+  if (only === "sort") {
+    for (const { name } of view("choices").sort.items) {
+      await click(sortMenu().querySelector("button"), "Sort");
+      await click(all(sortMenu(), "[role=menuitemradio]").find((b) => b.textContent === name), `${name} in Sort`);
+      out.push(view(name));
+    }
+    return void process.stdout.write(JSON.stringify(out));
+  }
+  if (only === "narrow") {
+    const focused = () => dom.document.activeElement!;
+    const openSync = async () => {
+      await press(root.querySelector("[data-more-filters] > button")!, "ArrowDown");
+      await press(focused(), "End");
+      out.push(view("More open"));
+      await click(focused(), "the last filter in More");
+      out.push(view("sync open"));
+    };
+    if (!hash.includes("?")) {
+      await openSync();
+      await press(focused(), "Escape");
+      out.push(view("sync closed"));
+      focused().blur();
+      await click(dom.document.body, "beside the header");
+      out.push(view("sync left"));
+      await openSync();
+      await press(focused(), "ArrowDown");
+      await click(focused(), "the first sync value");
+      out.push(view("sync chosen"));
+    }
     return void process.stdout.write(JSON.stringify(out));
   }
   if (only === "open") {
     const row = () => listed()[0]!;
-    const press = async (el: El, key: string) => {
-      el.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-      await settle();
-    };
     const pin = () => row().querySelector("button[data-pin]")!;
     const acts: Array<[string, () => Promise<void>]> = [
       ["click", () => click(row(), "row")],
@@ -199,13 +278,16 @@ async function main(): Promise<void> {
   await goTo(hash);
   await pick("label", "ui");
   out.push(view("label ui"));
+  await pick("label", "dashboard");
+  out.push(view("label ui and dashboard"));
+  await pick("label", "dashboard");
   await pick("priority", "High");
   out.push(view("priority High"));
   await goTo(`${dom.location.hash}&sort=title&order=asc`);
   out.push(view("sorted by title"));
-  await click(root.querySelector("[data-filter-chip] button"), "first chip");
-  out.push(view("first chip removed"));
-  const clear = all(bar(), "a").find((a) => a.textContent === "Clear filters");
+  await pick("label", "ui");
+  out.push(view("label ui unchecked"));
+  const clear = all(header(), "a").find((a) => a.textContent === "Clear filters");
   if (!clear) throw new Error("no Clear filters link");
   dom.location.hash = clear.getAttribute("href")!;
   await settle();

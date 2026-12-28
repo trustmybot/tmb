@@ -171,6 +171,13 @@ describe("the product tours' steps", () => {
     expect(HELP[page]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });
 
+  test("on Issues, the tabs' step points into the list's own header", () => {
+    const [step] = HELP["issues"]!;
+    expect(step!.target).toBe("issue-tabs");
+    const list = readFileSync(path.join(WEB, "views/issues/IssueList.tsx"), "utf8");
+    expect(list).toMatch(/<ListHeader[^]*tabs=\{<SegmentedControl data-tour="issue-tabs"/);
+  });
+
   test("on Issues, one step points at the Manage button and says it opens Milestones, Labels, Types and Sync in a drawer", () => {
     const steps = HELP["issues"]!.filter(({ target }) => target === "manage-issues");
     expect(steps).toHaveLength(1);

@@ -75,7 +75,7 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
   const tabsBox = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
   const [inUse, setInUse] = useFilterInUse(buttons);
-  const [layout, setLayout] = useState<HeaderLayout>({ stacked: false, shown: filters.length });
+  const [layout, setLayout] = useState<HeaderLayout>({ compact: false, stacked: false, shown: filters.length });
   const isKept = ({ key }: FilterField) => key === inUse || (list.choice[key] ?? []).length > 0;
   const loose = filters.filter((field) => !isKept(field));
   const folded = loose.slice(layout.shown);
@@ -98,7 +98,7 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
       },
       loose.length,
     );
-    if (next.stacked !== layout.stacked || next.shown !== layout.shown) setLayout(next);
+    if (next.compact !== layout.compact || next.stacked !== layout.stacked || next.shown !== layout.shown) setLayout(next);
   };
   const latest = useRef(fit);
   latest.current = fit;
@@ -112,7 +112,7 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
   }, []);
 
   return (
-    <header className="border-b border-(--tmb-line) px-3 py-2" data-list-header="">
+    <header className="border-b border-(--tmb-line) px-3 py-2" data-list-header={layout.compact ? 'compact' : ''}>
       <div ref={row} className="flex flex-wrap items-center gap-1.5">
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className="min-w-0" />
         <div className={`flex max-w-full ${layout.stacked ? 'order-first basis-full' : ''}`}>
@@ -137,9 +137,9 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
             ))}
           {folded.length > 0 && <MoreFilters fields={folded} onPick={setInUse} />}
           {list.active && (
-            <a href={queryHref(list.clearChanges)} className={`${CLEAR_ALL} min-h-7 shrink-0 whitespace-nowrap`} data-after-filters="">
-              <XIcon size={12} aria-hidden="true" />
-              Clear filters
+            <a href={queryHref(list.clearChanges)} className={`${CLEAR_ALL} min-h-[28px] min-w-[28px] shrink-0 justify-center whitespace-nowrap`} title="Clear filters" data-after-filters="">
+              <XIcon size={layout.compact ? 16 : 12} aria-hidden="true" />
+              <span className={layout.compact ? 'sr-only' : undefined}>Clear filters</span>
             </a>
           )}
           <div className="shrink-0" data-after-filters="">

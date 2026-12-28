@@ -99,19 +99,20 @@ const menu = '[data-filter-menu="intent"] button';
 
 describe("the lists", () => {
   const ROWS = "tbody tr, li[data-hover-highlight-row]";
+  const INTENT = '[data-filter-menu="intent"] > button';
   const titles = async (page: string, intent: string, texts: string[]) => {
-    const [shown] = render([{ hash: `#/${page}?intent=${intent}`, texts, selectors: [ROWS, "[data-filter-chip]"] }]);
+    const [shown] = render([{ hash: `#/${page}?intent=${intent}`, texts, selectors: [ROWS, "[data-filter-chip]", INTENT] }]);
     expect(shown!.hash).toContain(`intent=${intent}`);
-    return { rows: shown!.found[ROWS]!, chips: shown!.found["[data-filter-chip]"]! };
+    return { rows: shown!.found[ROWS]!, chips: shown!.found["[data-filter-chip]"]!, button: shown!.found[INTENT]! };
   };
 
   test("Issues keeps the intent and every issue below it, or those with none", async () => {
     const goal = await titles("issues", issues.goal, ["Grandchild"]);
-    expect(goal.chips).toEqual(["Intent: Goal"]);
+    expect(goal.button).toEqual(["Goal"]);
     expect(["Goal", "Child", "Grandchild"].map((title) => goal.rows.filter((row) => row.includes(title)).length > 0)).toEqual([true, true, true]);
     expect(goal.rows).toHaveLength(3);
     const none = await titles("issues", NONE, ["Lone"]);
-    expect(none.chips).toEqual(["Intent: No intent"]);
+    expect(none.button).toEqual(["No intent"]);
     expect(none.rows).toHaveLength(1);
   });
 

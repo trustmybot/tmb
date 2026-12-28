@@ -1381,6 +1381,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-search-trigger {
     padding: 0 0.7rem;
   }
+  [data-list-header="compact"] .tmb-search-trigger > span {
+    display: none;
+  }
   .tmb-search-back {
     aspect-ratio: 1;
   }

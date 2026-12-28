@@ -11,16 +11,20 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const RENDER = path.join(import.meta.dir, "list-filters-render.ts");
 
+/** The list the pairs are tried on, by its path from the web folder. */
+const LIST = path.relative(WEB, path.join(import.meta.dir, "filter-pair-list.ts"));
+
 type Row = Record<string, unknown>;
 type Field = { key: string; label: string; chipOnly?: boolean; kind?: string; values: (row: Row) => string[] };
 type Pair = readonly [string, string];
 
-async function issues(hash: string, steps: ListStep[] = [], rows: Row[] = ISSUES): Promise<ListView[]> {
-  const proc = Bun.spawn(["bun", RENDER, "views/issues/IssueList.tsx", "IssueList", JSON.stringify({ rows }), hash, JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
+async function render(file: string, component: string, hash: string, steps: ListStep[] = [], rows: Row[] = ISSUES): Promise<ListView[]> {
+  const proc = Bun.spawn(["bun", RENDER, file, component, JSON.stringify({ rows }), hash, JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`list-filters-render.ts exited ${code}: ${err}`);
   return JSON.parse(out) as ListView[];
 }
+const paired = (hash: string, steps: ListStep[] = [], rows: Row[] = ISSUES) => render(LIST, "PairedList", hash, steps, rows);
 
 const issue = (id: string, more: Row): Row => ({ id, title: id, state: "open", author: "ann", priority: null, labels: [], assignees: [], milestone: null, opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", ...more });
 
@@ -40,7 +44,6 @@ const BUG_AND_ADAPTERS: ListStep[] = [{ pair: PAIR, open: true }, { pair: PAIR, 
 
 describe("which filters pair on each page", () => {
   const PAGES: Array<{ page: string; file: string; pairs: string; fields: (mod: Record<string, unknown>) => readonly Field[]; expected: Pair[]; alone: string[] }> = [
-    { page: "Issues", file: "views/issues/IssueList.tsx", pairs: "ISSUE_FILTER_PAIRS", fields: (m) => m["ISSUE_FILTERS"] as Field[], expected: [["type", "label"], ["author", "assignee"], ["status", "priority"], ["milestone", "intent"]], alone: ["billing", "sync"] },
     { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_PAIRS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["state", "failed_check"], ["linked_to", "intent"]], alone: ["author", "billing"] },
     { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_PAIRS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"]], alone: ["kind", "delivery", "issue", "intent", "billing", "agent_runs"] },
     { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_PAIRS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"]], alone: ["kind", "outcome", "ended_as", "vendor", "family", "model", "effort", "billing", "intent"] },
@@ -57,23 +60,23 @@ describe("which filters pair on each page", () => {
     expect(offered.filter((key) => !paired.includes(key))).toEqual(alone);
   });
 
-  test("on Issues the bar holds Search and four buttons, each naming its two filters, and the Billing and Sync filters' menus alone", async () => {
-    const [loaded] = await issues("#/issues");
-    expect(Object.entries(loaded!.pairs).map(([pair, { trigger }]) => [pair, trigger])).toEqual([
-      ["status+priority", "Status · Priority"],
-      ["author+assignee", "Author · Assignee"],
-      ["milestone+intent", "Milestone · Intent"],
-      ["type+label", "Type · Label"],
-    ]);
-    expect(Object.entries(loaded!.menus).map(([menu, { trigger }]) => [menu, trigger])).toEqual([["billing", "Billing"], ["sync", "Sync"]]);
-    expect(Object.values(loaded!.pairs).map(({ popover, expanded, dialog }) => [popover, expanded, dialog])).toEqual(Array(4).fill(["dialog", "false", null]));
+  test("the Issues page pairs none: each of its filters has a menu of its own", async () => {
+    const [loaded] = await render("views/issues/IssueList.tsx", "IssueList", "#/issues");
+    expect(loaded!.pairs).toEqual({});
+    expect(Object.keys(loaded!.menus)).toEqual(["status", "priority", "type", "label", "milestone", "assignee", "author", "intent", "billing", "sync"]);
+  });
+
+  test("a pair is one button naming its two filters, in the place of the first, and the others keep their menus", async () => {
+    const [loaded] = await paired("#/issues");
+    expect(loaded!.pairs[PAIR]).toMatchObject({ trigger: "Type · Label", popover: "dialog", expanded: "false", dialog: null });
+    expect(Object.keys(loaded!.menus)).toEqual(["status", "priority", "milestone", "assignee", "author", "intent", "billing", "sync"]);
   });
 });
 
 describe("a pair's wheel pickers are dependent filters", () => {
   let steps: ListView[];
   beforeAll(async () => {
-    steps = await issues("#/issues", [...BUG_AND_ADAPTERS, { pair: PAIR, turn: "Label", to: "Any label" }, { pair: PAIR, turn: "Type", to: "Any type" }]);
+    steps = await paired("#/issues", [...BUG_AND_ADAPTERS, { pair: PAIR, turn: "Label", to: "Any label" }, { pair: PAIR, turn: "Type", to: "Any type" }]);
   });
 
   test("the popover opens with a wheel picker per filter, any first, offering the values the page's other filters leave", () => {
@@ -123,12 +126,12 @@ describe("a pair's choice is applied once, when its wheel pickers rest or its po
   });
 
   test("the popover has no button of its own, Done or any other", async () => {
-    const opened = (await issues("#/issues", [{ pair: PAIR, open: true }])).at(-1)!;
+    const opened = (await paired("#/issues", [{ pair: PAIR, open: true }])).at(-1)!;
     expect(opened.pairs[PAIR]!.buttons).toEqual([]);
   });
 
   test("once the wheels rest, both are applied in one change of the address, the list follows and the popover stays open", async () => {
-    const [, , , turned, rested, restedAgain] = await issues("#/issues", [...BUG_AND_ADAPTERS, REST, REST]);
+    const [, , , turned, rested, restedAgain] = await paired("#/issues", [...BUG_AND_ADAPTERS, REST, REST]);
     expect([turned!.hash, turned!.hashChanges, titles(turned!)]).toEqual(["#/issues", 0, ["Alpha", "Bravo", "Charlie"]]);
     expect([rested!.hash, rested!.hashChanges, titles(rested!)]).toEqual([APPLIED, 1, ["Alpha", "Bravo"]]);
     expect(rested!.pairs[PAIR]).toMatchObject({ expanded: "true", dialog: "Filter by type and label", chosen: "Type: bug · Label: area/adapters", trigger: "Type · Labelbug · area/adapters" });
@@ -137,7 +140,7 @@ describe("a pair's choice is applied once, when its wheel pickers rest or its po
   });
 
   test("a turn after a rest is applied by the next rest, as one more change", async () => {
-    const steps = await issues("#/issues", [...BUG_AND_ADAPTERS, REST, { pair: PAIR, turn: "Label", to: "Any label" }, REST]);
+    const steps = await paired("#/issues", [...BUG_AND_ADAPTERS, REST, { pair: PAIR, turn: "Label", to: "Any label" }, REST]);
     const [turned, rested] = steps.slice(-2);
     expect([turned!.hash, turned!.hashChanges]).toEqual([APPLIED, 1]);
     expect([rested!.hash, rested!.hashChanges, titles(rested!)]).toEqual(["#/issues?type=bug", 2, ["Alpha", "Bravo"]]);
@@ -145,7 +148,7 @@ describe("a pair's choice is applied once, when its wheel pickers rest or its po
   });
 
   test("a rest with nothing changed writes nothing", async () => {
-    const steps = await issues("#/issues?type=feature", [{ pair: PAIR, open: true }, REST, { pair: PAIR, turn: "Type", to: "bug" }, { pair: PAIR, turn: "Type", to: "feature" }, REST]);
+    const steps = await paired("#/issues?type=feature", [{ pair: PAIR, open: true }, REST, { pair: PAIR, turn: "Type", to: "bug" }, { pair: PAIR, turn: "Type", to: "feature" }, REST]);
     for (const step of steps) expect([step.step, step.hash, step.hashChanges, titles(step)]).toEqual([step.step, "#/issues?type=feature", 0, ["Charlie"]]);
     expect(steps.at(-1)!.pairs[PAIR]!.dialog).toBe("Filter by type and label");
   });
@@ -156,7 +159,7 @@ describe("a pair's choice is applied once, when its wheel pickers rest or its po
     ["Escape", { pair: PAIR, press: "Escape", on: "Type" }],
     ["its own button", { pair: PAIR, close: "trigger" }],
   ] as Array<[string, ListStep]>)("%s closes the popover and applies a choice still pending, in one change of the address", async (_, close) => {
-    const [closed, later] = (await issues("#/issues", [...BUG_AND_ADAPTERS, close, REST])).slice(-2);
+    const [closed, later] = (await paired("#/issues", [...BUG_AND_ADAPTERS, close, REST])).slice(-2);
     expect([closed!.hash, closed!.hashChanges]).toEqual([APPLIED, 1]);
     expect(titles(closed!)).toEqual(["Alpha", "Bravo"]);
     expect(closed!.pairs[PAIR]).toMatchObject({ expanded: "false", dialog: null, trigger: "Type · Labelbug · area/adapters" });
@@ -165,21 +168,21 @@ describe("a pair's choice is applied once, when its wheel pickers rest or its po
   });
 
   test("Escape after a rest closes the popover and keeps the choice applied, and it opens again on what the address holds", async () => {
-    const [escaped, reopened] = (await issues("#/issues?type=feature", [...BUG_AND_ADAPTERS, REST, { pair: PAIR, press: "Escape", on: "Type" }, { pair: PAIR, open: true }])).slice(-2);
+    const [escaped, reopened] = (await paired("#/issues?type=feature", [...BUG_AND_ADAPTERS, REST, { pair: PAIR, press: "Escape", on: "Type" }, { pair: PAIR, open: true }])).slice(-2);
     expect([escaped!.hash, escaped!.hashChanges, titles(escaped!)]).toEqual(["#/issues?type=bug&label=area%2Fadapters", 1, ["Alpha", "Bravo"]]);
     expect(escaped!.pairs[PAIR]).toMatchObject({ expanded: "false", dialog: null });
     expect(reopened!.pairs[PAIR]!.wheels.map((w) => w.selected)).toEqual([["bug"], ["area/adapters"]]);
   });
 
   test("closing without a turn leaves the address alone", async () => {
-    const closed = (await issues("#/issues", [{ pair: PAIR, open: true }, { pair: PAIR, close: "outside" }])).at(-1)!;
+    const closed = (await paired("#/issues", [{ pair: PAIR, open: true }, { pair: PAIR, close: "outside" }])).at(-1)!;
     expect([closed.hash, closed.hashChanges]).toEqual(["#/issues", 0]);
     expect(closed.pairs[PAIR]!.dialog).toBeNull();
   });
 
   test("an address naming several values for one filter keeps them and their chips, its wheel resting on any until it is turned", async () => {
     const SEVERAL = "#/issues?label=area%2Fadapters&label=area%2Fdashboard&state=closed";
-    const [loaded, opened, , rested] = await issues(SEVERAL, [{ pair: PAIR, open: true }, { pair: PAIR, turn: "Type", to: "feature" }, REST]);
+    const [loaded, opened, , rested] = await paired(SEVERAL, [{ pair: PAIR, open: true }, { pair: PAIR, turn: "Type", to: "feature" }, REST]);
     expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Label: area/adapters", "Label: area/dashboard"]);
     expect(loaded!.pairs[PAIR]!.trigger).toBe("Type · LabelAny type · 2 chosen");
     expect(wheel(opened!, "Label").selected).toEqual(["Any label"]);
@@ -191,7 +194,7 @@ describe("a pair's choice is applied once, when its wheel pickers rest or its po
 describe("a pair's wheel pickers by keyboard", () => {
   let steps: ListView[];
   beforeAll(async () => {
-    steps = await issues("#/issues", [
+    steps = await paired("#/issues", [
       { pair: PAIR, open: true },
       { pair: PAIR, press: "ArrowDown", on: "Type" },
       { pair: PAIR, press: "ArrowDown", on: "Label" },
@@ -248,7 +251,7 @@ describe("a pair's popover stays inside the window", () => {
 
   test("the popover is placed as it opens and again when the window is resized", async () => {
     const at = (windowWidth: number) => ({ pair: PAIR, layout: { buttonLeft: BUTTON.left, buttonWidth: BUTTON.width, popoverWidth: POPOVER, windowWidth } });
-    const steps = await issues("#/issues", [at(1280), { pair: PAIR, open: true }, at(1440), at(1280)]);
+    const steps = await paired("#/issues", [at(1280), { pair: PAIR, open: true }, at(1440), at(1280)]);
     expect(steps.slice(2).map((s) => s.pairs[PAIR]!.left)).toEqual([`${BUTTON.width - POPOVER}px`, "0px", `${BUTTON.width - POPOVER}px`]);
   });
 });
@@ -257,7 +260,7 @@ describe("a long value in a pair's wheel picker", () => {
   const LONG = "area/a-label-far-longer-than-half-of-the-popover-is-wide";
 
   test("carries its whole name as its tooltip, and any carries none", async () => {
-    const [, opened] = await issues("#/issues", [{ pair: PAIR, open: true }], [issue("Golf", { type: "bug", labels: [LONG] })]);
+    const [, opened] = await paired("#/issues", [{ pair: PAIR, open: true }], [issue("Golf", { type: "bug", labels: [LONG] })]);
     const label = opened!.pairs[PAIR]!.wheels.find((w) => w.label === "Label")!;
     expect([label.items, label.titles]).toEqual([["Any label", LONG], [null, LONG]]);
   });
