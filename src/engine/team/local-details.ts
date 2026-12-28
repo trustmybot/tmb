@@ -19,8 +19,8 @@ export const BULK_MEMBERS: ReadonlySet<string> = new Set(["license", "licenses",
 const TOKENIZER_PREFIX = "tokenizer.";
 /** The end of a credential's name, its letters alone. `tokens` is not one: it names a count. */
 const CREDENTIAL_NAME = /(?:token|(?:secret|password|passwd|passphrase|credential|authorization|cookie|(?:api|access|private)key)s?)$/i;
-/** An authorization scheme and all that follows it, as no list of separators or word forms can be complete. */
-const AUTHORIZATION = /(bearer|basic)(?!\p{L}).+/isu;
+/** An authorization scheme's name. No start boundary, as `%3ABearer` is one. */
+const AUTHORIZATION_SCHEME = /(?:bearer|basic)(?!\p{L})/iu;
 /** The member of Ollama's answer that holds its settings as `name value` lines. */
 const SETTING_LINES_MEMBER = "parameters";
 
@@ -83,16 +83,14 @@ function onlyOf(answer: unknown, model: string): unknown {
 
 const isCredentialName = (name: string): boolean => CREDENTIAL_NAME.test(name.replace(/[^A-Za-z]/g, ""));
 const isCredentialMember = (name: string, value: unknown): boolean => typeof value !== "boolean" && value !== null && isCredentialName(name);
-const withoutAuthorization = (text: string): string => text.replace(AUTHORIZATION, `$1 ${REMOVED}`);
-/** withoutKeys runs first, as it needs a private key's lines whole. */
-const withoutCredentialText = (text: string): string => withoutAuthorization(withoutKeys(text));
+/** A text that names an authorization scheme goes whole, as nothing tells where its credential starts or ends. */
+const withoutCredentialText = (text: string): string => (AUTHORIZATION_SCHEME.test(text) ? REMOVED : withoutKeys(text));
 
-/** `text` without the lines a credential's name starts, and each other line cut at its own authorization scheme. */
+/** `text` without the lines a credential's name starts, dropped last, as withoutKeys needs a private key's lines whole. */
 const withoutCredentialLines = (text: string): string =>
-  withoutKeys(text)
+  withoutCredentialText(text)
     .split("\n")
     .filter((line) => !isCredentialName(/^\s*([^\s=:]+)/.exec(line)?.[1] ?? ""))
-    .map(withoutAuthorization)
     .join("\n");
 
 /** An answer without its bulk text and with no credential in what is left. */

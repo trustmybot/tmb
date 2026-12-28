@@ -334,6 +334,8 @@ describe("credentials and the computer", () => {
     for (const text of [stored, decoded]) for (const form of [secret, decodeURIComponent(secret)]) expect(text).not.toContain(form);
   };
 
+  const shownIn = ({ run }: Awaited<ReturnType<typeof foundWith>>) => (run.serverAnswer as { before: Record<string, unknown> }).before["/api/show"];
+
   test.each(["token", "client_secret", "x-api-key", "hfToken", "HF_TOKEN", "apiKey", "APIKey", "apikey", "authtoken", "set-cookie", "dbPassword", "passwd", "key_passphrase", "credential", "awsCredentials", "Proxy-Authorization", "secretAccessKey", "private_key", "api_keys"])(
     "a member named %s is left out at any depth",
     async (name) => {
@@ -355,54 +357,55 @@ describe("credentials and the computer", () => {
   const ENCODED_BASIC = encodeURIComponent(btoa("a?>:made-up?>"));
   const ENCODED_BEARER = ["AbCd12", "FghIj34"].join("%2F");
   test.each([
-    [`Authorization: Bearer ${PLAIN}`, PLAIN, "Authorization: Bearer <removed>"],
-    [`{"h":"bearer ${PLAIN}"}`, PLAIN, '{"h":"bearer <removed>'],
-    [`Authorization: Basic ${BASIC}, then more`, BASIC, "Authorization: Basic <removed>"],
-    [`Bearer ${KEY}`, KEY, "Bearer <removed>"],
-    [`bEaReR ${PLAIN}`, PLAIN, "bEaReR <removed>"],
-    [`bAsIc ${BASIC}`, BASIC, "bAsIc <removed>"],
-    [`Bearer: ${PLAIN}`, PLAIN, "Bearer <removed>"],
-    [`Bearer="${PLAIN}"`, PLAIN, "Bearer <removed>"],
-    [`Bearer [${PLAIN}]`, PLAIN, "Bearer <removed>"],
-    [`Bearer,${PLAIN}`, PLAIN, "Bearer <removed>"],
-    [`Bearer+${PLAIN}`, PLAIN, "Bearer <removed>"],
-    [`Bearer%09${PLAIN}`, PLAIN, "Bearer <removed>"],
-    [`Bearer%2520${PLAIN}`, PLAIN, "Bearer <removed>"],
-    [`Bearer%20${ENCODED_BEARER}`, ENCODED_BEARER, "Bearer <removed>"],
-    [`Basic ${ENCODED_BASIC}`, ENCODED_BASIC, "Basic <removed>"],
-    [`Bearer token: ${PLAIN}`, PLAIN, "Bearer <removed>"],
-    [`Basic auth ${PLAIN}`, PLAIN, "Basic <removed>"],
-    [`Bearer Basic ${BASIC}`, BASIC, "Bearer <removed>"],
-    [`Bearer\n\n${PLAIN}\n${PLAIN}`, PLAIN, "Bearer <removed>"],
-    [`basically a Bearer ${PLAIN}`, PLAIN, "basically a Bearer <removed>"],
-  ])("everything after an authorization scheme in text goes (%#)", async (text, secret, clean) => {
-    const found = await foundWith({ note: text, [text]: 1 }, text);
+    [`Authorization: Bearer ${PLAIN}`, PLAIN],
+    [`{"h":"bearer ${PLAIN}"}`, PLAIN],
+    [`Authorization: Basic ${BASIC}, then more`, BASIC],
+    [`Bearer ${KEY}`, KEY],
+    [`bEaReR ${PLAIN}`, PLAIN],
+    [`bAsIc ${BASIC}`, BASIC],
+    [`Bearer: ${PLAIN}`, PLAIN],
+    [`Bearer="${PLAIN}"`, PLAIN],
+    [`Bearer [${PLAIN}]`, PLAIN],
+    [`Bearer <${PLAIN}>`, PLAIN],
+    [`Bearer,${PLAIN}`, PLAIN],
+    [`Bearer+${PLAIN}`, PLAIN],
+    [`Bearer%09${PLAIN}`, PLAIN],
+    [`Bearer%2520${PLAIN}`, PLAIN],
+    [`Bearer%5C%22${PLAIN}`, PLAIN],
+    [`Authorization%3ABearer%20${ENCODED_BEARER}`, ENCODED_BEARER],
+    [`Basic ${ENCODED_BASIC}`, ENCODED_BASIC],
+    [`Bearer token: ${PLAIN}`, PLAIN],
+    [`Basic auth ${PLAIN}`, PLAIN],
+    [`Bearer Basic ${BASIC}`, BASIC],
+    [`Bearer\n\n${PLAIN}\n${PLAIN}`, PLAIN],
+    [`basically a Bearer ${PLAIN}`, PLAIN],
+    [`${PLAIN} is the Bearer`, PLAIN],
+    [`https://h.example/x?auth=Bearer ${PLAIN}`, PLAIN],
+    ["Basic authentication", "authentication"],
+  ])("a text or a member's name with an authorization scheme goes whole (%#)", async (text, secret) => {
+    const found = await foundWith({ about: { note: text, [text]: 1 } }, text);
     expectNowhere(found, secret);
-    expect(found.run).toMatchObject({ serverVersion: clean, serverAnswer: { before: { "/api/show": { note: clean, [clean]: 1 } } } });
+    expect(found.run.serverVersion).toBe("<removed>");
+    expect(shownIn(found)).toMatchObject({ about: { note: "<removed>", "<removed>": 1 } });
   });
 
-  test.each([
-    ["Basic authentication", "Basic <removed>"],
-    ["basically the same, bearers too", "basically the same, bearers too"],
-    ["the scheme is Bearer", "the scheme is Bearer"],
-  ])("%p is stored as %p", async (note, stored) => {
-    expect((await foundWith({ note })).run.serverAnswer).toMatchObject({ before: { "/api/show": { note: stored } } });
+  test("a longer word that starts as a scheme does is none", async () => {
+    const note = "basically the same, bearers and basic\u00e9 too";
+    expect(shownIn(await foundWith({ note }))).toMatchObject({ note });
   });
 
-  /** One line of its body holds a scheme's word, where a cut before the key is found would leave the rest. */
-  const KEY_LINES = ["MIIEvAb1".repeat(8), `${"Ab1c".repeat(6)}Basic/${"Cd2e".repeat(6)}`, "Ef3g".repeat(16)];
-  const privateKey = (): string => [["-----BEGIN", "PRIVATE", "KEY-----"].join(" "), ...KEY_LINES, ["-----END", "PRIVATE", "KEY-----"].join(" ")].join("\n");
-  const KEY_PARTS = KEY_LINES.flatMap((line) => line.split("Basic/"));
+  const KEY_LINES = ["MIIEvAb1".repeat(8), "Ab1c".repeat(16), "Ef3g".repeat(16)];
+  const SCHEME_KEY_LINES = [KEY_LINES[0]!, `${"Ab1c".repeat(6)}Basic/${"Cd2e".repeat(6)}`, KEY_LINES[2]!];
+  const privateKey = (lines: readonly string[]): string => [["-----BEGIN", "PRIVATE", "KEY-----"].join(" "), ...lines, ["-----END", "PRIVATE", "KEY-----"].join(" ")].join("\n");
 
   test.each([
-    ["Bearer ", "Bearer <removed>"],
-    ["Basic: ", "Basic <removed>"],
-    ["Bearer x", "Bearer <removed>"],
-    ["key: ", "key: <removed>\nafter"],
-  ])("a private key over several lines after %p goes whole", async (before, stored) => {
-    const found = await foundWith({ note: `${before}${privateKey()}\nafter` });
-    for (const part of KEY_PARTS) expectNowhere(found, part);
-    expect(found.run.serverAnswer).toMatchObject({ before: { "/api/show": { note: stored } } });
+    ["no scheme", "key: ", KEY_LINES, "key: <removed>\nafter"],
+    ["a scheme before it", "Bearer ", KEY_LINES, "<removed>"],
+    ["a scheme's word in its body", "key: ", SCHEME_KEY_LINES, "<removed>"],
+  ])("a private key over several lines with %s goes whole", async (_, before, lines, stored) => {
+    const found = await foundWith({ note: `${before}${privateKey(lines)}\nafter` });
+    for (const part of lines.flatMap((line) => line.split("Basic/"))) expectNowhere(found, part);
+    expect(shownIn(found)).toMatchObject({ note: stored });
   });
 
   test("a credential in a value with a field of its own is stored in none", async () => {
@@ -415,9 +418,9 @@ describe("credentials and the computer", () => {
       "/api/ps": { models: [{ name: "m:1", runner: text }] },
     };
     const found = await detailsOf(standIn(served).url, "m:1");
-    const clean = "x Bearer <removed>";
+    const clean = "<removed>";
     expect(found.build).toEqual({ digest: clean, format: clean, parameterSize: clean, quantization: clean, architecture: clean });
-    expect(found.run).toMatchObject({ serverVersion: clean, serverEngine: clean, sampling: { stop: [`"${clean}`] } });
+    expect(found.run).toMatchObject({ serverVersion: clean, serverEngine: clean, sampling: null });
     for (const secret of [PLAIN, KEY]) expect(JSON.stringify(found)).not.toContain(secret);
 
     const props = { ...(llama()["/props"] as object), default_generation_settings: { params: { temperature: 0.8, max_tokens: 9, hfToken: PLAIN, stop: [text] } } };
@@ -427,18 +430,23 @@ describe("credentials and the computer", () => {
   });
 
   test("a line of Ollama's parameters with a credential's name is stored neither in the answer nor in sampling", async () => {
-    const parameters = [`api_key   ${PLAIN}`, "temperature 1", `  hfToken "${PLAIN}"`, `client_secret=${PLAIN}`, "num_ctx 4096", `private_key ${privateKey()}`, "top_k 40", `api_key ${PLAIN}`].join("\n");
+    const parameters = [`api_key   ${PLAIN}`, "temperature 1", `  hfToken "${PLAIN}"`, `client_secret=${PLAIN}`, "num_ctx 4096", `private_key ${privateKey(KEY_LINES)}`, "top_k 40", `api_key ${PLAIN}`].join("\n");
     const found = await foundWith({ parameters });
-    for (const secret of [PLAIN, ...KEY_PARTS]) expectNowhere(found, secret);
+    for (const secret of [PLAIN, ...KEY_LINES]) expectNowhere(found, secret);
     expect(found.run.sampling).toEqual({ temperature: 1, num_ctx: 4096, top_k: 40 });
+    expect(shownIn(found)).toMatchObject({ parameters: "temperature 1\nnum_ctx 4096\ntop_k 40" });
     expect(JSON.stringify(found)).not.toMatch(/api_key|hfToken|client_secret|private_key/);
   });
 
-  test("a line of Ollama's parameters is cut after an authorization scheme, and the settings around it stay", async () => {
-    const found = await foundWith({ parameters: ["temperature 1", `stop "Bearer [${PLAIN}]" more`, "num_ctx 4096"].join("\n") });
-    expectNowhere(found, PLAIN);
-    expect(found.run.sampling).toEqual({ temperature: 1, stop: ['"Bearer <removed>'], num_ctx: 4096 });
-    expect(found.run.serverAnswer).toMatchObject({ before: { "/api/show": { parameters: 'temperature 1\nstop "Bearer <removed>\nnum_ctx 4096' } } });
+  test.each([
+    ["after a setting's name", `stop "Bearer [${PLAIN}]"`, [PLAIN]],
+    ["before a value on the next line", `stop "Bearer\n${PLAIN}"`, [PLAIN]],
+    ["in a private key's body", `private_key ${privateKey(SCHEME_KEY_LINES)}`, SCHEME_KEY_LINES.flatMap((line) => line.split("Basic/"))],
+  ])("Ollama's parameters with a scheme %s go whole and leave sampling unknown", async (_, line, secrets) => {
+    const found = await foundWith({ parameters: ["temperature 1", line, "num_ctx 4096"].join("\n") });
+    for (const secret of secrets) expectNowhere(found, secret);
+    expect(found.run.sampling).toBeNull();
+    expect(shownIn(found)).toMatchObject({ parameters: "<removed>" });
   });
 
   test.each([
