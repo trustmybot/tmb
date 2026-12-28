@@ -70,7 +70,7 @@ describe("selecting", () => {
     expect([every!.count, every!.box!.checked, every!.box!.mixed]).toEqual(["4 selected", true, null]);
     expect(none!.count).toBe("0 selected");
     expect([off!.count, off!.box!.name, off!.rows[0]!.selected]).toEqual([null, "Select issues", null]);
-    expect(off!.head).toContain("Filter by status");
+    expect(off!.head).toContain("Filter by status and priority");
   });
 
   test("Escape closes an open menu first and then ends selecting, and rows a search leaves out are dropped", async () => {
@@ -126,6 +126,6 @@ describe("changing", () => {
     const views = await page([{ box: true }, { box: true }, { menu: "Mark as", items: ["Backlog"] }, { press: "Cancel" }], "#/issues?state=closed");
     expect(views[2]!.report).toBe("Changed 3 issues");
     expect(["First", "Second", "Third"].map((title) => [issueOf(title).state, issueOf(title).status])).toEqual(Array(3).fill(["open", "backlog"]));
-    expect(views[3]!.head).toContain("Filter by priority");
+    expect(views[3]!.head).toContain("Filter by status and priority");
   });
 });

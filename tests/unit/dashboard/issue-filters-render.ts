@@ -1,15 +1,17 @@
 // Renders the Issues page's list in a DOM of its own process, as data-table-render.ts does, at the
 // address given, then clicks through it, and prints what a user would see after each step as JSON.
 //
-// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync | open | sort | narrow] ['<header width>']
+// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync | pairs | open | sort | narrow | narrow-pair] ['<header width>']
 // With `loaded` it clicks nothing and prints the first view only. With `sync` it then chooses Synced
-// in the Sync filter's menu and prints that view too. With `open` the last row is pinned, and it presses
+// in the Sync filter's menu and prints that view too. With `pairs` it opens each paired filter in turn and prints a view of each open. With `open` the last row is pinned, and it presses
 // and clicks a row and what is on it, and prints where each led. With `sort` it chooses each of the Sort
 // menu's choices in turn and prints a view after each. With `narrow` the header has that width in pixels,
 // and at an address that names no filter it opens one from the More menu by keyboard, leaves it unused, then chooses a value in it.
+// With `narrow-pair` it opens Author and assignee from More at that width, leaves it unused, then chooses an author in it.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { drawnPage } from "./drawn-page.ts";
+import { type PairEl, pairViews, type PairView, pickInPair, takePairStep } from "./filter-pair-driver.ts";
 
 export type IssueRowView = {
   pinned: boolean;
@@ -20,6 +22,9 @@ export type IssueRowView = {
   circle: { status: string | null; name: string | null };
   /** The second line's parts in order, each by its words, or by its name where it is an icon alone. */
   facts: string[];
+  /** The words the second line writes for the eye, without what only a hover or a screen reader says. */
+  seen: string[];
+  age: { tooltip: string | null; said: string | null } | null;
   sync: { status: string | null; words: string; icons: number };
   remote: { text: string; href: string | null; tooltip: string | null; target: string | null; leaves: string | null } | null;
   people: string[];
@@ -44,7 +49,9 @@ export type IssueListView = {
   /** The open menu's name. */
   openMenu: string | null;
   focused: string | null;
-  /** Each filter's button and choices; a mark is its drawing, "" for a slot kept empty and null for no slot. */
+  /** The buttons two filters share, by their two keys. */
+  pairs: Record<string, PairView>;
+  /** Each single filter's button and choices; a mark is its drawing, "" for a slot kept empty and null for no slot. */
   menus: Record<string, { trigger: string; name: string | null; tooltip: string | null; tour: string | null; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean; mark: string | null }>; mark: string | null; fieldIcon: string }>;
   empty: string | null;
   emptyDescription: string | null;
@@ -76,7 +83,7 @@ const choiceName = (choice: El) => Array.from(choice.children).find((part) => pa
 const markIn = (el: El | null) => (el?.querySelector("[data-filter-mark]") as { innerHTML: string } | null | undefined)?.innerHTML ?? null;
 
 /** The widths a browser would give the header's parts, which the DOM under test does not lay out. */
-export const WIDTHS = { search: 90, tabs: 270, icon: 36, inForce: 80, clear: 100, actions: 80 } as const;
+export const WIDTHS = { search: 90, tabs: 270, icon: 36, pair: 50, inForce: 80, clear: 100, actions: 80 } as const;
 
 function layOut(dom: Dom, headerWidth: number): void {
   const widthOf = (el: El): number | null => {
@@ -84,6 +91,7 @@ function layOut(dom: Dom, headerWidth: number): void {
     if (el.parentElement?.hasAttribute("data-list-header")) return headerWidth;
     if (el.children[0]?.getAttribute("role") === "radiogroup") return WIDTHS.tabs;
     if (el.hasAttribute("data-filter-menu")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.icon;
+    if (el.hasAttribute("data-filter-pair")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.pair;
     if (el.hasAttribute("data-more-filters")) return WIDTHS.icon;
     if (el.hasAttribute("data-after-filters")) return el.getAttribute("href") ? WIDTHS.clear : WIDTHS.icon;
     if (el.hasAttribute("data-header-actions")) return WIDTHS.actions;
@@ -109,7 +117,7 @@ async function main(): Promise<void> {
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
   const settle = drawnPage(root);
-  if (only === "narrow") layOut(dom, Number(headerWidth));
+  if (only?.startsWith("narrow")) layOut(dom, Number(headerWidth));
   const rows = JSON.parse(rowsJson) as Array<Record<string, unknown>>;
   const pins = {
     rows: rows.slice(-1),
@@ -120,11 +128,13 @@ async function main(): Promise<void> {
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
   const header = () => root.querySelector("[data-list-header]")!;
   const named = (el: El) => el.getAttribute("aria-label") ?? Array.from(el.children, (child) => child.getAttribute("aria-label")).find((name) => name !== null) ?? "";
+  const seenIn = (el: El): string => (el.classList.contains("sr-only") ? "" : el.children.length === 0 ? (el.textContent ?? "") : Array.from((el as unknown as { childNodes: ArrayLike<El & { nodeType: number }> }).childNodes, (node) => (node.nodeType === 1 ? seenIn(node) : (node.textContent ?? ""))).join(""));
   const rowView = (row: El): IssueRowView => {
     const link = row.querySelector("[data-issue-title] > a")!;
     const circle = row.querySelector("[data-issue-status]")!;
     const sync = row.querySelector("[data-sync-status]")!;
     const remote = all(row, "[data-issue-facts] a")[0];
+    const age = row.querySelector("[data-issue-facts] time");
     return {
       pinned: row.hasAttribute("data-pinned-row"),
       tone: row.getAttribute("data-hover-highlight-tone"),
@@ -132,7 +142,9 @@ async function main(): Promise<void> {
       href: link.getAttribute("href"),
       labels: all(row, "[data-issue-label]").map((label) => label.textContent ?? ""),
       circle: { status: circle.getAttribute("data-issue-status"), name: circle.getAttribute("aria-label") },
-      facts: Array.from(row.querySelector("[data-issue-facts]")!.children, (fact) => [named(fact), fact.textContent].filter(Boolean).join(" ")),
+      facts: Array.from(row.querySelector("[data-issue-facts]")!.children, (fact) => [named(fact), seenIn(fact)].filter(Boolean).join(" ")),
+      seen: Array.from(row.querySelector("[data-issue-facts]")!.children, seenIn),
+      age: age ? { tooltip: age.getAttribute("title"), said: age.querySelector(".sr-only")?.textContent ?? null } : null,
       sync: { status: sync.getAttribute("data-sync-status"), words: sync.getAttribute("aria-label") ?? sync.textContent ?? "", icons: all(sync, "svg[aria-hidden=true]").length },
       remote: remote
         ? { text: remote.textContent ?? "", href: remote.getAttribute("href"), tooltip: remote.getAttribute("title"), target: remote.getAttribute("target"), leaves: remote.querySelector("svg")?.getAttribute("aria-label") ?? null }
@@ -161,7 +173,7 @@ async function main(): Promise<void> {
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
     above: siblingsBefore(root.querySelector(".tmb-card")!).filter((el) => !el.classList.contains("sr-only")).length,
-    header: all(header(), "[role=search], [role=radiogroup], button[aria-haspopup=menu], a, [data-header-actions] > button").map((el) => (el.getAttribute("role") === "search" ? "search" : el.getAttribute("aria-label")) ?? el.textContent ?? ""),
+    header: all(header(), "[role=search], [role=radiogroup], button[aria-haspopup], a, [data-header-actions] > button").map((el) => (el.getAttribute("role") === "search" ? "search" : el.getAttribute("aria-label")) ?? el.textContent ?? ""),
     chips: all(root, "[data-filter-chip]").length,
     clearFilters: all(header(), "a").filter((a) => a.textContent === "Clear filters").length,
     sort: {
@@ -172,13 +184,14 @@ async function main(): Promise<void> {
     more: moreItems()?.map((b) => b.textContent ?? "") ?? null,
     openMenu: all(root, "[role=menu]").find((m) => !m.hasAttribute("hidden"))?.getAttribute("aria-label") ?? null,
     focused: dom.document.activeElement?.getAttribute("aria-label") ?? dom.document.activeElement?.textContent ?? null,
+    pairs: pairViews(root as unknown as PairEl, () => dom.document.activeElement),
     menus: Object.fromEntries(
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,
         {
           trigger: wordsOf(m.querySelector("button")),
           mark: markIn(m.querySelector("button")),
-          fieldIcon: (m.querySelector("button > svg") as unknown as { outerHTML: string }).outerHTML,
+          fieldIcon: (m.querySelector("[data-trigger-icons]") as unknown as { innerHTML: string }).innerHTML,
           name: m.querySelector("button")?.getAttribute("aria-label") ?? null,
           tooltip: m.querySelector("button")?.getAttribute("title") ?? null,
           tour: m.getAttribute("data-tour"),
@@ -202,6 +215,7 @@ async function main(): Promise<void> {
     await settle();
   };
   const pick = async (key: string, name: string) => {
+    if (await pickInPair(root as unknown as PairEl, key, name, settle)) return;
     const menu = root.querySelector(`[data-filter-menu="${key}"]`);
     if (menu?.querySelector("button")?.getAttribute("aria-expanded") !== "true") await click(menu?.querySelector("button"), `${key} filter`);
     await click(all(menu!, "[role=menu] button").find((b) => choiceName(b) === name), `${name} in the ${key} filter`);
@@ -224,12 +238,44 @@ async function main(): Promise<void> {
     out.push(view("sync Synced"));
     return void process.stdout.write(JSON.stringify(out));
   }
+  const pairStep = async (step: Parameters<typeof takePairStep>[2]) => {
+    await takePairStep(root as unknown as PairEl, dom.document.body as unknown as PairEl, step);
+    await settle();
+  };
+  if (only === "pairs") {
+    for (const pair of Object.keys(out[0]!.pairs)) {
+      await pairStep({ pair, open: true });
+      out.push(view(pair));
+      await pairStep({ pair, close: "outside" });
+    }
+    return void process.stdout.write(JSON.stringify(out));
+  }
   if (only === "sort") {
     for (const { name } of view("choices").sort.items) {
       await click(sortMenu().querySelector("button"), "Sort");
       await click(all(sortMenu(), "[role=menuitemradio]").find((b) => b.textContent === name), `${name} in Sort`);
       out.push(view(name));
     }
+    return void process.stdout.write(JSON.stringify(out));
+  }
+  if (only === "narrow-pair") {
+    const pair = "author+assignee";
+    const openPair = async () => {
+      await click(root.querySelector("[data-more-filters] > button"), "More");
+      await click(moreItems()!.find((item) => item.textContent === "Author and assignee"), "Author and assignee in More");
+    };
+    await openPair();
+    out.push(view("opened"));
+    await pairStep({ pair, press: "Escape", on: "Author" });
+    out.push(view("closed"));
+    (dom.document.activeElement as El).blur();
+    await click(dom.document.body, "beside the header");
+    out.push(view("left"));
+    await openPair();
+    await pairStep({ pair, turn: "Author", to: "octocat" });
+    await pairStep({ pair, close: "outside" });
+    await click(dom.document.body, "beside the header");
+    out.push(view("chosen"));
     return void process.stdout.write(JSON.stringify(out));
   }
   if (only === "narrow") {
@@ -281,15 +327,16 @@ async function main(): Promise<void> {
   await goTo(hash);
   await pick("label", "ui");
   out.push(view("label ui"));
-  await pick("label", "dashboard");
+  const labelled = dom.location.hash;
+  await goTo(`${labelled}&label=dashboard`);
   out.push(view("label ui and dashboard"));
-  await pick("label", "dashboard");
+  await goTo(labelled);
   await pick("priority", "High");
   out.push(view("priority High"));
   await goTo(`${dom.location.hash}&sort=title&order=asc`);
   out.push(view("sorted by title"));
-  await pick("label", "ui");
-  out.push(view("label ui unchecked"));
+  await pick("label", "Any label");
+  out.push(view("label any"));
   const clear = all(header(), "a").find((a) => a.textContent === "Clear filters");
   if (!clear) throw new Error("no Clear filters link");
   dom.location.hash = clear.getAttribute("href")!;

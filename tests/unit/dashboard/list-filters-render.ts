@@ -47,6 +47,7 @@ type El = {
   matches(selector: string): boolean;
   children: ArrayLike<El>;
   textContent: string | null;
+  innerHTML: string;
   value?: string;
   id: string;
   dispatchEvent(event: Event): boolean;
