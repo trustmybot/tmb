@@ -4,7 +4,7 @@
 // however many entries there are.
 import type { ReactNode } from 'react';
 import { BORDER, COLUMN_HEADER, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GRAPH_CARD, GRAPH_HEADER, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
-import { codeKind, GraphLegend, type Kind } from './knowledge.tsx';
+import { codeKind, type GraphKind, GraphLegend, GRAPHS, type Kind } from './knowledge.tsx';
 import { type GraphPath, refStep, followed, pathHref } from './navigation.tsx';
 import type { NodeRef } from './types.ts';
 
@@ -23,10 +23,10 @@ export type LevelNode = { key: string; path: string; kind: Kind; name: string; n
 export type LevelSide = { nodes: readonly LevelNode[]; more: number; none: string };
 
 /** `drawn` are the kinds the view's boxes show, which the legend names. */
-export function GraphHeader({ aside, drawn }: { aside?: ReactNode; drawn?: readonly Kind[] }) {
+export function GraphHeader({ graph, aside, drawn }: { graph: GraphKind; aside?: ReactNode; drawn?: readonly Kind[] }) {
   return (
     <header data-tour="code-graph" className={`flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
-      <h2 className="m-0 text-[15px] font-semibold">Code Graph</h2>
+      <h2 className="m-0 text-[15px] font-semibold">{GRAPHS[graph].name}</h2>
       <GraphLegend drawn={drawn} />
       {aside}
     </header>
@@ -47,6 +47,7 @@ export function GraphAndPanel({ panel, panelLabel, centre, children }: { panel: 
 }
 
 type LevelGraphProps = {
+  graph: GraphKind;
   label: string;
   usedBy: LevelSide;
   uses: LevelSide;
@@ -59,13 +60,13 @@ type LevelGraphProps = {
   panelLabel: string;
 };
 
-export function LevelGraph({ label, usedBy, uses, focus, below, drawn, panel, panelLabel }: LevelGraphProps) {
+export function LevelGraph({ graph, label, usedBy, uses, focus, below, drawn, panel, panelLabel }: LevelGraphProps) {
   const left = layoutColumn(usedBy.nodes, usedBy.more);
   const right = layoutColumn(uses.nodes, uses.more);
   const minHeight = Math.max(MIN_H, left.height, right.height);
   return (
     <section aria-label={label} className={GRAPH_CARD}>
-      <GraphHeader drawn={[...drawn, ...[...usedBy.nodes, ...uses.nodes].map(({ kind }) => kind)]} />
+      <GraphHeader graph={graph} drawn={[...drawn, ...[...usedBy.nodes, ...uses.nodes].map(({ kind }) => kind)]} />
       <GraphAndPanel panel={panel} panelLabel={panelLabel} centre="across">
         <div className="relative flow-root" style={{ width: LEVEL_WIDTH, minHeight }}>
           <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0" style={{ width: LEVEL_WIDTH, height: minHeight }}>

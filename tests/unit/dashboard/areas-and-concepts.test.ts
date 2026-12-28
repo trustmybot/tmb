@@ -22,6 +22,7 @@ const { MapLevel } = await import(path.join(CODE, "MapLevel.tsx"));
 const { layoutMap } = await import(path.join(CODE, "mapLayout.ts"));
 const { AreaLevel } = await import(path.join(CODE, "AreaLevel.tsx"));
 const { ConceptLevel } = await import(path.join(CODE, "ConceptLevel.tsx"));
+const { DepGraph } = await import(path.join(CODE, "DepGraph.tsx"));
 const { FileLevel } = await import(path.join(CODE, "FileLevel.tsx"));
 const { FunctionLevel } = await import(path.join(CODE, "FunctionLevel.tsx"));
 const { FolderListing } = await import(path.join(CODE, "FolderListing.tsx"));
@@ -456,7 +457,7 @@ describe("the legend of the icons", () => {
     for (const name of ["Cart", "Seeds"]) {
       const html = conceptPage(name);
       const boxes = iconsIn(canvasOf(html).split("</header>")[1]!);
-      expect(iconsIn(legendOf(html))).toEqual(new Set([...boxes, "stack"]));
+      expect(iconsIn(legendOf(html))).toEqual(new Set([...boxes, "stack", "note"]));
     }
   });
 
@@ -478,10 +479,16 @@ describe("the legend of the icons", () => {
     seed();
     for (const html of [mapPage(), areaPage("shop"), conceptPage("Checkout"), totalFunctionPage()]) {
       const legend = legendOf(html);
-      const described = Array.from(legend.matchAll(/<button type="button" class="[^"]*decoration-dotted[^"]*" aria-describedby="([^"]+)"/g), ([, id]) => id!);
+      const described = Array.from(legend.matchAll(/<button type="button" class="[^"]*" aria-describedby="([^"]+)"/g), ([, id]) => id!);
       expect(described.map((id) => textOf(legend.split(`id="${id}"`)[1]!.split("</div>")[0]!.replace(/^[^>]*>/, "")))).toEqual(TIPS);
-      expect(html).toMatch(/Code Graph<\/h2><ul role="list" aria-label="Icons"/);
+      expect(legend).not.toMatch(/underline|decoration-/);
+      expect(html).toMatch(/<\/h2><ul role="list" aria-label="Icons"/);
     }
+  });
+
+  test("draws an area and a concept each with its own icon, hidden from a screen reader", () => {
+    const legend = legendOf(mapPage(mapOf([])));
+    expect(Array.from(legend.matchAll(/<svg (?=[^>]*aria-hidden="true")[^>]*octicon octicon-([\w-]+)[^]*?<\/svg><span[^>]*>(\w+)</g), ([, icon, word]) => [icon, word])).toEqual([["stack", "Area"], ["note", "Concept"]]);
   });
 
   test("puts the words on one baseline, with or without an icon", () => {
@@ -495,6 +502,36 @@ describe("the legend of the icons", () => {
     const html = mapPage(mapOf(["web", "core"], [["web", "core", 9, 2]]));
     expect(html.indexOf("data-legend")).toBeLessThan(html.indexOf('aria-label="Edge kinds"'));
     expect(html).toContain('aria-label="Edge kinds"');
+  });
+});
+
+describe("the title over a graph", () => {
+  const titleOf = (html: string) => /<header data-tour="code-graph"[^]*?<h2[^>]*>([^<]*)<\/h2>/.exec(html)![1]!;
+
+  test("is Area Graph on the map, inside an area and on a concept", () => {
+    seed();
+    expect([mapPage(), areaPage("shop"), conceptPage("Checkout")].map(titleOf)).toEqual(["Area Graph", "Area Graph", "Area Graph"]);
+  });
+
+  test("is Dependency Graph on a file and on a function", () => {
+    seed();
+    at("#/code?file=src/shop/cart.ts");
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    client.setQueryData(["graph/files?"], { ...read().files(), ...BASE });
+    const file = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(DepGraph, { focus: "src/shop/cart.ts", repo: null })));
+    expect([file, totalFunctionPage()].map(titleOf)).toEqual(["Dependency Graph", "Dependency Graph"]);
+  });
+});
+
+describe("a count of concepts", () => {
+  const countsIn = (html: string) => Array.from(html.matchAll(/<svg (?=[^>]*aria-hidden="true")[^>]*octicon octicon-note[^]*?<\/svg>([^<]*)<\/span>/g), ([, count]) => count);
+
+  test("carries the note icon on an area's card in the map, on the open area's card and on a smaller area's box", () => {
+    seed();
+    expect(countsIn(mapPage())).toEqual(["1 concept", "2 concepts"]);
+    const html = areaPage("shop");
+    expect(countsIn(html.split("data-stats")[1]!.split("</div>")[0]!)).toEqual(["2 concepts"]);
+    expect(countsIn(labelled(html, "section", "Inside shop"))).toEqual(["1 concept"]);
   });
 });
 

@@ -8,7 +8,7 @@ import { Loading } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
 import { ArrowMarkers, EdgeLegend, edgeWidth } from './edges.tsx';
 import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE, CGAP, CHEAD, COLUMN_HEADER, CPAD, GAP, NH, TOP } from './graphStyle.ts';
-import { GraphLegend } from './knowledge.tsx';
+import { GraphLegend, GRAPHS } from './knowledge.tsx';
 import { graphQuery } from './navigation.tsx';
 import { AreaLink, cardLineCount, ConceptCardLines, ConceptList, ConceptTipLines } from './PassingConcepts.tsx';
 import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph, type PassingConcept } from './types.ts';
@@ -623,7 +623,7 @@ function Graph({ data, focusPath, onOpen }: { data: FileGraph; focusPath: string
     <section className={`flex flex-col ${GRAPH_VIEWPORT} ${GRAPH_CARD}`} data-graph-viewport>
       <header data-tour="code-graph" className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
         <div className="flex basis-full flex-wrap items-center gap-x-5 gap-y-1">
-          <h2 className="m-0 text-[15px] font-semibold">Code Graph</h2>
+          <h2 className="m-0 text-[15px] font-semibold">{GRAPHS.dependency.name}</h2>
           <GraphLegend />
         </div>
         <ExpandingSearch

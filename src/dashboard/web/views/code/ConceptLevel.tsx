@@ -18,6 +18,7 @@ export function ConceptLevel({ data, at = currentAddress() }: { data: ConceptDat
   const { icon: Icon, word } = CONCEPT_KINDS[data.kind];
   return (
     <LevelGraph
+      graph="area"
       label={`Steps of ${data.name} and the code around them`}
       usedBy={{ nodes: refNodes(data.usedBy, 'caller', path), more: data.more.usedBy, none: 'Nothing outside it is proven to use it.' }}
       uses={{ nodes: refNodes(data.uses, 'callee', path), more: data.more.uses, none: 'It is proven to use nothing outside it.' }}

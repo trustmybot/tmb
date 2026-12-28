@@ -51,7 +51,7 @@ describe("the file graph's weights", () => {
   });
 
   test("the header explains the icons to the right of its title, as every level does", async () => {
-    expect(await rendered()).toMatch(/Code Graph<\/h2><ul role="list" aria-label="Icons"/);
+    expect(await rendered()).toMatch(/Dependency Graph<\/h2><ul role="list" aria-label="Icons"/);
   });
 
   test("a file in no concept says so in the side panel", async () => {

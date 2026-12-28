@@ -2,14 +2,14 @@
 // kind and a piece of code's by icon and word, the legend of those a view draws, and the search limited to one area.
 import {
   AppsIcon, CircleSlashIcon, CodeIcon, CodescanIcon, CodeSquareIcon, ColumnsIcon, CrossReferenceIcon, DatabaseIcon, DotFillIcon, FileCodeIcon, FileDirectoryIcon, GearIcon, GitMergeIcon, type Icon, KebabHorizontalIcon, KeyIcon, LawIcon,
-  ListOrderedIcon, LockIcon, MentionIcon, NumberIcon, PackageIcon, PaintbrushIcon, PinIcon, PlugIcon, RowsIcon, SearchIcon, StackIcon, TagIcon, TerminalIcon, ToolsIcon, TrashIcon, TypographyIcon, WorkflowIcon, ZapIcon,
+  ListOrderedIcon, LockIcon, MentionIcon, NoteIcon, NumberIcon, PackageIcon, PaintbrushIcon, PinIcon, PlugIcon, RowsIcon, SearchIcon, StackIcon, TagIcon, TerminalIcon, ToolsIcon, TrashIcon, TypographyIcon, WorkflowIcon, ZapIcon,
 } from '@primer/octicons-react';
 import { Fragment } from 'react';
 import { searchedWordsNote } from '../../../../topic-search.ts';
 import { ApiError } from '../../api/index.ts';
 import { AREA_MEANING, CONCEPT_MEANING, freshHref, hashPath, HelpToggletip, hrefWith } from '../../shared/index.ts';
 import { isWholeFile } from './holders.ts';
-import { GRAPH_PATH, LINK } from './navigation.tsx';
+import { GRAPH_PATH, LINK, plural } from './navigation.tsx';
 import type { ConceptKind, ConceptStep } from './types.ts';
 
 export const areaHref = (name: string) => freshHref(GRAPH_PATH, { area: name });
@@ -18,9 +18,15 @@ export const conceptHref = (name: string) => freshHref(GRAPH_PATH, { concept: na
 /** The address's parameter that names the area the search is limited to; `area` names the one shown. */
 export const SEARCH_AREA_PARAM = 'in';
 
+/** The graphs the page draws, by the name over each: the areas and their concepts, and the files and their functions. */
+export const GRAPHS = { area: { name: 'Area Graph' }, dependency: { name: 'Dependency Graph' } } as const;
+export type GraphKind = keyof typeof GRAPHS;
+
 export type Kind = { icon: Icon; word: string };
 
 export const AREA_KIND = { icon: StackIcon, word: 'Area' };
+/** A concept as such, where whether it is a flow or a rule is not what is shown. */
+export const CONCEPT_KIND = { icon: NoteIcon, word: 'Concept' };
 export const NO_AREA_KIND = { icon: CircleSlashIcon, word: 'Files in no area' };
 export const CONCEPT_KINDS: Readonly<Record<ConceptKind, Kind & { many: string; steps: string }>> = {
   flow: { icon: WorkflowIcon, word: 'Flow', many: 'Flows', steps: 'Steps in order' },
@@ -92,12 +98,21 @@ function LegendKind({ kind: { icon: KindIcon, word } }: { kind: Kind }) {
   );
 }
 
+export function ConceptCount({ count }: { count: number }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <CONCEPT_KIND.icon size={11} aria-hidden="true" className="shrink-0" />
+      {plural(count, 'concept')}
+    </span>
+  );
+}
+
 /** The words of the graph, of which an area and a concept tell what they are on request, and those of the kinds a view draws, `drawn`, with their icons. */
 export function GraphLegend({ drawn = [] }: { drawn?: readonly Kind[] }) {
   return (
     <ul role="list" aria-label="Icons" data-legend className="m-0 flex min-w-0 flex-[1_1_16rem] list-none flex-wrap items-baseline gap-x-3.5 gap-y-1 p-0 text-xs text-fg">
       <li><HelpToggletip term={AREA_KIND.word} text={AREA_MEANING}><LegendKind kind={AREA_KIND} /></HelpToggletip></li>
-      <li><HelpToggletip term="Concept" text={CONCEPT_MEANING}>Concept</HelpToggletip></li>
+      <li><HelpToggletip term={CONCEPT_KIND.word} text={CONCEPT_MEANING}><LegendKind kind={CONCEPT_KIND} /></HelpToggletip></li>
       {legendEntries(drawn).map(({ icon, words }) => <li key={words[0]}><LegendKind kind={{ icon, word: words.join(', ') }} /></li>)}
     </ul>
   );

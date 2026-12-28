@@ -12,7 +12,7 @@ import { TOP } from './folders.ts';
 import { ACCENT_BORDER, CHEAD, CPAD, curve, EDGE, EDGE_DIMMED, EDGE_HI, FAINT, FOCUS_CARD, GRAPH_CARD, GROUP_BOX, MUTED, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
 import { holdersOf } from './holders.ts';
 import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, type ConceptGroup, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
-import { AREA_KIND, CONCEPT_KINDS, type Kind, NO_AREA_KIND, SearchedWords } from './knowledge.tsx';
+import { AREA_KIND, CONCEPT_KINDS, ConceptCount, type Kind, NO_AREA_KIND, SearchedWords } from './knowledge.tsx';
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
 import { areaRead, AT_MAP, conceptRead, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
 import { stepBoxKinds, StepBoxes } from './StepBoxes.tsx';
@@ -36,7 +36,7 @@ export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?
   const choices = useColumnChoices(stage);
   return (
     <section aria-label={`What is around and inside ${data.name}`} className={GRAPH_CARD}>
-      <GraphHeader drawn={[...neighbourKinds(data), ...columns.flatMap((column) => kindsIn(column, choices.choiceOf(columnKey(column))))]} />
+      <GraphHeader graph="area" drawn={[...neighbourKinds(data), ...columns.flatMap((column) => kindsIn(column, choices.choiceOf(columnKey(column))))]} />
       <GraphAndPanel panelLabel="Area details" panel={<InsidePanel columns={columns} path={path} />}>
         <AreaStage key={stage} choices={choices} data={data} columns={columns} path={path} />
       </GraphAndPanel>
@@ -118,7 +118,7 @@ function AreaStage({ choices: { choiceOf, choose }, data, columns, path }: { cho
         <div className="line-clamp-3 text-xs">{purpose}</div>
         <div data-stats className={`mt-auto flex flex-wrap gap-x-3 text-[11px] tabular-nums ${MUTED}`}>
           <span>{plural(data.files.length, 'file')}</span>
-          <span>{plural(data.concepts.length, 'concept')}</span>
+          <ConceptCount count={data.concepts.length} />
         </div>
       </div>
       <Neighbours side="uses" area={name} links={uses} x={layout.x} y={layout.usesY} isPointed={isPointed} onPoint={setPointed} />
@@ -278,7 +278,7 @@ function Neighbours({ side, area: name, links, x, y, isPointed, onPoint }: { sid
 }
 
 /** `kind` is the word for the icon, for a screen reader. */
-function BoxLines({ icon: BoxIcon, kind, name, note, children }: { icon: Icon; kind?: string; name: string; note: string; children?: ReactNode }) {
+function BoxLines({ icon: BoxIcon, kind, name, note, children }: { icon: Icon; kind?: string; name: string; note: ReactNode; children?: ReactNode }) {
   return (
     <>
       <BoxIcon size={14} aria-hidden="true" className={`shrink-0 ${MUTED}`} />
@@ -312,7 +312,7 @@ function InsideBoxLink({ box, isOpen, path, mark }: { box: InsideBox; isOpen: bo
       style={{ height: BOX_H }}
     >
       {box.kind === 'area' ? (
-        <BoxLines kind={word} icon={BoxIcon} name={name} note={plural(box.concepts, 'concept')}><span className="flex shrink-0 gap-1.5 text-[11px]">{state}</span></BoxLines>
+        <BoxLines kind={word} icon={BoxIcon} name={name} note={<ConceptCount count={box.concepts} />}><span className="flex shrink-0 gap-1.5 text-[11px]">{state}</span></BoxLines>
       ) : (
         <>
           <BoxIcon size={14} aria-hidden="true" className={`shrink-0 ${MUTED}`} />
