@@ -4,6 +4,7 @@
 // Usage: bun graph-search-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { settledPage } from "../../integration/dashboard/settled.ts";
 
 export type ListState = {
   isOpen: boolean;
@@ -64,7 +65,6 @@ type El = {
 type Dom = {
   KeyboardEvent: new (type: string, init: { key: string; bubbles: boolean }) => Event;
   HTMLInputElement: { prototype: object };
-  IS_REACT_ACT_ENVIRONMENT?: boolean;
   document: { body: El; createElement(tag: string): El };
   location: { hash: string };
 };
@@ -78,11 +78,16 @@ const outside = (area: string, name: string) => ({ ...code(), note: `No concept 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/code" });
   const dom = globalThis as unknown as Dom;
-  dom.IS_REACT_ACT_ENVIRONMENT = true;
-  const held: { url: URL; give: (response: Response) => void }[] = [];
-  globalThis.fetch = ((input: string) => new Promise<Response>((give) => held.push({ url: new URL(input, "http://127.0.0.1/"), give }))) as unknown as typeof fetch;
+  const held: { read: string; give: (response: Response) => void }[] = [];
+  /** The reads with no answer yet: those in `held`, and those the test dropped from it, which never get one. */
+  const unanswered = new Set<string>();
+  globalThis.fetch = ((input: string) => {
+    const read = input.slice("/api/".length);
+    unanswered.add(read);
+    return new Promise<Response>((give) => held.push({ read, give }));
+  }) as unknown as typeof fetch;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ act, createElement }, { createRoot }, { QueryClient, QueryClientProvider }, { GraphSearch }] = await Promise.all([
+  const [{ createElement }, { createRoot }, { QueryClient, QueryClientProvider }, { GraphSearch }] = await Promise.all([
     import("react"),
     import("react-dom/client"),
     import("@tanstack/react-query"),
@@ -92,35 +97,37 @@ async function main(): Promise<void> {
   const page = dom.document.createElement("div");
   dom.document.body.appendChild(page);
   const root = createRoot(page as never);
-  const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 20))));
+  const settle = settledPage(page, client, () => [...unanswered]);
   const inRepo = async (repo: string | null) => {
-    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(GraphSearch, { repo }))));
+    root.render(createElement(QueryClientProvider, { client }, createElement(GraphSearch, { repo })));
     await settle();
   };
   const field = () => page.querySelector("input")!;
   const type = async (value: string) => {
-    if (page.querySelector("input") === null) await act(async () => page.querySelector("button")!.click());
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(field(), value);
-      field().dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    if (page.querySelector("input") === null) {
+      page.querySelector("button")!.click();
+      await settle();
+    }
+    Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(field(), value);
+    field().dispatchEvent(new Event("input", { bubbles: true }));
     await settle();
   };
   const press = async (key: string) => {
-    await act(async () => void field().dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true })));
+    field().dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true }));
     await settle();
   };
   const clickOn = async (label: string) => {
-    await act(async () => page.querySelector(`button[aria-label="${label}"]`)!.click());
+    page.querySelector(`button[aria-label="${label}"]`)!.click();
     await settle();
   };
   const goTo = async (hash: string) => {
-    await act(async () => void (dom.location.hash = hash));
+    dom.location.hash = hash;
     await settle();
   };
   const answer = async (body: unknown, status = 200) => {
     const next = held.shift();
     if (next === undefined) throw new Error("no read waits for an answer");
+    unanswered.delete(next.read);
     next.give(Response.json(body, { status }));
     await settle();
   };
