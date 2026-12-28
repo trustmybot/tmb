@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, type StopCause, writeSetting } from "../../../src/engine/index.ts";
 import type { InsightQuality } from "../../../src/dashboard/web/api/index.ts";
+import { bareModelName, MODEL_PREFIXES, UNKNOWN_GROUP } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { writeGateDecision } from "../../lib/record-rows.ts";
@@ -233,7 +234,7 @@ describe("the page", () => {
     for (const words of ["On 2 tasks with measured runs, too few to compare", "3 runs; 1 run not measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("worker · opus · started");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("5 min · max turns");
-    expect(page!.found["[data-stopped-runs]"]![0]).toContain("asked: sonnet");
+    expect(page!.found["[data-stopped-runs]"]![0]).toContain("reviewer · sonnet · started");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("cause not recorded");
   });
 
@@ -248,4 +249,11 @@ describe("the page", () => {
     for (const title of ["Reviews passed", "Most expensive tasks", "Stopped runs"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
     expect(empty.find((card) => card.startsWith("Gate refusals"))).toContain("1 refusal that names no repo left out");
   });
+});
+
+test("the pages compare a run's two models by the engine's own families and bare names", async () => {
+  // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+  const web = (await import(path.join(REPO_ROOT, "src", "dashboard", "web", "shared", "modelNames.ts"))) as { FAMILY_PREFIXES: unknown; bareModelName(model: string): string };
+  expect(web.FAMILY_PREFIXES).toEqual(MODEL_PREFIXES.filter(({ family }) => family !== UNKNOWN_GROUP).map(({ family, prefixes }) => ({ family, prefixes })));
+  for (const name of ["opus[1m]", "claude-opus-5-6", "anthropic/claude-opus-5-6", "us.anthropic.claude-sonnet-5", "openrouter/openai/gpt-oss:20b", "[x]y"]) expect(web.bareModelName(name)).toBe(bareModelName(name));
 });

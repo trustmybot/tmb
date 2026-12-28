@@ -38,6 +38,14 @@ export function AppLogo({ host, size = 'text', isNamedBeside = false, onApi = fa
   );
 }
 
+/** The app where it stands alone, as in a table's cell or a fact: its logo on the chip, then its name. */
+export const AppName = ({ host }: { host: string }) => (
+  <span className="inline-flex items-center gap-1.5 align-middle whitespace-nowrap">
+    <AppLogo host={host} size="small" isNamedBeside />
+    <span>{hostWords(host)}</span>
+  </span>
+);
+
 /** Text its app's bare logo stands before; an app with no logo is in words, set apart by a dot. */
 export const AfterApp = ({ host, isNamedBeside = false, children }: { host: string | null; isNamedBeside?: boolean; children: ReactNode }) => (
   <>

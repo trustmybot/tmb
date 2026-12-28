@@ -103,6 +103,15 @@ describe("a subagent's chip", () => {
     }
   });
 
+  test("the host's cell is its app's logo on the same chip as the role's, then the app's name in words", () => {
+    const cell = (run: Record<string, unknown>) => renderToStaticMarkup(RUN_COLUMNS.find((c) => c.key === "host")!.cell(run));
+    const html = cell({ role: "worker", host: "claude-code" });
+    expect(html).toMatch(/<span aria-hidden="true" data-app-logo="claude-code" class="[^"]*size-5/);
+    expect(textOf(html)).toBe("Claude Code");
+    expect(textOf(cell({ role: "worker", host: "host-quiet" }))).toBe("Host Quiet");
+    expect(textOf(cell({ role: "worker", host: null }))).toBe("—");
+  });
+
   test("is a named question mark for a maker with no logo here and for a model not recorded", () => {
     for (const [maker, name] of [["unknown", "Logo not available"], ["constructor", "Logo not available"], [null, "Model not recorded"]] as const) {
       const html = byRole({ role: "worker", maker, api: null });

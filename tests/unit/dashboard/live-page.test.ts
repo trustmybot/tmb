@@ -64,7 +64,7 @@ describe("the Live page", () => {
   });
 
   test("the logo stands beside both rows of the heading: the name, then the details", () => {
-    expect(card({ name: "Dashboard" })).toMatch(/<header class="[^"]*\bflex items-center\b[^"]*"><span role="img"[^>]*><svg[^>]*><path[^>]*><\/path><\/svg><\/span><div class="[^"]*"><div class="[^"]*"><h3.*<\/div><p class="text-xs/s);
+    expect(card({ name: "Dashboard" })).toMatch(/<header class="[^"]*\bflex items-center\b[^"]*"><span role="img"[^>]*><svg[^>]*><path[^>]*><\/path><\/svg><\/span><div class="[^"]*"><div class="[^"]*"><h3[^>]*>Dashboard<\/h3><p class="text-xs/s);
   });
 
   test("a planner's card is marked only when its session is billed by the API", () => {
@@ -88,6 +88,31 @@ describe("the Live page", () => {
     const unaddressed = [180, 240].map((minutes) => heading({ name: "Planner", told_by: "address", started_at: ago(minutes) }));
     for (const words of unaddressed) expect(words).toMatch(/^Planner \(started .*\d\d?:\d\d.*\)$/);
     expect(new Set(unaddressed).size).toBe(2);
+    const inOneMinute = (told_by: LiveSession["told_by"]) => ["05", "40"].map((second) => heading({ name: "Planner", told_by, started_at: `2026-12-20T10:00:${second}.000Z` }));
+    for (const told_by of ["second", "app_and_second"] as const) {
+      const [first, second] = inOneMinute(told_by);
+      expect(first).toMatch(/:00:05\b/);
+      expect(second).toMatch(/:00:40\b/);
+    }
+    expect(new Set(inOneMinute("address")).size).toBe(1);
+  });
+
+  test("a planner's card shows its logo, then its words, then its status at the right end, under the words on a narrow page", () => {
+    const shown = render(work({ sessions: [session("A", "codex", { name: "Dashboard", live_by: "recent_event" })] }));
+    const header = /<header.*?<\/header>/s.exec(shown.slice(shown.indexOf("data-live-session")))![0];
+    const places = ["data-app-logo", ">Dashboard</h3>", "last event", "data-live-by"].map((part) => header.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(header).toContain("flex-col gap-x-3 gap-y-1 sm:flex-row");
+  });
+
+  test("an agent's row starts with the small logo in a column as wide as the planner's, then its words, then its status above the time", () => {
+    const row = html.slice(html.indexOf('data-live-run="1"'), html.indexOf('data-live-run="2"'));
+    expect(row).toMatch(/^[^>]*><span class="flex w-10 justify-center"><span [^>]*data-maker-logo="Anthropic" class="[^"]*size-5/);
+    const places = ["data-maker-logo", ">Worker<", "high effort", 'title="Issue"', "data-status-tone", "running for"].map((part) => row.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(row).toContain("sm:flex-col sm:items-end");
   });
 
   test("marks a session whose name reads as the user", () => {
@@ -141,9 +166,9 @@ describe("the Live page", () => {
     const shown = (session: typeof own | null) => render(work({ runs: [run("1", null, { ...planner, author_session: session })], tasks: [task({ run_id: "9", run_role: "planner", run_session: session })] }));
     for (const [session, name] of [[own, "Dashboard"], [null, "Planner"]] as const) {
       const markup = shown(session);
-      const chipAndName = new RegExp(`<span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5[^"]*"><svg[^>]*><path[^>]*></path></svg></span><span class="[^"]*">${name}</span>`);
-      expect(markup.slice(0, markup.indexOf("<table"))).toMatch(chipAndName);
-      expect(markup.slice(markup.indexOf("<table"))).toMatch(chipAndName);
+      const chipThenName = (between: string) => new RegExp(`<span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5[^"]*"><svg[^>]*><path[^>]*></path></svg></span>${between}<span class="[^"]*">${name}</span>`);
+      expect(markup.slice(0, markup.indexOf("<table"))).toMatch(chipThenName('</span><span class="min-w-0"><span class="[^"]*">'));
+      expect(markup.slice(markup.indexOf("<table"))).toMatch(chipThenName(""));
       expect(markup).not.toContain("lucide-cpu");
     }
   });
@@ -237,7 +262,7 @@ describe("the Live page's sessions", () => {
   });
 
   test("in a project of one repo, names a folder below the root and says nothing for the root", () => {
-    expect(note([], { launch_folder: "." })).toMatch(/Connectedstarted /);
+    expect(note([], { launch_folder: "." })).toMatch(/Codexstarted .*Connected/);
     expect(note([], { launch_folder: ".", role: "worker" })).toContain("Worker · started");
     expect(note([], { launch_folder: "src/web" })).toContain("Folder src/web · started");
   });

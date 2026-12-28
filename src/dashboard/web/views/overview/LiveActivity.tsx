@@ -1,6 +1,6 @@
 import { PlayIcon, PulseIcon } from '@primer/octicons-react';
 import type { ActivityRun, WorkDelivery } from '../../api/index.ts';
-import { AuthorChip, AuthorName, Badge, ENTITY_LINK, modelAndApi, hrefFor, inRepo, Loading, pageHref, ReviewedDelivery, runAuthor, useChosenRepo } from '../../shared/index.ts';
+import { AuthorChip, AuthorName, Badge, effortWords, ENTITY_LINK, hrefFor, inRepo, joinedFacts, Loading, pageHref, ReviewedDelivery, runAuthor, RUN_STATUS, runModelText, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? null : String(value));
@@ -32,15 +32,12 @@ function WorkLink({ run }: { run: ActivityRun }) {
 
 function ActivityRow({ run }: { run: ActivityRun }) {
   const author = runAuthor(run);
-  const where = modelAndApi(run);
+  const ranOn = joinedFacts([runModelText(run['model'], run['requested_model']), effortWords(run['effort']), text(run['api'])]);
   return (
     <BoxRow data-run={String(run['id'])} data-running={run.running} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-      <span className="mt-0.5">
-        <Badge value={run.running ? 'running' : (run['outcome'] ?? 'ended')} />
-      </span>
-      <span className="min-w-0">
+      <AuthorChip author={author} size="medium" />
+      <span className="min-w-0 self-center">
         <span className="flex min-w-0 items-center gap-1.5 font-semibold text-fg">
-          <AuthorChip author={author} />
           <span className="max-w-1/2 shrink-0 truncate">
             <AuthorName author={author} />
           </span>
@@ -49,17 +46,18 @@ function ActivityRow({ run }: { run: ActivityRun }) {
             <WorkLink run={run} />
           </span>
         </span>
-        {where && <span className="block truncate text-xs text-fg-muted">{where}</span>}
+        {ranOn && <span className="block truncate text-xs text-fg-muted">{ranOn}</span>}
       </span>
-      <span className="col-start-2 text-xs text-fg-muted sm:col-start-auto sm:mt-0.5 sm:text-right">
+      <span className={RUN_STATUS}>
+        <Badge value={run.running ? 'running' : (run['outcome'] ?? 'ended')} />
         {run.running ? (
           <span className="text-sm text-fg">
             <Elapsed since={run['started_at']} />
           </span>
         ) : (
-          <>
+          <span>
             ended <RelativeTime value={run['ended_at']} />
-          </>
+          </span>
         )}
       </span>
     </BoxRow>

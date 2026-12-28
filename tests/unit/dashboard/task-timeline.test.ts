@@ -213,11 +213,12 @@ describe("the Runs & Gates container", () => {
 
   test("shows a worker run's facts and link, and running with no length while it has no end", () => {
     const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", maker: "Anthropic", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", usage: { total: 48_563, kinds: [{ kind: "input", tokens: 1_200 }, { kind: "cache read", tokens: 47_363 }] } })] });
-    for (const text of ["Work 1", "stopped", "max turns", 'data-maker-logo="Anthropic"', "opus (asked: best)", "took 30 min", "tmb-worker", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
+    for (const text of ["Work 1", "stopped", "max turns", 'data-maker-logo="Anthropic"', "opus", "took 30 min", "tmb-worker", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
+    expect(done).not.toMatch(/asked|best/);
     const open = html({ runs: [run("w1", "10:00", null)] });
     expect(open).toContain("running");
     expect(open).not.toContain("took");
-    expect(html({ runs: [run("w1", "10:00", null, { model: null, requested_model: "sonnet" })] })).toContain("asked: sonnet");
+    expect(html({ runs: [run("w1", "10:00", null, { model: null, requested_model: "sonnet" })] })).toMatch(/\bsonnet\b/);
   });
 });
 

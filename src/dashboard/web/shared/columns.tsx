@@ -1,10 +1,11 @@
 import type { Row } from '../api/index.ts';
 import type { Column } from './DataTable.tsx';
 import { RelativeTime } from '../ui/index.ts';
-import { AppLogo } from './AppLogo.tsx';
+import { AppName } from './AppLogo.tsx';
 import { AuthorCell, authorOf, runAuthor } from './Author.tsx';
 import { Badge } from './Badge.tsx';
 import { exactCount } from './counts.ts';
+import { isClearlyAnotherModel } from './modelNames.ts';
 import { pageHref } from './route.ts';
 import { runTokenTotal, runUsage, TokenFigure } from './usage.tsx';
 
@@ -87,11 +88,13 @@ export const modelTokensCell = (key: string) => (r: Row) => {
 
 const textCell = (key: string) => (r: Row) => (r[key] === null || r[key] === undefined || r[key] === '' ? MUTED_DASH : String(r[key]));
 
-/** The model a run ran on, with the requested one when it differs: "claude-sonnet-5-5 (asked: sonnet)"; "asked: sonnet" until its host reports one; null when neither is known. */
+const nameOf = (model: unknown): string | null => (typeof model === 'string' && model !== '' ? model : null);
+
+/** The model a run ran on, else the one requested until its host reports one; both, as "claude-sonnet-5-6, opus requested", when they clearly differ; null when neither is known. */
 export function runModelText(model: unknown, requested: unknown): string | null {
-  const ran = typeof model === 'string' && model !== '' ? model : null;
-  const asked = typeof requested === 'string' && requested !== '' && requested !== ran ? `asked: ${requested}` : null;
-  return ran !== null && asked !== null ? `${ran} (${asked})` : (ran ?? asked);
+  const ran = nameOf(model);
+  const wanted = nameOf(requested);
+  return ran !== null && wanted !== null && isClearlyAnotherModel(ran, wanted) ? `${ran}, ${wanted} requested` : (ran ?? wanted);
 }
 
 const MODEL_NOT_RECORDED = 'The model was not recorded for this run';
@@ -112,10 +115,10 @@ export const runDurationCell = (r: Row) => {
   return Number.isNaN(started) || Number.isNaN(ended) ? MUTED_DASH : durationText(ended - started);
 };
 
-/** The app a run ran on, by its logo. */
+/** The app a run ran on. */
 const hostCell = (r: Row) => {
   const host = runAuthor(r).agent!.host;
-  return host ? <AppLogo host={host} /> : MUTED_DASH;
+  return host ? <AppName host={host} /> : MUTED_DASH;
 };
 
 export const TASK_TITLE_COLUMN: Column = { key: 'task_title', header: 'Task', cell: entityLink('task', 'task_id', 'task_title'), truncate: true };

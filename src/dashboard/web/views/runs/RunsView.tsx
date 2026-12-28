@@ -4,7 +4,7 @@ import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Int
 import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
-  AppLogo,
+  AppName,
   type Author,
   AuthorCell,
   Badge,
@@ -274,7 +274,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
   { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : r['delivery'] ? <ReviewedDelivery delivery={r['delivery'] as WorkDelivery} /> : taskCell(r)) },
   localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
-  localOnly({ key: 'host', header: 'Host', cell: (r) => (r['host'] ? <AppLogo host={String(r['host'])} /> : muted(null)), hideBelow: '3xl' }),
+  localOnly({ key: 'host', header: 'Host', cell: (r) => (r['host'] ? <AppName host={String(r['host'])} /> : muted(null)), hideBelow: '3xl' }),
   localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
   localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'xl' })),
   localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'laptop' }),

@@ -1154,9 +1154,9 @@ describe("quality", () => {
     expect(markup).toContain('<svg role="group"');
   });
 
-  test("a stopped run whose model its host never reported shows it as asked for", () => {
+  test("a stopped run whose model its host never reported shows the requested one", () => {
     const read = { ...quality, stoppedRuns: { ...quality.stoppedRuns, runs: { ...quality.stoppedRuns.runs, rows: quality.stoppedRuns.runs.rows.map((r: object) => ({ ...r, requestedModel: "sonnet" })) } } };
-    expect(map.stoppedRunList(read).runs.map((r: { model: string }) => r.model)).toEqual(["asked: sonnet"]);
+    expect(map.stoppedRunList(read).runs.map((r: { model: string }) => r.model)).toEqual(["sonnet"]);
   });
 
   test("stopped runs say what was not measured or recorded, and link a run with no task to Runs & Gates", () => {

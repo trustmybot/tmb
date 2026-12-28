@@ -61,6 +61,12 @@ describe("Needs attention", () => {
     expect(html).toContain("<time");
   });
 
+  test("every row takes the one set of columns, so the titles line up whatever the statuses say", () => {
+    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("issue", "decision_waits", "I9")], error: null } }));
+    expect(html).toMatch(/data-attention-rows="" class="grid [^"]*@lg:grid-cols-\[auto_minmax\(0,1fr\)_auto\]"/);
+    expect(html.match(/data-attention="\w+"[^>]*class="[^"]*col-span-full grid grid-cols-subgrid/g)).toHaveLength(2);
+  });
+
   test("work on a feature branch reads as a delivery, by its pull request or by the issues it serves, and never names the branch", () => {
     const rowOf = (delivery: Delivery) => renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("feature", "review_failed", "F1"), work_name: "feat/one", delivery }], error: null } }));
     const pullRequest = rowOf({ pull_request: { id: "P1", title: null, url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 2 });
@@ -145,9 +151,19 @@ describe("Live activity", () => {
     expect(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("g", true)], error: null } }))).not.toMatch(/API|data-api-border/);
   });
 
-  test("a run whose model is not reported yet shows it as asked for, not as run on", () => {
+  test("a run whose model is not reported yet shows the requested one by itself", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("d", true, { model: null, requested_model: "sonnet" })], error: null } }));
-    expect(textOf(html)).toContain("asked: sonnet");
+    expect(textOf(html, "|")).toContain("|sonnet|");
+  });
+
+  test("a row is its large logo, then its role and work over its model, effort and API, then its status above its time", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("h", true, { effort: "high", api: "Anthropic API" })], error: null } }));
+    const row = html.slice(html.indexOf("data-run="));
+    expect(row).toMatch(/^[^>]*><span [^>]*data-maker-logo="Anthropic" class="[^"]*size-10/);
+    const places = ["data-maker-logo", ">worker<", ">Task h<", ">opus · high effort · Anthropic API<", "data-status-tone", "running for"].map((part) => row.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(row).toContain("sm:flex-col sm:items-end");
   });
 
   test("a run with no host or model shows neither, and a run on no task says so", () => {

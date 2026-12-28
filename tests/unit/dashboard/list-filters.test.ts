@@ -441,10 +441,10 @@ describe("the Runs & Gates page", () => {
     ]);
   });
 
-  test("a run's Model cell names an unreported model as asked for", () => {
+  test("a run's Model cell shows the requested model while none is reported", () => {
     const cell = columns.find((c) => c.key === "model")!.cell!;
     const unresolved = { ...rows[2]!, requested_model: "sonnet" };
-    expect(renderToStaticMarkup(cell(unresolved) as ReactElement)).toContain(">asked: sonnet<");
+    expect(renderToStaticMarkup(cell(unresolved) as ReactElement)).toContain(">sonnet<");
     expect(renderToStaticMarkup(cell(rows[2]!) as ReactElement)).toContain("—");
   });
 

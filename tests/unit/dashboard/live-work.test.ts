@@ -99,6 +99,18 @@ describe("the Live read", () => {
     expect(live().sessions.map((s) => [s.address, s.told_by, s.started_at]).sort()).toEqual(starts.map((at) => [null, "address", at]));
   });
 
+  test("two sessions of one name on one app with no address are told by the second only when they started in one minute", () => {
+    const open = (id: string, at: string, name: string) => {
+      setSystemTime(new Date(at));
+      store.sessions.setHostName(HUMAN, store.openSession({ host: "codex", hostSessionId: id, role: "planner" }), name);
+    };
+    open("a", "2026-12-20T10:00:05.000Z", "Fix login");
+    open("b", "2026-12-20T10:00:40.000Z", "Fix login");
+    open("c", "2026-12-20T10:01:10.000Z", "Fix login");
+    open("d", "2026-12-20T10:00:06.000Z", "Other");
+    expect(live().sessions.map((s) => [s.started_at.slice(11, 19), s.told_by]).sort()).toEqual([["10:00:05", "second"], ["10:00:06", "name"], ["10:00:40", "second"], ["10:01:10", "address"]]);
+  });
+
   test("a session a clear ended, which a run still names, has the name of the one that carries it on", () => {
     const { session, worker, planner } = openSession("claude-code");
     store.sessions.setHostName(planner, session, "Planner");

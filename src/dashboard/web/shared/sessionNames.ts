@@ -1,6 +1,6 @@
 // The words for a session, beside its app's logo or alone where only plain text fits.
 import type { NamedSession } from '../api/index.ts';
-import { dayAndClock } from './dayAndClock.ts';
+import { clockTime, clockTimeWithSeconds, dayAndClock } from './dayAndClock.ts';
 import { hostWords } from './hosts.ts';
 import { capitalized } from './taskState.ts';
 
@@ -41,10 +41,11 @@ export function isAppInWords(session: NamedSession): boolean {
   return name === null || saysApp(name, hostWords(session.host));
 }
 
-/** What tells it from another session of its name on its app: its address, else when it started. */
+/** What tells it from another session of its name on its app: its address, else when it started, to the second where the minute is not enough. */
 function besideWords({ told_by, address, started_at }: NamedSession): string[] {
-  if (told_by !== 'address' && told_by !== 'app_and_address') return [];
-  return [address ?? `started ${dayAndClock(new Date(started_at), new Date())}`];
+  if (told_by === 'name' || told_by === 'app') return [];
+  const clock = told_by === 'second' || told_by === 'app_and_second' ? clockTimeWithSeconds : clockTime;
+  return [address ?? `started ${dayAndClock(new Date(started_at), new Date(), clock)}`];
 }
 
 const nameOrApp = (session: NamedSession): string => {
@@ -57,6 +58,6 @@ export const sessionWords = (session: NamedSession): string => named(nameOrApp(s
 
 /** A session where only plain text fits: its words, with its app in parentheses when another app has a session of that name. */
 export function sessionText(session: NamedSession): string {
-  const isAppTold = (session.told_by === 'app' || session.told_by === 'app_and_address') && !isAppInWords(session);
+  const isAppTold = (session.told_by === 'app' || session.told_by.startsWith('app_and_')) && !isAppInWords(session);
   return named(nameOrApp(session), [...(isAppTold ? [hostWords(session.host)] : []), ...besideWords(session)]);
 }

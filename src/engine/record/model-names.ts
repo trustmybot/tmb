@@ -4,7 +4,7 @@
 /** The vendor or family of a model whose name tells none, a group of its own. */
 export const UNKNOWN_GROUP = "unknown";
 /** How model names begin, a whole part of the name up to a hyphen, by vendor and family; the first that fits names both. The bare ones are the hosts' own short names. */
-const MODEL_PREFIXES: ReadonlyArray<{ prefixes: readonly string[]; vendor: string; family: string }> = [
+export const MODEL_PREFIXES: ReadonlyArray<{ prefixes: readonly string[]; vendor: string; family: string }> = [
   ...["Opus", "Sonnet", "Haiku", "Fable", "Mythos"].map((family) => ({ prefixes: [`claude-${family.toLowerCase()}`, family.toLowerCase()], vendor: "Anthropic", family: `Claude ${family}` })),
   { prefixes: ["claude"], vendor: "Anthropic", family: UNKNOWN_GROUP },
   { prefixes: ["gpt"], vendor: "OpenAI", family: "GPT" },
@@ -28,5 +28,8 @@ const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
 /** A variant's suffix on a model's name, such as the `[1m]` of `opus[1m]`. */
 const BRACKETED_SUFFIX = /\[[^\]]*\]$/;
 
+/** A model's name without a reseller's prefix or a variant's bracketed suffix. */
+export const bareModelName = (model: string): string => model.replace(RESELLER_PREFIX, "").replace(BRACKETED_SUFFIX, "");
+
 /** The vendor that made a model, whoever served it; `UNKNOWN_GROUP` when its name tells none. */
-export const makerOf = (model: string | null): string => vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "").replace(BRACKETED_SUFFIX, "") ?? null).vendor;
+export const makerOf = (model: string | null): string => vendorAndFamilyOf(model === null ? null : bareModelName(model)).vendor;

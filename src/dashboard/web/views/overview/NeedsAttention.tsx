@@ -14,9 +14,12 @@ const USER_ACTION: Partial<Record<AttentionEntry['cause'], string>> = {
 
 const NAME_LINK = 'break-words font-semibold text-fg hover:text-accent hover:underline';
 
+/** The columns every row shares, the status's as wide as the longest one; in a narrow card each row is stacked. */
+const ATTENTION_COLUMNS = 'grid grid-cols-[minmax(0,1fr)] gap-x-3 @lg:grid-cols-[auto_minmax(0,1fr)_auto]';
+
 function AttentionRow({ entry }: { entry: AttentionEntry }) {
   return (
-    <BoxRow data-attention={entry.cause} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+    <BoxRow data-attention={entry.cause} className="col-span-full grid grid-cols-subgrid items-start gap-y-1">
       <span className="mt-0.5">
         <Badge value={entry.cause} />
       </span>
@@ -29,7 +32,7 @@ function AttentionRow({ entry }: { entry: AttentionEntry }) {
           {entry.delivery?.pull_request === null ? ` · ${NOT_IN_PULL_REQUEST}` : null} · {USER_ACTION[entry.cause] ?? `resolve with ${entry.resolved_by}`}
         </span>
       </span>
-      <span className="col-start-2 text-xs text-fg-muted sm:col-start-auto sm:mt-0.5">
+      <span className="text-xs text-fg-muted @lg:mt-0.5">
         <RelativeTime value={entry.at} />
       </span>
     </BoxRow>
@@ -55,10 +58,12 @@ export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Err
       ) : q.data.length === 0 ? (
         <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task or review, stale review, unmet or missing outcome, missed close, unanswered edit or tick by somebody else, or decision that waits for the user." />
       ) : (
-        <div>
-          {q.data.map((entry) => (
-            <AttentionRow key={`${entry.work_id} ${entry.cause} ${entry.revision}`} entry={entry} />
-          ))}
+        <div className="@container">
+          <div data-attention-rows="" className={ATTENTION_COLUMNS}>
+            {q.data.map((entry) => (
+              <AttentionRow key={`${entry.work_id} ${entry.cause} ${entry.revision}`} entry={entry} />
+            ))}
+          </div>
         </div>
       )}
     </Box>

@@ -246,7 +246,7 @@ describe("an issue's page reads its tasks grouped by pull request", () => {
     const [group] = task_groups as Array<{ pull_request: unknown; tasks: unknown[] }>;
     expect(group!.pull_request).toEqual({ id: first, number: 21, title: "Round 21", state: "merged", url: `https://${REMOTE}/pull/21`, draft: false, merged: true, opened_at: firstAt, merged_at: firstAt });
     expect(group!.tasks).toEqual(queries.pullRequestDetail(first)!.tasks);
-    expect(group!.tasks[0]).toMatchObject({ id: early, title: "Early", state: "done", commit_sha: "c1", host: null, model: null, issue: { id: issue, title: "The goal", state: "open" } });
+    expect(group!.tasks[0]).toMatchObject({ id: early, title: "Early", state: "done", commit_sha: "c1", maker: null, api: null, model: null, issue: { id: issue, title: "The goal", state: "open" } });
     expect(Date.parse((group!.tasks[0] as { closed_at: string }).closed_at)).toBeLessThan(Date.parse(firstAt));
   });
 

@@ -22,6 +22,12 @@ export const ENTRY_INSET = 'px-4 py-2';
 /** What an agent ran on, as one fact: its model, then the API that billed it; null when the record names neither. */
 export const modelAndApi = (run: Row): string | null => joinedFacts([runModelText(run['model'], run['requested_model']), (run['api'] ?? null) as string | null]) || null;
 
+/** The effort a run ran at, as a fact; null when the record names none. */
+export const effortWords = (effort: unknown): string | null => (typeof effort === 'string' && effort !== '' ? `${effort} effort` : null);
+
+/** Where an agent run's row has its status, then its time: a column at the row's right end, or a line under its words on a narrow page. */
+export const RUN_STATUS = 'col-start-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted sm:col-start-auto sm:flex-col sm:items-end';
+
 type RailEntryProps = {
   marker: ReactNode;
   /** Draws the line to the next entry and leaves room for it. */

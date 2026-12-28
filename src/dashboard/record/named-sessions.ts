@@ -1,14 +1,14 @@
 // Who a session is to a person: the name its host shows, its address and its host, and what tells it from another session of that name;
 // and what the run of an agent that is no planner ran on.
-import { type Actor, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
+import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
 import { NOT_RECORDED, type RanOn, ranOn } from "./ran-on.ts";
 
 /**
  * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
  * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
- * One with no address is told by `started_at` in its place. `on_api` says that it is billed by the API.
+ * One with no address is told by `started_at` in its place, to the `second` when another with none started in the same minute. `on_api` says that it is billed by the API.
  */
-export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address"; on_api: boolean };
+export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address" | "second" | "app_and_second"; on_api: boolean };
 
 /** Two names that differ only in case, spaces or marks are one to a reader. */
 function nameKey({ hostName, name, host }: Session): string {
@@ -16,10 +16,16 @@ function nameKey({ hostName, name, host }: Session): string {
   return oneWordName(shown) || shown;
 }
 
-function toldBy({ host }: Session, namesakes: readonly Session[]): NamedSession["told_by"] {
-  const isOnApp = namesakes.some((other) => other.host === host);
+const minuteOf = ({ startedAt }: Session): number => Math.floor(Date.parse(startedAt) / MINUTE_MS);
+
+const readsAlikeToTheMinute = (one: Session, other: Session): boolean => one.name === null && other.name === null && minuteOf(one) === minuteOf(other);
+
+function toldBy(session: Session, namesakes: readonly Session[]): NamedSession["told_by"] {
+  const { host } = session;
+  const onApp = namesakes.filter((other) => other.host === host);
   const isElsewhere = namesakes.some((other) => other.host !== host);
-  if (isOnApp) return isElsewhere ? "app_and_address" : "address";
+  if (onApp.some((other) => readsAlikeToTheMinute(session, other))) return isElsewhere ? "app_and_second" : "second";
+  if (onApp.length > 0) return isElsewhere ? "app_and_address" : "address";
   return isElsewhere ? "app" : "name";
 }
 
