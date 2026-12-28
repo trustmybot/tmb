@@ -1,5 +1,5 @@
 // The entry point to a list page's filters: the filter bar, a list's own header, their menus, and the search, filters and sort kept in the address. Files outside shared/filters/ import it only through this file.
-export { ANY_VALUE, applyFilters, byOptionName, type ChoiceChange, chosenTab, chosenValues, type FacetOption, facetOptions, type FilterChoice, type FilterField, type FilterPair, type ListField, listValues, matchesSearch, NO_VALUE, type NumberField, paramValues, occurringOptions, readChoice, type TabField, tabCounts, textValues, valueName } from './facets.ts';
+export { ANY_VALUE, applyFilters, byOptionName, type ChoiceChange, chosenTab, chosenValues, type FacetOption, facetOptions, type FilterChoice, type FilterField, type FilterPair, type FilterWheels, type ListField, listValues, matchesSearch, NO_VALUE, type NumberField, paramValues, occurringOptions, readChoice, type TabField, tabCounts, textValues, valueName } from './facets.ts';
 export { BILLING_FIELD } from './billing.ts';
 export { chosenWords, CHIP, CHIP_CLEAR, CLEAR_ALL, FilterBar, FilteredEmpty } from './FilterBar.tsx';
 export { type ChangeChoice, type ChangeHeld, ChangeMenu, type ListEdits } from './ChangeMenu.tsx';

@@ -9,7 +9,10 @@ export const BAR_BUTTON =
 
 export const MENU_POPOVER = 'absolute top-full z-50 mt-1.5 max-h-[60vh] overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)';
 
-/** A value in force, shown beside the icon and cut when long, with what is drawn before it. */
+/** The one width every filter's menu is cut to. */
+export const FILTER_MENU_WIDTH = 'max-w-[min(var(--tmb-filter-menu-width),calc(100vw-2rem))]';
+
+/** A value in force, cut when long, with what is drawn before it; one with no mark keeps the button's icon before it. */
 export interface ShownValue {
   text: string;
   mark?: ReactNode;
@@ -17,8 +20,7 @@ export interface ShownValue {
 
 interface IconTriggerProps {
   ref: RefObject<HTMLButtonElement | null>;
-  /** Several stand close together, as one button's. */
-  icons: readonly FieldIcon[];
+  icon: FieldIcon;
   /** The tooltip and accessible name, with the values in full. */
   name: string;
   values: readonly ShownValue[];
@@ -31,13 +33,20 @@ interface IconTriggerProps {
   onKeyDown: (e: KeyboardEvent) => void;
 }
 
-export function IconTrigger({ ref, icons, name, values, opens, open, controls, disabled, tour, onClick, onKeyDown }: IconTriggerProps) {
+export function IconTrigger({ ref, icon: TriggerIcon, name, values, opens, open, controls, disabled, tour, onClick, onKeyDown }: IconTriggerProps) {
   const width = values.length > 1 ? 'max-w-24 in-[[data-list-header=compact]]:max-w-14' : 'max-w-32 in-[[data-list-header=compact]]:max-w-20';
+  const iconAt = Math.max(0, values.findIndex(({ mark }) => !mark));
+  const hasIcon = values.length === 0 || values.some(({ mark }) => !mark);
+  const triggerIcon = hasIcon && (
+    <span aria-hidden="true" data-trigger-icon="" className="inline-flex shrink-0 items-center">
+      <TriggerIcon size={16} aria-hidden="true" className="shrink-0" />
+    </span>
+  );
   return (
     <button
       ref={ref}
       type="button"
-      className={`${BAR_BUTTON} ${values.length > 0 || icons.length > 1 ? 'px-2' : ''}`}
+      className={`${BAR_BUTTON} ${values.length > 0 ? 'px-2' : ''}`}
       aria-label={name}
       title={name}
       disabled={disabled}
@@ -48,15 +57,12 @@ export function IconTrigger({ ref, icons, name, values, opens, open, controls, d
       onClick={onClick}
       onKeyDown={onKeyDown}
     >
-      <span aria-hidden="true" data-trigger-icons="" className="inline-flex shrink-0 items-center gap-0.5">
-        {icons.map((TriggerIcon, i) => (
-          <TriggerIcon key={i} size={16} aria-hidden="true" className="shrink-0" />
-        ))}
-      </span>
+      {values.length === 0 && triggerIcon}
       {values.map(({ text, mark }, i) => (
         <Fragment key={i}>
           {i > 0 && <span aria-hidden="true">·</span>}
           {mark}
+          {i === iconAt && triggerIcon}
           <span className={`${width} truncate font-semibold text-fg`}>{text}</span>
         </Fragment>
       ))}
@@ -72,16 +78,18 @@ export interface IconMenuProps {
   menuName: string;
   value?: ShownValue | null;
   disabled?: boolean;
+  /** The class that caps how wide the menu grows; the window alone when left out. */
+  widthCap?: string;
   children: ReactNode;
 }
 
-export function IconMenu({ state: { open, setOpen, trigger, menu, onTriggerKey, onMenuKey }, icon, name, menuName, value, disabled, children }: IconMenuProps) {
+export function IconMenu({ state: { open, toggle, trigger, menu, onTriggerKey, onMenuKey }, icon, name, menuName, value, disabled, widthCap = 'max-w-[calc(100vw-1.5rem)]', children }: IconMenuProps) {
   const id = useId();
   const left = usePopoverLeft(open, trigger, () => menu.current);
   return (
     <>
-      <IconTrigger ref={trigger} icons={[icon]} name={name} values={value ? [value] : []} opens="menu" open={open} controls={id} disabled={disabled} onClick={() => setOpen(!open)} onKeyDown={onTriggerKey} />
-      <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max max-w-[calc(100vw-1.5rem)]`}>
+      <IconTrigger ref={trigger} icon={icon} name={name} values={value ? [value] : []} opens="menu" open={open} controls={id} disabled={disabled} onClick={toggle} onKeyDown={onTriggerKey} />
+      <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max ${widthCap}`}>
         {children}
       </div>
     </>

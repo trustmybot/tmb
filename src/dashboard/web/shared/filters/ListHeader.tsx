@@ -7,10 +7,10 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 're
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
 import { ExpandingSearch, MENU_ITEM } from '../../ui/index.ts';
-import { facetOptions, type FieldIcon, type FilterField, type FilterPair, type PairedFields, pairedFields } from './facets.ts';
+import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, type WheelFields } from './facets.ts';
 import { CLEAR_ALL } from './FilterBar.tsx';
 import { FilterMenu } from './FilterMenu.tsx';
-import { FilterPairMenu, pairName } from './FilterPairMenu.tsx';
+import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
 import { queryHref } from './hashQuery.ts';
 import { type HeaderLayout, headerLayout } from './headerLayout.ts';
 import { IconMenu } from './IconMenu.tsx';
@@ -23,8 +23,6 @@ export interface HeaderButton {
   key: string;
   label: string;
   icon: FieldIcon;
-  /** The second filter's icon, for a button two filters share. */
-  pairIcon?: FieldIcon;
   /** It always stands in the header, as a filter in force does. */
   isKept?: boolean;
   disabled?: boolean;
@@ -45,8 +43,8 @@ export interface ListHeaderProps {
   list: ListQuery;
   /** The filters, in the order their buttons stand. */
   filters: readonly FilterField[];
-  /** The filters that share one button, in the place of whichever of the two stands first. */
-  pairs?: readonly FilterPair[];
+  /** The filters chosen by wheel picker, each pair in the place of whichever of its two stands first; the others are drop-down lists. */
+  wheels?: readonly FilterWheels[];
   /** The rows the search leaves, which the menus count. */
   rows: readonly Row[];
   searchLabel: string;
@@ -70,16 +68,12 @@ function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[];
     if (onPress) onPress();
     else onPick(key);
   };
-  const hasPair = buttons.some(({ pairIcon }) => pairIcon);
   return (
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
       <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
         {buttons.map((button) => (
           <button key={button.key} type="button" role="menuitem" tabIndex={-1} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
-            <span aria-hidden="true" className={`inline-flex shrink-0 items-center gap-0.5 text-fg-muted ${hasPair ? 'w-7.5' : ''}`}>
-              <button.icon size={14} aria-hidden="true" className="shrink-0" />
-              {button.pairIcon && <button.pairIcon size={14} aria-hidden="true" className="shrink-0" />}
-            </span>
+            <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>
         ))}
@@ -108,7 +102,7 @@ function useButtonInUse(buttons: { current: HTMLElement | null }) {
   return [inUse, setInUse] as const;
 }
 
-export function ListHeader({ list, filters, pairs = [], rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
+export function ListHeader({ list, filters, wheels = [], rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
   const row = useRef<HTMLDivElement>(null);
   const selectBox = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
@@ -124,39 +118,37 @@ export function ListHeader({ list, filters, pairs = [], rows, searchLabel, searc
     isKept: isInForce(field),
     render: (menu) => <FilterMenu key={field.key} iconOnly field={field} options={facetOptions(rows, list.narrowing, list.choice, field)} chosen={list.choice[field.key] ?? []} onChange={(values) => list.setValues(field, values)} {...menu} />,
   });
-  const pairButton = (fields: PairedFields): HeaderButton => {
+  const wheelButton = (fields: WheelFields, icon: FieldIcon): HeaderButton => {
     const key = fields.map((field) => field.key).join('+');
     return {
       key,
-      label: pairName(fields),
-      icon: fields[0].icon,
-      pairIcon: fields[1].icon,
+      label: wheelsName(fields),
+      icon,
       isKept: fields.some(isInForce),
-      render: (menu) => <FilterPairMenu key={key} iconOnly fields={fields} rows={rows} narrowing={list.narrowing} choice={list.choice} onApply={list.setChoices} {...menu} />,
+      render: (menu) => <FilterPairMenu key={key} icon={icon} fields={fields} rows={rows} narrowing={list.narrowing} choice={list.choice} onApply={list.setChoices} {...menu} />,
     };
   };
-  const paired = pairedFields(filters, pairs);
   const filterButtons = filters.flatMap((field) => {
-    const pair = paired.find((fields) => fields.includes(field));
-    if (!pair) return [menuButton(field)];
-    return field === filters.find((other) => pair.includes(other)) ? [pairButton(pair)] : [];
+    const declared = wheels.find(({ keys }) => keys.some((key) => key === field.key));
+    if (!declared) return [menuButton(field)];
+    const [first, second] = declared.keys.flatMap((key) => filters.filter((other) => other.key === key));
+    if (!first || field !== filters.find((other) => other === first || other === second)) return [];
+    return [wheelButton(second ? [first, second] : [first], 'icon' in declared ? declared.icon : first.icon)];
   });
   const offered = selecting?.buttons ?? filterButtons;
   const isKept = (button: HeaderButton) => button.key === inUse || button.isKept === true;
   const loose = offered.filter((button) => !isKept(button));
   const folded = loose.slice(layout.shown);
-  /** The last widths read of a button that is one icon alone, and of one that is two: a folded button has none to read. */
-  const iconWidths = useRef({ one: 0, two: 0 });
+  /** The last width read of a button that is an icon alone: a folded button has none to read. */
+  const iconWidth = useRef(0);
 
   const fit = () => {
     const header = widthOf(row.current);
     if (header === 0 || !row.current || !buttons.current) return;
     const each = [...buttons.current.children];
     const buttonOf = (key: string) => each.find((el) => keyOf(el) === key);
-    const looseWidth = (hasTwo: boolean) => widthOf(loose.filter(({ pairIcon }) => (pairIcon !== undefined) === hasTwo).map(({ key }) => buttonOf(key)).find((el) => el !== undefined));
-    const one = looseWidth(false) || widthOf(each.find((el) => el.hasAttribute('data-more-filters'))) || iconWidths.current.one;
-    const two = looseWidth(true) || iconWidths.current.two || one;
-    iconWidths.current = { one, two };
+    const button = widthOf(loose.map(({ key }) => buttonOf(key)).find((el) => el !== undefined)) || widthOf(each.find((el) => el.hasAttribute('data-more-filters'))) || iconWidth.current;
+    iconWidth.current = button;
     const next = headerLayout(
       {
         header,
@@ -167,9 +159,9 @@ export function ListHeader({ list, filters, pairs = [], rows, searchLabel, searc
         kept: offered.filter(isKept).map(({ key }) => widthOf(buttonOf(key))),
         after: each.filter((el) => el.hasAttribute('data-after-filters')).map(widthOf),
         actions: widthOf(actionsBox.current),
-        button: one,
+        button,
       },
-      loose.map(({ pairIcon }) => (pairIcon ? two : one)),
+      loose.map(() => button),
     );
     if (next.compact !== layout.compact || next.stacked !== layout.stacked || next.shown !== layout.shown) setLayout(next);
   };

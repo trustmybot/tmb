@@ -7,7 +7,7 @@ import {
   BILLING_FIELD,
   FilteredEmpty,
   type FilterField,
-  type FilterPair,
+  type FilterWheels,
   goQuery,
   intentField,
   intentsIn,
@@ -36,7 +36,7 @@ import { BatchReport } from './BatchReport.tsx';
 import { assigneeMark, authorMark, billingMark, milestoneMark, priorityMark, statusMark, syncMark, typeMark } from './filterMarks.tsx';
 import { ISSUE_LIST_COLUMNS } from './issueColumns.tsx';
 import { IssueRows } from './IssueRows.tsx';
-import { PriorityIcon } from './IssueStatusCircle.tsx';
+import { PriorityIcon, StatusAndPriorityIcon } from './IssueStatusCircle.tsx';
 import { capitalized, ISSUE_STATUS_ORDER, NEWEST_FIRST, PRIORITIES, STARTED_CATEGORY, words } from './issueWords.ts';
 import { SYNC_STATUS_ORDER, syncStatus, syncStatusName } from './remote.tsx';
 import { useKeptPlaces } from './keptPlaces.ts';
@@ -63,11 +63,11 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
   { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status', mark: statusMark(rows) },
   { key: 'priority', label: 'Priority', icon: PriorityIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority', mark: priorityMark },
   { key: 'type', label: 'Type', icon: OTHER_TYPE_ICON, values: textValues('type'), noneLabel: 'No type', mark: typeMark },
+  { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone', mark: milestoneMark },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
   ...projectFilter(rows),
-  { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone', mark: milestoneMark },
-  { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', mark: assigneeMark, defaults: account === null ? [] : startingAssignees(rows, account) },
   { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author'), name: authorName, mark: authorMark },
+  { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', mark: assigneeMark, defaults: account === null ? [] : startingAssignees(rows, account) },
   intentField(intentsIn(rows)),
   { ...BILLING_FIELD, mark: billingMark },
   { key: 'sync', label: 'Sync', icon: SyncIcon, values: (row) => [syncStatus(row)], name: syncStatusName, order: SYNC_STATUS_ORDER, mark: syncMark },
@@ -75,11 +75,13 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
 
 export const ISSUE_FILTERS = issueFilters([], null);
 
-/** The filters that share one button, each pair in the place of whichever of its two stands first. */
-export const ISSUE_FILTER_PAIRS: readonly FilterPair[] = [
-  ['status', 'priority'],
-  ['type', 'label'],
-  ['author', 'assignee'],
+/** The filters chosen by wheel picker, as an issue holds one value of each; those it can hold several of are drop-down lists. Assignee shares its author's button. */
+export const ISSUE_FILTER_WHEELS: readonly FilterWheels[] = [
+  { keys: ['status', 'priority'], icon: StatusAndPriorityIcon },
+  { keys: ['type', 'milestone'], icon: OTHER_TYPE_ICON },
+  { keys: ['author', 'assignee'], icon: PeopleIcon },
+  { keys: ['intent'] },
+  { keys: ['sync'] },
 ];
 
 /** The tone of each of the engine's status categories; none of them means failed. */
@@ -135,7 +137,7 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
             <ListHeader
               list={query}
               filters={fields}
-              pairs={ISSUE_FILTER_PAIRS}
+              wheels={ISSUE_FILTER_WHEELS}
               rows={searched}
               searchLabel="Search issues"
               searchPlaceholder="Search by title, label, milestone or id"

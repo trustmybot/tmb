@@ -82,6 +82,9 @@ export const matchesSearch = (needle: string, texts: readonly unknown[]) =>
 
 export type FilterChoice = Record<string, string[]>;
 
+/** Whether two choices in one field are the same, whatever their order. */
+export const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v) => b.includes(v));
+
 export interface FacetOption {
   value: string;
   name: string;
@@ -125,8 +128,7 @@ export const readChoice = (params: URLSearchParams, fields: readonly ListField[]
 export function paramValues(field: ListField, values: readonly string[]): string[] {
   if (isNumberField(field)) return [...values];
   const defaults = field.defaults ?? [];
-  const same = values.length === defaults.length && values.every((v) => defaults.includes(v));
-  if (same) return [];
+  if (sameValues(values, defaults)) return [];
   return values.length === 0 ? [ANY_VALUE] : [...values];
 }
 
@@ -186,6 +188,12 @@ export const occurringOptions = (rows: readonly Row[], fields: readonly ListFiel
 export type FilterPair = readonly [string, string];
 
 export type PairedFields = readonly [FilterField, FilterField];
+
+/** The one or two filters behind a button that opens a wheel picker for each. */
+export type WheelFields = readonly [FilterField] | PairedFields;
+
+/** A list header's filters by wheel picker: one, or a pair with the one icon its button shows. */
+export type FilterWheels = { keys: readonly [string] } | { keys: FilterPair; icon: FieldIcon };
 
 /** The declared pairs whose two filters are both among `offered`. */
 export const pairedFields = (offered: readonly ListField[], pairs: readonly FilterPair[]): readonly PairedFields[] =>

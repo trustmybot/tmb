@@ -5,7 +5,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, us
 import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf } from './days.ts';
 
 /** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
-export const SETTLE_MS = 250;
+const SETTLE_MS = 250;
 
 /** `key` tells apart two items of one label; `title` is the whole label of an item its wheel picker may cut short; `mark` is drawn before the label, which says it in words. */
 export type WheelPickerItem = { label: string; after: boolean; key?: string; title?: string; mark?: ReactNode };
@@ -45,16 +45,18 @@ export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPi
 
 type Close = (returnFocus: boolean) => void;
 
-export function WheelPickerWindow({ name, onEnter, onClose, children }: { name: string; onEnter: () => void; onClose: Close; children: ReactNode }) {
+/** With `staysOnPress` a press outside leaves it open, for an opener that closes it by a rule of its own. */
+export function WheelPickerWindow({ name, onEnter, onClose, staysOnPress = false, children }: { name: string; onEnter: () => void; onClose: Close; staysOnPress?: boolean; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (staysOnPress) return;
     const onPointer = (e: PointerEvent) => {
       if (!frame.current?.parentElement?.contains(e.target as Node)) onClose(false);
     };
     document.addEventListener('pointerdown', onPointer);
     return () => document.removeEventListener('pointerdown', onPointer);
-  }, [onClose]);
+  }, [onClose, staysOnPress]);
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'Enter' && e.key !== 'Escape') return;

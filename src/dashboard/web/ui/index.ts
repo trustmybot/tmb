@@ -24,7 +24,7 @@ export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useRem } from './PageNav.tsx';
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
-export { SETTLE_MS, WheelPicker, type WheelPickerItem, WheelPickerWindow } from './MonthYearWheelPicker.tsx';
+export { WheelPicker, type WheelPickerItem, WheelPickerWindow } from './MonthYearWheelPicker.tsx';
 export { popoverLeft } from './popoverAlign.ts';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';

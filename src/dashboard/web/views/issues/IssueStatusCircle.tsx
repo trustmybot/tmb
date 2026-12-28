@@ -67,12 +67,28 @@ export const StatusShape = ({ issue }: { issue: Row }) => <span className="inlin
 /** The shape of an issue with no status, in the colour of a priority, or of none. */
 export const PriorityCircle = ({ priority = null }: { priority?: string | null }) => <span className={`inline-flex ${colourOf(priority)}`}>{OPENED}</span>;
 
+/** The dot in Primer's opened circle. */
+const STATUS_DOT = 'M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z';
+
+interface RingProps {
+  size?: number;
+  className?: string;
+}
+
 /** Primer's ring in four equal arcs, one in each priority's colour. */
-export const PriorityIcon = ({ size = 16, className = '' }: { size?: number; className?: string }) => (
+export const PriorityIcon = ({ size = 16, className = '', children }: RingProps & { children?: ReactNode }) => (
   <svg viewBox="0 0 16 16" width={size} height={size} fill="none" strokeWidth={1.5} aria-hidden="true" focusable="false" className={className}>
     <path stroke="var(--tmb-priority-urgent)" d="M8 .75A7.25 7.25 0 0 1 15.25 8" />
     <path stroke="var(--tmb-priority-high)" d="M15.25 8A7.25 7.25 0 0 1 8 15.25" />
     <path stroke="var(--tmb-priority-medium)" d="M8 15.25A7.25 7.25 0 0 1 .75 8" />
     <path stroke="var(--tmb-priority-low)" d="M.75 8A7.25 7.25 0 0 1 8 .75" />
+    {children}
   </svg>
+);
+
+/** The four priorities' ring with the opened circle's dot in it, for status and priority together. */
+export const StatusAndPriorityIcon = (props: RingProps) => (
+  <PriorityIcon {...props}>
+    <path fill="currentColor" d={STATUS_DOT} />
+  </PriorityIcon>
 );

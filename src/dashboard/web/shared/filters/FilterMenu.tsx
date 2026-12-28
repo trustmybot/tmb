@@ -1,11 +1,12 @@
 // One filter's menu, in the header's Repo menu look: a glass control naming the field and how many of
 // its values are chosen in words, opening the values present with how many rows hold each. A chosen
-// value is marked by a check and aria-checked, never by colour alone.
+// value is marked by a check and aria-checked, never by colour alone. While the menu is open what is
+// ticked is held in it, and closing it applies the choice once; Escape drops it.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { type ReactNode, useEffect, useId, useRef } from 'react';
-import { type FacetOption, type FilterField, valueName } from './facets.ts';
-import { IconMenu, MENU_POPOVER } from './IconMenu.tsx';
-import { useMenu } from './useMenu.ts';
+import { type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type FacetOption, type FilterField, sameValues, valueName } from './facets.ts';
+import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
+import { useMenu, usePopoverLeft } from './useMenu.ts';
 import { MENU_ITEM } from '../../ui/index.ts';
 
 export const FILTER_TRIGGER =
@@ -15,6 +16,7 @@ export interface FilterMenuProps {
   field: FilterField;
   options: FacetOption[];
   chosen: readonly string[];
+  /** Told once as the menu closes, when what is chosen has changed. */
   onChange: (values: string[]) => void;
   /** Draws the button as the field's icon alone, with what is chosen beside it only while something is. */
   iconOnly?: boolean;
@@ -49,33 +51,44 @@ export function chosenLook(field: FilterField, chosen: readonly string[]): { tex
 
 export function FilterMenu({ field, options, chosen, onChange, iconOnly = false, startsOpen = false, onOpen }: FilterMenuProps) {
   const role = field.multi ? 'menuitemcheckbox' : 'menuitemradio';
-  const state = useMenu(role, startsOpen);
-  const { open, setOpen, close, root, trigger, menu, onTriggerKey, onMenuKey } = state;
+  const [held, setHeld] = useState<readonly string[] | null>(null);
+  const ticked = held ?? chosen;
+  const apply = (values: readonly string[]) => {
+    if (!sameValues(values, chosen)) onChange([...values]);
+  };
+  const state = useMenu(role, startsOpen, (outcome) => {
+    if (outcome === 'kept') apply(ticked);
+    setHeld(null);
+  });
+  const { open, toggle, close, root, trigger, menu, onTriggerKey, onMenuKey } = state;
+  const left = usePopoverLeft(open && !iconOnly, trigger, () => menu.current);
   const id = useId();
   const opened = useRef(onOpen);
   opened.current = onOpen;
   useEffect(() => {
     if (open) opened.current?.();
   }, [open]);
-  const pick = (value: string | null) => () => {
+  const pick = (value: string | null) => (e: MouseEvent<HTMLButtonElement>) => {
     if (field.multi && value !== null) {
-      onChange(chosen.includes(value) ? chosen.filter((v) => v !== value) : [...chosen, value]);
+      // Safari gives a pressed button no focus, and Enter and Escape are heard from the menu's focus.
+      e.currentTarget.focus();
+      setHeld(ticked.includes(value) ? ticked.filter((v) => v !== value) : [...ticked, value]);
       return;
     }
     close();
-    onChange(value === null ? [] : [value]);
+    apply(value === null ? [] : [value]);
   };
   const summary = chosenLook(field, chosen);
   const entries: Array<{ key: string; name: string; value: string | null; count?: number; checked: boolean }> = [
-    ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: chosen.length === 0 }]),
-    ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: chosen.includes(o.value) })),
+    ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: ticked.length === 0 }]),
+    ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: ticked.includes(o.value) })),
   ];
   const isMarked = entries.some((e) => markOf(field, e.value) !== null);
   const choices = (
     <>
       {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
       {entries.map((e) => (
-        <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+        <button key={e.key} type="button" role={role} aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
           <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
           {isMarked && <Mark>{markOf(field, e.value)}</Mark>}
           <span className="min-w-0 flex-1 truncate">{e.name}</span>
@@ -89,7 +102,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   return (
     <div ref={root} className="relative shrink-0" data-filter-menu={field.key} data-tour={`filter-${field.key}`}>
       {iconOnly ? (
-        <IconMenu state={state} icon={field.icon} name={summary ? `${menuName}: ${summary.inFull}` : menuName} menuName={menuName} value={summary}>
+        <IconMenu state={state} icon={field.icon} name={summary ? `${menuName}: ${summary.inFull}` : menuName} menuName={menuName} value={summary} widthCap={FILTER_MENU_WIDTH}>
           {choices}
         </IconMenu>
       ) : (
@@ -101,7 +114,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
             aria-haspopup="menu"
             aria-expanded={open}
             aria-controls={id}
-            onClick={() => setOpen(!open)}
+            onClick={toggle}
             onKeyDown={onTriggerKey}
           >
             <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
@@ -110,7 +123,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
             {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
             <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
           </button>
-          <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} className={`${MENU_POPOVER} left-0 min-w-full`}>
+          <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>
             {choices}
           </div>
         </>

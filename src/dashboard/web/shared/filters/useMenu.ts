@@ -20,28 +20,69 @@ export function usePopoverLeft(open: boolean, trigger: RefObject<HTMLElement | n
   return left;
 }
 
+/**
+ * Calls `onLeave` when a click ends outside `root`, or the keyboard takes the focus out of it. Not as the press starts: what
+ * leaving applies can widen a button beside it, and the click would then miss what was pressed.
+ */
+export function useLeaving(open: boolean, root: RefObject<HTMLElement | null>, onLeave: () => void): void {
+  const latest = useRef(onLeave);
+  latest.current = onLeave;
+  useEffect(() => {
+    if (!open) return;
+    let isPressing = false;
+    const isOutside = (e: Event) => !root.current?.contains(e.target as Node);
+    const onPress = () => {
+      isPressing = true;
+    };
+    const onRelease = () => {
+      isPressing = false;
+    };
+    const onClick = (e: Event) => {
+      if (isOutside(e)) latest.current();
+    };
+    const onFocus = (e: Event) => {
+      if (!isPressing && isOutside(e)) latest.current();
+    };
+    const listeners = [['pointerdown', onPress], ['pointerup', onRelease], ['pointercancel', onRelease], ['click', onClick], ['focusin', onFocus]] as const;
+    for (const [type, listener] of listeners) document.addEventListener(type, listener, true);
+    return () => {
+      for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
+    };
+  }, [open, root]);
+}
+
 export type MenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
 
-/** A button's menu of items of `role`, and any plain `menuitem` beside them: it opens with the focus on the item checked, or the first; the arrow keys, Home and End move in it, and Escape, Tab or a press outside closes it. */
-export function useMenu(role: MenuItemRole, startsOpen = false) {
+/**
+ * A button's menu of items of `role`, and any plain `menuitem` beside them: it opens with the focus on the item checked, or the first; the arrow keys, Home and End move in it, and Escape, Tab or a press outside closes it.
+ * With `onClose` the menu holds a choice until it closes: a click outside, Tab, Enter on a checkbox or its own button keeps the choice, and Escape drops it. */
+export function useMenu(role: MenuItemRole, startsOpen = false, onClose?: (outcome: 'kept' | 'dropped') => void) {
   const [open, setOpen] = useState(startsOpen);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const items = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>(`[role="${role}"]:not(:disabled), [role="menuitem"]:not(:disabled)`) ?? [])];
+  const holdsChoice = onClose !== undefined;
+  const shut = (outcome: 'kept' | 'dropped' = 'kept') => {
+    onClose?.(outcome);
+    setOpen(false);
+  };
+  useLeaving(open && holdsChoice, root, () => shut());
   useEffect(() => {
     if (!open) return;
     (items().find((el) => el.getAttribute('aria-checked') === 'true') ?? items()[0] ?? trigger.current)?.focus();
+    if (holdsChoice) return;
     const closeOutside = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [open]);
-  const close = () => {
-    setOpen(false);
+  const close = (outcome?: 'kept' | 'dropped') => {
+    shut(outcome);
     trigger.current?.focus();
   };
+  const toggle = () => (open ? shut() : setOpen(true));
   const onTriggerKey = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -54,13 +95,16 @@ export function useMenu(role: MenuItemRole, startsOpen = false) {
     const move = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
     if (e.key === 'Escape') {
       e.preventDefault();
-      close();
+      close('dropped');
     } else if (e.key === 'Tab') {
-      setOpen(false);
+      shut();
+    } else if (e.key === 'Enter' && holdsChoice && role === 'menuitemcheckbox') {
+      e.preventDefault();
+      close();
     } else if (move !== undefined && all.length > 0) {
       e.preventDefault();
       all[(move + all.length) % all.length]?.focus();
     }
   };
-  return { open, setOpen, close, root, trigger, menu, onTriggerKey, onMenuKey };
+  return { open, setOpen, toggle, close, root, trigger, menu, onTriggerKey, onMenuKey };
 }
