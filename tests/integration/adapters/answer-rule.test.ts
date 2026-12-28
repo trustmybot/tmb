@@ -1,20 +1,31 @@
 // The rule of reading an answer (docs/architecture/ADAPTERS.md): it is lossless or refused.
 // Generated questions are laid out by each host's own adapter and as numbered text, and answered with the texts shown there,
 // in every form, beside typed texts that hold commas, colons, brackets and marks: each option picked and each text typed is
-// in what is read, and nothing else is, or the refusal names the question.
+// in what is read, and nothing else is, or the refusal names the question. The questions whose options tmb searches for are
+// also asked and answered through the tools, with other options found when the answer is read than when the user saw them.
 //
 // Each case has a seed. `CASES=5000 SEED=1 bun test <this file>` plays that many from that seed on, and `CASES=1 SEED=<n>` one again.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { askQuestion, type AskQuestionLayout } from "../../../src/adapters/antigravity/ask-question.ts";
 import { askUserQuestion, type AskUserQuestionLayout } from "../../../src/adapters/claude-code/ask-user-question.ts";
-import { AnswerError, checkOnboardAnswer, type Question, questionnaireText, type QuestionOption, type QuestionUi } from "../../../src/engine/index.ts";
+import { adapter as codex } from "../../../src/adapters/codex/index.ts";
+import { AnswerError, checkOnboardAnswer, type FoundLocalServer, keepBackfillAccount, type Question, type QuestionForm, questionnaireText, type QuestionOption, type QuestionUi, readSettings, type RoleModel, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { accountQuestion } from "../../../src/engine/session/onboard-mode-questions.ts";
 import { answersById } from "../../../src/engine/tools/handlers/asked-questions.ts";
+import { ToolSession } from "../../../src/engine/tools/server.ts";
+import { registerHostModels } from "../../../src/engine/workspace/index.ts";
 import { randomFrom } from "../../lib/random.ts";
+import { openCopiedProjectStore } from "../../lib/record.ts";
+import { severalLogins, type Shown } from "../../lib/setup-questions.ts";
 
-setDefaultTimeout(Number(process.env.CASES ?? 0) > 1_000 ? 600_000 : 30_000);
+setDefaultTimeout(30_000);
 
 const CASES = Number(process.env.CASES ?? 150);
+const LIMIT_MS = Math.max(30_000, CASES * 200);
 const SEED = Number(process.env.SEED ?? 1);
 const NOT_HERE = "None of these";
 
@@ -50,7 +61,7 @@ const chance = (random: Random, share: number): boolean => random() < share;
 const LONG = "npm run a-check-with-a-name-far-too-long-for-the-label-of-a-card";
 const LABELS = ["npm run lint", "npm test", "main", "Opus, high effort", "eslint a,b", "Qwen3 at s", "qwen3 at s", "make: all", "npm test (recommended)", `${LONG}-one`, `${LONG}-two`];
 const DETAILS = ["", "Runs today", "The login gh is signed in as", "What it gives, and costs", "Note: slower, free"];
-const TYPED = ["zax", "make verify", "eslint x,y", "tsc -p a, tsc -p b", "make: some", "old (recommended)", "old (stored now): Runs today", "(recommended) old", "a (b), c", "old (Recommended), make c", "x: y, z", "9. make d"];
+const TYPED = ["zax", "make verify", "eslint x,y", "tsc -p a, tsc -p b", "make: some", "old (recommended)", "old (stored now): Runs today", "(recommended) old", "a (b), c", "old (Recommended), make c", "x: y, z", "9. make d", "7z t a.zip"];
 const LOGINS = ["zax", "octo-2", "mia, kim"];
 const MARK = "\\((?:stored now|recommended)(?:, (?:stored now|recommended))*\\)";
 const withoutEndMarks = (text: string): string => text.trim().replace(new RegExp(`^(?:${MARK}\\s*)+|(?:\\s*${MARK})+$`, "gi"), "").trim();
@@ -82,7 +93,7 @@ function shownForms(question: Question, option: QuestionOption, card: string | u
     ...(card === undefined ? [] : [{ text: card, isPlain: true }]),
     ...[line, line.trim().slice(`${at + 1}. `.length), option.value].map((text) => ({ text, isPlain: true })),
     ...(asText ? [{ text: String(at + 1), isPlain: true }] : []),
-    ...[option.label, `${option.label} (recommended)`, `(Recommended) (stored now) ${option.label}`, `${at + 1} (recommended)`, `${option.label} (stored now)${option.detail === "" ? "" : `: ${option.detail}`}`].map((text) => ({ text, isPlain: false })),
+    ...[option.label, `${option.label} (recommended)`, `(Recommended) (stored now) ${option.label}`, `${at + 1} (recommended)`, `${at + 1}) ${option.label}`, `(Recommended) ${at + 1}. ${option.label}`, `${option.label}${option.detail === "" ? "" : `: ${option.detail}`} (recommended)`, `${option.label} (stored now)${option.detail === "" ? "" : `: ${option.detail}`}`].map((text) => ({ text, isPlain: false })),
     ...(option.whole ? [] : [{ text: option.label.toUpperCase(), isPlain: false }]),
   ];
 }
@@ -104,8 +115,7 @@ function caseFrom(random: Random, question: Question, shown: Map<QuestionOption,
 const REFUSED = Symbol("refused");
 
 function read({ question, answer }: Case, ui: QuestionUi | undefined, asText: boolean): unknown {
-  const numbered = new Map(asText ? [[question.id, question.options.map(({ value }) => value)]] : []);
-  const context = { projectDir: "/nowhere", questionUi: ui, shownQuestions: new Map([["test", { asText, numbered }]]) };
+  const context = { projectDir: "/nowhere", questionUi: ui, shownQuestions: new Map([["test", { asText, questions: new Map([[question.id, { question, asText }]]) }]]) };
   try {
     return checkOnboardAnswer(question, answersById({ name: "test", questions: [question] }, { [question.id]: answer }, context)[question.id]);
   } catch (error) {
@@ -140,6 +150,8 @@ function broken({ question, parts, answer }: Case, got: unknown, shown: Map<Ques
 }
 
 const seeds = Array.from({ length: CASES }, (_, at) => SEED + at);
+/** Each asks and answers through the tools, which is slower. */
+const searchedSeeds = seeds.filter((_, at) => at % 10 === 0);
 
 describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
   test.each(WAYS)("asked as $way holds every option picked and every text typed, or is refused by name", ({ asText }) => {
@@ -154,7 +166,7 @@ describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
       });
     });
     expect(wrong.slice(0, 5)).toEqual([]);
-  });
+  }, LIMIT_MS);
 
   test.each(WAYS)("asked as $way for the account holds exactly the logins picked and typed, or is refused by name", ({ asText }) => {
     const wrong = seeds.flatMap((seed) => {
@@ -173,7 +185,7 @@ describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
       return isRight ? [] : [{ seed, answer: one.answer, got: got === REFUSED ? "refused" : got }];
     });
     expect(wrong.slice(0, 5)).toEqual([]);
-  });
+  }, LIMIT_MS);
 
   test("reads both logins of the marked login with its detail and another, or refuses them", () => {
     const question = accountQuestion(["ci-bot"])!;
@@ -207,4 +219,227 @@ describe("two options whose labels a Claude Code card cuts to the same text", ()
     expect(pick(question, first!)).toBe(REFUSED);
     expect(pick(question, `${LONG}-two`)).toBe("two");
   });
+});
+
+/** An option as a tool's answer showed it: its line of the numbered text in parts, and its text on the host's card. */
+type ShownOption = { at: number; line: string; label: string; detail: string; card?: string };
+
+/** A question tmb searches the options of, asked by its id: what a search finds, and the setting its answer becomes. */
+type Searched = {
+  id: string;
+  /** Has the next search find other options, and stores another value or none; with `toAsk`, so that tmb may ask the question. */
+  change(random: Random, toAsk?: boolean): void;
+  /** The labels a search may find, beside those that are always there. */
+  labels: readonly string[];
+  stored(): unknown;
+  /** The setting once the option is picked alone. */
+  asStored(label: string): unknown;
+};
+
+const HUMAN: Actor = { kind: "human" };
+const HOST = "host-a";
+const SERVERS = ["http://127.0.0.1:11434", "http://localhost:1234"];
+const MODELS = ["m-0", "m-1", "qwen3:8b", "Qwen3:8b", "hf.co/org/name-GGUF:Q4_K_M"];
+const SCRIPTS = ["lint", "typecheck", "test"];
+const GH_LOGINS = ["api-login", "web-login", "ci-bot"];
+
+const some = <Item>(random: Random, items: readonly Item[]): Item[] => items.filter(() => chance(random, 0.5));
+
+/** The texts an option is given in: each form it is shown in, which is read, and those tmb never shows whole, which are read or refused. */
+function formsOf({ at, line, label, detail, card }: ShownOption, asText: boolean): { text: string; isPlain: boolean }[] {
+  const marked = line.slice(0, line.length - (detail === "" ? 0 : `: ${detail}`.length));
+  return [
+    ...[line, `  ${line}`, marked, line.slice(`${at}. `.length), label, ...(card === undefined ? [] : [card]), ...(asText ? [String(at)] : [])].map((text) => ({ text, isPlain: true })),
+    ...[
+      `${at}.`,
+      `${at}) ${label}`,
+      `${at} ${label}`,
+      `${at} and ${at + 1}`,
+      `${at}. ${detail}`,
+      `(Recommended) ${at}. ${label}`,
+      `${at} (recommended)`,
+      `${at + 7}. ${label}`,
+      `${label} (stored now): ${detail}`,
+      `${label}: ${detail} (recommended)`,
+      `${label}: ${detail.slice(0, 9)}`,
+      detail,
+      "(recommended)",
+      ...(asText ? [] : [String(at)]),
+    ].map((text) => ({ text, isPlain: false })),
+  ];
+}
+
+describe.each(HOSTS)("a question whose options are searched for, asked and answered through the tools on $host", ({ ui }) => {
+  let project: string;
+  let store: Store;
+  let session: ToolSession;
+  let found: FoundLocalServer[];
+  let questions: Searched[];
+
+  beforeAll(() => {
+    registerHostModels(HOST, { takesServer: true });
+    project = mkdtempSync(path.join(tmpdir(), "tmb-answer-rule-"));
+    const opened = openCopiedProjectStore(project);
+    if (!opened.ok) throw opened.error;
+    store = opened.store;
+    severalLogins(store, project);
+    const none = undefined;
+    session = new ToolSession(project, HOST, false, none, none, none, none, none, ui, none, none, null, none, none, none, none, none, none, none, none, none, none, none, none, async () => found, none, none, none, none, codex.askInForms);
+
+    const pairOf = (label: string): RoleModel => ({ model: label.slice(0, label.lastIndexOf(" at ")), server: label.slice(label.lastIndexOf(" at ") + 4) });
+    const localLabels = SERVERS.flatMap((server) => MODELS.map((model) => `${model} at ${server}`));
+    const checkLabels = [...SCRIPTS.map((script) => `npm run ${script}`), "make old"];
+    const setChecks = (checks: string[] | undefined) => {
+      const repos = readSettings(store).repos!;
+      const { checks: _, ...api } = repos.api!;
+      writeSetting(store, HUMAN, "repos", { ...repos, api: { ...api, ...(checks === undefined ? {} : { checks }) } });
+    };
+    questions = [
+      {
+        id: "local_model:worker",
+        change: (random, toAsk = false) => {
+          found = some(random, SERVERS).map((url) => ({ name: "Ollama", url, models: some(random, MODELS).map((model) => ({ model, toolsKnown: chance(random, 0.5) })), excluded: [] }));
+          if (toAsk && found.every(({ models }) => models.length === 0)) found = [{ name: "Ollama", url: SERVERS[0]!, models: [{ model: "m-0", toolsKnown: true }], excluded: [] }];
+          if (chance(random, 0.5)) unsetSetting(store, HUMAN, "role_models");
+          else writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: pairOf(oneOf(random, localLabels)) } });
+        },
+        labels: localLabels,
+        stored: () => readSettings(store).role_models?.[HOST]?.worker,
+        asStored: pairOf,
+      },
+      {
+        id: "checks:api",
+        change: (random, toAsk = false) => {
+          writeFileSync(path.join(project, "api", "package.json"), JSON.stringify({ scripts: Object.fromEntries(some(random, SCRIPTS).map((script) => [script, "x"])) }));
+          setChecks(toAsk || chance(random, 0.5) ? undefined : some(random, checkLabels));
+        },
+        labels: [...checkLabels, "No checks"],
+        stored: () => readSettings(store).repos!.api!.checks,
+        asStored: (label) => (label === "No checks" ? [] : [label]),
+      },
+      {
+        id: "account",
+        change: (random, toAsk = false) => {
+          const first = oneOf(random, GH_LOGINS);
+          keepBackfillAccount(store, "github.com/octo/api", first);
+          keepBackfillAccount(store, "github.com/octo/web", oneOf(random, GH_LOGINS.filter((login) => !toAsk || login !== first)));
+          unsetSetting(store, HUMAN, "account");
+        },
+        labels: [...GH_LOGINS, "Leave it unset"],
+        stored: () => readSettings(store).account,
+        asStored: (label) => (label === "Leave it unset" ? null : [label]),
+      },
+    ];
+  });
+  afterAll(() => {
+    session.close();
+    store.close();
+    rmSync(project, { recursive: true, force: true });
+    registerHostModels(HOST, {});
+  });
+
+  const call = async (tool: string, args: Record<string, unknown>) => {
+    const { isError, content } = await session.call(tool, { ...args, role: "planner" });
+    return { isError: isError === true, text: (content[0] as { text: string }).text };
+  };
+
+  /** Answers several questions in one call; the ids of those refused. */
+  async function refusedOf(answers: Record<string, unknown>): Promise<string[]> {
+    const { isError, text } = await call("settings_answer", { answers });
+    return isError ? Object.keys(answers) : ((JSON.parse(text) as { refused?: { id: string }[] }).refused ?? []).map(({ id }) => id);
+  }
+
+  /** Has the questions shown, and gives the options of each as the user sees them. */
+  async function shown(as_text: boolean): Promise<Map<string, ShownOption[]>> {
+    const asked = async (asText: boolean) => {
+      const { isError, text } = await call("settings_questions", { ask: questions.map(({ id }) => id), as_text: asText });
+      if (isError) throw new Error(text);
+      return (JSON.parse(text) as { ask: Shown<TextLayout & Partial<AskUserQuestionLayout & AskQuestionLayout>> }).ask.map(({ show }) => show);
+    };
+    const texts = await asked(true);
+    const cards = new Map((as_text ? [] : await asked(false)).flatMap(({ ids, cards = [], questions: onCard = [] }) => [
+      ...cards.flatMap((card) => card.questions.map(({ question, options }) => [ids[question], options.map(({ label }) => label)] as const)),
+      ...onCard.map(({ question, options }) => [ids[question], options] as const),
+    ]));
+    return new Map(texts.flatMap(({ text, ids }) => text.split("\n\n").map((block): [string, ShownOption[]] => {
+      const id = ids[block.split("\n").find((line) => ids[line] !== undefined)!]!;
+      const { labels } = questions.find((question) => question.id === id)!;
+      const lines = block.split("\n").filter((line) => /^ {2}\d+\. /.test(line)).map((line) => line.trim());
+      return [id, lines.map((line, index) => {
+        const at = index + 1;
+        const label = labels.find((one) => new RegExp(`^${at}\\. ${RegExp.escape(one)}(?: \\(|: |$)`).test(line))!;
+        const detail = /^(?: \([a-z, ]+\))?: (.*)$/.exec(line.slice(`${at}. ${label}`.length))?.[1] ?? "";
+        return { at, line, label, detail, card: cards.get(id)?.find((card) => card.replace(/^(?:\([^)]*\) )+/, "").startsWith(label)) };
+      })];
+    })));
+  }
+
+  test.each(WAYS)("asked as $way stores the option each shown text names, or refuses the text, whatever a search finds by then", async ({ asText }) => {
+    const wrong: unknown[] = [];
+    for (const seed of searchedSeeds) {
+      const random = randomFrom(seed);
+      for (const question of questions) question.change(random, true);
+      const optionsOf = await shown(asText);
+      for (let round = 0; round < 6; round++) {
+        const given = questions.map((question) => {
+          question.change(random);
+          const option = oneOf(random, optionsOf.get(question.id)!);
+          const { text, isPlain } = oneOf(random, formsOf(option, asText));
+          return { question, option, text, isPlain, before: question.stored() };
+        });
+        const refused = await refusedOf(Object.fromEntries(given.map(({ question, text }) => [question.id, chance(random, 0.3) ? [text] : text])));
+        for (const { question, option, text, isPlain, before } of given) {
+          const got = question.stored();
+          const isRefused = refused.includes(question.id);
+          const isRight = isRefused ? !isPlain && Bun.deepEquals(got, before) : Bun.deepEquals(got, question.asStored(option.label));
+          if (!isRight) wrong.push({ seed, id: question.id, text, got: isRefused ? "refused" : got, options: optionsOf.get(question.id)!.map(({ line }) => line) });
+        }
+      }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  }, LIMIT_MS);
+
+  test("with none shown in the session, stores a plain label and refuses a text that starts as an option's number", async () => {
+    const wrong: unknown[] = [];
+    for (const seed of searchedSeeds) {
+      const random = randomFrom(seed);
+      const label = oneOf(random, questions[0]!.labels);
+      session.shownQuestions.clear();
+      questions[0]!.change(random);
+      for (const text of [label, `1. ${label}`, `1. ${label}: On this machine, through Ollama; free, slower`, `2) ${label}`, "1.", "1"]) {
+        unsetSetting(store, HUMAN, "role_models");
+        const isRefused = (await refusedOf({ "local_model:worker": text })).length > 0;
+        const got = questions[0]!.stored();
+        if (text === label ? !Bun.deepEquals(got, questions[0]!.asStored(label)) : !isRefused || got !== undefined) wrong.push({ seed, text, got });
+      }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  }, LIMIT_MS);
+
+  test("stores the one option a form's answer names, whatever a search finds by then", async () => {
+    if (ui !== undefined) return;
+    const wrong: unknown[] = [];
+    for (const seed of searchedSeeds) {
+      const random = randomFrom(seed);
+      const [question] = questions;
+      const label = oneOf(random, MODELS);
+      question!.change(random);
+      found = [{ name: "Ollama", url: SERVERS[0]!, models: MODELS.slice(0, 3).map((model) => ({ model, toolsKnown: true })), excluded: [] }];
+      unsetSetting(store, HUMAN, "role_models");
+      const picked: string[] = [];
+      const ask = async (form: QuestionForm) => {
+        const [name, field] = Object.entries(form.requestedSchema.properties)[0]!;
+        const option = field.oneOf!.find(({ title }) => title.startsWith(label)) ?? field.oneOf![0]!;
+        picked.push(option.title);
+        return { action: "accept" as const, content: { [name]: option.const } };
+      };
+      const { content } = await session.call("settings_questions", { ask: [question!.id], role: "planner" }, undefined, { shows: true, ask });
+      const { answers } = JSON.parse((content as { text: string }[])[0]!.text) as { answers: Record<string, string> };
+      question!.change(random);
+      await call("settings_answer", { answers });
+      const got = question!.stored() as RoleModel;
+      if (!picked[0]!.startsWith(`${got.model} at ${got.server}`)) wrong.push({ seed, picked, got });
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  }, LIMIT_MS);
 });

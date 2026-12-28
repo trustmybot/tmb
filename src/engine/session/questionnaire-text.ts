@@ -182,11 +182,11 @@ const asText = (item: unknown): unknown => (typeof item === "number" ? String(it
 
 /**
  * An answer to a question shown as numbered text, with each option's number replaced by the option's
- * value; `values` are the options' values in the order they were shown. A number is left as it is when
- * an option's own value or label is that text, or when no option has it. Throws AnswerError for a
- * number among typed text.
+ * value. A number is left as it is when an option's own value or label is that text, or when no option
+ * has it. Throws AnswerError for a number among typed text.
  */
-export function numbersAsValues(question: Question, given: unknown, values: readonly string[] = question.options.map((option) => option.value)): unknown {
+export function numbersAsValues(question: Question, given: unknown): unknown {
+  const values = question.options.map((option) => option.value);
   const picks = (text: string) => isPick(question, text, values.length);
   const several = (item: unknown): unknown[] => {
     const text = asText(item);

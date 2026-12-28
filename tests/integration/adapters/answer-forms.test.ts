@@ -70,12 +70,24 @@ const ROWS: readonly Row[] = [
   [[`${VERIFY} (recommended)`], [`${VERIFY} (recommended)`]],
   [`${VERIFY} (stored now, recommended)`, [`${VERIFY} (stored now, recommended)`]],
   [`(Recommended) ${VERIFY}`, [`(Recommended) ${VERIFY}`]],
-  ["(recommended)", ["(recommended)"]],
+  ["(recommended)", REFUSED],
   [`${LINT} (recommended), ${VERIFY} (recommended)`, [LINT, `${VERIFY} (recommended)`]],
   [`${LINT} (recommended by me)`, [`${LINT} (recommended by me)`]],
   [`${VERIFY} (recommended), make b`, REFUSED],
   [[`${VERIFY} (stored now, recommended): Runs today, make b`], REFUSED],
-  [`1. ${VERIFY}`, [`1. ${VERIFY}`]],
+  [`1. ${VERIFY}`, REFUSED],
+  [`${LINT}: ${DETAIL} (recommended)`, REFUSED],
+  [`${LINT}: The project's`, REFUSED],
+  [DETAIL, REFUSED],
+  ["1.", REFUSED],
+  [`1) ${LINT}`, REFUSED],
+  [`1 ${LINT}`, REFUSED],
+  ["1 and 2", REFUSED],
+  ["1, 2 and 3", REFUSED],
+  [`(Recommended) 1. ${LINT}`, REFUSED],
+  [`${VERIFY}, 1) ${LINT}`, REFUSED],
+  ["7z t a.zip", ["7z t a.zip"]],
+  [`${LINT}:fix`, [`${LINT}:fix`]],
 ];
 
 /** The answers of the table that are also stored through the tools. */
@@ -86,6 +98,8 @@ const STORED: readonly Row[] = [
   [`(Recommended) ${LINT}: ${DETAIL}, ${VERIFY}`, [LINT, VERIFY]],
   [[`${LINT} (Recommended), ${VERIFY}`], REFUSED],
   [`${VERIFY} (recommended)`, [`${VERIFY} (recommended)`]],
+  ...[`${LINT}: ${DETAIL} (recommended)`, "1.", `1) ${LINT}`, "1 and 2", `(Recommended) 1. ${LINT}`].map((text): Row => [text, REFUSED]),
+  ["7z t a.zip", ["7z t a.zip"]],
 ];
 
 const HOSTS: readonly { host: string; ui: QuestionUi | undefined }[] = [
@@ -146,8 +160,7 @@ describe.each(HOSTS)("the checks question on $host", ({ host, ui }) => {
     unsetSetting(store, HUMAN, "checks");
     const questionnaire: Questionnaire = onboardQuestionnaire(project, readSettings(store));
     const question = questionnaire.questions.find(({ id }) => id === "checks")!;
-    const numbered = new Map(as_text ? [["checks", question.options.map(({ value }) => value)]] : []);
-    const context = { projectDir: project, questionUi: ui, shownQuestions: new Map([[questionnaire.name, { asText: as_text, numbered }]]) };
+    const context = { projectDir: project, questionUi: ui, shownQuestions: new Map([[questionnaire.name, { asText: as_text, questions: new Map([[question.id, { question, asText: as_text }]]) }]]) };
     const read = (answer: unknown): unknown => {
       try {
         return checkOnboardAnswer(question, answersById(questionnaire, { checks: answer }, context).checks);
@@ -176,6 +189,7 @@ describe.each(HOSTS)("the checks question on $host", ({ host, ui }) => {
   });
 
   test("a check whose own text ends as a mark does is itself, and the one without it stays another", async () => {
+    session.shownQuestions.clear();
     writeSetting(store, HUMAN, "checks", [`${LINT} (recommended)`]);
     await call("settings_answer", { answers: { checks: [`${LINT} (recommended)`, LINT] } });
     expect(readSettings(store).checks).toEqual([`${LINT} (recommended)`, LINT]);

@@ -66,7 +66,7 @@ import {
   writeSetting,
 } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { answersById, AS_TEXT_FIELD, byQuestion, lastAsText, withQuestions } from "./asked-questions.ts";
+import { answersById, AS_TEXT_FIELD, asShown, byQuestion, lastAsText, withQuestions } from "./asked-questions.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
@@ -389,7 +389,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
   });
   if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "settings_answer needs at least one answer; settings_questions gives the questions");
   const settings = readSettings(store);
-  const questionnaire = wholeQuestionnaire(store, settings, context, { answering: true, answered: Object.keys(given) });
+  const questionnaire = asShown(wholeQuestionnaire(store, settings, context, { answering: true, answered: Object.keys(given) }), context);
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
   const refused: RefusedAnswer[] = [];

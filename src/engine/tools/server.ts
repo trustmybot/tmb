@@ -160,7 +160,7 @@ export class ToolSession {
   private store: Store | null = null;
   /** The `sessions` row of each host session id a call named, once a call has found or opened it. */
   private readonly sessionIds = new Map<string, string>();
-  /** How the questions were last shown, for the numbers in an answer. */
+  /** The questions as they were last shown, which their answers are read against. */
   readonly shownQuestions: ShownQuestions = new Map();
 
   constructor(

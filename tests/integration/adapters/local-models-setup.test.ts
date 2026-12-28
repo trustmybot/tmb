@@ -181,6 +181,19 @@ describe("the models asked for by id on Claude Code, with five local models foun
     await answered("claude-code", { [cards[0]!.question]: [cards[0]!.options[0]!.label, "cargo test"] });
     expect(readSettings(store).checks).toEqual([expect.stringContaining("run "), "cargo test"]);
   });
+
+  test("a model question's options past four are named as the text that stores them", async () => {
+    const own = { model: "claude-own", effort: "high" };
+    writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: own } });
+    const session = toolSession("claude-code", searching);
+    const [card] = await cardsOf(session, ["role_model:worker"]);
+    const named = /more answers to type: ([^.;]+)/.exec(card!.question)![1]!.split(", ");
+    for (const text of named) {
+      await called(session, "settings_answer", { answers: { [card!.question]: text } });
+      const { model, effort } = readSettings(store).role_models!["claude-code"]!.worker!;
+      expect(effort === undefined ? model : `${model}:${effort}`).toBe(text);
+    }
+  });
 });
 
 describe("a local model picked on an older session's cards on Claude Code", () => {

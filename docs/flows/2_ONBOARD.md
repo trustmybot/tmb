@@ -375,7 +375,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 **Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)). On Codex tmb's tool server shows them in a form, and `settings_questions` answers with what the user picked. On a host with neither, the same questions come as one text the engine words, with each option numbered.** So does a form that is declined, cancelled or cannot be shown, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 
 - **Example.** The text reads "1. ann", and the user answers 1. `settings_answer` stores what the card's first option stores.
-- **Edge case.** The session restarted between the text and the answer. A number is then refused, as tmb no longer knows which option it stood for, and so is a number given to a card. The planner takes the option's label or asks again with `as_text` ([the rule](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)).
+- **Edge case.** The session restarted between the text and the answer. A number is then refused, as tmb no longer knows which option it stood for, and so is a number given to a card. A text that starts as an option's number, as `1. ann`, is refused unless it names an option the question has now. The planner takes the option's label or asks again with `as_text` ([the rule](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)).
 
 ## Settings live in the config file
 

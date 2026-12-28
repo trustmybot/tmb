@@ -152,8 +152,8 @@ describe("the settings questions as text", () => {
       const url = "http://127.0.0.1:11434";
       const localModels = [{ name: "Ollama", url, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
       const { name, questions } = olderSessionQuestions(store, project, { host: "host-a", localModels });
-      const numbered = new Map(questions.map(({ id, options }) => [id, options.map(({ value }) => value)]));
-      const on = { ...context({ ui: false }), shownQuestions: new Map([[name, { asText: true, numbered }]]) };
+      const shown = new Map(questions.map((question) => [question.id, { question, asText: true }]));
+      const on = { ...context({ ui: false }), shownQuestions: new Map([[name, { asText: true, questions: shown }]]) };
       onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "2" } }, on);
       expect(readSettings(store).role_models?.["host-a"]?.worker).toEqual({ model: "qwen3:8b", server: url });
       expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "9" } }, context({ ui: false }))).message).toContain("model");

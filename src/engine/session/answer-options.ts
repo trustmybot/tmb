@@ -1,6 +1,6 @@
 // Reads one text of an answer as the option it names or as typed text. It loses nothing of the text: what
 // is neither one option alone nor a typed text as it stands is refused.
-import { DETAIL, holdsMark, holdsMarkedNumber, markByMark, withoutMarks } from "./option-text.ts";
+import { DETAIL, holdsMark, holdsMarkedNumber, markByMark, startsDetail, withoutMarks } from "./option-text.ts";
 import { type Answer, AnswerError, type Question, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
 
 /** An option on offer. */
@@ -57,18 +57,41 @@ export function namesOption(question: Question, text: string): boolean {
   return offeredOption(question, text) !== undefined;
 }
 
+/** A number written as one that picks an option: `1.`, `1) npm test`, `(1)`. */
+const LISTED_NUMBER = /^\(?#?\d+(?:[.:)]+(?:\s|$)|\))/;
+/** A number beside another pick: `1 and 2`, `1 & 2`, `1 2`. */
+const JOINED_NUMBER = /^\d+(?:\s+(?:and|or|to|plus)\s|\s*[&+;]|\s+\d)/i;
+const NUMBER_AND_REST = /^\d+\s+(.*)$/s;
+
+/** Whether a text starts as an option's number does, with more than the number: `7z t a.zip` does not. */
+function startsAsNumber(question: Question, text: string): boolean {
+  const rest = NUMBER_AND_REST.exec(text)?.[1];
+  return LISTED_NUMBER.test(text) || JOINED_NUMBER.test(text) || (rest !== undefined && namesOption(question, rest));
+}
+
+/** Whether a text is an option's detail, or its name with what may be some of its detail. */
+function isPartOfOption({ value, label, detail }: QuestionOption, text: string): boolean {
+  if (detail === "") return false;
+  const given = inLowerCase(text);
+  return given === inLowerCase(detail) || [value, label].map(inLowerCase).some((name) => given.startsWith(name) && startsDetail(given.slice(name.length)));
+}
+
+/** Whether a text that names no option holds, at its start or after a comma, a part of what tmb shows for one. */
+function holdsPartOfOption(question: Question, text: string): boolean {
+  return [text, ...text.split(",")].map(withoutMarks).some((part) => startsAsNumber(question, part) || question.options.some((option) => isPartOfOption(option, part)));
+}
+
 /**
- * The value of a text no option has now: as typed. For one answer, a mark says that it was an option when the
- * question was asked, so it is that label; among several it may be typed. Throws AnswerError where the label
- * cannot be told from what stands beside it, and for an option's number with a mark or with another's label.
+ * The value of a text no option has: as typed. For one answer, a mark says that it was an option of a question
+ * this session did not show, so it is that label; among several it may be typed. Throws AnswerError where the
+ * label cannot be told from what stands beside it, and for a part of what tmb shows for an option.
  */
 export function unofferedValue(question: Question, text: string): string {
   const typed = text.trim();
-  const [, , numbered] = NUMBERED.exec(typed) ?? [];
-  if (holdsMarkedNumber(typed) || (numbered !== undefined && namesOption(question, numbered))) throw refusedAnswer(question);
-  if (question.kind === "pick_several" || !holdsMark(typed)) return typed;
   const bare = withoutMarks(typed);
-  if (bare === "" || holdsMark(bare) || bare.includes(DETAIL)) throw refusedAnswer(question);
+  if (bare === "" || holdsMarkedNumber(typed) || holdsPartOfOption(question, typed)) throw refusedAnswer(question);
+  if (question.kind === "pick_several" || !holdsMark(typed)) return typed;
+  if (holdsMark(bare) || bare.includes(DETAIL)) throw refusedAnswer(question);
   return bare;
 }
 

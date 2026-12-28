@@ -62,6 +62,13 @@ export function holdsMarkedNumber(text: string): boolean {
   return MARKED_NUMBER.test(text);
 }
 
+const DETAIL_AFTER = new RegExp(`^(?:\\s*${MARK})*\\s*:(?:\\s|$)`, "i");
+
+/** Whether what follows an option's name starts its detail, a mark before it or not. */
+export function startsDetail(text: string): boolean {
+  return DETAIL_AFTER.test(text);
+}
+
 /** A text, then the same with one mark less each time: those before it first, then those after it. */
 export function markByMark(text: string): string[] {
   const texts = [text.trim()];
