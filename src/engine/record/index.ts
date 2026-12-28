@@ -159,6 +159,7 @@ export { isBlankComment, isOpenEdit, isPutBackUnderWay, isSameText, isTicksAlone
 export { type StartOptions, stopDetailOf } from "./runs.ts";
 export type { Question, QuestionOver } from "./questions.ts";
 export type { LocalRun, LocalRunDetails } from "./local-runs.ts";
+export { type LocalResult, localResults } from "./local-results.ts";
 export type { Model, ModelBuild, ModelBuildDetails, NewModelBuild } from "./models.ts";
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";

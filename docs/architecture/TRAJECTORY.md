@@ -1212,6 +1212,27 @@ What holds for tmb's own figure, whichever its source:
 - **Example.** A model costs $3 per million input tokens at Anthropic and $4 at OpenRouter. A run used 1,000,000 with the provider `firstParty`: $3. The same run with `openrouter` is $4, and with a cloud's name `no_price`.
 - **Edge case.** A session changes from `anthropic` to `openrouter` halfway. Its cost is one running total and it holds one provider, so its whole amount is at the prices of the provider held at the end.
 
+### First passes are counted per local build
+
+**`localResults` gives, for each build of a local model and each server, how many tasks it did and how many of them passed the first time. It is worked out from the record on each read, and none of it is stored.** It gives the two counts and no rate, so a rate from two tasks is not taken for a sure one.
+
+- **One row per build and server.** Two [builds](#model_builds) under one name are two rows. The runs whose build is not known are a row of their own per model and server, with the build NULL, and are never added to a known one.
+- **Which tasks count.** A task belongs to the build of its first worker run, and only when a local server served that run. It counts once it is `done`, `failed` or `abandoned`. The reviewer's runs are not rated.
+- **What passed the first time means.** All of these hold:
+  1. The task is `done`.
+  2. Its first check run passed.
+  3. It was never reopened: once it left `in_progress`, it did not go back.
+  4. No failed review counts against it.
+- **Which failed reviews count.** One of the task itself, and one of its feature branch at a commit that holds the task, when a blocking finding names the task by its id. When no blocking finding names any task, the review counts against each task it covers that no earlier pass of the branch covers. [Which tasks a branch review covers](#a-failed-check-leads-to-the-work-it-may-come-from) is read by the commit it judged.
+
+- **Example.** `gpt-oss:20b` at Q4 on Ollama did 4 tasks. Two closed on their first check run and passed the review, one failed its first check run, and one was reopened. The row says `tasks` 4 and `passedFirst` 2.
+- **Edge case.** A worker asks the planner a question and goes on in a second run before the task closes. That is the same attempt, so the task can still pass the first time.
+- **Edge case.** A cloud model did the first worker run and a local one took the task over. The task is in no row. The other way round, it counts for the local build.
+- **Edge case.** An abandoned task counts in `tasks` and never in `passedFirst`. A task in progress or in review counts in neither.
+- **Edge case.** The first check run has no result, or there is none. The task did not pass the first time.
+- **Edge case.** A failed review names one of two tasks. The other can still pass the first time.
+- **Edge case.** A task closes while the reviewer judges an older commit. That review does not hold it, so its fail does not count against the task.
+
 ## 6. A check run is one execution of a task's checks on one commit
 
 Verification is recorded as check runs. The checks run at close, and again after a merge or a rebase moved the commit.

@@ -1,6 +1,8 @@
 // What is known of each run a local server served, one row beside its `runs` row.
-import type { Actor } from "./actor.ts";
+import { type Actor, WORKER } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
+import type { Model, ModelBuild } from "./models.ts";
+import { LOCAL_PROVIDER } from "./runs.ts";
 import { ValueError } from "./values.ts";
 
 /** The details of one run a local server served; null is unknown. */
@@ -28,6 +30,11 @@ export type LocalRunDetails = {
   serverAnswer: unknown;
 };
 export type LocalRun = { runId: string } & LocalRunDetails;
+
+/** A task whose first worker run a local server served, with the model, build and server of that run; null is unknown. */
+export type FirstWorkerRun = { taskId: string; taskState: string; modelId: string | null } & Pick<Model, "family" | "model" | "version"> &
+  Pick<LocalRun, "buildId" | "server"> &
+  Pick<ModelBuild, "digest" | "quantization">;
 
 const COLUMNS: Record<keyof LocalRunDetails, string> = {
   buildId: "build_id",
@@ -68,5 +75,23 @@ export class LocalRunRepository {
     const row = this.log.db.query(`${LOCAL_RUN_SQL} WHERE run_id = ?`).get(runId) as (Omit<LocalRun, "sampling" | "serverAnswer"> & { sampling: string | null; serverAnswer: string | null }) | null;
     if (row === null) return null;
     return { ...row, sampling: row.sampling === null ? null : (JSON.parse(row.sampling) as Record<string, unknown>), serverAnswer: row.serverAnswer === null ? null : (JSON.parse(row.serverAnswer) as unknown) };
+  }
+
+  /** The tasks in one of these states whose first worker run a local server served, ordered by model ID, build and server. */
+  firstWorkerRuns(taskStates: readonly string[]): FirstWorkerRun[] {
+    return this.log.db
+      .query(
+        `SELECT t.id AS taskId, t.state AS taskState, coalesce(b.model_id, r.model) AS modelId, m.family, m.model, m.version,
+                b.id AS buildId, b.digest, b.quantization, l.server
+           FROM runs r
+           JOIN tasks t ON t.id = r.task_id
+           LEFT JOIN local_runs l ON l.run_id = r.id
+           LEFT JOIN model_builds b ON b.id = l.build_id
+           LEFT JOIN models m ON m.id = coalesce(b.model_id, r.model)
+          WHERE r.role = $worker AND r.provider = $local AND t.state IN (SELECT value FROM json_each($states))
+            AND NOT EXISTS (SELECT 1 FROM runs earlier WHERE earlier.task_id = r.task_id AND earlier.role = $worker AND earlier.id < r.id)
+          ORDER BY modelId, b.id, l.server, t.id`,
+      )
+      .all({ $worker: WORKER, $local: LOCAL_PROVIDER, $states: JSON.stringify(taskStates) }) as FirstWorkerRun[];
   }
 }

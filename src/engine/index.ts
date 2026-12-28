@@ -101,6 +101,7 @@ export { OPEN_WORK_HEADING, OPEN_WORK_MAX, type TextUnit } from "./session/index
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
 export { isClearlyAnotherModel, makerOf, MODEL_GROUPS, modelPartsOf, UNKNOWN_GROUP, vendorAndFamilyOf, vendorOf } from "./record/index.ts";
 export type { LocalRun, LocalRunDetails, Model, ModelBuild, ModelBuildDetails, ModelParts, NewModelBuild } from "./record/index.ts";
+export { type LocalResult, localResults } from "./record/index.ts";
 export { attributionColumns, CODE_FENCE, attributionLines, attributionOf, localAgentFamilyOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
 export { outcomeState } from "./record/index.ts";
 export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
