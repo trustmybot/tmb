@@ -69,6 +69,13 @@ export function startsDetail(text: string): boolean {
   return DETAIL_AFTER.test(text);
 }
 
+const NAME_END = new RegExp(`^(?:\\s*${MARK})*\\s*(?:,|:(?:\\s|$)|$)`, "i");
+
+/** Whether an option's name may end where `text` follows it: at a comma, its detail or the end, a mark before it or not. */
+export function endsName(text: string): boolean {
+  return NAME_END.test(text);
+}
+
 /** A text, then the same with one mark less each time: those before it first, then those after it. */
 export function markByMark(text: string): string[] {
   const texts = [text.trim()];

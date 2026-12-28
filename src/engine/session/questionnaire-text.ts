@@ -83,8 +83,16 @@ function isPick(question: Question, text: string, count: number): boolean {
   return NUMBER.test(text.trim()) && !namesOption(question, text) && (question.other === null || (Number(text) >= 1 && Number(text) <= count));
 }
 
+/** Whether a text ends amid a bracket or a quote, so that a comma after it is the typed text's own. */
+function endsInside(text: string): boolean {
+  const count = (sign: RegExp) => text.match(sign)?.length ?? 0;
+  return count(/[([{]/g) > count(/[)\]}]/g) || count(/'/g) % 2 === 1 || count(/"/g) % 2 === 1;
+}
+
+/** Whether a text holds a number that picks an option, between its commas; `f(a, 1, b)` holds none. */
 function holdsPick(question: Question, text: string, count: number): boolean {
-  return !namesOption(question, text) && text.split(",").some((part) => isPick(question, part, count));
+  const pieces = text.split(",");
+  return !namesOption(question, text) && pieces.some((part, at) => isPick(question, part, count) && !endsInside(pieces.slice(0, at).join(",")));
 }
 
 /** The refusal of a text whose picks and typed text cannot be told apart. */

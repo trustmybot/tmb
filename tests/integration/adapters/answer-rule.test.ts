@@ -62,6 +62,13 @@ const LONG = "npm run a-check-with-a-name-far-too-long-for-the-label-of-a-card";
 const LABELS = ["npm run lint", "npm test", "main", "Opus, high effort", "eslint a,b", "Qwen3 at s", "qwen3 at s", "make: all", "npm test (recommended)", `${LONG}-one`, `${LONG}-two`];
 const DETAILS = ["", "Runs today", "The login gh is signed in as", "What it gives, and costs", "Note: slower, free"];
 const TYPED = ["zax", "make verify", "eslint x,y", "tsc -p a, tsc -p b", "make: some", "old (recommended)", "old (stored now): Runs today", "(recommended) old", "a (b), c", "old (Recommended), make c", "x: y, z", "9. make d", "7z t a.zip"];
+/** Commands whose commas stand before numbers, brackets and dots, as a check of a project's own may hold. */
+const COMMANDS_WITH_NUMBERS = [
+  "awk 'length(substr($0, 81)) > 0 {exit 1}' src",
+  "awk 'length(substr($0, 1, 80)) > 0 {exit 1}' src",
+  'python3 -c "import m; assert m.add(1, 2) == 3"',
+  'python3 -c "import m; assert m.of([1, 2., 3]) == (4, 5)"',
+];
 const LOGINS = ["zax", "octo-2", "mia, kim"];
 const MARK = "\\((?:stored now|recommended)(?:, (?:stored now|recommended))*\\)";
 const withoutEndMarks = (text: string): string => text.trim().replace(new RegExp(`^(?:${MARK}\\s*)+|(?:\\s*${MARK})+$`, "gi"), "").trim();
@@ -96,6 +103,24 @@ function shownForms(question: Question, option: QuestionOption, card: string | u
     ...[option.label, `${option.label} (recommended)`, `(Recommended) (stored now) ${option.label}`, `${at + 1} (recommended)`, `${at + 1}) ${option.label}`, `(Recommended) ${at + 1}. ${option.label}`, `${option.label}${option.detail === "" ? "" : `: ${option.detail}`} (recommended)`, `${option.label} (stored now)${option.detail === "" ? "" : `: ${option.detail}`}`].map((text) => ({ text, isPlain: false })),
     ...(option.whole ? [] : [{ text: option.label.toUpperCase(), isPlain: false }]),
   ];
+}
+
+/** A call with arguments, each a number, a word, a list or a call again, so that a comma stands before any of them. */
+function callFrom(random: Random, depth = 0): string {
+  const argument = (): string => {
+    const at = Math.floor(random() * (depth < 2 ? 6 : 4));
+    if (at === 5) return callFrom(random, depth + 1);
+    if (at === 4) return `[${argument()}, ${argument()}]`;
+    return [String(Math.floor(random() * 12)), `${Math.floor(random() * 12)}.`, `${Math.floor(random() * 12)} + x`, "$0"][at]!;
+  };
+  const values = Array.from({ length: 1 + Math.floor(random() * 4) }, argument);
+  return `${oneOf(random, ["f", "m.add", "substr"])}(${values.join(chance(random, 0.7) ? ", " : ",")})`;
+}
+
+/** A typed command with commas, numbers and brackets, in quotes or not. */
+function commandFrom(random: Random): string {
+  const quote = oneOf(random, ["'", '"', ""]);
+  return `${oneOf(random, ["awk", "python3 -c", "7z"])} ${quote}${callFrom(random)} == ${callFrom(random)}${quote}${oneOf(random, ["", " src", " 2"])}`;
 }
 
 type Case = { question: Question; parts: Part[]; answer: string | string[] };
@@ -159,7 +184,8 @@ describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
       const random = randomFrom(seed);
       const question = questionFrom(random);
       const shown = shownOn(question);
-      return Array.from({ length: 20 }, () => caseFrom(random, question, shown, asText, TYPED)).flatMap((one) => {
+      const typed = [...TYPED, ...COMMANDS_WITH_NUMBERS, ...Array.from({ length: 6 }, () => commandFrom(random))];
+      return Array.from({ length: 20 }, () => caseFrom(random, question, shown, asText, typed)).flatMap((one) => {
         const got = read(one, ui, asText);
         const why = broken(one, got, shown);
         return why === null ? [] : [{ seed, why, answer: one.answer, got: got === REFUSED ? "refused" : got, options: question.options, kind: question.kind }];
@@ -167,6 +193,34 @@ describe.each(HOSTS)("an answer on $host", ({ ui, shownOn }) => {
     });
     expect(wrong.slice(0, 5)).toEqual([]);
   }, LIMIT_MS);
+
+  test.each(WAYS)("asked as $way takes a typed command that holds numbers as it stands, alone, in a list and beside a pick", ({ asText }) => {
+    const wrong = seeds.flatMap((seed) => {
+      const random = randomFrom(seed);
+      const question = { ...questionFrom(random), other: "another" };
+      const { label, value } = question.options[0]!;
+      const isSeveral = question.kind === "pick_several";
+      return [...COMMANDS_WITH_NUMBERS, commandFrom(random), commandFrom(random)].flatMap((command) => {
+        const alone = isSeveral ? [command] : command;
+        const answers: [string | string[], unknown][] = [[command, alone], [[command], alone]];
+        if (isSeveral) answers.push([`${label}, ${command}`, [value, command]], [`${command}, ${label}`, [command, value]], [[label, command], [value, command]]);
+        return answers.flatMap(([answer, expected]) => {
+          const got = read({ question, parts: [], answer }, ui, asText);
+          return Bun.deepEquals(got, expected) ? [] : [{ seed, answer, got: got === REFUSED ? "refused" : got, options: question.options }];
+        });
+      });
+    });
+    expect(wrong.slice(0, 5)).toEqual([]);
+  }, LIMIT_MS);
+
+  test.each(WAYS)("asked as $way refuses a text that is an attempt to name an option", ({ asText }) => {
+    const option = (label: string): QuestionOption => ({ value: label, label, detail: "Runs today" });
+    const question: Question = { ...questionFrom(randomFrom(1)), kind: "pick_several", other: "another", options: [option("npm run lint"), option("eslint a,b")], toType: [option("cargo test")] };
+    for (const answer of ["9", "1.", "(1)", "1 and 2", "1, 2 and 3", "9 & 10", "1) npm run lint", "make verify, 1) npm run lint", "make verify, 1) eslint a,b", "make verify, (Recommended) 1. npm run lint (stored now)", "0. cargo test", "1. cargo test", "make verify, 0. cargo test", "1. make verify", "1, make verify", "f(1, 2), 2"]) {
+      for (const given of [answer, [answer]]) expect(read({ question, parts: [], answer: given }, ui, asText), answer).toBe(REFUSED);
+    }
+    expect(read({ question, parts: [], answer: "cargo test" }, ui, asText)).toEqual(["cargo test"]);
+  });
 
   test.each(WAYS)("asked as $way for the account holds exactly the logins picked and typed, or is refused by name", ({ asText }) => {
     const wrong = seeds.flatMap((seed) => {

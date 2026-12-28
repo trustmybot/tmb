@@ -102,6 +102,15 @@ const STORED: readonly Row[] = [
   ["7z t a.zip", ["7z t a.zip"]],
 ];
 
+/** Checks whose commas stand before numbers, stored as they stand. */
+const WITH_NUMBERS = ["awk 'length(substr($0, 81)) > 0 {exit 1}' src", "awk 'length(substr($0, 1, 80)) > 0 {exit 1}' src", 'python3 -c "import m; assert m.add(1, 2) == 3"'].flatMap((command): Row[] => [
+  [command, [command]],
+  [[command], [command]],
+  [`${LINT}, ${command}`, [LINT, command]],
+  [`${command}, ${LINT}`, [command, LINT]],
+  [[LINT, command], [LINT, command]],
+]);
+
 const HOSTS: readonly { host: string; ui: QuestionUi | undefined }[] = [
   { host: "claude-code", ui: claudeCode.askHuman },
   { host: "antigravity", ui: antigravity.askHuman },
@@ -153,7 +162,7 @@ describe.each(HOSTS)("the checks question on $host", ({ host, ui }) => {
   test.each(WAYS)("asked as $way, stores an answer without tmb's mark, or refuses it by name", async ({ as_text }) => {
     const asked = await ask(as_text);
     expect(asked).toMatch(/npm run lint \(recommended\)|npm run lint \(Recommended\)|\(Recommended\) npm run lint/);
-    for (const [answer, expected] of STORED) expect(await answered(answer), JSON.stringify(answer)).toEqual(expected);
+    for (const [answer, expected] of [...STORED, ...WITH_NUMBERS]) expect(await answered(answer), JSON.stringify(answer)).toEqual(expected);
   });
 
   test.each(WAYS)("asked as $way, reads every answer of the table", ({ as_text }) => {
