@@ -39,10 +39,12 @@ function marksOver(text: string, number: number, { option, cut, label }: Offered
 export function offeredOption(question: Question, text: string, offered: readonly OfferedOption[] = question.options.map((option) => ({ option }))): QuestionOption | undefined {
   const given = text.trim();
   // A value read once is read again as itself, whatever label another option has.
-  const byValue = question.options.find(({ value }) => value === given);
+  const toType = question.toType ?? [];
+  const byValue = [...question.options, ...toType].find(({ value }) => value === given);
   if (byValue !== undefined) return byValue;
   for (const cased of [asWritten, inLowerCase]) {
-    const among = cased === asWritten ? offered : offered.filter(({ option }) => !option.whole);
+    const named = [...offered, ...toType.map((option) => ({ option }))];
+    const among = cased === asWritten ? named : named.filter(({ option }) => !option.whole);
     const counts = among.map((one) => marksOver(given, question.options.indexOf(one.option) + 1, one, cased));
     const fewest = Math.min(...counts);
     if (fewest === Infinity) continue;

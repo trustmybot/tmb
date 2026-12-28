@@ -80,7 +80,7 @@ function withinOptions(question: Question): Question {
   const stays = (option: Question["options"][number]) => option.clears === true || option.value === LOCAL_MODEL_CHOICE;
   const others = options.filter((option) => !stays(option));
   const dropped = others.slice(SETUP_LIMITS.options - (options.length - others.length));
-  return { ...question, options: options.filter((option) => !dropped.includes(option)), found: [...question.found, `more answers to type: ${dropped.map(({ value }) => value).join(", ")}`] };
+  return { ...question, options: options.filter((option) => !dropped.includes(option)), toType: dropped, found: [...question.found, `more answers to type: ${dropped.map(({ label }) => label).join(", ")}`] };
 }
 
 /** Why ids pick no question: those that may be picked, and for a model's what the user can do instead. */

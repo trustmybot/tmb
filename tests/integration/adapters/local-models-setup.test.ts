@@ -182,17 +182,15 @@ describe("the models asked for by id on Claude Code, with five local models foun
     expect(readSettings(store).checks).toEqual([expect.stringContaining("run "), "cargo test"]);
   });
 
-  test("a model question's options past four are named as the text that stores them", async () => {
+  test("a model question's options past four are named by their labels, which are read as those options", async () => {
     const own = { model: "claude-own", effort: "high" };
     writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: own } });
     const session = toolSession("claude-code", searching);
     const [card] = await cardsOf(session, ["role_model:worker"]);
     const named = /more answers to type: ([^.;]+)/.exec(card!.question)![1]!.split(", ");
-    for (const text of named) {
-      await called(session, "settings_answer", { answers: { [card!.question]: text } });
-      const { model, effort } = readSettings(store).role_models!["claude-code"]!.worker!;
-      expect(effort === undefined ? model : `${model}:${effort}`).toBe(text);
-    }
+    expect(named).toContain("Same as this session");
+    await called(session, "settings_answer", { answers: { [card!.question]: "Same as this session" } });
+    expect(readSettings(store).role_models!["claude-code"]!.worker).toEqual({ model: "session" });
   });
 });
 

@@ -18,6 +18,8 @@ export type Question = {
   kind: QuestionKind;
   /** The stored value first on a second run, then the recommended one, then the rest. */
   options: QuestionOption[];
+  /** The options past the most a card shows, which `found` names by their labels: a label typed is read as its option. */
+  toType?: QuestionOption[];
   /** The actual values the answer is about, such as the commands or the branch names tmb found, one line each. */
   found: string[];
   /** What a typed answer that is no option is, such as "another branch name"; null when only the options answer. */
