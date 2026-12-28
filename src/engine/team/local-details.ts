@@ -23,8 +23,8 @@ const CREDENTIAL_NAME = /(?:token|(?:secret|password|passwd|passphrase|credentia
 const AUTHORIZATION_SCHEME = /(?:bearer|basic)(?!\p{L})/iu;
 /** The member of Ollama's answer that holds its settings as `name value` lines. */
 const SETTING_LINES_MEMBER = "parameters";
-/** Any control character but a tab, a Unicode line or paragraph separator, or a line end written as an escape. */
-const LINE_BREAK = /(?!\t)[\p{Cc}\p{Zl}\p{Zp}]|\\+[nr]/u;
+/** A whole line of them, as Ollama writes one: a number and a boolean bare, a text in double quotes with Go's escapes. */
+const SETTING_LINE = /^(?<name>[a-z][a-z0-9_]*)[ \t]+(?<value>-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|"[^"\\]*(?:\\.[^"\\]*)*")\s*$/s;
 
 type Answers = Readonly<Record<string, unknown>>;
 type Request = { readonly path: string; readonly query?: string; readonly body?: unknown; readonly parse?: (text: string) => unknown };
@@ -86,11 +86,15 @@ function onlyOf(answer: unknown, model: string): unknown {
 const isCredentialName = (name: string): boolean => CREDENTIAL_NAME.test(name.replace(/[^A-Za-z]/g, ""));
 const isCredentialMember = (name: string, value: unknown): boolean => typeof value !== "boolean" && value !== null && isCredentialName(name);
 const holdsCredential = (text: string): boolean => AUTHORIZATION_SCHEME.test(text) || withoutKeys(text) !== text;
-const startsWithCredentialName = (line: string): boolean => isCredentialName(/^[^\p{L}\p{N}]*([\p{L}\p{N}][^\s=:"',;<([{]*)/u.exec(line)?.[1] ?? "");
+const isSettingLine = (line: string): boolean => {
+  const name = SETTING_LINE.exec(line)?.groups?.name;
+  return name !== undefined && !isCredentialName(name);
+};
+const holdsOnlySettings = (text: string): boolean => text.split("\n").every((line) => line.trim() === "" || isSettingLine(line));
 
 /** An answer without its bulk text and its credentials. A text that holds one goes whole: a part cut out could hide another credential from the next test. */
 function cleaned(value: unknown, within?: string): unknown {
-  if (typeof value === "string") return holdsCredential(value) || (within === SETTING_LINES_MEMBER && value.split(LINE_BREAK).some(startsWithCredentialName)) ? REMOVED : value;
+  if (typeof value === "string") return holdsCredential(value) || (within === SETTING_LINES_MEMBER && !holdsOnlySettings(value)) ? REMOVED : value;
   if (Array.isArray(value)) return value.map((entry) => cleaned(entry));
   if (!isObject(value)) return value;
   const kept = Object.entries(value).filter(([key, member]) => !BULK_MEMBERS.has(key) && !isCredentialMember(key, member) && !holdsCredential(key) && !(within === "model_info" && key.startsWith(TOKENIZER_PREFIX)));
@@ -111,8 +115,11 @@ function settingLines(text: unknown): Record<string, unknown> | null {
   if (typeof text !== "string") return null;
   const settings = new Map<string, unknown[]>();
   for (const line of text.split("\n")) {
-    const { name, value } = /^\s*(?<name>\S+)\s+(?<value>.*\S)\s*$/.exec(line)?.groups ?? {};
-    if (name !== undefined && value !== undefined) settings.set(name, [...(settings.get(name) ?? []), settingValue(value)]);
+    const { name, value } = SETTING_LINE.exec(line)?.groups ?? {};
+    if (name === undefined || value === undefined) continue;
+    const values = settings.get(name);
+    if (values === undefined) settings.set(name, [settingValue(value)]);
+    else values.push(settingValue(value));
   }
   return settingsOf(Object.fromEntries([...settings].map(([name, values]) => [name, values.length === 1 && name !== "stop" ? values[0] : values])));
 }
@@ -140,7 +147,7 @@ function countersIn(text: string, counters: Counters, model?: string): Record<st
 }
 
 function labelOf(labels: string, wanted: string): string | undefined {
-  for (const [, name, value] of labels.matchAll(/([a-zA-Z_]\w*)="((?:[^"\\]|\\.)*)"/g)) {
+  for (const [, name, value] of labels.matchAll(/(?<!\w)([a-zA-Z_]\w*)="((?:[^"\\]|\\.)*)"/g)) {
     if (name === wanted) return value!.replace(/\\(.)/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped));
   }
   return undefined;

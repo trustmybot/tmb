@@ -472,8 +472,84 @@ describe("credentials and the computer", () => {
     ["with an equals sign", `temperature 1\nclient_secret=${PLAIN}\ntop_k 40`],
     ["with its value in quotes right after the name", `api_key"${PLAIN}"`],
     ...["\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029", "\\n", "\\r"].map((lineBreak) => [`after ${JSON.stringify(lineBreak)}`, `temperature 1${lineBreak}api_key ${PLAIN}`] as const),
+    ["with an apostrophe in its name", `temperature 1\nuser's_token ${PLAIN}`],
+    ["with brackets in its name", `api(key) ${PLAIN}\ntemperature 1`],
+    ["with a name of two words", `access token ${PLAIN}`],
+    ["with a name of two words and a colon", `API key: ${PLAIN}`],
+    ["with a slash after its name", `api_key/${PLAIN}`],
+    ["in the form of a setting", `temperature 1\napi_key "${PLAIN}"`],
+    ["with a number as its value", "temperature 1\napi_key 1234567"],
   ])("Ollama's parameters with a credential's line %s go whole", async (_, parameters) => {
     expectParametersGone(await foundWith({ parameters }), [PLAIN]);
+  });
+
+  test.each([
+    ["an unquoted text", `stop ${PLAIN}`],
+    ["text after a number", `top_k 20 ${PLAIN}`],
+    ["text right after a number", `top_k 20${PLAIN}`],
+    ["text after a boolean", `penalize_newline true ${PLAIN}`],
+    ["text after a quoted one", `stop "a" ${PLAIN}`],
+    ["a second quoted text", `stop "a" "${PLAIN}"`],
+    ["no closing quote", `stop "${PLAIN}`],
+    ["an escaped closing quote", `stop "${PLAIN}\\"`],
+    ["a list", `stop ["${PLAIN}"]`],
+    ["a name with a capital", `Stop "${PLAIN}"`],
+    ["a name that starts with a digit", `1stop "${PLAIN}"`],
+    ["white space before the name", ` stop "${PLAIN}"`],
+    ["a name alone", PLAIN.replaceAll("-", "_")],
+  ])("Ollama's parameters with a line that has %s go whole", async (_, line) => {
+    expectParametersGone(await foundWith({ parameters: `temperature 1\n${line}\ntop_k 40` }), [PLAIN, PLAIN.replaceAll("-", "_")]);
+  });
+
+  test.each([
+    ["numbers", "top_k 20\ntemperature 0.8\nseed -1\nmin_p 1e-05\nrope 1e+06", { top_k: 20, temperature: 0.8, seed: -1, min_p: 0.00001, rope: 1_000_000 }],
+    ["booleans", "penalize_newline true\nnuma false", { penalize_newline: true, numa: false }],
+    ["texts with escapes", String.raw`stop "\n"${"\n"}stop "say \"hi\""${"\n"}stop "\\"${"\n"}stop "\u0042"${"\n"}stop "\x00"${"\n"}stop ""`, { stop: ["\n", 'say "hi"', "\\", "B", String.raw`"\x00"`, ""] }],
+    ["blank lines", "\n  \ntop_k 20\n\t\n\nnum_ctx 4096\n\n", { top_k: 20, num_ctx: 4096 }],
+    ["Windows line ends and white space at the end", 'top_k 20\r\n\r\nstop\t "a"  \r\n', { top_k: 20, stop: ["a"] }],
+  ])("Ollama's parameters with %s are kept unchanged", async (_, parameters, sampling) => {
+    const found = await foundWith({ parameters });
+    expect(shownIn(found)).toMatchObject({ parameters });
+    expect(found.run.sampling).toEqual(sampling);
+  });
+
+  const LONG = 1_000_000;
+  const LONG_READ_MS = 1_000;
+  const answersOf = (routes: Record<string, object | string>): LocalServerFetch => async (input) => {
+    const answer = routes[new URL(input).pathname];
+    if (answer === undefined) return new Response(null, { status: 404 });
+    return typeof answer === "string" ? new Response(answer) : Response.json(answer);
+  };
+  const expectReadInTime = async (routes: Record<string, object | string>) => {
+    const started = performance.now();
+    const found = await detailsOf("http://127.0.0.1:11434", "m", { fetch: answersOf(routes), requestMs: 20_000, roundMs: 20_000 });
+    expect(performance.now() - started).toBeLessThan(LONG_READ_MS);
+    return found;
+  };
+
+  test.each([
+    ["backslashes", "\\".repeat(LONG), null],
+    ["quotes", '"'.repeat(LONG), null],
+    ["line feeds", "\n".repeat(LONG), null],
+    ["carriage returns", "\r".repeat(LONG), null],
+    ["Windows line ends", "\r\n".repeat(LONG / 2), null],
+    ["spaces before a second value", `top_k 1${" ".repeat(LONG)}x`, null],
+    ["digits with a letter at the end", `top_k ${"1".repeat(LONG)}x`, null],
+    ["backslashes in an open quote", `stop "${"\\".repeat(LONG)}`, null],
+    ["backslashes in quotes", `stop "${"\\".repeat(LONG)}"`, { stop: ["\\".repeat(LONG / 2)] }],
+    ["escaped quotes in quotes", `stop "${'\\"'.repeat(LONG / 2)}"`, { stop: ['"'.repeat(LONG / 2)] }],
+    ["lines of one setting", "stop 1\n".repeat(LONG / 7), { stop: Array(Math.floor(LONG / 7)).fill(1) }],
+  ])("Ollama's parameters of a million characters are read in time: %s", async (_, parameters, sampling) => {
+    const { run } = await expectReadInTime({ "/api/version": { version: "1" }, "/api/show": { parameters } });
+    expect(Bun.deepEquals(run.sampling, sampling)).toBe(true);
+  });
+
+  test("a counter's label name of a million characters is read in time", async () => {
+    const { run } = await expectReadInTime({
+      "/v1/models": { data: [{ id: "m", owned_by: "vllm" }] },
+      "/metrics": `vllm:prompt_tokens_total{${"a".repeat(LONG)}} 1\nvllm:prompt_tokens_total{engine="0",model_name="m"} 7\n`,
+    });
+    expect(run.serverAnswer).toMatchObject({ before: { "/metrics": { "vllm:prompt_tokens_total": 7 } } });
   });
 
   test("Ollama's parameters with no credential keep every setting", async () => {
