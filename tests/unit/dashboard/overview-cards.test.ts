@@ -151,8 +151,8 @@ describe("Live activity", () => {
     expect(textOf(html, "|")).toContain("|anthropic/claude-opus-5-6 · OpenRouter API|");
     expect(textOf(html).split("API")).toHaveLength(2);
     expect(html).toContain('aria-label="Anthropic, billed by the API"');
-    expect(html.split("data-api-border")).toHaveLength(2);
-    expect(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("g", true)], error: null } }))).not.toMatch(/API|data-api-border/);
+    expect(html.split("data-api-mark")).toHaveLength(2);
+    expect(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("g", true)], error: null } }))).not.toMatch(/API|data-api-mark/);
   });
 
   test("a run whose model is not reported yet shows the requested one by itself", () => {

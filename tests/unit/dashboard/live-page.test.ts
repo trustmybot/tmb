@@ -70,16 +70,16 @@ describe("the Live page", () => {
   test("a planner's card is marked only when its session is billed by the API", () => {
     const billed = card({ name: "Dashboard", billed_as: "api", api: "Custom endpoint" });
     expect(billed).toContain('<span role="img" aria-label="Claude Code, billed by the API" title="Claude Code, billed by the API"');
-    expect(billed).toContain("data-api-border");
+    expect(billed).toContain("data-api-mark");
     expect(textOf(billed)).toContain("No repo · Custom endpoint · started ");
-    expect(card({ name: "Dashboard" })).not.toMatch(/data-api-border|billed by the API|data-local-mark|local model/);
+    expect(card({ name: "Dashboard" })).not.toMatch(/data-api-mark|billed by the API|data-local-mark|local model/);
   });
 
   test("a planner's session on a local model shows the small computer on a solid border, and Local before when it started", () => {
     const local = card({ name: "Dashboard", billed_as: "local" });
     expect(local).toContain('<span role="img" aria-label="Claude Code, local model" title="Claude Code, local model"');
     expect(local).toContain("data-local-mark");
-    expect(local).not.toMatch(/data-api-border|border-transparent/);
+    expect(local).not.toMatch(/data-api-mark|border-transparent/);
     expect(textOf(local)).toContain("No repo · Local · started ");
   });
 
@@ -141,7 +141,7 @@ describe("the Live page", () => {
       const row = html.slice(html.indexOf(`data-live-run="${id}"`));
       const title = row.slice(0, row.indexOf("gpt-x"));
       expect(title).toContain(`<span role="img" aria-label="${label}" title="${label}"`);
-      expect(title.includes("data-api-border")).toBe(isMarked);
+      expect(title.includes("data-api-mark")).toBe(isMarked);
       expect(title).not.toContain("data-app-logo");
       expect(textOf(title)).not.toMatch(/API|OpenAI|Anthropic/);
     }

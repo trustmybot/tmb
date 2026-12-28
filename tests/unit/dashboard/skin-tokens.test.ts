@@ -40,8 +40,8 @@ const NAMED_COLOUR = /(?:fill|stroke|color|background)(?:=|:\s*)["'](?:white|bla
 const RADIUS_OK = /^rounded(?:-(?:[trbl]|tl|tr|bl|br|s|e|ss|se|es|ee))?(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|4xl|card|control|inner|chip))?$/;
 const RADIUS_CLASS = /(?<![\w-])(?:[\w-]+:)*(rounded(?:-[\w[\]().%-]+)?)/g;
 const RADIUS_STYLE = /\b(?:borderRadius|border-radius)\s*[:=]/g;
-/** The chip's radius, or the one named derivation of a chip's corner (shared/ApiBorder.tsx), never a radius computed in place. */
-const SVG_RADIUS = /\b(?:rx|ry)=(?:\{(?!(?:CHIP_RADIUS|insetRadius\(shape\))\})[^}]*\}|["'][^"']*["'])/g;
+/** The chip's radius, never a radius computed in place. */
+const SVG_RADIUS = /\b(?:rx|ry)=(?:\{(?!CHIP_RADIUS\})[^}]*\}|["'][^"']*["'])/g;
 
 const SCANNED = ["views", "shared", "ui"].flatMap((dir) => sources(path.join(WEB, dir)));
 
@@ -72,7 +72,7 @@ describe("the views, shared pieces and ui take every colour and radius from the 
   });
 
   test("the scan itself catches what it forbids", () => {
-    const sample = code(`const a = '#0d9488'; const b = 'rgb(1 2 3)'; <rect rx={3} />; <rect rx={radius - stroke / 2} />; <rect rx={insetRadius(shape)} />; className="rounded-full rounded-[5px]"; // tmb#133`);
+    const sample = code(`const a = '#0d9488'; const b = 'rgb(1 2 3)'; <rect rx={3} />; <rect rx={radius - stroke / 2} />; <rect rx={CHIP_RADIUS} />; className="rounded-full rounded-[5px]"; // tmb#133`);
     expect(sample.match(HEX)).toEqual(["#0d9488"]);
     expect(sample.match(FUNCTION_COLOUR)).toHaveLength(1);
     expect(sample.match(SVG_RADIUS)).toEqual(["rx={3}", "rx={radius - stroke / 2}"]);
