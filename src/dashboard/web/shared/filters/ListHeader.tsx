@@ -1,4 +1,5 @@
-// A list's own header, inside its card: the search and the tabs, then a button per filter, Sort and the page's actions.
+// A list's own header, one flat bar at the top of its card: the search and the tabs, then a button per filter, Sort and the page's actions.
+// With no room for them in one row, the tabs, the search and the actions stand in a row over the filters and Sort.
 // While its own width has no room for every filter, those not in force go from the end into one More menu.
 import { KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -74,6 +75,7 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
   const row = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
+  const actionsBox = useRef<HTMLDivElement>(null);
   const [inUse, setInUse] = useFilterInUse(buttons);
   const [layout, setLayout] = useState<HeaderLayout>({ compact: false, stacked: false, shown: filters.length });
   const isKept = ({ key }: FilterField) => key === inUse || (list.choice[key] ?? []).length > 0;
@@ -94,6 +96,7 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
         tabs: widthOf(tabsBox.current),
         kept: filters.filter(isKept).map(({ key }) => widthOf(filterButton(key))),
         after: each.filter((el) => el.hasAttribute('data-after-filters')).map(widthOf),
+        actions: widthOf(actionsBox.current),
         button: widthOf(iconAlone),
       },
       loose.length,
@@ -111,16 +114,15 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
     return () => resize.disconnect();
   }, []);
 
+  const gap = layout.compact ? 'gap-x-0.5' : 'gap-x-1.5';
   return (
-    <header className="border-b border-(--tmb-line) px-3 py-2" data-list-header={layout.compact ? 'compact' : ''}>
-      <div ref={row} className="flex flex-wrap items-center gap-1.5">
-        <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className="min-w-0" />
-        <div className={`flex max-w-full ${layout.stacked ? 'order-first basis-full' : ''}`}>
-          <div ref={tabsBox} className="max-w-full">
-            {tabs}
-          </div>
+    <header className="rounded-t-card border-b border-(--tmb-line) bg-canvas-muted px-3 py-(--tmb-bar-pad) data-[list-header=compact]:px-2" data-list-header={layout.compact ? 'compact' : ''} data-stacked={layout.stacked ? '' : undefined}>
+      <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${gap}`}>
+        <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className={`min-w-0 ${layout.stacked ? 'order-2 data-[open=true]:flex-1 data-[open=true]:basis-40' : ''}`} />
+        <div ref={tabsBox} className={`max-w-full ${layout.stacked ? 'order-1' : ''}`}>
+          {tabs}
         </div>
-        <div ref={buttons} className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+        <div ref={buttons} className={`flex max-w-full flex-wrap items-center gap-y-1 ${gap} ${layout.stacked ? 'order-4 basis-full' : 'ml-auto justify-end'}`}>
           {filters
             .filter((field) => !folded.includes(field))
             .map((field) => (
@@ -145,12 +147,12 @@ export function ListHeader({ list, filters, rows, searchLabel, searchPlaceholder
           <div className="shrink-0" data-after-filters="">
             <SortMenu {...sort} onSort={list.setSort} />
           </div>
-          {actions && (
-            <div className="flex shrink-0 items-center gap-1.5" data-after-filters="">
-              {actions}
-            </div>
-          )}
         </div>
+        {actions && (
+          <div ref={actionsBox} className={`flex shrink-0 items-center ${gap} ${layout.stacked ? 'order-3 ml-auto' : ''}`} data-header-actions="">
+            {actions}
+          </div>
+        )}
       </div>
     </header>
   );

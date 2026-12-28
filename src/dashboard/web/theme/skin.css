@@ -77,6 +77,8 @@
   --tmb-table-head-h: 2.625rem;
   --tmb-table-sort-icon: 1.15em;
   --tmb-pin-button: 1.75rem;
+  --tmb-bar-control: 2rem;
+  --tmb-bar-pad: 0.375rem;
 
   --tmb-teal: light-dark(#0d9488, #2dd4bf);
   --tmb-bg: light-dark(#edf6f3, #070b10);
@@ -119,13 +121,13 @@
   --tone-accent: var(--tmb-teal);
   --tone-accent-text: var(--fgColor-default);
 
-  /* An issue's status circle: its priority's colour while it is open, and the colour of one that is done.
-     Each stands off a card at 3:1 or more; the circle's name says the priority too. */
-  --tmb-priority-urgent: light-dark(var(--tone-bad), var(--tone-bad-text));
-  --tmb-priority-high: light-dark(#bf5600, #f0a030);
-  --tmb-priority-medium: light-dark(#0969da, #6cb6ff);
-  --tmb-priority-low: var(--tone-neutral);
-  --tmb-issue-done: var(--tmb-period-3);
+  /* An issue's status circle takes its priority's colour, GitHub's own; the circle's name says the priority too.
+     High and low hold the values of Primer's danger and accent, since the skin gives those two tokens its own colours. */
+  --tmb-priority-urgent: var(--fgColor-sponsors);
+  --tmb-priority-high: light-dark(#d1242f, #f85149);
+  --tmb-priority-medium: var(--fgColor-severe);
+  --tmb-priority-low: light-dark(#0969da, #4493f8);
+  --tmb-priority-none: var(--fgColor-muted);
 
   /* The charts' tokens (ui/charts): ordinary series step down the teal and end on the neutral grey,
      as the language bars do; the wash, an opacity with a night value below, is the series' fill behind a hatched, dotted or outlined series. */
@@ -1383,6 +1385,67 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   [data-list-header="compact"] .tmb-search-trigger > span {
     display: none;
+  }
+  [data-list-header="compact"] .tmb-search-trigger {
+    min-width: var(--tmb-bar-control);
+    padding: 0;
+  }
+
+  /* On a list's header bar the search and the tabs are plain: no box at rest, a soft surface under the pointer or the focus. */
+  [data-list-header] .tmb-search-slot .tmb-search {
+    height: var(--tmb-bar-control);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-chip);
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  [data-list-header] .tmb-search-slot[data-open="true"] .tmb-search {
+    background: var(--control-transparent-bgColor-hover);
+  }
+  [data-list-header] .tmb-search-slot .tmb-search:has(input:focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--tmb-teal);
+  }
+  [data-list-header] .tmb-search button:focus-visible {
+    background-color: var(--control-transparent-bgColor-hover);
+  }
+  .tmb-bar-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: var(--tmb-bar-control);
+    padding-inline: 0.5rem;
+    border-radius: var(--radius-chip);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s;
+  }
+  .tmb-bar-tab:hover,
+  .tmb-bar-tab:focus-visible {
+    background-color: var(--control-transparent-bgColor-hover);
+  }
+  .tmb-bar-tab:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: -2px;
+  }
+  .tmb-bar-tab-open::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0.25rem;
+    bottom: calc(-1px - var(--tmb-bar-pad));
+    border-bottom: 2px solid var(--tmb-teal);
+  }
+  [data-list-header][data-stacked] .tmb-bar-tab-open::after {
+    bottom: -2px;
+  }
+  [data-list-header="compact"] .tmb-bar-tab {
+    gap: 0.25rem;
+    padding-inline: 0.25rem;
+    font-size: 0.75rem;
   }
   .tmb-search-back {
     aspect-ratio: 1;

@@ -2,7 +2,7 @@
 // its values are chosen in words, opening the values present with how many rows hold each. A chosen
 // value is marked by a check and aria-checked, never by colour alone.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { useEffect, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { type FacetOption, type FilterField, valueName } from './facets.ts';
 import { IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu } from './useMenu.ts';
@@ -24,6 +24,13 @@ export interface FilterMenuProps {
 }
 
 export const filterName = (field: FilterField) => `Filter by ${field.label.toLowerCase()}`;
+
+/** Room for a value's mark, empty for a value with none so that the names line up. The name beside it says it. */
+const Mark = ({ children }: { children?: ReactNode }) => (
+  <span aria-hidden="true" data-filter-mark="" className="inline-flex w-5 shrink-0 items-center justify-center text-fg-muted">
+    {children}
+  </span>
+);
 
 export function FilterMenu({ field, options, chosen, onChange, iconOnly = false, startsOpen = false, onOpen }: FilterMenuProps) {
   const role = field.multi ? 'menuitemcheckbox' : 'menuitemradio';
@@ -48,12 +55,17 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
     ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: chosen.length === 0 }]),
     ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: chosen.includes(o.value) })),
   ];
+  const markOf = (value: string | null) => (value === null ? null : (field.mark?.(value) ?? null));
+  const isMarked = entries.some((e) => markOf(e.value) !== null);
+  const chosenMark = chosen.length === 1 ? markOf(chosen[0]!) : null;
+  const summaryMark = chosenMark !== null && <Mark>{chosenMark}</Mark>;
   const choices = (
     <>
       {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
       {entries.map((e) => (
         <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
           <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
+          {isMarked && <Mark>{markOf(e.value)}</Mark>}
           <span className="min-w-0 flex-1 truncate">{e.name}</span>
           {e.count !== undefined && <span className="pl-3 text-xs font-normal text-fg-muted tabular-nums">{e.count}</span>}
         </button>
@@ -66,7 +78,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   return (
     <div ref={root} className="relative shrink-0" data-filter-menu={field.key} data-tour={`filter-${field.key}`}>
       {iconOnly ? (
-        <IconMenu state={state} icon={field.icon} name={inFull ? `${menuName}: ${inFull}` : menuName} menuName={menuName} value={summary}>
+        <IconMenu state={state} icon={field.icon} name={inFull ? `${menuName}: ${inFull}` : menuName} menuName={menuName} value={summary} mark={summaryMark}>
           {choices}
         </IconMenu>
       ) : (
@@ -83,6 +95,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
           >
             <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
+            {summaryMark}
             {summary && <span className="min-w-0 truncate font-semibold">{summary}</span>}
             <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
           </button>

@@ -4,6 +4,7 @@ export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords,
 export { AfterApp, AppLogo, AppName } from './AppLogo.tsx';
 export { agentAuthor, type Author, AuthorCell, AuthorChip, AuthorLine, AuthorName, authorName, authorOf, authorText, isPlanner, namedAuthor, PLANNER, recorderOf, runAuthor } from './Author.tsx';
 export { Avatar } from './Avatar.tsx';
+export { BillingIcon } from './BillingMark.tsx';
 export { BackButton } from './BackButton.tsx';
 export { effortWords, EntryRow, modelAndApi, MARKER, MarkerTile, RUN_STATUS } from './EntryRow.tsx';
 export { EntryKind } from './EntryKind.tsx';
@@ -23,7 +24,7 @@ export { billedWords } from './billing.ts';
 export { authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, FOCUS_RING, ONLY_BELOW_MD, opensOnRow, PinButton, PINNED_LABEL, type TableSort, useOrderedRows } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, BILLING_FIELD, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, type FilterPair, FilterBar, FilteredEmpty, FilterMenu, goQuery, intentField, intentName, intentsIn, type ListField, ListHeader, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type SortChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, BAR_BUTTON, BILLING_FIELD, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, type FilterPair, FilterBar, FilteredEmpty, FilterMenu, goQuery, intentField, intentName, intentsIn, type ListField, ListHeader, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type SortChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
 export { AREA_MEANING, CONCEPT_MEANING, DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME, tourAt, TRAJECTORY_PAGE_NAME, type TrajectoryPage } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';

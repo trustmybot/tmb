@@ -1,7 +1,7 @@
 import { PlusIcon } from '@primer/octicons-react';
 import { useRef } from 'react';
 import type { Row } from '../../api/index.ts';
-import { goQuery, ICON_BUTTON, Loading, OnceReposRead, useHashParam, useListPins, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
+import { BAR_BUTTON, goQuery, Loading, OnceReposRead, useHashParam, useListPins, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
 import { EditedTitles } from './EditedTitles.tsx';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
 import { ManageButton } from './ManageMenu.tsx';
@@ -28,7 +28,7 @@ export function IssuesView({ managing = false }: { managing?: boolean }) {
   }
   const actions = (
     <>
-      <button type="button" className={ICON_BUTTON} aria-label={NEW_ISSUE} title={NEW_ISSUE} onClick={() => goQuery({ [NEW_PARAM]: '1' })}>
+      <button type="button" className={BAR_BUTTON} aria-label={NEW_ISSUE} title={NEW_ISSUE} onClick={() => goQuery({ [NEW_PARAM]: '1' })}>
         <PlusIcon size={16} aria-hidden="true" />
       </button>
       <ManageButton open={managing} />

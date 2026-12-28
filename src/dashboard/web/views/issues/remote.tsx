@@ -33,18 +33,25 @@ export function syncStatus(row: Row): SyncStatusName {
   return remoteUrl(row) === null ? 'local' : 'synced';
 }
 
-export const syncStatusName = (status: string): string => (status in SYNC_LOOK ? SYNC_LOOK[status as SyncStatusName].name : status);
+export const isSyncStatus = (status: string): status is SyncStatusName => Object.hasOwn(SYNC_LOOK, status);
+
+export const syncStatusName = (status: string): string => (isSyncStatus(status) ? SYNC_LOOK[status].name : status);
+
+/** A sync status's icon alone, for beside its word. */
+export function SyncShape({ status }: { status: SyncStatusName }) {
+  const StatusIcon = SYNC_LOOK[status].icon;
+  return <StatusIcon size={14} aria-hidden="true" />;
+}
 
 /** The issue's sync status as a word with its icon. */
 export const SyncStatus = ({ row }: { row: Row }) => <SyncStatusLook status={syncStatus(row)} />;
 
 /** A sync status, of an issue or of one change to it, as a word with its icon. */
 export function SyncStatusLook({ status }: { status: SyncStatusName }) {
-  const { name, icon: StatusIcon } = SYNC_LOOK[status];
   return (
     <span data-sync-status={status} className="inline-flex items-center gap-1 whitespace-nowrap">
-      <StatusIcon size={14} aria-hidden="true" />
-      {name}
+      <SyncShape status={status} />
+      {SYNC_LOOK[status].name}
     </span>
   );
 }
@@ -53,10 +60,9 @@ export function SyncStatusLook({ status }: { status: SyncStatusName }) {
 export function SyncMark({ row }: { row: Row }) {
   const status = syncStatus(row);
   if (status !== 'synced') return <SyncStatusLook status={status} />;
-  const { name, icon: StatusIcon } = SYNC_LOOK[status];
   return (
-    <Named name={name} data-sync-status={status}>
-      <StatusIcon size={14} aria-hidden="true" />
+    <Named name={SYNC_LOOK[status].name} data-sync-status={status}>
+      <SyncShape status={status} />
     </Named>
   );
 }

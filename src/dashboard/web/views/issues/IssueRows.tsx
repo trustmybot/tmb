@@ -1,5 +1,5 @@
 // The Issues page's list: a two-line row per issue, its title and labels first and its other facts quieter below.
-import { BeakerIcon, BookIcon, BugIcon, CheckboxIcon, DiamondIcon, type Icon, MilestoneIcon, RocketIcon, TelescopeIcon, ToolsIcon, ZapIcon } from '@primer/octicons-react';
+import { MilestoneIcon } from '@primer/octicons-react';
 import { type ReactNode, useId, useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import { authorCell, authorOf, Avatar, ENTITY_LINK, FOCUS_RING, hrefFor, listValues, opensOnRow, PinButton, PINNED_LABEL, plannerColumn, plannersOf, type TablePins, type TableSort, time, type Tone, unpinned, useOrderedRows } from '../../shared/index.ts';
@@ -9,27 +9,7 @@ import { IssueStatusCircle } from './IssueStatusCircle.tsx';
 import { capitalized, NEWEST_FIRST } from './issueWords.ts';
 import { Named } from './NamedIcon.tsx';
 import { RemoteIssue, SyncMark } from './remote.tsx';
-
-const TYPE_ICONS: Readonly<Record<string, Icon>> = {
-  bug: BugIcon,
-  feature: RocketIcon,
-  improvement: ZapIcon,
-  docs: BookIcon,
-  test: BeakerIcon,
-  chore: ToolsIcon,
-  research: TelescopeIcon,
-  task: CheckboxIcon,
-};
-const OTHER_TYPE_ICON = DiamondIcon;
-
-function TypeIcon({ type }: { type: string }) {
-  const IconOfType = TYPE_ICONS[type.toLowerCase()] ?? OTHER_TYPE_ICON;
-  return (
-    <Named name={capitalized(type)} data-issue-type={type}>
-      <IconOfType size={14} aria-hidden="true" />
-    </Named>
-  );
-}
+import { TypeIcon } from './TypeIcon.tsx';
 
 /** Room for the logo's tile alone: the name after it is cut away for the eye, and stays on hover and for a screen reader. */
 const TILE_ONLY = 'w-6.5 overflow-x-clip';

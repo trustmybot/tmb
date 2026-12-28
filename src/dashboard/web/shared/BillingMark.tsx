@@ -34,3 +34,10 @@ const BillingMark = ({ shape, width, className, ...svg }: { shape: Shape } & Pla
 
 export const ApiMark = (place: Place) => <BillingMark data-api-mark="" shape={cloud} {...place} />;
 export const LocalMark = (place: Place) => <BillingMark data-local-mark="" shape={computer} {...place} />;
+
+/** The same drawing on its own, as an icon beside a billing's name. */
+export const BillingIcon = ({ billedAs }: { billedAs: 'api' | 'local' }) => (
+  <svg viewBox="0 0 15 13" width={18} fill="none" aria-hidden="true" focusable="false">
+    <Layer shape={billedAs === 'api' ? cloud : computer} colour="var(--tmb-teal)" strokeWidth={LINE} />
+  </svg>
+);

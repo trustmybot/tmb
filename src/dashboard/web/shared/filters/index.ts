@@ -4,6 +4,7 @@ export { BILLING_FIELD } from './billing.ts';
 export { chosenWords, CHIP, CHIP_CLEAR, CLEAR_ALL, FilterBar, FilteredEmpty } from './FilterBar.tsx';
 export { FilterMenu } from './FilterMenu.tsx';
 export { FilterPairMenu } from './FilterPairMenu.tsx';
+export { BAR_BUTTON } from './IconMenu.tsx';
 export { intentField, intentName, intentsIn, NO_INTENT } from './intents.ts';
 export { ListHeader } from './ListHeader.tsx';
 export { fieldParams, MODEL_FIELDS, optionsOf, useDropExcluded } from './modelFilters.ts';

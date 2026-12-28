@@ -1,4 +1,4 @@
-// An issue's status as one hollow circle in GitHub's style: the shape says the status, and on an open issue the colour says the priority.
+// An issue's status as one hollow circle in GitHub's style: the shape says the status and the colour the priority.
 import { type Icon, IssueClosedIcon, IssueDraftIcon, IssueOpenedIcon, SkipIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
@@ -40,32 +40,39 @@ function shapeOf(issue: Row): ReactNode {
   return issue['status_category'] === STARTED_CATEGORY ? IN_PROGRESS : OPENED;
 }
 
-const GREY = 'text-(--tmb-priority-low)';
 const PRIORITY_COLOUR: Readonly<Record<(typeof PRIORITIES)[number], string>> = {
   urgent: 'text-(--tmb-priority-urgent)',
   high: 'text-(--tmb-priority-high)',
   medium: 'text-(--tmb-priority-medium)',
-  low: GREY,
+  low: 'text-(--tmb-priority-low)',
 };
-const NO_PRIORITY_COLOUR = 'text-fg';
-const DONE_COLOUR = 'text-(--tmb-issue-done)';
+const NO_PRIORITY_COLOUR = 'text-(--tmb-priority-none)';
 
-const GREY_STATUSES: ReadonlySet<string> = new Set(['draft', 'not_planned', 'duplicate']);
-
-/** Whether the circle says the issue's priority: only on an open issue that is no draft. */
-const saysPriority = (issue: Row) => issue['state'] === 'open' && shownStatus(issue) !== 'done' && !GREY_STATUSES.has(shownStatus(issue));
-
-function colourOf(issue: Row): string {
-  if (GREY_STATUSES.has(shownStatus(issue))) return GREY;
-  if (!saysPriority(issue)) return DONE_COLOUR;
-  const priority = PRIORITIES.find((known) => known === issue['priority']);
-  return priority ? PRIORITY_COLOUR[priority] : NO_PRIORITY_COLOUR;
+function colourOf(priority: unknown): string {
+  const known = PRIORITIES.find((name) => name === priority);
+  return known ? PRIORITY_COLOUR[known] : NO_PRIORITY_COLOUR;
 }
 
-const nameOf = (issue: Row) => `${words(shownStatus(issue))}${saysPriority(issue) ? `, ${issue['priority'] || 'no'} priority` : ''}`;
+const nameOf = (issue: Row) => `${words(shownStatus(issue))}, ${issue['priority'] || 'no'} priority`;
 
 export const IssueStatusCircle = ({ issue }: { issue: Row }) => (
-  <Named name={nameOf(issue)} className={colourOf(issue)} data-issue-status={shownStatus(issue)}>
+  <Named name={nameOf(issue)} className={colourOf(issue['priority'])} data-issue-status={shownStatus(issue)}>
     {shapeOf(issue)}
   </Named>
+);
+
+/** The circle's shape for an issue's status alone, in the text's colour. */
+export const StatusShape = ({ issue }: { issue: Row }) => <span className="inline-flex text-fg">{shapeOf(issue)}</span>;
+
+/** The shape of an issue with no status, in the colour of a priority, or of none. */
+export const PriorityCircle = ({ priority = null }: { priority?: string | null }) => <span className={`inline-flex ${colourOf(priority)}`}>{OPENED}</span>;
+
+/** Primer's ring in four equal arcs, one in each priority's colour. */
+export const PriorityIcon = ({ size = 16, className = '' }: { size?: number; className?: string }) => (
+  <svg viewBox="0 0 16 16" width={size} height={size} fill="none" strokeWidth={1.5} aria-hidden="true" focusable="false" className={className}>
+    <path stroke="var(--tmb-priority-urgent)" d="M8 .75A7.25 7.25 0 0 1 15.25 8" />
+    <path stroke="var(--tmb-priority-high)" d="M15.25 8A7.25 7.25 0 0 1 8 15.25" />
+    <path stroke="var(--tmb-priority-medium)" d="M8 15.25A7.25 7.25 0 0 1 .75 8" />
+    <path stroke="var(--tmb-priority-low)" d="M.75 8A7.25 7.25 0 0 1 8 .75" />
+  </svg>
 );

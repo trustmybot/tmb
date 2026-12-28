@@ -1,6 +1,6 @@
 // The filters on a run's model, which Insights and Runs & Gates share: vendor, family, model and
 // effort, what each offers from the record's read, and the words for what is chosen.
-import { CpuIcon, OrganizationIcon, StackIcon, ZapIcon } from '@primer/octicons-react';
+import { CpuIcon, type Icon, OrganizationIcon, StackIcon, ZapIcon } from '@primer/octicons-react';
 import { useEffect } from 'react';
 import type { InsightFilterOption, InsightFilterOptions } from '../../api/index.ts';
 import { byOptionName, type FacetOption, type FilterChoice, type FilterField, NO_VALUE, valueName } from './facets.ts';
@@ -13,6 +13,7 @@ const UNKNOWN_GROUP = 'unknown';
 const groupName = (value: string) => (value === UNKNOWN_GROUP ? 'Unknown' : value);
 
 export interface ModelField extends FilterField {
+  icon: Icon;
   /** Several of its values, in words: "vendors". */
   plural: string;
 }
