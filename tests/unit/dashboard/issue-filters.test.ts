@@ -254,19 +254,19 @@ describe("the Issues page in a browser", () => {
     expect(issueTone({ status: "in_progress", status_category: null, state: "closed" })).toBe("neutral");
   });
 
-  test("the table's columns read Priority, Status, Title, Sync, Author, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
-    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "Status", "Title", "Sync", "Author", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+  test("the table's columns read Priority, Status, Title, Sync, Planner, Author, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
+    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "Status", "Title", "Sync", "Planner", "Author", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
   });
 
   // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
   test.each([
-    ["1280 px", 80, ["Milestone", "Type", "Assignees", "Opened", "Updated"]],
-    ["1512 px", 88, ["Milestone", "Assignees", "Updated"]],
-    ["1920 px", 85, ["Milestone", "Assignees", "Updated"]],
-    ["2000 px", 83, ["Milestone", "Assignees", "Updated"]],
-    ["2400 px", 96, ["Milestone", "Assignees", "Updated"]],
+    ["1280 px", 80, ["Author", "Milestone", "Type", "Assignees", "Opened", "Updated"]],
+    ["1512 px", 88, ["Author", "Milestone", "Assignees", "Updated"]],
+    ["1920 px", 85, ["Author", "Milestone", "Assignees", "Updated"]],
+    ["2000 px", 83, ["Author", "Milestone", "Assignees", "Updated"]],
+    ["2400 px", 96, ["Author", "Milestone", "Assignees", "Updated"]],
     ["2560 px", 102, ["Updated"]],
-  ])("at a %s window the table hides only the columns that do not fit, Milestone and Assignees before Type and Opened", (_window, cardRem, hidden) => {
+  ])("at a %s window the table hides only the columns that do not fit, Author, Milestone and Assignees before Type and Opened", (_window, cardRem, hidden) => {
     const below = step("loaded").headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem);
     expect(below.map((h) => h.text)).toEqual(hidden);
   });

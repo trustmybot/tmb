@@ -207,18 +207,18 @@ describe("the Tasks page", () => {
       }
     });
 
-    test("Issue, then Last check, then Kind and Branch show only on wider cards, so the list does not scroll sideways", () => {
+    test("Issue, then Last check, then Kind, Branch and Agent runs show only on wider cards, so the list does not scroll sideways", () => {
       const shownFrom = Object.fromEntries(columns.map((c) => [c.header, c.hideBelow]));
-      expect(shownFrom).toMatchObject({ Issue: "2xl", "Last check": "monitor", Kind: "3xl", Branch: "3xl" });
-      for (const always of ["State", "Title", "Pull request", "Agent runs", "Updated"]) expect(shownFrom[always]).toBeUndefined();
+      expect(shownFrom).toMatchObject({ Issue: "2xl", "Last check": "monitor", Kind: "3xl", Branch: "3xl", "Agent runs": "3xl", Planner: "lg" });
+      for (const always of ["State", "Title", "Pull request", "Updated"]) expect(shownFrom[always]).toBeUndefined();
     });
 
     // The card's width in rem at each window's width, as a browser lays it out.
     test.each([
-      ["1280 px", 80, ["Kind", "Issue", "Branch", "Last check"]],
-      ["1512 px", 88, ["Kind", "Issue", "Branch", "Last check"]],
-      ["1920 px", 85, ["Kind", "Issue", "Branch", "Last check"]],
-      ["2560 px", 102, ["Kind", "Branch"]],
+      ["1280 px", 80, ["Kind", "Issue", "Branch", "Last check", "Agent runs"]],
+      ["1512 px", 88, ["Kind", "Issue", "Branch", "Last check", "Agent runs"]],
+      ["1920 px", 85, ["Kind", "Issue", "Branch", "Last check", "Agent runs"]],
+      ["2560 px", 102, ["Kind", "Branch", "Agent runs"]],
       ["3000 px", 121, []],
     ])("at a %s window the table hides only the columns that do not fit, Issue last", async (_window, cardRem, hidden) => {
       const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
@@ -230,13 +230,13 @@ describe("the Tasks page", () => {
       // longest usual content (tokens with 12 of 15 runs not measured, a partial amount), and the columns
       // hidden at that width were shown for the measurement. Pull request's alone is worked out, from its
       // cell's fixed width and padding.
-      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Kind: 76, Issue: 184, "Pull request": 148, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 212, Amount: 151, Updated: 149 };
+      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Planner: 127, Kind: 76, Issue: 184, "Pull request": 148, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 212, Amount: 151, Updated: 149 };
       const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
       const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
       const widthOf = (headers: ListView["headers"]) => headers.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX);
       const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
       expect(view!.compact).toBe(true);
-      expect(shown.map((h) => h.text)).toEqual(["State", "Title", "Pull request", "Agent runs", "Tokens", "Amount", "Updated"]);
+      expect(shown.map((h) => h.text)).toEqual(["State", "Title", "Planner", "Pull request", "Tokens", "Amount", "Updated"]);
       expect(widthOf(shown)).toBeLessThanOrEqual(CARD_PX);
       expect(widthOf([...shown, view!.headers.find((h) => h.text === "Issue")!])).toBeGreaterThan(CARD_PX);
     });
@@ -328,7 +328,7 @@ describe("the Pull Requests page", () => {
 
   test("lists newest first with its menus, and keeps in its address the choices that narrow it", async () => {
     const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue" }]);
-    expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Author", "Checks", "Linked to", "Opened"]);
+    expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Planner", "Author", "Checks", "Linked to", "Opened"]);
     expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
     expect(Object.keys(loaded!.menus)).toEqual(["author"]);
     expect(Object.keys(loaded!.pairs)).toEqual(["state+failed_check", "linked_to+intent"]);
@@ -474,8 +474,8 @@ describe("the Runs & Gates page", () => {
   });
 
   describe("the columns by the kinds shown", () => {
-    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Host", "Duration", "Started"];
-    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
+    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Planner", "Host", "Duration", "Started"];
+    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Planner", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
     const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render(RUN_LIST, "ServedRunList", props, hash, steps);
     const headers = (view: ListView) => view.headers.map((h) => h.text);
 
@@ -574,11 +574,11 @@ describe("the Runs & Gates page", () => {
 
   // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
   test.each([
-    ["1280 px", 80, ["Model", "Host", "Duration"]],
-    ["1512 px", 88, ["Model", "Host"]],
-    ["1920 px", 85, ["Model", "Host"]],
-    ["2560 px", 102, ["Host"]],
-  ])("at a %s window the table hides only the columns that do not fit, Model before Duration, Tokens and Amount", async (_window, cardRem, hidden) => {
+    ["1280 px", 80, ["Model", "Host", "Amount", "Duration"]],
+    ["1512 px", 88, ["Model", "Host", "Duration"]],
+    ["1920 px", 85, ["Model", "Host", "Duration"]],
+    ["2560 px", 102, ["Host", "Duration"]],
+  ])("at a %s window the table hides only the columns that do not fit, Duration before Model, and Model before Amount and Tokens", async (_window, cardRem, hidden) => {
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
   });
@@ -587,7 +587,7 @@ describe("the Runs & Gates page", () => {
     // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: rows were given the
     // longest usual content (a remote check, a run that stopped before it started, a start in an earlier year), and the
     // columns hidden at that width were shown for the measurement. None is worked out.
-    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
+    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, Planner: 127, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
     const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);

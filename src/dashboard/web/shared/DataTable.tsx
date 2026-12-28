@@ -38,7 +38,7 @@ export interface Column {
   truncate?: boolean | 'fill';
   /** The table's main text column: it takes the room left and keeps 40 characters, so the table scrolls inside its card before it squeezes. */
   main?: boolean;
-  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, laptop 82rem, desktop 84rem, 2xl 96rem, monitor 100rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
+  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, laptop 82rem, desktop 85rem, 2xl 96rem, monitor 100rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
   hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | 'laptop' | 'desktop' | '2xl' | 'monitor' | '3xl';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
   sortValue?: (row: Row) => unknown;
@@ -56,7 +56,7 @@ const HIDE_BELOW = {
   lg: '@max-[70rem]:hidden',
   xl: '@max-[80rem]:hidden',
   laptop: '@max-[82rem]:hidden',
-  desktop: '@max-[84rem]:hidden',
+  desktop: '@max-[85rem]:hidden',
   '2xl': '@max-[96rem]:hidden',
   monitor: '@max-[100rem]:hidden',
   '3xl': '@max-[120rem]:hidden',

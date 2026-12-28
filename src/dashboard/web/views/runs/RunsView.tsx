@@ -278,8 +278,8 @@ export const RUN_LIST_COLUMNS: Column[] = [
   localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
   localOnly({ key: 'host', header: 'Host', cell: (r) => (r['host'] ? <AppName host={String(r['host'])} /> : muted(null)), hideBelow: '3xl' }),
   localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
-  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'xl' })),
-  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'laptop' }),
+  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'desktop' })),
+  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: '3xl' }),
   { key: 'started_at', header: 'Started', title: 'When a run started; for a remote check, when it ended', cell: (r) => (isRemoteCheck(r) && r['started_at'] === null ? null : time('started_at')(r)) },
 ];
 

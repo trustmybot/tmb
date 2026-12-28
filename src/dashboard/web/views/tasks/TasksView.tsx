@@ -162,7 +162,7 @@ export const TASK_COLUMNS: Column[] = [
     hideBelow: 'monitor',
     cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
   },
-  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted', hideBelow: 'desktop' },
+  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted', hideBelow: '3xl' },
   {
     key: 'tokens',
     header: 'Tokens',
