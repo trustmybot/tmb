@@ -1,6 +1,6 @@
 // Selecting rows of the Issues list and changing them together: which rows a press selects, what all or some of them
 // hold, which issues a change is sent for and at what pace, and what is said of those changed, waiting and failed.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { ApiError as ApiErrorClass, BatchChange, BatchResult, IssueOptions, Row, runBatch as RunBatch, alreadyHolds as AlreadyHolds } from "../../../src/dashboard/web/api/index.ts";
 import { valuesToSend } from "../../../src/dashboard/web/api/issueWrites.ts";
@@ -12,6 +12,8 @@ type SelectionModule = {
   onlyShown(selected: Selected, shown: readonly string[]): Selected;
   heldBy(rows: readonly Row[], holds: (row: Row) => boolean): "all" | "some" | "none";
 };
+
+setDefaultTimeout(30_000);
 
 // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");

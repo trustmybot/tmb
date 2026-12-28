@@ -12,7 +12,7 @@ import { SYNC_OFF } from "../../lib/values.ts";
 import type { BatchStep, BatchView } from "./issue-batch-render.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };

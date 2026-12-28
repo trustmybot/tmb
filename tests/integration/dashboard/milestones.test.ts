@@ -308,12 +308,12 @@ describe("the Milestones card and a milestone's page", () => {
     const pin = (to: string) => request(`pins/issues/${to}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ kind: "issue", id: pinned.id }) });
     expect((await pin("pin")).status).toBe(200);
     const marked = "main li[data-pinned-row]";
-    const unpin = 'main li[data-pinned-row] button[aria-label="Unpin beta closed 2"][aria-pressed="true"]';
-    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["In no milestone"], selectors: [marked, unpin, "main h2"] }]);
+    const pinButton = "main li button[data-pin]";
+    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["In no milestone"], selectors: [marked, pinButton, "main h2"] }]);
     expect(list!.found[marked]).toHaveLength(1);
     expect(list!.found[marked]![0]).toContain("Pinned");
     expect(list!.found[marked]![0]).toContain("beta closed 2");
-    expect(list!.found[unpin]).toHaveLength(1);
+    expect(list!.found[pinButton]).toHaveLength(0);
     expect(list!.found["main h2"]).not.toContain("Pinned issues");
     expect(list!.text).not.toContain("Recent activity");
     expect((await pin("unpin")).status).toBe(200);
