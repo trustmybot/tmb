@@ -19,17 +19,8 @@ export const BULK_MEMBERS: ReadonlySet<string> = new Set(["license", "licenses",
 const TOKENIZER_PREFIX = "tokenizer.";
 /** The end of a credential's name, its letters alone. `tokens` is not one: it names a count. */
 const CREDENTIAL_NAME = /(?:token|(?:secret|password|passwd|passphrase|credential|authorization|cookie|(?:api|access|private)key)s?)$/i;
-const PRIVATE_KEY_START = "-----BEGIN ";
-const AUTHORIZATION_SCHEME = "(?:bearer|basic)";
-/** What may stand between a scheme and its value, percent-encoded too. */
-const AUTHORIZATION_GAP = String.raw`(?:[\s:="'\x60\\]|%(?:20|22|27|3A|3D))`;
-/** The word after a scheme, unless it is a scheme with a value of its own. It ends before a private key's header, which withoutKeys needs whole. */
-const AUTHORIZATION = new RegExp(
-  String.raw`(${AUTHORIZATION_SCHEME})(${AUTHORIZATION_GAP}+)(?!${AUTHORIZATION_GAP}|${AUTHORIZATION_SCHEME}${AUTHORIZATION_GAP})((?:(?!${PRIVATE_KEY_START})[^\s"'\x60\\,;<>(){}[\]])+)`,
-  "gi",
-);
-/** After `Basic`, a word as in "Basic authentication" is no value. */
-const PLAIN_WORD = /^[A-Za-z][a-z]*[.:!?]?$/;
+/** An authorization scheme and all that follows it, as no list of separators or word forms can be complete. */
+const AUTHORIZATION = /(bearer|basic)(?!\p{L}).+/isu;
 /** The member of Ollama's answer that holds its settings as `name value` lines. */
 const SETTING_LINES_MEMBER = "parameters";
 
@@ -92,20 +83,17 @@ function onlyOf(answer: unknown, model: string): unknown {
 
 const isCredentialName = (name: string): boolean => CREDENTIAL_NAME.test(name.replace(/[^A-Za-z]/g, ""));
 const isCredentialMember = (name: string, value: unknown): boolean => typeof value !== "boolean" && value !== null && isCredentialName(name);
-const withoutAuthorization = (text: string): string =>
-  text.replace(AUTHORIZATION, (found: string, scheme: string, gap: string, value: string) => (scheme.toLowerCase() === "basic" && PLAIN_WORD.test(value) ? found : `${scheme}${gap}${REMOVED}`));
-const withoutCredentialText = (text: string): string => withoutKeys(withoutAuthorization(text));
+const withoutAuthorization = (text: string): string => text.replace(AUTHORIZATION, `$1 ${REMOVED}`);
+/** withoutKeys runs first, as it needs a private key's lines whole. */
+const withoutCredentialText = (text: string): string => withoutAuthorization(withoutKeys(text));
 
-/** `text` without the lines a credential's name starts. Each line is cleaned alone, so a scheme that ends one cannot take the next one's name. */
-function withoutCredentialLines(text: string): string {
-  const lines = text.split("\n").flatMap((line) => {
-    if (!isCredentialName(/^\s*([^\s=:]+)/.exec(line)?.[1] ?? "")) return [withoutAuthorization(line)];
-    const header = line.indexOf(PRIVATE_KEY_START);
-    // The key's other lines follow, and withoutKeys finds them by their header alone.
-    return header === -1 ? [] : [line.slice(header)];
-  });
-  return withoutKeys(lines.join("\n"));
-}
+/** `text` without the lines a credential's name starts, and each other line cut at its own authorization scheme. */
+const withoutCredentialLines = (text: string): string =>
+  withoutKeys(text)
+    .split("\n")
+    .filter((line) => !isCredentialName(/^\s*([^\s=:]+)/.exec(line)?.[1] ?? ""))
+    .map(withoutAuthorization)
+    .join("\n");
 
 /** An answer without its bulk text and with no credential in what is left. */
 function cleaned(value: unknown, within?: string): unknown {
