@@ -39,9 +39,15 @@ describe("laying a questionnaire out for request_user_input_async", () => {
   test("names each question's id by its title, and says to wait in the turn, what a skip means and when to ask as text", () => {
     const { ids, how, questions } = layout();
     expect(Object.entries(ids)).toEqual(questions.map(({ title }, at) => [title, ALL.questions[at]!.id]));
-    expect(how).toContain("Stay in this turn and wait for the reply with clock.sleep, up to 5 minutes");
+    expect(how).toContain("Stay in this turn and wait for the reply with one clock.sleep of 300000 ms (5 minutes), which ends early when the reply arrives");
     expect(how).toContain("Leave a question the user skipped out of the answers");
-    expect(how).toMatch(/missing or refused, or no reply came in that time, nothing is answered: .* with as_text/);
+    expect(how).toMatch(/missing or refused, or the wait ended without a reply, nothing is answered\. Do not end the turn yet: .* with as_text, and show the user that numbered text whole, every question with its options/);
+  });
+
+  test("has the planner tell a user in a terminal how to open the folded card, before it asks", () => {
+    const { how, tool } = layout();
+    expect(how).toContain("In a terminal, Codex folds the card into one line: before you ask there, tell the user that Shift+Left opens it.");
+    expect(how.indexOf("Shift+Left")).toBeLessThan(how.indexOf(`Call ${tool}`));
   });
 
   test("lays nothing out for a set with a question to pick several of, unless that one has no options", () => {

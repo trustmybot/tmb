@@ -2,7 +2,7 @@
 // takes, and its replies read back by question. The tool's name and facts live in host.ts.
 import { type Answers, givenTexts, offeredOption, type Question, type Questionnaire, type QuestionUi, unofferedValue } from "../../engine/index.ts";
 import { answersUnder, askedText, shownOptions, typedTexts } from "../common/index.ts";
-import { ASK_TOOL } from "./host.ts";
+import { ASK_TOOL, ASK_WAIT_MS } from "./host.ts";
 
 /** One question, as request_user_input_async takes it; without options the user types a text. */
 export type CodexQuestion = { title: string; options?: string[] };
@@ -16,10 +16,11 @@ export type AskUserLayout = {
 };
 
 const HOW =
-  `Call ${ASK_TOOL.name} once, with questions exactly as they are. Stay in this turn and wait for the reply with ${ASK_TOOL.waitTool}, up to ${ASK_TOOL.waitMinutes} minutes: it comes as a message. ` +
+  "In a terminal, Codex folds the card into one line: before you ask there, tell the user that Shift+Left opens it. " +
+  `Call ${ASK_TOOL.name} once, with questions exactly as they are. Stay in this turn and wait for the reply with one ${ASK_TOOL.waitTool} of ${ASK_WAIT_MS} ms (${ASK_TOOL.waitMinutes} minutes), which ends early when the reply arrives as a message. ` +
   "Pass each answer of the reply, as it is, under its question or under that question's id in ids. " +
   "Leave a question the user skipped out of the answers: nothing is stored for it, and tmb asks it again. " +
-  `When ${ASK_TOOL.name} is missing or refused, or no reply came in that time, nothing is answered: call the tool that gave you these questions again with as_text, and show the user that text whole.`;
+  `When ${ASK_TOOL.name} is missing or refused, or the wait ended without a reply, nothing is answered. Do not end the turn yet: call the tool that gave you these questions again with as_text, and show the user that numbered text whole, every question with its options.`;
 
 const takesSeveralPicks = ({ kind, options }: Question): boolean => kind === "pick_several" && options.length > 0;
 
