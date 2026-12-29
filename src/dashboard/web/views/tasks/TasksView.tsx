@@ -150,7 +150,7 @@ export function TaskList({ rows, pins, changing }: { rows: Row[]; pins?: PinnedR
               rows={searched}
               searchLabel="Search tasks"
               searchPlaceholder="Search by title, branch, issue or id"
-              tabs={<SegmentedControl look="plain" label="Tasks by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [TASK_TABS.key]: paramValues(TASK_TABS, [next]) })} />}
+              tabs={<SegmentedControl label="Tasks by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [TASK_TABS.key]: paramValues(TASK_TABS, [next]) })} />}
               sort={{ choices: TASK_SORTS, sort, columns: TASK_COLUMNS }}
               {...selecting.header}
             />

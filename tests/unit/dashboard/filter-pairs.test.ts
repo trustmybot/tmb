@@ -76,11 +76,12 @@ describe("which filters pair on each page", () => {
     ]);
   });
 
-  test("another page's pair keeps its words on its button and draws no mark on its wheels", async () => {
-    const task = (state: string): Row => ({ id: state, title: state, state, kind: "code", remote_checks: [], updated_at: "2026-01-01T00:00:00Z" });
-    const [loaded, opened] = await render("views/tasks/TasksView.tsx", "TaskList", "#/tasks", [{ pair: "state+remote_check", open: true }], [task("in_progress"), task("done")]);
-    expect(loaded!.pairs["state+remote_check"]).toMatchObject({ name: null, tooltip: null, icon: "", trigger: expect.stringContaining(" · ") });
-    expect(opened!.pairs["state+remote_check"]!.wheels.flatMap((w) => w.marks).filter((mark) => mark !== null)).toEqual([]);
+  test("a pair with no icon of its own keeps its words on its button and draws no mark on the wheel of a filter that has none", async () => {
+    const [loaded, opened] = await paired("#/issues", [{ pair: PAIR, open: true }]);
+    expect(loaded!.pairs[PAIR]).toMatchObject({ name: null, tooltip: null, icon: "", trigger: expect.stringContaining(" · ") });
+    const { items, marks } = wheel(opened!, "Label");
+    expect(marks).toEqual(items.map(() => null));
+    expect(items.length).toBeGreaterThan(1);
   });
 
   test("a pair is one button naming its two filters, in the place of the first, and the others keep their menus", async () => {
