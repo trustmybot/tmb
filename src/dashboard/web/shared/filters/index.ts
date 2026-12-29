@@ -5,7 +5,7 @@ export { chosenWords, CHIP, CHIP_CLEAR, CLEAR_ALL, FilterBar, FilteredEmpty } fr
 export { type ChangeChoice, type ChangeHeld, ChangeMenu, type ListEdits } from './ChangeMenu.tsx';
 export { FilterMenu } from './FilterMenu.tsx';
 export { FilterPairMenu } from './FilterPairMenu.tsx';
-export { BAR_BUTTON } from './IconMenu.tsx';
+export { BAR_BUTTON, BAR_GAP, BAR_GROUP, BAR_ICON_SIZE } from './IconMenu.tsx';
 export { intentField, intentName, intentsIn, NO_INTENT } from './intents.ts';
 export { type HeaderButton, type HeaderSelecting, ListHeader } from './ListHeader.tsx';
 export { fieldParams, MODEL_FIELDS, type ModelOptionsRead, optionsOf, useDropExcluded } from './modelFilters.ts';

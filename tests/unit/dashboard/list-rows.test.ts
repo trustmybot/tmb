@@ -32,9 +32,11 @@ describe("a list that only pins and unpins", () => {
 
   test("several rows are pinned and unpinned: the changes wait on their rows in their places, and Apply sends them together, unpins first", async () => {
     const views = await steps(["d"], { box: true }, { row: "D" }, { press: "Unpin" }, { row: "D" }, { row: "A" }, { row: "B" }, { press: "Pin" }, { press: "Apply changes to 3 runs" });
-    const [, on, one] = views;
+    const [off, on, one] = views;
+    expect(off!.head).not.toContain("Cancel");
     const [waiting, applied] = views.slice(-2);
-    expect(on!.head).toEqual(expect.arrayContaining(["[No changes to apply]", "Cancel", "[Pin]", "[Unpin]"]));
+    expect(on!.head.slice(0, 2)).toEqual(["[No changes to apply]", "Cancel"]);
+    expect(on!.head).toEqual(expect.arrayContaining(["[Pin]", "[Unpin]"]));
     expect(on!.head.join()).not.toMatch(/Sort/);
     expect([on!.count, one!.count]).toEqual(["0 selected", "1 selected"]);
     expect(changes(waiting!)).toEqual({ D: ["Unpin"], A: ["Pin"], B: ["Pin"] });

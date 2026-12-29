@@ -1,7 +1,7 @@
 // Pinning and unpinning the selected rows of a list: the two buttons every list has, and the selecting of a list whose rows have no other change.
 import { PinIcon, PinSlashIcon } from '@primer/octicons-react';
 import { type AnyChange, type PinChange, type PinList, type Row, type RowChanges, useBatch, usePinWrite } from '../../api/index.ts';
-import { BAR_BUTTON, type HeaderButton } from '../filters/index.ts';
+import { BAR_BUTTON, BAR_ICON_SIZE, type HeaderButton } from '../filters/index.ts';
 import { type PinnedRows, pinnedIn, type PinnedShape, type PinShape } from '../pins.ts';
 import { type CollectedChanges, useCollected } from './collected.ts';
 import type { Places } from './keptPlaces.ts';
@@ -39,7 +39,7 @@ export function pinButtons({ rows, isPinned, isBusy, choose }: PinButtonsProps):
       onPress,
       render: () => (
         <button key={name} type="button" data-header-button={name} className={BAR_BUTTON} aria-label={name} title={name} disabled={disabled} onClick={onPress}>
-          <PinLook size={16} aria-hidden="true" />
+          <PinLook size={BAR_ICON_SIZE} aria-hidden="true" />
         </button>
       ),
     };

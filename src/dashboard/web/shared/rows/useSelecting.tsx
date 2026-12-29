@@ -2,14 +2,13 @@
 import { CheckIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import type { AnyChange, Batch, Row, RowChanges } from '../../api/index.ts';
-import { Button } from '../../ui/index.ts';
-import type { HeaderButton, HeaderSelecting } from '../filters/index.ts';
+import { BAR_BUTTON, BAR_GAP, BAR_GROUP, BAR_ICON_SIZE, type HeaderButton, type HeaderSelecting } from '../filters/index.ts';
 import { BatchReport } from './BatchReport.tsx';
 import { applyName, selectedWords } from './batchWords.ts';
 import type { Collected } from './collected.ts';
 import type { Places } from './keptPlaces.ts';
 import type { RowParts, RowsSelection } from './ListRows.tsx';
-import { HEAD_SQUARE, SelectBox } from './SelectBox.tsx';
+import { SelectBox } from './SelectBox.tsx';
 import { heldBy, rowId, type Selection } from './selection.ts';
 
 /** What lets several rows of a list be changed at once. A page holds it above the list, so that it outlasts a read that fails. */
@@ -24,7 +23,10 @@ const TAKES_ESCAPE = '[role="menu"]:not([hidden]), [role="dialog"]:not([hidden],
 
 const focusBox = (box: RefObject<HTMLElement | null>) => box.current?.querySelector('input')?.focus();
 
-const ACTION = `${HEAD_SQUARE} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:translate-y-0`;
+const BOX_AREA = 'flex size-(--tmb-bar-control) cursor-pointer items-center justify-center has-disabled:cursor-not-allowed';
+
+/** Takes the press area's room beside the box out of the head's left padding, so that the box stands over the rows' boxes. */
+const BOX_AREA_OFFSET = { marginLeft: `calc((${BAR_ICON_SIZE}px - var(--tmb-bar-control)) / 2)` };
 
 /** Ends selecting and drops every change not saved. */
 function leaveSelecting<Change extends AnyChange>({ selection, collected }: Changing<Change>): void {
@@ -58,7 +60,7 @@ interface SelectRowsProps<Change extends AnyChange> extends Changing<Change> {
   noun: string;
   /** The rows shown that can be selected. */
   showing: readonly Row[];
-  box: RefObject<HTMLDivElement | null>;
+  box: RefObject<HTMLLabelElement | null>;
 }
 
 /** The head's checkbox, with Apply and Cancel while rows are being selected. */
@@ -86,15 +88,19 @@ export function SelectRows<Change extends AnyChange>({ noun, showing, box, ...ch
     selection.set(failed.map(({ row }) => rowId(row)));
   };
   return (
-    <div className="flex items-center gap-1.5 pr-1.5 in-data-[list-header=compact]:gap-1">
-      <div ref={box} data-tour={`select-${noun}s`} className="flex h-(--tmb-bar-control) items-center in-data-[list-header=compact]:pl-1">
-        <SelectBox name={isOn ? `Select all ${noun}s shown` : `Select ${noun}s`} held={held} disabled={isBusy} inHead onPress={press} />
-      </div>
+    <div className={`flex items-center in-data-[list-header=compact]:pl-1 ${BAR_GAP}`}>
+      <label ref={box} data-tour={`select-${noun}s`} className={BOX_AREA} style={BOX_AREA_OFFSET}>
+        <SelectBox name={isOn ? `Select all ${noun}s shown` : `Select ${noun}s`} held={held} disabled={isBusy} onPress={press} />
+      </label>
       {isOn && (
-        <>
-          <Button size="small" variant="primary" leadingVisual={CheckIcon} className={ACTION} aria-label={name} title={name} aria-disabled={cannotApply || undefined} onClick={() => !cannotApply && void apply()} />
-          <Button size="small" leadingVisual={XIcon} className={ACTION} aria-label="Cancel" title="Cancel" disabled={isBusy} onClick={() => leaveSelecting(changing)} />
-        </>
+        <div className={BAR_GROUP}>
+          <button type="button" className={`${BAR_BUTTON} ${cannotApply ? '' : 'text-fg!'}`} aria-label={name} title={name} aria-disabled={cannotApply || undefined} onClick={() => !cannotApply && void apply()}>
+            <CheckIcon size={BAR_ICON_SIZE} aria-hidden="true" />
+          </button>
+          <button type="button" className={BAR_BUTTON} aria-label="Cancel" title="Cancel" disabled={isBusy} onClick={() => leaveSelecting(changing)}>
+            <XIcon size={BAR_ICON_SIZE} aria-hidden="true" />
+          </button>
+        </div>
       )}
     </div>
   );
@@ -133,7 +139,7 @@ export interface Selecting {
 const canAlways = () => null;
 
 export function useSelecting<Change extends AnyChange>({ changing, noun, places, rowOf, wordsOf, buttons, whyNot = canAlways }: SelectingOptions<Change>): Selecting {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLLabelElement>(null);
   const words = useRef<HTMLSpanElement>(null);
   const showing = [...places.pinned, ...places.listed].filter((row) => whyNot(row) === null);
   useSelectionUpkeep(changing, showing, box);

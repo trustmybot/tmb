@@ -66,7 +66,7 @@ export type SelectView = {
   count: string | null;
   /** The header's first controls in the order they stand, by name. */
   lead: string[];
-  apply: { name: string | null; words: string; dimmed: boolean; primary: boolean } | null;
+  apply: { name: string | null; words: string; dimmed: boolean } | null;
   rows: Array<{ title: string; selected: boolean | null; status: string | null; circle: string | null; labels: string[]; changes: string[]; unsaved: string | null }>;
   menu: Array<[string, string | null]>;
   report: string | null;
@@ -107,11 +107,12 @@ function layOut(dom: Dom, headerWidth: number): void {
   const widthOf = (el: El): number | null => {
     if (el.getAttribute("role") === "search") return WIDTHS.search;
     if (el.parentElement?.hasAttribute("data-list-header")) return headerWidth;
-    if (el.children[0]?.getAttribute("role") === "radiogroup") return WIDTHS.tabs;
+    if (el.getAttribute("role") === "radiogroup") return WIDTHS.tabs;
     if (el.hasAttribute("data-filter-menu")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.icon;
     if (el.hasAttribute("data-filter-pair")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.icon;
     if (el.hasAttribute("data-more-filters")) return WIDTHS.icon;
-    if (el.hasAttribute("data-after-filters")) return el.getAttribute("href") ? WIDTHS.clear : WIDTHS.icon;
+    if (el.hasAttribute("data-after-filters")) return WIDTHS.icon;
+    if (el.hasAttribute("data-beside-group") && el.getAttribute("href")) return WIDTHS.clear;
     if (el.hasAttribute("data-header-actions")) return WIDTHS.actions;
     return null;
   };
@@ -191,7 +192,7 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
     views.push({
       count: count && text(count),
       lead: all("[data-list-header] input, [data-list-header] button").slice(0, 4).map(named),
-      apply: apply ? { name: apply.getAttribute("title"), words: text(apply), dimmed: apply.getAttribute("aria-disabled") === "true", primary: apply.classList.contains("tmb-button-primary") } : null,
+      apply: apply ? { name: apply.getAttribute("title"), words: text(apply), dimmed: apply.getAttribute("aria-disabled") === "true" } : null,
       rows: all("li[data-hover-highlight-row]").map((row) => ({
         title: text(row.querySelector("[data-row-title] > a")),
         selected: (row.querySelector("input") as (El & { checked: boolean }) | null)?.checked ?? null,

@@ -212,21 +212,49 @@ test("the selected words say how many issues are to be saved, and nothing of it 
   expect([selectedWords(3, 0), selectedWords(3, 2), selectedWords(0, 1)]).toEqual(["3 selected", "3 selected · 2 to save", "0 selected · 1 to save"]);
 });
 
-test("the head's checkbox, before and while selecting, Apply and Cancel are squares of one size, whatever the number of changes, and a row's checkbox stays small", async () => {
-  const { SelectRows } = await import(path.join(WEB, "shared", "rows", "useSelecting.tsx"));
-  const { SelectBox } = await import(path.join(WEB, "shared", "rows", "SelectBox.tsx"));
-  const SQUARE = ["size-(--tmb-bar-square)!", "min-h-0!", "rounded-chip!", "border!", "p-0!"];
-  const controls = (isOn: boolean, changed: number) => {
+describe("the head's controls while selecting", () => {
+  const head = async (isOn: boolean, changed: number) => {
+    const { SelectRows } = await import(path.join(WEB, "shared", "rows", "useSelecting.tsx"));
     const changing = { selection: { ...NONE_SELECTED, isOn }, collected: { changes: new Map(Array.from({ length: changed }, (_, i) => [String(i), {}])) }, batch: { progress: null, result: null } };
-    const html = renderToStaticMarkup(createElement(SelectRows, { ...changing, noun: "issue", showing: [], box: { current: null } } as object));
-    return [...html.matchAll(/<(?:input|button)[^>]*? class="([^"]*)"/g)].map(([, classes]) => SQUARE.filter((name) => classes!.split(" ").includes(name)));
+    return renderToStaticMarkup(createElement(SelectRows, { ...changing, noun: "issue", showing: [], box: { current: null } } as object));
   };
-  expect(controls(false, 0)).toEqual([SQUARE]);
-  for (const changed of [0, 1, 120]) expect(controls(true, changed)).toEqual([SQUARE, SQUARE, SQUARE]);
-  expect(renderToStaticMarkup(createElement(SelectBox, { name: "Select a", held: "none" } as object))).toMatch(/class="[^"]*\bsize-4\b/);
-  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-  expect(css).toContain("--tmb-bar-square: 1.5rem;");
-  expect(/\.tmb-select-box:indeterminate::before \{([^}]*)\}/.exec(css)![1]).toMatch(/width: [\d.]+%;\s+height: [\d.]+%;/);
+  const classesOf = (html: string, tag: string) => [...html.matchAll(new RegExp(`<${tag}[^>]*? class="([^"]*)"`, "g"))].map(([, classes]) => classes!.trim().split(/\s+/));
+
+  test("the head's checkbox, the rows' and the icons of Apply and Cancel share one size", async () => {
+    const { SelectBox } = await import(path.join(WEB, "shared", "rows", "SelectBox.tsx"));
+    const boxLook = (html: string) => /<input[^>]*>/.exec(html)![0].match(/(?:class|style)="[^"]*"/g);
+    const onRow = boxLook(renderToStaticMarkup(createElement(SelectBox, { name: "Select a", held: "none" } as object)));
+    expect(onRow).toContain('style="width:16px;height:16px"');
+    for (const isOn of [false, true]) expect(boxLook(await head(isOn, 0))).toEqual(onRow);
+    expect([...(await head(true, 1)).matchAll(/<svg[^>]*? width="(\d+)"/g)].map(([, width]) => width)).toEqual(["16", "16"]);
+  });
+
+  test("Apply and Cancel are one glass group of the head's own buttons, Apply in the text colour once there is something to save, and the checkbox's press area is as high", async () => {
+    const { BAR_BUTTON, BAR_GROUP } = (await import(path.join(WEB, "shared", "filters", "index.ts"))) as Record<string, string>;
+    const button = BAR_BUTTON!.split(" ");
+    expect(classesOf(await head(true, 0), "div")[1]).toEqual(BAR_GROUP!.split(" "));
+    expect(classesOf(await head(true, 0), "button")).toEqual([button, button]);
+    for (const changed of [1, 120]) expect(classesOf(await head(true, changed), "button")).toEqual([[...button, "text-fg!"], button]);
+    expect(classesOf(await head(true, 0), "label")[0]).toContain("size-(--tmb-bar-control)");
+  });
+
+  test("Apply and Cancel follow the checkbox, and only while selecting", async () => {
+    const names = (html: string) => [...html.matchAll(/<(?:input|button)[^>]*? aria-label="([^"]*)"/g)].map(([, name]) => name);
+    expect(names(await head(false, 0))).toEqual(["Select issues"]);
+    expect(await head(false, 0)).not.toContain("tmb-control");
+    expect(names(await head(true, 0))).toEqual(["Select all issues shown", "No changes to apply", "Cancel"]);
+  });
+
+  test("no checkbox holds a check mark: checked is filled, unchecked is hollow, and some selected is a dash in a hollow box", () => {
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    const rules = [...css.matchAll(/((?:\.tmb-select-box[^,{]*,?\s*)+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors!.split(",").map((selector) => selector.trim()), body: body! }));
+    const drawn = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map(({ body }) => body).join("");
+    expect(drawn(".tmb-select-box")).toContain("background: transparent;");
+    expect(drawn(".tmb-select-box:checked")).toContain("background: var(--tmb-teal);");
+    expect(drawn(".tmb-select-box:indeterminate")).not.toContain("background");
+    expect(rules.flatMap(({ selectors }) => selectors).filter((selector) => selector.includes("::"))).toEqual([".tmb-select-box:indeterminate::before"]);
+    expect(drawn(".tmb-select-box:indeterminate::before")).toMatch(/width: 8px;\s+height: 2px;/);
+  });
 });
 
 test("a click on a row while a change's menu is open only closes the menu", async () => {
@@ -255,17 +283,6 @@ test("labels ticked are kept as the menu closes by a click outside, Tab, Enter o
   const dropped = { menu: [], changes: [], count: "1 selected", sent: [] };
   expect(await closedBy({ key: "Escape" })).toEqual(dropped);
   expect(await closedBy({ key: "Escape" }, { menu: LABELS, items: [] }, { outside: true })).toEqual(dropped);
-});
-
-test("the head's checkbox, Apply and Cancel stand one gap apart, with more room after the last of them", async () => {
-  const { SelectRows } = await import(path.join(WEB, "shared", "rows", "useSelecting.tsx"));
-  const changing = { selection: { ...NONE_SELECTED, isOn: true }, collected: { changes: new Map() }, batch: { progress: null, result: null } };
-  const html = renderToStaticMarkup(createElement(SelectRows, { ...changing, noun: "issue", showing: [], box: { current: null } } as object));
-  const [group, box, ...controls] = [...html.matchAll(/<(?:div|input|button)[^>]*? class="([^"]*)"/g)].map(([, classes]) => classes!.split(" "));
-  expect(group).toEqual(expect.arrayContaining(["gap-1.5", "in-data-[list-header=compact]:gap-1", "pr-1.5"]));
-  expect(controls).toHaveLength(3);
-  expect(box!.filter((name) => /(^|:)(p|px|pr|pe)-/.test(name))).toEqual([]);
-  expect([box!, ...controls].flat().filter((name) => /(^|:)-?m[xlres]?-/.test(name))).toEqual([]);
 });
 
 test("several repos offer only the values all of them have, and a mirrored issue only GitHub's milestones", () => {

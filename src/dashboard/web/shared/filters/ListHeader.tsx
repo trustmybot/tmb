@@ -1,5 +1,5 @@
-// A list's own header, one flat bar at the top of its card: the search and the tabs, then a button per filter or pair of filters, Sort and the page's actions.
-// With no room for them in one row, the tabs, the search and the actions stand in a row over the filters and Sort.
+// A list's own header, one flat bar at the top of its card with its controls on glass of one height: the search and the tabs, then a group with a button per filter or pair of filters and Sort, and a group of the page's actions.
+// With no room for them in one row, the tabs and the actions stand in a row over the search, the filters and Sort.
 // While its own width has no room for every filter, those not in force go from the end into one More menu.
 // While rows are being selected, buttons that choose changes for them stand in place of the filters, Sort and the page's actions.
 import { CpuIcon, KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
@@ -12,7 +12,7 @@ import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
 import { queryHref } from './hashQuery.ts';
 import { type HeaderLayout, headerLayout } from './headerLayout.ts';
-import { IconMenu } from './IconMenu.tsx';
+import { BAR_GAP, BAR_GROUP, IconMenu } from './IconMenu.tsx';
 import { MODEL_FIELDS } from './modelFilters.ts';
 import { MODEL_MENU_KEY, ModelMenu, type ModelMenuProps } from './ModelMenu.tsx';
 import { NumberMenu } from './NumberMenu.tsx';
@@ -63,7 +63,18 @@ export interface ListHeaderProps {
   selecting?: HeaderSelecting | null;
 }
 
+const pixels = (length: string) => parseFloat(length) || 0;
+
 const widthOf = (el: Element | null | undefined) => Math.ceil(el?.getBoundingClientRect().width ?? 0);
+
+/** How wide the search's open field grows where it has the room, and the least it keeps in the second row, in rem. */
+const OPEN_SEARCH = { most: 24, least: 10 };
+
+/** The tabs' own width, also while they scroll in less. */
+function tabsWidth(tabs: Element | null | undefined): number {
+  const scroller = tabs?.firstElementChild;
+  return widthOf(tabs) + (scroller ? scroller.scrollWidth - scroller.clientWidth : 0);
+}
 
 const keyOf = (el: Element) => el.getAttribute('data-filter-menu') ?? el.getAttribute('data-filter-pair') ?? el.getAttribute('data-header-button');
 
@@ -115,8 +126,9 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
   const selectBox = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
+  const group = useRef<HTMLDivElement>(null);
   const actionsBox = useRef<HTMLDivElement>(null);
-  const [inUse, setInUse] = useButtonInUse(buttons);
+  const [inUse, setInUse] = useButtonInUse(group);
   const [layout, setLayout] = useState<HeaderLayout>({ compact: false, stacked: false, shown: filters.length });
   const isInForce = ({ key }: ListField) => (list.choice[key] ?? []).length > 0;
   const menuButton = (field: FilterField): HeaderButton => ({
@@ -180,20 +192,30 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
 
   const fit = () => {
     const header = widthOf(row.current);
-    if (header === 0 || !row.current || !buttons.current) return;
-    const each = [...buttons.current.children];
+    if (header === 0 || !row.current || !buttons.current || !group.current) return;
+    const each = [...group.current.children];
+    const glass = getComputedStyle(group.current);
     const buttonOf = (key: string) => each.find((el) => keyOf(el) === key);
     const button = widthOf(loose.map(({ key }) => buttonOf(key)).find((el) => el !== undefined)) || widthOf(each.find((el) => el.hasAttribute('data-more-filters'))) || iconWidth.current;
     iconWidth.current = button;
+    const searchSlot = row.current.querySelector('[role="search"]');
+    const search = widthOf(searchSlot);
+    const isSearchOpen = searchSlot?.getAttribute('data-open') === 'true';
+    const rem = pixels(getComputedStyle(document.documentElement).fontSize);
     const next = headerLayout(
       {
         header,
-        gap: parseFloat(getComputedStyle(row.current).columnGap) || 0,
+        gap: pixels(getComputedStyle(row.current).columnGap),
         lead: widthOf(selectBox.current),
-        search: widthOf(row.current.querySelector('[role="search"]')),
-        tabs: widthOf(tabsBox.current),
+        // An open field grows and shrinks with the room, so its own width would turn the layout back and forth.
+        search: isSearchOpen ? Math.max(search, OPEN_SEARCH.most * rem) : search,
+        searchStacked: isSearchOpen ? OPEN_SEARCH.least * rem : search,
+        tabs: tabsWidth(tabsBox.current?.querySelector('[role="radiogroup"]')),
         kept: offered.filter(isKept).map(({ key }) => widthOf(buttonOf(key))),
         after: each.filter((el) => el.hasAttribute('data-after-filters')).map(widthOf),
+        buttonGap: pixels(glass.columnGap),
+        frame: [glass.paddingLeft, glass.paddingRight, glass.borderLeftWidth, glass.borderRightWidth].reduce((sum, side) => sum + pixels(side), 0),
+        beside: [...buttons.current.children].filter((el) => el.hasAttribute('data-beside-group')).map(widthOf),
         actions: widthOf(actionsBox.current),
         button,
       },
@@ -212,40 +234,42 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
     return () => resize.disconnect();
   }, []);
 
-  const gap = layout.compact ? 'gap-x-0.5' : 'gap-x-1.5';
   return (
     <header className="rounded-t-card border-b border-(--tmb-line) bg-canvas-muted px-3 py-(--tmb-bar-pad) data-[list-header=compact]:px-2" data-list-header={layout.compact ? 'compact' : ''} data-stacked={layout.stacked ? '' : undefined}>
-      <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${gap}`}>
+      <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${BAR_GAP}`}>
         {select && (
           <div ref={selectBox} className="shrink-0">
             {select}
           </div>
         )}
-        <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className={`min-w-0 ${layout.stacked ? 'order-2 data-[open=true]:flex-1 data-[open=true]:basis-40' : ''}`} />
-        <div ref={tabsBox} className={`max-w-full ${layout.stacked ? 'order-1' : ''}`}>
+        <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth={`${OPEN_SEARCH.most}rem`} className={`min-w-0 ${layout.stacked ? 'order-4 data-[open=true]:flex-1 data-[open=true]:basis-40' : ''}`} />
+        <div ref={tabsBox} className={layout.stacked ? 'order-1 flex min-w-0 flex-1 basis-0' : 'max-w-full'}>
           {tabs}
         </div>
-        <div ref={buttons} className={`flex max-w-full flex-wrap items-center gap-y-1 ${gap} ${layout.stacked ? 'order-4 basis-full' : 'ml-auto justify-end'}`}>
+        {layout.stacked && <span aria-hidden="true" className="order-3 -mt-1 h-0 basis-full" />}
+        <div ref={buttons} className={`flex max-w-full flex-wrap items-center gap-y-1 ${BAR_GAP} ${layout.stacked ? 'order-5' : 'ml-auto justify-end'}`}>
           {selecting && (
-            <div className="shrink-0" data-after-filters="">
+            <div className="shrink-0" data-beside-group="">
               {selecting.words}
             </div>
           )}
-          {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
-          {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
+          <div ref={group} className={BAR_GROUP} data-button-group="">
+            {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
+            {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
+            {!selecting && (
+              <div className="shrink-0" data-after-filters="">
+                <SortMenu {...sort} onSort={list.setSort} />
+              </div>
+            )}
+          </div>
           {!selecting && list.active && (
-            <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 no-underline" title="Clear filters" data-after-filters="">
+            <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 no-underline" title="Clear filters" data-beside-group="">
               <span className={layout.compact ? 'sr-only' : undefined}>Clear filters</span>
             </Button>
           )}
-          {!selecting && (
-            <div className="shrink-0" data-after-filters="">
-              <SortMenu {...sort} onSort={list.setSort} />
-            </div>
-          )}
         </div>
         {!selecting && actions && (
-          <div ref={actionsBox} className={`flex shrink-0 items-center ${gap} ${layout.stacked ? 'order-3 ml-auto' : ''}`} data-header-actions="">
+          <div ref={actionsBox} className={`${BAR_GROUP} shrink-0 ${layout.stacked ? 'order-2' : ''}`} data-header-actions="">
             {actions}
           </div>
         )}
