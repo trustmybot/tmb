@@ -14,7 +14,7 @@ const explore = await import(path.join(INSIGHTS, "explore.ts"));
 const { seriesLook } = await import(path.join(INSIGHTS, "..", "..", "ui", "charts", "series.ts"));
 
 const PERIOD = { from: "2026-12-01", to: "2026-12-16" };
-const BY_MODEL: Pivot = { measure: "outputTokens", aggregate: "median", group: "model", split: null };
+const BY_MODEL: Pivot = { measure: "outputTokens", aggregate: "median", group: "model_id", split: null };
 const cell = (given: Partial<PivotCell>): PivotCell => ({ period: 0, group: "opus", split: null, value: 1500, measured: 12, runs: 12, ...given });
 const read = (given: Partial<InsightExplore>): InsightExplore => {
   const cells = given.cells ?? [cell({})];
@@ -45,9 +45,9 @@ describe("the pivot in the address", () => {
 describe("the pivot's card", () => {
   test("one series is bars with their names and what they rest on, highest first in the table", () => {
     const model = explore.pivotModel(read({ cells: [cell({ measured: 3, runs: 5 }), cell({ group: null, value: 9000 })] }));
-    expect(model.items.map(({ label, basis }: { label: string; basis: string }) => [label, basis])).toEqual([["opus", "on 3 measured runs, too few to compare, of 5 runs"], ["model not recorded", "on 12 measured runs"]]);
-    expect(model.table.rows).toEqual([["model not recorded", 9000, 12, 12], ["opus", 1500, 3, 5]]);
-    expect(model.label).toBe("Median output tokens by model: highest for model not recorded, 9,000, on 12 measured runs.");
+    expect(model.items.map(({ label, basis }: { label: string; basis: string }) => [label, basis])).toEqual([["opus", "on 3 measured runs, too few to compare, of 5 runs"], ["No model recorded", "on 12 measured runs"]]);
+    expect(model.table.rows).toEqual([["No model recorded", 9000, 12, 12], ["opus", 1500, 3, 5]]);
+    expect(model.label).toBe("Median output tokens by model ID: highest for No model recorded, 9,000, on 12 measured runs.");
   });
 
   test("a second dimension's series are named in the legend, the rest as other", () => {

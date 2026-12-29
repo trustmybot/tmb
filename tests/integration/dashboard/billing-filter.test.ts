@@ -61,13 +61,13 @@ test("Insights counts the runs and the main sessions billed so, every API under 
     return [runs, sessions];
   };
   expect(["", "billing=Subscription", "billing=API", "billing=Local", "billing=Local&billing=Subscription"].map(counted)).toEqual([[5, 2], [1, 1], [3, 1], [1, 0], [2, 1]]);
-  const { billing, model } = queries.insightFilterOptions(scope("billing=Local"));
+  const { billing, model_id } = queries.insightFilterOptions(scope("billing=Local"));
   expect(billing.toSorted((a, b) => a.value!.localeCompare(b.value!))).toEqual([
     { value: "API", runs: 3, sessions: 1 },
     { value: "Local", runs: 1, sessions: 0 },
     { value: "Subscription", runs: 1, sessions: 1 },
   ]);
-  expect(model).toEqual([{ value: "opus", runs: 1, sessions: 0 }]);
+  expect(model_id).toEqual([{ value: "opus", runs: 1, sessions: 0 }]);
 });
 
 test("each list reads the billings in one query, however many rows it has", () => {

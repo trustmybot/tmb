@@ -165,7 +165,7 @@ describe("the Insights page", () => {
         { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone", "Agent runs by the weekday and hour"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
-        { hash: "#/insights/explore?by=day", texts: ["Median output tokens by model", "Change impact on output tokens by tmb version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/explore?by=day", texts: ["Median output tokens by model ID", "Change impact on output tokens by tmb version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
       ]),
     );
     [models, quality, flow] = [steps[2]!, steps[6]!, steps[7]!];
@@ -261,7 +261,7 @@ describe("the Insights page", () => {
   });
 
   test("a section link keeps the period, the baseline, the filters and the repo of the address and drops the card a link named", () => {
-    const query = "days=7&compare=1&p1_days=30&by=day&role=worker&model=opus&effort=high";
+    const query = "days=7&compare=1&p1_days=30&by=day&role=worker&model_id=opus&effort=high";
     const [step] = render([{ hash: `#/insights/models?${query}&section=calls-per-tool`, texts: ["Calls per tool"], selectors: SECTION_KEYS.map((key) => `${SECTION_NAV} a[href="#/insights/${key}?${query}"]`) }]);
     expect(Object.values(step!.found)).toEqual(SECTIONS.map((title) => [title]));
   });
@@ -351,9 +351,9 @@ describe("the Insights page", () => {
   });
 
   test("role, model and effort in the address filter the reads, show as named chips with a count, and the cards that cannot apply them say so", () => {
-    const query = "role=worker&model=opus&effort=high";
+    const query = "role=worker&model_id=opus&effort=high";
     const rendered = render([
-      { hash: `#/insights/models?${query}`, texts: ["Role: worker", "Model: opus", "Effort: high", "3 filters", "Clear filters", "Calls per tool"], selectors: ["[data-filter-chip]"] },
+      { hash: `#/insights/models?${query}`, texts: ["Role: worker", "Model ID: opus", "Effort: high", "3 filters", "Clear filters", "Calls per tool"], selectors: ["[data-filter-chip]"] },
       { hash: `#/insights/quality?${query}`, texts: ["Role: worker", "Pass rates"] },
       { hash: `#/insights/flow?${query}`, texts: ["Role: worker", "do not apply here"], selectors: ["[data-filter-chip]", "[data-filters-ignored]"] },
     ]);
@@ -361,13 +361,13 @@ describe("the Insights page", () => {
     for (const name of [...READS, "filters"]) {
       const urls = insightReads(moved!, name);
       expect(urls.length).toBeGreaterThan(0);
-      expect(urls.every((url) => url.includes(`days=30&tz_offset=${PAGE_TZ_OFFSET}&role=worker&model=opus&effort=high`))).toBe(true);
+      expect(urls.every((url) => url.includes(`days=30&tz_offset=${PAGE_TZ_OFFSET}&role=worker&model_id=opus&effort=high`))).toBe(true);
     }
-    for (const step of [filtered!, moved!]) expect(step.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model: opus", "Effort: high"]);
-    expect(filtered!.labels).toContain("Remove filter Model: opus");
+    for (const step of [filtered!, moved!]) expect(step.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model ID: opus", "Effort: high"]);
+    expect(filtered!.labels).toContain("Remove filter Model ID: opus");
     expect(moved!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model, effort or billing");
     expect(filtered!.text).toContain("Main sessions are left out while the effort filter is set: a session records no effort.");
-    expect(checked!.text).toContain("The check pass rate ignores the role, vendor, family, model, effort and billing filters");
+    expect(checked!.text).toContain("The check pass rate ignores the role, vendor, family, model, model ID, effort and billing filters");
     expect(checked!.text).toContain("a check run names no agent run");
     const shown = words(filtered!);
     expect(shown).toContain("50 output tokens in the last 30 days");
@@ -375,7 +375,7 @@ describe("the Insights page", () => {
     expect(shown).not.toContain("haiku");
   });
 
-  test("one Model button opens Vendor, Family, Model and Effort beside the Role menu, and a vendor picked there lands in the address, the reads, the button and a chip", () => {
+  test("one Model button opens Vendor, Family, Model, Model ID and Effort beside the Role menu, and a vendor picked there lands in the address, the reads, the button and a chip", () => {
     const hash = "#/insights/models?by=day";
     const picked = `${hash}&vendor=Anthropic`;
     const [opened, chosen, reloaded] = render([
@@ -386,7 +386,7 @@ describe("the Insights page", () => {
     expect(opened!.found[MODEL_BUTTON]).toEqual(["Model: All models"]);
     expect(opened!.found["[data-filter-menu]"]).toHaveLength(3);
     expect(opened!.found["[data-filter-count]"]).toEqual(["No filters"]);
-    expect(opened!.labels.filter((l) => /^(Vendor|Family|Model|Effort): /.test(l))).toEqual(["Vendor: All vendors", "Family: All families", "Model: All models", "Effort: All efforts"]);
+    expect(opened!.labels.filter((l) => /^(Vendor|Family|Model|Model ID|Effort): /.test(l))).toEqual(["Vendor: All vendors", "Family: All families", "Model: All models", "Model ID: All model IDs", "Effort: All efforts"]);
     expect(new URLSearchParams(chosen!.hash.split("?")[1]).getAll("vendor")).toEqual(["Anthropic"]);
     expect(chosen!.found[MODEL_BUTTON]).toEqual(["Model: Anthropic"]);
     expect(chosen!.found[MARKED]).toEqual(["Anthropic 2"]);
@@ -394,20 +394,20 @@ describe("the Insights page", () => {
     expect(chosen!.found["[data-filter-chip]"]).toEqual(["Vendor: Anthropic"]);
     expect(chosen!.labels).toContain("Remove filter Vendor: Anthropic");
     for (const name of ["tokens", "models", "tools", "filters"]) expect(insightReads(chosen!, name).some((url) => url.includes("vendor=Anthropic"))).toBe(true);
-    expect(reloaded!.found[CHOICES]).toEqual(["All families", "Claude Opus 1", "Claude Sonnet 1"]);
+    expect(reloaded!.found[CHOICES]).toEqual(["All families", "Claude 2"]);
   });
 
   test("a chosen model that a vendor in the address excludes is dropped from the address, and the other choices stay", () => {
-    const [dropped] = render([{ hash: "#/insights/models?role=worker&vendor=OpenAI&family=GPT&model=opus&model=gpt-6", texts: ["Model: gpt-6", "4 filters"], selectors: ["[data-filter-chip]"] }]);
-    expect(dropped!.hash).toBe("#/insights/models?role=worker&vendor=OpenAI&family=GPT&model=gpt-6");
-    expect(dropped!.found["[data-filter-chip]"]).toEqual(["Role: worker", "Vendor: OpenAI", "Family: GPT", "Model: gpt-6"]);
+    const [dropped] = render([{ hash: "#/insights/models?role=worker&vendor=OpenAI&family=unknown&model_id=opus&model_id=gpt-6", texts: ["Model ID: gpt-6", "4 filters"], selectors: ["[data-filter-chip]"] }]);
+    expect(dropped!.hash).toBe("#/insights/models?role=worker&vendor=OpenAI&family=unknown&model_id=gpt-6");
+    expect(dropped!.found["[data-filter-chip]"]).toEqual(["Role: worker", "Vendor: OpenAI", "Family: Unknown", "Model ID: gpt-6"]);
   });
 
   test("filters that leave a card no rows name the period and the filters, and offer Clear filters", () => {
-    const [empty] = render([{ hash: "#/insights/models?model=gpt", texts: ["Filters in force: Model: gpt."], selectors: ['[data-card-state="empty"]'] }]);
+    const [empty] = render([{ hash: "#/insights/models?model_id=gpt", texts: ["Filters in force: Model ID: gpt."], selectors: ['[data-card-state="empty"]'] }]);
     const card = empty!.found['[data-card-state="empty"]']!.find((t) => t.includes("Output tokens"));
     expect(card).toContain("No data in the last 30 days");
-    expect(card).toContain("Filters in force: Model: gpt.");
+    expect(card).toContain("Filters in force: Model ID: gpt.");
     expect(card).toContain("Clear filters");
   });
 

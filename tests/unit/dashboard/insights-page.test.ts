@@ -183,8 +183,8 @@ describe("the reads", () => {
   test("each read names the period, the time zone offset, the filters and the chosen repo", () => {
     expect(reads.insightRead("tokens", { period: { preset: "7" }, filters: none, by: null }, -480, null)).toBe("insights/tokens?days=7&tz_offset=-480");
     expect(reads.insightRead("checks", { period: { preset: "all" }, filters: none, by: null }, 60, "tmb")).toBe("insights/checks?days=all&tz_offset=60&repo=tmb");
-    expect(reads.insightRead("time", { period: { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, filters: { role: ["worker", "~none"], model: ["opus"], effort: [] }, by: null }, 0, null)).toBe(
-      "insights/time?from=2026-12-01&to=2026-12-14&tz_offset=0&role=worker&role=%7Enone&model=opus",
+    expect(reads.insightRead("time", { period: { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, filters: { role: ["worker", "~none"], model_id: ["opus"], effort: [] }, by: null }, 0, null)).toBe(
+      "insights/time?from=2026-12-01&to=2026-12-14&tz_offset=0&role=worker&role=%7Enone&model_id=opus",
     );
   });
 });
@@ -378,13 +378,13 @@ describe("the period", () => {
 });
 
 describe("the filters", () => {
-  test("the address's role, vendor, family, model, effort and billing are the filters, each value a parameter of the reads", () => {
-    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=~none&effort=high&billing=OpenRouter+API"));
-    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["~none"], effort: ["high"], billing: ["OpenRouter API"], intent: [] });
-    expect(filters.activeFilterCount(chosen)).toBe(7);
-    expect(new URLSearchParams(filters.filterParams(chosen)).toString()).toBe("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=%7Enone&effort=high&billing=OpenRouter+API");
-    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Vendor: Anthropic", "Family: Unknown", "Model: No model recorded", "Effort: high", "Billing: OpenRouter API"]);
-    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null, billing: null, intent: null });
+  test("the address's role, vendor, family, model, model ID, effort and billing are the filters, each value a parameter of the reads", () => {
+    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=Opus&model_id=~none&effort=high&billing=OpenRouter+API"));
+    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["Opus"], model_id: ["~none"], effort: ["high"], billing: ["OpenRouter API"], intent: [] });
+    expect(filters.activeFilterCount(chosen)).toBe(8);
+    expect(new URLSearchParams(filters.filterParams(chosen)).toString()).toBe("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=Opus&model_id=%7Enone&effort=high&billing=OpenRouter+API");
+    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Vendor: Anthropic", "Family: Unknown", "Model: Opus", "Model ID: No model recorded", "Effort: high", "Billing: OpenRouter API"]);
+    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, model_id: null, effort: null, billing: null, intent: null });
   });
 
   test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option, whose tooltip says sessions with no token use are counted", () => {
@@ -401,17 +401,18 @@ describe("the filters", () => {
 
   test("every Model setting's value reads its plain name, and only a role says it is a main session's", () => {
     const held = [{ value: "Anthropic", runs: 200, sessions: 8 }];
-    const names = filters.FILTER_FIELDS.map((field: { key: string }) => [field.key, filters.optionsOf(field, { role: held, vendor: held, family: held, model: held, effort: held })[0]]);
+    const names = filters.FILTER_FIELDS.map((field: { key: string }) => [field.key, filters.optionsOf(field, { role: held, vendor: held, family: held, model: held, model_id: held, effort: held })[0]]);
     const plain = { value: "Anthropic", name: "Anthropic", count: 208 };
-    expect(Object.fromEntries(names)).toEqual({ role: { ...plain, name: "Anthropic (main session)" }, vendor: plain, family: plain, model: plain, effort: plain });
+    expect(Object.fromEntries(names)).toEqual({ role: { ...plain, name: "Anthropic (main session)" }, vendor: plain, family: plain, model: plain, model_id: plain, effort: plain });
   });
 
   test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {
     const given: Record<string, (string | null)[]> = {
       role: ["worker", null, "Reviewer", "planner"],
       vendor: [null, "OpenAI", "Anthropic"],
-      family: ["GPT", "Claude Opus"],
-      model: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
+      family: ["GPT", null, "Claude", "unknown"],
+      model: ["Sonnet", "unknown", null, "Opus"],
+      model_id: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
       effort: ["medium", "high", null, "low"],
       billing: ["Subscription", "Local", "OpenRouter API"],
       intent: [null],
@@ -421,7 +422,8 @@ describe("the filters", () => {
     expect(names).toEqual([
       ["planner", "Reviewer", "worker", "No role"],
       ["Anthropic", "OpenAI", "Not recorded"],
-      ["Claude Opus", "GPT"],
+      ["Claude", "GPT", "Unknown", "No model recorded"],
+      ["Opus", "Sonnet", "Unknown", "No model recorded"],
       ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.10-sol", "Haiku", "opus", "zeta", "No model recorded"],
       ["high", "low", "medium", "No effort"],
       ["Local", "OpenRouter API", "Subscription"],
@@ -432,16 +434,16 @@ describe("the filters", () => {
   test("the Model button says each setting's choice in words, a count when several, and All models when none", () => {
     const words = (over: object) => filters.modelSummary({ ...filters.NO_FILTERS, ...over });
     expect(words({ role: ["worker"] })).toBe("All models");
-    expect(words({ vendor: ["Anthropic"], family: ["Claude Opus"], effort: ["medium"] })).toBe("Anthropic · Claude Opus · medium");
-    expect(words({ family: ["Claude Opus", "Claude Haiku"], effort: ["~none"] })).toBe("2 families · No effort");
-    expect(words({ vendor: ["~none"], family: ["unknown"] })).toBe("Vendor not recorded · Unknown family");
+    expect(words({ vendor: ["Anthropic"], family: ["Claude"], model: ["Opus"], model_id: ["claude-opus-5-6"], effort: ["medium"] })).toBe("Anthropic · Claude · Opus · claude-opus-5-6 · medium");
+    expect(words({ family: ["Claude", "GPT"], model_id: ["opus", "gpt-6"], effort: ["~none"] })).toBe("2 families · 2 model IDs · No effort");
+    expect(words({ vendor: ["~none"], family: ["unknown"], model: ["unknown"] })).toBe("Vendor not recorded · Unknown family · Unknown model");
   });
 
   test("a chosen value the read no longer offers is dropped, the others kept, and nothing changes when all are offered", () => {
-    const options = { role: [], vendor: [{ value: "OpenAI", runs: 1, sessions: 0 }], family: [{ value: "GPT", runs: 1, sessions: 0 }], model: [], effort: [{ value: null, runs: 1, sessions: 0 }] };
-    const chosen = { role: ["worker"], vendor: ["OpenAI"], family: ["Claude Opus", "GPT"], model: ["claude-opus-5-5"], effort: ["~none"] };
-    expect(filters.excludedChanges(chosen, options)).toEqual({ family: ["GPT"], model: [] });
-    expect(filters.excludedChanges({ ...chosen, family: ["GPT"], model: [] }, options)).toBeNull();
+    const options = { role: [], vendor: [{ value: "OpenAI", runs: 1, sessions: 0 }], family: [{ value: "GPT", runs: 1, sessions: 0 }], model: [{ value: "Sol", runs: 1, sessions: 0 }], model_id: [], effort: [{ value: null, runs: 1, sessions: 0 }] };
+    const chosen = { role: ["worker"], vendor: ["OpenAI"], family: ["Claude", "GPT"], model: ["Opus", "Sol"], model_id: ["claude-opus-5-5"], effort: ["~none"] };
+    expect(filters.excludedChanges(chosen, options)).toEqual({ family: ["GPT"], model: ["Sol"], model_id: [] });
+    expect(filters.excludedChanges({ ...chosen, family: ["GPT"], model: ["Sol"], model_id: [] }, options)).toBeNull();
   });
 });
 
@@ -2018,6 +2020,36 @@ describe("summary of three periods or more", () => {
     expect(m.subtitle).toStartWith("Period 2, then Period 3, Period 4, each with its change from Period 1");
     expect(m.table.columns.slice(5)).toEqual(["Period 1", "Period 1 rests on", "Period 2 change", "Period 3", "Period 3 rests on", "Period 3 change", "Period 4", "Period 4 rests on", "Period 4 change"]);
     expect(m.table.rows[0].slice(5)).toEqual(["40%", "12 tasks", "no clear difference", "80%", "30 tasks", "+40 pp better", "No data", "0 tasks", "too few to compare"]);
+  });
+});
+
+describe("the shares by model, family and vendor", () => {
+  const part = (name: string | null, runs: number, slot = 0) => ({ name, slot, runs, share: runs / 5, outputTokens: runs * 10, tokenShare: runs / 5, hosts: ["claude-code"] });
+  const levels = { models: [part("Opus", 3), part("unknown", 1, 1), part(null, 1, 2)], families: [part("Claude", 4), part(null, 1, 1)], vendors: [part("Anthropic", 4), part(null, 1, 1)] };
+  const read = { minSample: 10, runs: 5, notMeasured: 0, sessionsMeasured: 0, sessionsNotMeasured: 0, shares: [{ role: "worker", runs: 5, measured: 5, outputTokens: 50, ...levels }] };
+  const scope = { period: { preset: "30" }, filters: { ...filters.NO_FILTERS, vendor: ["Anthropic"], model_id: ["claude-opus-5-6"] }, today: "2026-12-21" };
+  const queryOf = (href: string) => new URLSearchParams(href.split("?")[1]);
+
+  test("Model comes first and is the default, which the address leaves out", () => {
+    expect(models.SHARE_BY_CHOICES.map(({ label }: { label: string }) => label)).toEqual(["Model", "Family", "Vendor"]);
+    for (const [query, by] of [["", "model"], ["share_by=family", "family"], ["share_by=vendor", "vendor"], ["share_by=model_id", "model"]]) expect(models.shareByOf(new URLSearchParams(query))).toBe(by);
+    expect(["model", "family", "vendor"].map((by) => models.shareByChange(by).share_by)).toEqual([null, "family", "vendor"]);
+  });
+
+  test.each([
+    ["model", [["Opus", "Opus"], ["Unknown", "unknown"], ["No model recorded", "~none"]]],
+    ["family", [["Claude", "Claude"], ["No model recorded", "~none"]]],
+    ["vendor", [["Anthropic", "Anthropic"], ["Not recorded", "~none"]]],
+  ])("a part of the share by %s links to its runs by that level and keeps the page's other filters", (by, parts) => {
+    const m = models.modelShares(read, by, "runs", scope);
+    const items = m.roles[0].items as { label: string; link: { href: string } }[];
+    expect(items.map(({ label, link }) => [label, ...queryOf(link.href).getAll(by)])).toEqual(parts);
+    for (const { href } of [...items.map(({ link }) => link), ...m.table.rowLinks]) {
+      expect(queryOf(href).getAll("role")).toEqual(["worker"]);
+      expect(queryOf(href).getAll("model_id")).toEqual(["claude-opus-5-6"]);
+      if (by !== "vendor") expect(queryOf(href).getAll("vendor")).toEqual(["Anthropic"]);
+    }
+    expect(m.table.rows.map((row: unknown[]) => row[1])).toEqual(parts.map(([label]) => label));
   });
 });
 

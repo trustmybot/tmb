@@ -6,7 +6,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { printReport } from "../../lib/print-report.ts";
 
-export type ModelMenuStep = { step: string; button: string; open: string | null; expanded: string[]; choices: string[]; focus: string; filters: Record<string, string[]>; /** How many times the page was told of a choice. */ applied: number; menuLeft: string };
+export type ModelMenuStep = { step: string; button: string; open: string | null; expanded: string[]; choices: string[]; focus: string; filters: Record<string, string[]>; /** How many times the page was told of a choice. */ applied: number; menuLeft: string; /** The drawing of each setting's icon, in order. */ icons: string[] };
 
 type El = {
   textContent: string | null;
@@ -32,13 +32,14 @@ const OPTIONS = {
   granularity: "week",
   role: [],
   vendor: [held("OpenAI", 4), { value: "Anthropic", runs: 5, sessions: 2 }, held(null, 1)],
-  family: [held("Claude Opus", 7)],
-  model: [held("claude-opus-5-5", 7)],
+  family: [held("Claude", 7), held(null, 1)],
+  model: [held("Opus", 7), held("unknown", 2), held(null, 1)],
+  model_id: [held("claude-opus-5-6", 7)],
   effort: [held(null, 12), held("high", 2)],
 };
 
-/** What the read answers for the filters: OpenAI's family and model in place of Anthropic's once it is the one vendor chosen. */
-const optionsFor = ({ vendor = [] }: Record<string, string[]>) => (vendor.join() === "OpenAI" ? { ...OPTIONS, family: [held("GPT", 4)], model: [held("gpt-6", 4)] } : OPTIONS);
+/** What the read answers for the filters: OpenAI's family, model and model ID in place of Anthropic's once it is the one vendor chosen. */
+const optionsFor = ({ vendor = [] }: Record<string, string[]>) => (vendor.join() === "OpenAI" ? { ...OPTIONS, family: [held("GPT", 4)], model: [held("Sol", 4)], model_id: [held("gpt-6.2-sol", 4)] } : OPTIONS);
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/insights" });
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
       filters: shown,
       applied,
       menuLeft: document.querySelector(".tmb-settings-menu-layer")!.style.left,
+      icons: all("[data-setting] .tmb-settings-menu-sub-trigger").map((tile) => tile.querySelector("svg path")?.getAttribute("d") ?? ""),
     });
   };
   /** Presses a key as a browser does: Enter and Space click the button in focus, and Tab moves on through the menu's buttons unless the menu moved it. */
@@ -122,6 +124,7 @@ async function main(): Promise<void> {
   await run("ArrowLeft back to Vendor again", press("ArrowLeft"));
   await run("ArrowDown to Family", press("ArrowDown"));
   await run("ArrowDown to Model", press("ArrowDown"));
+  await run("ArrowDown to Model ID", press("ArrowDown"));
   await run("ArrowDown to Effort", press("ArrowDown"));
   await run("ArrowDown wraps to Vendor", press("ArrowDown"));
   await run("Enter applies", press("Enter"));
@@ -131,11 +134,12 @@ async function main(): Promise<void> {
   const beside = () => document.body.dispatchEvent(new (globalThis as unknown as { Event: new (type: string, init: object) => unknown }).Event("click", { bubbles: true, cancelable: true }));
   await run("open again", () => button().click());
   await run("open Family", () => tile("family").click());
-  await run("tick Claude Opus", () => choice("Claude Opus 7").click());
+  await run("tick Claude", () => choice("Claude 7").click());
   await run("open Vendor", () => tile("vendor").click());
   await run("untick Anthropic", () => choice("Anthropic 7").click());
   await run("Family under OpenAI", () => tile("family").click());
   await run("Model under OpenAI", () => tile("model").click());
+  await run("Model ID under OpenAI", () => tile("model_id").click());
   await run("a click outside applies", beside);
 
   await run("open to clear", () => button().click());
@@ -151,6 +155,15 @@ async function main(): Promise<void> {
   await run("Not recorded alone applies", beside);
   await run("open and close", () => button().click());
   await run("its own button closes it", () => button().click());
+  await run("open for every level", () => button().click());
+  await run("Vendor for every level", () => tile("vendor").click());
+  await run("untick Not recorded", () => choice("Not recorded 1").click());
+  await run("tick OpenAI", () => choice("OpenAI 4").click());
+  for (const [key, name] of [["family", "GPT 4"], ["model", "Sol 4"], ["model_id", "gpt-6.2-sol 4"], ["effort", "high 2"]] as const) {
+    await run(`open ${key}`, () => tile(key).click());
+    await run(`tick ${name}`, () => choice(name).click());
+  }
+  await run("a choice at every level applies", beside);
   await printReport(steps);
 }
 

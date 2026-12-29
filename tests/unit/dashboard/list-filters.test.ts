@@ -566,7 +566,7 @@ describe("the Runs & Gates page", () => {
   });
 
   test("filters by kind, role, status and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "billing", "intent", "stop_cause", "started"]);
+    expect(fields.map((f) => f.key)).toEqual(["role", "outcome", "ended_as", "vendor", "family", "model", "model_id", "effort", "host", "billing", "intent", "stop_cause", "started"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ kind: ["all"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
@@ -582,9 +582,9 @@ describe("the Runs & Gates page", () => {
     expect(ids(facets.applyFilters(withUsers, fields, { role: ["human"] }))).toEqual(["check:2"]);
   });
 
-  test("a vendor, family, model or effort keeps every run its read answered and leaves out the checks, which have no model", () => {
+  test("a vendor, family, model, model ID or effort keeps every run its read answered and leaves out the checks, which have no model", () => {
     const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
-    for (const key of ["vendor", "family", "model", "effort"]) {
+    for (const key of ["vendor", "family", "model", "model_id", "effort"]) {
       expect(ids(facets.applyFilters(all, fields, { [key]: ["one", "two"] }))).toEqual(["run:1", "run:2", "run:3"]);
       expect(facets.applyFilters(all, [tabs, ...fields], { [key]: [facets.NO_VALUE], kind: ["check"] })).toEqual([]);
     }
@@ -693,8 +693,8 @@ describe("the Runs & Gates page", () => {
       const [started] = await show("#/runs?started=2026-01-01..2026-01-02");
       expect(titles(started!)).toEqual(["Alpha task", "Alpha task", "lint on #12"]);
       expect(started!.menus["started"]!.name).toBe("Filter by started: 1 Jan to 2 Jan 2026");
-      const [modelled] = await show("#/runs?vendor=OpenAI&vendor=Anthropic&model=~none&effort=high");
-      expect(modelled!.modelMenu!.tooltip).toBe("Filter by model. Vendor: 2 chosen (OpenAI, Anthropic), Model: No model recorded, Effort: high");
+      const [modelled] = await show("#/runs?vendor=OpenAI&vendor=Anthropic&model_id=~none&effort=high");
+      expect(modelled!.modelMenu!.tooltip).toBe("Filter by model. Vendor: 2 chosen (OpenAI, Anthropic), Model ID: No model recorded, Effort: high");
       const [found] = await show("#/runs?q=feat/one");
       expect(found!.empty).toBe("No runs match these filters");
     });
@@ -918,7 +918,7 @@ describe("a list's head holds every kind of filter", () => {
 });
 
 describe("the Model menu on Insights", () => {
-  const families = { Anthropic: ["Claude Opus"], OpenAI: ["GPT"] };
+  const families = { Anthropic: ["Claude"], OpenAI: ["GPT"] };
   const insights = (hash: string, steps: ListStep[]) => render(INSIGHT_FILTERS, "ServedInsightFilters", { families }, hash, steps);
   const charts = (view: ListView) => view.reads.filter((url) => url.includes("insights/tokens"));
   const HELD: ListStep[] = [openModel, { inModel: "vendor", tick: "OpenAI" }, { inModel: "family", tick: "GPT" }];

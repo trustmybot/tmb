@@ -70,6 +70,7 @@ beforeAll(async () => {
   const db = new Database(projectDbPath(scratch));
   for (const [i, { version }] of runs.entries()) db.run("UPDATE runs SET tmb_version = ? WHERE id = ?", [version, ids[i]!]);
   db.run("UPDATE runs SET provider = iif(model = 'gpt-6', 'openai', 'openrouter')");
+  db.run("UPDATE models SET family = iif(id = 'gpt-6', 'Mistral', 'Llama'), model = iif(id = 'gpt-6', NULL, 'Scout')");
   db.close();
   dashboard = await spawnDashboard(scratch);
 }, 60_000);
@@ -86,8 +87,8 @@ const outputs = (keeps: (run: Seeded) => boolean) => runs.filter(keeps).flatMap(
 const nearestRank = (values: number[], percent: number) => values[Math.max(1, Math.ceil((percent / 100) * values.length)) - 1]!;
 
 describe("the pivot read", () => {
-  test("the median output tokens by model and role are those of the seeded runs, each with its runs", async () => {
-    const read = await pivot("pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model&pivot_split=role");
+  test("the median output tokens by model ID and role are those of the seeded runs, each with its runs", async () => {
+    const read = await pivot("pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model_id&pivot_split=role");
     const expected = ["claude-opus-5", "gpt-6"].flatMap((model) =>
       ["reviewer", "worker"].map((role) => {
         const values = outputs((run) => run.model === model && run.role === role);
@@ -106,12 +107,12 @@ describe("the pivot read", () => {
     ["max", (values: number[]) => values.at(-1)!],
     ["count", (values: number[]) => values.length],
   ])("the %s of each model", async (aggregate, of) => {
-    const { cells } = await pivot(`pivot_aggregate=${aggregate}&pivot_group=model`);
+    const { cells } = await pivot(`pivot_aggregate=${aggregate}&pivot_group=model_id`);
     for (const cell of cells) expect(cell.value).toBeCloseTo(of(outputs((run) => run.model === cell.group)));
   });
 
   test("a 90th percentile on too few runs has no value, and a run count counts every run", async () => {
-    const { cells } = await pivot("pivot_aggregate=p90&pivot_group=model&pivot_split=role");
+    const { cells } = await pivot("pivot_aggregate=p90&pivot_group=model_id&pivot_split=role");
     expect(cells.map(({ value }) => value)).toEqual([null, null, null, null]);
     const counted = await pivot("pivot_measure=runs&pivot_aggregate=median&pivot_group=role");
     expect(counted.pivot.aggregate).toBe("count");
@@ -140,12 +141,19 @@ describe("the pivot read", () => {
   });
 
   test("the filters narrow it, and each period is counted apart, Period 1 first", async () => {
-    expect((await pivot("pivot_group=model&role=worker&vendor=OpenAI")).cells).toMatchObject([{ group: "gpt-6", runs: 14 }]);
+    expect((await pivot("pivot_group=model_id&role=worker&vendor=OpenAI")).cells).toMatchObject([{ group: "gpt-6", runs: 14 }]);
     expect((await pivot("pivot_measure=runs&pivot_group=vendor&role=worker")).bars.map(({ group, value }) => [group, value]).toSorted()).toEqual([["OpenAI", 14], ["OpenRouter", 12]]);
-    const { periods, cells, bars } = await pivot(`from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_measure=runs&pivot_group=role&pivot_split=model`);
+    const { periods, cells, bars } = await pivot(`from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_measure=runs&pivot_group=role&pivot_split=model_id`);
     expect(periods).toEqual([{ from: dayBack(13), to: dayBack(7) }, { from: dayBack(6), to: dayBack(0) }]);
     expect(cells).toHaveLength(8);
     expect(bars.map(({ period, group, value }) => [period, group, value])).toEqual([[0, "reviewer", 12], [0, "worker", 12], [1, "reviewer", 12], [1, "worker", 14]]);
+  });
+
+  test("each level of the model groups by what the models table holds, which here is not what the names tell, and the full ID is the default", async () => {
+    const groups = async (query: string) => (await pivot(`pivot_measure=runs&${query}`)).cells.map(({ group, split, value }) => [group, split, value]);
+    expect(await groups("pivot_group=family&pivot_split=model")).toEqual([["Llama", "Scout", 24], ["Mistral", "unknown", 26]]);
+    expect(await groups("")).toEqual([["claude-opus-5", null, 24], ["gpt-6", null, 26]]);
+    expect(await groups("pivot_group=model&family=Llama")).toEqual([["Scout", null, 24]]);
   });
 
   test.each(["pivot_measure=cost", "pivot_aggregate=total", "pivot_group=r.id", "pivot_split=1;DROP TABLE runs", "pivot_group=constructor", "pivot_group=role&pivot_split=role"])("%s is refused with 400", async (query) => {
@@ -169,7 +177,7 @@ describe("the change impact read", () => {
     const { versions } = await impact("");
     expect(versions[0]).toMatchObject({ before: { median: null, runs: 0 }, ratio: null });
     expect(versions[2]).toMatchObject({ before: { runs: 48 }, after: { runs: 1 }, ratio: null });
-    const filtered = await impact("role=reviewer&model=gpt-6");
+    const filtered = await impact("role=reviewer&model_id=gpt-6");
     expect(filtered.versions.map(({ firstRunAt }) => firstRunAt)).toEqual(versions.map(({ firstRunAt }) => firstRunAt));
     expect(filtered.versions[1]).toMatchObject({ before: { runs: 6 }, after: { runs: 6 }, ratio: null });
   });
@@ -184,13 +192,13 @@ describe("the page", () => {
   const render = (steps: RenderStep[]) => renderSteps(dashboard.url, steps, [], { TZ: "UTC" });
 
   test("an address restores its pivot, and a choice in the menu changes the address", () => {
-    const hash = "#/insights/explore?pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model&pivot_split=role";
+    const hash = "#/insights/explore?pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model_id&pivot_split=role";
     const [open, picked] = render([
-      { hash, texts: ["Median output tokens by model and role"], selectors: [`${PIVOT} h3`, `${PIVOT} tbody tr`, `${PIVOT} [aria-label="Legend"] li`, `${IMPACT} tbody tr`, '[data-tour="menu-Pivot"]', '[data-tour="menu-Measure"]'] },
-      { hash, texts: ["Average output tokens by model and role"], press: ['[data-tour="menu-Pivot"]', '[data-setting="pivot-aggregate"] button', '[data-setting="pivot-aggregate"] .tmb-settings-menu-item:nth-of-type(2)'] },
+      { hash, texts: ["Median output tokens by model ID and role"], selectors: [`${PIVOT} h3`, `${PIVOT} tbody tr`, `${PIVOT} [aria-label="Legend"] li`, `${IMPACT} tbody tr`, '[data-tour="menu-Pivot"]', '[data-tour="menu-Measure"]'] },
+      { hash, texts: ["Average output tokens by model ID and role"], press: ['[data-tour="menu-Pivot"]', '[data-setting="pivot-aggregate"] button', '[data-setting="pivot-aggregate"] .tmb-settings-menu-item:nth-of-type(2)'] },
     ]);
-    expect(open!.found[`${PIVOT} h3`]).toEqual(["Median output tokens by model and role"]);
-    expect(open!.found['[data-tour="menu-Pivot"]']).toEqual(["Pivot: Median output tokens by model and role"]);
+    expect(open!.found[`${PIVOT} h3`]).toEqual(["Median output tokens by model ID and role"]);
+    expect(open!.found['[data-tour="menu-Pivot"]']).toEqual(["Pivot: Median output tokens by model ID and role"]);
     expect(open!.found['[data-tour="menu-Measure"]']).toEqual([]);
     const rows = open!.found[`${PIVOT} tbody tr`]!;
     expect(rows).toHaveLength(4);
@@ -202,9 +210,9 @@ describe("the page", () => {
   });
 
   test("each period is a series named in the legend and in the table's headers", () => {
-    const [step] = render([{ hash: `#/insights/explore?compare=1&from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_group=model`, texts: ["Median output tokens by model"], selectors: [`${PIVOT} [aria-label="Legend"] li`, `${PIVOT} th`, "[data-period-line]"] }]);
+    const [step] = render([{ hash: `#/insights/explore?compare=1&from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_group=model_id`, texts: ["Median output tokens by model ID"], selectors: [`${PIVOT} [aria-label="Legend"] li`, `${PIVOT} th`, "[data-period-line]"] }]);
     expect(step!.found[`${PIVOT} [aria-label="Legend"] li`]!.map((entry) => entry.split(",")[0])).toEqual(["Period 1 (baseline)", "Period 2"]);
-    expect(step!.found[`${PIVOT} th`]).toEqual(["Model", "Period 1", "Period 2"]);
+    expect(step!.found[`${PIVOT} th`]).toEqual(["Model ID", "Period 1", "Period 2"]);
     expect(step!.found["[data-period-line]"]![0]).toStartWith("The pivot compares the two periods; change impact shows Period 2:");
   });
 });

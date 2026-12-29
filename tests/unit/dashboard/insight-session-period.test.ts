@@ -8,7 +8,7 @@ setDefaultTimeout(30_000);
 
 const INSIDE = "2026-03-10T12:00:00.000Z";
 const OUTSIDE = "2026-01-10T12:00:00.000Z";
-const NO_FILTERS = { role: [], vendor: [], family: [], model: [], effort: [], billing: [], intent: [] };
+const NO_FILTERS = { role: [], vendor: [], family: [], model: [], model_id: [], effort: [], billing: [], intent: [] };
 const scopeOf = (from: string, to: string) => ({ period: { from, to }, tzOffset: 0, filters: NO_FILTERS });
 const MARCH = scopeOf("2026-03-01", "2026-03-31");
 
@@ -42,7 +42,7 @@ const figures = (scope: ReturnType<typeof scopeOf>) => {
     sessions: tokens.sessions + tokens.sessionsNotMeasured,
     output: tokens.buckets.flatMap((bucket) => bucket.mainModels).reduce((sum, model) => sum + model.output, 0),
     ofModels: models.sessions.map((group) => [group.sessions, group.outputTokens.median]),
-    offered: queries.insightFilterOptions(scope).model.map(({ value, sessions }) => [value, sessions]),
+    offered: queries.insightFilterOptions(scope).model_id.map(({ value, sessions }) => [value, sessions]),
   };
 };
 

@@ -123,7 +123,7 @@ describe("the summary read", () => {
     expect(by.outputTokensPerRun.period).toMatchObject({ value: 1000, basis: TASKS });
     expect(by.tokensPerClosedIssue.period.value).toBe(1000);
     expect(by.firstCheckRate.period.basis).toBe(TASKS);
-    expect((await summary(`${PERIOD}&model=gpt`)).by.outputTokensPerRun.period).toEqual({ value: null, basis: 0, interval: null });
+    expect((await summary(`${PERIOD}&model_id=gpt`)).by.outputTokensPerRun.period).toEqual({ value: null, basis: 0, interval: null });
     expect((await summary(`${PERIOD}&effort=high`)).by.outputTokensPerRun.period.basis).toBe(0);
   });
 
@@ -209,7 +209,7 @@ describe("the Summary tab", () => {
     const NOTE = "[data-compare] [data-filters-ignored]";
     const compared = (filters: string): RenderStep => ({ hash: `#/insights/summary?${PERIOD}&${BASELINE}&repo=shop&by=day&compare=1${filters}`, texts: ["Output tokens, both periods"], selectors: ["[data-compare]", NOTE] });
     const [byRole, unfiltered, byIntent] = render([compared("&role=worker"), compared(""), compared(`&intent=${FILTER_NONE}`)]);
-    expect(byRole!.found[NOTE]).toEqual(["Closed tasks and the check pass rate ignore the role, vendor, family, model, effort and billing filters: a closed task or a check run has no one role, model, effort or billing."]);
+    expect(byRole!.found[NOTE]).toEqual(["Closed tasks and the check pass rate ignore the role, vendor, family, model, model ID, effort and billing filters: a closed task or a check run has no one role, model, effort or billing."]);
     for (const step of [unfiltered!, byIntent!]) {
       expect(step.found["[data-compare]"]!.length).toBeGreaterThan(0);
       expect(step.found[NOTE] ?? []).toHaveLength(0);

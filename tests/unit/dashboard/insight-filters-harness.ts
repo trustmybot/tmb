@@ -25,7 +25,7 @@ export function ServedInsightFilters({ billings = [], families = {} }: { billing
   const optionsAt = (url: string) => {
     const vendors = new URL(url, "http://127.0.0.1").searchParams.getAll("vendor");
     const kept = Object.entries(families).flatMap(([vendor, names]) => (vendors.length === 0 || vendors.includes(vendor) ? names : []));
-    return { role: [], vendor: offered(Object.keys(families)), family: offered(kept), model: [], effort: [], billing: offered(billings), intent: [], intents: [], granularity: "day" };
+    return { role: [], vendor: offered(Object.keys(families)), family: offered(kept), model: [], model_id: [], effort: [], billing: offered(billings), intent: [], intents: [], granularity: "day" };
   };
   globalThis.fetch = (async (input: string) => {
     const url = String(input);

@@ -77,20 +77,19 @@ async function read(query = ""): Promise<InsightModels> {
   return (await res.json()) as InsightModels;
 }
 
-const countsOf = (mix: InsightModels) => mix.models.map(({ role, host, name, runs }) => [role, host, name, runs]);
+const countsOf = (mix: InsightModels) => mix.modelIds.map(({ role, host, name, runs }) => [role, host, name, runs]);
 
 describe("the read", () => {
   test("each role and host apart, with tokens and time per run and per task, and the main session in none of them", async () => {
     const mix = await read();
     expect(countsOf(mix)).toEqual([["reviewer", "codex", "gpt-6", 1], ["worker", "claude-code", OPUS, 20], ["worker", "claude-code", "claude-haiku-5-5", 2], ["worker", "claude-code", null, 1]]);
-    expect(mix.models[1]).toMatchObject({
-      family: "Claude Opus",
+    expect(mix.modelIds[1]).toMatchObject({
       few: false,
       tasks: 19,
       perRun: { outputTokens: { count: 20, median: 10_000, mean: 10_500, q1: 5000, q3: 15_000, p10: 2000, p90: 18_000, values: null }, durationMs: { median: HOUR_MS } },
       perTask: { outputTokens: { count: 19, p90: null } },
     });
-    expect(mix.models[2]).toMatchObject({ few: true, perRun: { outputTokens: { count: 1, notMeasured: 1, values: [70], q1: null } } });
+    expect(mix.modelIds[2]).toMatchObject({ few: true, perRun: { outputTokens: { count: 1, notMeasured: 1, values: [70], q1: null } } });
     expect(mix).toMatchObject({ runs: 24, notMeasured: 1, sessions: [{ role: "planner", name: OPUS, sessions: 1, outputTokens: { median: 90_000 } }], sessionsMeasured: 1, baseline: null });
     expect(mix.shares.find(({ role }) => role === "worker")!.vendors.map(({ name, runs }) => [name, runs])).toEqual([["Anthropic", 22], [null, 1]]);
   });
@@ -99,13 +98,13 @@ describe("the read", () => {
     const whole = await read();
     expect((await read("?days=90")).runs).toBe(64);
     expect(countsOf(await read("?role=reviewer"))).toEqual([["reviewer", "codex", "gpt-6", 1]]);
-    expect((await read(`?model=${OPUS}`)).runs).toBe(20);
-    expect((await read("?model=~none")).models).toMatchObject([{ name: null, runs: 1 }]);
+    expect((await read(`?model_id=${OPUS}`)).runs).toBe(20);
+    expect((await read("?model_id=~none")).modelIds).toMatchObject([{ name: null, runs: 1 }]);
     const low = await read("?effort=low");
     expect(countsOf(low)).toEqual([["worker", "claude-code", "claude-haiku-5-5", 2]]);
     expect(low).toMatchObject({ sessions: [] });
     expect(low.sessionsLeftOut).toContain("effort");
-    expect(low.models[0]!.slot).toBe(whole.models[2]!.slot);
+    expect(low.modelIds[0]!.slot).toBe(whole.modelIds[2]!.slot);
     expect((await fetch(new URL("api/insights/models?days=5", dashboard.url))).status).toBe(400);
   });
 
@@ -129,7 +128,7 @@ describe("the read", () => {
   });
 });
 
-test("the vendor is who served each run, whoever made its model, and choosing it still offers the model's family", () => {
+test("the vendor is who served each run, whoever made its model, and choosing it still offers the model's ID", () => {
   const SERVED: ReadonlyArray<[provider: string | null, billing: string | null, runs: number]> = [["openrouter", "api", 4], ["local", null, 3], [null, "subscription", 2], [null, null, 1]];
   const record = openRecord();
   const db = new Database(record.path);
@@ -145,7 +144,38 @@ test("the vendor is who served each run, whoever made its model, and choosing it
     expect(vendorsOf([null])).toEqual([[null, 1]]);
     const slots = (vendor: Array<string | null>) => queries.insightModels(scopeOf(vendor)).vendors.map(({ slot }) => slot);
     expect(slots(["OpenRouter"])).toEqual([slots([])[0]!]);
-    expect(queries.insightFilterOptions(scopeOf(["OpenRouter"])).family).toEqual([{ value: "Claude Opus", runs: 4, sessions: 0 }]);
+    expect(queries.insightFilterOptions(scopeOf(["OpenRouter"])).model_id).toEqual([{ value: OPUS, runs: 4, sessions: 0 }]);
+  } finally {
+    db.close();
+    record.close();
+  }
+});
+
+test("family and model are what the models table says of a run's ID, whatever its name tells, a part it leaves empty is unknown, and the table is read once", () => {
+  const LISTED: ReadonlyArray<[id: string | null, row: [family: string | null, model: string | null] | null, runs: number]> = [["claude-opus-5-6", ["Gemini", "Pro"], 4], ["gpt-6.2-sol", ["GPT", null], 3], ["claude-sonnet-5", null, 2], [null, null, 1]];
+  const record = openRecord();
+  const db = new Database(record.path);
+  try {
+    for (const [id, row, runs] of LISTED) {
+      if (row !== null) db.query("INSERT INTO models (id, family, model) VALUES (?, ?, ?)").run(id, ...row);
+      for (let i = 0; i < runs; i++) db.query("UPDATE runs SET model = ? WHERE id = ?").run(id, record.store.appendRun(PLANNER, { role: "worker", startedAt: hoursAgo(1) }));
+    }
+    let lookups = 0;
+    const counted = new Proxy(db, { get: (target, key) => (key !== "query" ? Reflect.get(target, key) : (sql: string) => ((lookups += Number(sql.includes("FROM models"))), target.query(sql))) });
+    const queries = new RecordQueries(counted);
+    const scopeOf = (filters: Partial<typeof NO_FILTERS> = {}) => ({ period: { from: null, to: hoursAgo(0).slice(0, 10) }, tzOffset: 0, filters: { ...NO_FILTERS, ...filters } });
+    const mix = queries.insightModels(scopeOf());
+    expect(lookups).toBe(1);
+    const named = (groups: ReadonlyArray<{ name: string | null; runs: number }>) => groups.map(({ name, runs }) => [name, runs]);
+    const [families, models] = [[["GPT", 3], ["Gemini", 4], ["unknown", 2], [null, 1]], [["Pro", 4], ["unknown", 5], [null, 1]]];
+    const byName = (rows: unknown[][]) => rows.toSorted(([a], [b]) => String(a).localeCompare(String(b)));
+    expect([mix.families, mix.shares[0]!.families].map((groups) => byName(named(groups)))).toEqual([byName(families), byName(families)]);
+    expect([mix.models, mix.shares[0]!.models].map((groups) => byName(named(groups)))).toEqual([byName(models), byName(models)]);
+    const offered = queries.insightFilterOptions(scopeOf({ family: ["Gemini"], model_id: ["claude-opus-5-6", "gpt-6.2-sol"] }));
+    expect(offered.model.map(({ value }) => value)).toEqual(["Pro"]);
+    expect(offered.model_id).toEqual([{ value: "claude-opus-5-6", runs: 4, sessions: 0 }]);
+    expect(queries.insightModels(scopeOf({ family: ["Claude"] })).runs).toBe(0);
+    expect(queries.insightModels(scopeOf({ model: ["unknown"] })).modelIds.map(({ name }) => name).sort()).toEqual(["claude-sonnet-5", "gpt-6.2-sol"]);
   } finally {
     db.close();
     record.close();
@@ -182,20 +212,20 @@ test("the tab: shares with a bar list, spreads with points for few runs, and ave
   const SHARE_OF = '[aria-label="Share of"] [aria-checked="true"]';
   const SECTIONS = '[data-insights-card="model-tokens"] [data-model-section]';
   const CHANGE = '[data-insights-card="model-changes"]';
-  const [family, compared, tokens] = render([
+  const [byModel, compared, tokens] = render([
     { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SHARE_OF, SECTIONS, CHANGE] },
     { hash: `#/insights/models?compare=1&${BASELINE}&share_by=vendor`, texts: ["Change in tokens per run by model", "400% more", "no clear difference", "worker: 23 runs"], selectors: [CHOSEN, CHANGE] },
     { hash: "#/insights/models?share_by=vendor&share_of=tokens", texts: ["Share of output tokens by vendor", "measured runs"], selectors: [CHOSEN, SHARE_OF] },
   ]);
-  expect(family!.found[CHOSEN]).toEqual(["Family"]);
-  expect(family!.found[SHARE_OF]).toEqual(["Runs"]);
+  expect(byModel!.found[CHOSEN]).toEqual(["Model"]);
+  expect(byModel!.found[SHARE_OF]).toEqual(["Runs"]);
   expect(tokens!.found[CHOSEN]).toEqual(["Vendor"]);
   expect(tokens!.found[SHARE_OF]).toEqual(["Output tokens"]);
   expect(tokens!.labels.join("\n")).toMatch(/Anthropic used \d+% of the output tokens of the worker role, on \d+ measured runs/);
-  expect(family!.found[SECTIONS]).toHaveLength(2);
-  expect(family!.found[CHANGE] ?? []).toEqual([]);
-  const labels = family!.labels.join("\n");
-  for (const words of ["Claude Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: too few to compare, each a point: 300, on 1 run"]) expect(labels).toContain(words);
+  expect(byModel!.found[SECTIONS]).toHaveLength(2);
+  expect(byModel!.found[CHANGE] ?? []).toEqual([]);
+  const labels = byModel!.labels.join("\n");
+  for (const words of ["Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: too few to compare, each a point: 300, on 1 run"]) expect(labels).toContain(words);
   expect(compared!.found[CHOSEN]).toEqual(["Vendor"]);
   expect(compared!.labels.join("\n")).toContain("Anthropic: 22 of 23 runs");
   expect(compared!.found[CHANGE]).toHaveLength(1);
@@ -208,8 +238,11 @@ describe("the runs behind a mark", () => {
 
   test("a bar, a segment of a filtered card and a model's row each open Runs & Gates listing exactly the runs it counted", async () => {
     const CASES: [hash: string, card: string, words: string, runs: number][] = [
-      ["#/insights/models", "model-share", "Claude Opus: 20 of 23 runs", 20],
-      ["#/insights/models?days=90", "model-share", "Claude Opus: 60 of 63 runs", 60],
+      ["#/insights/models", "model-share", "Opus: 20 of 23 runs", 20],
+      ["#/insights/models", "model-share", "No model recorded: 1 of 23 runs", 1],
+      ["#/insights/models", "model-share", "Unknown: 1 of 1 run", 1],
+      ["#/insights/models?share_by=family", "model-share", "Claude: 22 of 23 runs", 22],
+      ["#/insights/models?days=90", "model-share", "Opus: 60 of 63 runs", 60],
       ["#/insights/models?share_by=vendor", "model-share", "Not recorded: 1 of 23 runs", 1],
       ["#/insights/models?share_by=vendor&effort=low", "model-share", "Anthropic: 2 of 2 runs", 2],
       ["#/insights/models", "model-averages", "claude-haiku-5-5. Opens", 2],

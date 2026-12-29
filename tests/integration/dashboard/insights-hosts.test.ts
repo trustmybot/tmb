@@ -109,7 +109,7 @@ describe("the read", () => {
 
   test("the period and the model narrow it, the role leaves the pass rate alone, and the slots stay", async () => {
     expect(runsOf(await read("?days=90"))).toContainEqual(["worker", "antigravity", 1]);
-    const codex = await read("?model=gpt-6");
+    const codex = await read("?model_id=gpt-6");
     expect(runsOf(codex)).toEqual([["worker", "codex", 1]]);
     expect(codex.roles[0]!.hosts[0]!.slot).toBe(2);
     expect(codex.firstChecks.map(({ host }) => host)).toEqual(["codex"]);

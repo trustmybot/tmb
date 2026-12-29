@@ -47,7 +47,7 @@ describe("which filters pair on each page", () => {
     { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_WHEELS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["failed_check", "linked_to"], ["intent"]], alone: ["author", "billing"] },
     { page: "Issues", file: "views/issues/IssueList.tsx", pairs: "ISSUE_FILTER_WHEELS", fields: (m) => m["ISSUE_FILTERS"] as Field[], expected: [["status", "priority"], ["milestone", "type"], ["author", "assignee"], ["intent"], ["sync"]], alone: ["label", "billing"] },
     { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_WHEELS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"], ["kind", "delivery"], ["issue"], ["intent"]], alone: ["billing", "agent_runs"] },
-    { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_WHEELS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"], ["outcome", "ended_as"], ["intent"]], alone: ["vendor", "family", "model", "effort", "billing"] },
+    { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_WHEELS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"], ["outcome", "ended_as"], ["intent"]], alone: ["vendor", "family", "model", "model_id", "effort", "billing"] },
   ];
 
   test.each(PAGES)("$page declares its pairs, and their single wheels, in one list of filters the bar offers, and no filter twice", async ({ file, pairs, fields, expected, alone }) => {

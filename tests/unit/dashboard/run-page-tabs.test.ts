@@ -40,7 +40,7 @@ function answer({ pathname, searchParams }: URL): unknown {
   if (route === "graph/repos") return { repos: [] };
   if (route === "pins/runs") return { cap: 3, pins: [] };
   if (route === "run-list") return RUN_LIST;
-  if (route === "insights/filters") return { vendor: [], family: [], model: [], effort: [], intents: [] };
+  if (route === "insights/filters") return { vendor: [], family: [], model: [], model_id: [], effort: [], intents: [] };
   if (route === "run-totals") return { runs: 1, sessions: 1, days: 1, checks: 0, failedChecks: 0, gateDecisions: GATES.length };
   if (route === "run-measures/days") return [{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
   if (route === "run-measures/sessions") return [{ host: "codex", name: "Release Notes", told_by: "name", role: "planner", started_at: "2026-01-01T10:00:00Z", runs: 1, unmeasured: 0, tokens: [] }];

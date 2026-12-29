@@ -86,7 +86,7 @@ const CASES: ReadonlyArray<[query: string, kept: string]> = [
   ["role=worker", "acd"],
   ["host=codex", "de"],
   ["host=~none", ""],
-  ["model=opus", "ac"],
+  ["model_id=opus", "ac"],
   ["kind=run", "abcde"],
   ["kind=run&kind=check", "abcde"],
   ["kind=check", ""],
@@ -151,7 +151,7 @@ describe("the three reads", () => {
   });
 
   test("the limit takes the newest of the sessions the filters keep", async () => {
-    expect(await read("run-measures/sessions", "model=opus&limit=1")).toHaveLength(1);
+    expect(await read("run-measures/sessions", "model_id=opus&limit=1")).toHaveLength(1);
   });
 });
 
@@ -267,6 +267,39 @@ test("a billing keeps the agent runs billed so, every API under API, a custom en
   }
 });
 
+test("a family and a model keep the agent runs whose ID the models table lists so, whatever the name tells, in the list and the totals", () => {
+  const record = openRecord();
+  const db = new Database(record.path);
+  try {
+    const named = new Map(["claude-opus-5-6", "gpt-6.2-sol", "claude-sonnet-5", null].map((model) => {
+      const id = record.store.appendRun(PLANNER, { role: "worker", startedAt: "2026-01-01T12:00:00.000Z" });
+      db.query("UPDATE runs SET model = ? WHERE id = ?").run(model, id);
+      return [id, model ?? "no model"] as const;
+    }));
+    db.run("INSERT INTO models (id, family, model) VALUES ('claude-opus-5-6', 'Gemini', 'Pro'), ('gpt-6.2-sol', 'Gemini', NULL)");
+    const queries = new RecordQueries(db);
+    for (const [query, kept] of [
+      ["family=Gemini", ["claude-opus-5-6", "gpt-6.2-sol"]],
+      ["family=Gemini&model=Pro", ["claude-opus-5-6"]],
+      ["family=Claude", []],
+      ["family=unknown", ["claude-sonnet-5"]],
+      ["model=unknown", ["claude-sonnet-5", "gpt-6.2-sol"]],
+      ["model=~none", ["no model"]],
+      ["model_id=claude-sonnet-5", ["claude-sonnet-5"]],
+      ["model=claude-opus-5-6", []],
+    ] as const) {
+      const params = new URLSearchParams(query);
+      const filters = parseRunFilters(params);
+      const { rows, matching } = queries.runList({ filters, sort: parseRunSort(params), offset: 0 });
+      expect([query, rows.map(({ row }) => named.get(String(row.id))).toSorted(), matching]).toEqual([query, [...kept], kept.length]);
+      expect(queries.runTotals(0, undefined, filters)).toMatchObject({ runs: kept.length });
+    }
+  } finally {
+    db.close();
+    record.close();
+  }
+});
+
 test("a vendor keeps the agent runs it served, whoever made the model, in the list, Per Session and Per Day", () => {
   const SERVED: ReadonlyArray<[name: string, host: string, billing: string | null, provider: string | null, vendor: string]> = [
     ["openrouter", "claude-code", "api", "openrouter", "OpenRouter"],
@@ -288,7 +321,7 @@ test("a vendor keeps the agent runs it served, whoever made the model, in the li
     store.appendCheckRun(PLANNER, { taskId, commitSha: COMMIT, startedAt: "2026-01-01T12:00:00.000Z" });
     const queries = new RecordQueries(db, undefined, undefined, SUBSCRIPTION_VENDORS);
     for (const [name, , , , vendor] of SERVED) {
-      const params = new URLSearchParams({ vendor, family: "Claude Opus" });
+      const params = new URLSearchParams({ vendor, model_id: "claude-opus-5-5" });
       const filters = parseRunFilters(params);
       const { rows } = queries.runList({ filters, sort: parseRunSort(params), offset: 0 });
       expect([vendor, rows.map(({ row }) => named.get(String(row.id)))]).toEqual([vendor, [name]]);

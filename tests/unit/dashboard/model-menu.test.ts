@@ -1,4 +1,4 @@
-// The Model menu that Insights and Runs & Gates share, worked by keyboard alone: its four settings one at a time, several values
+// The Model menu that Insights and Runs & Gates share, worked by keyboard alone: its five settings one at a time, several values
 // chosen in one, each marked by a check, cleared by the setting's own All choice, and focus kept in
 // the menu throughout and returned to the button as it closes. The choice is held until then, and applied once.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -43,10 +43,17 @@ describe("the Model menu by keyboard", () => {
     expect(step("ArrowRight enters at the first chosen").focus).toBe("Anthropic 7");
   });
 
-  test("from a tile the arrow keys move through the four settings, one open at a time, runs with no effort listed as No effort", () => {
-    const moves = ["ArrowDown to Family", "ArrowDown to Model", "ArrowDown to Effort", "ArrowDown wraps to Vendor"].map(step);
-    expect(moves.map((s) => s.expanded)).toEqual([["family"], ["model"], ["effort"], ["vendor"]]);
-    expect(moves[2]!.choices).toEqual(["[check] All efforts (pressed)", "high 2", "No effort 12"]);
+  test("from a tile the arrow keys move through the five settings, Vendor, Family, Model, Model ID and Effort, one open at a time, runs with no effort listed as No effort", () => {
+    const moves = ["ArrowDown to Family", "ArrowDown to Model", "ArrowDown to Model ID", "ArrowDown to Effort", "ArrowDown wraps to Vendor"].map(step);
+    expect(moves.map((s) => s.expanded)).toEqual([["family"], ["model"], ["model_id"], ["effort"], ["vendor"]]);
+    expect(moves.slice(0, 3).map((s) => s.choices)).toEqual([["[check] All families (pressed)", "Claude 7", "No model recorded 1"], ["[check] All models (pressed)", "Opus 7", "Unknown 2", "No model recorded 1"], ["[check] All model IDs (pressed)", "claude-opus-5-6 7"]]);
+    expect(moves[3]!.choices).toEqual(["[check] All efforts (pressed)", "high 2", "No effort 12"]);
+  });
+
+  test("each setting has an icon of its own", () => {
+    const icons = step("Enter opens").icons;
+    expect(icons).toHaveLength(5);
+    expect(new Set(icons).size).toBe(5);
   });
 
   test("Enter applies all that is held at once, closes the menu and returns the focus to the button", () => {
@@ -57,13 +64,18 @@ describe("the Model menu by keyboard", () => {
 
 describe("the Model menu's held choice", () => {
   test("its settings offer what the held vendor leaves, and drop a held value it excludes", () => {
-    expect(step("tick Claude Opus").choices).toEqual(["All families", "[check] Claude Opus 7 (pressed)"]);
+    expect(step("tick Claude").choices).toEqual(["All families", "[check] Claude 7 (pressed)", "No model recorded 1"]);
     expect(step("Family under OpenAI")).toMatchObject({ choices: ["[check] All families (pressed)", "GPT 4"], filters: { vendor: ["Anthropic", "OpenAI"], family: [] } });
-    expect(step("Model under OpenAI").choices).toEqual(["[check] All models (pressed)", "gpt-6 4"]);
+    expect(step("Model under OpenAI").choices).toEqual(["[check] All models (pressed)", "Sol 4"]);
+    expect(step("Model ID under OpenAI").choices).toEqual(["[check] All model IDs (pressed)", "gpt-6.2-sol 4"]);
+  });
+
+  test("the button says what is chosen at each level, from the vendor down", () => {
+    expect(step("a choice at every level applies").button).toBe("Model: OpenAI · GPT · Sol · gpt-6.2-sol · high");
   });
 
   test("a click outside applies it in one change", () => {
-    expect(step("Model under OpenAI").applied).toBe(1);
+    expect(step("Model ID under OpenAI").applied).toBe(1);
     expect(step("a click outside applies")).toMatchObject({ open: "false", applied: 2, filters: { vendor: ["OpenAI"], family: [] }, button: "Model: OpenAI" });
   });
 
