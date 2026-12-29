@@ -532,6 +532,8 @@ describe("the Issues page in a browser", () => {
     expect(buttons.map(([, classes, inside]) => [inside, classes!.split(" ").includes("tmb-selected")])).toEqual([["Open 3", true], ["Closed 61", false]]);
     for (const [, classes] of buttons) expect(classes).toContain("in-[[data-list-header]]:min-h-[calc(var(--tmb-bar-control)-0.25rem-2px)]");
     expect(bar).not.toMatch(/(?<!no-)underline/);
+    expect(bar).toMatch(/<div role="radiogroup"[^>]*class="[^"]*\bmax-w-full\b[^"]*"><div class="tmb-segments">/);
+    expect(bar).not.toContain("*:flex-wrap");
     expect(renderToStaticMarkup(createElement(FilterMenu!, { field: field("type"), options: [], chosen: [], onChange() {} } as object))).toContain("tmb-control");
   });
 

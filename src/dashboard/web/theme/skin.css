@@ -1445,6 +1445,28 @@ html[data-tmb-reveal]::view-transition-new(root) {
   [data-list-header] .tmb-search button:focus-visible {
     background-color: var(--control-transparent-bgColor-hover);
   }
+  /* A tab group's row of tabs: one wider than its glass scrolls sideways in it, fading at each edge that hides more. */
+  .tmb-segments {
+    --tmb-segments-before: 0px;
+    --tmb-segments-after: 0px;
+    min-width: 0;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    border-radius: calc(var(--radius-control) - 1px);
+    scrollbar-width: none;
+  }
+  .tmb-segments::-webkit-scrollbar {
+    display: none;
+  }
+  .tmb-segments[data-more-before] {
+    --tmb-segments-before: 1.5rem;
+  }
+  .tmb-segments[data-more-after] {
+    --tmb-segments-after: 1.5rem;
+  }
+  .tmb-segments:is([data-more-before], [data-more-after]) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--tmb-segments-before), #000 calc(100% - var(--tmb-segments-after)), transparent);
+  }
   .tmb-search-back {
     aspect-ratio: 1;
   }

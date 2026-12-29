@@ -222,7 +222,7 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
           </div>
         )}
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className={`min-w-0 ${layout.stacked ? 'order-2 data-[open=true]:flex-1 data-[open=true]:basis-40' : ''}`} />
-        <div ref={tabsBox} className={`max-w-full *:flex-wrap ${layout.stacked ? 'order-1' : ''}`}>
+        <div ref={tabsBox} className={`max-w-full ${layout.stacked ? 'order-1' : ''}`}>
           {tabs}
         </div>
         <div ref={buttons} className={`flex max-w-full flex-wrap items-center gap-y-1 ${gap} ${layout.stacked ? 'order-4 basis-full' : 'ml-auto justify-end'}`}>

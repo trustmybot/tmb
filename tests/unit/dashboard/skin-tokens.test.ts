@@ -716,3 +716,9 @@ describe("a link that is pointed at or focused", () => {
     expect(highlights[0]!.body).toContain("text-decoration-line: none;");
   });
 });
+
+test("a tab group wider than its place scrolls sideways with no scrollbar drawn and fades at the edge that hides more", () => {
+  expect(SKIN).toMatch(/\.tmb-segments \{[^}]*overflow: auto hidden;[^}]*scrollbar-width: none;/);
+  expect(SKIN).toMatch(/\.tmb-segments::-webkit-scrollbar \{\s*display: none;/);
+  expect(SKIN).toMatch(/\.tmb-segments:is\(\[data-more-before\], \[data-more-after\]\) \{\s*mask-image: linear-gradient/);
+});
