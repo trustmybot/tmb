@@ -362,6 +362,32 @@ describe("the dashboard has one green, the logo's teal", () => {
   });
 });
 
+describe("what grows with a list is painted without an image, which Chrome would keep a picture of as tall as the list", () => {
+  const IMAGE = /gradient\(|url\(|image/;
+  const background = (selector: string) => /(?<![-\w])background: ([^;]+);/.exec(new RegExp(`\\n  ${selector} \\{([^}]*)\\}`).exec(code(SKIN))![1]!)![1]!;
+
+  test("a card is one plain colour, its surface over its veil", () => {
+    expect(background("\\.tmb-card").replace(/\s+/g, " ")).toBe(
+      "light-dark( color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-day), var(--tmb-card-veil)), color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-night), var(--tmb-card-veil)) )",
+    );
+    expect(SKIN).toContain("--tmb-surface-opaque: rgb(from var(--tmb-surface) r g b / 1);");
+    const { day, night } = tokens().get("--tmb-surface")!;
+    expect([share("--tmb-surface-share-day"), share("--tmb-surface-share-night")]).toEqual([rgba(day)[1], rgba(night)[1]]);
+  });
+
+  test("the page is its plain colour, and the fixed backdrop alone draws the glow", () => {
+    expect(background("body")).toBe("var(--tmb-bg)");
+    expect(background("\\.tmb-backdrop")).toBe("var(--tmb-backdrop-fill)");
+    expect(/\.tmb-backdrop \{[^}]*\}/.exec(SKIN)?.[0]).toContain("position: fixed;");
+  });
+
+  test("the pane under every page holds no image", () => {
+    const fills = [...code(SKIN).matchAll(/--tmb-pane-fill: ([^;]+);/g)].map((m) => m[1]!);
+    expect(fills).toHaveLength(3);
+    expect(fills.filter((fill) => IMAGE.test(fill))).toEqual([]);
+  });
+});
+
 describe("a card over the painting of the starry night", () => {
   /** The brightest pixel of the scan: a card does not blur what is behind it. */
   const BRIGHTEST = [246, 255, 254];
@@ -512,7 +538,7 @@ describe("text outside a card, set directly on the background", async () => {
     expect(users).toEqual(["App.tsx"]);
     expect(readFileSync(path.join(WEB, "App.tsx"), "utf8")).toMatch(/<main ref=\{main\} className="tmb-pane /);
     expect(/\.tmb-pane::before \{[^}]*\}/.exec(SKIN)?.[0]).toContain("background: var(--tmb-pane-fill);");
-    const fills = [...SKIN.matchAll(/([^{}]*)\{[^{}]*--tmb-pane-fill: linear-gradient\(var\(--tmb-surface\), var\(--tmb-surface\)\), var\(--tmb-aurora-veil\);/g)].map((m) => m[1]!.trim());
+    const fills = [...SKIN.matchAll(/([^{}]*)\{[^{}]*--tmb-pane-fill: color-mix\(in srgb, var\(--tmb-surface-opaque\) var\(--tmb-surface-share-night\), var\(--tmb-aurora-veil\)\);/g)].map((m) => m[1]!.trim());
     expect(fills).toEqual(['[data-color-mode="dark"][data-background="aurora"]', '[data-color-mode="auto"][data-background="aurora"]']);
   });
 
