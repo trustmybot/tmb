@@ -40,7 +40,11 @@ export function nowIso(): string {
 export class EventLog {
   private clock: () => string = nowIso;
 
-  constructor(readonly db: Database) {}
+  /** `afterApplied` runs in the transaction of each event written, once it is folded, and never in a rebuild: it keeps the reference rows an event needs. */
+  constructor(
+    readonly db: Database,
+    private readonly afterApplied: (event: StoredEvent) => void = () => {},
+  ) {}
 
   /** Creates a record: appends its created event under `id`, a new one unless given. */
   create(actor: Actor, kind: RecordKind, data: Record<string, unknown>, id: string = newId()): string {
@@ -109,6 +113,7 @@ export class EventLog {
           )
           .run(event.id, recordKind, recordId, type, JSON.stringify(event.data), who.actor_kind, who.actor_role, who.actor_host, who.actor_source, who.actor_remote ?? null, who.actor_session ?? null, event.at);
         applyEvent(this.db, { ...event, actor: actorFromColumns(who) });
+        this.afterApplied(event);
         return event;
       });
   }

@@ -1,6 +1,6 @@
-// A model's vendor and family, read from how its name begins.
+// A model's vendor and family, read from how its name begins, and the family, model and version its ID tells.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { isClearlyAnotherModel, makerOf, vendorAndFamilyOf } from "../../../../src/engine/record/index.ts";
+import { isClearlyAnotherModel, makerOf, modelPartsOf, vendorAndFamilyOf } from "../../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -92,4 +92,41 @@ test.each([
   ["mystery.2", "mystery.1", true],
 ])("%s for the requested %s is another model: %s", (ran, requested, isAnother) => {
   expect(isClearlyAnotherModel(ran, requested)).toBe(isAnother);
+});
+
+test.each([
+  ["claude-opus-5-6", "Claude", "Opus", "5.6"],
+  ["claude-fable-5", "Claude", "Fable", "5"],
+  ["claude-haiku-4-5-20251001", "Claude", "Haiku", "4.5"],
+  ["gpt-6.2-sol", "GPT", "Sol", "6.2"],
+  ["gpt-6-luna", "GPT", "Luna", "6"],
+  ["gemini-4-neon-medium", "Gemini", "Neon", "4"],
+  ["gemini-helium-xhigh", "Gemini", "Helium", null],
+  ["gpt-oss:20b", "GPT", "OSS", null],
+  ["qwen3.8:27b", "Qwen", null, "3.8"],
+  ["llama3.2:3b", "Llama", null, "3.2"],
+  ["us.anthropic.claude-opus-5-6-20261101-v1:0", "Claude", "Opus", "5.6"],
+  ["anthropic/claude-opus-5.6[1m]", "Claude", "Opus", "5.6"],
+  ["claude-sonnet-5@20261101", "Claude", "Sonnet", "5"],
+  ["claude-3-5-sonnet-20241022", "Claude", "Sonnet", "3.5"],
+  ["claude-next-1", "Claude", "Next", "1"],
+  ["opus", "Claude", "Opus", null],
+  ["claude", "Claude", null, null],
+  ["flash", "Gemini", "Flash", null],
+  ["gemini-3-flash-lite-preview", "Gemini", "Flash Lite", "3"],
+  ["gpt-5-2026-08-07", "GPT", null, "5"],
+  ["gpt-5.1-codex-max", "GPT", "Codex Max", "5.1"],
+  ["o3-mini", "OpenAI o-series", "Mini", "3"],
+  ["hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M", "Llama", null, "3.2"],
+  ["codestral:22b", "Mistral", "Codestral", null],
+  ["mistral-medium-2508", "Mistral", "Medium", null],
+  ["command-r-plus-08-2024", "Command", "R Plus", null],
+  ["qwen3-coder:30b", "Qwen", "Coder", "3"],
+  ["deepseek-v4", "DeepSeek", null, "4"],
+  ["deepseek-r1-distill-qwen-7b", "DeepSeek", null, null],
+  ["gpt-4o-mini", "GPT", null, null],
+  ["mystery-1", null, null, null],
+  ["", null, null, null],
+])("%s names family %s, model %s and version %s", (id, family, model, version) => {
+  expect(modelPartsOf(id)).toEqual({ family, model, version });
 });

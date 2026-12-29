@@ -71,6 +71,7 @@ export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRole
 export { hashOnDisk, type KeptSkillCopy, listProjectSkills, moveAwayStep, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, readSkillRemoval, removeSkill, restoreSkills, shellWord, shownSource, type SkillFileEntry, skillInForce, type SkillRemovalReading, type SkillRestoreResult, skillTargets } from "./team/index.ts";
 export { draftCommandOf, draftInstalledSkill, draftPublishedSkill, installSkill, originPath, publishedSkillSource, publishedSourceOf, type PublishedSkillSource, type PublishedSkillVet, readSkillInstall, SKILL_DRAFTS_DIR, type SkillDraft, type SkillInstall, type SkillInstallReading, type SkillOrigin, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, foldersWithoutSkillFile, isMissingDetail, markMissingProjectSkills, skillFolderStanding, type MissingProjectSkills, noDrift, type TeamFilesHost, undecidedSkills } from "./team/index.ts";
+export { BULK_MEMBERS, LOCAL_DETAILS_ROUND_MS, LocalServerDetails, SERVER_ANSWER_MAX_BYTES } from "./team/index.ts";
 export { checkLocalModel, type ExcludedLocalModel, findLocalModels, type FindLocalModelsOptions, type FoundLocalModel, type FoundLocalServer, isLoopbackServerUrl, LOCAL_DISCOVERY_TIMEOUT_MS, LOCAL_ROLE_TOOLS, LOCAL_SERVER_CANDIDATES, LOCAL_SERVER_TIMEOUT_MS, LOCAL_SESSION_VARIABLES, type LocalModelsFinder, localRoleInstruction, localRoleTools, type LocalServerCandidate, localServerCandidates, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, TOOL_CALL, withoutLocalSessionVariables } from "./team/index.ts";
 export { type CommandPair, defaultRoleModel, type HostCommand, type HostResume, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, registerCommandPair, registerInteractiveCommand, registerResume, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
@@ -99,7 +100,9 @@ export {
 } from "./hooks/index.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX, type TextUnit } from "./session/index.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
-export { isClearlyAnotherModel, makerOf, MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf, vendorOf } from "./record/index.ts";
+export { isClearlyAnotherModel, makerOf, MODEL_GROUPS, modelPartsOf, UNKNOWN_GROUP, vendorAndFamilyOf, vendorOf } from "./record/index.ts";
+export type { LocalRun, LocalRunDetails, Model, ModelBuild, ModelBuildDetails, ModelParts, NewModelBuild } from "./record/index.ts";
+export { type LocalResult, localResults } from "./record/index.ts";
 export { attributionColumns, CODE_FENCE, attributionLines, attributionOf, localAgentFamilyOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
 export { outcomeState } from "./record/index.ts";
 export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
@@ -201,7 +204,7 @@ export { cleanMessageOf, isObject, messageOf, stackOf, withoutKeys } from "./pla
 export { isLocked, isProcessGone, isProcessRunning, type ProcessMark, processMarkOf, takeLock } from "./platform/index.ts";
 export { hostFailureOf, HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
 export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./record/index.ts";
-export { ABANDONED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT } from "./record/index.ts";
+export { ABANDONED, CHECK_PASSED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT, VERDICT_FAIL, VERDICT_PASS } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";
 export { SYNTHETIC_MODEL } from "./record/index.ts";
 export { BUSY_TIMEOUT_MS } from "./record/index.ts";
