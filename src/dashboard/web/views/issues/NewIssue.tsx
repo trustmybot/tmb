@@ -4,7 +4,7 @@ import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useAccountRead, useRe
 import { Button, type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { CAPTION, FormFields } from './FormFields.tsx';
-import { capitalized, PRIORITIES } from './issueColumns.tsx';
+import { capitalized, PRIORITIES } from './issueWords.ts';
 import { type Answers, createRequest, type Draft, saveBlocker, triageNotice } from './draft.ts';
 import { WriteError } from './WriteError.tsx';
 

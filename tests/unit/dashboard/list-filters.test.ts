@@ -18,6 +18,8 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const RENDER = path.join(import.meta.dir, "list-filters-render.ts");
 const RUN_LIST = path.relative(WEB, path.join(import.meta.dir, "run-list-harness.ts"));
 
+const INSIGHT_FILTERS = path.relative(WEB, path.join(import.meta.dir, "insight-filters-harness.ts"));
+
 const { RunList } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
 
 type Row = Record<string, unknown>;
@@ -402,21 +404,52 @@ describe("the Pull Requests page", () => {
   });
 });
 
+describe("pressing a chip's × while its field's menu holds a new tick", () => {
+  const pressed = async (file: string, exportName: string, props: unknown, hash: string, field: string, tick: string, chip: string) => {
+    const views = await render(file, exportName, props, hash, [{ list: field, open: true }, { list: field, tick }, { clickOn: `[aria-label="Remove filter ${chip}"]` }]);
+    expect(views[2]!.hash).toBe(hash);
+    const { hash: address, chips } = views.at(-1)!;
+    return [address, chips.map((words) => words.split("|")[0])];
+  };
+  const pulls = ["kim", "lee"].map((author, i) => ({ id: `p${i}`, url: `https://github.com/o/r/pull/${i}`, state: "open", author, opened_at: "2026-01-01T00:00:00Z" }));
+  const pressedAuthor = (props: object, hash: string) => pressed("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: pulls, ...props }, hash, "author", "lee", "Author: kim");
+
+  test("keeps the tick and drops the chip's value on Tasks", async () => {
+    const rows = TASKS.map((task, i) => ({ ...task, billings: [i % 2 === 0 ? "API" : "Local"] }));
+    expect(await pressed("views/tasks/TasksView.tsx", "TaskList", { rows }, "#/tasks?billing=API", "billing", "Local", "Billing: API")).toEqual(["#/tasks?billing=Local", ["Billing: Local"]]);
+  });
+
+  test("keeps the tick and drops the chip's value on Pull Requests", async () => {
+    expect(await pressedAuthor({}, "#/pulls?author=kim")).toEqual(["#/pulls?author=lee", ["Author: lee"]]);
+  });
+
+  test("keeps the tick and the other starting values where the address names none", async () => {
+    expect(await pressedAuthor({ account: "kim" }, "#/pulls")).toEqual(["#/pulls?author=%7Enone&author=lee", ["Author: No author", "Author: lee"]]);
+  });
+
+  test("keeps the tick and drops the chip's value on Insights", async () => {
+    expect(await pressed(INSIGHT_FILTERS, "ServedInsightFilters", { billings: ["API", "Local"] }, "#/insights?billing=API", "billing", "Local", "Billing: API")).toEqual(["#/insights?billing=Local", ["Billing: Local"]]);
+  });
+});
+
 describe("the Issues list and the selected account", () => {
   const issue = (number: number, assignees: string[] | null): Row => ({ id: `i${number}`, title: `Issue ${number}`, state: "open", status: "todo", status_category: "unstarted", labels: [], assignees, opened_at: `2026-01-0${number}T00:00:00Z` });
   const ISSUES = [issue(1, ["Octo-Cat"]), issue(2, ["ann"]), issue(3, null), issue(4, ["ann", "Octo-Cat"])];
   const list = (hash: string, steps: ListStep[] = [], account: string | null = "octo-cat") => render("views/issues/IssueList.tsx", "IssueList", { rows: ISSUES, account }, hash, steps);
-  const titles = (view: ListView) => cell(view, "Title").map((title) => /Issue \d/.exec(title ?? "")?.[0]);
+  const people = (view: ListView) => view.pairs["author+assignee"]!;
+  const assignee = (view: ListView) => people(view).name;
+  const UNFILTERED = "Filter by author and assignee";
+  const titles = (view: ListView) => view.rows.map(([title]) => title);
 
-  test("starts on the issues assigned to that account, in any case of letters, under one removable filter chip", async () => {
+  test("starts on the issues assigned to that account, in any case of letters, which its filter's button says", async () => {
     const [loaded] = await list("#/issues");
     expect(titles(loaded!)).toEqual(["Issue 4", "Issue 1"]);
-    expect(loaded!.chips).toEqual(["Assignee: Octo-Cat|Remove filter Assignee: Octo-Cat"]);
+    expect([people(loaded!).shown.map(({ text }) => text), assignee(loaded!)]).toEqual([["Octo-Cat"], `${UNFILTERED}. Assignee: Octo-Cat`]);
   });
 
-  test("removing the chip lists every issue, and a reload of that address stays unfiltered", async () => {
-    const [, removed] = await list("#/issues", [{ removeChip: 0 }]);
-    expect([removed!.hash, removed!.chips, titles(removed!)]).toEqual(["#/issues?assignee=%7Eany", [], ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
+  test("turning the account back to any lists every issue, and a reload of that address stays unfiltered", async () => {
+    const [, removed] = await list("#/issues", [{ menu: "assignee", item: "Any assignee" }]);
+    expect([removed!.hash, assignee(removed!), titles(removed!)]).toEqual(["#/issues?assignee=%7Eany", UNFILTERED, ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
     const [reloaded] = await list(removed!.hash);
     expect(titles(reloaded!)).toEqual(["Issue 4", "Issue 3", "Issue 2", "Issue 1"]);
   });
@@ -424,13 +457,13 @@ describe("the Issues list and the selected account", () => {
   test("an assignee the address names wins over the starting filter", async () => {
     const [named] = await list("#/issues?assignee=ann");
     expect(titles(named!)).toEqual(["Issue 4", "Issue 2"]);
-    expect(named!.chips.map((chip) => chip.split("|")[0])).toEqual(["Assignee: ann"]);
+    expect(assignee(named!)).toBe(`${UNFILTERED}. Assignee: ann`);
   });
 
   test("another selected account starts on its own issues", async () => {
     const [loaded] = await list("#/issues", [], "ANN");
     expect(titles(loaded!)).toEqual(["Issue 4", "Issue 2"]);
-    expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Assignee: ann"]);
+    expect(assignee(loaded!)).toBe(`${UNFILTERED}. Assignee: ann`);
   });
 
   test("an account with no issue assigned says which filter leaves the list empty", async () => {
@@ -441,7 +474,7 @@ describe("the Issues list and the selected account", () => {
 
   test("with no account set the list is unfiltered", async () => {
     const [loaded] = await list("#/issues", [], null);
-    expect([loaded!.chips, titles(loaded!)]).toEqual([[], ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
+    expect([assignee(loaded!), titles(loaded!)]).toEqual([UNFILTERED, ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
   });
 });
 

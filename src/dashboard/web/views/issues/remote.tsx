@@ -1,6 +1,7 @@
 import { AlertIcon, ClockIcon, DeviceDesktopIcon, SyncIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { RemoteLink } from '../../shared/index.ts';
+import { Named } from './NamedIcon.tsx';
 
 /** When it was opened: the remote's own time for a mirrored row, the record's for a local one. */
 export const openedAt = (row: Row): unknown => row['remote_created_at'] ?? row['created_at'];
@@ -32,19 +33,36 @@ export function syncStatus(row: Row): SyncStatusName {
   return remoteUrl(row) === null ? 'local' : 'synced';
 }
 
-export const syncStatusName = (status: string): string => (status in SYNC_LOOK ? SYNC_LOOK[status as SyncStatusName].name : status);
+export const isSyncStatus = (status: string): status is SyncStatusName => Object.hasOwn(SYNC_LOOK, status);
+
+export const syncStatusName = (status: string): string => (isSyncStatus(status) ? SYNC_LOOK[status].name : status);
+
+/** A sync status's icon alone, for beside its word. */
+export function SyncShape({ status }: { status: SyncStatusName }) {
+  const StatusIcon = SYNC_LOOK[status].icon;
+  return <StatusIcon size={14} aria-hidden="true" />;
+}
 
 /** The issue's sync status as a word with its icon. */
 export const SyncStatus = ({ row }: { row: Row }) => <SyncStatusLook status={syncStatus(row)} />;
 
 /** A sync status, of an issue or of one change to it, as a word with its icon. */
 export function SyncStatusLook({ status }: { status: SyncStatusName }) {
-  const { name, icon: StatusIcon } = SYNC_LOOK[status];
   return (
     <span data-sync-status={status} className="inline-flex items-center gap-1 whitespace-nowrap">
-      <StatusIcon size={14} aria-hidden="true" />
-      {name}
+      <SyncShape status={status} />
+      {SYNC_LOOK[status].name}
     </span>
+  );
+}
+
+/** The issue's sync status where space is short: its icon alone, named. */
+export function SyncMark({ row }: { row: Row }) {
+  const status = syncStatus(row);
+  return (
+    <Named name={SYNC_LOOK[status].name} data-sync-status={status}>
+      <SyncShape status={status} />
+    </Named>
   );
 }
 

@@ -6,6 +6,8 @@ const THIS_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'num
 const OTHER_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long' });
 
+const SAID = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeStyle: 'short' });
+
 const RELATIVE_LIMIT = 30 * DAY_MS;
 
 export function relativeText(date: Date, now: Date): string {
@@ -21,14 +23,25 @@ export function relativeText(date: Date, now: Date): string {
   return RELATIVE.format(Math.trunc(diff / DAY_MS), 'day');
 }
 
-export function RelativeTime({ value, now }: { value: unknown; now?: Date }) {
+/** `event`, such as "Opened", says on hover and to a screen reader what happened then; the eye sees the time alone. */
+export function RelativeTime({ value, now, event }: { value: unknown; now?: Date; event?: string }) {
   if (value === null || value === undefined || value === '') return <span className="text-fg-muted">—</span>;
   const iso = String(value);
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return <>{iso}</>;
+  const relative = relativeText(date, now ?? new Date());
+  if (event !== undefined) {
+    const words = `${event} ${relative}, ${SAID.format(date)}`;
+    return (
+      <time dateTime={iso} title={words} className="whitespace-nowrap">
+        <span aria-hidden="true">{relative}</span>
+        <span className="sr-only">{words}</span>
+      </time>
+    );
+  }
   return (
     <time dateTime={iso} title={FULL.format(date)} className="whitespace-nowrap">
-      {relativeText(date, now ?? new Date())}
+      {relative}
     </time>
   );
 }

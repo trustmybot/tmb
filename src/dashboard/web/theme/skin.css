@@ -52,7 +52,7 @@
   --tmb-wheel-picker-height: 9.4rem;
   --tmb-wheel-picker-item: 1.875rem;
   --tmb-wheel-picker-year: 4.25rem;
-  --tmb-filter-pair-width: 24rem;
+  --tmb-filter-menu-width: 24rem;
   --tmb-scrollspy-edge: 0.375rem;
   --tmb-scrollspy-top: 5rem;
   --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
@@ -77,6 +77,9 @@
   --tmb-table-head-h: 2.625rem;
   --tmb-table-sort-icon: 1.15em;
   --tmb-pin-button: 1.75rem;
+  --tmb-bar-control: 2rem;
+  --tmb-bar-pad: 0.375rem;
+  --tmb-bar-square: 1.5rem;
 
   --tmb-teal: light-dark(#0d9488, #2dd4bf);
   --tmb-bg: light-dark(#edf6f3, #070b10);
@@ -118,6 +121,14 @@
   --tone-neutral-text: var(--fgColor-muted);
   --tone-accent: var(--tmb-teal);
   --tone-accent-text: var(--fgColor-default);
+
+  /* An issue's status circle takes its priority's colour, GitHub's own; the circle's name says the priority too.
+     High and low hold the values of Primer's danger and accent, since the skin gives those two tokens its own colours. */
+  --tmb-priority-urgent: var(--fgColor-sponsors);
+  --tmb-priority-high: light-dark(#d1242f, #f85149);
+  --tmb-priority-medium: var(--fgColor-severe);
+  --tmb-priority-low: light-dark(#0969da, #4493f8);
+  --tmb-priority-none: var(--fgColor-muted);
 
   /* The charts' tokens (ui/charts): ordinary series step down the teal and end on the neutral grey,
      as the language bars do; the wash, an opacity with a night value below, is the series' fill behind a hatched, dotted or outlined series. */
@@ -550,6 +561,38 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-hl);
   }
 
+  /* A checkbox that is hollow while unmarked, as GitHub's: the browser fills its own grey. */
+  .tmb-select-box {
+    display: inline-grid;
+    grid-template: 100% / 100%;
+    place-items: center;
+    border: 1px solid var(--fgColor-muted);
+    border-radius: 3px;
+    background: transparent;
+    appearance: none;
+  }
+  .tmb-select-box:checked,
+  .tmb-select-box:indeterminate {
+    border-color: var(--tmb-teal);
+    background: var(--tmb-teal);
+  }
+  .tmb-select-box:checked::before,
+  .tmb-select-box:indeterminate::before {
+    width: 71.5%;
+    height: 71.5%;
+    background: var(--tmb-bg);
+    clip-path: polygon(10% 48%, 0 60%, 38% 95%, 100% 20%, 88% 8%, 37% 70%);
+    content: "";
+  }
+  .tmb-select-box:indeterminate::before {
+    clip-path: inset(40% 5%);
+  }
+  @media (forced-colors: active) {
+    .tmb-select-box {
+      appearance: auto;
+    }
+  }
+
   .tmb-tinted {
     border: 1px solid rgb(from var(--tone) r g b / 58%);
     background-color: rgb(from var(--tone) r g b / 21%);
@@ -568,7 +611,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-color: rgb(from var(--tmb-teal) r g b / 45%);
     background: linear-gradient(135deg, var(--tmb-primary-from), var(--tmb-primary-to)), var(--tmb-field);
   }
-  .tmb-button-primary:not(:disabled):hover {
+  .tmb-button-primary:not(:disabled, [aria-disabled="true"]):hover {
     --tmb-primary-from: rgb(from var(--tmb-teal) r g b / 40%);
     --tmb-primary-to: rgb(from var(--tmb-teal) r g b / 34%);
     border-color: rgb(from var(--tmb-teal) r g b / 65%);
@@ -1373,6 +1416,70 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-search-trigger {
     padding: 0 0.7rem;
   }
+  [data-list-header="compact"] .tmb-search-trigger > span {
+    display: none;
+  }
+  [data-list-header="compact"] .tmb-search-trigger {
+    min-width: var(--tmb-bar-control);
+    padding: 0;
+  }
+
+  /* On a list's header bar the search and the tabs are plain: no box at rest, a soft surface under the pointer or the focus. */
+  [data-list-header] .tmb-search-slot .tmb-search {
+    height: var(--tmb-bar-control);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-chip);
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  [data-list-header] .tmb-search-slot[data-open="true"] .tmb-search {
+    background: var(--control-transparent-bgColor-hover);
+  }
+  [data-list-header] .tmb-search-slot .tmb-search:has(input:focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--tmb-teal);
+  }
+  [data-list-header] .tmb-search button:focus-visible {
+    background-color: var(--control-transparent-bgColor-hover);
+  }
+  .tmb-bar-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: var(--tmb-bar-control);
+    padding-inline: 0.5rem;
+    border-radius: var(--radius-chip);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s;
+  }
+  .tmb-bar-tab:hover,
+  .tmb-bar-tab:focus-visible {
+    background-color: var(--control-transparent-bgColor-hover);
+  }
+  .tmb-bar-tab:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: -2px;
+  }
+  .tmb-bar-tab-open::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0.25rem;
+    bottom: calc(-1px - var(--tmb-bar-pad));
+    border-bottom: 2px solid var(--tmb-teal);
+  }
+  [data-list-header][data-stacked] .tmb-bar-tab-open::after {
+    bottom: -2px;
+  }
+  [data-list-header="compact"] .tmb-bar-tab {
+    gap: 0.25rem;
+    padding-inline: 0.25rem;
+    font-size: 0.75rem;
+  }
   .tmb-search-back {
     aspect-ratio: 1;
   }
@@ -1807,10 +1914,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
     z-index: 50;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: var(--tmb-wheel-picker-item) calc(var(--tmb-wheel-picker-height) - 2px) auto;
-    width: var(--tmb-filter-pair-width);
+    width: var(--tmb-filter-menu-width);
     max-width: calc(100vw - 2rem);
     height: auto;
     transform: none;
+  }
+  .tmb-filter-pair[data-filter-menu] .tmb-wheel-picker-window {
+    grid-template-columns: 1fr;
+    width: max-content;
+    min-width: var(--tmb-wheel-picker-width);
+    max-width: min(var(--tmb-filter-menu-width), calc(100vw - 2rem));
   }
   .tmb-filter-pair .tmb-wheel-picker-window::before {
     inset: calc(var(--tmb-wheel-picker-item) + (var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small) auto;
@@ -1822,6 +1935,12 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: 0.8125rem;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .tmb-filter-pair .tmb-wheel-picker-item[data-marked] {
+    display: flex;
+    align-items: center;
+    gap: var(--tmb-calendar-space-small);
+    text-align: start;
   }
   .tmb-filter-pair-heading {
     overflow: hidden;
@@ -1841,6 +1960,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     padding: var(--tmb-calendar-space-small) var(--tmb-calendar-space);
     border-top: 1px solid var(--tmb-line);
     font-size: 0.75rem;
+  }
+  /* The wheel alone sets the width, which the words of what is chosen would change at each turn. */
+  .tmb-filter-pair[data-filter-menu] .tmb-filter-pair-foot {
+    width: 0;
+    min-width: 100%;
   }
   .tmb-wheel-picker-window::before {
     content: "";

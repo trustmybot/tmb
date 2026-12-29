@@ -50,6 +50,9 @@ export interface Choice {
   send: (choice: Choice) => Promise<unknown>;
 }
 
+/** What a list's choice sends by: the values wanted, and those the additions and removals are told from. */
+export type ListChoice = Pick<Choice, 'values' | 'shown' | 'base' | 'isList'>;
+
 /** A write of this page that landed: the `updated_at` it was sent over and the one it left, and the values it replaced and left. */
 interface Landing {
   sentOver: string;
@@ -79,7 +82,7 @@ export const sameValues = (a: readonly string[], b: readonly string[]) => a.leng
  * What a choice sends over `held`, the field's value now: a list keeps what the person did not touch, such as a mark the server added.
  * What they changed since `shown` counts beside what they changed since `base`, as a send that failed may have been saved after all.
  */
-export function valuesToSend({ values, shown, base, isList }: Choice, held: readonly string[]): string[] {
+export function valuesToSend({ values, shown, base, isList }: ListChoice, held: readonly string[]): string[] {
   if (!isList) return values;
   const untouched = held.filter((value) => values.includes(value) || !(base.includes(value) || shown.includes(value)));
   const added = values.filter((value) => !held.includes(value) && !(base.includes(value) && shown.includes(value)));

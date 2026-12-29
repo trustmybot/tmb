@@ -3,12 +3,18 @@
 // from what the address names, the setting's first login when that is none of them, and the reads
 // that follow the account name it the same way. ALL_ACCOUNTS in its place chooses every account, and
 // then no login is selected.
-import { type Identity, useApi } from '../api/index.ts';
+import { type Identity, useApi, useApis } from '../api/index.ts';
 import { ACCOUNT_PARAM, hrefWith, readNaming, useHashParam } from './route.ts';
 
 /** A page's read of `path` for the selected account. */
 export function useAccountRead<T>(path: string, opts: { keepPrevious?: boolean; enabled?: boolean } = {}) {
   return useApi<T>(readNaming(path, { [ACCOUNT_PARAM]: useHashParam(ACCOUNT_PARAM) }), opts);
+}
+
+/** Several reads for the selected account at once, as many as `paths`. */
+export function useAccountReads<T>(paths: readonly string[]) {
+  const named = useHashParam(ACCOUNT_PARAM);
+  return useApis<T>(paths.map((path) => readNaming(path, { [ACCOUNT_PARAM]: named })));
 }
 
 /** GET /api/identity for the account the address names; the last answer stays while another selection loads. */

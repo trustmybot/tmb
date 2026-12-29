@@ -43,7 +43,7 @@ const VENDOR_NAME: Readonly<Record<string, string>> = {
   zai: "Z.ai",
 };
 
-const BILLED_NAME: Readonly<Record<Exclude<BilledAs, "api">, string>> = { subscription: "Subscription", local: "Local", not_recorded: "Not recorded" };
+const BILLED_NAME: Readonly<Record<BilledAs, string>> = { subscription: "Subscription", api: "API", local: "Local", not_recorded: "Not recorded" };
 
 const apiNameOf = (vendor: string | null): string => {
   const name = vendor === null ? undefined : VENDOR_NAME[vendor];
@@ -70,8 +70,8 @@ export function amountBillingOf(source: BillingSource): AmountBilling {
   return api === CUSTOM_ENDPOINT_NAME ? "custom_endpoint" : null;
 }
 
-/** A billing in words, one for each kind and each API, so two of one name are one billing. */
-export const billedName = (billed: Billed): string => (billed.billed_as === "api" ? (billed.api ?? "API") : BILLED_NAME[billed.billed_as]);
+/** The kind of a billing in words, for filters and breakdowns: every API is "API", whichever `api` names. */
+export const billedName = ({ billed_as }: Pick<Billed, "billed_as">): string => BILLED_NAME[billed_as];
 
 export function ranOn(run: RanOnRow): RanOn {
   const model = run.model || run.requested_model;

@@ -63,7 +63,7 @@ const HIDE_BELOW = {
 } as const;
 /** For what a cell shows only while the columns with `hideBelow: 'md'` are hidden. */
 export const ONLY_BELOW_MD = '@min-[48rem]:hidden';
-const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+export const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 // Version 9 bundles no feature, so the table registers the ones it uses. The sort functions are the
 // ones a column's 'auto' sort picks from; global filtering's 'auto' is built in.
@@ -76,6 +76,47 @@ const features = tableFeatures({
   sortedRowModel: createSortedRowModel(),
   sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text, datetime: sortFn_datetime },
 });
+
+/** The table's columns as TanStack Table orders and draws them. */
+const columnDefs = (columns: readonly Column[]): ColumnDef<typeof features, Row>[] =>
+  columns.map((c) => ({
+    id: c.key,
+    // An empty value stays undefined, not '': the 'auto' sort picks the text sort when it sees a
+    // string, which would sort a number column's numbers as text. sortUndefined -1 puts empties
+    // first ascending and last descending, where an empty value sorted before.
+    accessorFn: (r) => (c.sortValue ? c.sortValue(r) : r[c.key]) ?? undefined,
+    sortUndefined: c.emptyLast ? 'last' : -1,
+    ...(c.compare ? { sortFn: (a, b) => c.compare!(a.original, b.original) } : {}),
+    header: c.header,
+    cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : formatCell(ctx.row.original[c.key])),
+  }));
+
+const sortingBy = (sort: TableSort | null | undefined): SortingState => (sort ? [{ id: sort.key, desc: sort.desc }] : []);
+
+/** Rows in the order a DataTable of `columns` shows them, for a list drawn another way; rows equal in `sort` stand by `then`. */
+export function useOrderedRows(rows: Row[], columns: readonly Column[], sort: TableSort, then: TableSort): Row[] {
+  const defs = useMemo(() => columnDefs(columns), [columns]);
+  const table = useTable({ features, data: rows, columns: defs, state: { sorting: [...sortingBy(sort), ...sortingBy(then)] } });
+  return table.getRowModel().rows.map((row) => row.original);
+}
+
+/** What makes a whole row open its page, by a click or by Enter or Space while the row itself has the focus. */
+export const opensOnRow = (open: () => void) => ({
+  tabIndex: 0,
+  onClick: open,
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    open();
+  },
+});
+
+export const PINNED_LABEL = (
+  <span className="inline-flex items-center gap-1.5">
+    <PinFillIcon size={12} aria-hidden="true" />
+    Pinned
+  </span>
+);
 
 const cx = (...classes: Array<string | false | undefined>) => classes.filter(Boolean).join(' ');
 
@@ -149,7 +190,7 @@ export function DataTable({
   const density = DENSITY[compact ? 'compact' : 'regular'];
   const [ownSorting, setOwnSorting] = useState<SortingState>([]);
   const controlled = onSort !== undefined;
-  const sorting: SortingState = controlled ? (sort ? [{ id: sort.key, desc: sort.desc }] : []) : ownSorting;
+  const sorting: SortingState = controlled ? sortingBy(sort) : ownSorting;
   const setSorting = (updater: SortingState | ((old: SortingState) => SortingState)) => {
     const next = typeof updater === 'function' ? updater(sorting) : updater;
     if (!controlled) return setOwnSorting(next);
@@ -158,21 +199,7 @@ export function DataTable({
   };
   const repo = useChosenRepo();
   const [globalFilter, setGlobalFilter] = useState('');
-  const defs = useMemo<ColumnDef<typeof features, Row>[]>(
-    () =>
-      columns.map((c) => ({
-        id: c.key,
-        // An empty value stays undefined, not '': the 'auto' sort picks the text sort when it sees a
-        // string, which would sort a number column's numbers as text. sortUndefined -1 puts empties
-        // first ascending and last descending, where an empty value sorted before.
-        accessorFn: (r) => (c.sortValue ? c.sortValue(r) : r[c.key]) ?? undefined,
-        sortUndefined: c.emptyLast ? 'last' : -1,
-        ...(c.compare ? { sortFn: (a, b) => c.compare!(a.original, b.original) } : {}),
-        header: c.header,
-        cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : formatCell(ctx.row.original[c.key])),
-      })),
-    [columns],
-  );
+  const defs = useMemo(() => columnDefs(columns), [columns]);
   const byKey = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns]);
   const pinnedKeys = useMemo(() => new Set(pins ? pins.rows.map(pins.keyOf) : []), [pins]);
   const listed = useMemo(() => (pins ? rows.filter((r) => !pinnedKeys.has(pins.keyOf(r))) : rows), [rows, pins, pinnedKeys]);
@@ -188,11 +215,6 @@ export function DataTable({
   const visible = table.getRowModel().rows;
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
-  const activate = (row: Row) => (e: KeyboardEvent) => {
-    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    onRowClick?.(row);
-  };
 
   // The first row under the pinned rows keeps its top border, drawn strong, to part the list from them.
   const rowBorder = (row: Row, afterPins: boolean) =>
@@ -204,9 +226,7 @@ export function DataTable({
       data-pinned-row={pinned ? '' : undefined}
       data-hover-highlight-tone={rowTone?.(row)}
       className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
-      tabIndex={onRowClick ? 0 : undefined}
-      onClick={onRowClick ? () => onRowClick(row) : undefined}
-      onKeyDown={onRowClick ? activate(row) : undefined}
+      {...(onRowClick && opensOnRow(() => onRowClick(row)))}
     >
       {pins && (
         <td className={cx('tmb-row-cell tmb-pin-cell align-top transition-colors', rowBorder(row, afterPins))}>
@@ -294,10 +314,7 @@ export function DataTable({
             <tbody data-pinned-rows="">
               <tr>
                 <td colSpan={columns.length + 1} className="tmb-pinned-label">
-                  <span className="inline-flex items-center gap-1.5">
-                    <PinFillIcon size={12} aria-hidden="true" />
-                    Pinned
-                  </span>
+                  {PINNED_LABEL}
                 </td>
               </tr>
               {pins.rows.map((row) => renderRow(row, `pinned:${pins.keyOf(row)}`, true, false))}

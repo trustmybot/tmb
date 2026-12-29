@@ -1,4 +1,5 @@
 import type { Icon } from '@primer/octicons-react';
+import type { ComponentType, ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
 
 /** The value a filter takes for rows that hold none, such as an issue in no milestone. */
@@ -7,15 +8,20 @@ export const NO_VALUE = '~none';
 /** Written in place of a field's default values when every value is wanted. */
 export const ANY_VALUE = '~any';
 
+/** A field's icon: Primer's, or one drawn as Primer draws its own. */
+export type FieldIcon = Icon | ComponentType<{ size?: number; className?: string; 'aria-hidden'?: 'true' }>;
+
 /** One categorical field a list filters by, read from its rows and kept in the address under `key`. */
 export interface FilterField {
   key: string;
   label: string;
-  icon: Icon;
+  icon: FieldIcon;
   values: (row: Row) => string[];
-  /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one, such as its kind, and any one chosen keeps it. */
+  /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one or several, such as its kind or its billings, and any one chosen keeps it. */
   multi?: boolean | 'any';
   name?: (value: string) => string;
+  /** What the list's rows draw for a value, such as its icon, shown beside its name, which says it in words; null for a value with none. */
+  mark?: (value: string) => ReactNode;
   /** Offers the rows that hold no value under this name, such as "No milestone". */
   noneLabel?: string;
   /** Whether the field applies to a row, every row when left out. A row it does not apply to is counted under no option, not even `noneLabel`. */
@@ -76,6 +82,9 @@ export const matchesSearch = (needle: string, texts: readonly unknown[]) =>
 
 export type FilterChoice = Record<string, string[]>;
 
+/** Whether two choices in one field are the same, whatever their order. */
+export const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v) => b.includes(v));
+
 export interface FacetOption {
   value: string;
   name: string;
@@ -119,8 +128,7 @@ export const readChoice = (params: URLSearchParams, fields: readonly ListField[]
 export function paramValues(field: ListField, values: readonly string[]): string[] {
   if (isNumberField(field)) return [...values];
   const defaults = field.defaults ?? [];
-  const same = values.length === defaults.length && values.every((v) => defaults.includes(v));
-  if (same) return [];
+  if (sameValues(values, defaults)) return [];
   return values.length === 0 ? [ANY_VALUE] : [...values];
 }
 
@@ -178,5 +186,25 @@ export const occurringOptions = (rows: readonly Row[], fields: readonly ListFiel
 
 /** Two filters a reader narrows together, by their keys: they share one button in the filter bar, which opens a wheel picker for each. */
 export type FilterPair = readonly [string, string];
+
+export type PairedFields = readonly [FilterField, FilterField];
+
+/** The one or two filters behind a button that opens a wheel picker for each. */
+export type WheelFields = readonly [FilterField] | PairedFields;
+
+export interface SharedMark {
+  /** The one mark drawn for the pair's two values together, in place of a mark for each. */
+  markBoth?: (first: string, second: string) => ReactNode;
+}
+
+/** A list header's filters by wheel picker: one, or a pair with the one icon its button shows. */
+export type FilterWheels = { keys: readonly [string] } | ({ keys: FilterPair; icon: FieldIcon } & SharedMark);
+
+/** The declared pairs whose two filters are both among `offered`. */
+export const pairedFields = (offered: readonly ListField[], pairs: readonly FilterPair[]): readonly PairedFields[] =>
+  pairs.flatMap((keys) => {
+    const [first, second] = keys.map((key) => offered.find((f): f is FilterField => f.key === key && !isNumberField(f)));
+    return first && second ? [[first, second] as const] : [];
+  });
 
 export type ChoiceChange = readonly [field: ListField, values: string[]];

@@ -1,6 +1,6 @@
 // A field of an issue and a value of it, in words.
 import type { PendingValue } from '../../api/index.ts';
-import { capitalized, words } from './issueColumns.tsx';
+import { capitalized, words } from './issueWords.ts';
 
 /** The field a state goes under with its status is named by the sidebar's word for both. */
 export const fieldName = (field: string): string => (field === 'state' ? 'Status' : capitalized(field));

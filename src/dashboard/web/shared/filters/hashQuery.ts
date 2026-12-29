@@ -1,5 +1,6 @@
 import type { TableSort } from '../DataTable.tsx';
 import { hashParams, hashPath } from '../route.ts';
+import { chosenValues, type ListField, paramValues } from './facets.ts';
 
 /** A parameter's new values: several, one, or null to drop it from the address. */
 export type QueryChanges = Record<string, readonly string[] | string | null>;
@@ -20,6 +21,11 @@ export function queryHref(changes: QueryChanges, path: string = hashPath()): str
 
 export function goQuery(changes: QueryChanges): void {
   window.location.hash = queryHref(changes);
+}
+
+/** Takes `value` out of what the address holds for `field` now, which a menu closed by the same click may have changed since the page was drawn. */
+export function removeChosen(field: ListField, value: string): void {
+  goQuery({ [field.key]: paramValues(field, chosenValues(hashParams(), field).filter((v) => v !== value)) });
 }
 
 export function readSort(params: URLSearchParams, fallback: TableSort): TableSort {

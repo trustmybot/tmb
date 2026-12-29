@@ -206,15 +206,15 @@ describe("the page", () => {
   });
 });
 
-test("a billing keeps the agent runs billed so, a custom endpoint and a local model never under Subscription, and no check or remote check", () => {
-  const BILLED: ReadonlyArray<[name: string, billing: string | null, provider: string | null]> = [
-    ["Subscription", "subscription", "anthropic"],
-    ["Anthropic API", "api", "anthropic"],
-    ["OpenRouter API", null, "openrouter"],
-    ["API", "api", null],
-    ["Custom endpoint", "subscription", "customEndpoint"],
-    ["Local", "subscription", "local"],
-    ["Not recorded", null, null],
+test("a billing keeps the agent runs billed so, every API under API, a custom endpoint and a local model never under Subscription, and no check or remote check", () => {
+  const BILLED: ReadonlyArray<[name: string, billing: string | null, provider: string | null, billedAs: string]> = [
+    ["subscription", "subscription", "anthropic", "Subscription"],
+    ["anthropic", "api", "anthropic", "API"],
+    ["openrouter", null, "openrouter", "API"],
+    ["no vendor", "api", null, "API"],
+    ["custom endpoint", "subscription", "customEndpoint", "API"],
+    ["local", "subscription", "local", "Local"],
+    ["not recorded", null, null, "Not recorded"],
   ];
   const record = openRecord();
   const db = new Database(record.path);
@@ -238,10 +238,15 @@ test("a billing keeps the agent runs billed so, a custom endpoint and a local mo
     };
     const kept = (query: string) => list(query).rows.map(({ kind, row }) => (kind === "run" ? named.get(String(row.id)) : kind));
     expect(kept("").toSorted()).toEqual([...named.values(), "check", "remote_check"].toSorted());
-    for (const [name] of BILLED) expect(kept(new URLSearchParams({ billing: name }).toString())).toEqual([name]);
-    expect(kept("billing=Local&billing=API").toSorted()).toEqual(["API", "Local"]);
+    const APIS = ["anthropic", "custom endpoint", "no vendor", "openrouter"];
+    for (const [billing, names] of [["Subscription", ["subscription"]], ["API", APIS], ["Local", ["local"]], ["Not recorded", ["not recorded"]]] as const) {
+      expect(kept(new URLSearchParams({ billing }).toString()).toSorted()).toEqual([...names]);
+    }
+    expect(kept("billing=Local&billing=API").toSorted()).toEqual([...APIS, "local"].toSorted());
     expect(kept("billing=~none")).toEqual([]);
-    expect(list("billing=Local").offered.flatMap(({ billings }) => billings).toSorted()).toEqual([...named.values()].toSorted());
+    const offered = new Map<string, number>();
+    for (const { billings, count } of list("billing=Local").offered) for (const billing of billings) offered.set(billing, (offered.get(billing) ?? 0) + count);
+    expect(Object.fromEntries(offered)).toEqual({ Subscription: 1, API: 4, Local: 1, "Not recorded": 1 });
   } finally {
     db.close();
     record.close();

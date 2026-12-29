@@ -2,21 +2,18 @@ import { TasklistIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { authorCell, authorOf, authorText, type Column, ENTITY_LINK, hrefFor, listValues, plannerColumn, statusLook, time, toneClass } from '../../shared/index.ts';
 import { Label, ProgressBar } from '../../ui/index.ts';
+import { IssueStatusCircle } from './IssueStatusCircle.tsx';
+import { capitalized, ISSUE_STATUS_ORDER, PRIORITIES, shownStatus, words } from './issueWords.ts';
 import { RemoteIssue, remoteNumber, SyncStatus } from './remote.tsx';
 
-export const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
-
-export const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-
-export const words = (v: string) => capitalized(v.replace(/_/g, ' '));
-
-// The status an issue shows: its own, or its state when it has none.
-const shownStatus = (r: Row) => String(r['status'] || (r['state'] === 'open' ? 'open' : 'closed'));
-
-const priorityRank = (r: Row) => {
-  const at = PRIORITIES.indexOf(String(r['priority'] ?? '') as (typeof PRIORITIES)[number]);
-  return r['priority'] ? (at === -1 ? PRIORITIES.length : at) : undefined;
+/** A value's place in `order`, after them all when it is not one of them, and none for a row that holds no value. */
+const rankIn = (order: readonly string[], key: string) => (r: Row) => {
+  if (!r[key]) return undefined;
+  const at = order.indexOf(String(r[key]));
+  return at === -1 ? order.length : at;
 };
+
+const priorityRank = rankIn(PRIORITIES, 'priority');
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
@@ -34,18 +31,15 @@ const chips = (values: string[]) =>
     </span>
   );
 
-function StatusCell({ issue }: { issue: Row }) {
-  const shown = shownStatus(issue);
-  const { icon: StatusIcon, tone } = statusLook(shown);
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <StatusIcon size={16} aria-hidden="true" className={`${toneClass(tone)} text-(--tone-text)`} />
-      {words(shown)}
-    </span>
-  );
-}
+/** The circle's own name says the status, so the word beside it is for the eye alone. */
+const StatusCell = ({ issue }: { issue: Row }) => (
+  <span className="inline-flex items-center gap-1.5">
+    <IssueStatusCircle issue={issue} />
+    <span aria-hidden="true">{words(shownStatus(issue))}</span>
+  </span>
+);
 
-function SubIssues({ issue }: { issue: Row }) {
+export function SubIssues({ issue }: { issue: Row }) {
   const total = Number(issue['sub_issue_count'] ?? 0);
   if (total === 0) return null;
   const closed = Number(issue['sub_issues_closed'] ?? 0);
@@ -60,7 +54,15 @@ function SubIssues({ issue }: { issue: Row }) {
   );
 }
 
-/** An issue's columns, as every table of issues shows them. */
+/** An issue's closed tasks of all its tasks. */
+export const TaskCount = ({ issue }: { issue: Row }) => (
+  <span className="inline-flex items-center gap-1 text-fg-muted tabular-nums">
+    <TasklistIcon size={14} aria-hidden="true" />
+    {String(issue['tasks_done'] ?? 0)}/{String(issue['task_count'] ?? 0)}
+  </span>
+);
+
+/** An issue's columns, as a table of issues shows them. */
 export const ISSUE_COLUMNS: Column[] = [
   { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
   { key: 'state', header: 'Status', sortValue: (r) => words(shownStatus(r)), cell: (r) => <StatusCell issue={r} /> },
@@ -115,13 +117,14 @@ export const ISSUE_COLUMNS: Column[] = [
     header: 'Tasks',
     title: 'Tasks closed of all its tasks',
     hideBelow: 'sm',
-    cell: (r) => (
-      <span className="inline-flex items-center gap-1 text-fg-muted tabular-nums">
-        <TasklistIcon size={14} aria-hidden="true" />
-        {String(r['tasks_done'] ?? 0)}/{String(r['task_count'] ?? 0)}
-      </span>
-    ),
+    cell: (r) => <TaskCount issue={r} />,
   },
   { key: 'opened_at', header: 'Opened', cell: time('opened_at'), hideBelow: 'laptop' },
   { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '3xl' },
 ];
+
+/** What the Issues page's rows differ in from a table of issues: an issue with no priority or no status stands last in both directions, and statuses stand in the engine's order. */
+const LIST_SORTS: Readonly<Record<string, Partial<Column>>> = { priority: { emptyLast: true }, state: { sortValue: rankIn(ISSUE_STATUS_ORDER, 'status'), emptyLast: true } };
+
+/** The columns the Issues page's rows are sorted by. */
+export const ISSUE_LIST_COLUMNS: Column[] = ISSUE_COLUMNS.map((column) => ({ ...column, ...LIST_SORTS[column.key] }));

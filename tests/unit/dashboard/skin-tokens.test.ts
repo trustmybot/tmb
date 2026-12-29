@@ -200,6 +200,41 @@ const contrast = (a: number[], b: number[]) => {
   return (hi! + 0.05) / (lo! + 0.05);
 };
 
+describe("an issue's status circle", () => {
+  /** Primer's own token for each priority. */
+  const PRIMER = { urgent: "--fgColor-sponsors", high: "--fgColor-danger", medium: "--fgColor-severe", low: "--fgColor-accent", none: "--fgColor-muted" };
+  const HEX_OF = { day: (name: string) => primerText(name, "light"), night: (name: string) => primerText(name, "dark") };
+  /** A token's colour in one mode, through the Primer token it reuses. */
+  const colour = (name: string, mode: "day" | "night"): number[] => {
+    const value = new RegExp(`\\n\\s*${name}:\\s*([^;]+);`).exec(SKIN)![1]!;
+    const reused = /^var\((--fgColor-[\w-]+)\)$/.exec(value)?.[1];
+    if (reused) return HEX_OF[mode](reused);
+    const [, day, night] = /^light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)$/.exec(value)!;
+    return hex(mode === "day" ? day! : night!);
+  };
+
+  test("has Primer's own colour for each priority and for none, each at 3:1 or more on the list's surface, by day and by night", () => {
+    for (const mode of ["day", "night"] as const) {
+      const t = tokens();
+      const [page] = rgba(t.get("--tmb-bg")![mode]);
+      const [surface, alpha] = rgba(t.get("--tmb-surface")![mode]);
+      const card = over(surface, alpha, page);
+      for (const [priority, primer] of Object.entries(PRIMER)) {
+        const drawn = colour(`--tmb-priority-${priority}`, mode);
+        expect({ priority, mode, drawn }).toEqual({ priority, mode, drawn: HEX_OF[mode](primer) });
+        expect({ priority, mode, reads: contrast(drawn, card) >= 3 }).toEqual({ priority, mode, reads: true });
+      }
+    }
+  });
+
+  test("reuses no Primer token the skin gives a colour of its own", () => {
+    const reused = [...SKIN.matchAll(/--tmb-priority-\w+: var\((--fgColor-\w+)\);/g)].map((m) => m[1]!);
+    expect(reused).toEqual(["--fgColor-sponsors", "--fgColor-severe", "--fgColor-muted"]);
+    const skinned = /:root\[data-color-mode\]\[data-light-theme\]\[data-dark-theme\] \{[^}]*\}/.exec(SKIN)![0];
+    for (const name of reused) expect(skinned).not.toContain(`${name}:`);
+  });
+});
+
 describe("the charts take every colour and opacity from chart tokens with a day and a night value", () => {
   const CHARTS = ["BarList.tsx", "BoxPlot.tsx", "CalendarHeatmap.tsx", "ChartCard.tsx", "ColumnChart.tsx", "Donut.tsx", "Heatmap.tsx", "Histogram.tsx", "KpiTile.tsx", "LineChart.tsx", "parts.tsx", "RateTile.tsx", "ScatterPlot.tsx", "series.ts", "Sparkline.tsx", "squarify.ts", "StackedBar.tsx", "Treemap.tsx"];
 

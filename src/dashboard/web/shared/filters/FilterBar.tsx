@@ -2,10 +2,10 @@ import { FilterIcon, XIcon } from '@primer/octicons-react';
 import { Fragment, type ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
 import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
-import { facetOptions, type FilterField, type FilterPair, isNumberField, type ListField, valueName } from './facets.ts';
+import { facetOptions, type FilterPair, isNumberField, type ListField, pairedFields, valueName } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu } from './FilterPairMenu.tsx';
-import { queryHref } from './hashQuery.ts';
+import { queryHref, removeChosen } from './hashQuery.ts';
 import { NumberFilter } from './NumberFilter.tsx';
 import type { ListQuery } from './useListQuery.ts';
 
@@ -29,10 +29,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, overflow
   const inOverflow = (field: ListField) => overflow?.fields.includes(field) ?? false;
   const firstOverflow = list.fields.find(inOverflow);
   const offered = list.fields.filter((f) => isNumberField(f) || !f.chipOnly);
-  const paired = pairs.flatMap((keys) => {
-    const fields = keys.map((key) => offered.find((f): f is FilterField => f.key === key && !isNumberField(f)));
-    return fields[0] && fields[1] ? [[fields[0], fields[1]] as const] : [];
-  });
+  const paired = pairedFields(offered, pairs);
   const pairOf = (field: ListField) => paired.find((fields) => fields.some((f) => f === field));
   const chips = list.fields.flatMap((f) =>
     (list.choice[f.key] ?? []).map((v) => ({ field: f, value: v, words: `${f.label}: ${valueName(f, v)}` })),
@@ -70,7 +67,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, overflow
                     type="button"
                     aria-label={`Remove filter ${words}`}
                     className={CHIP_CLEAR}
-                    onClick={() => list.setValues(field, (list.choice[field.key] ?? []).filter((x) => x !== value))}
+                    onClick={() => removeChosen(field, value)}
                   >
                     <XIcon size={12} aria-hidden="true" />
                   </button>

@@ -18,6 +18,8 @@ export type ScrollspyReport = {
   oneHeading: ScrollspyView;
   noScroll: ScrollspyView;
   list: ScrollspyView;
+  /** The same list drawn as list items instead of a table's rows. */
+  itemList: ScrollspyView;
   listJump: { top: number; behavior: string } | null;
 };
 
@@ -168,6 +170,16 @@ async function main(): Promise<void> {
     return createElement("div", null, createElement("main", { ref }, createElement("div", scrollspyStops("Issue"), table)), createElement(ScrollspyNav, { root: ref, page: "issues" }));
   }
   const listRoot = createRoot(host as unknown as Parameters<typeof createRoot>[0]);
+  const items = (count: number) => Array.from({ length: count }, (_, i) => createElement("li", { key: i, "data-hover-highlight-row": "" }, String(i)));
+  function ItemListPage() {
+    const ref = useRef(null);
+    const lists = createElement("div", scrollspyStops("Issue"), createElement("ul", { "data-pinned-rows": "" }, items(2)), createElement("ul", null, items(30)));
+    return createElement("div", null, createElement("main", { ref }, lists), createElement(ScrollspyNav, { root: ref, page: "issues" }));
+  }
+  await act(async () => listRoot.render(createElement(ItemListPage)));
+  Array.from(host.querySelectorAll("ul:not([data-pinned-rows]) > li[data-hover-highlight-row]")).forEach((row, i) => placeHeading(row, 100 + i * 80));
+  await scrollTo(700);
+  const itemList = view();
   await act(async () => listRoot.render(createElement(ListPage)));
   Array.from(host.querySelectorAll("tbody:not([data-pinned-rows]) tr")).forEach((row, i) => placeHeading(row, 100 + i * 80));
   await scrollTo(700);
@@ -182,7 +194,7 @@ async function main(): Promise<void> {
   const noScroll = view();
   await flat.unmount();
 
-  const report: ScrollspyReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll, list, listJump };
+  const report: ScrollspyReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll, list, itemList, listJump };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }

@@ -1,7 +1,7 @@
 // The Issues page's Manage button, a gear alone named by its label and tooltip: it opens the Manage drawer, whose cards are the lists that
 // belong to issues only and what tmb sends of them to GitHub.
 import { GearIcon, type Icon, ListUnorderedIcon, MilestoneIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
-import { hashParams, hrefWith, ICON_BUTTON } from '../../shared/index.ts';
+import { BAR_BUTTON, hashParams, hrefWith } from '../../shared/index.ts';
 import { ISSUE_TABS } from './IssueList.tsx';
 
 export const MANAGE_LABEL = 'Manage';
@@ -47,7 +47,7 @@ export function ManageButton({ open }: { open: boolean }) {
       id={MANAGE_BUTTON_ID}
       type="button"
       data-tour="manage-issues"
-      className={`${ICON_BUTTON} shrink-0`}
+      className={BAR_BUTTON}
       aria-label={MANAGE_LABEL}
       title={MANAGE_LABEL}
       aria-haspopup="dialog"

@@ -358,7 +358,7 @@ describe("the calendar's text over the page behind its glass", () => {
     const glass = over(popover, percent(/--tmb-calendar-glass: rgb\(from var\(--tmb-popover\) r g b \/ (\d+)%\);/), STRONGEST_BEHIND[mode]);
     const pointed = over(plain, percent(/--control-transparent-bgColor-active: rgb\(from var\(--fgColor-default\) r g b \/ (\d+)%\);/), glass);
     const band = percent(/--tmb-wheel-picker-band: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
-    const primary = percent(/\.tmb-button-primary:not\(:disabled\):hover \{\s*--tmb-primary-from: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
+    const primary = percent(/\.tmb-button-primary:not\(:disabled, \[aria-disabled="true"\]\):hover \{\s*--tmb-primary-from: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
     const faded = over(plain, percent(/--tmb-period-faded-text: color-mix\(in srgb, var\(--fgColor-default\) (\d+)%, var\(--fgColor-muted\)\);/), muted);
     const field = white("--tmb-field", mode);
     const glow = read(/--tmb-wash-corner: light-dark\(rgb\(45 212 191 \/ ([\d.]+)\), rgb\(45 212 191 \/ ([\d.]+)\)\);/)[mode === "day" ? 0 : 1];

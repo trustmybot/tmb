@@ -98,19 +98,21 @@ const render = (steps: RenderStep[]) => renderSteps(dashboard.url, steps);
 const menu = '[data-filter-menu="intent"] button';
 
 describe("the lists", () => {
+  const ROWS = "tbody tr, li[data-hover-highlight-row]";
+  const INTENT = '[data-filter-menu="intent"] > button';
   const titles = async (page: string, intent: string, texts: string[]) => {
-    const [shown] = render([{ hash: `#/${page}?intent=${intent}`, texts, selectors: ["tbody tr", "[data-filter-chip]"] }]);
+    const [shown] = render([{ hash: `#/${page}?intent=${intent}`, texts, selectors: [ROWS, "[data-filter-chip]", INTENT] }]);
     expect(shown!.hash).toContain(`intent=${intent}`);
-    return { rows: shown!.found["tbody tr"]!, chips: shown!.found["[data-filter-chip]"]! };
+    return { rows: shown!.found[ROWS]!, chips: shown!.found["[data-filter-chip]"]!, button: shown!.found[INTENT]! };
   };
 
   test("Issues keeps the intent and every issue below it, or those with none", async () => {
     const goal = await titles("issues", issues.goal, ["Grandchild"]);
-    expect(goal.chips).toEqual(["Intent: Goal"]);
+    expect(goal.button).toEqual(["Goal"]);
     expect(["Goal", "Child", "Grandchild"].map((title) => goal.rows.filter((row) => row.includes(title)).length > 0)).toEqual([true, true, true]);
     expect(goal.rows).toHaveLength(3);
     const none = await titles("issues", NONE, ["Lone"]);
-    expect(none.chips).toEqual(["Intent: No intent"]);
+    expect(none.button).toEqual(["No intent"]);
     expect(none.rows).toHaveLength(1);
   });
 
@@ -140,11 +142,14 @@ describe("the lists", () => {
     expect(rows.some((row) => row.includes("Grand task"))).toBe(false);
   });
 
-  test("a choice in the menu lands in the address, and the menu counts each intent's rows", () => {
-    const [opened, picked] = render([
-      { hash: "#/runs", texts: ["Lone task"], press: [menu], selectors: ['[role="menuitemcheckbox"]'] },
-      { hash: "#/tasks", texts: ["Clear filters"], press: [menu, '[role="menuitemcheckbox"]'], selectors: ["[data-filter-chip]"] },
+  test("a choice in the menu lands in the address as the menu closes, and the menu counts each intent's rows", () => {
+    const [opened] = render([{ hash: "#/runs", texts: ["Lone task"], press: [menu], selectors: ['[role="menuitemcheckbox"]'] }]);
+    const [held, picked] = render([
+      { hash: "#/tasks", texts: ["Lone task"], press: [menu, '[role="menuitemcheckbox"]'], selectors: ["[data-filter-chip]", '[role="menuitemcheckbox"][aria-checked="true"]'] },
+      { hash: "#/tasks", texts: ["Clear filters"], press: [menu], selectors: ["[data-filter-chip]"] },
     ]);
+    expect([held!.hash, held!.found["[data-filter-chip]"]]).toEqual(["#/tasks", []]);
+    expect(held!.found['[role="menuitemcheckbox"][aria-checked="true"]']).toHaveLength(1);
     expect(opened!.found['[role="menuitemcheckbox"]']).toEqual(["Agent run5", "Check1", "Remote check1", "Not recorded5", "Goal4", "Past goal (Closed)1", "No intent2"]);
     expect(picked!.hash).toMatch(/^#\/tasks\?intent=/);
     expect(picked!.found["[data-filter-chip]"]).toHaveLength(1);

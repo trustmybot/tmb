@@ -40,7 +40,7 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
   live: { source: ["views/live"] },
-  issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
+  issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/SelectingHeader.tsx", "views/issues/IssueRows.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
   issue: { source: ["IssuePage", "IssueEditor", "Comments", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`).concat(CONTAINER, "views/tasks/TasksSection.tsx"), composed: [TRAJECTORY_PAGE_NAME.runs] },
   pulls: { source: ["views/pulls/PullRequestsView.tsx", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, ...valueNames(PULL_REQUEST_FILTERS.find((f: { key: string }) => f.key === "linked_to"))] },
   pull: { source: ["views/pulls/PullRequestView.tsx", "views/issues/Section.tsx", CONTAINER, "views/tasks/TasksSection.tsx"], composed: [TRAJECTORY_PAGE_NAME.runs] },
@@ -169,6 +169,21 @@ describe("the product tours' steps", () => {
     expect(named).toEqual(TRAJECTORY_NAMES.filter((name) => name !== TRAJECTORY_PAGE_NAME[page]));
     expect(steps[0]!.text).toMatch(/side navigation.*hidden.*left edge/);
     expect(HELP[page]!.length).toBeLessThanOrEqual(MOST_STEPS);
+  });
+
+  test("on Issues, the tabs' step points into the list's own header", () => {
+    const [step] = HELP["issues"]!;
+    expect(step!.target).toBe("issue-tabs");
+    const list = readFileSync(path.join(WEB, "views/issues/IssueList.tsx"), "utf8");
+    expect(list).toMatch(/<ListHeader[^]*tabs=\{<SegmentedControl data-tour="issue-tabs"/);
+  });
+
+  test("the Issues tour says what the head's checkbox does in place of a pin button, and the other lists keep their pin step", () => {
+    const targets = (page: string) => HELP[page]!.map(({ target }) => target);
+    expect(targets("issues")).toContain("select-issues");
+    expect(targets("issues")).not.toContain("pin");
+    expect(HELP["issues"]!.find(({ target }) => target === "select-issues")!.text).toMatch(/change or pin them together/);
+    for (const page of ["tasks", "runs"]) expect(targets(page)).toContain("pin");
   });
 
   test("on Issues, one step points at the Manage button and says it opens Milestones, Labels, Types and Sync in a drawer", () => {

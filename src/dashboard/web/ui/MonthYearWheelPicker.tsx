@@ -5,10 +5,10 @@ import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, us
 import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf } from './days.ts';
 
 /** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
-export const SETTLE_MS = 250;
+const SETTLE_MS = 250;
 
-/** `key` tells apart two items of one label; `title` is the whole label of an item its wheel picker may cut short. */
-export type WheelPickerItem = { label: string; after: boolean; key?: string; title?: string };
+/** `key` tells apart two items of one label; `title` is the whole label of an item its wheel picker may cut short; `mark` is drawn before the label, which says it in words. */
+export type WheelPickerItem = { label: string; after: boolean; key?: string; title?: string; mark?: ReactNode };
 
 /** `onTurn` hears each item that reaches the band; `onPick`, when given, takes a click in its place. */
 export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPick = onTurn }: { label: string; items: readonly WheelPickerItem[]; at: number; takesFocus?: boolean; onTurn: (index: number) => void; onPick?: (index: number) => void }) {
@@ -34,8 +34,9 @@ export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPi
   return (
     <div ref={wheelPicker} role="listbox" aria-label={label} tabIndex={0} aria-activedescendant={`${id}-${at}`} className="tmb-wheel-picker" onScroll={() => inBand() !== at && onTurn(inBand())} onKeyDown={onKeyDown}>
       {items.map((item, i) => (
-        <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} title={item.title} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
-          {item.label}
+        <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} title={item.title} data-marked={item.mark ? '' : undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
+          {item.mark}
+          {item.mark ? <span className="min-w-0 truncate">{item.label}</span> : item.label}
         </div>
       ))}
     </div>
@@ -44,16 +45,18 @@ export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPi
 
 type Close = (returnFocus: boolean) => void;
 
-export function WheelPickerWindow({ name, onEnter, onClose, children }: { name: string; onEnter: () => void; onClose: Close; children: ReactNode }) {
+/** With `staysOnPress` a press outside leaves it open, for an opener that closes it by a rule of its own. */
+export function WheelPickerWindow({ name, onEnter, onClose, staysOnPress = false, children }: { name: string; onEnter: () => void; onClose: Close; staysOnPress?: boolean; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (staysOnPress) return;
     const onPointer = (e: PointerEvent) => {
       if (!frame.current?.parentElement?.contains(e.target as Node)) onClose(false);
     };
     document.addEventListener('pointerdown', onPointer);
     return () => document.removeEventListener('pointerdown', onPointer);
-  }, [onClose]);
+  }, [onClose, staysOnPress]);
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'Enter' && e.key !== 'Escape') return;

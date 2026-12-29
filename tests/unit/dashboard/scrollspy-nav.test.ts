@@ -82,6 +82,10 @@ describe("the scrollspy on a long list, which has no sections", () => {
     expect(report.list.rootMarked).toBe(true);
   });
 
+  test("has the same ticks down the rows of a list that is no table, pinned ones left out", () => {
+    expect(report.itemList).toEqual(report.list);
+  });
+
   test("marks the stop in view and jumps to a clicked one", () => {
     expect(report.list.ticks.filter((t) => t.current === "location").map((t) => t.name)).toEqual(["Issue 11 of 30"]);
     expect(report.listJump).toEqual({ top: 2100, behavior: "smooth" });
@@ -110,6 +114,7 @@ describe("the scrollspy on a long list, which has no sections", () => {
     try {
       const markup = (list: unknown) => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(list as never, { rows: [{ id: "a", title: "A", state: "open" }] } as never)));
       expect(markup(IssueList)).toMatch(/^<div[^>]*data-scrollspy-stops="Issue"/);
+      expect(markup(IssueList)).toMatch(/<ul role="list"><li data-hover-highlight-row=""/);
       expect(markup(TaskList)).toMatch(/^<div[^>]*data-scrollspy-stops="Task"/);
     } finally {
       held.window = before;

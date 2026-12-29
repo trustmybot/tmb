@@ -1,9 +1,12 @@
 // One filter's menu, in the header's Repo menu look: a glass control naming the field and how many of
 // its values are chosen in words, opening the values present with how many rows hold each. A chosen
-// value is marked by a check and aria-checked, never by colour alone.
+// value is marked by a check and aria-checked, never by colour alone. While the menu is open what is
+// ticked is held in it, and closing it applies the choice once; Escape drops it.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { type FacetOption, type FilterField, valueName } from './facets.ts';
+import { type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type FacetOption, type FilterField, sameValues, valueName } from './facets.ts';
+import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
+import { useMenu, usePopoverLeft } from './useMenu.ts';
 import { MENU_ITEM } from '../../ui/index.ts';
 
 export const FILTER_TRIGGER =
@@ -13,97 +16,118 @@ export interface FilterMenuProps {
   field: FilterField;
   options: FacetOption[];
   chosen: readonly string[];
+  /** Told once as the menu closes, when what is chosen has changed. */
   onChange: (values: string[]) => void;
+  /** Draws the button as the field's icon alone, with what is chosen beside it only while something is. */
+  iconOnly?: boolean;
+  startsOpen?: boolean;
+  /** Told each time the menu opens. */
+  onOpen?: () => void;
 }
 
-export function FilterMenu({ field, options, chosen, onChange }: FilterMenuProps) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+export const filterName = (field: FilterField) => `Filter by ${field.label.toLowerCase()}`;
+
+/** Room for a value's mark, empty for a value with none so that the names line up. The name beside it says it. */
+export const Mark = ({ children }: { children?: ReactNode }) => (
+  <span aria-hidden="true" data-filter-mark="" className="inline-flex w-5 shrink-0 items-center justify-center text-fg-muted">
+    {children}
+  </span>
+);
+
+/** What the rows draw for a value, null for a value with none and for any. */
+export const markOf = (field: FilterField, value: string | null): ReactNode => (value === null ? null : (field.mark?.(value) ?? null));
+
+/** What a filter's button says of the values chosen, `inFull` naming each of several; null while none is. */
+export function chosenLook(field: FilterField, chosen: readonly string[]): { text: string; inFull: string; mark: ReactNode } | null {
+  const [first, ...others] = chosen;
+  if (first === undefined) return null;
+  if (others.length > 0) {
+    const text = `${chosen.length} chosen`;
+    return { text, inFull: `${text} (${chosen.map((v) => valueName(field, v)).join(', ')})`, mark: null };
+  }
+  const mark = markOf(field, first);
+  return { text: valueName(field, first), inFull: valueName(field, first), mark: mark !== null && <Mark>{mark}</Mark> };
+}
+
+export function FilterMenu({ field, options, chosen, onChange, iconOnly = false, startsOpen = false, onOpen }: FilterMenuProps) {
   const role = field.multi ? 'menuitemcheckbox' : 'menuitemradio';
-  const items = () => [...(root.current?.querySelectorAll<HTMLButtonElement>(`[role="${role}"]`) ?? [])];
+  const [held, setHeld] = useState<readonly string[] | null>(null);
+  const ticked = held ?? chosen;
+  const apply = (values: readonly string[]) => {
+    if (!sameValues(values, chosen)) onChange([...values]);
+  };
+  const state = useMenu(role, startsOpen, (outcome) => {
+    if (outcome === 'kept') apply(ticked);
+    setHeld(null);
+  });
+  const { open, toggle, close, root, trigger, menu, onTriggerKey, onMenuKey } = state;
+  const left = usePopoverLeft(open && !iconOnly, trigger, () => menu.current);
+  const id = useId();
+  const opened = useRef(onOpen);
+  opened.current = onOpen;
   useEffect(() => {
-    if (!open) return;
-    (items().find((el) => el.getAttribute('aria-checked') === 'true') ?? items()[0])?.focus();
-    const closeOutside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
+    if (open) opened.current?.();
   }, [open]);
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-  const onTriggerKey = (e: KeyboardEvent) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      setOpen(true);
-    }
-  };
-  const onMenuKey = (e: KeyboardEvent) => {
-    const all = items();
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    const move = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      close();
-    } else if (e.key === 'Tab') {
-      setOpen(false);
-    } else if (move !== undefined && all.length > 0) {
-      e.preventDefault();
-      all[(move + all.length) % all.length]?.focus();
-    }
-  };
-  const pick = (value: string | null) => () => {
+  const pick = (value: string | null) => (e: MouseEvent<HTMLButtonElement>) => {
     if (field.multi && value !== null) {
-      onChange(chosen.includes(value) ? chosen.filter((v) => v !== value) : [...chosen, value]);
+      // Safari gives a pressed button no focus, and Enter and Escape are heard from the menu's focus.
+      e.currentTarget.focus();
+      setHeld(ticked.includes(value) ? ticked.filter((v) => v !== value) : [...ticked, value]);
       return;
     }
     close();
-    onChange(value === null ? [] : [value]);
+    apply(value === null ? [] : [value]);
   };
-  const summary = chosen.length === 0 ? null : chosen.length === 1 ? valueName(field, chosen[0]!) : `${chosen.length} chosen`;
+  const summary = chosenLook(field, chosen);
   const entries: Array<{ key: string; name: string; value: string | null; count?: number; checked: boolean }> = [
-    ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: chosen.length === 0 }]),
-    ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: chosen.includes(o.value) })),
+    ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: ticked.length === 0 }]),
+    ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: ticked.includes(o.value) })),
   ];
+  const isMarked = entries.some((e) => markOf(field, e.value) !== null);
+  const choices = (
+    <>
+      {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
+      {entries.map((e) => (
+        <button key={e.key} type="button" role={role} aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+          <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
+          {isMarked && <Mark>{markOf(field, e.value)}</Mark>}
+          <span className="min-w-0 flex-1 truncate">{e.name}</span>
+          {e.count !== undefined && <span className="pl-3 text-xs font-normal text-fg-muted tabular-nums">{e.count}</span>}
+        </button>
+      ))}
+    </>
+  );
+  const menuName = filterName(field);
   const TriggerIcon = field.icon;
   return (
     <div ref={root} className="relative shrink-0" data-filter-menu={field.key} data-tour={`filter-${field.key}`}>
-      <button
-        ref={trigger}
-        type="button"
-        className={FILTER_TRIGGER}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-        onKeyDown={onTriggerKey}
-      >
-        <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-        <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
-        {summary && <span className="min-w-0 truncate font-semibold">{summary}</span>}
-        <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
-      </button>
-      <div
-        id={id}
-        role="menu"
-        aria-label={`Filter by ${field.label.toLowerCase()}`}
-        hidden={!open}
-        onKeyDown={onMenuKey}
-        className="absolute top-full left-0 z-50 mt-1.5 max-h-[60vh] min-w-full overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)"
-      >
-        {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
-        {entries.map((e) => (
-          <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
-            <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
-            <span className="min-w-0 flex-1 truncate">{e.name}</span>
-            {e.count !== undefined && <span className="pl-3 text-xs font-normal text-fg-muted tabular-nums">{e.count}</span>}
+      {iconOnly ? (
+        <IconMenu state={state} icon={field.icon} name={summary ? `${menuName}: ${summary.inFull}` : menuName} menuName={menuName} value={summary} widthCap={FILTER_MENU_WIDTH}>
+          {choices}
+        </IconMenu>
+      ) : (
+        <>
+          <button
+            ref={trigger}
+            type="button"
+            className={FILTER_TRIGGER}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={toggle}
+            onKeyDown={onTriggerKey}
+          >
+            <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+            <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
+            {summary?.mark}
+            {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
+            <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
           </button>
-        ))}
-      </div>
+          <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>
+            {choices}
+          </div>
+        </>
+      )}
     </div>
   );
 }

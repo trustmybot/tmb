@@ -17,3 +17,4 @@ export { type InsightChangeImpact, type InsightExplore, type Pivot, type PivotAg
 export { type RunListPage, useApiPages } from './client.ts';
 export { type Billed, type ChangedItem, type MessageEvent, type MessageParty, type MessageThread, type MessageThreadDetail, type MessageThreads, type NamedSession, type WorkPlanner, type RanOn, type ReadSession, type ThreadMessage, type UnreadSession, type UserThread, useNoticeEnd, useNoticeLimits, useNoticeSend } from './client.ts';
 export { AREA_GROUP } from './label-groups.ts';
+export { alreadyHolds, type BatchChange, type BatchResult, type ChosenChange, edited, type IssueBatch, type IssueChanges, runBatch, useIssueBatch } from './issueBatch.ts';

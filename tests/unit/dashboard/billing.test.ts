@@ -31,7 +31,10 @@ test("a subscription is one, and any other billing is not recorded", () => {
   }
 });
 
-test("each kind has a name of its own, and an API its own name", () => {
-  const names = BILLED_AS.map((billed_as) => billedName({ billed_as, api: billed_as === "api" ? "OpenRouter API" : null }));
-  expect(names).toEqual(["Subscription", "OpenRouter API", "Local", "Not recorded"]);
+test("each kind has a name of its own", () => {
+  expect(BILLED_AS.map((billed_as) => billedName({ billed_as }))).toEqual(["Subscription", "API", "Local", "Not recorded"]);
+});
+
+test("every API has the one name, a custom endpoint and an API with no vendor known included", () => {
+  for (const provider of ["firstParty", "openrouter", "customEndpoint", null]) expect(billedName(of("api", provider))).toBe("API");
 });

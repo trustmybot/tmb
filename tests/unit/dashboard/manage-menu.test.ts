@@ -60,20 +60,20 @@ describe("the Manage button", () => {
     expect(readFileSync(COMPONENT, "utf8")).not.toMatch(/role="menu|MENU_ITEM/);
   });
 
-  test("is as wide as it is tall, like the header's icon-only buttons", () => {
+  test("is as wide as it is tall, like the other icon-only buttons on the list's bar", () => {
     const classes = /<button\b[^>]*\bclass="([^"]*)"/.exec(markup())![1]!.split(/\s+/);
-    expect(classes).toContain("size-(--tmb-ctl-h)");
+    expect(classes).toEqual(expect.arrayContaining(["h-(--tmb-bar-control)", "min-w-(--tmb-bar-control)"]));
   });
 
   test("comes after the New issue button in the Issues page's actions", () => {
     const view = read("views", "issues", "IssuesView.tsx");
-    expect(view).toMatch(/New issue\s*<\/Button>\s*<ManageButton open=\{managing\} \/>/);
+    expect(view).toMatch(/aria-label=\{NEW_ISSUE\}[^]*?<\/button>\s*<ManageButton open=\{managing\} \/>/);
     expect(view.match(/<ManageButton\b/g)).toHaveLength(1);
   });
 
-  test("is a control without the glass fill", () => {
+  test("is plain on the bar, with no box and no glass fill", () => {
     const classes = /<button\b[^>]*\bclass="([^"]*)"/.exec(markup())![1]!.split(/\s+/);
-    expect(classes).toContain("tmb-control");
+    expect(classes).not.toContain("tmb-control");
     expect(classes).not.toContain("tmb-glass");
   });
 

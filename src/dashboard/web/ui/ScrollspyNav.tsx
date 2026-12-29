@@ -13,7 +13,7 @@ export const SCROLLSPY_SHOWN = 'data-scrollspy';
 const SCROLLSPY_STOPS = 'data-scrollspy-stops';
 
 const ANCHOR_SELECTOR = 'h2';
-const ROW_SELECTOR = 'tbody:not([data-pinned-rows]) > tr[data-hover-highlight-row]';
+const ROW_SELECTOR = 'tbody:not([data-pinned-rows]) > tr[data-hover-highlight-row], ul:not([data-pinned-rows]) > li[data-hover-highlight-row]';
 const MOST_STOPS = 12;
 const MIN_ANCHORS = 2;
 /** A section is current once its heading rises above this share of the viewport's height. */
@@ -52,7 +52,7 @@ export function visible(el: HTMLElement): boolean {
   return typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : !el.closest('[hidden]');
 }
 
-/** What a list page puts on the element round its table, so the scrollspy has stops down its rows; `noun` is what one row is. */
+/** What a list page puts on the element round its table or its list of rows, so the scrollspy has stops down its rows; `noun` is what one row is. */
 export const scrollspyStops = (noun: string) => ({ [SCROLLSPY_STOPS]: noun });
 
 /** The rows a list's ticks stand at: the first, then every so many, by a round number that keeps the ticks to MOST_STOPS. */

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
-import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
+import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, type ListChoice, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
 import { readQueue } from './readQueue.ts';
 
 export type Row = Record<string, unknown>;
@@ -603,7 +603,7 @@ export interface InsightFilterOptions {
   family: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
-  /** By name, such as "Subscription" or "OpenRouter API". */
+  /** By kind: "Subscription", "API", "Local" or "Not recorded". */
   billing: InsightFilterOption[];
   /** By issue id, every intent of the repo's issues, those with no run included. */
   intent: InsightFilterOption[];
@@ -1792,8 +1792,17 @@ async function readIssue(client: QueryClient, id: string): Promise<IssueDetail> 
   return detail;
 }
 
+/** What a write of issue `id` ends with: the reads that show what it changed. */
+type ReadAgain = (client: QueryClient, id: string) => Promise<unknown>;
+
 /** Ends once the record is read again after a write. Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it. */
 const readAfterWrite = (client: QueryClient, ...ids: string[]) => Promise.all([refetchRecordReads(client), ...ids.map((id) => client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' }))]);
+
+/** After one write of many: an open page of the issue reads it again, and a kept read of a closed page is dropped, so no later write is made over it. The lists wait for the last write. */
+const rereadIssue: ReadAgain = (client, id) => {
+  client.removeQueries({ queryKey: [issueRead(id)], exact: true, type: 'inactive' });
+  return client.refetchQueries({ queryKey: [issueRead(id)], exact: true, type: 'active' });
+};
 
 /** Refuses an answer to a kept change that is no longer the one the person was shown, by a read made right before the answer is sent. */
 async function refuseUnseenEdits(client: QueryClient, id: string, answers: NonNullable<IssueWrite['answers']>): Promise<void> {
@@ -1851,7 +1860,7 @@ async function sendOverOwnRead(client: QueryClient, id: string, changeOver: (rea
  * A value on GitHub they chose to replace goes by its token, which the server checks, and one that names its base is merged there.
  * Ends once the record is read again.
  */
-async function sendIssueChange(client: QueryClient, id: string, action: IssueAction, write: IssueWrite): Promise<Row> {
+async function sendIssueChange(client: QueryClient, id: string, action: IssueAction, write: IssueWrite, readAgain: ReadAgain = readAfterWrite): Promise<Row> {
   const { over, change, answers = [] } = write;
   const writes = issueWrites(id);
   const path = `${issueRead(id)}/${action}`;
@@ -1879,7 +1888,7 @@ async function sendIssueChange(client: QueryClient, id: string, action: IssueAct
     if (answer['issue']) writes.landed(now.issue, sets, answer['issue'] as Row);
     return answer;
   } finally {
-    await readAfterWrite(client, id);
+    await readAgain(client, id);
   }
 }
 
@@ -1887,7 +1896,7 @@ async function sendIssueChange(client: QueryClient, id: string, action: IssueAct
  * Sends what the person added to and removed from a list, over the list the record holds now: another change to it stands beside theirs.
  * Nothing is sent where the record holds the choice already, unless a kept change of the list still asks for another one.
  */
-async function sendListChoice(client: QueryClient, id: string, field: ChoiceFieldName, choice: Choice): Promise<void> {
+async function sendListChoice(client: QueryClient, id: string, field: ChoiceFieldName, choice: ListChoice, readAgain: ReadAgain = readAfterWrite): Promise<void> {
   try {
     await sendOverOwnRead(client, id, ({ issue, pending }) => {
       const held = valuesOf(issue, field);
@@ -1895,9 +1904,26 @@ async function sendListChoice(client: QueryClient, id: string, field: ChoiceFiel
       return sameValues(values, held) && !pending.some((kept) => kept.field === field) ? null : { [field]: values };
     });
   } finally {
-    await readAfterWrite(client, id);
+    await readAgain(client, id);
   }
 }
+
+/** A single value a change sets on one of several issues, by the fields the edit takes. */
+export type SetValue = { state: string; status: string } | { type: string } | { priority: string } | { milestone: string };
+
+/** Sets a value on `issue`, a list's row as the person was shown it, in the line of its page: over a read made right before, as no page keeps the row's own up to date. Nothing is sent where the record holds the value already, unless a kept change still asks for another one. */
+export const sendRowValue = (client: QueryClient, issue: Row, change: SetValue): Promise<unknown> => {
+  const id = String(issue['id']);
+  return issueWrites(id).run(async () => {
+    const now = await readIssue(client, id);
+    const isHeld = (field: IssueFieldName) => sameValues(valuesOf(change, field), valuesOf(now.issue, field)) && !now.pending.some((kept) => kept.field === field);
+    if (fieldsSetBy(change).every(isHeld)) return rereadIssue(client, id);
+    return sendIssueChange(client, id, 'edit', { over: issue, change }, rereadIssue);
+  });
+};
+
+/** Sends what the person added to and removed from a list of the issue `id`, a list's row, in the line of its page. */
+export const sendRowList = (client: QueryClient, id: string, field: ChoiceFieldName, choice: ListChoice): Promise<unknown> => issueWrites(id).run(() => sendListChoice(client, id, field, choice, rereadIssue));
 
 /** Changes an issue, once the writes of its page asked for before have ended. `onRefused` is told of each refused change, with what was asked, once the page has read the record again, also when a later change was sent meanwhile. */
 export function useIssueWrite(id: string, action: IssueAction, onRefused?: (error: Error, write: IssueWrite) => void) {
@@ -2031,11 +2057,16 @@ export interface ListPins {
   pins: Array<PinRef & { repo: string | null; at: string; row: Row }>;
 }
 
+const sendPin = (list: PinList, pin: boolean, ref: PinRef) => postJson(`pins/${list}/${pin ? 'pin' : 'unpin'}`, { kind: ref.kind, id: ref.id });
+
+/** Pins or unpins the issue `id`, a list's row, in the line of its page. */
+export const sendRowPin = (id: string, pin: boolean): Promise<unknown> => issueWrites(id).run(() => sendPin('issues', pin, { kind: 'issue', id }));
+
 /** Pins or unpins a row of `list`; a refusal, such as a pin past the cap, comes back as the mutation's error. */
 export function usePinWrite(list: PinList) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ pin, ref }: { pin: boolean; ref: PinRef }) => postJson(`pins/${list}/${pin ? 'pin' : 'unpin'}`, { kind: ref.kind, id: ref.id }),
+    mutationFn: ({ pin, ref }: { pin: boolean; ref: PinRef }) => sendPin(list, pin, ref),
     onSettled: () => refetchRecordReads(client),
   });
 }
