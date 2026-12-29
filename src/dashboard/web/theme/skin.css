@@ -2065,7 +2065,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-cursor-not-allowed: var(--tmb-blade-cursor-image), not-allowed;
     cursor: var(--tmb-blade-cursor-image), auto;
   }
-  :root[data-blade-cursor="drawn"] .tmb-blade-cursor {
+  .tmb-blade-cursor[data-blade-cursor-drawn] {
     display: block;
   }
   /* The first layer: its !important wins over every other rule's, in a layer or out of one, and over every inline style without one. */
@@ -2078,10 +2078,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
     :root[data-blade-cursor] [data-blade-cursor-text] {
       cursor: text !important;
     }
-    :root[data-blade-cursor="drawn"]:not([data-blade-cursor-read]),
-    :root[data-blade-cursor="drawn"] :not([data-blade-cursor-read]),
-    :root[data-blade-cursor="drawn"] ::before,
-    :root[data-blade-cursor="drawn"] ::after {
+    :root [data-blade-cursor-drawn],
+    :root [data-blade-cursor-drawn]::before,
+    :root [data-blade-cursor-drawn]::after {
       cursor: none !important;
     }
   }

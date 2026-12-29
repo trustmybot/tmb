@@ -1,7 +1,8 @@
 // The page's cursor: one blade of tmb's logo. On plain areas it is a real cursor image. Over anything clickable the
 // system's cursor is hidden and the same blade, drawn, follows the mouse while its colour runs through the logo's six.
-// One attribute on the root, data-blade-cursor, both hides the system's cursor and shows the drawn blade, so neither
-// can happen alone. The skin's block "The blade cursor" holds the rules; without the script every cursor is the system's.
+// One attribute, data-blade-cursor-drawn, hides the system's cursor on the element under the mouse and shows the drawn
+// blade, both set in one step. Nothing on the root changes with a move: that would restyle every element of the page.
+// The skin's block "The blade cursor" holds the rules; without the script every cursor is the system's.
 import { useLayoutEffect, useRef } from 'react';
 import { DISABLED } from './HoverHighlight.tsx';
 
@@ -22,12 +23,12 @@ const EDGE_TOKEN = '--tmb-blade-edge';
 const PERIOD_TOKEN = '--tmb-hover-highlight-period';
 const IMAGE_TOKEN = '--tmb-blade-cursor-image';
 
-/** On the root: `still` while the cursor is the image, `drawn` while the drawn blade stands in for it; absent, the system's cursors show. */
+/** On the root while the page's cursor is the blade; absent, the system's cursors show. */
 export const BLADE_CURSOR = 'data-blade-cursor';
+/** On the drawn blade while it stands in for the cursor, and on the element under the mouse, the one the browser takes the cursor from. */
+export const BLADE_DRAWN = 'data-blade-cursor-drawn';
 /** On the element under the mouse while the mouse is on its text. */
 export const BLADE_TEXT = 'data-blade-cursor-text';
-/** On an element while its own cursor is read, which the hiding rule leaves out. */
-export const BLADE_READ = 'data-blade-cursor-read';
 
 /** The cursor keywords the skin draws as the blade, each through its token --tmb-cursor-<keyword>. */
 const REDRAWN = ['pointer', 'default', 'not-allowed'];
@@ -95,6 +96,8 @@ export function followWithBlade(blade: HTMLElement): () => void {
   let isAuto = false;
   let isPressed = false;
   let text: Element | null = null;
+  /** The element whose cursor is hidden. */
+  let hidden: Element | null = null;
   let run: Animation | undefined;
   let frame: number | null = null;
 
@@ -105,27 +108,23 @@ export function followWithBlade(blade: HTMLElement): () => void {
     text = next;
   };
 
+  const hideCursorOn = (next: Element | null) => {
+    if (next === hidden) return;
+    hidden?.removeAttribute(BLADE_DRAWN);
+    next?.setAttribute(BLADE_DRAWN, '');
+    hidden = next;
+  };
+
   const read = (target: Element) => {
-    // Up to the root, whose own cursor is known, `auto`: to mark it would restyle the whole page.
-    const path: Element[] = [];
-    for (let el: Element | null = target; el && el !== root; el = el.parentElement) path.push(el);
     // An important inline cursor is the one thing that outranks the hiding rule, so it keeps its value without the priority.
     const inline = (target as HTMLElement).style;
     if (inline?.getPropertyPriority('cursor')) inline.setProperty('cursor', inline.getPropertyValue('cursor'));
-    const isHidden = root.getAttribute(BLADE_CURSOR) === 'drawn';
-    if (isHidden) for (const el of path) el.setAttribute(BLADE_READ, '');
-    const isInherited = (cursor: string) => endsWith(cursor, 'auto') || (isHidden && cursor === 'none');
+    // The element's own cursor shows again to be read, before the browser draws.
+    hideCursorOn(null);
     const isPointer = (el: Element) => endsWith(getComputedStyle(el).cursor, 'pointer');
     let outermost: Element | null = null;
-    if (!target.closest(DISABLED)) {
-      for (const el of path) {
-        if (!isPointer(el)) break;
-        outermost = el;
-      }
-    }
-    const found = { item: outermost, isAuto: isInherited(getComputedStyle(target).cursor) };
-    if (isHidden) for (const el of path) el.removeAttribute(BLADE_READ);
-    return found;
+    if (!target.closest(DISABLED)) for (let el: Element | null = target; el && el !== root && isPointer(el); el = el.parentElement) outermost = el;
+    return { item: outermost, isAuto: endsWith(getComputedStyle(target).cursor, 'auto') };
   };
 
   const place = () => {
@@ -133,19 +132,21 @@ export function followWithBlade(blade: HTMLElement): () => void {
   };
 
   const rest = () => {
+    hideCursorOn(null);
     if (!item) return;
     item = null;
-    root.setAttribute(BLADE_CURSOR, 'still');
+    blade.removeAttribute(BLADE_DRAWN);
     run?.cancel();
     run = undefined;
     blade.hidePopover?.();
   };
 
-  const draw = (next: Element) => {
+  const draw = (next: Element, target: Element) => {
     place();
+    hideCursorOn(target);
     if (next === item) return;
     item = next;
-    root.setAttribute(BLADE_CURSOR, 'drawn');
+    blade.setAttribute(BLADE_DRAWN, '');
     // Shown again for each item, as the browser's top layer puts what was shown last above a dialog opened meanwhile.
     blade.hidePopover?.();
     blade.showPopover?.();
@@ -159,7 +160,7 @@ export function followWithBlade(blade: HTMLElement): () => void {
     over = target;
     const found = read(target);
     isAuto = found.isAuto;
-    if (found.item && !matches('(forced-colors: active)')) draw(found.item);
+    if (found.item && !matches('(forced-colors: active)')) draw(found.item, target);
     else rest();
     if (isAuto && isOnText(target, at!)) markText(target);
     changes.takeRecords();
@@ -196,7 +197,7 @@ export function followWithBlade(blade: HTMLElement): () => void {
       root.removeAttribute(BLADE_CURSOR);
       return;
     }
-    if (!root.hasAttribute(BLADE_CURSOR)) root.setAttribute(BLADE_CURSOR, 'still');
+    if (!root.hasAttribute(BLADE_CURSOR)) root.setAttribute(BLADE_CURSOR, '');
     if (!at) changes.observe(root, CHANGES);
     at = { x: e.clientX, y: e.clientY };
     isPressed = e.buttons !== 0;
@@ -209,7 +210,7 @@ export function followWithBlade(blade: HTMLElement): () => void {
 
   readCursorTokens(sheetsOf(document));
   root.style.setProperty(IMAGE_TOKEN, `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${BLADE_TIP} ${BLADE_TIP}`);
-  if (!matches('(hover: none)')) root.setAttribute(BLADE_CURSOR, 'still');
+  if (!matches('(hover: none)')) root.setAttribute(BLADE_CURSOR, '');
 
   const stopping = new AbortController();
   const heard = { capture: true, passive: true, signal: stopping.signal };
