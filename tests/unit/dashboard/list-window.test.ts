@@ -137,6 +137,7 @@ describe("a list on the page", () => {
     dom.IS_REACT_ACT_ENVIRONMENT = true;
     Object.defineProperty(globalThis, "innerHeight", { value: WINDOW_PX, configurable: true, writable: true });
     Object.defineProperty(globalThis, "scrollY", { value: 0, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "scrollBy", { value: ({ top }: { top: number }) => void (dom.scrollY += top), configurable: true, writable: true });
     layout = dom.HTMLElement.prototype.getBoundingClientRect;
     dom.HTMLElement.prototype.getBoundingClientRect = function (this: El) {
       const isRow = this.tagName === "LI" && this.parentElement === list();
@@ -184,6 +185,17 @@ describe("a list on the page", () => {
     expect(topOf(itemOf("r100")!)).toBe(0);
     await scrollTo(0);
     expect([pageHeight(), names()[0]]).toEqual([placeOf("r200"), "r0"]);
+  });
+
+  test("the row at the top of the window stays where it is while the rows above it take their true height", async () => {
+    await show(rowsOf(1000));
+    await scrollTo(50_000);
+    const inWindow = () => drawn().find((item) => topOf(item) + heightOfItem(item) > 0)!;
+    for (let step = 0; step < 40; step++) {
+      const [row, before] = [inWindow(), topOf(inWindow())];
+      await scrollTo(dom.scrollY - 300);
+      expect(topOf(row)).toBeCloseTo(before + 300, 0);
+    }
   });
 
   test("the row with the focus stays drawn with its neighbours, and keeps the focus, wherever the page is", async () => {

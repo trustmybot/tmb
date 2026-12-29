@@ -101,9 +101,6 @@ function measure(list: HTMLElement, ids: readonly string[]): void {
   }
 }
 
-/** Where the browser does not hold the page still by itself while rows above the window take their true height. */
-const holdsStill = () => typeof CSS !== 'undefined' && CSS.supports?.('overflow-anchor', 'auto');
-
 /** Whether a page at `to` that was at `from` before is only passing its rows, rather than having jumped to them. */
 export function isPassing(from: { y: number; at: number }, to: { y: number; at: number }, windowHeight: number): boolean {
   const ms = to.at - from.at;
@@ -139,8 +136,11 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
     const span = spanBetween(currentTops(heldTops.current!), -top - REACH * innerHeight, -top + (1 + REACH) * innerHeight);
     const focusedRow = drawnRows(el).find((row) => row.contains(document.activeElement));
     const focused = focusedRow ? ids[indexOf(focusedRow)]! : null;
-    if (!holdsStill() && window.scrollY > 0) {
-      const row = drawnRows(el).find((drawn) => drawn.getBoundingClientRect().bottom > 0);
+    if (window.scrollY > 0) {
+      const row = drawnRows(el).find((drawn) => {
+        const at = drawn.getBoundingClientRect();
+        return at.bottom > 0 && at.top < window.innerHeight;
+      });
       held.current = row ? { row, top: row.getBoundingClientRect().top } : null;
     }
     setInView((now) => (now.span[0] === span[0] && now.span[1] === span[1] && now.focused === focused ? now : { ...now, span, focused }));
@@ -167,7 +167,8 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
   useEffect(() => {
     const stopping = new AbortController();
     const heard = { passive: true, signal: stopping.signal };
-    const again = () => look();
+    // Drawn at once, before the page can scroll further, so that the row held still is held where it was read.
+    const again = () => flushSync(() => look());
     let last = { y: window.scrollY, at: 0 };
     let resting: ReturnType<typeof setTimeout> | undefined;
     const scrolled = () => {
@@ -176,11 +177,11 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
       last = now;
       clearTimeout(resting);
       if (passes) resting = setTimeout(again, REST_MS);
-      else look();
+      else again();
     };
     window.addEventListener('scroll', scrolled, heard);
     window.addEventListener('resize', again, heard);
-    list.current!.addEventListener('focusin', again, heard);
+    list.current!.addEventListener('focusin', () => look(), heard);
     window.addEventListener('beforeprint', () => drawWhole(true), heard);
     window.addEventListener('afterprint', () => drawWhole(false), heard);
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(again);
@@ -213,7 +214,8 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
   }
   kept.current = { key, drawn };
   return (
-    <ul ref={list} role="list">
+    // The list holds the page still itself while rows above the window take their true height; the browser would do it a second time.
+    <ul ref={list} role="list" style={isShort ? undefined : { overflowAnchor: 'none' }}>
       {items}
     </ul>
   );
