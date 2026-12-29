@@ -285,6 +285,15 @@ describe("the Insights page", () => {
     expect(left!.scrolledTo).toHaveLength(1);
   });
 
+  test("leaving a linked card by a press while it loads and coming back scrolls to it again", () => {
+    const [, returned] = render([
+      { hash: "#/insights/summary", texts: ["Summary shows up to 6 periods"] },
+      { hash: "#/insights/flow?section=waiting", leaveTo: "#/insights/quality", texts: ["Waiting"] },
+    ]);
+    expect(returned!.scrolledTo.at(-1)).toStartWith("Waiting");
+    expect(returned!.textAtLastScroll).toBe(returned!.text);
+  });
+
   test("main session attribution is visible in Insights and Overview", () => {
     expect(words(models)).toContain("Main session · planner · planner-model");
   });

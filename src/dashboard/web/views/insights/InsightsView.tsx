@@ -100,30 +100,30 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
 
 const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
 
-/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once or the reader scrolls. It stands after the cards, whose reads start in their own effects: before them, it would find none to wait for. An address change can reach `card` a render before the section that holds it opens. Apart from the view, as the fetches it follows include the poll every two seconds, which would draw every card again. */
-function ScrollToCard({ card, open }: { card: InsightCardKey | null; open: InsightSection }) {
+/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once or the reader scrolls. Mounted for one visit to one card, so that a visit cut short leaves nothing to the next. It stands after the cards, whose reads start in their own effects: before them, it would find none to wait for. An address change can reach `card` a render before the section that holds it opens. Apart from the view, as the fetches it follows include the poll every two seconds, which would draw every card again. */
+function ScrollToCard({ card, open }: { card: InsightCardKey; open: InsightSection }) {
   const client = useQueryClient();
   const fetching = useIsFetching();
-  const landed = useRef<InsightCardKey | null>(null);
+  const finished = useRef(false);
   useEffect(() => {
     const stopping = new AbortController();
     const heard = { passive: true, capture: true, signal: stopping.signal };
-    const leave = () => void (landed.current = card);
+    const leave = () => void (finished.current = true);
     // A press may take hold of the scroll bar.
     for (const input of ['wheel', 'touchmove', 'pointerdown']) window.addEventListener(input, leave, heard);
     window.addEventListener('keydown', (e) => void (SCROLL_KEYS.includes(e.key) && leave()), heard);
     return () => stopping.abort();
-  }, [card]);
+  }, []);
   useEffect(() => {
-    if (card === landed.current || (card !== null && sectionOfCard(card) !== open)) return;
-    if (card !== null) scrollToCard(card);
+    if (finished.current || sectionOfCard(card) !== open) return;
+    scrollToCard(card);
     if (client.isFetching() > 0) return;
     let isStale = false;
     // A read that has just ended is drawn by a notification still on its way: the last scroll waits its turn behind it.
     notifyManager.schedule(() => {
-      if (isStale || card === landed.current || client.isFetching() > 0) return;
-      if (card !== null) scrollToCard(card);
-      landed.current = card;
+      if (isStale || finished.current || client.isFetching() > 0) return;
+      scrollToCard(card);
+      finished.current = true;
     });
     return () => void (isStale = true);
   }, [card, open, client, fetching]);
@@ -151,7 +151,7 @@ export function InsightsView({ section }: { section?: string }) {
       <Section id={open.key} title={open.title}>
         <SectionBody section={open} scope={scope} />
       </Section>
-      <ScrollToCard card={card} open={open} />
+      {card !== null && <ScrollToCard key={card} card={card} open={open} />}
     </div>
   );
 }
