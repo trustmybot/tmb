@@ -1,12 +1,10 @@
 import { FilterIcon, XIcon } from '@primer/octicons-react';
-import { Fragment, type ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
 import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
-import { facetOptions, type FilterPair, isNumberField, type ListField, pairedFields, valueName } from './facets.ts';
+import { facetOptions, type FilterField, type FilterPair, isNumberField, pairedFields, valueName } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu } from './FilterPairMenu.tsx';
 import { queryHref, removeChosen } from './hashQuery.ts';
-import { NumberFilter } from './NumberFilter.tsx';
 import type { ListQuery } from './useListQuery.ts';
 
 export const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) py-0.5 pr-1 pl-2 text-xs text-fg';
@@ -20,17 +18,14 @@ export const chosenWords = (list: ListQuery): string[] =>
   list.fields.flatMap((f) => (list.choice[f.key] ?? []).map((v) => `${f.label}: ${valueName(f, v)}`));
 
 /**
- * The list's search, one menu or number box per field and a removable chip per value chosen, with one Clear
- * filters control. `rows` are the rows the search leaves, which the menus count. `overflow` draws several
- * fields as the one menu given, in the place of the first of them. `pairs` are the page's declared pairs: each
+ * The list's search, one menu per field and a removable chip per value chosen, with one Clear filters control.
+ * `rows` are the rows the search leaves, which the menus count. `pairs` are the page's declared pairs: each
  * draws its two fields as one button, in the place of whichever comes first in the bar.
  */
-export function FilterBar({ list, rows, searchLabel, searchPlaceholder, overflow, pairs = [] }: { list: ListQuery; rows: readonly Row[]; searchLabel: string; searchPlaceholder: string; overflow?: { fields: readonly ListField[]; menu: ReactNode }; pairs?: readonly FilterPair[] }) {
-  const inOverflow = (field: ListField) => overflow?.fields.includes(field) ?? false;
-  const firstOverflow = list.fields.find(inOverflow);
-  const offered = list.fields.filter((f) => isNumberField(f) || !f.chipOnly);
+export function FilterBar({ list, rows, searchLabel, searchPlaceholder, pairs = [] }: { list: ListQuery; rows: readonly Row[]; searchLabel: string; searchPlaceholder: string; pairs?: readonly FilterPair[] }) {
+  const offered = list.fields.filter((f): f is FilterField => !isNumberField(f));
   const paired = pairedFields(offered, pairs);
-  const pairOf = (field: ListField) => paired.find((fields) => fields.some((f) => f === field));
+  const pairOf = (field: FilterField) => paired.find((fields) => fields.some((f) => f === field));
   const chips = list.fields.flatMap((f) =>
     (list.choice[f.key] ?? []).map((v) => ({ field: f, value: v, words: `${f.label}: ${valueName(f, v)}` })),
   );
@@ -39,12 +34,8 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, overflow
       <div className="flex flex-wrap items-center gap-2">
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className="min-w-0" />
         {offered.map((f) =>
-          inOverflow(f) ? (
-            f === firstOverflow && <Fragment key={f.key}>{overflow!.menu}</Fragment>
-          ) : pairOf(f) ? (
+          pairOf(f) ? (
             f === offered.find((other) => pairOf(other) === pairOf(f)) && <FilterPairMenu key={f.key} fields={pairOf(f)!} rows={rows} narrowing={list.narrowing} choice={list.choice} onApply={list.setChoices} />
-          ) : isNumberField(f) ? (
-            <NumberFilter key={f.key} field={f} text={list.typed(f)} onTextChange={(text) => list.setTyped(f, text)} />
           ) : (
             <FilterMenu
               key={f.key}

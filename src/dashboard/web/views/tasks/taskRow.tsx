@@ -139,7 +139,7 @@ export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): 
         )}
       </>
     ),
-    side: (hasFigures || plannersOf(task).length > 0) && (
+    side: hasFigures || plannersOf(task).length > 0 ? (
       <>
         <span data-task-figures="beside" className="hidden items-start gap-3 @min-[48rem]:flex">
           <Figures task={task} stacked />
@@ -148,7 +148,7 @@ export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): 
           <PlannerTile row={task} />
         </span>
       </>
-    ),
+    ) : null,
     tone: taskState(task['state']).tone,
     name,
     href,

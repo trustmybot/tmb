@@ -21,9 +21,7 @@ export interface ListQuery {
   setChoices: (changes: readonly ChoiceChange[]) => void;
   /** A number field's text as typed, which the address holds even when it is refused. */
   typed: (field: NumberField) => string;
-  setTyped: (field: NumberField, text: string) => void;
   clearChanges: QueryChanges;
-  clear: () => void;
   active: boolean;
   sort: TableSort;
   setSort: (next: TableSort | null) => void;
@@ -53,11 +51,7 @@ export function useListQuery(fields: readonly ListField[], defaultSort: TableSor
     setValues: (field, values) => goChoices([[field, values]]),
     setChoices: goChoices,
     typed: (field) => params.get(field.key) ?? '',
-    setTyped: (field, text) => {
-      replaceHash(queryHref({ [field.key]: text.trim() === '' ? null : text }));
-    },
     clearChanges,
-    clear: () => goQuery(clearChanges),
     active: needle !== '' || fields.some((f) => chosenValues(params, f).length > 0),
     sort: readSort(params, defaultSort),
     setSort: (next) => goQuery(sortChanges(next, defaultSort)),

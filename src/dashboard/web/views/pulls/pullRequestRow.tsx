@@ -90,7 +90,7 @@ export const pullRequestRow = (row: Row): RowParts => ({
   mark: <StateMark row={row} />,
   title: <TitleWithLabels href={hrefFor('pull_request', row['id'])} title={pullRequestTitle(row)} labels={listValues('labels')(row)} />,
   facts: <Facts row={row} />,
-  side: plannersOf(row).length > 0 && <PlannerTile row={row} />,
+  side: plannersOf(row).length > 0 ? <PlannerTile row={row} /> : null,
   tone: statusLook(pullRequestStatus(row)).tone,
   name: pullRequestTitle(row),
   href: hrefFor('pull_request', row['id']),
