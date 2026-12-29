@@ -1267,8 +1267,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-hover-highlight-breath: 4s;
     --tmb-hover-highlight-breath-depth: 0.3;
     --tmb-hover-highlight-fade: 0.45s;
-    /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
-    --tmb-hover-highlight-period: 1.6;
+    /* The pointer's wave, whose period the root holds: how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
     --tmb-hover-highlight-speed: 450px;
     --tmb-hover-highlight-strength: 0.7;
     --tmb-hover-highlight-ring: 65%;
@@ -2074,6 +2073,69 @@ html[data-tmb-reveal]::view-transition-new(root) {
 @keyframes tmb-pulse {
   50% {
     opacity: 0.35;
+  }
+}
+
+/* The blade cursor (ui/BladeCursor.tsx). */
+:root {
+  /* Seconds between the hover highlight's waves, and for the drawn blade's colour to run one way. */
+  --tmb-hover-highlight-period: 1.6;
+}
+@media not (forced-colors: active) {
+  :root[data-blade-cursor] {
+    --tmb-cursor-pointer: var(--tmb-blade-cursor-image), pointer;
+    --tmb-cursor-default: var(--tmb-blade-cursor-image), default;
+    --tmb-cursor-not-allowed: var(--tmb-blade-cursor-image), not-allowed;
+    cursor: var(--tmb-blade-cursor-image), auto;
+  }
+  :root[data-blade-cursor="drawn"] .tmb-blade-cursor {
+    display: block;
+  }
+  /* The first layer: its !important wins over every other rule's, in a layer or out of one, and over every inline style without one. */
+  @layer theme {
+    [style*="cursor: pointer"],
+    [style*="cursor:pointer"],
+    [cursor="pointer"] {
+      cursor: var(--tmb-cursor-pointer, pointer) !important;
+    }
+    :root[data-blade-cursor] [data-blade-cursor-text] {
+      cursor: text !important;
+    }
+    :root[data-blade-cursor="drawn"]:not([data-blade-cursor-read]),
+    :root[data-blade-cursor="drawn"] :not([data-blade-cursor-read]),
+    :root[data-blade-cursor="drawn"] ::before,
+    :root[data-blade-cursor="drawn"] ::after {
+      cursor: none !important;
+    }
+  }
+}
+@layer base {
+  /* The browser's own sheet gives these their cursor. */
+  :any-link {
+    cursor: var(--tmb-cursor-pointer, pointer);
+  }
+  :where(button, select, label, input:disabled, textarea:disabled, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"]) {
+    cursor: var(--tmb-cursor-default, default);
+  }
+}
+.tmb-blade-cursor {
+  display: none;
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 2147483647;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  pointer-events: none;
+  will-change: transform;
+}
+@media print {
+  :root .tmb-blade-cursor {
+    display: none !important;
   }
 }
 
