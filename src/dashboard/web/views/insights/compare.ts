@@ -1,7 +1,7 @@
 // Compare Periods: the compare read, and its answer in words and as the rows and aligned columns the page
 // draws, each period under its number and each change from Period 1. The read decides each change's amount and
 // word; these only write them.
-import type { ComparedMeasure, ComparedPeriod, ComparedValue, Granularity, InsightCompare, MeasureChange, MeasureUnit, UsageAmount } from '../../api/index.ts';
+import type { ComparedBucket, ComparedMeasure, ComparedPeriod, ComparedValue, Granularity, InsightCompare, MeasureChange, MeasureUnit, UsageAmount } from '../../api/index.ts';
 import { type FilterChoice, repoRead } from '../../shared/index.ts';
 import { type ChartTable, type ColumnCategory, daysIn, type LegendEntry, type OrdinarySeries, periodColour, type Series } from '../../ui/index.ts';
 import { filterParams, sessionsLeftOutWords } from './filters.ts';
@@ -151,7 +151,6 @@ export function compareRows(read: InsightCompare, measure: UsageMeasure = DEFAUL
 }
 
 type Periods = Pick<InsightCompare, 'periods' | 'measures' | 'granularity' | 'minSample'>;
-type ComparedBucket = ComparedPeriod['buckets'][number];
 
 /** The series of the period at `place`, named with its days, in the colour its place has on the calendar too. */
 export const seriesOfPeriod = ({ from, to }: { from: string; to: string }, place: number): OrdinarySeries => ({ key: periodKey(place), label: `${periodTitle(place)}, ${spanWords(from, to)}`, slot: place, colour: periodColour(place) });

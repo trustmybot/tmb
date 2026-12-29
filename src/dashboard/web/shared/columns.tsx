@@ -1,4 +1,4 @@
-import type { Row } from '../api/index.ts';
+import type { ModelTokens, Row } from '../api/index.ts';
 import type { Column } from './DataTable.tsx';
 import { RelativeTime } from '../ui/index.ts';
 import { AppName } from './AppLogo.tsx';
@@ -48,9 +48,6 @@ export const endedBadge = (resultKey: string, done: string) => (r: Row) =>
 
 export const MUTED_DASH = <span className="text-fg-muted">—</span>;
 const count = (n: number) => n.toLocaleString();
-
-/** One model's tokens in a session or a day; never money (trustmybot/tmb#133). */
-type ModelTokens = { model: string; input: number; output: number; cacheRead: number; cacheWrite: number };
 
 const cacheText = (t: ModelTokens) => `cache read ${count(t.cacheRead)}, cache write ${count(t.cacheWrite)}`;
 

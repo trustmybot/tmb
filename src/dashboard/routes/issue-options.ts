@@ -3,16 +3,15 @@
 // use with the chosen accounts, and the labels issue_create takes there.
 import { existsSync } from "node:fs";
 import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelsInForce, listAreas, listsInForce, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
+import type { IssueOptions, LabelGroupOptions } from "../answers/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 import { chosenAccounts, withAccounts } from "./identity.ts";
 
 /** The area every repo has, with or without a code graph. */
 const TESTS_AREA = "tests";
 
-type LabelGroupOptions = { name: string; at_most: number | null; labels: { name: string; description: string }[] };
-
 /** The options for the repo `named` names, or the only one; a workspace of several with none named is refused, as issue_create is. `namedAccount` is the account the page chose, a login or every account, when it chose one. */
-export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined, namedAccount: string | null) {
+export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined, namedAccount: string | null): IssueOptions {
   const repo = resolveRepo(store, context.projectDir, named).name;
   const { account } = readSettings(store);
   const { milestones, types: typesInUse, assignees } = queries.issueChoices(named);
@@ -32,9 +31,9 @@ export function issueOptions(store: Store, actor: Actor, context: OperationConte
 }
 
 /** The repo's issue forms, or none with the reason they cannot be read, such as no base branch: an issue needs no form. */
-function issueForms(store: Store, actor: Actor, context: OperationContext, named: string | undefined): { forms: unknown[]; forms_problem: string | null } {
+function issueForms(store: Store, actor: Actor, context: OperationContext, named: string | undefined): Pick<IssueOptions, "forms" | "forms_problem"> {
   try {
-    const { forms } = OPERATIONS.issue_form_list.run(store, actor, named === undefined ? {} : { repo: named }, context) as { forms: unknown[] };
+    const { forms } = OPERATIONS.issue_form_list.run(store, actor, named === undefined ? {} : { repo: named }, context);
     return { forms, forms_problem: null };
   } catch (error) {
     if (error instanceof HandlerError) return { forms: [], forms_problem: error.message };

@@ -36,13 +36,13 @@ afterAll(() => {
 });
 
 const figures = (scope: ReturnType<typeof scopeOf>) => {
-  const tokens = queries.insightTokens(scope);
-  const models = queries.insightModels(scope);
+  const tokens = queries.insights.insightTokens(scope);
+  const models = queries.insights.insightModels(scope);
   return {
     sessions: tokens.sessions + tokens.sessionsNotMeasured,
     output: tokens.buckets.flatMap((bucket) => bucket.mainModels).reduce((sum, model) => sum + model.output, 0),
     ofModels: models.sessions.map((group) => [group.sessions, group.outputTokens.median]),
-    offered: queries.insightFilterOptions(scope).model_id.map(({ value, sessions }) => [value, sessions]),
+    offered: queries.insights.insightFilterOptions(scope).model_id.map(({ value, sessions }) => [value, sessions]),
   };
 };
 
@@ -64,7 +64,7 @@ test("the read of session usage answers only the sessions of the days it is give
             return { all: (...params: string[]) => { const rows = statement.all(...params) as { started_at: string }[]; read.push(...rows.map((row) => row.started_at)); return rows; } };
           },
   });
-  new RecordQueries(spied).insightFilterOptions(MARCH);
+  new RecordQueries(spied).insights.insightFilterOptions(MARCH);
   expect(read.length).toBeGreaterThan(0);
   expect(new Set(read)).toEqual(new Set([INSIDE]));
 });
@@ -74,7 +74,7 @@ test("a main session's amount is an estimate until the record says it was billed
   const write = new Database(record.path);
   const bill = (stored: object | null, billing: string | null) => write.query("UPDATE sessions SET amount = ?, billing = ? WHERE host_session_id = 'inside'").run(stored && JSON.stringify(stored), billing);
   const estimated = () => {
-    const { pricedSessions, estimatedSessions } = queries.insightTokens(MARCH).amount;
+    const { pricedSessions, estimatedSessions } = queries.insights.insightTokens(MARCH).amount;
     return { pricedSessions, estimatedSessions };
   };
   try {

@@ -17,7 +17,8 @@ import {
   placementOrder,
   ROW_H,
 } from "../../../src/dashboard/web/views/code/diagramLayout.ts";
-import { DIAGRAM_MARKS, type Diagram, type DiagramTable } from "../../../src/dashboard/web/views/code/types.ts";
+import type { Diagram, DiagramTable } from "../../../src/dashboard/answers/index.ts";
+import { DIAGRAM_MARKS } from "../../../src/dashboard/web/views/code/types.ts";
 
 setDefaultTimeout(30_000);
 

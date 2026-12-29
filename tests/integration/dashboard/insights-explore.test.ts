@@ -6,12 +6,12 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ChangeImpact, InsightExplore } from "../../../src/dashboard/record/index.ts";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { readApi, renderSteps } from "./api-fixtures.ts";
 import type { RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import type { InsightChangeImpact, InsightExplore } from "../../../src/dashboard/answers/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -82,7 +82,7 @@ afterAll(() => {
 
 const urlOf = (route: string) => new URL(`api/insights/${route}`, dashboard.url);
 const pivot = (query: string) => readApi<InsightExplore>(urlOf(`explore?${query}`));
-const impact = (query: string) => readApi<ChangeImpact>(urlOf(`change-impact?${query}`));
+const impact = (query: string) => readApi<InsightChangeImpact>(urlOf(`change-impact?${query}`));
 const outputs = (keeps: (run: Seeded) => boolean) => runs.filter(keeps).flatMap(({ output }) => output ?? []).sort((a, b) => a - b);
 const nearestRank = (values: number[], percent: number) => values[Math.max(1, Math.ceil((percent / 100) * values.length)) - 1]!;
 

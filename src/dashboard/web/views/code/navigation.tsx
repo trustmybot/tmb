@@ -1,9 +1,9 @@
 // The Code page's shared text helpers and navigation: links to a place, the path at the top of the graph and
 // the folders' breadcrumb.
+import type { CallCounts, GraphReadAt } from '../../api/index.ts';
 import { freshHref, hashParams, hrefWith, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { AT_MAP, graphAddress, type GraphPath, type OpenBox, pathParams, placeParams, type Place, type Step } from './address.ts';
 import { rootName, TOP } from './folders.ts';
-import type { Base, CallCounts } from './types.ts';
 
 export const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
 export const lines = (start: number | null, end: number | null) => (start === null ? '' : end === null || end === start ? `line ${start}` : `lines ${start}–${end}`);
@@ -30,7 +30,7 @@ export const pathHref = (path: GraphPath) => hrefWith(pathParams(path), GRAPH_PA
 export const currentAddress = () => graphAddress(hashParams());
 
 /** The branch and commit the page's data was read at. */
-export function GraphFooter({ data }: { data: Base }) {
+export function GraphFooter({ data }: { data: GraphReadAt }) {
   return (
     <p className="text-xs text-fg-muted">
       From the graph of {data.baseBranch} at {data.commit.slice(0, 7)}.

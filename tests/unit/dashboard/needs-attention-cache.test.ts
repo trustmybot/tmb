@@ -45,7 +45,7 @@ describe("the Needs attention read's feature tips", () => {
       },
       () => clock,
     );
-    const causes = () => queries.needsAttention(record.dir).map((entry) => [entry.work_id, entry.cause, entry.revision]);
+    const causes = () => queries.attention.needsAttention(record.dir).map((entry) => [entry.work_id, entry.cause, entry.revision]);
     const failedAtFirstTip = [[reviewed, "review_failed", sha(1)]];
 
     for (let i = 0; i < READS_PER_PERIOD; i++) expect(causes()).toEqual(failedAtFirstTip);

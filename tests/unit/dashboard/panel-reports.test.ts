@@ -43,10 +43,10 @@ function report(host: string, model: string): void {
 }
 
 function figures() {
-  const { verdicts, reviewed, passedFirst, attempts, notMeasured, rework, reviewFailures } = queries.insightQuality(SCOPE);
+  const { verdicts, reviewed, passedFirst, attempts, notMeasured, rework, reviewFailures } = queries.insights.insightQuality(SCOPE);
   return { verdicts, reviewed, passedFirst, attempts: attempts.map((held) => held.attempts), notMeasured, pullRequests: rework.pullRequests, notInPullRequest: rework.notInPullRequest, reviewFailures };
 }
-const waiting = () => queries.insightFlow(record.dir, SCOPE).waiting.work.rows;
+const waiting = () => queries.insights.insightFlow(record.dir, SCOPE).waiting.work.rows;
 
 test("a task's page gives each report of its branch with its findings and its run's host and model", () => {
   report("claude-code", "opus");

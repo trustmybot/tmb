@@ -4,7 +4,8 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { type BindableTask, parseRunFilters, parseRunSort, pullRequestOfTask, RecordQueries, type WorkDelivery } from "../../../src/dashboard/record/index.ts";
+import type { WorkDelivery } from "../../../src/dashboard/answers/index.ts";
+import { type BindableTask, parseRunFilters, parseRunSort, pullRequestOfTask, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { textOf } from "./html-text.ts";
@@ -244,8 +245,8 @@ describe("the Tasks page's Delivery filter", () => {
   });
 
   test("the Live and Overview tiles count the tasks its first choice lists", () => {
-    expect(queries.summary().tasks_in_no_pull_request).toBe(1);
-    expect(queries.liveWork("shop").tasks_in_no_pull_request).toBe(1);
+    expect(queries.attention.summary().tasks_in_no_pull_request).toBe(1);
+    expect(queries.attention.liveWork("shop").tasks_in_no_pull_request).toBe(1);
   });
 });
 
@@ -371,7 +372,7 @@ describe("work on a feature branch is told by what it delivers", () => {
     return run;
   };
   const deliveryOfRun = (run: string) => (queries.runList(NEWEST_FIRST).rows.find(({ row }) => (row as { id: string }).id === run)!.row as { delivery?: WorkDelivery }).delivery;
-  const attention = (tip: string) => new RecordQueries(db, () => () => tip).needsAttention(record.dir).filter((entry) => entry.cause === "review_failed").map((entry) => entry.delivery);
+  const attention = (tip: string) => new RecordQueries(db, () => () => tip).attention.needsAttention(record.dir).filter((entry) => entry.cause === "review_failed").map((entry) => entry.delivery);
 
   test("by the pull request its tasks are in, and while one is in none, by the issues of those", () => {
     const other = newIssue(6, "A second goal");
@@ -401,10 +402,10 @@ describe("work on a feature branch is told by what it delivers", () => {
     doneTask("Two", "c2");
     const first = merged(21);
     const run = store.appendRun(REVIEWER, { role: "reviewer", featureId: feature, startedAt: now() });
-    const [live] = queries.liveWork("shop").runs;
+    const [live] = queries.attention.liveWork("shop").runs;
     expect(live).toMatchObject({ id: run, delivery: { pull_request: { id: first }, tasks: 2 } });
     expect(live).not.toHaveProperty("feature_id");
-    expect(queries.liveActivity()).toMatchObject([{ id: run, delivery: { pull_request: { id: first }, tasks: 2 } }]);
+    expect(queries.attention.liveActivity()).toMatchObject([{ id: run, delivery: { pull_request: { id: first }, tasks: 2 } }]);
   });
 });
 
@@ -423,7 +424,7 @@ describe("the binding costs the same number of reads whatever the number of task
   test("a pull request's page and an issue's page, the Tasks list and the Live page run as many statements for twenty tasks as for two", () => {
     for (const n of [1, 2]) doneTask(`Task ${n}`, `c${n}`);
     const open = pullRequest(21, { feature_id: feature });
-    const both = () => [statements((counted) => counted.pullRequestDetail(open)), statements((counted) => counted.issueDetail(issue)), statements((counted) => counted.tasks()), statements((counted) => counted.liveWork("shop")), statements((counted) => counted.pullRequests())];
+    const both = () => [statements((counted) => counted.pullRequestDetail(open)), statements((counted) => counted.issueDetail(issue)), statements((counted) => counted.tasks()), statements((counted) => counted.attention.liveWork("shop")), statements((counted) => counted.pullRequests())];
     const few = both();
     for (let n = 3; n <= 20; n += 1) doneTask(`Task ${n}`, `c${n}`);
     expect(tasksOf(open)).toHaveLength(20);

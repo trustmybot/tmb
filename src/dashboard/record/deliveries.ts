@@ -1,7 +1,7 @@
 // The Tasks page's Delivery filter: how far a task is towards delivery, told by the one pull request it is bound to.
 import { ABANDONED } from "../../engine/index.ts";
+import type { BoundPullRequest } from "../answers/index.ts";
 import { PeriodError } from "./insights.ts";
-import type { BoundPullRequest } from "./pull-request-reads.ts";
 
 /** In no pull request yet, or the state of the one it is bound to; `closed` is one closed without merging. */
 const DELIVERIES = ["none", "open", "merged", "closed"] as const;

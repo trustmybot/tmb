@@ -2,8 +2,7 @@
 // qualified name or, for an unnamed one and old links, by its numeric id; the graph read that answers it;
 // and the path a person walked to it, which the address carries so that a reload and the browser's back
 // button show it again.
-import { query } from '../../api/index.ts';
-import type { NodeRef } from './types.ts';
+import { type NodeRef, query } from '../../api/index.ts';
 
 /**
  * The query of a graph read: its own params, and the repo the address names. In a workspace the

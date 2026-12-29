@@ -3,22 +3,21 @@
 // which the box shows as a label.
 import { StackIcon } from '@primer/octicons-react';
 import { type KeyboardEvent, useState } from 'react';
-import { useApi } from '../../api/index.ts';
+import { type AreaEntry, type AreasResult, type GraphRead, type SearchResult, useApi } from '../../api/index.ts';
 import { hrefWith, replaceHash, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, Flash } from '../../ui/index.ts';
 import { areaHref, ClosestNames, closestNames, codeKind, CONCEPT_KIND, CONCEPT_KINDS, conceptHref, SEARCH_AREA_PARAM, SearchedWords } from './knowledge.tsx';
 import { graphQuery, placeHref } from './navigation.tsx';
 import { type Entry, type Group, placed, ResultPanel, Results, Said, SHORTEST_SEARCH, useResultList } from './ResultList.tsx';
-import type { Area, AreasData, SearchData } from './types.ts';
 
-const conceptEntry = ({ name, kind }: Area['concepts'][number], detail?: string): Entry => ({ key: name, href: conceptHref(name), icon: CONCEPT_KINDS[kind].icon, kind: CONCEPT_KINDS[kind].word, name, detail });
+const conceptEntry = ({ name, kind }: AreaEntry['concepts'][number], detail?: string): Entry => ({ key: name, href: conceptHref(name), icon: CONCEPT_KINDS[kind].icon, kind: CONCEPT_KINDS[kind].word, name, detail });
 
 const OUTSIDE_KINDS = {
   concept: { ...CONCEPT_KIND, hrefOf: conceptHref },
   area: { icon: StackIcon, word: 'Area', hrefOf: areaHref },
 };
 
-export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, area: string | null = null): Group[] {
+export function groupsOf({ concepts, areas, hits, outside = [] }: SearchResult, area: string | null = null): Group[] {
   const moreOf = (noun: string, { mayHaveMore }: { mayHaveMore: boolean }) => (mayHaveMore ? `More ${noun} may match. Add a word to narrow the search.` : undefined);
   return placed([
     { label: 'Concepts', entries: concepts.first.map((concept) => conceptEntry(concept, concept.body)), more: moreOf('concepts', concepts) },
@@ -45,7 +44,7 @@ export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, ar
 }
 
 /** An answer with the search it answers. */
-type Answered = { answer: SearchData; query: string; area: string | null; repo: string | null };
+type Answered = { answer: SearchResult; query: string; area: string | null; repo: string | null };
 
 /** What an earlier search found where this one looks, and nothing it said of its own words. */
 const earlierGroups = (earlier: Answered | null, area: string | null, repo: string | null): Group[] =>
@@ -60,10 +59,10 @@ export function GraphSearch({ repo }: { repo: string | null }) {
   const query = text.trim();
   const isAsked = query.length >= SHORTEST_SEARCH;
   const listsArea = area !== null && query === '' && isBrowsing;
-  const areas = useApi<AreasData>(`graph/areas?${graphQuery({}, repo)}`, { enabled: listsArea });
+  const areas = useApi<GraphRead<AreasResult>>(`graph/areas?${graphQuery({}, repo)}`, { enabled: listsArea });
   const listed = listsArea ? areas.data?.areas.find(({ name }) => name === area) : undefined;
   const isUnlisted = listsArea && areas.data !== undefined && listed === undefined;
-  const found = useApi<SearchData>(`graph/search?${graphQuery({ q: query, ...(area === null ? {} : { area }) }, repo)}`, { enabled: isAsked || isUnlisted });
+  const found = useApi<GraphRead<SearchResult>>(`graph/search?${graphQuery({ q: query, ...(area === null ? {} : { area }) }, repo)}`, { enabled: isAsked || isUnlisted });
   const answer = isAsked ? found.data : undefined;
   if (answer !== undefined && answer !== earlier?.answer) setEarlier({ answer, query, area, repo });
   const read = isAsked || isUnlisted ? found : listsArea ? areas : null;

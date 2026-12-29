@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RecordQueries, type ShownAmount, type TaskAmountTotal } from "../../../src/dashboard/record/index.ts";
+import type { ShownAmount, TaskAmountTotal } from "../../../src/dashboard/answers/index.ts";
+import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
 import type { Actor, Amount, AmountLine, PublishedPrice, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";

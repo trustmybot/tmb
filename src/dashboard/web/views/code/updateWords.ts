@@ -1,10 +1,9 @@
 // What the page says of the areas and concepts that no longer match the code and of the update of the code graph, and
 // the request that asks a planner to update them.
-import type { UpdateOutcome } from '../../api/index.ts';
+import type { AreaMapResult, UpdateOutcome } from '../../api/index.ts';
 import { plural } from './navigation.tsx';
-import type { AreaMapData } from './types.ts';
 
-export type Stale = AreaMapData['toUpdate'];
+export type Stale = AreaMapResult['toUpdate'];
 
 const LIST = new Intl.ListFormat('en-GB');
 

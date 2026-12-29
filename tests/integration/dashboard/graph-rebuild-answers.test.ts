@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { childIndexer, GraphBuilds, GraphReads, type GraphStatus } from "../../../src/dashboard/graph/index.ts";
+import type { GraphStatus } from "../../../src/dashboard/answers/index.ts";
+import { childIndexer, GraphBuilds, GraphReads } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";

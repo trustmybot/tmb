@@ -2,6 +2,7 @@
 // them. A card opens its area.
 import { StackIcon } from '@primer/octicons-react';
 import { useId, useMemo, useState } from 'react';
+import type { AreaMapResult, AreaNode } from '../../api/index.ts';
 import { Blankslate, Button } from '../../ui/index.ts';
 import { DASH } from './DepGraph.tsx';
 import { ArrowMarkers, EdgeLegend, edgeWidth } from './edges.tsx';
@@ -11,9 +12,8 @@ import { ConceptCount } from './knowledge.tsx';
 import { GraphAndPanel, GraphHeader, StatTiles } from './LevelGraph.tsx';
 import { CARD_H, CARD_W, layoutMap, linkPath, linkWeight } from './mapLayout.ts';
 import { AT_MAP, LINK, pathHref, placeHref, plural } from './navigation.tsx';
-import type { AreaMapData, AreaNode } from './types.ts';
 
-type MapLink = AreaMapData['links'][number];
+type MapLink = AreaMapResult['links'][number];
 
 const LEGEND = [
   { dash: DASH.calls, label: 'Calls and imports' },
@@ -26,7 +26,7 @@ const areaPathHref = (area: string) => pathHref({ ...AT_MAP, area });
 const keyOf = ({ from, to }: MapLink) => `${from}>${to}`;
 
 /** What the map leaves out. */
-function Quiet({ data: { testFiles, unplaced } }: { data: AreaMapData }) {
+function Quiet({ data: { testFiles, unplaced } }: { data: AreaMapResult }) {
   return (
     <p data-map-note className={`m-0 flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-2.5 text-xs sm:px-6 ${MUTED}`}>
       <span>{`${plural(testFiles, 'test file')} ${testFiles === 1 ? 'is' : 'are'} left out.`}</span>
@@ -35,7 +35,7 @@ function Quiet({ data: { testFiles, unplaced } }: { data: AreaMapData }) {
   );
 }
 
-export function MapLevel({ data }: { data: AreaMapData }) {
+export function MapLevel({ data }: { data: AreaMapResult }) {
   return (
     <section aria-label="Areas and their links" className={GRAPH_CARD}>
       <GraphHeader graph="area" aside={data.links.length > 0 && <EdgeLegend entries={LEGEND} />} />
@@ -58,7 +58,7 @@ export function MapLevel({ data }: { data: AreaMapData }) {
   );
 }
 
-function MapStage({ data: { areas, links } }: { data: AreaMapData }) {
+function MapStage({ data: { areas, links } }: { data: AreaMapResult }) {
   const layout = useMemo(() => layoutMap(areas.map(({ name }) => name), links), [areas, links]);
   const [hovered, setHovered] = useState<string | null>(null);
   const arrow = useId().replace(/\W/g, '');
@@ -129,7 +129,7 @@ function AreaCard({ area: { name, purpose, files, concepts }, style, state, onHo
 }
 
 /** The same map in words: each area with those it uses, the most used first. */
-function MapPanel({ data: { areas, links } }: { data: AreaMapData }) {
+function MapPanel({ data: { areas, links } }: { data: AreaMapResult }) {
   return (
     <>
       <h2 className="m-0 text-sm font-semibold">Top areas</h2>

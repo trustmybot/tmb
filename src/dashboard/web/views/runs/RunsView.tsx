@@ -1,6 +1,6 @@
 import { CalendarIcon, IterationsIcon, PeopleIcon, PersonIcon, PlayIcon, SearchIcon, ServerIcon, ShieldCheckIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useMemo, useState } from 'react';
-import { type GateDecisionPage, type InsightFilterOptions, type Intent, type NamedSession, type PinChange, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
+import { type GateDecisionPage, type InsightFilterOptions, type Intent, type NamedSession, type PinChange, type Row, type RunKind, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
 import {
   authorCell,
   authorName,
@@ -59,7 +59,7 @@ import {
 import { Blankslate, browserTzOffset, Button, ExpandingSearch } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { endingMark, hostMark, roleMark, statusMark } from './filterMarks.tsx';
-import { isAgentRun, isRemoteCheck, listedRow, type RunKind, runRow } from './runRow.tsx';
+import { isAgentRun, isRemoteCheck, listedRow, runRow } from './runRow.tsx';
 
 /** A gate decision's event in plain words by its type ("After agent stop"); the event as it is when it names none. */
 export function gateEventWords(event: string): string {

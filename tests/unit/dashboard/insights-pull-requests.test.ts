@@ -84,7 +84,7 @@ const readCommits = ({ first, second }: { first: string; second: string }) => {
   store.pullRequestCommits.recordCommits(SYNCER, first, ["c1", "c2"], false);
   store.pullRequestCommits.recordCommits(SYNCER, second, ["c3", "c4", "c5", "c6"], false);
 };
-const explored = (query: string) => queries.insightExplore(SCOPE, parsePivot(new URLSearchParams(query)));
+const explored = (query: string) => queries.insights.insightExplore(SCOPE, parsePivot(new URLSearchParams(query)));
 
 beforeEach(() => {
   record = openRecord();
@@ -107,19 +107,19 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
   });
 
   test("lead time runs from each one's own first task to its opening, then to its merge", () => {
-    const { leadTime } = queries.insightFlow(record.dir, SCOPE);
+    const { leadTime } = queries.insights.insightFlow(record.dir, SCOPE);
     expect(leadTime.pullRequests.rows).toEqual([
       { id: second, name: "Dashboard work", url: urlOf(1068), leadMs: 5 * HOUR, mergeMs: 3 * HOUR, merged: true },
       { id: first, name: "Engine work", url: urlOf(1063), leadMs: 4 * HOUR, mergeMs: HOUR, merged: true },
     ]);
     expect(leadTime).toMatchObject({ count: 2, notMeasured: 0, mergeNotRecorded: 0, notInPullRequest: 2 });
-    const card = web.mappings.leadTimes(queries.insightFlow(record.dir, SCOPE));
+    const card = web.mappings.leadTimes(queries.insights.insightFlow(record.dir, SCOPE));
     expect(card.items.map(({ label, href }: { label: string; href: string }) => [label, href])).toEqual([["Dashboard work #1068", `#/pulls/${second}`], ["Engine work #1063", `#/pulls/${first}`]]);
     expect(card.note).toContain("2 tasks started in this period not in a pull request yet, left out");
   });
 
   test("reviews until the first pass count each one's own reviews", () => {
-    const quality = queries.insightQuality(SCOPE);
+    const quality = queries.insights.insightQuality(SCOPE);
     expect(quality.attempts.map(({ kind, id, attempts, passed }) => ({ kind, id, attempts, passed })).sort((a, b) => a.attempts - b.attempts)).toEqual([
       { kind: "pull_request", id: first, attempts: 2, passed: true },
       { kind: "pull_request", id: second, attempts: 3, passed: true },
@@ -129,7 +129,7 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
   });
 
   test("rework, review failures and remote checks each count by pull request, and say what is in none", () => {
-    const quality = queries.insightQuality(SCOPE);
+    const quality = queries.insights.insightQuality(SCOPE);
     expect(quality.rework).toMatchObject({ pullRequests: { passedFirst: { count: 0, total: 2 }, reopened: { count: 1, total: 2 } }, notInPullRequest: 1 });
     expect(quality.reviewFailures).toMatchObject({ reviews: 5, failed: 3, findings: 3, areas: [{ area: "area/dashboard", findings: 2, reviews: 2 }, { area: "area/engine", findings: 1, reviews: 1 }], severalAreas: 0, notInPullRequest: 1 });
     expect(quality.remoteFailures.pullRequestReviews).toMatchObject({ failed: { count: 1, total: 2 }, pullRequests: 2, pullRequestsFailed: 1, notInPullRequest: 0 });
@@ -140,16 +140,16 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
     const priced = new Database(record.path);
     priced.run("UPDATE runs SET amount = ? WHERE task_id IS NOT NULL", [JSON.stringify({ lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
     priced.close();
-    const cost = queries.insightCost(SCOPE);
+    const cost = queries.insights.insightCost(SCOPE);
     expect(cost.pullRequests.pullRequests.map(({ id, tasks, amount }) => [id, tasks, amount.totals[0]!.low])).toEqual([[second, 3, 3], [first, 2, 2]]);
     expect(web.cost.amountPerPullRequest(cost).note).toBe("2 tasks with a run in this period not in a pull request yet, left out");
     const pivot = explored("pivot_measure=runs&pivot_group=pull_request");
     expect(new Map(pivot.cells.map(({ group, value }) => [group, value]))).toEqual(new Map([[second, 6], [first, 4], [null, 3]]));
     expect(web.explore.pivotModel(pivot).items.map(({ label }: { label: string }) => label).sort()).toEqual(["Dashboard work #1068", "Engine work #1063", "no pull request"]);
-    const mix = queries.insightWorkMix(SCOPE);
+    const mix = queries.insights.insightWorkMix(SCOPE);
     expect(mix.pullRequestReviews).toMatchObject({ runs: 6, notInPullRequest: 1 });
     expect(web.workMix.labelTokens(mix).remarks.join(" ")).toContain("1 of those reviews judged work not in a pull request yet.");
-    expect(queries.insightPrompts(SCOPE)).toMatchObject({ notInPullRequest: 1 });
+    expect(queries.insights.insightPrompts(SCOPE)).toMatchObject({ notInPullRequest: 1 });
   });
 });
 
@@ -172,8 +172,8 @@ describe("the work goes to the pull request that delivered it", () => {
     const priced = new Database(record.path);
     priced.run("UPDATE runs SET amount = ?", [JSON.stringify({ lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
     priced.close();
-    expect(queries.insightCost(SCOPE).pullRequests.pullRequests.map(({ id, tasks }) => [id, tasks])).toEqual([[delivered, 2]]);
-    expect(queries.insightFlow(record.dir, SCOPE).leadTime.pullRequests.rows.map(({ id, leadMs }) => [id, leadMs])).toEqual([[delivered, 5 * HOUR]]);
+    expect(queries.insights.insightCost(SCOPE).pullRequests.pullRequests.map(({ id, tasks }) => [id, tasks])).toEqual([[delivered, 2]]);
+    expect(queries.insights.insightFlow(record.dir, SCOPE).leadTime.pullRequests.rows.map(({ id, leadMs }) => [id, leadMs])).toEqual([[delivered, 5 * HOUR]]);
   });
 
   test("with pull requests not synced, a fix closed after the opening and before the branch merged is in the merged one, and one closed after the merge is not", () => {
@@ -194,8 +194,8 @@ describe("the work goes to the pull request that delivered it", () => {
     const delivered = synced(11, 6, { state: "merged", base_branch: "dev", head_commit: "c1", remote_created_at: at(5), remote_merged_at: at(6) });
     for (const id of [byHand, delivered]) hold(id, ["c1"]);
     expect(bound()).toEqual([["Work", 11, "merged"]]);
-    expect(queries.insightQuality(SCOPE).attempts.map(({ id }) => id)).toEqual([delivered]);
-    expect(queries.insightFlow(record.dir, SCOPE).leadTime.pullRequests.rows.map(({ id, leadMs }) => [id, leadMs])).toEqual([[delivered, 4 * HOUR]]);
+    expect(queries.insights.insightQuality(SCOPE).attempts.map(({ id }) => id)).toEqual([delivered]);
+    expect(queries.insights.insightFlow(record.dir, SCOPE).leadTime.pullRequests.rows.map(({ id, leadMs }) => [id, leadMs])).toEqual([[delivered, 4 * HOUR]]);
   });
 
   test("two merged into the branch's own base, the first linked by commit, with cut commit lists, each keep their own", () => {
@@ -216,7 +216,7 @@ describe("the work goes to the pull request that delivered it", () => {
     task(goal, "Running", 1);
     const givenUp = task(goal, "Given up", 1);
     store.backdated(at(2), () => store.updateTask(PLANNER, givenUp, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } }));
-    expect(queries.insightCost(SCOPE).pullRequests.notInPullRequest).toBe(1);
+    expect(queries.insights.insightCost(SCOPE).pullRequests.notInPullRequest).toBe(1);
   });
 });
 
@@ -225,11 +225,11 @@ const ENGINE_READ = /^SELECT \* FROM \w+ WHERE/;
 
 test("the reads take a fixed number of queries, whatever the number of tasks, reviews and pull requests", () => {
   const reads: Record<string, () => unknown> = {
-    quality: () => queries.insightQuality(SCOPE),
-    flow: () => queries.insightFlow(record.dir, SCOPE),
-    cost: () => queries.insightCost(SCOPE),
-    prompts: () => queries.insightPrompts(SCOPE),
-    workMix: () => queries.insightWorkMix(SCOPE),
+    quality: () => queries.insights.insightQuality(SCOPE),
+    flow: () => queries.insights.insightFlow(record.dir, SCOPE),
+    cost: () => queries.insights.insightCost(SCOPE),
+    prompts: () => queries.insights.insightPrompts(SCOPE),
+    workMix: () => queries.insights.insightWorkMix(SCOPE),
     explore: () => explored("pivot_group=pull_request"),
   };
   const counts = () =>

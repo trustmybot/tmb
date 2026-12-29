@@ -2,7 +2,7 @@
 // card and those it uses below, and to the right, column by column, its concepts and their functions.
 import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, type Icon, LinkIcon } from '@primer/octicons-react';
 import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { useApis } from '../../api/index.ts';
+import { type AreaLink, type AreaResult, type ConceptResult, type GraphRead, useApis } from '../../api/index.ts';
 import { REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, useRem } from '../../ui/index.ts';
 import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, GROUP_HEAD_H, neighbourLink, RAIL, SEARCH_ABOVE, SEARCH_BELOW, searchHeight } from './areaLayout.ts';
@@ -16,7 +16,6 @@ import { AREA_KIND, CONCEPT_KINDS, ConceptCount, type Kind, NO_AREA_KIND, Search
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
 import { areaRead, AT_MAP, conceptRead, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
 import { stepBoxKinds, StepBoxes } from './StepBoxes.tsx';
-import type { AreaData, AreaLink, ConceptData } from './types.ts';
 
 type Side = 'usedBy' | 'uses';
 type Pointed = { side: Side; area: string | null };
@@ -27,9 +26,9 @@ const placed = (x: number, y: number, width: number) => ({ '--x': `${x}px`, '--y
 
 const countsOf = (parts: readonly (readonly [n: number, one: string])[]) => parts.flatMap(([n, one]) => (n > 0 ? [plural(n, one)] : [])).join(', ');
 
-export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?: GraphAddress }) {
+export function AreaLevel({ data, at = currentAddress() }: { data: AreaResult; at?: GraphAddress }) {
   const repo = useHashParam(REPO_PARAM);
-  const reads = useApis<AreaData | ConceptData>(at.open.map(({ kind, name }) => (kind === 'area' ? areaRead(name, repo) : conceptRead(name, repo))));
+  const reads = useApis<GraphRead<AreaResult | ConceptResult>>(at.open.map(({ kind, name }) => (kind === 'area' ? areaRead(name, repo) : conceptRead(name, repo))));
   const columns = insideColumns(data, at.open, reads);
   const path: GraphPath = { ...AT_MAP, area: data.name, open: at.open };
   const stage = JSON.stringify([repo, data.name]);
@@ -61,7 +60,7 @@ function useColumnChoices(stage: string) {
 const columnKey = ({ open }: InsideColumn) => JSON.stringify(open);
 
 /** The kinds the boxes above and below the area's card draw beside the areas, for the legend. */
-const neighbourKinds = ({ usedBy, uses }: AreaData): Kind[] => ([...usedBy, ...uses].some(({ area }) => area === null) ? [NO_AREA_KIND] : []);
+const neighbourKinds = ({ usedBy, uses }: AreaResult): Kind[] => ([...usedBy, ...uses].some(({ area }) => area === null) ? [NO_AREA_KIND] : []);
 
 /** The kinds a column's boxes draw beside the areas, for the legend. */
 function kindsIn(column: InsideColumn, choice: ColumnChoice): Kind[] {
@@ -79,7 +78,7 @@ function sizeOf(column: InsideColumn, choice: ColumnChoice, rem: number): Column
   return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? searchHeight(rem) : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1 };
 }
 
-function AreaStage({ choices: { choiceOf, choose }, data, columns, path }: { choices: ReturnType<typeof useColumnChoices>; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
+function AreaStage({ choices: { choiceOf, choose }, data, columns, path }: { choices: ReturnType<typeof useColumnChoices>; data: AreaResult; columns: readonly InsideColumn[]; path: GraphPath }) {
   const { name, purpose, usedBy, uses } = data;
   const [pointed, setPointed] = useState<Pointed | null>(null);
   const rem = useRem();
@@ -212,7 +211,7 @@ function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaCol
 }
 
 /** How many of the area's files no concept has a step in, with the way to them in the Files tab. */
-function Coverage({ data: { files, concepts }, isAlone }: { data: AreaData; isAlone: boolean }) {
+function Coverage({ data: { files, concepts }, isAlone }: { data: AreaResult; isAlone: boolean }) {
   const covered = new Set(concepts.flatMap((concept) => concept.files));
   const outside = files.filter((_, place) => !covered.has(place));
   const held = plural(files.length, 'file');

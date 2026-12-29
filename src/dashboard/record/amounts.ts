@@ -2,23 +2,12 @@
 // the prices and the gaps behind it, with days and reasons in words. It adds stored amounts of one
 // currency and computes no price; amounts in two currencies are never added. The engine names each
 // amount's source, and a cost the vendor reported stands beside an amount and is in no total.
-import { type Amount, type AmountLine, amountSourceOf, type Billing, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf, vendorReportedCostOf } from "../../engine/index.ts";
-import { type AmountBilling, amountBillingOf } from "./ran-on.ts";
+import { type Amount, type AmountLine, amountSourceOf, type Billing, type MissingAmount, type PriceRow, storedAmountOf, vendorReportedCostOf } from "../../engine/index.ts";
+import type { AmountPrice, AmountTotal, ShownAmount, TaskAmountTotal } from "../answers/index.ts";
+import { amountBillingOf } from "./ran-on.ts";
 
-/** What one currency's lines add up to; `low` and `high` differ when more than one price may apply. */
-export type AmountTotal = { currency: string; low: number; high: number };
-/** One price behind an amount, per million tokens; `conditions` says what it holds for, empty for none, and `validFrom` is a day in words. */
-export type AmountPrice = { model: string; kind: string; conditions: string; amount: number; currency: string; validFrom: string };
-/** Tokens with no amount: the UTC day in words, null when the usage does not say it, and why in words. */
-export type AmountGap = { day: string | null; reason: string };
-/** A run's amount as the pages show it, with a cost its vendor reported, which is in no total. No `totals` means nothing was priced; `partial` means some tokens were priced and some were not. */
-export type ShownAmount = HeldAmount & { billing: AmountBilling; vendorReported: { amount: number; currency: string } | null; prices: AmountPrice[]; gaps: AmountGap[] };
-/** What amounts add up to: a total per currency, none when nothing was priced, and whether that leaves tokens out. */
-export type AmountSum = { totals: AmountTotal[]; partial: boolean };
 /** What a sum or a statistic takes of one run's or session's amount; `source` is null when nothing was priced. */
-export type HeldAmount = AmountSum & { source: ListPriceSource | null };
-/** The amount of a task's runs, `priced` of the `runs` with one, `estimates` of those an estimate; `partial` when a priced run leaves tokens out. */
-export type TaskAmountTotal = AmountSum & { runs: number; priced: number; estimates: number };
+export type HeldAmount = Pick<ShownAmount, "totals" | "partial" | "source">;
 /** An amount as the record stores it, with how its run or session was billed. */
 export type BilledAmount = Amount & { billing: Billing | null };
 /** The columns of a run or a session its amount is read from. */

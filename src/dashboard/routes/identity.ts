@@ -1,6 +1,7 @@
 // Whose dashboard this is: the project's remote account, as its settings name it, and the machine it runs on.
 import { ALL_ACCOUNTS } from "../../account-choice.ts";
 import { readSettings, type Settings, type Store } from "../../engine/index.ts";
+import type { Identity } from "../answers/index.ts";
 import { inEnginesWords } from "./setting-refusal.ts";
 
 export { ALL_ACCOUNTS };
@@ -40,7 +41,7 @@ export function withAccounts(names: readonly string[], accounts: readonly string
 }
 
 /** The choice of account in force: the selected login, or `all` when every account is chosen; with every login to choose from. Both are empty when no account is set. */
-export function projectIdentity(store: Store, machine: string, named: string | null) {
+export function projectIdentity(store: Store, machine: string, named: string | null): Identity {
   const account = inEnginesWords(() => readSettings(store).account);
   return { account: selectedAccount(account, named), all: allAccountsChosen(account, named), logins: accountLogins(account), machine };
 }

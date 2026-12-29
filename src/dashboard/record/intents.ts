@@ -1,9 +1,7 @@
 // An issue's intent is the top-level issue its live parent links lead to, and every other row takes the intents of the
 // issues it belongs to. Every page filters and groups by intent through this read alone.
 import type { Database } from "bun:sqlite";
-
-/** The top-level parent issue: why the issues below it are done. */
-export type Intent = { id: string; title: string; state: string };
+import type { Intent } from "../answers/index.ts";
 
 /** What a row belongs to, by the ids it names; none of them for a row that belongs to no issue. */
 export type WorkRef = { issue?: unknown; feature?: unknown; pullRequest?: unknown };

@@ -2,15 +2,12 @@
 // median moved at each tmb version's first run. The names a request may give are the keys of the lists here, and SQL
 // aggregates the values: a request's own text never reaches a query.
 import type { Database } from "bun:sqlite";
-import { amountValues, DEFAULT_LABEL_GROUP, type DimensionValues, MIN_SAMPLE, mondayOf, PERCENTILE_FLOOR, PeriodError, byVersion, type UsageAmount, usageAmountOf, useOfRun, type WorkIssue, labelGroupOf } from "./insights.ts";
+import type { ImpactSide, InsightChangeImpact, Intent, Pivot, PivotAggregate, PivotBar, PivotCell, PivotDimension, PivotMeasure, PivotPullRequest, PivotResult, VersionImpact } from "../answers/index.ts";
+import { amountValues, DEFAULT_LABEL_GROUP, type DimensionValues, MIN_SAMPLE, mondayOf, PERCENTILE_FLOOR, PeriodError, byVersion, usageAmountOf, useOfRun, type LabelledIssue, labelGroupOf } from "./insights.ts";
 import type { HeldAmount } from "./amounts.ts";
-import type { Intent } from "./intents.ts";
 
 /** What a run of the pivot was for: a task, its review included, a review of a whole pull request or of work in none yet, or neither. */
 export type RunWork = "task" | "pull_request_review" | "unbound_review" | "no_task";
-
-/** A pull request as Explore names it; its title is null until the syncer reads it. */
-export type PivotPullRequest = { id: string; title: string | null; url: string };
 
 /** An agent run as Explore reads it, each measure null when the record holds none. */
 export type ExploredRun = {
@@ -22,7 +19,7 @@ export type ExploredRun = {
   repo: string | null;
   /** The pull request the run's work belongs to; null while it is in none. */
   pullRequest: PivotPullRequest | null;
-  issue: WorkIssue | null;
+  issue: LabelledIssue | null;
   intent: Intent | null;
   work: RunWork;
   version: string | null;
@@ -39,11 +36,10 @@ const MEASURE_OF = {
   durationMs: (run) => run.durationMs,
   toolCalls: (run) => run.toolCalls,
   runs: () => 1,
-} satisfies Record<string, (run: ExploredRun) => number | null>;
-export type PivotMeasure = keyof typeof MEASURE_OF | "amount";
+} satisfies Record<Exclude<PivotMeasure, "amount">, (run: ExploredRun) => number | null>;
 export const PIVOT_MEASURES = [...Object.keys(MEASURE_OF), "amount"] as readonly PivotMeasure[];
 
-const areasOf = (issue: WorkIssue | null) => issue?.labels.filter((label) => labelGroupOf(label) === DEFAULT_LABEL_GROUP) ?? [];
+const areasOf = (issue: LabelledIssue | null) => issue?.labels.filter((label) => labelGroupOf(label) === DEFAULT_LABEL_GROUP) ?? [];
 
 /** The values a run counts under in each dimension: one, null for none, but for an issue with several area labels. */
 const VALUES_OF = {
@@ -61,8 +57,7 @@ const VALUES_OF = {
   intent: (run) => [run.intent?.id ?? null],
   work: (run) => [run.work],
   week: (run) => [mondayOf(run.day)],
-} satisfies Record<string, (run: ExploredRun) => Array<string | null>>;
-export type PivotDimension = keyof typeof VALUES_OF;
+} satisfies Record<PivotDimension, (run: ExploredRun) => Array<string | null>>;
 export const PIVOT_DIMENSIONS = Object.keys(VALUES_OF) as readonly PivotDimension[];
 
 /** The value at the nearest rank of `percent` among a cell's measured ones, as `percentile` takes it. */
@@ -76,12 +71,8 @@ const AGGREGATE_SQL = {
   p90: `CASE WHEN count(value) >= ${PERCENTILE_FLOOR} THEN ${nearestRank(90)} END`,
   max: "max(value)",
   count: "count(value)",
-} as const;
-export type PivotAggregate = keyof typeof AGGREGATE_SQL;
+} as const satisfies Record<PivotAggregate, string>;
 export const PIVOT_AGGREGATES = Object.keys(AGGREGATE_SQL) as readonly PivotAggregate[];
-
-/** What the reader chose: the measure, how it is aggregated, and one or two dimensions to group by. */
-export type Pivot = { measure: PivotMeasure; aggregate: PivotAggregate; group: PivotDimension; split: PivotDimension | null };
 
 const DEFAULT_PIVOT: Pivot = { measure: "outputTokens", aggregate: "median", group: "model_id", split: null };
 
@@ -110,11 +101,6 @@ export function parsePivot(params: URLSearchParams): Pivot {
 
 /** The measure of each run; an amount is null for every run when they are in several currencies. */
 const measuresOf = (runs: readonly ExploredRun[], measure: PivotMeasure): Array<number | null> => (measure === "amount" ? amountValues(runs.map((run) => run.amount)) : runs.map(MEASURE_OF[measure]));
-
-/** One group of runs in one period, by its place: its value, null when no run of it was measured or too few for the percentile, over `measured` of its `runs`. */
-export type PivotCell = { period: number; group: string | null; split: string | null; value: number | null; measured: number; runs: number };
-/** A cell the chart draws; `other` for the one that stands for every split value not named. */
-export type PivotBar = PivotCell & { other: boolean };
 
 /** The most values of the second dimension the chart names; the rest are aggregated together as "other". */
 export const PIVOT_NAMED_SPLITS = 6;
@@ -149,26 +135,6 @@ function byRuns(cells: readonly PivotCell[], key: "group" | "split"): Array<stri
   return [...runs].sort(([a, m], [b, n]) => n - m || (a ?? "").localeCompare(b ?? "")).map(([value]) => value);
 }
 
-export type PivotResult = {
-  pivot: Pivot;
-  minSample: number;
-  /** What every run's amount comes to and covers. */
-  amount: UsageAmount;
-  /** The runs of issues with several area labels, which count under each. */
-  severalAreas: number;
-  /** The intents the runs are grouped by, by title; none when no dimension is the intent. */
-  intents: Intent[];
-  /** The pull requests the runs are grouped by; none when no dimension is the pull request. */
-  pullRequests: PivotPullRequest[];
-  /** The values of the first dimension: weeks in order, else those with most runs first. */
-  groups: Array<string | null>;
-  /** The values of the second dimension the chart names, in order; none without one, or with several periods. */
-  splits: Array<string | null>;
-  cells: PivotCell[];
-  /** What the chart draws: the first dimension by period when there are several, else by the second dimension. */
-  bars: PivotBar[];
-};
-
 /** The pivot over the runs of each period, Period 1 first. */
 export function pivotOf(db: Database, periods: ReadonlyArray<readonly ExploredRun[]>, pivot: Pivot): PivotResult {
   const { group, split, measure, aggregate } = pivot;
@@ -195,12 +161,6 @@ export function pivotOf(db: Database, periods: ReadonlyArray<readonly ExploredRu
   };
 }
 
-/** The median of the measure over the `runs` that have it. */
-export type ImpactSide = { median: number | null; runs: number };
-/** A tmb version, when its first run of the period started, and the runs before and from then on; no ratio on fewer than MIN_SAMPLE runs on either side, or from a median of zero. */
-export type VersionImpact = { version: string; firstRunAt: string; before: ImpactSide; after: ImpactSide; ratio: number | null };
-export type ChangeImpact = { measure: PivotMeasure; minSample: number; runs: number; amount: UsageAmount; versions: VersionImpact[] };
-
 const IMPACT_SQL = `
   WITH held AS (
     SELECT json_extract(value, '$.at') AS at, json_extract(value, '$.version') AS version, json_extract(value, '$.value') AS value FROM json_each(?1)
@@ -217,7 +177,7 @@ const IMPACT_SQL = `
  * Each tmb version the runs record, oldest first: the measure's median before its first run and from it on, over the
  * runs `keeps` holds. The first run is any run's, so a filter never moves the moment a version came in.
  */
-export function changeImpactOf(db: Database, runs: readonly ExploredRun[], measure: PivotMeasure, keeps: (run: ExploredRun) => boolean): ChangeImpact {
+export function changeImpactOf(db: Database, runs: readonly ExploredRun[], measure: PivotMeasure, keeps: (run: ExploredRun) => boolean): InsightChangeImpact {
   const kept = runs.filter(keeps);
   const valueOf = new Map(measuresOf(kept, measure).map((value, i) => [kept[i]!, value]));
   const held = runs.map((run) => ({ at: Date.parse(run.startedAt), version: run.version, value: valueOf.get(run) ?? null }));

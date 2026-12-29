@@ -1,11 +1,11 @@
 // The folder pages' list of a folder's subfolders and files, after the TMB plugin's Project Map:
 // one row each with its files, functions, language and area, and a mark on a file not parsed.
 import { FileCodeIcon, FileDirectoryFillIcon } from '@primer/octicons-react';
+import type { TreeChild, TreeResult } from '../../api/index.ts';
 import { Box, BoxHeader, CounterLabel } from '../../ui/index.ts';
 import { rootName, TOP } from './folders.ts';
 import { AreaLink, conceptText } from './PassingConcepts.tsx';
 import { placeHref, plural } from './navigation.tsx';
-import type { TreeChild, TreeData } from './types.ts';
 
 const NONE = '—';
 const CELL = 'px-3 py-2 align-middle';
@@ -14,7 +14,7 @@ const NUMBER = `${CELL} text-right tabular-nums text-fg-muted`;
 /** How many files a folder holds: its subfolders' and its own. */
 export const filesIn = (children: TreeChild[]) => children.reduce((n, c) => n + (c.kind === 'dir' ? c.files : 1), 0);
 
-export function FolderListing({ data, repo }: { data: TreeData; repo: string | null }) {
+export function FolderListing({ data, repo }: { data: TreeResult; repo: string | null }) {
   const purposes = new Map(data.areas.map((a) => [a.name, a.purpose]));
   return (
     <Box className="min-w-0 overflow-hidden">

@@ -1,6 +1,7 @@
 // The Code page's Files part, after the TMB plugin's Project Map: the repo's folder tree on the left, and the
 // folder's subfolders and files on the right as a list or a treemap. A file opens in the graph.
 import { useState } from 'react';
+import type { TreeResult } from '../../api/index.ts';
 import { FolderListing } from './FolderListing.tsx';
 import { FolderTree } from './FolderTree.tsx';
 import { FolderTreemap } from './FolderTreemap.tsx';
@@ -8,7 +9,6 @@ import { ancestors, TOP } from './folders.ts';
 import { LanguageCounts } from './LanguageCounts.tsx';
 import { plural } from './navigation.tsx';
 import { type Segment, SegmentedControl } from './SegmentedControl.tsx';
-import type { TreeData } from './types.ts';
 
 type Layout = 'list' | 'treemap';
 
@@ -17,7 +17,7 @@ const LAYOUTS: readonly Segment<Layout>[] = [
   { value: 'treemap', label: 'Treemap' },
 ];
 
-export function FolderLevel({ data, repo }: { data: TreeData; repo: string | null }) {
+export function FolderLevel({ data, repo }: { data: TreeResult; repo: string | null }) {
   const [layout, setLayout] = useState<Layout>('list');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(ancestors(data.path)));
   const [shownPath, setShownPath] = useState(data.path);

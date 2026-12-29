@@ -1,6 +1,7 @@
 // The concept level of the Code Graph: the concept's text and its steps in the middle, each step opening its
 // function, with what uses them on the left and what they use on the right, grouped by file.
 import type { ReactNode } from 'react';
+import type { ConceptResult } from '../../api/index.ts';
 import { splitAskedAs } from '../../../../topic-search.ts';
 import { Badge } from '../../shared/index.ts';
 import { CHEAD, MUTED } from './graphStyle.ts';
@@ -9,11 +10,10 @@ import { FocusTitle, LevelGraph, refNodes, StatTiles } from './LevelGraph.tsx';
 import { AT_MAP, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, pathOf } from './navigation.tsx';
 import { AreaLabels } from './PassingConcepts.tsx';
 import { stepBoxKinds, StepBoxes } from './StepBoxes.tsx';
-import type { ConceptData } from './types.ts';
 
-export const conceptPath = (data: ConceptData, at: GraphAddress) => pathOf(at, null, data.areas[0] ?? null);
+export const conceptPath = (data: ConceptResult, at: GraphAddress) => pathOf(at, null, data.areas[0] ?? null);
 
-export function ConceptLevel({ data, at = currentAddress() }: { data: ConceptData; at?: GraphAddress }) {
+export function ConceptLevel({ data, at = currentAddress() }: { data: ConceptResult; at?: GraphAddress }) {
   const path = conceptPath(data, at);
   const { icon: Icon, word } = CONCEPT_KINDS[data.kind];
   return (
@@ -36,7 +36,7 @@ export function ConceptLevel({ data, at = currentAddress() }: { data: ConceptDat
   );
 }
 
-function Steps({ data, path }: { data: ConceptData; path: GraphPath }) {
+function Steps({ data, path }: { data: ConceptResult; path: GraphPath }) {
   const label = CONCEPT_KINDS[data.kind].steps;
   return (
     <div data-steps>
@@ -49,7 +49,7 @@ function Steps({ data, path }: { data: ConceptData; path: GraphPath }) {
 }
 
 /** What is told of a concept beside the graph; `children` stand under its state. */
-export function ConceptPanel({ data, children }: { data: ConceptData; children?: ReactNode }) {
+export function ConceptPanel({ data, children }: { data: ConceptResult; children?: ReactNode }) {
   const { others, designPage } = data;
   const count = others.uses + others.usedBy;
   const sides = [others.uses > 0 ? `${others.uses.toLocaleString('en-US')} it uses` : null, others.usedBy > 0 ? `${others.usedBy.toLocaleString('en-US')} that ${others.usedBy === 1 ? 'uses' : 'use'} it` : null].filter((part) => part !== null);
@@ -74,7 +74,7 @@ export function ConceptPanel({ data, children }: { data: ConceptData; children?:
   );
 }
 
-function DesignPage({ page: { path, heading, present } }: { page: NonNullable<ConceptData['designPage']> }) {
+function DesignPage({ page: { path, heading, present } }: { page: NonNullable<ConceptResult['designPage']> }) {
   const name = heading === null ? path : `${path}#${heading}`;
   return (
     <p data-design-page className="mt-2 text-xs">

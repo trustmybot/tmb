@@ -2,13 +2,12 @@
 // its graph as last indexed, each card one link into that repo's graph, its whole face the link's target.
 import { AlertIcon, ArrowRightIcon, CircleIcon, CircleSlashIcon, ClockIcon, GitCommitIcon, HistoryIcon, type Icon } from '@primer/octicons-react';
 import { useId, type ReactNode } from 'react';
-import { buildActive, type GraphBuild, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
+import { buildActive, type GraphBuild, type LanguageCount, type RepoGraphCard, type RepoGraphCards, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { HelpToggletip, Loading, Subhead } from '../../shared/index.ts';
 import { CountUp, RelativeTime, HoverHighlight } from '../../ui/index.ts';
 import { ofRepo, BuildButton, BuildState, INDEX_ALL_LABEL, INDEX_LABEL, IndexMenu, REINDEX_LABEL, RETRY_LABEL } from './GraphBuild.tsx';
 import { graphQuery, plural } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
-import type { LanguageCount, RepoCard } from './types.ts';
 
 /** The most languages a card names; the rest share one "other" entry. */
 export const LEGEND_MAX = 5;
@@ -36,7 +35,7 @@ export function percentText(percent: number): string {
  * Repo filter does, under a button that builds every repo's graph in one run.
  */
 export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
-  const cards = useApi<{ repos: RepoCard[] }>('graph/repo-cards');
+  const cards = useApi<RepoGraphCards>('graph/repo-cards');
   const builds = useGraphBuilds();
   return (
     <section className="space-y-4">
@@ -66,7 +65,7 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
  * A card's index buttons: Re-index for a graph that is there, with Rebuild from scratch in the menu
  * beside it, Index for one that is not or cannot be read, Retry after a failure; none with no commit.
  */
-function CardBuildButton({ card, build, busy }: { card: RepoCard; build: GraphBuild | undefined; busy: boolean }) {
+function CardBuildButton({ card, build, busy }: { card: RepoGraphCard; build: GraphBuild | undefined; busy: boolean }) {
   if (card.state === 'no_commit') return null;
   const label = build?.state === 'failed' ? RETRY_LABEL : card.state === 'indexed' ? REINDEX_LABEL : INDEX_LABEL;
   return (
@@ -80,7 +79,7 @@ function CardBuildButton({ card, build, busy }: { card: RepoCard; build: GraphBu
 /** What the graph's symbol count counts, for the card's Symbols toggletip. */
 const SYMBOLS_HELP = "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals.";
 
-export function RepoCardLink({ card, href, build }: { card: RepoCard; href: string; build?: GraphBuild }) {
+export function RepoCardLink({ card, href, build }: { card: RepoGraphCard; href: string; build?: GraphBuild }) {
   const status = useGraphStatus(graphQuery({}, card.repo));
   const running = build?.state === 'running' ? build : status?.rebuilding === true ? status : null;
   const active = running !== null || build?.state === 'queued';
@@ -157,7 +156,7 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
   );
 }
 
-type NoGraphState = Exclude<RepoCard['state'], 'indexed'>;
+type NoGraphState = Exclude<RepoGraphCard['state'], 'indexed'>;
 
 const NO_GRAPH: Record<NoGraphState, { icon: Icon; title: string }> = {
   not_indexed: { icon: CircleIcon, title: 'Not indexed' },
@@ -167,7 +166,7 @@ const NO_GRAPH: Record<NoGraphState, { icon: Icon; title: string }> = {
 };
 
 /** In place of a card's numbers: why it has none, as an icon and words, and what to do about it. */
-function NoGraph({ card, active }: { card: Extract<RepoCard, { state: NoGraphState }>; active: boolean }) {
+function NoGraph({ card, active }: { card: Extract<RepoGraphCard, { state: NoGraphState }>; active: boolean }) {
   const { icon: StateIcon, title } = active ? { icon: ClockIcon, title: 'No graph yet' } : NO_GRAPH[card.state];
   return (
     <div data-no-graph={active ? 'building' : card.state} className="flex flex-col gap-1 text-sm text-fg-muted">

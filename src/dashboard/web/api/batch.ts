@@ -1,7 +1,8 @@
 // The changes chosen for several rows of a list, sent together, a few rows at a time, and what became of each is told apart.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { conflictsIn, isStale, keptIn, refetchRecordReads, type Row } from './client.ts';
+import type { Row } from '../../answers/index.ts';
+import { conflictsIn, isStale, keptIn, refetchRecordReads } from './client.ts';
 
 /** A pin or unpin of one row. */
 export interface PinChange {

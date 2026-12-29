@@ -8,7 +8,7 @@ import type { OpenBox } from "../../../src/dashboard/web/views/code/address.ts";
 import { CGAP, CHEAD, groupHeight } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 import { holdersOf } from "../../../src/dashboard/web/views/code/holders.ts";
 import { type AreaColumn, commonFolder, FIRST_CHOICE, type InsideBox, insideColumns, type InsideRead, listed } from "../../../src/dashboard/web/views/code/inside.ts";
-import type { AreaData, ConceptData, ConceptKind } from "../../../src/dashboard/web/views/code/types.ts";
+import type { AreaResult, ConceptKind, ConceptResult, GraphRead } from "../../../src/dashboard/answers/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -16,7 +16,7 @@ type Held = Record<string, string[]>;
 type Concepts = Record<string, { kind?: ConceptKind; body?: string; files: string[] }>;
 
 /** The read of an area that holds these files, some of them in smaller areas, and these concepts with a step in them. */
-function areaOf(name: string, paths: string[], concepts: Concepts, smaller: Held = {}): AreaData {
+function areaOf(name: string, paths: string[], concepts: Concepts, smaller: Held = {}): GraphRead<AreaResult> {
   return {
     commit: "c", baseBranch: "main", name, purpose: "", parent: null, status: "ok", statusReason: null, usedBy: [], uses: [],
     concepts: Object.entries(concepts).map(([concept, { kind = "flow", body = "", files }]) => ({ name: concept, kind, body, status: "verified", files: files.map((path) => paths.indexOf(path)) })),
@@ -27,8 +27,8 @@ function areaOf(name: string, paths: string[], concepts: Concepts, smaller: Held
 
 const openArea = (name: string): OpenBox => ({ kind: "area", name });
 const openConcept = (name: string): OpenBox => ({ kind: "concept", name });
-const answer = (data: unknown): InsideRead => ({ data: data as AreaData | ConceptData, error: null });
-function lastArea(area: AreaData, open: OpenBox[] = [], reads: InsideRead[] = []): AreaColumn {
+const answer = (data: unknown): InsideRead => ({ data: data as AreaResult | ConceptResult, error: null });
+function lastArea(area: AreaResult, open: OpenBox[] = [], reads: InsideRead[] = []): AreaColumn {
   const last = insideColumns(area, open, reads).at(-1)!;
   if (last.state !== "area") throw new Error(last.state);
   return last;

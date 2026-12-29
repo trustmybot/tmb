@@ -1,8 +1,8 @@
 // The Code page's files per language (CODE_GRAPH.md, "What is not read, and a file's language"):
 // the whole repo's, so the top folder shows them and no other.
+import type { LanguageCount } from '../../api/index.ts';
 import { Box, BoxHeader, BoxRow, ProgressBar } from '../../ui/index.ts';
 import { languageSwatch } from './graphStyle.ts';
-import type { LanguageCount } from './types.ts';
 
 /** What the files Linguist names no language for are called. */
 const NO_LANGUAGE = 'no language';

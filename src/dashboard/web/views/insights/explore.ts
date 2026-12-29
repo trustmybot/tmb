@@ -1,6 +1,6 @@
 // Explore: the pivot the address names, and its reads' answers as the chart, the table and the words the page
 // shows. The reads aggregate and compare; these only name and lay out.
-import type { BasisWords, InsightChangeImpact, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount } from '../../api/index.ts';
+import type { BasisWords, ImpactSide, InsightChangeImpact, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount, VersionImpact } from '../../api/index.ts';
 import { intentName, modelValueName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
 import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
@@ -265,9 +265,6 @@ function pivotTable({ group, split, ...rest }: Pivot, periods: readonly Days[], 
     rows: rows.map((row) => [nameOf(group, row.group), ...(split === null ? [] : [nameOf(split, row.split)]), ...row.cells.flatMap((held): Cell[] => (held === undefined ? ['', '', ''] : [held.value === null && held.measured > 0 ? TOO_FEW : written(held.value), held.measured, held.runs]))]),
   });
 }
-
-type VersionImpact = InsightChangeImpact['versions'][number];
-type ImpactSide = VersionImpact['before'];
 
 export interface ImpactModel extends CardModel {
   versions: VersionImpact[];

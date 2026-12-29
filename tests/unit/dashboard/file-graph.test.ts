@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import type { Database } from "bun:sqlite";
 import path from "node:path";
 import { CodeGraphView, GraphBuilds, GraphReads } from "../../../src/dashboard/graph/index.ts";
-import type { FileEdgeKind } from "../../../src/dashboard/graph/code-graph-types.ts";
+import type { FileEdgeKind } from "../../../src/dashboard/answers/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import { gitRepo } from "../../lib/project.ts";

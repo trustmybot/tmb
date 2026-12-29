@@ -2,7 +2,8 @@
 // the next read asks for a build, from one read of git and the graph file shared by every tab that
 // polls it. What it says while a build runs is in graph-read-builds.test.ts.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type GraphStatus, STATUS_CACHE_MS } from "../../../src/dashboard/graph/index.ts";
+import type { GraphStatus } from "../../../src/dashboard/answers/index.ts";
+import { STATUS_CACHE_MS } from "../../../src/dashboard/graph/index.ts";
 import { git } from "../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";

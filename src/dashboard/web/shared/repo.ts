@@ -1,13 +1,10 @@
 // The Repo filter: one repo of the workspace, or every repo, held in the address under REPO_PARAM so a
 // link or a reload keeps it and every page reads the same value. The pages' reads name it, and the
 // server narrows them by the record's repo foreign key.
-import { useApi } from '../api/index.ts';
+import { type RepoList, useApi } from '../api/index.ts';
 import { freshHref, hashPath, hrefWith, readNaming, REPO_PARAM, useHashParam } from './route.ts';
 
 export { REPO_PARAM };
-
-/** GET /api/graph/repos: the workspace's working repos, none in a project of one repo. */
-export type RepoList = { repos: string[] };
 
 /** The filter as a page reads it: the repos to choose from, the chosen one (null for every repo), whether the list has come or failed, and why it failed. */
 export type RepoChoice = { repos: string[]; chosen: string | null; ready: boolean; error: Error | null };

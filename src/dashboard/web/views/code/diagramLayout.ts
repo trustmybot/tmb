@@ -1,7 +1,8 @@
 // The entity-relationship diagram's layout: the size of each table's entity from its text, the
 // entities packed in rows so none overlaps another, and each foreign key's line between the edges
 // of its two entities. Pure, so the page draws exactly what is measured here and a test can check it.
-import { DIAGRAM_MARKS, type Diagram, type DiagramMark, type DiagramTable } from './types.ts';
+import type { Diagram, DiagramMark, DiagramTable } from '../../api/index.ts';
+import { DIAGRAM_MARKS } from './types.ts';
 
 /** Each mark in words, as the entity shows it. */
 export const MARK_TEXT: Record<DiagramMark, string> = {

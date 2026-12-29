@@ -1,6 +1,6 @@
 // The Live page run as `tmb dashboard` over the prepared record: its route, and the page drawn from it.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import type { LiveWork } from "../../../src/dashboard/record/index.ts";
+import type { LiveWork } from "../../../src/dashboard/answers/index.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import { renderSteps } from "./api-fixtures.ts";
 import { SEED } from "./record.ts";

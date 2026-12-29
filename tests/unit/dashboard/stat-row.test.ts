@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LiveRun, LiveWork } from "../../../src/dashboard/record/index.ts";
+import type { LiveRun, LiveWork } from "../../../src/dashboard/answers/index.ts";
 
 setDefaultTimeout(30_000);
 

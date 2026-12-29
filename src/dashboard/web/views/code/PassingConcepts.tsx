@@ -1,9 +1,9 @@
 // The concepts that pass through a file or a function, and its areas, as the graph names them beside the
 // code: each linked to its own level of the graph. One that needs an update says so there, not here.
+import type { PassingConcept } from '../../api/index.ts';
 import { MUTED } from './graphStyle.ts';
 import { areaHref, CONCEPT_KINDS, conceptHref, SearchInArea } from './knowledge.tsx';
 import { LINK } from './navigation.tsx';
-import type { PassingConcept } from './types.ts';
 
 const TIP_MAX = 3;
 const CARD_MAX = 2;

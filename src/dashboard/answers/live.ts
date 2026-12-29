@@ -1,11 +1,9 @@
-// The shapes of the Live page's read. The engine judges which run may have stalled and which session is live.
-import type { LiveSignal, RunSigns } from "../../engine/index.ts";
-import type { NamedSession } from "./named-sessions.ts";
-import type { BoundPullRequest } from "./pull-request-reads.ts";
-import type { RanOn, RunRanOn } from "./ran-on.ts";
+// The Live page: the sessions, the runs with no end and the tasks under way.
+import type { BoundPullRequest, WorkDelivery } from "./pull-requests.ts";
+import type { NamedSession, RanOn, RunRanOn } from "./work.ts";
 
-/** A run with no end in the record; `session_id` is null when the record names no session for it. */
-export type LiveRun = RunSigns & RunRanOn & {
+/** A run with no end in the record; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it, and `session_id` is null when the record names no session for it. */
+export type LiveRun = RunRanOn & {
   id: string;
   session_id: string | null;
   role: string;
@@ -18,8 +16,13 @@ export type LiveRun = RunSigns & RunRanOn & {
   issue_id: string | null;
   issue_title: string | null;
   started_at: string;
+  stalled: boolean;
+  stalled_at: string | null;
+  last_event_at: string;
   /** The session of a planner's own run; null for any other role's. */
   author_session: NamedSession | null;
+  /** What a review of a whole feature branch judges; any other run has none. */
+  delivery?: WorkDelivery;
 };
 
 /**
@@ -28,9 +31,9 @@ export type LiveRun = RunSigns & RunRanOn & {
  * null when the record has none. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
  * `ran_on` is what the run claimed by a session of another role than the planner ran on; null for a planner's.
  */
-export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
+export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: "connection" | "recent_event" | null };
 
-/** A task in progress or in review with its latest run; `run_open` tells whether that run is among the live ones. */
+/** A task in progress or in review with its latest run. */
 export type LiveTask = {
   id: string;
   title: string;

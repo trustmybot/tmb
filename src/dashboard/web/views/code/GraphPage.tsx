@@ -1,7 +1,7 @@
 // The Code Graph: one graph from the areas to a concept to a function. The address names the level, the
 // deepest one it names, and the path to it, so a reload and the browser's back button show it again.
 import { useState } from 'react';
-import { useApi, useGraphUpdates } from '../../api/index.ts';
+import { type AreaMapResult, type AreaResult, type ConceptResult, type FileResult, type FunctionResult, type GraphRead, type GraphReadAt, useApi, useGraphUpdates } from '../../api/index.ts';
 import { useListParams } from '../../shared/index.ts';
 import { functionAddress, graphAddress } from './address.ts';
 import { AreaLevel } from './AreaLevel.tsx';
@@ -14,14 +14,13 @@ import { ClosestNames, closestNames } from './knowledge.tsx';
 import { MapLevel } from './MapLevel.tsx';
 import { areaRead, AT_MAP, conceptRead, functionRead, type GraphAddress, GraphFooter, type GraphPath, GraphPathNav, graphQuery, pathHref, pathOf } from './navigation.tsx';
 import { UpdateButton, UpdateEnd } from './UpdateButton.tsx';
-import type { AreaData, AreaMapData, Base, ConceptData, FileData, FunctionData } from './types.ts';
 
 type Level =
-  | { kind: 'map'; data: AreaMapData }
-  | { kind: 'area'; data: AreaData }
-  | { kind: 'concept'; data: ConceptData }
-  | { kind: 'file'; data: FileData }
-  | { kind: 'function'; data: FunctionData };
+  | { kind: 'map'; data: GraphRead<AreaMapResult> }
+  | { kind: 'area'; data: GraphRead<AreaResult> }
+  | { kind: 'concept'; data: GraphRead<ConceptResult> }
+  | { kind: 'file'; data: GraphRead<FileResult> }
+  | { kind: 'function'; data: GraphRead<FunctionResult> };
 type Shown = Level & { at: GraphAddress; read: string };
 
 /** The read of the deepest level an address names; null when what it names as a function is none. */
@@ -83,7 +82,7 @@ export function GraphPage({ repo }: { repo: string | null }) {
           {(level: Shown) => (
             <div aria-busy={isLoading} className="space-y-4">
               <LevelView level={level} />
-              <GraphFooter data={level.data as Base} />
+              <GraphFooter data={level.data as GraphReadAt} />
             </div>
           )}
         </GraphLoading>

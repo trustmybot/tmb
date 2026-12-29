@@ -1,6 +1,6 @@
 // The links between areas and what one area holds: which areas each product file is in, nested areas
 // counting for their parent, and the edges between files added up by area. Test files are in none of it.
-import type { AreaLink, FileEdgeKind, TreeEdge } from "./code-graph-types.ts";
+import type { AreaLink, FileEdgeKind, TreeEdge } from "../answers/index.ts";
 
 /** What a link needs of an area: its name, its parent's and whether it is the built-in tests area. */
 type NamedArea = { name: string; parent: string | null; builtin: boolean };

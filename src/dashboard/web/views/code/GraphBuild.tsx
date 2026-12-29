@@ -2,7 +2,7 @@
 // word, and what a repo's page says in place of a graph it cannot show.
 import { KebabHorizontalIcon, PlayIcon, SyncIcon } from '@primer/octicons-react';
 import { createContext, type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
-import { type ActiveBuild, ApiError, buildActive, type GraphBuild, useGraphBuild } from '../../api/index.ts';
+import { type ActiveBuild, ApiError, buildActive, type GraphBuild, type GraphProblem, useGraphBuild } from '../../api/index.ts';
 import { Badge, Loading } from '../../shared/index.ts';
 import { Button, buttonClass, HoverHighlight, RelativeTime } from '../../ui/index.ts';
 import { RebuildBadge } from './RebuildBadge.tsx';
@@ -159,10 +159,7 @@ export function BuildFailure({ build, repo }: { build: Extract<GraphBuild, { sta
   );
 }
 
-/** Why a graph read has no graph to show, as its failed answer's `error` names it. */
-export type GraphProblem = 'not_indexed' | 'no_commit' | 'unreadable' | 'building';
-
-const PROBLEMS: readonly GraphProblem[] = ['not_indexed', 'no_commit', 'unreadable', 'building'];
+const PROBLEMS = ['not_indexed', 'no_commit', 'unreadable', 'building'] as const satisfies readonly GraphProblem[];
 
 /** The problem a failed graph read names; null for any other failure, which shows as it is. */
 export function problemOf(error: Error | null): GraphProblem | null {

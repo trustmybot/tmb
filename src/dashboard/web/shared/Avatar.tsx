@@ -3,7 +3,7 @@
 // An icon or letters take the text colour, as colour is the status tones' alone; the logo keeps its own.
 import type { ComponentProps } from 'react';
 import { TmbMark } from '../ui/index.ts';
-import type { Billed } from '../api/index.ts';
+import type { BilledAs } from '../api/index.ts';
 import { ApiMark, LocalMark } from './BillingMark.tsx';
 import { roleIcon } from './roleIcons.tsx';
 
@@ -13,7 +13,6 @@ export const AVATAR_SIZE = {
 } as const;
 export type AvatarSize = keyof typeof AVATAR_SIZE;
 
-export type BilledAs = Billed['billed_as'];
 /** The billings a chip marks, in words; it leaves any other unsaid. */
 const BILLING_WORDS: Readonly<Partial<Record<BilledAs, string>>> = { api: 'billed by the API', local: 'local model' };
 

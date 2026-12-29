@@ -1,7 +1,8 @@
 // The changes chosen for several issues: each goes through its issue's own page's line of writes.
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type Batch, type ChosenChange, type PinChange, type RowChanges, useBatch } from './batch.ts';
-import { type Row, sendRowList, sendRowPin, sendRowValue, type SetValue } from './client.ts';
+import type { Row } from '../../answers/index.ts';
+import { sendRowList, sendRowPin, sendRowValue, type SetValue } from './client.ts';
 import { valuesOf } from './issueWrites.ts';
 
 /** What one choice changes: one value set, some of a list's added and removed with the rest left as each issue has it, or the pin. */

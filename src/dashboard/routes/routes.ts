@@ -7,9 +7,10 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { endUserNotice, hearingOf, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
+import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -130,8 +131,8 @@ export class DashboardRoutes {
     // A post one of these queues starts a poll that is due, and never waits for it.
     const issueWrites: OperationContext = { ...this.context, onPostQueued: () => void this.recordRead(false) };
     const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, issueWrites));
-    const answered = async (operation: "issue_answer_edits" | "issue_confirm_ticks", input: Json) => {
-      const result = await OPERATIONS[operation].run(this.store, this.actor, input, issueWrites);
+    const answered = async <T>(answer: Promise<T>): Promise<T> => {
+      const result = await answer;
       void this.recordRead(false);
       return result;
     };
@@ -139,20 +140,20 @@ export class DashboardRoutes {
     return {
       "/": page,
       "/favicon.ico": () => new Response(Bun.file(faviconPath), { headers: { "content-type": "image/x-icon" } }),
-      "/api/token": this.read(() => ({ token: this.guard.token }), "none"),
+      "/api/token": this.read((): WriteToken => ({ token: this.guard.token }), "none"),
       // The open page asks this again and again: it starts a poll that is due and never waits for
       // it, and the page reads its data again once the poll has changed the record.
-      "/api/version": this.read(() => ({ data_version: q.dataVersion() }), "start"),
-      "/api/summary": this.read((req) => q.summary(this.repoOf(req))),
+      "/api/version": this.read((): RecordVersion => ({ data_version: q.dataVersion() }), "start"),
+      "/api/summary": this.read((req) => q.attention.summary(this.repoOf(req))),
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
       "/api/issues/new": {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), issueWrites), { create: true }),
       },
-      "/api/issues/:id": this.read(async (req) => {
+      "/api/issues/:id": this.read(async (req): Promise<IssueDetail | null> => {
         const detail = refreshed(() => q.issueDetail(req.params.id!));
-        return detail && { ...detail, changed_on_remote: await fieldsChangedOnRemote(q, this.actor, this.context, detail.issue as Record<string, unknown>) };
+        return detail && { ...detail, changed_on_remote: await fieldsChangedOnRemote(q, this.actor, this.context, detail.issue) };
       }),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
@@ -189,64 +190,64 @@ export class DashboardRoutes {
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
-      "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
-      "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
+      "/api/needs-attention": this.read((req) => q.attention.needsAttention(this.context.projectDir, this.repoOf(req))),
+      "/api/live-activity": this.read((req) => q.attention.liveActivity(this.repoOf(req))),
       "/api/live": this.read((req) => {
         const { projectDir, activity } = this.context;
-        return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
+        return q.attention.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
       }),
       // What planner sessions and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
       "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), (session) => hearingOf(this.context.projectDir, session, this.context.sessionWakers), req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
-        GET: this.read(() => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
+        GET: this.read((): NoticeLimits => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
         POST: this.write((_, body) => this.sendNotice(body), { create: true }),
       },
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
-      "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
-      "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
-      "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
-      "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
-      "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
+      "/api/insights/tokens": this.read((req) => q.insights.insightTokens(this.insightScopeOf(req))),
+      "/api/insights/time": this.read((req) => q.insights.insightTime(this.insightScopeOf(req))),
+      "/api/insights/quality": this.read((req) => q.insights.insightQuality(this.insightScopeOf(req))),
+      "/api/insights/flow": this.read((req) => refreshed(() => q.insights.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
+      "/api/insights/throughput": this.read((req) => q.insights.insightThroughput(this.insightScopeOf(req))),
       "/api/insights/task-tokens": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
+        return q.insights.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
       }),
-      "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
-      "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
-      "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),
-      "/api/insights/work-mix": this.read((req) => q.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
+      "/api/insights/tools": this.read((req) => q.insights.insightTools(this.insightScopeOf(req))),
+      "/api/insights/outcomes": this.read((req) => q.insights.insightOutcomes(this.insightScopeOf(req))),
+      "/api/insights/checks": this.read((req) => q.insights.insightChecks(this.insightScopeOf(req))),
+      "/api/insights/work-mix": this.read((req) => q.insights.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
       "/api/insights/models": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
+        return q.insights.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
       }),
       "/api/insights/explore": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
+        return q.insights.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
       }),
-      "/api/insights/change-impact": this.read((req) => q.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
-      "/api/insights/hosts": this.read((req) => q.insightHosts(this.insightScopeOf(req))),
-      "/api/insights/cost": this.read((req) => q.insightCost(this.insightScopeOf(req))),
+      "/api/insights/change-impact": this.read((req) => q.insights.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
+      "/api/insights/hosts": this.read((req) => q.insights.insightHosts(this.insightScopeOf(req))),
+      "/api/insights/cost": this.read((req) => q.insights.insightCost(this.insightScopeOf(req))),
       "/api/insights/summary": this.read((req) => {
         const scope = this.insightScopeOf(req);
         const compared = this.namedComparedWith(req, scope.tzOffset);
-        return refreshed(() => q.insightSummary(this.context.projectDir, scope, compared));
+        return refreshed(() => q.insights.insightSummary(this.context.projectDir, scope, compared));
       }),
-      "/api/insights/prompts": this.read((req) => q.insightPrompts(this.insightScopeOf(req))),
-      "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
+      "/api/insights/prompts": this.read((req) => q.insights.insightPrompts(this.insightScopeOf(req))),
+      "/api/insights/filters": this.read((req) => q.insights.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightCompare(scope, this.comparedWith(req, scope.tzOffset));
+        return q.insights.insightCompare(scope, this.comparedWith(req, scope.tzOffset));
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions({ search: (param(req, "q") ?? "").trim(), sort: param(req, "sort") ?? "", desc: param(req, "order") !== "asc", offset: offsetOf(req) }, this.repoOf(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.
-      "/api/graph/repos": this.read(() => {
+      "/api/graph/repos": this.read((): RepoList => {
         const repos = workspaceRepos(this.store);
         return { repos: repos === null ? [] : workingRepos(repos) };
       }),
@@ -289,8 +290,8 @@ export class DashboardRoutes {
       "/api/issues/:id/reopen": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "open" }), { fresh: true }) },
       // The user's answers to what somebody else did on the remote to their texts: whose text stays, and which ticks count.
       "/api/remote-edits": this.read((req) => q.editedTitles(this.repoOf(req))),
-      "/api/remote-edits/answer": { POST: this.write((_, body) => answered("issue_answer_edits", onlyWith("answers", body)), { answers: true }) },
-      "/api/ticks/confirm": { POST: this.write((_, body) => answered("issue_confirm_ticks", onlyWith("ids", body)), { answers: true }) },
+      "/api/remote-edits/answer": { POST: this.write((_, body): Promise<AnsweredRemoteEdits> => answered(OPERATIONS.issue_answer_edits.run(this.store, this.actor, onlyWith("answers", body), issueWrites)), { answers: true }) },
+      "/api/ticks/confirm": { POST: this.write((_, body): Promise<AnsweredTicks> => answered(OPERATIONS.issue_confirm_ticks.run(this.store, this.actor, onlyWith("ids", body), issueWrites)), { answers: true }) },
       "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),
       "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
       "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
@@ -308,7 +309,7 @@ export class DashboardRoutes {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
     return refusingPeriods(() => {
-      const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
+      const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.insights.today(tzOffset));
       const granularity = parseGranularity(params.get("by"));
       checkGranularity(granularity, [period]);
       return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity };
@@ -343,7 +344,7 @@ export class DashboardRoutes {
   /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
   private comparedWith(req: Request, tzOffset: number): ComparedWith {
     return this.chosenOf(req, (params) => {
-      const compared = parseComparedWith(params, this.queries.today(tzOffset));
+      const compared = parseComparedWith(params, this.queries.insights.today(tzOffset));
       checkGranularity(parseGranularity(params.get("by")), [compared.baseline, ...compared.later]);
       return compared;
     });
@@ -369,7 +370,7 @@ export class DashboardRoutes {
   }
 
   /** The list a pin read or change names in its path; one that is no list with pins is refused. */
-  private pinListOf(named: string): PagePinList {
+  private pinListOf(named: string): PinList {
     const list = PAGE_PIN_LISTS.find((candidate) => candidate === named);
     if (list === undefined) throw new HttpError(404, "not_found", `no list ${JSON.stringify(named)} to pin rows on; the lists are ${PAGE_PIN_LISTS.join(", ")}`);
     return list;

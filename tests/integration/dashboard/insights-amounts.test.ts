@@ -6,14 +6,13 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type InsightHosts, type InsightTokens } from "../../../src/dashboard/record/index.ts";
-import type { UsageAmount } from "../../../src/dashboard/record/insights.ts";
 import { type Actor, type Amount, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { pricedAt, unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { renderSteps } from "./api-fixtures.ts";
+import type { InsightHosts, InsightTokens, UsageAmount } from "../../../src/dashboard/answers/index.ts";
 
 setDefaultTimeout(30_000);
 

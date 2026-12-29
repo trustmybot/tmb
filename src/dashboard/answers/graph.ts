@@ -1,11 +1,19 @@
-// The code graph page's data types: what each of CodeGraphView's reads returns.
-import type { CallCounts, DatabaseDiagram, LanguageCount, SymbolCard } from "../../engine/index.ts";
+// What the code graph's reads answer: folders, files, functions, searches, databases, areas and concepts.
+
+/** The commit and the base branch that a graph read was made at. */
+export type GraphReadAt = { commit: string; baseBranch: string };
+
+/** A read of the graph as its route answers it. */
+export type GraphRead<T> = T & GraphReadAt;
+
+/** How many files are in one language; `language` is null for the files with none. */
+export type LanguageCount = { language: string | null; files: number };
 
 /**
  * A concept that passes through a file or a function: one of its anchors names it, or a function in
  * the file. `steps` are the places of those anchors among the concept's `of`, in order, from 1.
  */
-export type PassingConcept = { name: string; kind: string; status: string; steps: number[]; of: number };
+export type PassingConcept = { name: string; kind: ConceptKind; status: string; steps: number[]; of: number };
 
 /**
  * A child's area is its main area: for a file the first of its areas, for a folder the one main
@@ -27,7 +35,7 @@ export type TreeArea = { name: string; purpose: string; parent: string | null; s
  */
 export type TreeResult = { path: string; functions: number; children: TreeChild[]; edges: TreeEdge[]; areas: TreeArea[]; languages: LanguageCount[] };
 
-/** The kinds of a proven edge between two files: the call edges and imports. */
+/** The kinds of a proven edge between two files: the code graph package's call edges and imports. */
 export type FileEdgeKind = "calls" | "imports" | "runs" | "sources" | "instantiates" | "references";
 
 /** `src` and `dst` index `files`; `weight` counts the proven edges of `kind` from one file to the other. */
@@ -36,10 +44,13 @@ export type FileGraphEdge = { src: number; dst: number; kind: FileEdgeKind; weig
 /** Every file of the layer, its main area as its purpose ("" when none) and the concepts that pass through it, and the edges between files. */
 export type FileGraphResult = { files: { path: string; purpose: string; concepts: PassingConcept[] }[]; edges: FileGraphEdge[] };
 
+/** The calls written in a symbol by state: resolved to the repo's code, external, unresolved. */
+export type CallCounts = { resolved: number; external: number; unresolved: number };
+
 export type FileSymbol = {
   id: number;
   kind: string;
-  /** Its kind in the words of its own language (code-words.ts), as in every type below. */
+  /** Its kind in the words of its own language, as in every type below. */
   word: string;
   name: string;
   qualifiedName: string;
@@ -74,6 +85,20 @@ export type FileResult = {
 /** One caller or callee, listed once with its lines (the first few, and a count of the rest), and the id to open it by. */
 export type NodeRef = { id: number | null; qualifiedName: string; kind: string; word: string; path: string; lines: number[]; moreLines: number };
 
+/**
+ * The card the agents' lookup gives of the symbol, which the answer carries whole: here the parts read of it.
+ * `callees` are the references made in it, proven or not.
+ */
+export type FunctionCard = {
+  symbol: { kind: string; qualifiedName: string; path: string; startLine: number | null; endLine: number | null; signature: string; doc: string; exported: boolean };
+  callees: { name: string }[];
+  calls: CallCounts;
+  /** Set when some of its calls are unresolved. */
+  callsNote?: string;
+  /** Its areas, its main one first. */
+  areas?: string[];
+};
+
 export type FunctionResult = {
   id: number;
   name: string;
@@ -82,7 +107,7 @@ export type FunctionResult = {
   /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
   parentName: string | null;
   word: string;
-  card: SymbolCard;
+  card: FunctionCard;
   concepts: PassingConcept[];
   /** The concepts that pass through its file. */
   fileConcepts: PassingConcept[];
@@ -113,8 +138,22 @@ export type SearchResult = {
   outside?: { kind: "concept" | "area"; name: string }[];
 };
 
-/** One database's diagram as the page reads it: the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
-export type DiagramResult = { database: string | null; diagram: DatabaseDiagram; mermaid: string };
+/** A named database as the planner wrote it, with how many tables its statements create and whether its patterns hold no creating statement. */
+export type DatabaseSummary = { id: string; name: string; purpose: string; include: string[]; exclude: string[]; updatedAt: string; tables: number; noCreatingStatement: boolean };
+
+/** GET /api/graph/databases: the named databases, and how many tables are in none of them. */
+export type DatabasesResult = { databases: DatabaseSummary[]; tablesInNoDatabase: number };
+
+export type DiagramMark = "not_defined_in_repo" | "reshaped" | "stated_differently";
+export type DiagramColumn = { name: string; type: string; notNull: boolean; primaryKey: boolean };
+/** A table of a diagram; `defined` when a statement of the repo creates it. */
+export type DiagramTable = { name: string; defined: boolean; columns: DiagramColumn[]; marks: DiagramMark[] };
+/** A foreign key: the table that holds it and its columns, the table it references and the columns there ([] when none are written). */
+export type DiagramLink = { from: string; columns: string[]; to: string; referred: string[] };
+export type Diagram = { tables: DiagramTable[]; links: DiagramLink[] };
+
+/** GET /api/graph/database: one database's diagram, the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
+export type DiagramResult = { database: string | null; diagram: Diagram; mermaid: string };
 
 /** A folder or a file of the graph, as the page opens it. */
 export type GraphPlace = { dir: string } | { file: string };
@@ -137,16 +176,18 @@ export type AreaEntry = {
   status: string;
   statusReason: string | null;
   files: number;
-  concepts: { name: string; kind: string }[];
+  concepts: { name: string; kind: ConceptKind }[];
 };
 
 /** The areas, the built-in one last; `files` counts the whole repo's and `unplaced` those in no area. */
 export type AreasResult = { files: number; unplaced: number; areas: AreaEntry[] };
 
+export type ConceptKind = "flow" | "rule";
+
 /** One flow or rule: its steps in the order stored, and the main area of each step still there, each once. */
 export type ConceptEntry = {
   name: string;
-  kind: string;
+  kind: ConceptKind;
   body: string;
   /** `present` is false when the graph holds no such file. */
   designPage: { path: string; heading: string | null; present: boolean } | null;
@@ -155,8 +196,6 @@ export type ConceptEntry = {
   steps: CodeAnchor[];
   areas: string[];
 };
-
-export type ConceptsResult = { concepts: ConceptEntry[] };
 
 /** One area on the map: `files` counts its product files and those of the areas nested in it, `concepts` the concepts with a step in them. */
 export type AreaNode = { name: string; purpose: string; files: number; status: string; concepts: number };

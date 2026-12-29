@@ -17,7 +17,7 @@ test("an issue marked with the mapped label is waiting for triage, one with anot
     store.createIssue(human, { title: "Other", repoId, labels: ["bug"] });
     const db = new Database(record.path, { readonly: true });
     try {
-      const { waiting } = new RecordQueries(db).insightFlow(record.dir, { period: { from: null, to: "2100-01-01" }, filters: NO_FILTERS, tzOffset: 0 });
+      const { waiting } = new RecordQueries(db).insights.insightFlow(record.dir, { period: { from: null, to: "2100-01-01" }, filters: NO_FILTERS, tzOffset: 0 });
       expect(waiting.issues.rows.map((row) => row.name)).toEqual(["Own mark"]);
     } finally {
       db.close();
