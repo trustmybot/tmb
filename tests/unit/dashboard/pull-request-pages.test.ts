@@ -100,11 +100,23 @@ describe("the Pull Requests list", () => {
     const shown = queries.pullRequests().map((row) => [textOf(partOf(row, "title")), namesIn(partOf(row, "mark")), checksIn(row.id), linkedIn(row.id)]);
     expect(shown).toEqual([
       ["o/r#11", ["Open"], "Checks: |Failed|(2)", [["issue", "The goal| and 1 more"], ["task", "Own pull request"]]],
-      ["o/r#12", ["Draft"], "Checks: |Passed|1 failed check recorded", [["issue", "The goal"]]],
+      ["o/r#12", ["Draft"], "Checks: |Passed|1 failed earlier", [["issue", "The goal"]]],
       ["o/r#13", ["Merged"], "Checks: |Pending", [["issue", "The goal"]]],
       ["o/r#14", ["Closed"], null, []],
       ["o/r#15", ["Open"], null, [["unread", "Not read yet"]]],
     ]);
+  });
+
+  test("tells how the checks stand now and which failed before as two facts, each with its own icon and words on hover, and beside Failed a count alone", () => {
+    const facts = (checks: string | null, failed_checks: number) => partOf({ ...listed(ids.branch), checks, failed_checks }, "facts");
+    const passed = facts("success", 2);
+    expect(passed).toMatch(/<span title="How its checks on GitHub stand now"[^>]*>.*octicon-check".*Passed<\/span><\/span><span data-failed-earlier="" title="2 checks failed on it before now[^"]*"[^>]*><svg[^>]*octicon-history.*?<\/svg>2 failed earlier<\/span>/);
+    expect(facts("success", 0)).not.toContain("failed");
+    expect(spaced(facts(null, 1))).toContain("Checks: |1 failed earlier");
+    const failed = facts("failure", 2);
+    expect(spaced(failed)).toContain("Checks: |Failed|(2)");
+    expect(failed).toContain('octicon-x-circle"');
+    expect(failed).not.toContain("earlier");
   });
 
   test("its tabs are the button group with the selected one highlighted, plain counts and nothing in the head underlined", () => {
@@ -154,7 +166,7 @@ describe("the Pull Requests list", () => {
     const facts = partOf(listed(pullRequest(22, { checks: "success", closes: JSON.stringify([5]), closes_read: 1, remote_created_at: "2026-12-19T10:00:00Z", task_id: ids.plainTask, link_source: "tmb" })), "facts");
     expect(namesIn(facts)).toEqual(["Issue", "Task"]);
     expect(facts).toMatch(/<time dateTime="2026-12-19T10:00:00Z" title="Opened /);
-    expect(facts).toContain('title="How its checks on GitHub stand, and how many failed ones the record holds"');
+    expect(facts).toContain('title="How its checks on GitHub stand now"');
     expect(namesIn(partOf(listed(ids.unread), "facts"))).toEqual(["Linked to"]);
   });
 

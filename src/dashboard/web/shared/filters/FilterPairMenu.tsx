@@ -80,7 +80,9 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
     return { field, items, at, onTurn: (to: number) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value }) };
   };
   const wheels = open ? fields.map(wheelOf) : [];
-  const rowsShown = loopRows(wheels.map(({ items }) => items.length));
+  const rowsAtOpening = useRef<number | null>(null);
+  rowsAtOpening.current = open ? (rowsAtOpening.current ?? loopRows(wheels.map(({ items }) => items.length))) : null;
+  const rowsShown = rowsAtOpening.current ?? undefined;
 
   const TriggerIcon = first.icon;
   const dialogName = second ? `Filter by ${wheelsName(fields).toLowerCase()}` : filterName(first);

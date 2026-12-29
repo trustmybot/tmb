@@ -27,6 +27,7 @@ import {
   PLANNER_COLUMN,
   pullRequestStatus,
   type SortChoice,
+  StatusCircle,
   statusLook,
   type TabField,
   tabCounts,
@@ -40,7 +41,7 @@ import {
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { authorMark } from '../issues/index.ts';
-import { pullRequestName, pullRequestTitle, StatusIcon } from './looks.tsx';
+import { pullRequestName, pullRequestTitle } from './looks.tsx';
 import { LINKED_NAME, linkedMark, linkedTo, pullRequestRow } from './pullRequestRow.tsx';
 
 const ALL = 'all';
@@ -58,7 +59,7 @@ const startingAuthors = (rows: readonly Row[], account: string): readonly string
 
 /** The filters, in the order their buttons stand. */
 const pullRequestFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
-  { key: 'failed_check', label: 'Has a failed check', anyName: 'Any checks', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'], mark: (v) => (v === 'yes' ? <StatusIcon value="failed" /> : null) },
+  { key: 'failed_check', label: 'Has a failed check', anyName: 'Any checks', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'], mark: (v) => (v === 'yes' ? <StatusCircle status="failed" /> : null) },
   { key: 'linked_to', label: 'Linked to', anyName: 'Any link', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER, mark: linkedMark },
   { key: 'author', label: 'Author', icon: PersonIcon, multi: 'any', values: textValues('author'), noneLabel: 'No author', mark: authorMark, defaults: account === null ? [] : startingAuthors(rows, account) },
   intentField(intentsIn(rows)),

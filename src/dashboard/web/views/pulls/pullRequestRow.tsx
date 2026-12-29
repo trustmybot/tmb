@@ -76,7 +76,7 @@ const Facts = ({ row }: { row: Row }) => (
     {authorOf(row) !== null && authorCell(row)}
     <RelativeTime value={row['opened_at']} event="Opened" />
     {hasChecks(row) && (
-      <span data-row-checks="" className="inline-flex items-center" title="How its checks on GitHub stand, and how many failed ones the record holds">
+      <span data-row-checks="" className="inline-flex items-center">
         <span className="sr-only">Checks: </span>
         <ChecksCell row={row} />
       </span>

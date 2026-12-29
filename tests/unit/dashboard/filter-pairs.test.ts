@@ -375,6 +375,20 @@ describe("a filter's wheel pickers loop past both ends", () => {
     }
   });
 
+  test("the window keeps the rows it opened with while the wheels narrow each other, and settles them anew when it opens again", async () => {
+    const wide = range("type", 5).flatMap((type) => range("label", 5).map((label) => issue(`${type} ${label}`, { type, labels: [label] })));
+    const rows = [...wide, issue("lone", { type: "alone", labels: ["label1"] })];
+    const steps = (await paired("#/issues", [{ pair: PAIR, rowHeight: 30 }, { pair: PAIR, open: true }, { pair: PAIR, turn: "Type", to: "alone" }, { pair: PAIR, press: "ArrowDown", on: "Label" }, { pair: PAIR, press: "Home", on: "Type" }, { pair: PAIR, press: "Home", on: "Label" }, CLOSE], rows)).slice(2);
+    const [opened, narrowed, down, ...widened] = steps;
+    expect(steps.slice(0, 5).map((step) => wheel(step, "Label").inWindow!.length)).toEqual([5, 5, 5, 5, 5]);
+    expect(wheel(opened!, "Label").inWindow).not.toContain("");
+    expect(wheel(narrowed!, "Label").inWindow).toEqual(["", "", "Any label", "label1", ""]);
+    expect(wheel(down!, "Label").inWindow).toEqual(["", "Any label", "label1", "", ""]);
+    expect(wheel(widened[1]!, "Label").inWindow).not.toContain("");
+    const reopened = (await paired("#/issues?type=alone", [{ pair: PAIR, rowHeight: 30 }, { pair: PAIR, open: true }], rows)).at(-1)!;
+    expect(wheel(reopened, "Label").inWindow).toEqual(["", "Any label", "label1"]);
+  });
+
   test("the arrow keys go on past each end, and Home and End go to the first and the last option", async () => {
     const steps = await turned(9, 9, ["ArrowUp", "ArrowDown", "ArrowDown", "End", "ArrowDown", "End", "Home"].map(press));
     expect(steps.map((step) => wheel(step, "Type").selected)).toEqual([["Any type"], ["type8"], ["Any type"], ["type1"], ["type8"], ["Any type"], ["type8"], ["Any type"]]);

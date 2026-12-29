@@ -148,6 +148,21 @@ describe("the Tasks page", () => {
       expect(taskRow({ ...row, title: null }).name).toBe("Task t1");
     });
 
+    test("each state's mark is a hollow circle of 16 px with a shape of its own, named by the state's word, and the State filter shows the same one", () => {
+      const NAMES = { in_progress: "In progress", in_review: "In review", approved: "Approved", done: "Done", failed: "Failed", abandoned: "Abandoned" };
+      const { mark: filterMark } = fields.find((field) => field.key === "state") as Field & { mark(state: string): ReactElement };
+      const shapes = Object.entries(NAMES).map(([state, name]) => {
+        const mark = markup(taskRow({ ...TASKS[0]!, state }).mark);
+        expect(mark).toContain(`role="img" aria-label="${name}" title="${name}"`);
+        const [svg] = /<svg.*<\/svg>/s.exec(mark)!;
+        expect(svg).toMatch(/^<svg[^>]* width="16" height="16"/);
+        expect(svg).not.toMatch(/octicon-[\w-]*fill/);
+        expect(markup(filterMark(state))).toContain(svg);
+        return svg;
+      });
+      expect(new Set(shapes).size).toBe(shapes.length);
+    });
+
     test("says below it the kind, issue, pull request, branch, last check, agent runs and age, each named on hover", () => {
       const facts = factsOf(TASKS[0]!);
       expect([...facts.matchAll(/<span title="([^"]+)" class="inline-flex min-w-0/g)].map(([, name]) => name)).toEqual(["Kind", "Issue", "Pull request", "Branch", "Last check", "Agent runs of every role, check runs not counted"]);
@@ -343,7 +358,7 @@ describe("the Pull Requests page", () => {
     const [, opened] = await list(rows, "#/pulls", [{ pair: PAIR, open: true }]);
     const drawn = opened!.pairs[PAIR]!.wheels.map(({ label, items, marks }) => [label, items.map((item, i) => [item, /octicon-([\w-]+)/.exec(marks[i] ?? "")?.[1] ?? null])]);
     expect(drawn).toEqual([
-      ["Has a failed check", [["Any checks", null], ["Yes", "x-circle-fill"], ["No", null]]],
+      ["Has a failed check", [["Any checks", null], ["Yes", "x-circle"], ["No", null]]],
       ["Linked to", [["Any link", null], ["Task", "tasklist"], ["Issue", "issue-opened"], ["Not read yet", "link"], ["Nothing", null]]],
     ]);
   });

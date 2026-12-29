@@ -31,7 +31,7 @@ export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
 export { ARIA_SORT, SortIcon } from './SortIcon.tsx';
 export { CHIP_RADIUS } from './charts/series.ts';
-export { RelativeTime } from './RelativeTime.tsx';
+export { relativeText, RelativeTime, saidTime } from './RelativeTime.tsx';
 export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
 export { currentSection, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
 export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, type SettingsTrigger, useThemeMenuOpen } from './SettingsMenu.tsx';

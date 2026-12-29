@@ -3,19 +3,13 @@ import { ChecklistIcon, CodeIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, t
 import { Coins, Hash } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
-import { Badge, capitalized, type Column, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, PlannerTile, pullRequestStatus, type RowParts, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
+import { Badge, capitalized, type Column, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, PlannerTile, pullRequestStatus, type RowParts, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 import { AMOUNT_COLUMN, TOKENS_COLUMN } from './taskColumns.ts';
 
 const present = (value: unknown) => value !== null && value !== undefined && value !== '';
 
 export const taskName = (task: Row) => String(task['title'] || `Task ${String(task['id'])}`);
-
-/** A status's icon alone, in its colour. */
-function StatusShape({ status, size }: { status: unknown; size: number }) {
-  const { icon: StatusIcon, className } = taskState(status);
-  return <StatusIcon size={size} aria-hidden="true" className={className} />;
-}
 
 const KIND_ICONS: Readonly<Record<string, Icon>> = { code: CodeIcon, docs: FileIcon };
 
@@ -24,11 +18,16 @@ function KindShape({ kind }: { kind: string }) {
   return <KindIcon size={14} aria-hidden="true" className="shrink-0" />;
 }
 
+function DeliveryShape({ status }: { status: string }) {
+  const { icon: DeliveryIcon, className } = taskState(status);
+  return <DeliveryIcon size={14} aria-hidden="true" className={className} />;
+}
+
 /** What the rows draw for a filter's value, for its menu to show beside the value's name. */
-export const stateMark = (state: string) => <StatusShape status={state} size={14} />;
+export const stateMark = (state: string) => <StatusCircle status={state} />;
 export const kindMark = (kind: string) => <KindShape kind={kind} />;
 export const issueMark = () => <IssueOpenedIcon size={14} aria-hidden="true" />;
-export const deliveryMark = (delivery: string) => (delivery === 'none' ? <GitPullRequestIcon size={14} aria-hidden="true" /> : <StatusShape status={pullRequestStatus({ state: delivery })} size={14} />);
+export const deliveryMark = (delivery: string) => (delivery === 'none' ? <GitPullRequestIcon size={14} aria-hidden="true" /> : <DeliveryShape status={pullRequestStatus({ state: delivery })} />);
 
 /** One part of the second line: its icon, and what it is on hover and to a screen reader. */
 export const TaskFact = ({ name, icon, children }: { name: string; icon: ReactNode; children: ReactNode }) => (
@@ -121,7 +120,7 @@ export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): 
   return {
     mark: (
       <Named name={capitalized(String(task['state'] ?? ''))} data-task-state={String(task['state'] ?? '')}>
-        <StatusShape status={task['state']} size={16} />
+        <StatusCircle status={task['state']} />
       </Named>
     ),
     title: (

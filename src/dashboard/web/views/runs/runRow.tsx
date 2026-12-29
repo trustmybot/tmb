@@ -27,11 +27,11 @@ import {
   runAuthor,
   runModelText,
   RunTokens,
+  StatusCircle,
   statusLook,
   statusText,
-  taskState,
 } from '../../shared/index.ts';
-import { RelativeTime } from '../../ui/index.ts';
+import { relativeText, RelativeTime, saidTime } from '../../ui/index.ts';
 
 export type RunKind = 'run' | 'check' | 'remote_check';
 
@@ -79,12 +79,6 @@ export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remo
 /** A row the list's or the pins' read answers, in the list's own shape. */
 export const listedRow = (entry: RunListPage['rows'][number]): Row =>
   (entry.kind === 'remote_check' ? runsAndChecks([], [], [entry.row]) : entry.kind === 'run' ? runsAndChecks([entry.row], []) : runsAndChecks([], [entry.row]))[0]!;
-
-/** A status's icon in its colour; what stands beside it, or names it, says its word. */
-export function StatusShape({ status }: { status: unknown }) {
-  const { icon: StatusIcon, className } = taskState(status);
-  return <StatusIcon size={16} aria-hidden="true" className={className} />;
-}
 
 /** Who ran the row; null when it names no one. A check's maker is who recorded it. */
 function whoRan(r: Row): Author | null {
@@ -150,15 +144,23 @@ const Usage = ({ run }: { run: Row }) => (
   </>
 );
 
-/** What Overview says of a run besides. */
+/** Whether the run's end reads the same as its start, such as "8 hours ago"; its row then says both on the start's hover. */
+function endsAsStarted(run: Row): boolean {
+  if (durationOf(run) === null) return false;
+  const now = new Date();
+  const [started, ended] = [run['started_at'], run['ended_at']].map((at) => relativeText(new Date(String(at)), now));
+  return started === ended;
+}
+
+/** What Overview says of a run besides. A runner named as the run's role is left out, since the row says the role. */
 const Details = ({ run }: { run: Row }) => (
   <>
-    {run['ended_at'] ? (
+    {run['ended_at'] && !endsAsStarted(run) ? (
       <span>
         ended <RelativeTime value={run['ended_at']} />
       </span>
     ) : null}
-    {run['runner'] ? (
+    {run['runner'] && run['runner'] !== run['role'] ? (
       <Fact name="Runner" icon={TerminalIcon}>
         {String(run['runner'])}
       </Fact>
@@ -206,7 +208,7 @@ function Facts({ run, isDetailed }: { run: Row; isDetailed: boolean }) {
           {duration}
         </Fact>
       )}
-      {run['started_at'] ? <RelativeTime value={run['started_at']} event={isRemoteCheck(run) ? 'Ended' : 'Started'} /> : null}
+      {run['started_at'] ? <RelativeTime value={run['started_at']} event={isRemoteCheck(run) ? 'Ended' : 'Started'} more={isDetailed && endsAsStarted(run) ? `ended ${saidTime(new Date(String(run['ended_at'])))}` : undefined} /> : null}
       {isDetailed && <Details run={run} />}
       {isAgentRun(run) && (
         <span data-run-usage="below" className="flex basis-full flex-wrap items-baseline gap-x-3 gap-y-1 text-fg @min-[40rem]:hidden">
@@ -248,7 +250,7 @@ export const runRow = (run: Row, { isDetailed = false }: { isDetailed?: boolean 
   return {
     mark: (
       <Named name={capitalized(word)} data-run-status={String(run['status'])}>
-        <StatusShape status={run['status']} />
+        <StatusCircle status={run['status']} />
       </Named>
     ),
     title: <Title run={run} />,

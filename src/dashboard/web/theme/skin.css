@@ -1392,7 +1392,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   [data-list-header] .tmb-search {
     height: var(--tmb-bar-control);
   }
-  /* A tab group's row of tabs: one wider than its glass scrolls sideways in it, fading at each edge that hides more. */
+  /* A row of tabs, a tab group's or a page's own on a narrow screen: one wider than its place scrolls sideways in it, with no scroll bar, fading at each edge that hides more. */
   .tmb-segments {
     --tmb-segments-before: 0px;
     --tmb-segments-after: 0px;

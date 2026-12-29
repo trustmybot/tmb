@@ -15,7 +15,7 @@ const LOOP_ROWS_FEW = 3;
 /** How many rows a looping wheel picker repeats above and below its options: enough for one turn, since the scroll place moves back to the options only as it rests or nears an end. */
 const REPEATED_ROWS = 30;
 
-/** The rows a menu of looping wheel pickers shows, from how many options each has, so that none is seen twice at once. */
+/** The rows a menu of looping wheel pickers shows, from how many options each has, so that none is seen twice at once. Settled as the menu opens: a wheel picker narrowed later to fewer options than rows shows them once each. */
 export const loopRows = (optionCounts: readonly number[]) => (optionCounts.every((count) => count >= LOOP_ROWS) ? LOOP_ROWS : LOOP_ROWS_FEW);
 
 const wrapped = (index: number, count: number) => ((index % count) + count) % count;

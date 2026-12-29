@@ -38,13 +38,37 @@ describe("a run's row", () => {
       runRow: (row: object, options?: { isDetailed: boolean }) => RunRow;
       runsAndChecks: (runs: object[], checks: object[]) => object[];
     };
-    const [run] = runsAndChecks([RUN], []);
+    const [run] = runsAndChecks([{ ...RUN, ended_at: "2026-01-02T10:30:00Z" }], []);
     const said = (isDetailed: boolean) => textOf(renderToStaticMarkup(runRow(run!, { isDetailed }).facts));
-    for (const words of ["worker", "Why it stopped: timeout", "Model: gpt-x", "Codex", "Duration: 30 min"]) for (const isDetailed of [true, false]) expect(said(isDetailed).toLowerCase()).toContain(words.toLowerCase());
+    for (const words of ["worker", "Why it stopped: timeout", "Model: gpt-x", "Codex", "Duration: 24.5 h"]) for (const isDetailed of [true, false]) expect(said(isDetailed).toLowerCase()).toContain(words.toLowerCase());
     const ended = /ended (on|\d)/;
     expect(said(true)).toMatch(ended);
     for (const words of ["Runner: tmux", "Tool calls: 1,234"]) expect(said(true)).toContain(words);
     expect(said(false)).not.toMatch(ended);
     expect(said(false)).not.toMatch(/Runner|Tool calls/);
+  });
+
+  test("says neither the role nor the time twice: a runner named as the role and an end that reads as the start are left out, and the start's hover keeps both times", async () => {
+    const { runRow, runsAndChecks } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "runRow.tsx"))) as {
+      runRow: (row: object, options?: { isDetailed: boolean }) => RunRow;
+      runsAndChecks: (runs: object[], checks: object[]) => object[];
+    };
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const factsOf = (run: object, isDetailed = true) => renderToStaticMarkup(runRow(runsAndChecks([{ ...RUN, ...run }], [])[0]!, { isDetailed }).facts);
+    const hovers = (html: string) => [...html.matchAll(/<time [^>]*title="([^"]*)"/g)].map(([, title]) => title);
+
+    const same = factsOf({ runner: "worker", started_at: hoursAgo(8.8), ended_at: hoursAgo(8.2) });
+    expect(textOf(same)).not.toContain("Runner");
+    expect(hovers(same)).toEqual([expect.stringMatching(/^Started 8 hours ago, .+; ended .+/)]);
+    expect(same.match(/<span aria-hidden="true">8 hours ago<\/span>/g)).toHaveLength(1);
+
+    const apart = factsOf({ started_at: hoursAgo(8.5), ended_at: hoursAgo(3.5) });
+    expect(textOf(apart)).toContain("Runner: tmux");
+    expect(textOf(apart)).toContain("ended 3 hours ago");
+    expect(hovers(apart)).toHaveLength(2);
+
+    const running = factsOf({ started_at: hoursAgo(8.5), ended_at: null, outcome: null });
+    expect(hovers(running)).toEqual([expect.not.stringContaining("ended")]);
+    expect(hovers(factsOf({ started_at: hoursAgo(8.8), ended_at: hoursAgo(8.2) }, false))).toEqual([expect.not.stringContaining("ended")]);
   });
 });

@@ -3642,7 +3642,7 @@ export class RecordQueries {
       tasks_by_state: this.allIn(repo, "SELECT t.state, count(*) AS count FROM tasks t", TASK_IN_REPO, [], "GROUP BY t.state ORDER BY t.state"),
       tasks_in_no_pull_request: this.tasksInNoPullRequest(repo),
       open_runs: this.countIn(repo, RUN_FROM, RUN_IN_REPO, ["r.ended_at IS NULL"]),
-      recent_runs: this.runs(RECENT_RUNS, repo),
+      recent_runs: this.withDeliveries(this.runs(RECENT_RUNS, repo)),
     };
   }
 

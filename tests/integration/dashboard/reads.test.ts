@@ -287,6 +287,18 @@ describe("who made a row", () => {
     expect(one(runs, made.workerRun)).toMatchObject({ role: "worker", author_session: null });
   });
 
+  test("a review of a whole branch carries what it covered in the Overview's recent runs as in the run list", async () => {
+    const run = onRecordAt(projectDir(), (store) => {
+      const reviewer: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
+      return store.appendRun(reviewer, { role: "reviewer", featureId: ids.featureId, startedAt: new Date().toISOString() });
+    }, false);
+    const { recent_runs } = await api<Summary>("summary");
+    const { rows } = await api<{ rows: { row: Row }[] }>("run-list");
+    const listed = rows.find(({ row }) => row.id === run)!.row;
+    expect(listed).toMatchObject({ delivery: { tasks: 1, issues: [{ id: ids.issueId }] } });
+    expect(recent_runs.find((row) => row.id === run)).toEqual(listed);
+  });
+
   test("a run and what its agent recorded carry the maker of its model, whoever served it, and the API that billed it, and a planner's session whether the API bills it", async () => {
     const made = onRecordAt(projectDir(), (store) => {
       const planner: Actor = { kind: "agent", role: "planner", host: "codex", session: store.openSession({ host: "codex", hostSessionId: "by-api", role: "planner", billing: "api" }) };

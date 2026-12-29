@@ -6,7 +6,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement } from "react";
+import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 setDefaultTimeout(30_000);
@@ -721,4 +721,12 @@ test("a tab group wider than its place scrolls sideways with no scrollbar drawn 
   expect(SKIN).toMatch(/\.tmb-segments \{[^}]*overflow: auto hidden;[^}]*scrollbar-width: none;/);
   expect(SKIN).toMatch(/\.tmb-segments::-webkit-scrollbar \{\s*display: none;/);
   expect(SKIN).toMatch(/\.tmb-segments:is\(\[data-more-before\], \[data-more-after\]\) \{\s*mask-image: linear-gradient/);
+});
+
+test("the page tabs of a narrow screen scroll in the same row as a tab group, so no scroll bar stands under them", async () => {
+  const { SideTabRow } = (await import(path.join(WEB, "ui", "SideNav.tsx"))) as { SideTabRow: ComponentType<{ label: string; tabs: unknown[]; active: string; hrefOf: (key: string) => string }> };
+  const row = renderToStaticMarkup(createElement(SideTabRow, { label: "Pages", tabs: [["tasks", "Tasks", () => null]], active: "tasks", hrefOf: (key) => `#/${key}` }));
+  const classes = /<nav[^>]*class="([^"]*)"/.exec(row)![1]!.split(" ");
+  expect(classes).toContain("tmb-segments");
+  expect(classes.filter((name) => name.startsWith("overflow"))).toEqual([]);
 });

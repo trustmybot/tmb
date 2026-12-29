@@ -3,6 +3,7 @@
 // or touch screen a row in the page that scrolls sideways inside itself. The tiles do not magnify, since a growing tile would reach over the cards and be cut where the dock scrolls.
 import { type RefObject, useEffect, useRef } from 'react';
 import { HidingDock } from './HidingDock.tsx';
+import { useOverflow } from './MoreCue.tsx';
 import { COMPACT_NAV_QUERY, type NavTab, type TabHref, useMediaQuery } from './PageNav.tsx';
 
 type SideNavProps = { label: string; tabs: readonly NavTab[]; active: string; hrefOf: TabHref };
@@ -37,8 +38,9 @@ export function SideDock({ label, tabs, active, hrefOf }: SideNavProps) {
 export function SideTabRow({ label, tabs, active, hrefOf }: SideNavProps) {
   const nav = useRef<HTMLElement>(null);
   useCurrentInView(nav, active);
+  const overflow = useOverflow(nav);
   return (
-    <nav ref={nav} aria-label={label} data-tour="sections-dock" className="relative flex max-w-full gap-1 overflow-x-auto p-1">
+    <nav ref={nav} aria-label={label} data-tour="sections-dock" data-more-before={overflow.before ? '' : undefined} data-more-after={overflow.after ? '' : undefined} className="tmb-segments relative flex max-w-full gap-1 p-1">
       {tabs.map(([key, name, TabIcon]) => (
         <a
           key={key}
