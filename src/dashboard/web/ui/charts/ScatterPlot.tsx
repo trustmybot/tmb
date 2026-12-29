@@ -1,13 +1,13 @@
 // Two measures of many items against each other, each item a point on two log axes, linking to its
 // page. A point's shape and fill say its group, keyed in words, and points with the same count on
 // the x axis stand side by side while their column has room. The chart is one tab stop: the arrow
-// keys move between its points. A point is one path; the one link of the chart lies over the point the
-// mouse or the keyboard is at.
+// keys move between its points. A point is one path; the chart's two links at most lie over
+// the points the keyboard and the mouse are at.
 import { scaleLog } from '@visx/scale';
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { logTicks } from './BoxPlot.tsx';
-import { ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Mark, steppedTo, textWidth, useTip } from './parts.tsx';
+import { ChartFrame, ChartSvg, LABEL_CLASS, Mark, steppedTo, textWidth, TipBox } from './parts.tsx';
 import { defaultFormat, AXIS_LABEL_GAP } from './series.ts';
 
 const PLOT = 260;
@@ -140,73 +140,70 @@ interface PointedPlotProps {
   children: ReactNode;
 }
 
-/** The plot with its one link and tooltip. The link is at the point under the mouse, else at the one the keyboard reached. */
+/** The points in use, each by its key, as new data can move a point among the others. */
+interface PointsInUse {
+  /** The point Tab stops at; the first one while null. */
+  reached: string | null;
+  hovered: string | null;
+  tipped: string | null;
+}
+
+/** The plot with its links and tooltip: a link at the point the keyboard reached, and over it one at the point under the mouse, where that is another. */
 function PointedPlot({ label, points, width, height, children }: PointedPlotProps) {
-  const { tip, show, hide } = useTip();
   const box = useRef<HTMLDivElement>(null);
   const { placeOf, forget } = usePictureBox(box, width, height);
   const find = useMemo(() => pointFinder(points), [points]);
-  const [reached, reach] = useState(0);
-  const [hovered, setHovered] = useState<number | null>(null);
-  /** Counts the moves by key: each draws a new link to take the focus, so that a screen reader reads the point it came to. */
-  const [steps, setSteps] = useState(0);
-  const current = Math.min(reached, points.length - 1);
-  const linked = hovered !== null && hovered < points.length ? hovered : current;
-  const point = points[linked];
-  const tipAt = (i: number) => {
-    const { at, label: name, words } = points[i]!;
-    return { x: Math.min(Math.max(at.x, width / 3), (2 * width) / 3), y: at.y - SHAPE, text: `${name}: ${words}` };
-  };
+  const places = useMemo(() => new Map(points.map(({ key }, i) => [key, i])), [points]);
+  const [inUse, setInUse] = useState<PointsInUse>({ reached: null, hovered: null, tipped: null });
+  const held = (key: string | null) => (key !== null && places.has(key) ? key : null);
+  const { reached, hovered, tipped } = { reached: held(inUse.reached), hovered: held(inUse.hovered), tipped: held(inUse.tipped) };
+  // Forgotten, so that a point that comes back finds no tooltip waiting for it.
+  if (reached !== inUse.reached || hovered !== inUse.hovered || tipped !== inUse.tipped) setInUse({ reached, hovered, tipped });
+  const use = (change: Partial<PointsInUse>) => setInUse((now) => ({ ...now, ...change }));
+  const pointOf = (key: string | null) => (key === null ? undefined : points[places.get(key)!]);
+  const stop = pointOf(reached) ?? points[0];
+  const under = pointOf(hovered);
+  const links = [stop, under === stop ? undefined : under].filter((point) => point !== undefined);
+  const named = pointOf(tipped);
+  const tip = named ? { x: Math.min(Math.max(named.at.x, width / 3), (2 * width) / 3), y: named.at.y - SHAPE, text: `${named.label}: ${named.words}` } : null;
 
-  const hover = (found: number | null) => {
+  const hover = (key: string | null) => {
     // At once, so that a press or a tap that follows the move already meets the point's own link.
-    if (found !== hovered) flushSync(() => setHovered(found));
+    if (key !== hovered) flushSync(() => use({ hovered: key, tipped: key }));
   };
-  const findAt = (e: MouseEvent) => {
+  const onMove = (e: MouseEvent) => {
     const { x, y } = placeOf(e);
-    return find(x, y);
-  };
-  const onMouseMove = (e: MouseEvent) => {
-    const found = findAt(e);
-    hover(found);
-    if (found === null) hide();
-    else show(tipAt(found));
+    const found = find(x, y);
+    hover(found === null ? null : points[found]!.key);
   };
   const onMouseLeave = () => {
     forget();
     hover(null);
-    hide();
-  };
-  const onFocus = () => {
-    setHovered(null);
-    show(tipAt(current));
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    const to = steppedTo(e.key, current, points.length);
+    const to = steppedTo(e.key, stop ? places.get(stop.key)! : 0, points.length);
     if (to === null) return;
     e.preventDefault();
-    flushSync(() => {
-      reach(to);
-      setHovered(null);
-      setSteps(steps + 1);
-    });
+    flushSync(() => use({ reached: points[to]!.key }));
     box.current!.querySelector<SVGElement>('[data-mark]')!.focus();
   };
 
   return (
-    <div ref={box} className="relative" onPointerDown={(e) => hover(findAt(e))} onMouseMove={onMouseMove} onMouseLeave={onMouseLeave}>
+    <div ref={box} className="relative" onPointerDown={onMove} onMouseMove={onMove} onMouseLeave={onMouseLeave}>
       <ChartSvg label={label} width={width} height={height} focusable={points.length > 0}>
         {children}
-        {point && (
-          <g onMouseDown={() => reach(linked)} onFocus={onFocus} onBlur={hide} onKeyDown={onKeyDown}>
-            <Mark key={steps} words={`${point.label}: ${point.words}`} href={point.href} tip={point.at}>
-              <rect x={point.at.x - HIT} y={point.at.y - HIT} width={2 * HIT} height={2 * HIT} style={{ fill: 'transparent' }} />
-              <path data-shape="" d={point.shape.path(point.at.x, point.at.y)} style={point.shape.style} strokeWidth={1.5} className="[:not(:focus-visible)>&]:opacity-0" />
-            </Mark>
-          </g>
-        )}
+        <g onKeyDown={onKeyDown}>
+          {links.map(({ key, label: name, words, href, at, shape }) => (
+            <g key={key} onFocus={() => use({ reached: key, tipped: key })} onBlur={() => use({ tipped: null })}>
+              <Mark words={`${name}: ${words}`} href={href} tip={at} tabIndex={key === stop?.key ? 0 : -1}>
+                <rect x={at.x - HIT} y={at.y - HIT} width={2 * HIT} height={2 * HIT} style={{ fill: 'transparent' }} />
+                <path data-shape="" d={shape.path(at.x, at.y)} style={shape.style} strokeWidth={1.5} className="[:not(:focus-visible)>&]:opacity-0" />
+              </Mark>
+            </g>
+          ))}
+        </g>
       </ChartSvg>
-      <ChartTip tip={tip} />
+      <TipBox tip={tip} />
     </div>
   );
 }

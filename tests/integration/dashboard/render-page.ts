@@ -4,11 +4,12 @@
 // gives each such file a fresh React.
 //
 // Usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']
-// A step is { hash, texts, selectors, press, fill, keys }: the page goes to `hash`, clicks what each `press`
+// A step is { hash, wheel, texts, selectors, press, fill, keys }: the page goes to `hash`, where with `wheel` the reader turns
+// the mouse wheel as soon as the page has scrolled to something, clicks what each `press`
 // selector names, types each `fill` value into the field its selector names and leaves the field, as a
 // person would, or with `pressOutside` presses the page beside it, presses each of `keys` in the field its selector names, then waits until it shows every text and
 // every read it started has answered and been drawn, and reports its text, every aria-label it
-// holds, each link that has one with its address, the API paths it has read so far, its address, the text of each element it scrolled to and, for each selector, the text of each
+// holds, each link that has one with its address, the API paths it has read so far, its address, the text of each element it scrolled to, what the page showed at its last scroll and, for each selector, the text of each
 // element it matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -16,8 +17,8 @@ import path from "node:path";
 import { printReport } from "../../lib/print-report.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
-export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[] };
+export type RenderStep = { hash: string; wheel?: true; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
+export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[]; textAtLastScroll: string | null };
 
 type Found = { textContent: string | null; getAttribute(name: string): string | null };
 type Field = Found & { value: string; focus(): void; blur(): void; click(): void; closest(selector: string): Found | null; dispatchEvent(event: Event): boolean };
@@ -56,11 +57,17 @@ async function main(): Promise<void> {
   const turn = newsTurn(client);
   const out: RenderedStep[] = [];
   let scrolledTo: Found[] = [];
+  let textAtLastScroll: string | null = null;
+  let turnsWheel = false;
   (globalThis as unknown as { Element: { prototype: { scrollIntoView(this: Found): void } } }).Element.prototype.scrollIntoView = function () {
     scrolledTo.push(this);
+    textAtLastScroll = page.textContent;
+    if (turnsWheel) page.dispatchEvent(new Event("wheel", { bubbles: true }));
   };
   for (const step of steps) {
     scrolledTo = [];
+    textAtLastScroll = null;
+    turnsWheel = step.wheel === true;
     dom.window.location.hash = step.hash;
     const deadline = Date.now() + DEADLINE_MS;
     const shown = async (selector: string): Promise<Field> => {
@@ -103,7 +110,7 @@ async function main(): Promise<void> {
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(page.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(page.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
     const links = Array.from(page.querySelectorAll("a[href][aria-label]"), (e) => ({ name: e.getAttribute("aria-label") ?? "", href: e.getAttribute("href") ?? "" }));
-    out.push({ text: page.textContent ?? "", found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? "") });
+    out.push({ text: page.textContent ?? "", found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? ""), textAtLastScroll });
   }
   await printReport(out);
 }

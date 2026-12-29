@@ -275,6 +275,16 @@ describe("the Insights page", () => {
     }
   });
 
+  test("a link to a card in another section is followed until the section's cards have loaded, or the reader scrolls", () => {
+    const summary = { hash: "#/insights/summary", texts: ["Summary shows up to 6 periods"] };
+    const card = { hash: "#/insights/quality?section=run-outcomes", texts: ["Runs by outcome"] };
+    const [, followed] = render([summary, card]);
+    expect(followed!.scrolledTo.at(-1)).toStartWith("Runs by outcome");
+    expect(followed!.textAtLastScroll).toBe(followed!.text);
+    const [, left] = render([summary, { ...card, wheel: true }]);
+    expect(left!.scrolledTo).toHaveLength(1);
+  });
+
   test("main session attribution is visible in Insights and Overview", () => {
     expect(words(models)).toContain("Main session · planner · planner-model");
   });

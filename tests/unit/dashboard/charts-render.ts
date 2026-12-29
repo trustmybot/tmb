@@ -5,7 +5,7 @@
 // motion: the bars' scale on first show, and through a re-render with new data once they have grown.
 // calm: the same under reduced motion. card: a ChartCard's menu, table view, focus and CSV download.
 // rows: the rows a long bar list draws as the page scrolls, takes the focus and prints.
-// scatter: the point a scatter plot's one link lies over as the mouse and the keys move.
+// scatter: the points a scatter plot's links lie over as the mouse and the keys move and its data changes.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { printReport } from "../../lib/print-report.ts";
@@ -14,10 +14,10 @@ export type MotionReport = { firstShow: string[]; grown: string[]; afterNewData:
 export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; byTokens: { sorts: (string | null)[]; arrow: string; first: (string | null)[] }[]; cues: { wide: string[]; scrolled: string[]; atEnd: string[]; fits: string[] }; csv: string | null; fileName: string | null };
 /** The rows drawn, by key, and the transform of each one's bar. */
 export type DrawnRows = { keys: string[]; bars: Record<string, string>; height: string | null };
-export type RowsReport = { short: string[]; top: DrawnRows; middle: DrawnRows; back: DrawnRows; focused: DrawnRows; focusKept: boolean; printing: number; ungrown: number; printed: number; places: Record<string, string | null>; noStops: string[]; diverging: DrawnRows };
-/** The one link: where it leads, what it says, the tooltip shown, and how many links there are. */
-export type LinkAt = { href: string | null; label: string | null; tip: string | null; links: number; hasFocus: boolean };
-export type ScatterReport = { rest: LinkAt; hovered: LinkAt; overlap: LinkAt; left: LinkAt; pressed: LinkAt; keys: Record<string, LinkAt>; pointsRedrawn: number; boxReads: number };
+export type RowsReport = { short: string[]; top: DrawnRows; middle: DrawnRows; back: DrawnRows; focused: DrawnRows; focusKept: boolean; printing: number; ungrown: number; printed: number; places: Record<string, string | null>; noStops: string[]; diverging: DrawnRows; tips: Record<"onBar" | "rowGone" | "onLast" | "otherRowGone", string | null> };
+/** The link Tab stops at, the link under the mouse, the tooltip shown, and whether the first has the focus. */
+export type LinkAt = { stop: string | null; pressed: string | null; tip: string | null; links: number; hasFocus: boolean };
+export type ScatterReport = { rest: LinkAt; hovered: LinkAt; overlap: LinkAt; left: LinkAt; pressed: LinkAt; keys: Record<string, LinkAt>; data: Record<"apart" | "shifted" | "hoveredGone" | "hoveredBack" | "focused" | "focusedGone" | "focusedBack", LinkAt>; pointsRedrawn: number; boxReads: number };
 
 const UI = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts");
 const mode = process.argv[2] ?? "motion";
@@ -195,13 +195,27 @@ async function rows(): Promise<RowsReport> {
   await act(async () => void page.dispatchEvent(new Event("afterprint")));
   const printed = keys().length;
   await scrollTo(0);
+  const tip = () => document.querySelector("[role=tooltip]")?.textContent ?? null;
+  const enter = (key: string) => act(async () => void document.querySelector(`[data-item=${key}] [tabindex]`)!.dispatchEvent(new page.MouseEvent("mouseover", { bubbles: true })));
+  await show(list(1000), "tips");
+  await enter("r10");
+  const onBar = tip();
+  await scrollTo(500 * ROW_PX);
+  const rowGone = tip();
+  await scrollTo(0);
+  await enter("r10");
+  await enter("r999");
+  const onLast = tip();
+  await scrollTo(500 * ROW_PX);
+  const tips = { onBar, rowGone, onLast, otherRowGone: tip() };
+  await scrollTo(0);
   await show(list(1000, {}, (i) => (i > 700 || (i > 300 && i < 400) ? { value: 0 } : {})), "zeros");
   await scrollTo(300 * ROW_PX);
   await act(async () => (document.querySelector("[data-item=r300] [tabindex]") as unknown as { focus(): void }).focus());
   await scrollTo(0);
   const noStops = keys();
   await show(list(1000, { diverging: true }), "diverging");
-  return { short, top, middle, back, focused, focusKept, printing, ungrown, printed, places, noStops, diverging: drawn() };
+  return { short, top, middle, back, focused, focusKept, printing, ungrown, printed, places, noStops, diverging: drawn(), tips };
 }
 
 async function scatter(): Promise<ScatterReport> {
@@ -213,10 +227,14 @@ async function scatter(): Promise<ScatterReport> {
   const point = (key: string, x: number, y: number) => ({ key, label: `Task ${key}`, x, y, group: "ok", href: `#/tasks/${key}`, words: `${x} runs` });
   // b and c stand a little apart, their hit areas over each other.
   const points = [point("a", 1, 10), point("b", 10, 1000), point("c", 10.4, 1000), point("d", 1000, 100)];
-  await act(async () => app.render(createElement(ui.ScatterPlot, { label: "Runs", points, groups: [{ key: "ok", label: "ok" }], xLabel: "runs", yLabel: "tokens" })));
+  const show = (shown: typeof points) => act(async () => app.render(createElement(ui.ScatterPlot, { label: "Runs", points: shown, groups: [{ key: "ok", label: "ok" }], xLabel: "runs", yLabel: "tokens" })));
+  await show(points);
   const plot = document.querySelector("svg[role=group]")!;
-  const link = () => document.querySelector("[data-mark]")!;
-  const now = (): LinkAt => ({ href: link().getAttribute("href"), label: link().getAttribute("aria-label"), tip: document.querySelector("[role=tooltip]")?.textContent ?? null, links: document.querySelectorAll("svg[role=group] a").length, hasFocus: document.activeElement === link() });
+  const stop = () => document.querySelector("[data-mark][tabindex='0']")!;
+  /** The link drawn last, which lies over any other. */
+  const topLink = () => [...document.querySelectorAll("[data-mark]")].at(-1)!;
+  const nameOf = (link: El) => (link.getAttribute("aria-label")!.startsWith(`Task ${link.getAttribute("href")!.split("/").at(-1)}: `) ? link.getAttribute("href") : null);
+  const now = (): LinkAt => ({ stop: nameOf(stop()), pressed: nameOf(topLink()), tip: document.querySelector("[role=tooltip]")?.textContent ?? null, links: document.querySelectorAll("svg[role=group] a").length, hasFocus: document.activeElement === stop() });
   const placeOf = (key: string) => {
     const [, startX, y] = /^M([\d.]+) ([\d.]+)A/.exec(document.querySelector(`[data-scatter-point=${key}]`)!.getAttribute("d")!)!;
     return { x: Number(startX) + 5, y: Number(y) };
@@ -237,16 +255,34 @@ async function scatter(): Promise<ScatterReport> {
   const left = now();
   const reads = boxReads;
   await mouse("mousemove", d.x, d.y);
-  await act(async () => void link().dispatchEvent(new page.MouseEvent("mousedown", { bubbles: true })));
-  await act(async () => (link() as unknown as { focus(): void }).focus());
+  await act(async () => void topLink().dispatchEvent(new page.MouseEvent("mousedown", { bubbles: true })));
+  await act(async () => (topLink() as unknown as { focus(): void }).focus());
   const pressed = now();
   const keys: Record<string, LinkAt> = {};
   for (const key of ["Home", "ArrowRight", "ArrowDown", "ArrowLeft", "End"]) {
-    await act(async () => void link().dispatchEvent(new page.KeyboardEvent("keydown", { key, bubbles: true })));
+    await act(async () => void stop().dispatchEvent(new page.KeyboardEvent("keydown", { key, bubbles: true })));
     keys[key] = now();
   }
   await act(async () => sleep(0));
-  return { rest, hovered, overlap, left, pressed, keys, pointsRedrawn: pointsRedrawn + [...document.querySelectorAll("[data-scatter-point]")].filter((el, i) => el !== drawnBefore[i]).length, boxReads: reads };
+  const redrawnByMoves = pointsRedrawn + [...document.querySelectorAll("[data-scatter-point]")].filter((el, i) => el !== drawnBefore[i]).length;
+
+  const [bLeft, cLeft] = [b.x - 8, c.x - 8];
+  await mouse("mousemove", (bLeft + cLeft) / 2, b.y);
+  const apart = now();
+  const more = [point("e", 30, 9000), ...points.map((held) => (held.key === "b" ? { ...held, words: "11 runs" } : held))];
+  await show(more);
+  const shifted = now();
+  await show(more.filter(({ key }) => key !== "b"));
+  const hoveredGone = now();
+  await show(points);
+  const hoveredBack = now();
+  await act(async () => void stop().dispatchEvent(new page.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+  const focused = now();
+  await show(points.filter(({ key }) => key !== "c"));
+  const focusedGone = now();
+  await show(points);
+  const focusedBack = now();
+  return { rest, hovered, overlap, left, pressed, keys, data: { apart, shifted, hoveredGone, hoveredBack, focused, focusedGone, focusedBack }, pointsRedrawn: redrawnByMoves, boxReads: reads };
 }
 
 const MODES: Record<string, () => Promise<unknown>> = { card, rows, scatter };

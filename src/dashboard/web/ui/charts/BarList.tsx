@@ -87,7 +87,7 @@ interface SharedPlan {
   mono: boolean;
   growth: RowGrowth;
   show: (tip: Tip) => void;
-  hide: () => void;
+  hide: (of?: Tip) => void;
 }
 
 interface PlacedRow<Plan> {

@@ -467,23 +467,37 @@ describe("ScatterPlot", () => {
   describe("on the page", () => {
     let report: ScatterReport;
     beforeAll(async () => void (report = await rendered<ScatterReport>("scatter")));
-    const leadsTo = (key: string) => ({ href: `#/tasks/${key}`, label: expect.stringContaining(`Task ${key}: `), links: 1 });
+    const linksTo = (stop: string, pressed = stop) => ({ stop: `#/tasks/${stop}`, pressed: `#/tasks/${pressed}`, links: stop === pressed ? 1 : 2 });
 
-    test("the one link lies over the point whose hit area holds the pointer, with its tooltip, and goes back when none does", () => {
-      expect(report.rest).toMatchObject({ ...leadsTo("a"), tip: null });
-      expect(report.hovered).toMatchObject({ ...leadsTo("d"), tip: "Task d: 1000 runs" });
-      expect(report.left).toMatchObject({ ...leadsTo("a"), tip: null });
+    test("a second link lies over the point whose hit area holds the pointer, with its tooltip, and goes when none does", () => {
+      expect(report.rest).toMatchObject({ ...linksTo("a"), tip: null });
+      expect(report.hovered).toMatchObject({ ...linksTo("a", "d"), tip: "Task d: 1000 runs" });
+      expect(report.left).toMatchObject({ ...linksTo("a"), tip: null });
     });
 
     test("of two points whose hit areas overlap, the later one is linked", () => {
-      expect(report.overlap).toMatchObject(leadsTo("c"));
+      expect(report.overlap).toMatchObject(linksTo("a", "c"));
     });
 
     test("a press gives the point the focus, and the arrow keys, Home and End move the link, its tooltip and the focus", () => {
-      expect(report.pressed).toMatchObject({ ...leadsTo("d"), hasFocus: true });
+      expect(report.pressed).toMatchObject({ ...linksTo("d"), hasFocus: true });
       for (const [key, point] of Object.entries({ Home: "a", ArrowRight: "b", ArrowDown: "c", ArrowLeft: "b", End: "d" })) {
-        expect(report.keys[key]).toMatchObject({ ...leadsTo(point), tip: expect.stringContaining(`Task ${point}: `), hasFocus: true });
+        expect(report.keys[key]).toMatchObject({ ...linksTo(point, "d"), tip: expect.stringContaining(`Task ${point}: `), hasFocus: true });
       }
+    });
+
+    test("with the focus on one point and the mouse over another, Enter opens the first and a press the second", () => {
+      expect(report.data.apart).toMatchObject({ ...linksTo("d", "b"), tip: "Task b: 10 runs", hasFocus: true });
+    });
+
+    test("new data leaves the focus, the tooltip and the links on their points, wherever these stand among the others", () => {
+      expect(report.data.shifted).toMatchObject({ ...linksTo("d", "b"), tip: "Task b: 11 runs", hasFocus: true });
+    });
+
+    test("a point that is gone gives up the tooltip and the focus, and takes neither back when it returns", () => {
+      for (const at of [report.data.hoveredGone, report.data.hoveredBack]) expect(at).toMatchObject({ ...linksTo("d"), tip: null, hasFocus: true });
+      expect(report.data.focused).toMatchObject({ ...linksTo("c"), tip: "Task c: 10.4 runs", hasFocus: true });
+      for (const at of [report.data.focusedGone, report.data.focusedBack]) expect(at).toMatchObject({ ...linksTo("a"), tip: null, hasFocus: false });
     });
 
     test("moving over the chart draws no point again and asks once where the picture stands", () => {
@@ -514,6 +528,10 @@ describe("a long BarList draws the rows near the window alone", () => {
   test("the row with the focus keeps it wherever the page is, with its neighbours", () => {
     expect(report.focusKept).toBe(true);
     expect(report.focused.keys.slice(-4)).toEqual(["r499", "r500", "r501", "r999"]);
+  });
+
+  test("a tooltip goes with its row, and stays when another row goes", () => {
+    expect(report.tips).toEqual({ onBar: "row 10: 990", rowGone: null, onLast: "row 999: 1", otherRowGone: "row 999: 1" });
   });
 
   test("where the rows beside the focus or at the end hold nothing to stop at, the nearest that do are drawn", () => {

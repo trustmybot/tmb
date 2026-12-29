@@ -3,7 +3,7 @@
 import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { type ChartLink, linkWords } from './csv.ts';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
@@ -229,7 +229,10 @@ export class ShownTip {
     this.#now = tip;
     for (const heard of this.#listeners) heard();
   };
-  readonly hide = () => this.show(null);
+  /** Hides the tooltip; given `of`, only while that is the one shown. */
+  readonly hide = (of: Tip | null = this.#now) => {
+    if (isSameTip(of, this.#now)) this.show(null);
+  };
   readonly subscribe = (heard: () => void) => {
     this.#listeners.add(heard);
     return () => void this.#listeners.delete(heard);
@@ -241,12 +244,35 @@ export function useTip() {
   return { tip, show: tip.show, hide: tip.hide };
 }
 
+interface TipOfMark {
+  tip: Tip;
+  onShow?: (tip: Tip) => void;
+  onHide?: (of?: Tip) => void;
+  isDrawn?: boolean;
+}
+
+/** What a mark listens to for its tooltip, which goes with the mark: one taken away under the mouse or the focus hears no leave and no blur. */
+function useTipOfMark({ tip, onShow, onHide, isDrawn = true }: TipOfMark) {
+  const shown = useRef<Tip>(null);
+  const show = () => {
+    shown.current = tip;
+    onShow?.(tip);
+  };
+  const hide = () => onHide?.();
+  const taken = useEffectEvent(() => {
+    if (shown.current) onHide?.(shown.current);
+  });
+  useEffect(() => (isDrawn ? () => taken() : undefined), [isDrawn]);
+  return { onFocus: show, onBlur: hide, onMouseEnter: show, onMouseLeave: hide };
+}
+
 const TIP_EDGE_GAP = 8;
 /** How far a tooltip moves sideways to stay whole inside a window of `width`. */
 export const shiftInside = (left: number, right: number, width: number) => Math.max(TIP_EDGE_GAP - left, Math.min(0, width - TIP_EDGE_GAP - right));
 
-export function ChartTip({ tip: shown }: { tip: ShownTip }) {
-  const tip = useSyncExternalStore(shown.subscribe, shown.now, shown.now);
+export const ChartTip = ({ tip }: { tip: ShownTip }) => <TipBox tip={useSyncExternalStore(tip.subscribe, tip.now, tip.now)} />;
+
+export function TipBox({ tip }: { tip: Tip | null }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!box.current) return;
@@ -285,7 +311,8 @@ export interface BarProps {
   label: string;
   tip: Tip;
   onShow: (tip: Tip) => void;
-  onHide: () => void;
+  /** Given the bar's own tooltip once the bar is no longer drawn: another's stays. */
+  onHide: (of?: Tip) => void;
   /** The list the bar leads to, which makes it a link. */
   link?: ChartLink;
   /** What stands in a linked bar's link beside it, such as its own label. */
@@ -296,12 +323,12 @@ const BAR_CLASS = 'stroke-(--series) [stroke-width:var(--series-stroke)] outline
 
 /** A focusable bar with its own label, showing its tooltip on focus and hover. */
 export function Bar({ x, y, width, height, corner, grows, grow, order, style, label, tip, onShow, onHide, link, children }: BarProps) {
-  if (width <= 0 || height <= 0) return null;
+  const isDrawn = width > 0 && height > 0;
+  const events = useTipOfMark({ tip, onShow, onHide, isDrawn });
+  if (!isDrawn) return null;
   const scale = grows === 'up' ? { scaleY: 0 } : { scaleX: 0 };
   const done = grows === 'up' ? { scaleY: 1 } : { scaleX: 1 };
   const origin = grows === 'up' ? { originY: 1 } : { originX: grows === 'right' ? 0 : 1 };
-  const show = () => onShow(tip);
-  const events = { onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
   const own = link
     ? { className: `${BAR_CLASS} group-focus-visible/bar:stroke-(--tmb-chart-marker) group-focus-visible/bar:[stroke-width:2]` }
     : { tabIndex: 0, 'aria-label': label, className: `cursor-default ${BAR_CLASS} focus-visible:stroke-(--tmb-chart-marker) focus-visible:[stroke-width:2]`, ...events };
@@ -344,7 +371,8 @@ export interface MarkProps {
   tabIndex?: 0 | -1;
   /** Left out, with `onHide`, in a chart that itself finds the mark to show a tooltip for. */
   onShow?: (tip: Tip) => void;
-  onHide?: () => void;
+  /** Given the mark's own tooltip once the mark is no longer drawn: another's stays. */
+  onHide?: (of?: Tip) => void;
   children: ReactNode;
 }
 
@@ -353,8 +381,8 @@ const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-mark
 
 /** A focusable area of a chart, a link, a button or neither, showing its tooltip on focus and hover. */
 export function Mark({ words, link, href = link?.href, onOpen, tip, tabIndex = 0, onShow, onHide, children }: MarkProps) {
-  const show = () => onShow?.({ ...tip, text: words });
-  const shared = { 'data-mark': '', 'aria-label': link ? linkWords(words, link) : words, tabIndex, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
+  const events = useTipOfMark({ tip: { ...tip, text: words }, onShow, onHide });
+  const shared = { 'data-mark': '', 'aria-label': link ? linkWords(words, link) : words, tabIndex, ...events };
   if (href !== undefined) {
     return (
       <a href={href} {...shared} className={`cursor-pointer ${MARK_CLASS}`}>
