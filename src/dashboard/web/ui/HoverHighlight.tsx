@@ -31,11 +31,13 @@ const FADE_OUT = 'tmb-hover-highlight-out';
 const WAVE_SOURCE = 'tmb-hover-highlight-source';
 const WAVE_SQUARES = 'tmb-hover-highlight-squares';
 
-/** The item the mosaic lights for a target: its row, else the whole host; none when the target belongs to another host. */
+/** The item the mosaic lights for a target: its row, else the whole host when it holds no row of its own; none when the target belongs to another host. */
 export function highlightItem(host: Element, target: Element): Element | null {
   if (target.closest(`[${HOVER_HIGHLIGHT_HOST}]`) !== host) return null;
   const row = target.closest(`[${HOVER_HIGHLIGHT_ROW}]`);
-  return row && host.contains(row) ? row : host;
+  if (row && host.contains(row)) return row;
+  const holdsRow = [...host.querySelectorAll(`[${HOVER_HIGHLIGHT_ROW}]`)].some((held) => held.closest(`[${HOVER_HIGHLIGHT_HOST}]`) === host);
+  return holdsRow ? null : host;
 }
 
 export function highlightTone(host: Element, item: Element): string {

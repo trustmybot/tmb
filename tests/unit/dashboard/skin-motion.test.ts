@@ -100,6 +100,12 @@ describe("the hover highlight", () => {
     expect(at["toned e"]).toEqual({ tone: "warn", item: "toned" });
   });
 
+  test("lights nothing in the head or the gaps of a card with rows, and the whole of one whose only rows are a nested card's", async () => {
+    const at = JSON.parse(await render("hover-highlight")) as HoverHighlightReport;
+    expect([at["card head"], at["card gap"]]).toEqual([null, null]);
+    expect(at["outer f"]).toEqual({ tone: "ok", item: "outer" });
+  });
+
   const highlightCss = () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     return (selector: string) => css.match(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`))?.[1] ?? "";
@@ -303,6 +309,11 @@ describe("the hover highlight", () => {
       expect(lit.steps.nextRow.glows.map((g) => [g.top, g.lit])).toEqual([["40px", false], ["80px", true]]);
       expect(lit.steps.left.glows.map((g) => g.lit)).toEqual([false, false]);
       expect(lit.steps.faded).toEqual({ hidden: true, glows: [] });
+    });
+
+    test("fades the row and lights nothing when the pointer goes to the card's head, nor when the keyboard focuses it", () => {
+      expect(lit.steps.head.glows.map((g) => [g.top, g.lit])).toEqual([["40px", false], ["80px", false]]);
+      expect(lit.steps.headFocused.glows).toEqual([]);
     });
 
     test("lights a row on keyboard focus from its centre, not on a click's focus, and fades on blur", () => {

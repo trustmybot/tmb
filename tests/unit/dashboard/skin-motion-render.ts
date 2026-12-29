@@ -26,7 +26,7 @@ export type LitReport = {
   listeners: string[];
   inside: { renders: number; framesAsked: number; framesWaiting: number; sourceBeforeFrame: string; mutations: number };
   framesAfterLeaving: number;
-  steps: Record<"before" | "entered" | "moved" | "scrolled" | "nextRow" | "left" | "faded" | "clicked" | "focused" | "blurred" | "hoveredFocus" | "focusKept" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
+  steps: Record<"before" | "entered" | "moved" | "scrolled" | "nextRow" | "head" | "left" | "faded" | "clicked" | "headFocused" | "focused" | "blurred" | "hoveredFocus" | "focusKept" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
 };
 
 type El = {
@@ -124,18 +124,20 @@ async function hoverHighlight(): Promise<void> {
   const { highlightItem, highlightTone } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "HoverHighlight.tsx"));
   document.body.innerHTML = `
   <div id="card" data-hover-highlight-host>
+    <header><button id="head">Sort</button></header>
     <div id="plain" data-hover-highlight-row><span id="a">a</span></div>
     <div id="running" data-hover-highlight-row><span data-status-tone="run">running</span><span id="b">b</span></div>
     <div id="failed" data-hover-highlight-row data-hover-highlight-tone="bad"><span data-status-tone="ok">done</span><span id="c">c</span></div>
     <div id="inner" data-hover-highlight-host><span id="d">d</span></div>
   </div>
-  <div id="toned" data-hover-highlight-host data-hover-highlight-tone="warn"><span id="e">e</span></div>`;
+  <div id="toned" data-hover-highlight-host data-hover-highlight-tone="warn"><span id="e">e</span></div>
+  <div id="outer" data-hover-highlight-host><span id="f">f</span><div data-hover-highlight-host><div data-hover-highlight-row>g</div></div></div>`;
   const at = (host: string, target: string) => {
     const card = document.getElementById(host)!;
     const item = highlightItem(card, document.getElementById(target)!) as Node | null;
     return item && { tone: highlightTone(card, item) as string, item: item.id };
   };
-  const report: HoverHighlightReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e") };
+  const report: HoverHighlightReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e"), "card head": at("card", "head"), "card gap": at("card", "card"), "outer f": at("outer", "f") };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }
@@ -194,7 +196,7 @@ async function lit(): Promise<void> {
   document.body.appendChild(mount);
   const root = createRoot(mount);
   let renders = 0;
-  const page = (rows: number) => createElement(Profiler, { id: "card", onRender: () => renders++ }, createElement(Box, { tone: "run" }, Array.from({ length: rows }, (_, i) => createElement(BoxRow, { key: i, id: `row${i}`, tabIndex: 0 }, createElement("span", { id: `a${i}` }, "a"), createElement("span", { id: `b${i}` }, "b")))));
+  const page = (rows: number) => createElement(Profiler, { id: "card", onRender: () => renders++ }, createElement(Box, { tone: "run" }, createElement("header", { id: "head", tabIndex: 0 }, "Head"), Array.from({ length: rows }, (_, i) => createElement(BoxRow, { key: i, id: `row${i}`, tabIndex: 0 }, createElement("span", { id: `a${i}` }, "a"), createElement("span", { id: `b${i}` }, "b")))));
   await act(async () => root.render(page(10)));
 
   const step = (): LitStep => {
@@ -249,6 +251,8 @@ async function lit(): Promise<void> {
   steps.scrolled = step();
   await point("pointerover", "#a2", 300, 100);
   steps.nextRow = step();
+  await point("pointerover", "#head", 300, 5);
+  steps.head = step();
   await point("pointerleave", ".tmb-card");
   steps.left = step();
   const askedOnLeaving = framesAsked;
@@ -260,6 +264,8 @@ async function lit(): Promise<void> {
   steps.clicked = step();
   await act(async () => document.querySelector("#row3")!.blur());
   keyboard = true;
+  await act(async () => document.querySelector("#head")!.focus());
+  steps.headFocused = step();
   await act(async () => document.querySelector("#row3")!.focus());
   steps.focused = step();
   await point("pointerover", "#a3", 40, 130);
