@@ -61,7 +61,7 @@ export type IssueListView = {
 /** Where the address stood after each act on a list with a pinned row, the list then, and how many pin buttons and checkboxes it has. */
 export type OpenedView = { led: Record<string, string>; view: IssueListView; pinButtons: number; checkboxes: number };
 
-export type SelectStep = { box: true } | { row: string } | { menu: string; items: string[] } | { press: string } | { escape: true } | { goTo: string } | { reread: Array<Record<string, unknown>> } | { refuse: string[] };
+export type SelectStep = { box: true } | { row: string } | { menu: string; items: string[] } | { press: string } | { key: "Escape" | "Enter" | "Tab" } | { outside: true } | { goTo: string } | { reread: Array<Record<string, unknown>> } | { refuse: string[] };
 export type SelectView = {
   count: string | null;
   /** The header's first controls in the order they stand, by name. */
@@ -180,7 +180,8 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
     else if ("menu" in step) {
       await press(button(step.menu), step.menu);
       for (const item of step.items) await press(() => all('[role="menu"]:not([hidden]) [role^="menuitem"]').find((el) => choiceName(el) === item || text(el) === item), item);
-    } else if ("escape" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    } else if ("key" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
+    else if ("outside" in step) dom.document.body.click();
     else if ("goTo" in step) dom.location.hash = step.goTo;
     else if ("refuse" in step) refused = step.refuse;
     else reread(step.reread);

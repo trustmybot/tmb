@@ -850,7 +850,7 @@ describe("collecting changes for the selected issues", () => {
   const selected = (view: SelectView) => view.rows.filter((row) => row.selected).map((row) => row.title);
 
   test("each issue holds its own changes, shown on its row and in the menus, and nothing is sent or read again", async () => {
-    const views = await steps({ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }, { menu: "Mark as", items: ["Done"] }, { row: "A" }, { row: "BB" }, { menu: "Set priority", items: ["Urgent"] }, { menu: "Change labels", items: ["ui", "api", "Set for 1 issue"] }, { row: "A" }, { menu: "Set priority", items: [] });
+    const views = await steps({ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }, { menu: "Mark as", items: ["Done"] }, { row: "A" }, { row: "BB" }, { menu: "Set priority", items: ["Urgent"] }, { menu: "Change labels", items: ["ui", "api"] }, { outside: true }, { row: "A" }, { menu: "Set priority", items: [] });
     const last = views.at(-1)!;
     expect(changes(last)).toEqual({ A: ["Low → High", "Todo → Done"], BB: ["Low → Urgent", "+api", "−ui"], CCC: [] });
     expect(last.rows[0]).toMatchObject({ status: "done", circle: "Done, high priority" });
@@ -897,7 +897,7 @@ describe("collecting changes for the selected issues", () => {
     const [cancelled, begun] = (await steps(...chosen, { press: "Cancel" }, { box: true })).slice(3);
     expect([cancelled!.count, changes(cancelled!)["A"], cancelled!.focused]).toEqual([null, [], "Select issues"]);
     expect(begun!.apply!.dimmed).toBe(true);
-    const [closed, ended] = (await steps(...chosen, { menu: "Mark as", items: [] }, { escape: true }, { escape: true })).slice(4);
+    const [closed, ended] = (await steps(...chosen, { menu: "Mark as", items: [] }, { key: "Escape" }, { key: "Escape" })).slice(4);
     expect([closed!.menu, closed!.apply!.name]).toEqual([[], "Apply changes to 1 issue"]);
     expect([ended!.count, changes(ended!)["A"], ended!.sent]).toEqual([null, [], []]);
   });

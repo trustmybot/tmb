@@ -79,13 +79,13 @@ describe("selecting", () => {
       { box: true },
       { box: true },
       { menu: "Change labels", items: [] },
-      { escape: true },
+      { key: "Escape" },
       { goTo: "#/issues?label=kind/ui" },
       { goTo: "#/issues?sort=opened_at&order=asc" },
-      { escape: true },
+      { key: "Escape" },
     ]);
     expect(menu!.menu).toEqual([["kind/ui", "mixed"], ["kind/api", "mixed"], ["kind/cli", "false"], ...menu!.menu.slice(3)]);
-    expect(menu!.menu.at(-1)).toEqual(["Set for 4 issues", null]);
+    expect(menu!.menu.filter(([, checked]) => checked === null)).toEqual([]);
     expect([closed!.menu, closed!.count]).toEqual([[], "4 selected"]);
     expect(narrowed!.count).toBe("2 selected");
     expect(selected(back!)).toEqual(["First", "Third"]);
@@ -102,11 +102,13 @@ describe("changing", () => {
       { row: "First" },
       { menu: "Set priority", items: ["High"] },
       { menu: "Set milestone", items: ["v1"] },
-      { menu: "Change assignees", items: ["kim", "Set for 1 issue"] },
+      { menu: "Change assignees", items: ["kim"] },
+      { outside: true },
       { row: "Second" },
       { menu: "Set type", items: ["No type"] },
       { row: "First" },
-      { menu: "Change labels", items: ["kind/ui", "Set for 1 issue"] },
+      { menu: "Change labels", items: ["kind/ui"] },
+      { key: "Enter" },
       { press: "Apply changes to 2 issues" },
     ]);
     const [before, saved] = views.slice(-2);
@@ -119,6 +121,25 @@ describe("changing", () => {
     expect(now["Second"]).toMatchObject({ priority: "low", type: null, assignees: [] });
     expect(["First", "Second"].map((title) => now[title]!.labels.filter((label) => label.startsWith("kind/")).toSorted())).toEqual([["kind/ui"], ["kind/api", "kind/ui"]]);
     expect(now["Third"]).toMatchObject({ priority: "low", type: "Bug" });
+  });
+
+  test("labels ticked are kept by a click outside and by Enter, dropped by Escape, and none is sent before Apply", async () => {
+    const views = await page([
+      { box: true },
+      { row: "Busy" },
+      { menu: "Change labels", items: ["kind/ui"] },
+      { outside: true },
+      { menu: "Change labels", items: ["kind/api"] },
+      { key: "Enter" },
+      { menu: "Change labels", items: ["kind/cli"] },
+      { key: "Escape" },
+      { press: "Apply changes to 1 issue" },
+    ]);
+    const [ticked, outside, , entered, , escaped, saved] = views.slice(2);
+    expect(changes(ticked!)).toEqual({});
+    expect([outside, entered, escaped].map((view) => [view!.menu, changes(view!)["Busy"], view!.writes])).toEqual([[[], ["+kind/ui"], []], [[], ["+kind/ui", "+kind/api"], []], [[], ["+kind/ui", "+kind/api"], []]]);
+    expect([saved!.report, saved!.writes.length]).toEqual(["Changed 1 issue", 1]);
+    expect(issueOf("Busy").labels.filter((label) => label.startsWith("kind/")).toSorted()).toEqual(["kind/api", "kind/ui"]);
   });
 
   test("a value changed elsewhere since the change was chosen is not overwritten, until it is chosen again", async () => {

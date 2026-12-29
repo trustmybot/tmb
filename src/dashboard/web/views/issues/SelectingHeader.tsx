@@ -66,8 +66,8 @@ export function SelectIssues({ showing, box, ...changing }: Changing & { showing
     selection.set(failed.map(({ issue }) => idOf(issue)));
   };
   return (
-    <div className="flex items-center gap-1.5 in-data-[list-header=compact]:gap-1">
-      <div ref={box} data-tour="select-issues" className="flex h-(--tmb-bar-control) items-center pr-1.5 in-data-[list-header=compact]:pl-1">
+    <div className="flex items-center gap-1.5 pr-1.5 in-data-[list-header=compact]:gap-1">
+      <div ref={box} data-tour="select-issues" className="flex h-(--tmb-bar-control) items-center in-data-[list-header=compact]:pl-1">
         <SelectBox name={isOn ? 'Select all issues shown' : 'Select issues'} held={held} disabled={isBusy} inHead onPress={press} />
       </div>
       {isOn && (

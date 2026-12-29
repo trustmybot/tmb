@@ -69,8 +69,7 @@ function ListMenu({ field, issues, saved, choose, ...menu }: MenuProps & { field
   const choiceOf = (value: string) => ({ value, name: value, mark: field === 'assignees' ? assigneeMark(value) : undefined, held: heldBy(issues, (issue) => valuesOf(issue, field).includes(value)) });
   const others = [...new Set([...saved, ...issues].flatMap((issue) => valuesOf(issue, field)))].filter((value) => !choices?.some((choice) => choice.value === value));
   const offered = choices && [...choices.map((choice): ChangeChoice => ({ ...choiceOf(choice.value), hint: choice.hint })), ...others.map((value): ChangeChoice => ({ ...choiceOf(value), onlyRemoved: heldBy(saved, (issue) => valuesOf(issue, field).includes(value)) !== 'all' }))];
-  const applyWords = `Set for ${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}`;
-  return <ChangeMenu {...menu} choices={offered} problem={problem} takes={{ applyWords, apply: ({ add, remove }) => choose({ kind: 'list', field, add, remove }) }} />;
+  return <ChangeMenu {...menu} choices={offered} problem={problem} takes={{ apply: ({ add, remove }) => choose({ kind: 'list', field, add, remove }) }} />;
 }
 
 /** The buttons in the order they stand. */

@@ -1,7 +1,7 @@
 // A menu on a list's header that chooses a change for the selected rows, in the look of the filters' menus: a check marks what every row holds, a dash what
-// only some hold. One value is taken as it is picked; of a list, values are added and removed, and taken together by the menu's last button.
+// only some hold. One value is taken as it is picked; of a list, values are added and removed, and taken together as the menu closes; Escape drops them.
 import { CheckIcon, DashIcon } from '@primer/octicons-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 import { MENU_ITEM } from '../../ui/index.ts';
 import type { FieldIcon } from './facets.ts';
 import { Mark } from './FilterMenu.tsx';
@@ -39,8 +39,8 @@ interface ChangeMenuProps {
   disabled: boolean;
   startsOpen: boolean;
   onOpen: () => void;
-  /** Takes the value picked, or a list's edits, taken by a button with these words. */
-  takes: { pick: (value: string) => void } | { applyWords: string; apply: (edits: ListEdits) => void };
+  /** Takes the value picked, or a list's edits, told once as the menu closes when there are any. */
+  takes: { pick: (value: string) => void } | { apply: (edits: ListEdits) => void };
 }
 
 type Edits = ReadonlyMap<string, 'add' | 'remove'>;
@@ -55,30 +55,34 @@ function nextEdit({ held, onlyRemoved }: ChangeChoice, edit: 'add' | 'remove' | 
 }
 
 export function ChangeMenu({ buttonKey, name, icon, choices, problem, disabled, startsOpen, onOpen, takes }: ChangeMenuProps) {
-  const state = useMenu('menuitemcheckbox', startsOpen);
-  const { open, close, root, trigger, menu } = state;
   const [edits, setEdits] = useState<Edits>(new Map());
-  useEffect(() => {
-    if (!open) return;
+  const editedTo = (wanted: 'add' | 'remove') => [...edits].flatMap(([value, edit]) => (edit === wanted ? [value] : []));
+  const closeList = (outcome: 'kept' | 'dropped') => {
+    if (outcome === 'kept' && 'apply' in takes && edits.size > 0) takes.apply({ add: editedTo('add'), remove: editedTo('remove') });
     setEdits(new Map());
-    onOpen();
+  };
+  const state = useMenu('menuitemcheckbox', startsOpen, 'apply' in takes ? closeList : undefined);
+  const { open, close, root, trigger, menu } = state;
+  useEffect(() => {
+    if (open) onOpen();
   }, [open]);
   const isRead = choices !== undefined;
   useEffect(() => {
     // Opened before its choices were read, the menu left the focus on its button.
     if (open && isRead && document.activeElement === trigger.current) menu.current?.querySelector<HTMLElement>('[role="menuitemcheckbox"]')?.focus();
   }, [open, isRead, menu, trigger]);
-  const press = (choice: ChangeChoice) => () => {
+  const press = (choice: ChangeChoice) => (e: MouseEvent<HTMLButtonElement>) => {
     if ('pick' in takes) {
       close();
       takes.pick(choice.value);
       return;
     }
+    // Safari gives a pressed button no focus, and Enter and Escape are heard from the menu's focus.
+    e.currentTarget.focus();
     const edit = nextEdit(choice, edits.get(choice.value));
     const others = [...edits].filter(([value]) => value !== choice.value);
     setEdits(new Map(edit === undefined ? others : [...others, [choice.value, edit]]));
   };
-  const editedTo = (wanted: 'add' | 'remove') => [...edits].flatMap(([value, edit]) => (edit === wanted ? [value] : []));
   const heldAfter = ({ value, held }: ChangeChoice): ChangeHeld => ({ add: 'all', remove: 'none' } as const)[edits.get(value)!] ?? held;
   const isMarked = choices?.some(({ mark }) => mark !== undefined && mark !== null);
   return (
@@ -98,23 +102,6 @@ export function ChangeMenu({ buttonKey, name, icon, choices, problem, disabled, 
             </button>
           );
         })}
-        {'apply' in takes && choices !== undefined && choices.length > 0 && (
-          <div className="sticky -bottom-1 -mx-1 mt-1 -mb-1 border-t border-(--tmb-line) bg-(--tmb-popover) p-1">
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              disabled={edits.size === 0}
-              className={`${MENU_ITEM} justify-center font-semibold disabled:cursor-not-allowed disabled:opacity-50`}
-              onClick={() => {
-                close();
-                takes.apply({ add: editedTo('add'), remove: editedTo('remove') });
-              }}
-            >
-              {takes.applyWords}
-            </button>
-          </div>
-        )}
       </IconMenu>
     </div>
   );

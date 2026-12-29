@@ -237,6 +237,35 @@ test("a click on a row while a change's menu is open only closes the menu", asyn
   expect([closed!.menu, closed!.count, pressed!.count]).toEqual([[], "1 selected", "2 selected"]);
 });
 
+test("labels ticked are kept as the menu closes by a click outside, Tab, Enter or its own button, dropped by Escape, and none is sent", async () => {
+  const LABELS = "Change labels";
+  const closedBy = async (...closing: SelectStep[]) => {
+    const steps: SelectStep[] = [{ box: true }, { row: "a" }, { menu: LABELS, items: ["ui", "api"] }, ...closing];
+    const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "issue-filters-render.ts"), JSON.stringify([issue("a", { repo: "shop", labels: ["api"] })]), "#/issues", "select", JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    if (code !== 0) throw new Error(err);
+    const view = (JSON.parse(out) as SelectView[]).at(-1)!;
+    return { menu: view.menu, changes: view.rows[0]!.changes, count: view.count, sent: view.sent };
+  };
+  const kept = { menu: [], changes: ["+ui", "−api"], count: "1 selected · 1 to save", sent: [] };
+  const ways: SelectStep[] = [{ outside: true }, { key: "Tab" }, { key: "Enter" }, { press: LABELS }];
+  expect(await Promise.all(ways.map((way) => closedBy(way)))).toEqual(ways.map(() => kept));
+  const dropped = { menu: [], changes: [], count: "1 selected", sent: [] };
+  expect(await closedBy({ key: "Escape" })).toEqual(dropped);
+  expect(await closedBy({ key: "Escape" }, { menu: LABELS, items: [] }, { outside: true })).toEqual(dropped);
+});
+
+test("the head's checkbox, Apply and Cancel stand one gap apart, with more room after the last of them", async () => {
+  const { SelectIssues } = await import(path.join(WEB, "views", "issues", "SelectingHeader.tsx"));
+  const changing = { selection: { ...NONE_SELECTED, isOn: true }, collected: { changes: new Map() }, batch: { progress: null, result: null } };
+  const html = renderToStaticMarkup(createElement(SelectIssues, { ...changing, showing: [], box: { current: null } } as object));
+  const [group, box, ...controls] = [...html.matchAll(/<(?:div|input|button)[^>]*? class="([^"]*)"/g)].map(([, classes]) => classes!.split(" "));
+  expect(group).toEqual(expect.arrayContaining(["gap-1.5", "in-data-[list-header=compact]:gap-1", "pr-1.5"]));
+  expect(controls).toHaveLength(3);
+  expect(box!.filter((name) => /(^|:)(p|px|pr|pe)-/.test(name))).toEqual([]);
+  expect([box!, ...controls].flat().filter((name) => /(^|:)-?m[xlres]?-/.test(name))).toEqual([]);
+});
+
 test("several repos offer only the values all of them have, and a mirrored issue only GitHub's milestones", () => {
   const options = (types: string[], milestones: [string, boolean][]) => ({ types, milestones: milestones.map(([title, on_remote]) => ({ title, state: "open", on_remote })) }) as unknown as IssueOptions;
   const repos = [options(["Bug", "Docs", "Task"], [["v1", true], ["v2", true]]), options(["Task", "Bug"], [["v2", false], ["v1", true]])];

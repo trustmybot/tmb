@@ -2,12 +2,12 @@
 // in a process of its own, as new-issue-render.ts does, and prints what the page showed after each step as JSON.
 //
 // Usage: bun issue-batch-render.ts <base url> <hash> '<steps as JSON>'
-// A step presses the head's checkbox, a row (with Shift, or by Space), a button by its name, a menu's items, or Escape, goes to another address, or changes an issue by its id as another page would.
+// A step presses the head's checkbox, a row (with Shift, or by Space), a button by its name, a menu's items, a key where the focus is, or beside everything, goes to another address, or changes an issue by its id as another page would.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type BatchStep = { box: true } | { row: string; shift?: true; space?: true } | { press: string } | { menu: string; items: string[] } | { escape: true } | { goTo: string } | { elsewhere: string; change: Record<string, unknown> };
+export type BatchStep = { box: true } | { row: string; shift?: true; space?: true } | { press: string } | { menu: string; items: string[] } | { key: "Escape" | "Enter" | "Tab" } | { outside: true } | { goTo: string } | { elsewhere: string; change: Record<string, unknown> };
 export type BatchView = {
   hash: string;
   box: { name: string | null; checked: boolean; mixed: string | null } | null;
@@ -98,7 +98,8 @@ async function main(): Promise<void> {
     else if ("menu" in step) {
       (await until(`the button ${step.menu}`, () => button(step.menu))).click();
       for (const item of step.items) (await until(`the item ${item}`, () => all('[role="menu"]:not([hidden]) [role^="menuitem"]').find((el) => [text(el), text(el.querySelector("span.truncate"))].includes(item) && !el.disabled))).click();
-    } else if ("escape" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    } else if ("key" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
+    else if ("outside" in step) dom.document.body.click();
     else if ("goTo" in step) dom.window.location.hash = step.goTo;
     else {
       const { token } = (await (await serverFetch(new URL("/api/token", base))).json()) as { token: string };
