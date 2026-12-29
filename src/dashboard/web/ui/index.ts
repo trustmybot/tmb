@@ -33,7 +33,7 @@ export { CHIP_RADIUS } from './charts/series.ts';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
 export { currentSection, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
-export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, useThemeMenuOpen } from './SettingsMenu.tsx';
+export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, type SettingsTrigger, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
 export { DEFAULT_HOVER_HIGHLIGHT_TONE, HOVER_HIGHLIGHT_HOST, HOVER_HIGHLIGHT_ROW, HOVER_HIGHLIGHT_TONE, HoverHighlight, highlightItem, highlightTone, STATUS_TONE } from './HoverHighlight.tsx';
@@ -82,4 +82,5 @@ export { Sparkline, type SparklineProps, type SparkPoint } from './charts/Sparkl
 export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
 export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';
+export { SWALLOWED_CLICK, useLeaving, useOpened } from './useLeaving.ts';
 export { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS, TICK_MS } from './time.ts';

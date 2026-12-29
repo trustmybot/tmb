@@ -3,11 +3,11 @@
 // value is marked by a check and aria-checked, never by colour alone. While the menu is open what is
 // ticked is held in it, and closing it applies the choice once; Escape drops it.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { type FacetOption, type FilterField, sameValues, valueName } from './facets.ts';
+import { type MouseEvent, type ReactNode, useId, useState } from 'react';
+import { type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
 import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu, usePopoverLeft } from './useMenu.ts';
-import { MENU_ITEM } from '../../ui/index.ts';
+import { MENU_ITEM, useOpened } from '../../ui/index.ts';
 
 export const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
@@ -25,7 +25,7 @@ export interface FilterMenuProps {
   onOpen?: () => void;
 }
 
-export const filterName = (field: FilterField) => `Filter by ${field.label.toLowerCase()}`;
+export const filterName = (field: Pick<ListField, 'label'>) => `Filter by ${field.label.toLowerCase()}`;
 
 /** Room for a value's mark, empty for a value with none so that the names line up. The name beside it says it. */
 export const Mark = ({ children }: { children?: ReactNode }) => (
@@ -38,14 +38,14 @@ export const Mark = ({ children }: { children?: ReactNode }) => (
 export const markOf = (field: FilterField, value: string | null): ReactNode => (value === null ? null : (field.mark?.(value) ?? null));
 
 /** What a filter's button says of the values chosen, `inFull` naming each of several; null while none is. */
-export function chosenLook(field: FilterField, chosen: readonly string[]): { text: string; inFull: string; mark: ReactNode } | null {
+export function chosenLook(field: ListField, chosen: readonly string[]): { text: string; inFull: string; mark: ReactNode } | null {
   const [first, ...others] = chosen;
   if (first === undefined) return null;
   if (others.length > 0) {
     const text = `${chosen.length} chosen`;
     return { text, inFull: `${text} (${chosen.map((v) => valueName(field, v)).join(', ')})`, mark: null };
   }
-  const mark = markOf(field, first);
+  const mark = isNumberField(field) ? null : markOf(field, first);
   return { text: valueName(field, first), inFull: valueName(field, first), mark: mark !== null && <Mark>{mark}</Mark> };
 }
 
@@ -63,11 +63,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   const { open, toggle, close, root, trigger, menu, onTriggerKey, onMenuKey } = state;
   const left = usePopoverLeft(open && !iconOnly, trigger, () => menu.current);
   const id = useId();
-  const opened = useRef(onOpen);
-  opened.current = onOpen;
-  useEffect(() => {
-    if (open) opened.current?.();
-  }, [open]);
+  useOpened(open, onOpen);
   const pick = (value: string | null) => (e: MouseEvent<HTMLButtonElement>) => {
     if (field.multi && value !== null) {
       // Safari gives a pressed button no focus, and Enter and Escape are heard from the menu's focus.

@@ -5,7 +5,7 @@ import { type useMenu, usePopoverLeft } from './useMenu.ts';
 
 /** A button on a list's header bar: plain at rest, on a soft surface under the pointer, with the focus and while what it opens is open. */
 export const BAR_BUTTON =
-  'flex h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-chip text-[0.8125rem] text-fg-muted transition-colors hover:bg-(--control-transparent-bgColor-hover) hover:text-fg focus-visible:bg-(--control-transparent-bgColor-hover) focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:bg-(--control-transparent-bgColor-hover) aria-expanded:text-fg disabled:cursor-not-allowed disabled:bg-transparent disabled:text-fg-muted disabled:opacity-50';
+  'flex h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-chip text-[0.8125rem] text-fg-muted transition-colors hover:bg-(--control-transparent-bgColor-hover) hover:text-fg focus-visible:bg-(--control-transparent-bgColor-hover) focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:bg-(--control-transparent-bgColor-hover) aria-expanded:text-fg disabled:cursor-not-allowed disabled:bg-transparent disabled:text-fg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export const MENU_POPOVER = 'absolute top-full z-50 mt-1.5 max-h-[60vh] overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)';
 
@@ -30,12 +30,14 @@ interface IconTriggerProps {
   open: boolean;
   controls?: string;
   disabled?: boolean;
+  /** Why it opens nothing, in words: its tooltip then, the button still taking the focus so that a screen reader reads it. */
+  disabledReason?: string;
   tour?: string;
   onClick: () => void;
   onKeyDown: (e: KeyboardEvent) => void;
 }
 
-export function IconTrigger({ ref, icon: TriggerIcon, name, values, sharedMark, opens, open, controls, disabled, tour, onClick, onKeyDown }: IconTriggerProps) {
+export function IconTrigger({ ref, icon: TriggerIcon, name, values, sharedMark, opens, open, controls, disabled, disabledReason, tour, onClick, onKeyDown }: IconTriggerProps) {
   const width = values.length > 1 ? 'max-w-24 in-[[data-list-header=compact]]:max-w-14' : 'max-w-32 in-[[data-list-header=compact]]:max-w-20';
   const iconAt = Math.max(0, values.findIndex(({ mark }) => !mark));
   const hasIcon = values.length === 0 || values.some(({ mark }) => !mark);
@@ -50,8 +52,9 @@ export function IconTrigger({ ref, icon: TriggerIcon, name, values, sharedMark, 
       type="button"
       className={`${BAR_BUTTON} ${values.length > 0 ? 'px-2' : ''}`}
       aria-label={name}
-      title={name}
+      title={disabledReason ?? name}
       disabled={disabled}
+      aria-disabled={disabledReason === undefined ? undefined : true}
       data-tour={tour}
       aria-haspopup={opens}
       aria-expanded={open}
@@ -79,6 +82,8 @@ export interface IconMenuProps {
   /** The button's tooltip and accessible name, with its value in full. */
   name: string;
   menuName: string;
+  /** What the popover is: a menu of items when left out. */
+  opens?: 'menu' | 'dialog';
   value?: ShownValue | null;
   disabled?: boolean;
   /** The class that caps how wide the menu grows; the window alone when left out. */
@@ -86,13 +91,13 @@ export interface IconMenuProps {
   children: ReactNode;
 }
 
-export function IconMenu({ state: { open, toggle, trigger, menu, onTriggerKey, onMenuKey }, icon, name, menuName, value, disabled, widthCap = 'max-w-[calc(100vw-1.5rem)]', children }: IconMenuProps) {
+export function IconMenu({ state: { open, toggle, trigger, menu, onTriggerKey, onMenuKey }, icon, name, menuName, opens = 'menu', value, disabled, widthCap = 'max-w-[calc(100vw-1.5rem)]', children }: IconMenuProps) {
   const id = useId();
   const left = usePopoverLeft(open, trigger, () => menu.current);
   return (
     <>
-      <IconTrigger ref={trigger} icon={icon} name={name} values={value ? [value] : []} opens="menu" open={open} controls={id} disabled={disabled} onClick={toggle} onKeyDown={onTriggerKey} />
-      <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max ${widthCap}`}>
+      <IconTrigger ref={trigger} icon={icon} name={name} values={value ? [value] : []} opens={opens} open={open} controls={id} disabled={disabled} onClick={toggle} onKeyDown={onTriggerKey} />
+      <div ref={menu} id={id} role={opens} aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max ${widthCap}`}>
         {children}
       </div>
     </>

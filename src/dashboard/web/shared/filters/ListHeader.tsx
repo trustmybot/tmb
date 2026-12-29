@@ -2,20 +2,23 @@
 // With no room for them in one row, the tabs, the search and the actions stand in a row over the filters and Sort.
 // While its own width has no room for every filter, those not in force go from the end into one More menu.
 // While rows are being selected, buttons that choose changes for them stand in place of the filters, Sort and the page's actions.
-import { KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
+import { CpuIcon, KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
-import { Button, ExpandingSearch, MENU_ITEM } from '../../ui/index.ts';
-import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, type SharedMark, type WheelFields } from './facets.ts';
+import { Button, ExpandingSearch, MENU_ITEM, SWALLOWED_CLICK } from '../../ui/index.ts';
+import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, isNumberField, type ListField, type NumberField, type SharedMark, valueName, type WheelFields } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
 import { queryHref } from './hashQuery.ts';
 import { type HeaderLayout, headerLayout } from './headerLayout.ts';
 import { IconMenu } from './IconMenu.tsx';
+import { MODEL_FIELDS } from './modelFilters.ts';
+import { MODEL_MENU_KEY, ModelMenu, type ModelMenuProps } from './ModelMenu.tsx';
+import { NumberMenu } from './NumberMenu.tsx';
 import { SortMenu, type SortMenuProps } from './SortMenu.tsx';
 import type { ListQuery } from './useListQuery.ts';
-import { SWALLOWED_CLICK, useMenu } from './useMenu.ts';
+import { useMenu } from './useMenu.ts';
 
 /** One button of the bar that may go into More. */
 export interface HeaderButton {
@@ -25,6 +28,8 @@ export interface HeaderButton {
   /** It always stands in the header, as a filter in force does. */
   isKept?: boolean;
   disabled?: boolean;
+  /** Why it is disabled, in words: its tooltip in More. */
+  disabledReason?: string;
   /** What choosing it in More does, for one that opens no menu; left out, its menu opens in the bar. */
   onPress?: () => void;
   /** The button, whose root says its key as `data-header-button` or, a filter's, as `data-filter-menu`, or a pair's, as `data-filter-pair`. */
@@ -40,8 +45,10 @@ export interface HeaderSelecting {
 
 export interface ListHeaderProps {
   list: ListQuery;
-  /** The filters, in the order their buttons stand. */
-  filters: readonly FilterField[];
+  /** The filters, in the order their buttons stand: a number by its box, a field only a link sets by a button only while in force, and any other by a drop-down list or, named in `wheels`, a wheel picker. */
+  filters: readonly ListField[];
+  /** Draws the filters on a run's model as the one Model menu, in the place of the first of them. */
+  model?: Pick<ModelMenuProps, 'useOptions' | 'disabledReason'>;
   /** The filters chosen by wheel picker, each pair in the place of whichever of its two stands first; the others are drop-down lists. */
   wheels?: readonly FilterWheels[];
   /** The rows the search leaves, which the menus count. */
@@ -71,7 +78,7 @@ function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[];
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
       <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
         {buttons.map((button) => (
-          <button key={button.key} type="button" role="menuitem" tabIndex={-1} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
+          <button key={button.key} type="button" role="menuitem" tabIndex={-1} title={button.disabledReason} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
             <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>
@@ -89,7 +96,10 @@ function useButtonInUse(buttons: { current: HTMLElement | null }) {
     // Told by the end of a press or a key: were the buttons to move as a press starts, it would end beside its button.
     const release = () => {
       const button = [...(buttons.current?.children ?? [])].find((el) => keyOf(el) === inUse);
-      if (!button?.contains(document.activeElement)) setInUse(null);
+      // A menu may draw its panel outside its button's place, which the button names.
+      const panelId = button?.querySelector('[aria-controls]')?.getAttribute('aria-controls');
+      const panel = panelId ? document.getElementById(panelId) : null;
+      if (![button, panel].some((part) => part?.contains(document.activeElement))) setInUse(null);
     };
     const ends = ['click', SWALLOWED_CLICK, 'keyup'];
     for (const type of ends) document.addEventListener(type, release);
@@ -100,7 +110,7 @@ function useButtonInUse(buttons: { current: HTMLElement | null }) {
   return [inUse, setInUse] as const;
 }
 
-export function ListHeader({ list, filters, wheels = [], rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
+export function ListHeader({ list, filters, model, wheels = [], rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
   const row = useRef<HTMLDivElement>(null);
   const selectBox = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
@@ -108,7 +118,7 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
   const actionsBox = useRef<HTMLDivElement>(null);
   const [inUse, setInUse] = useButtonInUse(buttons);
   const [layout, setLayout] = useState<HeaderLayout>({ compact: false, stacked: false, shown: filters.length });
-  const isInForce = ({ key }: FilterField) => (list.choice[key] ?? []).length > 0;
+  const isInForce = ({ key }: ListField) => (list.choice[key] ?? []).length > 0;
   const menuButton = (field: FilterField): HeaderButton => ({
     key: field.key,
     label: field.label,
@@ -116,6 +126,31 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
     isKept: isInForce(field),
     render: (menu) => <FilterMenu key={field.key} iconOnly field={field} options={facetOptions(rows, list.narrowing, list.choice, field)} chosen={list.choice[field.key] ?? []} onChange={(values) => list.setValues(field, values)} {...menu} />,
   });
+  /** Offers what is chosen alone, to untick: only a link sets the field. */
+  const linkedButton = (field: FilterField): HeaderButton => {
+    const chosen = list.choice[field.key] ?? [];
+    return {
+      ...menuButton(field),
+      render: (menu) => <FilterMenu key={field.key} iconOnly field={{ ...field, multi: 'any' }} options={chosen.map((value) => ({ value, name: valueName(field, value) }))} chosen={chosen} onChange={(values) => list.setValues(field, values)} {...menu} />,
+    };
+  };
+  const numberButton = (field: NumberField): HeaderButton => ({
+    key: field.key,
+    label: field.label,
+    icon: field.icon,
+    isKept: list.typed(field) !== '',
+    render: (menu) => <NumberMenu key={field.key} field={field} text={list.typed(field)} chosen={list.choice[field.key] ?? []} onChange={(text) => list.setValues(field, text.trim() === '' ? [] : [text])} {...menu} />,
+  });
+  const modelButton = (props: NonNullable<typeof model>): HeaderButton => ({
+    key: MODEL_MENU_KEY,
+    label: 'Model',
+    icon: CpuIcon,
+    isKept: MODEL_FIELDS.some(isInForce),
+    disabled: props.disabledReason !== undefined,
+    disabledReason: props.disabledReason,
+    render: (menu) => <ModelMenu key={MODEL_MENU_KEY} iconOnly filters={list.choice} onApply={list.setChoices} {...props} {...menu} />,
+  });
+  const isModelField = ({ key }: ListField) => MODEL_FIELDS.some((field) => field.key === key);
   const wheelButton = (fields: WheelFields, icon: FieldIcon, markBoth?: SharedMark['markBoth']): HeaderButton => {
     const key = fields.map((field) => field.key).join('+');
     return {
@@ -127,9 +162,12 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
     };
   };
   const filterButtons = filters.flatMap((field) => {
+    if (model && isModelField(field)) return field === filters.find(isModelField) ? [modelButton(model)] : [];
+    if (isNumberField(field)) return [numberButton(field)];
+    if (field.chipOnly) return isInForce(field) ? [linkedButton(field)] : [];
     const declared = wheels.find(({ keys }) => keys.some((key) => key === field.key));
     if (!declared) return [menuButton(field)];
-    const [first, second] = declared.keys.flatMap((key) => filters.filter((other) => other.key === key));
+    const [first, second] = declared.keys.flatMap((key) => filters.filter((other): other is FilterField => other.key === key && !isNumberField(other)));
     if (!first || field !== filters.find((other) => other === first || other === second)) return [];
     return [second && 'icon' in declared ? wheelButton([first, second], declared.icon, declared.markBoth) : wheelButton([first], 'icon' in declared ? declared.icon : first.icon)];
   });

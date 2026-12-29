@@ -30,6 +30,7 @@ import {
   namedAuthor,
   plannerColumn,
   ModelMenu,
+  type ModelOptionsRead,
   modelTokensCell,
   NO_MODEL_CELL,
   MayComeFrom,
@@ -191,6 +192,12 @@ const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 
+const NO_OPTIONS: ModelOptionsRead = { isPlaceholderData: false };
+
+/** What the Model menu offers for `filters`, over every day. */
+const useRunModelOptions = (filters: FilterChoice) =>
+  useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${browserTzOffset()}`, fieldParams(OPTION_FIELDS, filters)), { keepPrevious: true });
+
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
 /** A cell whose column has no meaning for a check run, which runs shell commands, not a model: blank, but explained to a screen reader. */
@@ -326,9 +333,9 @@ function inOrderOf(rows: readonly Row[], columns: readonly Column[], { desc }: T
 /**
  * The runs, check runs and failed remote checks in one list, as the server filtered, searched and sorted them:
  * `pages` are those read so far, and `onMore` reads the next one, left out once every matching row shows.
- * `modelOptions` is what the Model menu offers.
+ * `useModelOptions` reads what the Model menu offers for the filters it is given.
  */
-export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions }: { pages: readonly RunListPage[]; onMore?: () => void; loadingMore?: boolean; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
+export function RunList({ pages, onMore, loadingMore = false, pins, useModelOptions = () => NO_OPTIONS }: { pages: readonly RunListPage[]; onMore?: () => void; loadingMore?: boolean; pins?: TablePins; useModelOptions?: (filters: FilterChoice) => ModelOptionsRead }) {
   const { matching, total, offered, intents } = pages.at(-1)!;
   const fields = useMemo(() => runFilters(intents), [intents]);
   const query = useListQuery(fields, RUN_DEFAULT_SORT);
@@ -338,7 +345,7 @@ export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions
   const rows = useMemo(() => [...new Map(pages.flatMap((page) => page.rows).map((entry) => [`${entry.kind}:${String(entry.row.id)}`, listedRow(entry)])).values()], [pages]);
   const offeredRows = useMemo(() => offered.flatMap(({ count, ...values }) => Array<Row>(count).fill(values)), [offered]);
   const columns = inOrderOf(rows, columnsFor(kinds), sort);
-  const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
+  const modelMenu = <ModelMenu filters={query.choice} useOptions={useModelOptions} onApply={query.setChoices} disabledReason={noModelReason(kinds)} />;
   return (
     <div className="space-y-4">
       <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, remote check, pull request, model, role or host" overflow={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} pairs={RUN_FILTER_PAIRS} />
@@ -378,7 +385,7 @@ function RunsPage() {
   const params = useListParams();
   const filters = useMemo(() => readChoice(params, RUN_FILTERS), [params]);
   const tzOffset = browserTzOffset();
-  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, fieldParams(OPTION_FIELDS, filters)), { keepPrevious: true });
+  const options = useRunModelOptions(filters);
   useDropExcluded(filters, options);
   const intents = options.data?.intents;
   const fields = useMemo(() => runFilters(intents ?? []), [intents]);
@@ -400,7 +407,7 @@ function RunsPage() {
       <section>
         <Subhead>Agent Runs, Check Runs and Failed Remote Checks</Subhead>
         <Loading q={list}>
-          {({ pages }) => <RunList pages={pages} onMore={list.hasNextPage ? () => void list.fetchNextPage() : undefined} loadingMore={list.isFetchingNextPage || list.isPlaceholderData} pins={pins} modelOptions={options.data} />}
+          {({ pages }) => <RunList pages={pages} onMore={list.hasNextPage ? () => void list.fetchNextPage() : undefined} loadingMore={list.isFetchingNextPage || list.isPlaceholderData} pins={pins} useModelOptions={useRunModelOptions} />}
         </Loading>
       </section>
       <section>

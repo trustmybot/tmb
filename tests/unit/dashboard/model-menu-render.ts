@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ModelMenuStep = { step: string; button: string; open: string | null; expanded: string[]; choices: string[]; focus: string; filters: Record<string, string[]>; menuLeft: string };
+export type ModelMenuStep = { step: string; button: string; open: string | null; expanded: string[]; choices: string[]; focus: string; filters: Record<string, string[]>; /** How many times the page was told of a choice. */ applied: number; menuLeft: string };
 
 type El = {
   textContent: string | null;
@@ -36,6 +36,9 @@ const OPTIONS = {
   effort: [held(null, 12), held("high", 2)],
 };
 
+/** What the read answers for the filters: OpenAI's family and model in place of Anthropic's once it is the one vendor chosen. */
+const optionsFor = ({ vendor = [] }: Record<string, string[]>) => (vendor.join() === "OpenAI" ? { ...OPTIONS, family: [held("GPT", 4)], model: [held("gpt-6", 4)] } : OPTIONS);
+
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/insights" });
   // happy-dom's Web Animations cannot run motion's animations; motion then jumps each one to its end.
@@ -52,10 +55,15 @@ async function main(): Promise<void> {
   const { document, KeyboardEvent } = dom;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
   let shown: Record<string, string[]> = {};
+  let applied = 0;
   const Page = () => {
     const [filters, setFilters] = useState(NO_FILTERS as Record<string, string[]>);
     shown = filters;
-    return createElement(ModelMenu, { filters, options: OPTIONS, onChange: (field: { key: string }, values: string[]) => setFilters({ ...filters, [field.key]: values }) });
+    const onApply = (changes: Array<[{ key: string }, string[]]>) => {
+      applied += 1;
+      setFilters({ ...filters, ...Object.fromEntries(changes.map(([field, values]) => [field.key, values])) });
+    };
+    return createElement(ModelMenu, { filters, useOptions: (chosen: Record<string, string[]>) => ({ data: optionsFor(chosen), isPlaceholderData: false }), onApply });
   };
   const root = document.createElement("div");
   document.body.appendChild(root);
@@ -80,16 +88,17 @@ async function main(): Promise<void> {
       choices: all(".tmb-settings-menu-item").map((c) => `${c.querySelector("svg") ? "[check] " : ""}${c.textContent}${c.getAttribute("aria-pressed") === "true" ? " (pressed)" : ""}`),
       focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
       filters: shown,
+      applied,
       menuLeft: document.querySelector(".tmb-settings-menu-layer")!.style.left,
     });
   };
-  /** Presses a key as a browser does: Enter clicks the button in focus, and Tab moves on through the menu's buttons unless the menu moved it. */
+  /** Presses a key as a browser does: Enter and Space click the button in focus, and Tab moves on through the menu's buttons unless the menu moved it. */
   const press = (key: string) => () => {
     const active = document.activeElement!;
     const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key });
     active.dispatchEvent(event);
     if (event.defaultPrevented) return;
-    if (key === "Enter") active.click();
+    if (key === "Enter" || key === " ") active.click();
     if (key === "Tab") {
       const stops = all(".tmb-settings-menu-panel button");
       stops[stops.indexOf(active) + 1]?.focus();
@@ -101,9 +110,9 @@ async function main(): Promise<void> {
   await run("Tab to Vendor", press("Tab"));
   await run("Tab to All vendors", press("Tab"));
   await run("Tab to Anthropic", press("Tab"));
-  await run("Enter picks Anthropic", press("Enter"));
+  await run("Space ticks Anthropic", press(" "));
   await run("Tab to OpenAI", press("Tab"));
-  await run("Enter picks OpenAI too", press("Enter"));
+  await run("Space ticks OpenAI too", press(" "));
   await run("ArrowDown to Unknown", press("ArrowDown"));
   await run("ArrowDown wraps to All vendors", press("ArrowDown"));
   await run("ArrowUp wraps to Unknown", press("ArrowUp"));
@@ -114,11 +123,28 @@ async function main(): Promise<void> {
   await run("ArrowDown to Model", press("ArrowDown"));
   await run("ArrowDown to Effort", press("ArrowDown"));
   await run("ArrowDown wraps to Vendor", press("ArrowDown"));
-  await run("Tab to All vendors again", press("Tab"));
-  await run("Enter clears the vendors", press("Enter"));
+  await run("Enter applies", press("Enter"));
+
+  const tile = (key: string) => document.querySelector(`[data-setting="${key}"] .tmb-settings-menu-sub-trigger`)!;
+  const choice = (name: string) => all(".tmb-settings-menu-item").find((el) => el.textContent === name)!;
+  const beside = () => document.body.dispatchEvent(new (globalThis as unknown as { Event: new (type: string, init: object) => unknown }).Event("click", { bubbles: true, cancelable: true }));
+  await run("open again", () => button().click());
+  await run("open Family", () => tile("family").click());
+  await run("tick Claude Opus", () => choice("Claude Opus 7").click());
+  await run("open Vendor", () => tile("vendor").click());
+  await run("untick Anthropic", () => choice("Anthropic 7").click());
+  await run("Family under OpenAI", () => tile("family").click());
+  await run("Model under OpenAI", () => tile("model").click());
+  await run("a click outside applies", beside);
+
+  await run("open to clear", () => button().click());
+  await run("open Vendor to clear", () => tile("vendor").click());
+  await run("All vendors clears them", () => choice("All vendors").click());
   left = 260;
-  await run("Enter clears nothing, the button having moved", press("Enter"));
-  await run("Escape closes", press("Escape"));
+  await run("clearing nothing, the button having moved", () => choice("All vendors").click());
+  await run("Escape drops it", press("Escape"));
+  await run("open and close", () => button().click());
+  await run("its own button closes it", () => button().click());
   process.stdout.write(JSON.stringify(steps));
 }
 

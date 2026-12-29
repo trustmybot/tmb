@@ -5,10 +5,11 @@
 import { CheckIcon, type Icon as Octicon, XIcon } from '@primer/octicons-react';
 import type { LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Flash } from './Flash.tsx';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
+import { useLeaving, useOpened } from './useLeaving.ts';
 
 /** Set on the document root from a settings menu's opening until its close animation ends, so that what sits under the menu can step aside. */
 export const THEME_MENU_OPEN_ATTRIBUTE = 'data-theme-menu-open';
@@ -259,12 +260,46 @@ function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geo
   );
 }
 
-/** `summaryContent` draws the words of `summary` with more than text, such as marks; `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles; `disabledReason` keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it; `opensAt` is the setting whose panel opens with the menu. */
-export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = summary, summaryOnOneLine = false, rows, problem, disabledReason, opensAt }: { name: string; icon: Icon; summary?: string; summaryContent?: ReactNode; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null; disabledReason?: string; opensAt?: string }) {
-  const [open, setOpen] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
+/** What a control drawn in place of the menu's own takes. */
+export interface SettingsTrigger {
+  ref: RefObject<HTMLButtonElement | null>;
+  open: boolean;
+  /** The id of the panel it opens. */
+  controls: string;
+  tour: string;
+  disabledReason?: string;
+  onClick: () => void;
+}
+
+export interface SettingsMenuProps {
+  name: string;
+  icon: Icon;
+  summary?: string;
+  /** Draws the words of `summary` with more than text, such as marks. */
+  summaryContent?: ReactNode;
+  /** Cuts a long summary with an ellipsis, its whole text staying in the control's name. */
+  summaryOnOneLine?: boolean;
+  rows: readonly MenuSetting[];
+  /** Shown under the open menu's tiles. */
+  problem?: string | null;
+  /** Keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it. */
+  disabledReason?: string;
+  /** The setting whose panel opens with the menu. */
+  opensAt?: string;
+  startsOpen?: boolean;
+  /** Told each time the menu opens. */
+  onOpen?: () => void;
+  /** Makes the menu one that holds its choices until it closes, told then: a click outside, Enter, the focus leaving it or its own control keeps them, and Escape drops them. */
+  onClose?: (outcome: 'kept' | 'dropped') => void;
+  /** Draws the control in place of the menu's own. */
+  trigger?: (control: SettingsTrigger) => ReactNode;
+}
+
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = summary, summaryOnOneLine = false, rows, problem, disabledReason, opensAt, startsOpen = false, onOpen, onClose, trigger }: SettingsMenuProps) {
+  const [open, setOpen] = useState(startsOpen);
+  const [expanded, setExpanded] = useState<string | null>(startsOpen ? (opensAt ?? null) : null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
-  const [played, setPlayed] = useState(false);
+  const [played, setPlayed] = useState(startsOpen);
   const [closing, setClosing] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -337,8 +372,12 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
     };
   }, [shown, summary, geometry]);
 
+  const holdsChoices = onClose !== undefined;
+  const toldClose = useRef(onClose);
+  toldClose.current = onClose;
   const close = useCallback(
-    (returnFocus: boolean) => {
+    (returnFocus: boolean, outcome: 'kept' | 'dropped' = 'kept') => {
+      toldClose.current?.(outcome);
       setOpen(false);
       setClosing(!still);
       setExpanded(null);
@@ -360,8 +399,13 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
     return () => clearTimeout(deadline);
   }, [closing, gooShown, closed]);
 
+  useOpened(open, onOpen);
+  useLeaving(open && holdsChoices, button, () => close(false), panel);
+
+  // A menu that starts open has its panel only once it is placed.
+  const isPlaced = geometry !== null;
   useEffect(() => {
-    if (!open) return;
+    if (!open || !isPlaced) return;
     panel.current?.focus({ preventScroll: true });
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node;
@@ -376,6 +420,11 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        close(true, 'dropped');
+        return;
+      }
+      if (e.key === 'Enter' && holdsChoices && panel.current?.contains(document.activeElement)) {
         e.preventDefault();
         close(true);
         return;
@@ -399,15 +448,17 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
       const target = e.target as Node;
       if (!panel.current?.contains(target) && !button.current?.contains(target)) close(false);
     };
-    document.addEventListener('pointerdown', onPointer);
-    document.addEventListener('focusin', onFocusIn);
+    if (!holdsChoices) {
+      document.addEventListener('pointerdown', onPointer);
+      document.addEventListener('focusin', onFocusIn);
+    }
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open, close]);
+  }, [open, isPlaced, holdsChoices, close]);
 
   const toggle = () => {
     if (disabledReason !== undefined) return;
@@ -452,37 +503,42 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
     setExpanded(panel.current?.contains(document.activeElement) && focusedRow ? focusedRow : null);
   };
 
+  const tour = `menu-${name}`;
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        className="tmb-settings-menu-trigger tmb-control"
-        data-summary={summary === undefined ? undefined : ''}
-        data-tour={`menu-${name}`}
-        aria-label={summary === undefined ? `${name} settings` : undefined}
-        title={disabledReason ?? (summary === undefined ? name : undefined)}
-        aria-disabled={disabledReason === undefined ? undefined : true}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={toggle}
-      >
-        <span className="tmb-settings-menu-icon">
-          <motion.span initial={false} animate={{ rotate: open && !still ? 90 : 0, opacity: open ? 0 : 1, scale: open && !still ? 0.6 : 1 }} transition={still ? FADE : SWAP}>
-            <MenuIcon size={16} aria-hidden="true" />
-          </motion.span>
-          <motion.span initial={false} animate={{ rotate: open || still ? 0 : -90, opacity: open ? 1 : 0, scale: open || still ? 1 : 0.6 }} transition={still ? FADE : SWAP}>
-            <XIcon size={16} aria-hidden="true" />
-          </motion.span>
-        </span>
-        {summary !== undefined && (
-          <span className="tmb-settings-menu-summary" data-one-line={summaryOnOneLine || undefined}>
-            <span className="sr-only">{name}: </span>
-            {summaryContent}
+      {trigger ? (
+        trigger({ ref: button, open, controls: panelId, tour, disabledReason, onClick: toggle })
+      ) : (
+        <button
+          ref={button}
+          type="button"
+          className="tmb-settings-menu-trigger tmb-control"
+          data-summary={summary === undefined ? undefined : ''}
+          data-tour={tour}
+          aria-label={summary === undefined ? `${name} settings` : undefined}
+          title={disabledReason ?? (summary === undefined ? name : undefined)}
+          aria-disabled={disabledReason === undefined ? undefined : true}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={toggle}
+        >
+          <span className="tmb-settings-menu-icon">
+            <motion.span initial={false} animate={{ rotate: open && !still ? 90 : 0, opacity: open ? 0 : 1, scale: open && !still ? 0.6 : 1 }} transition={still ? FADE : SWAP}>
+              <MenuIcon size={16} aria-hidden="true" />
+            </motion.span>
+            <motion.span initial={false} animate={{ rotate: open || still ? 0 : -90, opacity: open ? 1 : 0, scale: open || still ? 1 : 0.6 }} transition={still ? FADE : SWAP}>
+              <XIcon size={16} aria-hidden="true" />
+            </motion.span>
           </span>
-        )}
-      </button>
+          {summary !== undefined && (
+            <span className="tmb-settings-menu-summary" data-one-line={summaryOnOneLine || undefined}>
+              <span className="sr-only">{name}: </span>
+              {summaryContent}
+            </span>
+          )}
+        </button>
+      )}
       {geometry &&
         createPortal(
           <div className="tmb-settings-menu-layer" style={{ top: geometry.top, left: geometry.left, width: geometry.size, height: geometry.size }}>

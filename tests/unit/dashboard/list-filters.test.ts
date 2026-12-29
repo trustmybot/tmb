@@ -20,6 +20,8 @@ const RUN_LIST = path.relative(WEB, path.join(import.meta.dir, "run-list-harness
 
 const INSIGHT_FILTERS = path.relative(WEB, path.join(import.meta.dir, "insight-filters-harness.ts"));
 
+const LIST_HEAD = path.relative(WEB, path.join(import.meta.dir, "list-head-harness.ts"));
+
 const { RunList } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
 
 type Row = Record<string, unknown>;
@@ -782,5 +784,127 @@ describe("the Runs & Gates page", () => {
       expect(reloaded!.chips).toEqual(sorted.chips);
       expect(reloaded!.headers.find((h) => h.text === "Duration")!.ariaSort).toBe("descending");
     });
+  });
+});
+
+const MODEL_TRIGGER = '[aria-haspopup="dialog"][data-tour="menu-Model"]';
+const openModel: ListStep = { clickOn: MODEL_TRIGGER };
+
+describe("a list's head holds every kind of filter", () => {
+  const head = (hash: string, steps: ListStep[] = [], props: object = {}) => render(LIST_HEAD, "ListUnderHead", props, hash, steps);
+  const at = ({ hash, hashChanges, listCount }: ListView) => [hash, hashChanges, listCount];
+  const NUMBER = "agent_runs";
+  const typing = (text: string): ListStep[] => [{ list: NUMBER, open: true }, { type: NUMBER, text }];
+
+  test("each is an icon that names itself, and a field only a link sets has none until it is in force", async () => {
+    const [loaded] = await head("#/runs");
+    expect([loaded!.menus["kind"]!.name, ...["status", "model", NUMBER].map((key) => loaded!.pairs[key]!.name)]).toEqual(["Filter by kind", "Filter by status", "Filter by model", "Filter by agent runs"]);
+    for (const key of ["status", "model", NUMBER]) expect([key, loaded!.pairs[key]!.trigger, loaded!.pairs[key]!.tooltip]).toEqual([key, "", loaded!.pairs[key]!.name]);
+    expect([Object.keys(loaded!.menus), Object.keys(loaded!.pairs)]).toEqual([["kind"], ["status", "model", NUMBER]]);
+  });
+
+  test("each says its value in words while in force", async () => {
+    const [loaded] = await head("#/runs?agent_runs=1&vendor=Anthropic&stop_cause=timeout&started=2026-01-02");
+    expect(loaded!.pairs[NUMBER]).toMatchObject({ trigger: "more than 1", name: "Filter by agent runs: more than 1" });
+    expect(loaded!.pairs["model"]).toMatchObject({ trigger: "Anthropic", name: "Filter by model. Vendor: Anthropic" });
+    expect(loaded!.menus["stop_cause"]).toMatchObject({ trigger: "timeout", name: "Filter by stop cause: timeout" });
+    expect(loaded!.menus["started"]!.trigger).not.toBe("");
+  });
+
+  test.each([
+    ["a click outside", { list: NUMBER, close: "outside" }],
+    ["Enter", { list: NUMBER, press: "Enter" }],
+    ["its own button", { list: NUMBER, close: "trigger" }],
+    ["the focus leaving it", { list: NUMBER, close: "focus" }],
+  ] as Array<[string, ListStep]>)("a number typed filters nothing until %s applies it, in one change", async (_, close) => {
+    const [, opened, typed, closed] = await head("#/runs", [...typing("4"), close]);
+    expect([opened!.opened, opened!.numbers[NUMBER]!.label]).toEqual([["Filter by agent runs"], "Agent runs more than"]);
+    expect([at(typed!), typed!.numbers[NUMBER]!.text]).toEqual([["#/runs", 0, "3"], "4"]);
+    expect([at(closed!), closed!.opened]).toEqual([["#/runs?agent_runs=4", 1, "2"], []]);
+  });
+
+  test("Escape drops the text typed", async () => {
+    const [escaped, reopened] = (await head("#/runs?agent_runs=1", [...typing("4"), { list: NUMBER, press: "Escape" }, { list: NUMBER, open: true }])).slice(-2);
+    expect([at(escaped!), escaped!.opened, escaped!.focused]).toEqual([["#/runs?agent_runs=1", 0, "3"], [], "Filter by agent runs: more than 1"]);
+    expect(reopened!.numbers[NUMBER]!.text).toBe("1");
+  });
+
+  test("a refused text says why in words, stays in the address and on the button, and emptying the box removes it", async () => {
+    const REFUSAL = "Type a whole number, 0 or above. This filter is not applied.";
+    const [, , typed, closed, , , emptied] = await head("#/runs", [...typing("abc"), { list: NUMBER, press: "Enter" }, ...typing(""), { list: NUMBER, press: "Enter" }]);
+    expect(typed!.numbers[NUMBER]).toMatchObject({ invalid: "true", refusal: REFUSAL, described: true });
+    expect(at(closed!)).toEqual(["#/runs?agent_runs=abc", 1, "3"]);
+    expect(closed!.pairs[NUMBER]).toMatchObject({ trigger: "abc", name: `Filter by agent runs: abc. ${REFUSAL}` });
+    expect([at(emptied!), emptied!.pairs[NUMBER]!.trigger]).toEqual([["#/runs", 2, "3"], ""]);
+  });
+
+  test("a field only a link sets lists what is chosen alone, ticked and with no count, and unticking it removes the filter as the menu closes", async () => {
+    const [loaded, , unticked, closed] = await head("#/runs?stop_cause=timeout", [{ list: "stop_cause", open: true }, { list: "stop_cause", tick: "timeout" }, { list: "stop_cause", close: "outside" }]);
+    expect(loaded!.menus["stop_cause"]!.items).toEqual([{ name: "timeout", title: "timeout", role: "menuitemcheckbox", checked: "true", checkShown: true }]);
+    expect([at(loaded!), at(unticked!), unticked!.menus["stop_cause"]!.items[0]!.checked]).toEqual([["#/runs?stop_cause=timeout", 0, "1"], ["#/runs?stop_cause=timeout", 0, "1"], "false"]);
+    expect([at(closed!), closed!.menus["stop_cause"]]).toEqual([["#/runs", 1, "3"], undefined]);
+  });
+
+  test("the Model menu holds its choice, offers the held vendor's families, and a click outside applies it in one change and does nothing else", async () => {
+    const [, vendor, family, closed] = await head("#/runs", [openModel, { inModel: "vendor", tick: "OpenAI" }, { inModel: "family", tick: "GPT" }, { clickOn: "[data-list-count]" }]).then(([loaded, , ...rest]) => [loaded, ...rest]);
+    expect(at(vendor!)).toEqual(["#/runs", 0, "3"]);
+    expect([at(family!), family!.modelChoices]).toEqual([["#/runs", 0, "3"], [{ name: "All families", chosen: false }, { name: "GPT", chosen: true }]]);
+    expect([at(closed!), closed!.opened, closed!.clickPrevented]).toEqual([["#/runs?vendor=OpenAI&family=GPT", 1, "2"], [], true]);
+    expect(closed!.pairs["model"]).toMatchObject({ trigger: "OpenAI · GPT", name: "Filter by model. Vendor: OpenAI, Family: GPT" });
+  });
+
+  test("in the Model menu Enter applies, and Escape drops, with the focus back on its button", async () => {
+    const ticked: ListStep[] = [openModel, { inModel: "vendor", tick: "Anthropic" }];
+    const [entered, escaped] = await Promise.all(["Enter", "Escape"].map(async (key) => (await head("#/runs", [...ticked, { key }])).at(-1)!));
+    expect([at(entered!), entered!.opened, entered!.focused]).toEqual([["#/runs?vendor=Anthropic", 1, "1"], [], "Filter by model. Vendor: Anthropic"]);
+    expect([at(escaped!), escaped!.opened, escaped!.focused]).toEqual([["#/runs", 0, "3"], [], "Filter by model"]);
+  });
+
+  test("the Model menu that cannot open says why", async () => {
+    const [loaded, pressed] = await head("#/runs", [openModel], { disabledReason: "Check runs have no model" });
+    expect([loaded!.pairs["model"]!.name, loaded!.pairs["model"]!.tooltip, pressed!.opened]).toEqual(["Filter by model", "Check runs have no model", []]);
+  });
+
+  test("with no room the filters not in force fold into More, from where each opens in the head and goes back once left", async () => {
+    const [loaded, number, left, model, ticked, escaped, beside, reopened, leftModel] = await head(
+      "#/runs",
+      [{ pickInMore: "Agent runs" }, { clickOn: "[data-list-count]" }, { pickInMore: "Model" }, { inModel: "vendor", tick: "OpenAI" }, { key: "Escape" }, { clickOn: "[data-list-count]" }, { clickOn: MODEL_TRIGGER }, { clickOn: "[data-list-count]" }],
+      { headerWidth: 80 },
+    );
+    expect(loaded!.inMore).toEqual(["Kind", "Status", "Model", "Agent runs"]);
+    expect([number!.opened, number!.inMore]).toEqual([["Filter by agent runs"], ["Kind", "Status", "Model"]]);
+    expect([left!.opened, left!.inMore]).toEqual([[], loaded!.inMore]);
+    expect([model!.opened, model!.focused]).toEqual([["Filter by model"], "Model settings"]);
+    expect([ticked!.opened, ticked!.modelChoices.find(({ chosen }) => chosen)?.name]).toEqual([["Filter by model"], "OpenAI"]);
+    expect([escaped!.opened, escaped!.inMore]).toEqual([[], ["Kind", "Status", "Agent runs"]]);
+    expect([beside!.opened, reopened!.opened, leftModel!.opened, leftModel!.inMore]).toEqual([[], ["Filter by model"], [], loaded!.inMore]);
+    const [inForce] = await head("#/runs?agent_runs=4&vendor=OpenAI", [], { headerWidth: 80 });
+    expect([inForce!.inMore, Object.keys(inForce!.pairs)]).toEqual([["Kind", "Status"], ["model", NUMBER]]);
+  });
+});
+
+describe("the Model menu on Insights", () => {
+  const families = { Anthropic: ["Claude Opus"], OpenAI: ["GPT"] };
+  const insights = (hash: string, steps: ListStep[]) => render(INSIGHT_FILTERS, "ServedInsightFilters", { families }, hash, steps);
+  const charts = (view: ListView) => view.reads.filter((url) => url.includes("insights/tokens"));
+  const HELD: ListStep[] = [openModel, { inModel: "vendor", tick: "OpenAI" }, { inModel: "family", tick: "GPT" }];
+
+  test("while it is open only its own options are read again, and a click outside applies the choice in one change", async () => {
+    const [loaded, , vendor, family, closed] = await insights("#/insights", [...HELD, { clickOn: "[data-filter-count]" }]);
+    expect(charts(loaded!)).toHaveLength(1);
+    expect([vendor!.hash, family!.hash, family!.hashChanges, charts(family!)]).toEqual(["#/insights", "#/insights", 0, charts(loaded!)]);
+    expect(family!.modelChoices).toEqual([{ name: "All families", chosen: false }, { name: "GPT", chosen: true }]);
+    expect([closed!.hash, closed!.hashChanges, closed!.modelMenu!.open, closed!.modelMenu!.text]).toEqual(["#/insights?vendor=OpenAI&family=GPT", 1, "false", "Model: OpenAI · GPT"]);
+    expect(charts(closed!)).toHaveLength(2);
+  });
+
+  test("a family the held vendor excludes is dropped before the choice is applied, in the same change", async () => {
+    const closed = (await insights("#/insights?family=GPT", [openModel, { inModel: "vendor", tick: "Anthropic" }, { key: "Enter" }])).at(-1)!;
+    expect([closed.hash, closed.hashChanges]).toEqual(["#/insights?vendor=Anthropic", 1]);
+  });
+
+  test("Escape drops the choice", async () => {
+    const escaped = (await insights("#/insights", [...HELD, { key: "Escape" }])).at(-1)!;
+    expect([escaped.hash, escaped.hashChanges, charts(escaped).length, escaped.modelMenu!.text]).toEqual(["#/insights", 0, 1, "Model: All models"]);
   });
 });

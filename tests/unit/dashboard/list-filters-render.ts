@@ -10,7 +10,7 @@ import { pairViews, pickInPair, type PairStep, type PairView, leave, type Leavin
 /** `clickOn` presses the element a selector finds as a pointer does, with each event a browser sends. */
 /** One act on a drop-down list: its button, a tick of a value, a key where the focus is in it, or what leaves it. */
 export type ListMenuStep = { list: string } & ({ open: true } | { tick: string } | { press: string } | { close: Leaving });
-export type ListStep = { menu: string; item: string } | ListMenuStep | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string } | { clickOn: string };
+export type ListStep = { menu: string; item: string } | ListMenuStep | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string } | { clickOn: string } | { inModel: string; tick: string } | { pickInMore: string };
 
 export type ListView = {
   step: string;
@@ -46,6 +46,14 @@ export type ListView = {
   emptyActions: string[];
   /** The names of the list head's buttons whose menu or popover is open. */
   opened: string[];
+  /** The filters in the head's More menu, null while there is none. */
+  inMore: string[] | null;
+  /** The choices of the Model menu's open setting. */
+  modelChoices: Array<{ name: string; chosen: boolean }>;
+  /** The name of what holds the focus, null for the page itself. */
+  focused: string | null;
+  /** Every address a harness that counts its reads has read so far. */
+  reads: string[];
   /** Whether the page kept the browser from acting on the last `clickOn`. */
   clickPrevented: boolean | null;
 };
@@ -79,6 +87,9 @@ async function main(): Promise<void> {
     throw new Error("usage: bun list-filters-render.ts '<file>' '<export>' '<props>' '<hash>' '<steps>'");
   }
   GlobalRegistrator.register({ url: `http://127.0.0.1/${hash}` });
+  // happy-dom's Web Animations cannot run motion's animations; motion then jumps each one to its end.
+  const { MotionGlobalConfig } = await import("motion/react");
+  MotionGlobalConfig.skipAnimations = true;
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const page = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", file);
   const [mod, { createRoot }, react] = await Promise.all([import(page), import("react-dom/client"), import("react")]);
@@ -161,6 +172,10 @@ async function main(): Promise<void> {
     emptyDescription: root.querySelector("[data-scrollspy-skip] p")?.textContent ?? null,
     emptyActions: all(root, "[data-scrollspy-skip] a").map((a) => a.textContent ?? ""),
     opened: all(root, "[data-list-header] [aria-expanded=true]").map((button) => button.getAttribute("aria-label") ?? ""),
+    inMore: root.querySelector("[data-more-filters]") && all(root, "[data-more-filters] [role=menuitem]").map((item) => item.textContent ?? ""),
+    modelChoices: all(dom.document.body, ".tmb-settings-menu-item").map((item) => ({ name: item.querySelector(".tmb-settings-menu-item-name")?.textContent ?? "", chosen: item.getAttribute("aria-pressed") === "true" })),
+    focused: (dom.document.activeElement as El | null)?.getAttribute("aria-label") ?? null,
+    reads: [...((globalThis as { harnessReads?: string[] }).harnessReads ?? [])],
     clickPrevented,
   });
   const click = async (el: El | null | undefined, what: string) => {
@@ -219,8 +234,20 @@ async function main(): Promise<void> {
     } else if ("openAmount" in step) {
       await click(all(root, "[data-amount-open]")[step.openAmount], `amount ${step.openAmount}`);
       out.push(view(`amount ${step.openAmount}`));
+    } else if ("inModel" in step) {
+      const setting = `[data-setting="${step.inModel}"]`;
+      await click(dom.document.body.querySelector(`${setting} .tmb-settings-menu-sub-trigger`), step.inModel);
+      const choice = all(dom.document.body, `${setting} .tmb-settings-menu-item`).find((item) => item.querySelector(".tmb-settings-menu-item-name")?.textContent === step.tick);
+      choice?.focus();
+      await click(choice, `${step.inModel} ${step.tick}`);
+      out.push(view(`${step.inModel} ${step.tick}`));
+    } else if ("pickInMore" in step) {
+      await click(root.querySelector("[data-more-filters] > button"), "More");
+      await click(all(root, "[data-more-filters] [role=menuitem]").find((item) => item.textContent === step.pickInMore), `${step.pickInMore} in More`);
+      out.push(view(`More ${step.pickInMore}`));
     } else if ("clickOn" in step) {
-      const target = root.querySelector(step.clickOn);
+      // The Model menu's settings are drawn in the body, beside the page.
+      const target = root.querySelector(step.clickOn) ?? dom.document.body.querySelector(step.clickOn);
       if (!target) throw new Error(`nothing to click: ${step.clickOn}`);
       const send = (type: string) => target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
       for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) send(type);
@@ -228,7 +255,7 @@ async function main(): Promise<void> {
       await settle();
       out.push(view(`click on ${step.clickOn}`));
     } else if ("key" in step) {
-      dom.document.body.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true }), { key: step.key }));
+      ((dom.document.activeElement as El | null) ?? dom.document.body).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.key }));
       await settle();
       out.push(view(`key ${step.key}`));
     } else if ("more" in step) {

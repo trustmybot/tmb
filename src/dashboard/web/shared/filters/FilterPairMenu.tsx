@@ -5,13 +5,13 @@
 // under the button's left edge, or under its right edge when the window has no room for that; it is placed as it opens
 // and as the window is resized.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { type CSSProperties, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { type CSSProperties, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
-import { WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
+import { useLeaving, useOpened, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
 import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
 import { chosenLook, FILTER_TRIGGER, filterName, Mark, markOf } from './FilterMenu.tsx';
 import { IconTrigger } from './IconMenu.tsx';
-import { useLeaving, usePopoverLeft } from './useMenu.ts';
+import { usePopoverLeft } from './useMenu.ts';
 
 export interface FilterPairMenuProps extends SharedMark {
   fields: WheelFields;
@@ -47,11 +47,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
   const names = fields.map(({ label }) => label).join(' · ');
   const isChosen = fields.some((field) => valuesOf(field, choice).length > 0);
 
-  const opened = useRef(onOpen);
-  opened.current = onOpen;
-  useEffect(() => {
-    if (open) opened.current?.();
-  }, [open]);
+  useOpened(open, onOpen);
 
   const apply = () => {
     const changes = fields.filter((field) => !sameValues(valuesOf(field, drafted), valuesOf(field, choice))).map((field): ChoiceChange => [field, valuesOf(field, drafted)]);

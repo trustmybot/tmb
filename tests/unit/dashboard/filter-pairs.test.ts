@@ -205,6 +205,22 @@ describe("the Issues page's intent wheel", () => {
   });
 });
 
+describe("an address naming several values for a wheel of a list's head", () => {
+  const SEVERAL = "#/issues?priority=high&priority=low";
+  const pair = "status+priority";
+
+  test("keeps them all in force, its button saying how many and naming them, until the wheel is turned", async () => {
+    const rows = ["high", "low", "none"].map((priority) => issue(priority, { priority }));
+    const steps: ListStep[] = [{ pair, open: true }, { pair, close: "outside" }, { pair, open: true }, { pair, turn: "Priority", to: "Low" }, { pair, close: "outside" }];
+    const [loaded, opened, closed, , , turned] = await render("views/issues/IssueList.tsx", "IssueList", SEVERAL, steps, rows);
+    expect(loaded!.pairs[pair]!.shown.map(({ text }) => text)).toEqual(["2 chosen"]);
+    expect(loaded!.pairs[pair]!.name).toBe("Filter by status and priority. Priority: 2 chosen (High, Low)");
+    expect(opened!.pairs[pair]!.chosen).toBe("Status: Any status · Priority: 2 chosen");
+    for (const view of [loaded!, opened!, closed!]) expect([view.hash, view.hashChanges, view.rows.length]).toEqual([SEVERAL, 0, 2]);
+    expect([turned!.hash, turned!.hashChanges, turned!.rows.length]).toEqual(["#/issues?priority=low", 1, 1]);
+  });
+});
+
 describe("a drop-down list holds its ticks until it closes", () => {
   const LIST_MENU = "label";
   const issues = (hash: string, acts: Array<Omit<Extract<ListStep, { list: string }>, "list">>) => render("views/issues/IssueList.tsx", "IssueList", hash, acts.map((act) => ({ list: LIST_MENU, ...act }) as ListStep));
