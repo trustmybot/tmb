@@ -39,9 +39,21 @@ describe("laying a questionnaire out for request_user_input_async", () => {
   test("names each question's id by its title, and says to wait in the turn, what a skip means and when to ask as text", () => {
     const { ids, how, questions } = layout();
     expect(Object.entries(ids)).toEqual(questions.map(({ title }, at) => [title, ALL.questions[at]!.id]));
-    expect(how).toContain("Stay in this turn and wait for the reply with clock.sleep, up to 5 minutes");
+    expect(how).toContain("Stay in this turn and wait with clock.sleep of 300000 ms (5 minutes), which ends early when a reply arrives");
     expect(how).toContain("Leave a question the user skipped out of the answers");
-    expect(how).toMatch(/missing or refused, or no reply came in that time, nothing is answered: .* with as_text/);
+  });
+
+  test("has the planner sleep again while a reply leaves questions open, then keep the answers it has and ask the open ones as text", () => {
+    const { how } = layout();
+    expect(how).toContain("A reply may answer only some of the questions, as in a terminal each answer comes as its own message: while any is open, sleep again for the same time.");
+    expect(how).toContain("A question still open is not skipped.");
+    expect(how).toMatch(/missing or refused, or a wait ends with no new reply, do not end the turn yet: pass the answers that came, call .* again with as_text, with only the open ids where it takes ask, and show the user that numbered text whole, every question with its options/);
+  });
+
+  test("has the planner tell a user in a terminal how to open the folded card, before it asks", () => {
+    const { how, tool } = layout();
+    expect(how).toContain("In a terminal, Codex folds the card into one line, which names the key that opens it, Shift+Left by default: before you ask there, tell the user so.");
+    expect(how.indexOf("Shift+Left")).toBeLessThan(how.indexOf(`Call ${tool}`));
   });
 
   test("lays nothing out for a set with a question to pick several of, unless that one has no options", () => {
