@@ -250,7 +250,7 @@ function picked(groups: readonly SetupGroup[], ids: readonly string[], models: r
 /** Lays out the picked groups apart. */
 function askPicked(groups: readonly AskedGroup[], answer: OnboardQuestionsResult, context: OperationContext, asText: boolean | undefined): OnboardQuestionsResult {
   const then = (under: string) =>
-    `Show the user every question of ask as it is written, one group after the other, all of them before you store anything, then pass all their answers to settings_answer in one call: ${under}` +
+    `Show the user every question of ask as it is written, one group after the other, all of them before you store anything, then pass all their answers to settings_answer in one call, or some earlier where a group's how says so: ${under}` +
     `. An answer is the user's own: never answer for them, and leave out a question they did not answer.`;
   const laidOut = ({ questions }: AskedGroup) =>
     withQuestions<OnboardQuestionsResult>(

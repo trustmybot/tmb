@@ -90,7 +90,7 @@ describe("settings_questions", () => {
     ]);
     expect(ask[0]!.show.tool).toBe("made_up_question_tool");
     expect(result.no_question).toContain("Apply `recommended` with settings_set, without what you ask the user.");
-    expect(result.then).toContain("settings_answer in one call");
+    expect(result.then).toContain("all of them before you store anything, then pass all their answers to settings_answer in one call, or some earlier where a group's how says so");
     // It is one JSON document: what the tool server sends is its text.
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
