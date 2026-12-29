@@ -58,6 +58,23 @@ export const ASK_TOOL = { name: "request_user_input_async", waitTool: "clock.sle
 /** The same wait in the unit `waitTool` takes: told only the minutes, the planner slept for one and gave up. */
 export const ASK_WAIT_MS = ASK_TOOL.waitMinutes * 60_000;
 
+/**
+ * The tags Codex puts around a user message that answers a card and around the reason a Stop hook held the turn with, both of which its
+ * rollout keeps (codex-rs/context-fragments/src/answered_question.rs and codex-rs/protocol/src/items.rs, tag rust-v0.179.0).
+ */
+export const REPLY_TAG = "send_user_message_question_reply";
+export const HOOK_PROMPT_TAG = "hook_prompt";
+
+/** How often tmb holds the turn for one card: once after the ask and once after each reply but the last of a card of four, and one more. */
+export const HOLD_LIMIT = 5;
+/** How the reason of a hold opens, by which the rollout's holds are counted. Codex writes a reason as XML text, so it has no character XML escapes. */
+export const HOLD_OPENING = "The question card you asked is still open, and it closes when this turn ends.";
+/** Why tmb holds the turn, and what the model does then, with `remainingMs` of the card's wait left. */
+export const holdReason = (remainingMs: number): string =>
+  `${HOLD_OPENING} Do not end the turn yet: call ${ASK_TOOL.waitTool} once for ${remainingMs} ms, which ends early when a reply arrives. ` +
+  `Use the answers that come. After a reply that leaves questions open, call ${ASK_TOOL.waitTool} again for ${ASK_WAIT_MS} ms. ` +
+  "When a wait ends with no new reply, show the questions still open as numbered text with their options, without saying that a card was shown, then end the turn.";
+
 /** The table of tool servers in Codex's config, one sub-table per server. */
 export const SERVERS_TABLE = "mcp_servers";
 
@@ -68,7 +85,7 @@ export const APPROVAL_NONE_PER_CALL = "approve";
 /** A tmb tool as Codex names it in a hook's `tool_name`. */
 export const toolName = (tool: string): string => `mcp__${SERVER_KEY}__${tool}`;
 
-/** The exit code with which a PreToolUse hook denies the call; Codex gives the hook's stderr to the model as the reason. */
+/** The exit code with which a PreToolUse hook denies the call and a Stop hook the end of the turn; Codex gives the hook's stderr to the model as the reason. */
 export const DENY_EXIT_CODE = 2;
 
 /**

@@ -1,12 +1,12 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
-// text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
+// text on stdout for the model, and for a deny or a held turn exit code 2 with the reason on stderr.
 import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun, Leftover } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
-import { ASK_USER_NOTE, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { openCardsOf, readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
+import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -99,6 +99,16 @@ function denyReply(answer: Decision): string | HookReply {
   return { stdout: "", stderr: answer.reason ?? "tmb denied the call", exitCode: DENY_EXIT_CODE };
 }
 
+/** The most of its wait any question card of the turn that ends has left, in milliseconds; null when none holds the turn. */
+function cardWaitLeft(input: JsonObject): number | null {
+  const now = Date.now();
+  const left = openCardsOf(stringField(input, "transcript_path"), stringField(input, "turn_id"), input.stop_hook_active === true)
+    .filter(({ holds }) => holds < HOLD_LIMIT)
+    .map(({ waitingSince }) => waitingSince + ASK_WAIT_MS - now)
+    .filter((ms) => ms > 0 && ms <= ASK_WAIT_MS);
+  return left.length === 0 ? null : Math.max(...left);
+}
+
 function parsed(stdinText: string): JsonObject {
   const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
   return isObject(input) ? input : {};
@@ -115,7 +125,7 @@ export class CodexHookTranslator {
     "pre-tool-use": (input, run) => this.preToolUse(input, run),
     "subagent-start": (input) => this.subagentStart(input),
     "subagent-stop": (input, run) => this.subagentStop(input, run),
-    stop: (input) => this.stop(input),
+    stop: (input, run) => this.stop(input, run),
     "session-end": (input, run) => this.sessionEnd(input, run),
   };
 
@@ -292,9 +302,15 @@ export class CodexHookTranslator {
     }).context;
   }
 
-  /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */
-  private stop(input: JsonObject): string {
+  /**
+   * The end of the main agent's turn, which ends the run its session claimed. Codex closes a question card with the turn, so
+   * while one waits for the user the end is denied, and Codex goes on in the same turn with the reason. A held turn has not
+   * ended, so it raises no event. No one answers in an unattended run or one tmb started for a role: neither is held.
+   */
+  private stop(input: JsonObject, run: HookRun): string | HookReply {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
+    const waitLeft = run.unattended || run.start !== undefined ? null : cardWaitLeft(input);
+    if (waitLeft !== null) return denyReply({ decision: "deny", reason: holdReason(waitLeft) });
     handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
