@@ -82,29 +82,29 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
   );
 }
 
-/** A figure behind its icon, which says on hover what the figure counts. */
-const Figure = ({ of: { header, title }, icon: FigureIcon, stacked, children, ...data }: { of: Column; icon: LucideIcon; stacked: boolean; children: ReactNode; 'data-tour'?: string }) => (
-  <span {...data} data-task-figure={header} className={`inline-flex items-start gap-1 ${stacked ? 'min-w-24 justify-end' : ''}`}>
+/** A figure behind its icon, which says on hover what the figure counts; what it leaves out stands under it at the right of a wide list, else after it. */
+const Figure = ({ of: { header, title }, icon: FigureIcon, children, ...data }: { of: Column; icon: LucideIcon; children: ReactNode; 'data-tour'?: string }) => (
+  <span {...data} data-task-figure={header} className="inline-flex items-start gap-1 @min-[48rem]:min-w-24 @min-[48rem]:justify-end">
     <span title={title} className="inline-flex h-4 shrink-0 items-center text-fg-muted">
       <FigureIcon size={14} aria-hidden="true" />
     </span>
     <span className="sr-only">{header}: </span>
-    <span className={stacked ? 'flex flex-col items-end' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>{children}</span>
+    <span className="inline-flex flex-wrap items-baseline gap-x-1.5 @min-[48rem]:flex @min-[48rem]:flex-col @min-[48rem]:flex-nowrap @min-[48rem]:items-end @min-[48rem]:gap-x-0">{children}</span>
   </span>
 );
 
 /** What a task used. A row whose read says nothing of a figure leaves it out. */
-function Figures({ task, stacked }: { task: Row; stacked: boolean }) {
+function Figures({ task }: { task: Row }) {
   const { tokens, amount } = task;
   return (
     <>
       {tokens !== undefined && (
-        <Figure of={TOKENS_COLUMN} icon={Coins} stacked={stacked} data-tour="task-tokens">
+        <Figure of={TOKENS_COLUMN} icon={Coins} data-tour="task-tokens">
           {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
         </Figure>
       )}
       {(tokens !== undefined || amount !== undefined) && (
-        <Figure of={AMOUNT_COLUMN} icon={CircleDollarSign} stacked={stacked}>
+        <Figure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
           <TaskAmountOrNone amount={amount as TaskAmountTotal | null | undefined} />
         </Figure>
       )}
@@ -112,7 +112,7 @@ function Figures({ task, stacked }: { task: Row; stacked: boolean }) {
   );
 }
 
-/** The list's row for a task. In a narrow list what it used stands under its facts, where the right side has no room. `more` is what the page alone knows of the task, after its other facts. */
+/** The list's row for a task. What it used stands before its planner at the right, or in a narrow list under its facts. `more` is what the page alone knows of the task, after its other facts. */
 export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): RowParts {
   const href = hrefFor('task', task['id']);
   const name = taskName(task);
@@ -128,26 +128,20 @@ export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): 
         {name}
       </a>
     ),
-    facts: (
-      <>
-        <Facts task={task} more={more} />
-        {hasFigures && (
-          <span data-task-figures="below" className="flex basis-full flex-wrap gap-x-3 gap-y-1 @min-[48rem]:hidden">
-            <Figures task={task} stacked={false} />
-          </span>
-        )}
-      </>
-    ),
+    facts: <Facts task={task} more={more} />,
     side: hasFigures || plannersOf(task).length > 0 ? (
       <>
-        <span data-task-figures="beside" className="hidden items-start gap-3 @min-[48rem]:flex">
-          <Figures task={task} stacked />
-        </span>
+        {hasFigures && (
+          <span data-task-figures="" className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-fg-muted @min-[48rem]:flex-nowrap @min-[48rem]:items-start @min-[48rem]:text-inherit">
+            <Figures task={task} />
+          </span>
+        )}
         <span className="@min-[48rem]:min-w-6.5">
           <PlannerTile row={task} />
         </span>
       </>
     ) : null,
+    isSideParted: hasFigures,
     tone: taskState(task['state']).tone,
     name,
     href,
