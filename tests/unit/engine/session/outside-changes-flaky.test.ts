@@ -275,7 +275,7 @@ describe("a check that looks flaky", () => {
   });
 
   test("and also failed outside any test is told on its first commit, once while the branch stays red, and again in each later stretch", () => {
-    for (const place of [2, 5]) cameAndPassed(place);
+    for (const place of [2, 5]) cameAndPassed(place, { names: [OUTSIDE_ANY_TEST, "a"] });
     ask(a);
     const id = fails(8, { names: [OUTSIDE_ANY_TEST, "a"] });
     const [line, ...others] = ask(a);
