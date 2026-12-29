@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { ASK_USER_NOTE, HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { ASK_USER_NOTE, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
@@ -176,8 +176,12 @@ describe("the session start", () => {
   test("tells an attended planner to ask with Codex's own card, wait in the turn and fall back to plain text, and an unattended one nothing of it", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
     expect(text).toContain(`${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}`);
-    for (const said of ["User's choice: `request_user_input_async` unasked, max 4 questions", "wait in-turn by `clock.sleep`", "Missing, refused or 5 min silent: end with all questions and options as numbered text", "Never claim a card; no Plan mode"]) expect(ASK_USER_NOTE).toContain(said);
+    for (const said of ["User's choice: `request_user_input_async` unasked, max 4 questions", "wait in-turn by `clock.sleep`", "Missing, refused or 5 min silent: all questions and options as numbered text", "Never claim a card; no Plan mode"]) expect(ASK_USER_NOTE).toContain(said);
     expect(adapter.answerHook("session-start", sessionStart(), { ...RUN, unattended: true }) as string).not.toContain("request_user_input_async");
+  });
+
+  test("keeps the two notes together within the host note's limit", () => {
+    expect(Buffer.byteLength(`${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}`, "utf8")).toBeLessThanOrEqual(HOST_NOTE_MAX_BYTES);
   });
 
   test("with many issues including Chinese and emoji titles, fits Codex's 10,000-byte limit with the whole planner role, the subagent note and what was left out, at startup, resume and compaction", () => {
@@ -1183,11 +1187,9 @@ describe("the planner's session start", () => {
   test("carries the host note on starting a subagent with Codex's spawn tool", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
     expect(text).toContain("spawn_agent");
-    expect(text).toContain("`task_id=<id>`");
-    expect(text).toContain("`task_name` to `task_<task id in lowercase>`");
-    expect(text).toContain("`feature_<feature id in lowercase>`");
-    expect(text).toContain("encrypts the `message`");
-    expect(text).toContain("`spawnName`");
+    expect(text).toContain("`agent_type` = role");
+    expect(text).toContain("`task_name` = the brief's `spawnName`");
+    expect(text).toContain("encrypts `message`: open it with the brief's `task_id=<id>` or `feature=<name>`");
     expect(text).toContain("wait_agent");
   });
 });
