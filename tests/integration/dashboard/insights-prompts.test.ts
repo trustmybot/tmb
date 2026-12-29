@@ -177,13 +177,15 @@ function render(steps: RenderStep[]): RenderedStep[] {
   return renderSteps(dashboard.url, steps, ["[]"]);
 }
 
-test("both tabs draw them: a panel per measure and role with the change in words, the rate strips, the causes and the tasks as shapes", () => {
+test("both tabs draw them: a panel per measure and role with the change in words, the rate strips, the causes and the tasks as shapes", async () => {
   const VERDICTS = '[data-insights-card="prompt-pass-rate"] [data-verdict]';
   const JOINS = "[data-join]";
   const STRIPS = "[data-rate-strip] h4";
+  const { tasks } = (await read<InsightQuality>("quality?role=worker")).taskRuns;
+  const toReworked = Array<string>(tasks.findIndex((task) => task.id === ids.reworked)).fill("ArrowRight");
   const [prompts, quality] = render([
     { hash: "#/insights/prompts", texts: ["The history starts on", "against 0.1.0-dev.98.gh1"], selectors: ["[data-prompt-role]", VERDICTS, JOINS] },
-    { hash: "#/insights/quality?role=worker", texts: ["fix for its open pull request", "Runs and tokens per task"], selectors: [STRIPS] },
+    { hash: "#/insights/quality?role=worker", texts: ["fix for its open pull request", "Runs and tokens per task"], keys: { selector: '[data-insights-card="task-runs"] [data-mark]', pressed: toReworked }, selectors: [STRIPS] },
   ]);
   expect(prompts!.found["[data-prompt-role]"]).toHaveLength(7);
   expect(prompts!.found[VERDICTS]).toEqual([`${NEW} against ${OLD}: up 100 pp, better.`]);
