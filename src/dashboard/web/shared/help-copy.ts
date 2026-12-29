@@ -95,9 +95,13 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'section-Issues', title: 'The issues it is for', text: '[Closes] lists the issues this pull request closes, and says where the rest of their tasks ship.' },
   ],
   tasks: [
-    { target: 'task-tokens', title: 'What a task used', text: `[Tokens] and [Amount] add up ${TASK_USE}` },
+    { target: 'task-tokens', title: 'What a task used', text: `The tokens and the amount add up ${TASK_USE}` },
     { target: 'filter-remote_check', title: 'Failed checks on GitHub', text: '[Remote check] finds the tasks tied to a check that failed on GitHub.' },
-    pinStep('a task'),
+    {
+      target: 'select-tasks',
+      title: 'Pin several tasks',
+      text: 'Press this checkbox to select tasks and pin or unpin them together, then save with the check mark beside it. The pinned ones stay above the list for everyone who opens this dashboard, up to three in each repo.',
+    },
     trajectoryStep('tasks'),
   ],
   task: [

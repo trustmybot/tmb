@@ -19,10 +19,21 @@ type Row = Record<string, unknown>;
 // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
 const WEB = path.join(REPO_ROOT, "src", "dashboard", "web");
 const { TaskPage } = await import(path.join(WEB, "views", "tasks", "TaskPage.tsx"));
-const { TASK_COLUMNS } = await import(path.join(WEB, "views", "tasks", "TasksView.tsx"));
+const { TASK_COLUMNS: TASK_SORT_COLUMNS } = await import(path.join(WEB, "views", "tasks", "taskColumns.ts"));
+const { taskRow } = await import(path.join(WEB, "views", "tasks", "taskRow.tsx"));
 const { listedRow, runRow, runsAndChecks } = await import(path.join(WEB, "views", "runs", "runRow.tsx"));
 const { AmountBreakdown } = await import(path.join(WEB, "shared", "amounts.tsx"));
 const { DataTable } = await import(path.join(WEB, "shared", "DataTable.tsx"));
+
+/** What the Tasks list sorts by, each column showing the figure a task's row draws for it. */
+const TASK_COLUMNS = TASK_SORT_COLUMNS.map((column: { header: string }) => ({
+  ...column,
+  cell: (row: Row) => {
+    const figure = renderToStaticMarkup(taskRow(row).side).split("data-task-figure=").find((part) => part.startsWith(`"${column.header}"`));
+    const html = figure?.slice(figure.indexOf(": </span>") + ": </span>".length).replace(/<[^>]*$/, "") ?? "";
+    return createElement("span", { dangerouslySetInnerHTML: { __html: html } });
+  },
+}));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };

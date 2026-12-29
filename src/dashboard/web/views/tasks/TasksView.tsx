@@ -1,59 +1,61 @@
 import { CalendarIcon, CloudIcon, GitPullRequestIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
+import type { BoundPullRequest, PinChange, Row } from '../../api/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import {
-  amountColumn,
   applyFilters,
-  Badge,
   BILLING_FIELD,
   capitalized,
-  type Column,
-  DataTable,
-  ENTITY_LINK,
+  type Changing,
   fieldParams,
-  FilterBar,
   FilteredEmpty,
-  hasRuns,
-  hrefFor,
+  type FilterField,
+  type FilterWheels,
+  goQuery,
   intentField,
   intentsIn,
-  type FilterField,
-  type FilterPair,
   type ListField,
+  ListHeader,
+  ListRows,
   listValues,
   Loading,
   matchesSearch,
   NOT_IN_PULL_REQUEST,
-  plannerColumn,
-  PULL_REQUEST_COLUMN,
+  paramValues,
+  type PinnedRows,
+  type PinnedShape,
   readChoice,
-  statusLook,
-  type TableSort,
-  TaskAmountOrNone,
-  TaskTokens,
-  TokenFigure,
-  taskState,
+  type TabField,
+  tabCounts,
   textValues,
   timeRangeField,
-  time,
   unpinned,
   useChosenRepo,
+  useKeptPlaces,
   useListParams,
-  useListPins,
-  type PinShape,
-  type TablePins,
   useListQuery,
+  useOrderedRows,
+  usePinChanging,
+  usePinnedRows,
+  usePinSelecting,
   useRepoRead,
 } from '../../shared/index.ts';
+import { SegmentedControl } from '../code/index.ts';
+import { knownSort, TASK_COLUMNS, TASK_DEFAULT_SORT, TASK_SORTS, TASK_STATES } from './taskColumns.ts';
+import { deliveryMark, issueMark, kindMark, stateMark, taskRow } from './taskRow.tsx';
 
-export const TASK_STATES = ['in_progress', 'in_review', 'approved', 'failed', 'done', 'abandoned'] as const;
+const ALL_TASKS = 'all';
+const ENDED_STATES: readonly string[] = ['done', 'abandoned'];
 
-export const TASK_DEFAULT_SORT: TableSort = { key: 'updated_at', desc: true };
-
-const stateRank = (r: Row) => {
-  const at = TASK_STATES.indexOf(String(r['state'] ?? '') as (typeof TASK_STATES)[number]);
-  return at === -1 ? TASK_STATES.length : at;
+/** The tabs a task is under, by a key of their own: `state` in a link is the State filter's. */
+export const TASK_TABS: TabField = {
+  key: 'tab',
+  label: 'Tab',
+  icon: TasklistIcon,
+  values: ({ state }) => [ALL_TASKS, ENDED_STATES.includes(String(state)) ? String(state) : 'open'],
+  name: capitalized,
+  order: [ALL_TASKS, 'open', ...ENDED_STATES],
+  defaults: [ALL_TASKS],
 };
 
 /** The name each id in `idKey` goes by in `nameKey`, read from the rows. */
@@ -86,16 +88,17 @@ const DELIVERY_FIELD: FilterField = {
   name: (value) => (DELIVERY_NAME as Readonly<Record<string, string>>)[value] ?? value,
   order: DELIVERIES,
   offered: DELIVERIES,
+  mark: deliveryMark,
   filteredByRead: true,
 };
 
 /** The Tasks page's filters. Issue keeps the id the address has always held under `issue`, so a link from an issue still shows its tasks. */
 export function taskFilters(rows: readonly Row[]): ListField[] {
   return [
-    { key: 'state', label: 'State', icon: TasklistIcon, values: textValues('state'), name: capitalized, order: TASK_STATES },
-    { key: 'kind', label: 'Kind', icon: PackageIcon, values: textValues('kind'), name: capitalized },
+    { key: 'state', label: 'State', icon: TasklistIcon, values: textValues('state'), name: capitalized, order: TASK_STATES, mark: stateMark },
+    { key: 'kind', label: 'Kind', icon: PackageIcon, values: textValues('kind'), name: capitalized, mark: kindMark },
     DELIVERY_FIELD,
-    { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
+    { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title'), mark: issueMark },
     intentField(intentsIn(rows)),
     BILLING_FIELD,
     { key: 'remote_check', label: 'Remote check', icon: CloudIcon, values: listValues('remote_checks'), name: (v) => REMOTE_CHECK_NAME[v] ?? v, order: Object.keys(REMOTE_CHECK_NAME) },
@@ -104,119 +107,60 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
   ];
 }
 
-/** The filters a reader narrows together: a task's progress. The others keep their own menus. */
-export const TASK_FILTER_PAIRS: readonly FilterPair[] = [['state', 'remote_check']];
-
-const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
-
-const narrowLink = (href: string, text: string) => (
-  <a href={href} className={`${ENTITY_LINK} block max-w-40 truncate text-fg-muted`} title={text} onClick={(e) => e.stopPropagation()}>
-    {text}
-  </a>
-);
-
-function StateCell({ task }: { task: Row }) {
-  const { icon: StateIcon, className } = taskState(task['state']);
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <StateIcon size={16} aria-hidden="true" className={className} />
-      {capitalized(String(task['state'] ?? ''))}
-    </span>
-  );
-}
-
-const RUNS_COUNTED =
-  "the task's own agent runs and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used.";
-
-export const TASK_COLUMNS: Column[] = [
-  { key: 'state', header: 'State', sortValue: stateRank, cell: (r) => <StateCell task={r} /> },
-  {
-    key: 'title',
-    header: 'Title',
-    main: true,
-    truncate: true,
-    cell: (r) => (
-      <>
-        <a href={hrefFor('task', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
-          {String(r['title'] || `Task ${String(r['id'])}`)}
-        </a>
-      </>
-    ),
-  },
-  plannerColumn('lg'),
-  PULL_REQUEST_COLUMN,
-  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '3xl' },
-  {
-    key: 'issue_title',
-    header: 'Issue',
-    hideBelow: '2xl',
-    cell: (r) => (r['issue_id'] ? narrowLink(hrefFor('issue', r['issue_id']), String(r['issue_title'] ?? r['issue_id'])) : muted(null)),
-  },
-  {
-    key: 'branch',
-    header: 'Branch',
-    hideBelow: '3xl',
-    cell: (r) => (r['branch'] ? <span className="block max-w-48 truncate font-mono text-xs text-fg-muted" title={String(r['branch'])}>{String(r['branch'])}</span> : muted(null)),
-  },
-  {
-    key: 'last_check',
-    header: 'Last check',
-    hideBelow: 'monitor',
-    cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
-  },
-  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted', hideBelow: '3xl' },
-  {
-    key: 'tokens',
-    header: 'Tokens',
-    title: `Tokens of every kind, summed over ${RUNS_COUNTED}`,
-    hideBelow: 'md',
-    sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
-    cell: (r) => (
-      <span data-tour="task-tokens" className="flex flex-col">
-        {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} stacked /> : <TokenFigure total={null} />}
-      </span>
-    ),
-  },
-  amountColumn({
-    title: `What the tokens of the same runs as under Tokens cost at the vendors' list prices, per currency: ${RUNS_COUNTED}`,
-    hideBelow: 'md',
-    cell: (r) => (
-      <span className="flex min-w-32 flex-col items-end">
-        <TaskAmountOrNone amount={r['amount'] as TaskAmountTotal | null | undefined} />
-      </span>
-    ),
-  }),
-  { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
+/** The filters chosen by wheel picker; a task's runs can be billed several ways, so Billing is a drop-down list. */
+export const TASK_FILTER_WHEELS: readonly FilterWheels[] = [
+  { keys: ['state', 'remote_check'], icon: TasklistIcon },
+  { keys: ['kind', 'delivery'], icon: PackageIcon },
+  { keys: ['issue'] },
+  { keys: ['intent'] },
 ];
 
 const matches = (task: Row, needle: string) =>
   matchesSearch(needle, [task['id'], task['title'], task['branch'], task['issue_title']]);
 
-const TASK_PINS: PinShape = { refOf: (r) => ({ kind: 'task', id: String(r['id']) }), nameOf: (r) => String(r['title'] || `Task ${String(r['id'])}`) };
+const TASK_PINS: PinnedShape = { refOf: (r) => ({ kind: 'task', id: String(r['id']) }) };
 
-export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
+/** Without `changing` no task can be selected. */
+export function TaskList({ rows, pins, changing }: { rows: Row[]; pins?: PinnedRows; changing?: Changing<PinChange> }) {
   const fields = useMemo(() => taskFilters(rows), [rows]);
-  const query = useListQuery(fields, TASK_DEFAULT_SORT);
+  const query = useListQuery(fields, TASK_DEFAULT_SORT, TASK_TABS);
   const searched = rows.filter((r) => matches(r, query.needle));
-  const shown = applyFilters(searched, fields, query.choice);
-  const counted = unpinned(shown, pins).length;
+  const shown = applyFilters(searched, query.narrowing, query.choice);
+  const tab = query.choice[TASK_TABS.key]![0]!;
+  const tabs = tabCounts(searched, query.narrowing, query.choice, TASK_TABS).map(({ value, name, count }) => ({ value, label: name, count }));
+  const sort = knownSort(query.sort);
+  const ordered = useOrderedRows(unpinned(shown, pins), TASK_COLUMNS, sort, TASK_DEFAULT_SORT);
+  const places = useKeptPlaces({ pinned: pins?.rows ?? [], listed: ordered }, rows, JSON.stringify([query.choice, query.needle, sort]), (changing?.collected.changes.size ?? 0) > 0);
+  const selecting = usePinSelecting({ changing, pins, noun: 'task', places, rowOf: taskRow });
+  const counted = places.listed.length;
+  const ofTab = tab === ALL_TASKS ? '' : `${tab} `;
   return (
     <div className="space-y-4" {...scrollspyStops('Task')}>
-      <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, issue or id" pairs={TASK_FILTER_PAIRS} />
       <p className="sr-only" aria-live="polite">
-        {counted} {counted === 1 ? 'task' : 'tasks'}
+        {counted} {ofTab}
+        {counted === 1 ? 'task' : 'tasks'}
       </p>
-      <DataTable
-        rows={shown}
-        columns={TASK_COLUMNS}
-        filter={false}
-        compact
-        sort={query.sort}
-        onSort={query.setSort}
-        pins={pins}
-        rowTone={(r) => statusLook(r['state']).tone}
-        onRowClick={(r) => (window.location.hash = hrefFor('task', r['id']))}
-        empty={<FilteredEmpty list={query} noun="tasks" />}
+      <ListRows
+        header={
+          <>
+            <ListHeader
+              list={query}
+              filters={fields}
+              wheels={TASK_FILTER_WHEELS}
+              rows={searched}
+              searchLabel="Search tasks"
+              searchPlaceholder="Search by title, branch, issue or id"
+              tabs={<SegmentedControl look="plain" label="Tasks by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [TASK_TABS.key]: paramValues(TASK_TABS, [next]) })} />}
+              sort={{ choices: TASK_SORTS, sort, columns: TASK_COLUMNS }}
+              {...selecting.header}
+            />
+            {selecting.report}
+          </>
+        }
+        {...places}
+        rowOf={taskRow}
+        selection={selecting.selection}
+        empty={<FilteredEmpty list={query} noun={`${ofTab}tasks`} />}
       />
     </div>
   );
@@ -230,6 +174,7 @@ export function TasksView() {
 function TasksPage() {
   const chosen = fieldParams([DELIVERY_FIELD], readChoice(useListParams(), [DELIVERY_FIELD]));
   const q = useRepoRead<Row[]>(chosen.length === 0 ? 'tasks' : `tasks?${new URLSearchParams(chosen)}`, { keepPrevious: true });
-  const pins = useListPins('tasks', TASK_PINS);
-  return <Loading q={q}>{(rows) => <TaskList rows={rows} pins={pins} />}</Loading>;
+  const pins = usePinnedRows('tasks', TASK_PINS);
+  const changing = usePinChanging('tasks', TASK_PINS);
+  return <Loading q={q}>{(rows) => <TaskList rows={rows} pins={pins} changing={changing} />}</Loading>;
 }

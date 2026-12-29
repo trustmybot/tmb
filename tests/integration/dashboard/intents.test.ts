@@ -118,7 +118,7 @@ describe("the lists", () => {
 
   test("Tasks keeps the tasks of its issues, a closed intent marked with the word", async () => {
     const past = await titles("tasks", issues.past, ["Past task"]);
-    expect(past.chips).toEqual(["Intent: Past goal (Closed)"]);
+    expect(past.button).toEqual(["Past goal (Closed)"]);
     expect(past.rows).toHaveLength(1);
     expect((await titles("tasks", NONE, ["Lone task"])).rows).toHaveLength(1);
   });
@@ -146,14 +146,13 @@ describe("the lists", () => {
     const WHEEL = '[role="listbox"][aria-label="Intent"] [role="option"]';
     const [opened] = render([{ hash: "#/runs", texts: ["Lone task"], press: [menu], selectors: [WHEEL] }]);
     const [held, picked] = render([
-      { hash: "#/tasks", texts: ["Lone task"], press: [menu, '[role="menuitemcheckbox"]'], selectors: ["[data-filter-chip]", '[role="menuitemcheckbox"][aria-checked="true"]'] },
-      { hash: "#/tasks", texts: ["Clear filters"], press: [menu], selectors: ["[data-filter-chip]"] },
+      { hash: "#/tasks", texts: ["Lone task"], press: [menu, '[role="option"][title="Goal"]'], selectors: ['[role="option"][aria-selected="true"]'] },
+      { hash: "#/tasks", texts: ["Clear filters"], press: [menu], selectors: [INTENT] },
     ]);
-    expect([held!.hash, held!.found["[data-filter-chip]"]]).toEqual(["#/tasks", []]);
-    expect(held!.found['[role="menuitemcheckbox"][aria-checked="true"]']).toHaveLength(1);
+    expect([held!.hash, held!.found['[role="option"][aria-selected="true"]']]).toEqual(["#/tasks", ["Goal"]]);
     expect(opened!.found[WHEEL]).toEqual(["Any intent", "Goal", "Past goal (Closed)", "No intent"]);
     expect(picked!.hash).toMatch(/^#\/tasks\?intent=/);
-    expect(picked!.found["[data-filter-chip]"]).toHaveLength(1);
+    expect(picked!.found[INTENT]).toEqual(["Goal"]);
   });
 });
 

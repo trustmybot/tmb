@@ -20,7 +20,7 @@ const { PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestV
 const { TimelineSection } = await import(path.join(VIEWS, "tasks", "TimelineSection.tsx"));
 const { Markdown } = await import(path.join(VIEWS, "..", "ui", "index.ts"));
 const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
-const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
+const { taskRow: taskParts } = await import(path.join(VIEWS, "tasks", "taskRow.tsx"));
 const { applyFilters, MayComeFrom, shareLine, tabCounts, TaskRow } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
@@ -541,7 +541,7 @@ describe("a task's pull request", () => {
   test("is the one it is bound to, by number and state, the same on the list, its page and the pull request's page", () => {
     for (const task of [ids.ownTask, ids.branchTask]) {
       expect(queries.pullRequestDetail(ids.branch)!.tasks.map(({ id }) => id)).toContain(task);
-      const inList = renderToStaticMarkup(TASK_COLUMNS.find((c: { key: string }) => c.key === "pull_request").cell(taskRow(task)));
+      const inList = renderToStaticMarkup(taskParts(taskRow(task)).facts);
       for (const markup of [inList, sidebar(task)]) {
         expect(markup).toContain(`href="#/pulls/${ids.branch}"`);
         expect(textOf(markup, "|")).toMatch(/#12\|+draft\|/i);
