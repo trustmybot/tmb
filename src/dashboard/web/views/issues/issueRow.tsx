@@ -37,7 +37,27 @@ export function TitleWithLabels({ href, title, labels }: { href: string; title: 
   );
 }
 
-function Facts({ issue, ageBy }: { issue: Row; ageBy: 'opened_at' | 'updated_at' }) {
+type Age = 'opened_at' | 'updated_at';
+const AGE_EVENT: Readonly<Record<Age, string>> = { opened_at: 'Opened', updated_at: 'Updated' };
+
+/** When it was opened and last updated, each in words, since two bare ages would not say which is which. */
+const BothAges = ({ issue }: { issue: Row }) => (
+  <>
+    {present(issue['opened_at']) && (
+      <span>
+        opened <RelativeTime value={issue['opened_at']} />
+      </span>
+    )}
+    {present(issue['updated_at']) && (
+      <span>
+        updated <RelativeTime value={issue['updated_at']} />
+      </span>
+    )}
+  </>
+);
+
+function Facts({ issue, sort }: { issue: Row; sort: TableSort | null }) {
+  const ageBy: Age = sort?.key === 'updated_at' ? 'updated_at' : 'opened_at';
   const taskCount = Number(issue['task_count'] ?? 0);
   return (
     <>
@@ -47,8 +67,9 @@ function Facts({ issue, ageBy }: { issue: Row; ageBy: 'opened_at' | 'updated_at'
         <RemoteIssue row={issue} />
       </span>
       {authorOf(issue) !== null && authorCell(issue)}
-      {present(issue[ageBy]) && <RelativeTime value={issue[ageBy]} event={ageBy === 'updated_at' ? 'Updated' : 'Opened'} />}
-      {present(issue['milestone']) && (
+      {sort !== null && present(issue[ageBy]) && <RelativeTime value={issue[ageBy]} event={AGE_EVENT[ageBy]} />}
+      {sort === null && <BothAges issue={issue} />}
+      {sort !== null && present(issue['milestone']) && (
         <span className="inline-flex min-w-0 items-center gap-1" title="Milestone">
           <MilestoneIcon size={14} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 wrap-anywhere">{String(issue['milestone'])}</span>
@@ -90,11 +111,11 @@ const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run
 /** A row's hover highlight tone, by its status category, or by its state when it has none. */
 export const issueTone = (r: Row): Tone => CATEGORY_TONE[String(r['status_category'] ?? '')] ?? statusLook(r['state']).tone;
 
-/** The list's row for an issue; its age is the one `sort` orders by. */
-export const issueRow = (issue: Row, sort: TableSort): RowParts => ({
+/** The list's row for an issue; its age is the one `sort` orders by. With null, for a milestone's own page, which has no sort and names the milestone itself, it says both ages and no milestone. */
+export const issueRow = (issue: Row, sort: TableSort | null): RowParts => ({
   mark: <IssueStatusCircle issue={issue} />,
   title: <TitleWithLabels href={hrefFor('issue', issue['id'])} title={String(issue['title'] ?? '')} labels={listValues('labels')(issue)} />,
-  facts: <Facts issue={issue} ageBy={sort.key === 'updated_at' ? 'updated_at' : 'opened_at'} />,
+  facts: <Facts issue={issue} sort={sort} />,
   side: peopleOf(issue),
   tone: issueTone(issue),
   name: String(issue['title'] || issue['id']),

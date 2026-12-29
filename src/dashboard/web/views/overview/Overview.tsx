@@ -1,15 +1,21 @@
+import { PlayIcon } from '@primer/octicons-react';
 import type { ActivityRun, AttentionEntry, LiveRun, Row, Summary } from '../../api/index.ts';
-import { DataTable, pageHref, RUN_COLUMNS } from '../../shared/index.ts';
+import { inRepo, ListRows, pageHref, useChosenRepo } from '../../shared/index.ts';
+import { Blankslate } from '../../ui/index.ts';
 import { OverviewCharts } from '../insights/index.ts';
+import { runRow, runsAndChecks } from '../runs/index.ts';
 import { LiveActivity } from './LiveActivity.tsx';
 import { NeedsAttention } from './NeedsAttention.tsx';
 import { OpenIssues } from './OpenIssues.tsx';
 import { StatRow } from './StatRow.tsx';
 import { TasksByStatus } from './TasksByStatus.tsx';
 
+const rowOf = (run: Row) => runRow(run, { isDetailed: true });
+
 type Read<T> = { data?: T; error: Error | null };
 
 export function Overview({ summary, runs, issues, attention, activity }: { summary: Summary; runs: readonly LiveRun[]; issues: Read<Row[]>; attention: Read<AttentionEntry[]>; activity: Read<ActivityRun[]> }) {
+  const repo = useChosenRepo();
   return (
     <div className="min-w-0 space-y-6">
       <StatRow summary={summary} runs={runs} />
@@ -29,7 +35,7 @@ export function Overview({ summary, runs, issues, attention, activity }: { summa
             View All Runs
           </a>
         </div>
-        <DataTable rows={summary.recent_runs} columns={RUN_COLUMNS} filter={false} />
+        <ListRows pinned={[]} listed={runsAndChecks(summary.recent_runs, [])} rowOf={rowOf} empty={<Blankslate icon={PlayIcon} heading={inRepo('No Runs Yet', repo)} />} />
       </section>
     </div>
   );

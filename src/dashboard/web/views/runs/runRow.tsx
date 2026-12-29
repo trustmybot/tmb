@@ -1,5 +1,5 @@
 // A run, a check run or a failed remote check as a row of a list: its task first, and its other facts quieter below.
-import { ChecklistIcon, CloudIcon, CpuIcon, type Icon, PlayIcon, StopIcon, StopwatchIcon } from '@primer/octicons-react';
+import { ChecklistIcon, CloudIcon, CpuIcon, type Icon, PlayIcon, StopIcon, StopwatchIcon, TerminalIcon, ToolsIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Actor, FailedRemoteCheck, LinkedTask, Row, RunListPage, WorkDelivery } from '../../api/index.ts';
 import {
@@ -150,7 +150,28 @@ const Usage = ({ run }: { run: Row }) => (
   </>
 );
 
-function Facts({ run }: { run: Row }) {
+/** What Overview says of a run besides. */
+const Details = ({ run }: { run: Row }) => (
+  <>
+    {run['ended_at'] ? (
+      <span>
+        ended <RelativeTime value={run['ended_at']} />
+      </span>
+    ) : null}
+    {run['runner'] ? (
+      <Fact name="Runner" icon={TerminalIcon}>
+        {String(run['runner'])}
+      </Fact>
+    ) : null}
+    {typeof run['tool_calls'] === 'number' && (
+      <Fact name="Tool calls" icon={ToolsIcon}>
+        {run['tool_calls'].toLocaleString()}
+      </Fact>
+    )}
+  </>
+);
+
+function Facts({ run, isDetailed }: { run: Row; isDetailed: boolean }) {
   const { name, icon: KindIcon } = KIND[kindOf(run)];
   const author = whoRan(run);
   const model = isAgentRun(run) ? runModelText(run) : null;
@@ -186,6 +207,7 @@ function Facts({ run }: { run: Row }) {
         </Fact>
       )}
       {run['started_at'] ? <RelativeTime value={run['started_at']} event={isRemoteCheck(run) ? 'Ended' : 'Started'} /> : null}
+      {isDetailed && <Details run={run} />}
       {isAgentRun(run) && (
         <span data-run-usage="below" className="flex basis-full flex-wrap items-baseline gap-x-3 gap-y-1 text-fg @min-[40rem]:hidden">
           <Usage run={run} />
@@ -222,8 +244,8 @@ function sideOf(run: Row): ReactNode {
 
 const nameOf = (r: Row) => `${KIND[kindOf(r)].name} of ${String(r['task_title'] || authorName(String(r['role'] ?? '')) || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`;
 
-/** The list's row for a run, a check run or a remote check, as listedRow shapes it. It opens no page: its links do. */
-export const runRow = (run: Row): RowParts => {
+/** The list's row for a run, a check run or a remote check, as listedRow shapes it. It opens no page: its links do. `isDetailed` adds when it ended, its runner and its tool calls. */
+export const runRow = (run: Row, { isDetailed = false }: { isDetailed?: boolean } = {}): RowParts => {
   const { tone, word } = statusLook(run['status']);
   return {
     mark: (
@@ -232,7 +254,7 @@ export const runRow = (run: Row): RowParts => {
       </Named>
     ),
     title: <Title run={run} />,
-    facts: <Facts run={run} />,
+    facts: <Facts run={run} isDetailed={isDetailed} />,
     side: sideOf(run),
     tone,
     name: nameOf(run),
