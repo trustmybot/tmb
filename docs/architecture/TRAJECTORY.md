@@ -196,7 +196,7 @@ flowchart LR
 
 - **Example 1.** A pull request has 250 commits and GitHub refuses more than 20 at once. The first poll asks for 100, 50, 25 and then 12, and after 3 polls every failure and its ending is recorded.
 - **Example 2.** `test` failed on the head commit, and the first poll of a read records it. It is run again and passes, so the overall result becomes `success`. The second poll reads the newest commits again, finds the pass and goes on with the older ones.
-- **Edge case.** A check is run again on an older commit that this read passed already, when none ran there. Its end is seen only at the next read of the pull request: at a later poll while it is open and its checks have not all passed, else once it changes.
+- **Edge case.** A check is run again on an older commit that this read passed already, when none ran there. Its end is seen only at the next read of the pull request: at a later poll while it is open and its checks have not all passed, else once it changes. A check that still runs when its commit is read again, and ends before the read is over, is seen only then too.
 
 ### Passed checks are kept for the pull requests of local work
 
