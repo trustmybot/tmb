@@ -86,7 +86,7 @@ describe("the read", () => {
 });
 
 describe("the page", () => {
-  const LIST = "section:nth-of-type(1) li[data-hover-highlight-row]";
+  const LIST = "main li[data-hover-highlight-row]";
   const [COUNT, MORE] = ["[data-list-count]", "[data-load-more]"];
 
   test("a list of more than one page says how many rows show, and loads the next ones without a button", () => {
