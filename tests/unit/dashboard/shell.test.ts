@@ -146,14 +146,14 @@ describe("the header", () => {
   test("shows both tmb-brand marks, one per colour mode, and the dashboard's name", () => {
     expect(html).toContain("trustmybot-mark-dark");
     expect(html).toContain("trustmybot-mark-light");
-    expect(html).toContain("TMB Dashboard");
+    expect(html).toContain("Trust My Bot");
   });
 
   const slogan = /<p\b[^>]*data-slogan[^>]*>.*?<\/p>/.exec(html)?.[0] ?? "";
   const sloganClasses = (/class="([^"]*)"/.exec(slogan)?.[1] ?? "").split(" ");
 
   test("shows the slogan once, between the title and the controls, as plain text that is no heading and no link", () => {
-    expect(textOf(slogan)).toBe("Trust My Bot without Reading the Code");
+    expect(textOf(slogan)).toBe("Designed for Agents, Trusted by Humans");
     expect(textOf(slogan)).toBe(SLOGAN);
     expect(html.split(SLOGAN)).toHaveLength(2);
     expect(html.indexOf("</a>")).toBeLessThan(html.indexOf(slogan));

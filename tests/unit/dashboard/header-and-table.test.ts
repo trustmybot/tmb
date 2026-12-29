@@ -39,7 +39,7 @@ describe("the header", () => {
   });
 
   test("makes the logo and title one link to the Overview address, named for home and reachable by keyboard", () => {
-    expect(report.home).toMatchObject({ tag: "a", href: "#/overview", name: "TMB Dashboard home", tabIndex: 0, heading: "TMB Dashboard", images: 2 });
+    expect(report.home).toMatchObject({ tag: "a", href: "#/overview", name: "Trust My Bot home", tabIndex: 0, heading: "Trust My Bot", images: 2 });
     expect(report.focusable).toBe(true);
     expect(report.home?.className).toContain("focus-visible:outline-(--focus-outline-color)");
   });

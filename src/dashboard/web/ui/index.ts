@@ -1,5 +1,5 @@
 // The entry point to the page's building blocks, which know nothing of tmb. Other web folders import this folder only through this file.
-export { AppHeader } from './AppHeader.tsx';
+export { APP_NAME, AppHeader } from './AppHeader.tsx';
 export { Backdrop } from './Backdrop.tsx';
 export { BladeCursor } from './BladeCursor.tsx';
 export { Blankslate } from './Blankslate.tsx';

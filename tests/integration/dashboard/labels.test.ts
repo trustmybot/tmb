@@ -131,7 +131,7 @@ describe("the route", () => {
 describe("the Labels card", () => {
   test("shows tmb's default list by group with counts, marks the code graph's areas, and offers them no edit", async () => {
     const [view] = await page([{ wait: "theme/tech-debt" }]);
-    expect(view!.title).toBe("Labels · TMB Dashboard");
+    expect(view!.title).toBe("Labels · Trust My Bot");
     expect(view!.dock).toEqual(["Issues", "Trajectory"]);
     expect(view!.text).toContain("This is tmb's default list.");
     expect(view!.rows["theme/tech-debt"]).toContain("Code that works but costs more to change than it should.2 open issues");

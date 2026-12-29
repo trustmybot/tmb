@@ -161,7 +161,7 @@ describe("the Types card", () => {
       { click: "Save" },
       { wait: "Saved to the project's types setting." },
     ]);
-    expect(views[0]).toMatchObject({ title: "Types · TMB Dashboard", dock: ["Issues", "Trajectory"] });
+    expect(views[0]).toMatchObject({ title: "Types · Trust My Bot", dock: ["Issues", "Trajectory"] });
     expect(views[0]!.links["Issues"]).toBeUndefined();
     expect(views.at(-1)!.text).toContain("This is the project's own list.");
     expect((await read()).list).toEqual({ Bug: "Bug", "New feature": "It is not there yet." });
