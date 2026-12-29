@@ -10,7 +10,7 @@ export { intentField, intentName, intentsIn, NO_INTENT } from './intents.ts';
 export { type HeaderButton, type HeaderSelecting, ListHeader } from './ListHeader.tsx';
 export { fieldParams, MODEL_FIELDS, optionsOf, useDropExcluded } from './modelFilters.ts';
 export { ModelMenu } from './ModelMenu.tsx';
-export { goQuery, ORDER_PARAM, queryHref, readSort, SORT_PARAM, sortChanges, type QueryChanges } from './hashQuery.ts';
+export { goQuery, ORDER_PARAM, queryHref, readSort, removeChosen, SORT_PARAM, sortChanges, type QueryChanges } from './hashQuery.ts';
 export { timeRangeField } from './timeRange.ts';
 export type { SortChoice } from './SortMenu.tsx';
 export { type ListQuery, useListQuery } from './useListQuery.ts';

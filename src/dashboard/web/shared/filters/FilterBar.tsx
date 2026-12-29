@@ -5,7 +5,7 @@ import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
 import { facetOptions, type FilterPair, isNumberField, type ListField, pairedFields, valueName } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu } from './FilterPairMenu.tsx';
-import { queryHref } from './hashQuery.ts';
+import { queryHref, removeChosen } from './hashQuery.ts';
 import { NumberFilter } from './NumberFilter.tsx';
 import type { ListQuery } from './useListQuery.ts';
 
@@ -67,7 +67,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, overflow
                     type="button"
                     aria-label={`Remove filter ${words}`}
                     className={CHIP_CLEAR}
-                    onClick={() => list.setValues(field, (list.choice[field.key] ?? []).filter((x) => x !== value))}
+                    onClick={() => removeChosen(field, value)}
                   >
                     <XIcon size={12} aria-hidden="true" />
                   </button>

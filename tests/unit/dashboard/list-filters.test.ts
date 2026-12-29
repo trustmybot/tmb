@@ -18,6 +18,8 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const RENDER = path.join(import.meta.dir, "list-filters-render.ts");
 const RUN_LIST = path.relative(WEB, path.join(import.meta.dir, "run-list-harness.ts"));
 
+const INSIGHT_FILTERS = path.relative(WEB, path.join(import.meta.dir, "insight-filters-harness.ts"));
+
 const { RunList } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
 
 type Row = Record<string, unknown>;
@@ -399,6 +401,34 @@ describe("the Pull Requests page", () => {
       const [all] = await list("#/pulls?author=%7Eany", [], "ANN");
       expect(cell(all!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
     });
+  });
+});
+
+describe("pressing a chip's × while its field's menu holds a new tick", () => {
+  const pressed = async (file: string, exportName: string, props: unknown, hash: string, field: string, tick: string, chip: string) => {
+    const views = await render(file, exportName, props, hash, [{ list: field, open: true }, { list: field, tick }, { clickOn: `[aria-label="Remove filter ${chip}"]` }]);
+    expect(views[2]!.hash).toBe(hash);
+    const { hash: address, chips } = views.at(-1)!;
+    return [address, chips.map((words) => words.split("|")[0])];
+  };
+  const pulls = ["kim", "lee"].map((author, i) => ({ id: `p${i}`, url: `https://github.com/o/r/pull/${i}`, state: "open", author, opened_at: "2026-01-01T00:00:00Z" }));
+  const pressedAuthor = (props: object, hash: string) => pressed("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: pulls, ...props }, hash, "author", "lee", "Author: kim");
+
+  test("keeps the tick and drops the chip's value on Tasks", async () => {
+    const rows = TASKS.map((task, i) => ({ ...task, billings: [i % 2 === 0 ? "API" : "Local"] }));
+    expect(await pressed("views/tasks/TasksView.tsx", "TaskList", { rows }, "#/tasks?billing=API", "billing", "Local", "Billing: API")).toEqual(["#/tasks?billing=Local", ["Billing: Local"]]);
+  });
+
+  test("keeps the tick and drops the chip's value on Pull Requests", async () => {
+    expect(await pressedAuthor({}, "#/pulls?author=kim")).toEqual(["#/pulls?author=lee", ["Author: lee"]]);
+  });
+
+  test("keeps the tick and the other starting values where the address names none", async () => {
+    expect(await pressedAuthor({ account: "kim" }, "#/pulls")).toEqual(["#/pulls?author=%7Enone&author=lee", ["Author: No author", "Author: lee"]]);
+  });
+
+  test("keeps the tick and drops the chip's value on Insights", async () => {
+    expect(await pressed(INSIGHT_FILTERS, "ServedInsightFilters", { billings: ["API", "Local"] }, "#/insights?billing=API", "billing", "Local", "Billing: API")).toEqual(["#/insights?billing=Local", ["Billing: Local"]]);
   });
 });
 
