@@ -1,6 +1,6 @@
 // The planner's two tools on a command's plan (docs/architecture/COMMAND_PLAN.md): one reads it with
 // its questions laid out to show, one applies the user's answers. The command line hands in the plans.
-import { type Answers, applyPlan, type CommandPlan, commandPlan, PLANNED_COMMANDS, type PlanAnswer, type PlannedCommand, type PlannedRun, type Questionnaire } from "../../session/index.ts";
+import { applyPlan, type CommandPlan, commandPlan, PLANNED_COMMANDS, type PlanAnswer, type PlannedCommand, type PlannedRun, type Questionnaire } from "../../session/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { answersById, AS_TEXT_FIELD, lastAsText, withQuestions } from "./asked-questions.ts";
 import type { Asking, OperationContext } from "./common.ts";
@@ -17,12 +17,8 @@ function plannedRun(context: OperationContext, command: PlannedCommand): Planned
 /** The plan as a session gets it: `ask` holds its inputs, laid out to show the user. */
 export type ShownPlan = Omit<CommandPlan, "inputs"> & {
   ask?: unknown;
-  /** What the user answered in a form, by question id; only where a form asked. */
-  answers?: Answers;
   then: string;
 };
-
-const ANSWERED = "The user answered in a form: answers holds what they picked. Pass it to command_apply as it is, with this fingerprint; never change an answer. An empty answers applies nothing that is asked.";
 
 function nextStep({ questions }: Questionnaire, { effects, notes }: CommandPlan, unattended: boolean): string {
   const told = [...(effects.length > 0 ? ["the effects"] : []), ...(notes.length > 0 ? ["the notes"] : [])];
@@ -32,16 +28,11 @@ function nextStep({ questions }: Questionnaire, { effects, notes }: CommandPlan,
   return `${tell}Show the user every question as it is written, then pass the answers to command_apply with this fingerprint, each under its question's id. An answer is the user's own: never answer for them.`;
 }
 
-/** What a plan does with no question and what it notes, for the user to read before a form's questions. */
-function toldBefore({ effects, notes }: CommandPlan): string {
-  return [...(effects.length === 0 ? [] : ["Applying this plan also does:", ...effects.map(({ change, where }) => `- ${change}: ${where}`)]), ...notes].join("\n");
-}
-
 function askingOf(run: PlannedRun, context: OperationContext): Asking {
   const plan = commandPlan(run);
   const { inputs: _, ...document } = plan;
   const then = nextStep(run.questionnaire, plan, context.unattended === true);
-  return { questionnaire: run.questionnaire, answer: { ...document, ask: null, then: "" }, step: { field: "then", ui: then, text: then }, form: { before: toldBefore(plan), answered: ANSWERED } };
+  return { questionnaire: run.questionnaire, answer: { ...document, ask: null, then: "" }, step: { field: "then", ui: then, text: then } };
 }
 
 // --- command_plan --------------------------------------------------------------------------

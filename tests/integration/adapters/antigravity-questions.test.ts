@@ -7,7 +7,7 @@ import path from "node:path";
 import type { AskQuestionLayout } from "../../../src/adapters/antigravity/ask-question.ts";
 import { adapter } from "../../../src/adapters/antigravity/index.ts";
 import { plannedDoctor } from "../../../src/cli/commands/doctor/index.ts";
-import { onboardQuestionnaire, readSettings, type RoleModel, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
+import { completeConfigFile, onboardQuestionnaire, readSettings, type RoleModel, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { type CommandApplyResult, feedbackDraft, feedbackSend, type OperationContext, OPERATIONS, type ShownPlan } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
@@ -102,6 +102,8 @@ describe("onboarding's questions", () => {
     const layout = olderCards();
     const sync = about(layout, "GitHub repo");
     const worker = about(layout, "for the worker?");
+    // The first setting stored also writes the defaults to config.toml: written now, they are no part of the comparison.
+    completeConfigFile(store);
     const before = readSettings(store);
     for (const answers of [{ [sync.question]: "sometimes" }, { "Which colour?": "blue" }]) {
       await expect(called("settings_answer", { answers })).rejects.toThrow("Nothing was stored.");

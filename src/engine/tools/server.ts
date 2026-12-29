@@ -1,14 +1,13 @@
 // The tool server: the way into the engine for agents. Each record operation is one tool
 // with the operation's name and input schema, plus the caller's role. Speaks MCP over stdio.
-import { type CallToolResult, CLIENT_CAPABILITIES_META_KEY, type ClientCapabilities, inputRequired, type InputRequiredResult, inputResponse, isInputRequiredResult, PROTOCOL_VERSION_META_KEY, ProtocolError, ProtocolErrorCode, Server, type ServerContext, type Tool } from "@modelcontextprotocol/server";
+import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, CommandPlans, FormUi, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, needsForms, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
-import { type FormClient, FormNeeded, FormRounds } from "./form-rounds.ts";
+import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
 import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
 import { checkSessionStartInput, NOT_THE_MAIN_SESSION, SESSION_START_TOOL, sessionStartAnswer, sessionStartDefinition, type UnrunHooks, unrunHooksInstructions } from "./session-start.ts";
@@ -220,8 +219,6 @@ export class ToolSession {
     private readonly commandPlans?: CommandPlans,
     /** The commands that wake a host's idle session: the command line hands it the adapters'. */
     private readonly sessionWakers?: SessionWakers,
-    /** The host's forms, for a client that shows them: the command line hands it the adapter's. */
-    private readonly formUi?: FormUi,
     /** Whether tool_call's description names the tools it reaches, for a host whose planner instruction has no room for them. */
     private readonly namesInToolCall = false,
     /** What stands in for the session start hook, on a host that does not run tmb's hooks; absent when it does. */
@@ -290,12 +287,9 @@ export class ToolSession {
    * Answers one tools/call. A refusal of a known tool is an isError result the agent reads; a name no
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
    * A former name of a tool or an input is read as the name now, before the permission check and all else.
-   * With `client`, a tool may ask in a form: the answer is then a request for its input when the client calls again with it.
    */
-  async call(named: string, args: Record<string, unknown> | undefined, meta: unknown, client: FormClient): Promise<CallToolResult | InputRequiredResult>;
-  async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult>;
-  async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown, client?: FormClient): Promise<CallToolResult | InputRequiredResult> {
-    if (named === TOOL_CALL && this.localSession !== undefined) return this.callByName(args, meta, client);
+  async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
+    if (named === TOOL_CALL && this.localSession !== undefined) return this.callByName(args, meta);
     if (named === SESSION_START_TOOL && this.unrunHooks !== undefined) return this.startSession(this.unrunHooks, args, meta);
     const name = currentToolName(named);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
@@ -303,8 +297,6 @@ export class ToolSession {
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
     }
-    const forms = client === undefined ? undefined : new FormRounds(name, this.formUi, client, this);
-    if (client?.repeated !== undefined) return this.repeated(name, given, forms!.repeat(client.repeated));
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     let ran = false;
     try {
@@ -326,7 +318,6 @@ export class ToolSession {
         remoteIssues: this.remoteIssues,
         readRemoteIssue: this.readRemoteIssue,
         questionUi: this.questionUi,
-        askInForms: forms === undefined || !client!.shows || this.formUi === undefined || this.unattended ? undefined : (asking) => forms.ask(asking),
         shownQuestions: this.shownQuestions,
         commandPlans: this.commandPlans,
         modelAdvice: this.modelAdvice,
@@ -388,7 +379,6 @@ export class ToolSession {
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {
-      if (error instanceof FormNeeded) return inputOf(error);
       if (error instanceof NewerRecordError) return newerRecordRefusal(name, error, ran);
       return textResult(error instanceof HandlerError ? error.message : describe(error), true);
     }
@@ -412,7 +402,7 @@ export class ToolSession {
   }
 
   /** Answers tool_call: a tool's definition, or the answer of `call` for the tool it names, in the role either input gives. */
-  private async callByName(args: Record<string, unknown> | undefined, meta: unknown, client: FormClient | undefined): Promise<CallToolResult | InputRequiredResult> {
+  private async callByName(args: Record<string, unknown> | undefined, meta: unknown): Promise<CallToolResult> {
     const { role, ...given } = args ?? {};
     let request: ToolCallRequest;
     try {
@@ -425,16 +415,7 @@ export class ToolSession {
       return textResult(JSON.stringify({ name, description, inputSchema }));
     }
     const input = role === undefined ? request.input : { role, ...request.input };
-    return client === undefined ? this.call(request.name, input, meta) : this.call(request.name, input, meta, client);
-  }
-
-  /** The answer of a call that repeats one which asked in a form; the tool ran in that one. */
-  private async repeated(name: string, input: Record<string, unknown>, completed: Promise<unknown>): Promise<CallToolResult | InputRequiredResult> {
-    try {
-      return textResult(capAnswer(JSON.stringify(await completed), inputFieldsOf(name), TOOL_ANSWER_CAP, input));
-    } catch (error) {
-      return error instanceof FormNeeded ? inputOf(error) : textResult(describe(error), true);
-    }
+    return this.call(request.name, input, meta);
   }
 
   /** Where tools/list reads which code-graph tools the project's graph lists: its default repo's graph, or the project's own folder with no record. */
@@ -449,9 +430,9 @@ export class ToolSession {
     return unrunHooksInstructions(hostNameOf(this.host), store === null ? undefined : hostRole(store, this.host));
   }
 
-  /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone, session_start where the host does not run tmb's hooks, and a tool that needs forms where the host has them. */
+  /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone and session_start where the host does not run tmb's hooks. */
   tools(): Tool[] {
-    const listed = [...listTools(this.listing()).filter(({ name }) => this.formUi !== undefined || !needsForms(name)), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition()])];
+    const listed = [...listTools(this.listing()), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition()])];
     if (this.localSession === undefined) return listed;
     const names = this.namesInToolCall ? namesByToolCall(listed.map((tool) => tool.name), this.storeIfAny()) : [];
     return [...listed, toolCallDefinition(ROLE_FIELD, names)];
@@ -498,36 +479,6 @@ class EngineServer extends Server {
   }
 }
 
-/** The name of a form among a call's requests for input; a call asks for one at a time. */
-const FORM_KEY = "questions";
-/** The longest timer there is, about 24 days: a user may leave a form open while they are away. */
-const FORM_WAIT_MS = 2 ** 31 - 1;
-
-function inputOf({ form, state }: FormNeeded): InputRequiredResult {
-  return inputRequired({ inputRequests: { [FORM_KEY]: inputRequired.elicit(form) }, requestState: state });
-}
-
-/** Whether a client shows forms; one that names no mode of elicitation means forms, as MCP says. */
-function showsForms(capabilities: ClientCapabilities | undefined): boolean {
-  const elicitation = capabilities?.elicitation;
-  return elicitation !== undefined && (elicitation.form !== undefined || elicitation.url === undefined);
-}
-
-/** What the client of one tools/call can do with a form, by the protocol of the call. */
-function formClientOf(server: Server, { mcpReq }: ServerContext): FormClient {
-  const envelope = mcpReq.envelope as Record<string, unknown> | undefined;
-  if (envelope?.[PROTOCOL_VERSION_META_KEY] === undefined) {
-    // Not the SDK's own answer to an input request here: it turns a form that failed into the tool's error, and the questions would be lost.
-    const ask: FormClient["ask"] = (form) => server.elicitInput({ mode: "form", ...form }, { relatedRequestId: mcpReq.id, signal: mcpReq.signal, timeout: FORM_WAIT_MS });
-    return { shows: showsForms(server.getClientCapabilities()), ask };
-  }
-  const shows = showsForms(envelope[CLIENT_CAPABILITIES_META_KEY] as ClientCapabilities | undefined);
-  const state = mcpReq.requestState();
-  if (typeof state !== "string") return { shows };
-  const response = inputResponse(mcpReq.inputResponses, FORM_KEY);
-  return { shows, repeated: { state, result: response.kind === "elicit" ? response : null } };
-}
-
 /** An MCP server answering tools/list and tools/call from `session`, with the code-graph version `codeGraph`. */
 export function toolServer(session: ToolSession, version: string, codeGraph: string | null = null): Server {
   // The low-level Server, not McpServer: each tool keeps its own JSON Schema and its own refusals,
@@ -538,10 +489,7 @@ export function toolServer(session: ToolSession, version: string, codeGraph: str
     ...(instructions === undefined ? {} : { instructions }),
   }, codeGraph);
   server.setRequestHandler("tools/list", async () => ({ tools: session.tools() }));
-  server.setRequestHandler("tools/call", async (request, context) => {
-    const result = await session.call(request.params.name, request.params.arguments, request.params._meta, formClientOf(server, context));
-    return isInputRequiredResult(result) ? result : server.projectCallToolResult(result, undefined);
-  });
+  server.setRequestHandler("tools/call", async (request) => server.projectCallToolResult(await session.call(request.params.name, request.params.arguments, request.params._meta), undefined));
   return server;
 }
 
@@ -598,8 +546,6 @@ export async function serveTools(options: {
   commandPlans?: CommandPlans;
   readRemoteIssue?: RemoteIssueReader;
   questionUi?: QuestionUi;
-  /** The host's forms, which the tool server asks in where the connected client shows them; none when not given. */
-  formUi?: FormUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
   /** The files tmb's wiring wrote for the host, from the project folder; none when not given. */
@@ -667,7 +613,6 @@ export async function serveTools(options: {
     options.sessionNames,
     options.commandPlans,
     options.sessionWakers,
-    options.formUi,
     options.namesInToolCall,
     options.unrunHooks,
     options.wiredProgram,

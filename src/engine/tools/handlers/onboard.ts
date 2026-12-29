@@ -90,11 +90,9 @@ export type OnboardQuestionsResult = {
   may_ask?: { group: SetupGroupName; questions: MayAsk[] }[];
   /**
    * The questions picked, `{ group, show }` for each group: `show` is laid out for the host's question UI, or numbered text
-   * when the host has none or the call asks for it. Where a form was not answered, its one group's text.
+   * when the host has none or the call asks for it.
    */
   ask?: unknown;
-  /** What the user answered in a form, by question id, as settings_answer takes it; only where a form asked. */
-  answers?: Answers;
   /** What to do next: with may_ask, or with the answers. */
   then: string;
   /** tmb's values for the unset settings, as settings_set takes them. */
@@ -249,14 +247,11 @@ function picked(groups: readonly SetupGroup[], ids: readonly string[], models: r
   }
 }
 
-/** Lays out the picked groups apart. A form shows one group, as its answers end the call, and `then` says to ask the other next. */
-async function askPicked(groups: readonly AskedGroup[], answer: OnboardQuestionsResult, context: OperationContext, asText: boolean | undefined): Promise<OnboardQuestionsResult> {
-  const inForm = asText !== true && context.askInForms !== undefined;
-  const left = inForm ? groups.slice(1).flatMap(({ questions }) => questions.map(({ id }) => id)) : [];
-  const after = left.length === 0 ? "" : ` Then call settings_questions again with ask ${JSON.stringify(left)}, the questions still to ask.`;
+/** Lays out the picked groups apart. */
+function askPicked(groups: readonly AskedGroup[], answer: OnboardQuestionsResult, context: OperationContext, asText: boolean | undefined): OnboardQuestionsResult {
   const then = (under: string) =>
     `Show the user every question of ask as it is written, one group after the other, all of them before you store anything, then pass all their answers to settings_answer in one call: ${under}` +
-    `. An answer is the user's own: never answer for them, and leave out a question they did not answer.${after}`;
+    `. An answer is the user's own: never answer for them, and leave out a question they did not answer.`;
   const laidOut = ({ questions }: AskedGroup) =>
     withQuestions<OnboardQuestionsResult>(
       {
@@ -267,19 +262,11 @@ async function askPicked(groups: readonly AskedGroup[], answer: OnboardQuestions
           ui: then("each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed"),
           text: then("each under its question's id"),
         },
-        form: {
-          before: "",
-          answered:
-            "The user answered in a form: answers holds what they picked or typed, by question id. Pass it to settings_answer as it is, in one call; never change an answer. " +
-            `A question that is not in it was left as it is, and with none in it there is nothing to store.${after}`,
-        },
       },
       context,
       asText,
     );
-  if (inForm) return laidOut(groups[0]!);
-  const shown = [];
-  for (const group of groups) shown.push({ group: group.group, result: await laidOut(group) });
+  const shown = groups.map((group) => ({ group: group.group, result: laidOut(group) }));
   return { ...shown[0]!.result, ask: shown.map(({ group, result }) => ({ group, show: result.ask })) };
 }
 
@@ -457,8 +444,7 @@ function addPushGates(settings: Settings, answered: readonly string[], { project
 
 /** Has the same text asked again where the session's question tool did not serve the last questions. */
 function asTextAgain(context: OperationContext): string {
-  const hasUi = context.questionUi !== undefined || context.askInForms !== undefined;
-  return hasUi && lastAsText({ name: ONBOARD, questions: [] }, context) === true ? " and as_text true" : "";
+  return context.questionUi !== undefined && lastAsText({ name: ONBOARD, questions: [] }, context) === true ? " and as_text true" : "";
 }
 
 /** How to ask the refused questions alone again: by settings_questions, or in a message where it no longer asks one. */

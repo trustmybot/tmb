@@ -261,6 +261,12 @@ describe("a claimed outside change", () => {
       expect(claimed(failure).title).toBe("The check lint failed on the base branch dev");
     });
 
+    test("says that it has not run on the later commits read once it no longer runs, never that it passes", () => {
+      const id = failOnDev();
+      record.store.failedChecks.endWithoutPass(SYNCER, [id]);
+      expect(claimed(newestOf(id))).toMatchObject({ title: "The check lint has not run on the commits read after its last failure, at least 10, and no pass was seen, on the base branch dev", changed: { kind: "base_branch", url: null } });
+    });
+
     test("names the repo too when the project has several", () => {
       const remote = "github.com/o/shop";
       record.store.mirror.remoteOf(SYNCER, remote, "shop");

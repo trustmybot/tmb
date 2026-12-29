@@ -364,19 +364,21 @@ describe("an issue's priority, from GitHub's issue field Priority", () => {
 
   test("the first sync after an upgrade gives a held issue its priority with no request more, and the next finds nothing to do", async () => {
     foldFields({ Priority: "High" });
-    const poll = async () => {
+    // The pull request's checks get no answer, so each wait before they are asked for again is as long as they have been asked
+    // for: with these gaps they are due at every poll, and only the priority tells one poll from another.
+    const poll = async (minute: 0 | 1 | 3 | 7) => {
       const asks = recordedAsk(nothingChanged());
       const before = eventCount();
-      expect((await syncProject(dir, { askFor: () => asks.ask, force: true }))[0]).toMatchObject({ ok: true });
+      expect((await syncProject(dir, { askFor: () => asks.ask, force: true, now: () => new Date(Date.UTC(2026, 10, 30, 0, minute)) }))[0]).toMatchObject({ ok: true });
       return { asked: asks.asked.map(({ path }) => path), events: eventCount() - before };
     };
-    await poll();
-    const usual = await poll();
+    await poll(0);
+    const usual = await poll(1);
     expect(usual.events).toBe(0);
     withStore((store) => store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "issue", store.mirror.findMirrored("issue", "I1")!.id, { priority: null }));
-    expect(await poll()).toEqual({ asked: usual.asked, events: 1 });
+    expect(await poll(3)).toEqual({ asked: usual.asked, events: 1 });
     expect(priority()).toBe("high");
-    expect(await poll()).toEqual(usual);
+    expect(await poll(7)).toEqual(usual);
   });
 
   test("the planner orders by an imported one as by one set in tmb, a value off the list last", () => {

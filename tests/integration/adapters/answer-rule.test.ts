@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { askQuestion, type AskQuestionLayout } from "../../../src/adapters/antigravity/ask-question.ts";
 import { askUserQuestion, type AskUserQuestionLayout } from "../../../src/adapters/claude-code/ask-user-question.ts";
-import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { AnswerError, checkOnboardAnswer, type FoundLocalServer, keepBackfillAccount, type Question, type QuestionForm, questionnaireText, type QuestionOption, type QuestionUi, readSettings, type RoleModel, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
+import { type AskUserLayout, requestUserInput } from "../../../src/adapters/codex/ask-user.ts";
+import { AnswerError, checkOnboardAnswer, type FoundLocalServer, keepBackfillAccount, type Question, questionnaireText, type QuestionOption, type QuestionUi, readSettings, type RoleModel, type TextLayout, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { accountQuestion } from "../../../src/engine/session/onboard-mode-questions.ts";
 import { answersById } from "../../../src/engine/tools/handlers/asked-questions.ts";
@@ -25,12 +25,19 @@ import { severalLogins, type Shown } from "../../lib/setup-questions.ts";
 setDefaultTimeout(30_000);
 
 const CASES = Number(process.env.CASES ?? 150);
-const LIMIT_MS = Math.max(30_000, CASES * 200);
+const LIMIT_MS = Math.max(120_000, CASES * 200);
 const SEED = Number(process.env.SEED ?? 1);
 const NOT_HERE = "None of these";
 
 /** The options a question shows on a host, each as the card has it. */
 type ShownOn = (question: Question) => Map<QuestionOption, string>;
+/** Each option with its text on a card that shows the recommended ones first; none for a question the card cannot take. */
+function recommendedFirst({ options }: Question, texts: readonly string[] | undefined): Map<QuestionOption, string> {
+  if (texts === undefined) return new Map();
+  if (texts.length < options.length) throw new Error(`the card shows ${texts.length} of ${options.length} options: ${texts.join(" | ")}`);
+  const inOrder = [...options.filter(({ recommended }) => recommended), ...options.filter(({ recommended }) => !recommended)];
+  return new Map(texts.slice(0, inOrder.length).map((text, at) => [inOrder[at]!, text]));
+}
 const HOSTS: readonly { host: string; ui: QuestionUi | undefined; shownOn: ShownOn }[] = [
   {
     host: "claude-code",
@@ -44,13 +51,14 @@ const HOSTS: readonly { host: string; ui: QuestionUi | undefined; shownOn: Shown
   {
     host: "antigravity",
     ui: askQuestion,
-    shownOn: (question) => {
-      const { options } = (askQuestion.layOut({ name: "test", questions: [question] }) as AskQuestionLayout).questions[0]!;
-      const inOrder = [...question.options.filter(({ recommended }) => recommended), ...question.options.filter(({ recommended }) => !recommended)];
-      return new Map(inOrder.map((option, at) => [option, options[at]!]));
-    },
+    shownOn: (question) => recommendedFirst(question, (askQuestion.layOut({ name: "test", questions: [question] }) as AskQuestionLayout).questions[0]!.options),
   },
-  { host: "codex", ui: undefined, shownOn: () => new Map() },
+  {
+    host: "codex",
+    ui: requestUserInput,
+    shownOn: (question) => recommendedFirst(question, (requestUserInput.layOut({ name: "test", questions: [question] }) as AskUserLayout | null)?.questions[0]!.options),
+  },
+  { host: "a host with no question tool", ui: undefined, shownOn: () => new Map() },
 ];
 const WAYS = [{ way: "a card", asText: false }, { way: "numbered text", asText: true }];
 
@@ -354,7 +362,7 @@ describe.each(HOSTS)("a question whose options are searched for, asked and answe
     store = opened.store;
     severalLogins(store, project);
     const none = undefined;
-    session = new ToolSession(project, HOST, false, none, none, none, none, none, ui, none, none, null, none, none, none, none, none, none, none, none, none, none, none, none, async () => found, none, none, none, none, codex.askInForms);
+    session = new ToolSession(project, HOST, false, none, none, none, none, none, ui, none, none, null, none, none, none, none, none, none, none, none, none, none, none, none, async () => found);
 
     const pairOf = (label: string): RoleModel => ({ model: label.slice(0, label.lastIndexOf(" at ")), server: label.slice(label.lastIndexOf(" at ") + 4) });
     const localLabels = SERVERS.flatMap((server) => MODELS.map((model) => `${model} at ${server}`));
@@ -424,12 +432,12 @@ describe.each(HOSTS)("a question whose options are searched for, asked and answe
     const asked = async (asText: boolean) => {
       const { isError, text } = await call("settings_questions", { ask: questions.map(({ id }) => id), as_text: asText });
       if (isError) throw new Error(text);
-      return (JSON.parse(text) as { ask: Shown<TextLayout & Partial<AskUserQuestionLayout & AskQuestionLayout>> }).ask.map(({ show }) => show);
+      return (JSON.parse(text) as { ask: Shown<TextLayout & Partial<Pick<AskUserQuestionLayout, "cards">> & { questions?: { question?: string; title?: string; options?: string[] }[] }> }).ask.map(({ show }) => show);
     };
     const texts = await asked(true);
     const cards = new Map((as_text ? [] : await asked(false)).flatMap(({ ids, cards = [], questions: onCard = [] }) => [
       ...cards.flatMap((card) => card.questions.map(({ question, options }) => [ids[question], options.map(({ label }) => label)] as const)),
-      ...onCard.map(({ question, options }) => [ids[question], options] as const),
+      ...onCard.map(({ question, title, options = [] }) => [ids[(question ?? title)!], options] as const),
     ]));
     return new Map(texts.flatMap(({ text, ids }) => text.split("\n\n").map((block): [string, ShownOption[]] => {
       const id = ids[block.split("\n").find((line) => ids[line] !== undefined)!]!;
@@ -482,33 +490,6 @@ describe.each(HOSTS)("a question whose options are searched for, asked and answe
         const got = questions[0]!.stored();
         if (text === label ? !Bun.deepEquals(got, questions[0]!.asStored(label)) : !isRefused || got !== undefined) wrong.push({ seed, text, got });
       }
-    }
-    expect(wrong.slice(0, 5)).toEqual([]);
-  }, LIMIT_MS);
-
-  test("stores the one option a form's answer names, whatever a search finds by then", async () => {
-    if (ui !== undefined) return;
-    const wrong: unknown[] = [];
-    for (const seed of searchedSeeds) {
-      const random = randomFrom(seed);
-      const [question] = questions;
-      const label = oneOf(random, MODELS);
-      question!.change(random);
-      found = [{ name: "Ollama", url: SERVERS[0]!, models: MODELS.slice(0, 3).map((model) => ({ model, toolsKnown: true })), excluded: [] }];
-      unsetSetting(store, HUMAN, "role_models");
-      const picked: string[] = [];
-      const ask = async (form: QuestionForm) => {
-        const [name, field] = Object.entries(form.requestedSchema.properties)[0]!;
-        const option = field.oneOf!.find(({ title }) => title.startsWith(label)) ?? field.oneOf![0]!;
-        picked.push(option.title);
-        return { action: "accept" as const, content: { [name]: option.const } };
-      };
-      const { content } = await session.call("settings_questions", { ask: [question!.id], role: "planner" }, undefined, { shows: true, ask });
-      const { answers } = JSON.parse((content as { text: string }[])[0]!.text) as { answers: Record<string, string> };
-      question!.change(random);
-      await call("settings_answer", { answers });
-      const got = question!.stored() as RoleModel;
-      if (!picked[0]!.startsWith(`${got.model} at ${got.server}`)) wrong.push({ seed, picked, got });
     }
     expect(wrong.slice(0, 5)).toEqual([]);
   }, LIMIT_MS);

@@ -1,5 +1,5 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
-export { type Answer, answersTaken, AnswerError, type Answers, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
+export { type Answer, answersTaken, AnswerError, type Answers, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
 export { askAsText, givenTexts, joinedLabels, MAX_COMMAS, type Naming, numbersAsValues, questionnaireText, refusedNumber, type TextLayout, withoutNumbers } from "./questionnaire-text.ts";
 export { cardMarksOf, DETAIL, } from "./option-text.ts";
 export { checkAnswer, type OfferedOption, offeredOption, unofferedValue } from "./answer-options.ts";

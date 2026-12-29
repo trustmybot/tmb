@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type CheckPass, type NewBranchFailure, type NewFailedCheck, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { endingOf } from "../../../../src/engine/record/failed-checks.ts";
+import { endingOf, OUTSIDE_ANY_TEST } from "../../../../src/engine/record/failed-checks.ts";
 import { atV52, NO_COMMITS, NO_LABELS, EVENTS_SQL, HUMAN, dbPath, downgradeFailedCheckPlacesToV74, downgradeFailedChecksToV46, expectRebuildEqual, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -266,6 +266,28 @@ describe("failed checks of a base branch and of a merge queue", () => {
     expect([6, 9].map(stretch)).toEqual([["CR6"], ["CR9"]]);
   });
 
+  test("a pass on a commit whose order to a failure is not known ends another failure there and not that one, which a later pass ends", () => {
+    const s = (store = openTestStore());
+    s.mirror.remoteOf(SYNCER, DEV.remote);
+    const fail = (n: number): void => void s.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${n}`, workflow: "CI" }), commitPlace: n }]);
+    const ends = (n: number, at: number): void => s.failedChecks.recordPasses(SYNCER, held(s, `CR${n}`).id, { nextPass: { ...pass(`c${at}`, at), place: at }, lastPass: null, noPass: false });
+    const stretches = () => s.failedChecks.tellableStretches(held(s, "CR2").id).map(({ failures, pass: end }) => [failures.map(({ headCommit }) => headCommit), end?.commit ?? null]);
+    fail(2);
+    s.failedChecks.recordUnordered(SYNCER, held(s, "CR2").id, 9);
+    const events = s.newestEventId();
+    s.failedChecks.recordUnordered(SYNCER, held(s, "CR2").id, 9);
+    expect(s.newestEventId()).toBe(events);
+    fail(5);
+    ends(5, 7);
+    fail(8);
+    expect(stretches()).toEqual([[["c5"], "c7"], [["c2", "c8"], null]]);
+    expect(s.failedChecks.unendedBaseFailures(DEV).map(({ headCommit }) => headCommit)).toEqual(["c2", "c8"]);
+    ends(2, 11);
+    ends(8, 11);
+    expect(stretches()).toEqual([[["c5"], "c7"], [["c2", "c8"], "c11"]]);
+    expectRebuildEqual(s);
+  });
+
   test("a failure held as one kind stays that kind, by its remote id or as a copy, whoever reads it next", () => {
     const s = (store = openTestStore());
     const [one, two] = [pullRequest(s, 1), pullRequest(s, 2)];
@@ -322,7 +344,32 @@ describe("failed checks of a base branch and of a merge queue", () => {
     const base = { ranOn: "base_branch", headCommit: "aaa", lastPass: null } as const;
     expect(endingOf({ ...base, nextPass: pass("aaa", 2), noPass: false }, ["merged"])).toBe("rerun");
     expect(endingOf({ ...base, nextPass: pass("bbb", 2), noPass: false }, ["merged"])).toBe("fixed");
-    for (const states of [[], ["merged"], ["closed"]]) for (const noPass of [false, true]) expect(endingOf({ ...base, nextPass: null, noPass }, states)).toBe("open");
+    for (const states of [[], ["merged"], ["closed"]]) for (const [noPass, ending] of [[false, "open"], [true, "closed"]] as const) expect(endingOf({ ...base, nextPass: null, noPass }, states)).toBe(ending);
+  });
+
+  test("a base branch's failures whose check no longer runs end with no pass, and a later failure of it begins a stretch of its own", () => {
+    const s = (store = openTestStore());
+    s.mirror.remoteOf(SYNCER, DEV.remote);
+    const fail = (n: number): void => void s.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${n}`, workflow: "CI", failures: ["one"] }), commitPlace: n }]);
+    const stretchOf = (n: number): string[] => s.failedChecks.failuresOfStretch(held(s, `CR${n}`).id).map(({ remoteId }) => remoteId);
+    const end = (...numbers: number[]): void => s.failedChecks.endWithoutPass(SYNCER, numbers.map((n) => held(s, `CR${n}`).id));
+    fail(3);
+    fail(4);
+    end(3, 4);
+    expect(held(s, "CR3")).toMatchObject({ nextPass: null, noPass: true, nextPassPlace: 4 });
+    expect(s.failedChecks.unendedBaseFailures(DEV)).toEqual([]);
+    expect(stretchOf(3)).toEqual(["CR3", "CR4"]);
+    fail(8);
+    expect([stretchOf(4), stretchOf(8)]).toEqual([["CR3", "CR4"], ["CR8"]]);
+    expect(s.failedChecks.redStretchOf(held(s, "CR8").id)).toEqual({ isFirst: true, newFailures: ["one"] });
+    expect(s.failedChecks.tellableStretches(held(s, "CR8").id).map(({ pass, end }) => [pass, end?.place ?? null])).toEqual([[null, 4], [null, null]]);
+    end(8);
+    expect([stretchOf(4), stretchOf(8)]).toEqual([["CR3", "CR4"], ["CR8"]]);
+    fail(9);
+    s.failedChecks.recordPasses(SYNCER, held(s, "CR9").id, { nextPass: { ...pass("c10", 10), place: 10 }, lastPass: null, noPass: false });
+    expect([stretchOf(4), stretchOf(8), stretchOf(9)]).toEqual([["CR3", "CR4"], ["CR8"], ["CR9"]]);
+    expect(s.failedChecks.tellableStretches(held(s, "CR9").id).map(({ pass }) => pass?.commit ?? null)).toEqual([null, null, "c10"]);
+    expectRebuildEqual(s);
   });
 
   test("a merge queue's ends by the pass on the commit that merged, else by what became of its pull requests", () => {
@@ -372,6 +419,20 @@ describe("failed checks of a base branch and of a merge queue", () => {
     expect(stretch("CR11")).toEqual({ isFirst: true, newFailures: ["a"] });
     s.recordFailedChecks(SYNCER, s.mirror.pullRequestAt("https://github.com/o/r/pull/1")!.id, [check("CR12")]);
     expect(stretch("CR12")).toBeNull();
+  });
+
+  test("a failure outside any test is new to a red stretch once, and is never what a failure shares with another pull request or stretch", () => {
+    const s = (store = openTestStore());
+    const [one, two] = [pullRequest(s, 1), pullRequest(s, 2)];
+    const fail = (n: number, failures: string[]) => {
+      s.failedChecks.recordBaseFailures(SYNCER, DEV, [of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${n}`, workflow: "CI", failures })]);
+      return s.failedChecks.redStretchOf(held(s, `CR${n}`).id)!.newFailures;
+    };
+    expect([fail(1, ["a"]), fail(2, [OUTSIDE_ANY_TEST, "a"]), fail(3, [OUTSIDE_ANY_TEST])]).toEqual([["a"], [OUTSIDE_ANY_TEST], []]);
+    s.recordFailedChecks(SYNCER, one, [check("CR11", { failures: [OUTSIDE_ANY_TEST] })]);
+    s.recordFailedChecks(SYNCER, two, [check("CR12", { headCommit: "bbb2222", failures: [OUTSIDE_ANY_TEST, "a"] })]);
+    expect(s.failedChecks.repeatsOf(held(s, "CR11"))).toEqual([]);
+    expect(s.failedChecks.repeatsOf(held(s, "CR12")).map(({ branch, sharedFailures }) => ({ branch, sharedFailures }))).toEqual([{ branch: "dev", sharedFailures: ["a"] }]);
   });
 
   test("a failure on an older commit that ends late neither ends the red stretch it falls in nor joins the one after a pass", () => {

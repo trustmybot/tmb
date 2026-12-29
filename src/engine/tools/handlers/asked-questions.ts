@@ -1,64 +1,41 @@
 // How a tool hands the planner a questionnaire and reads the answers back: laid out for the host's
-// question UI, answered in a form the tool server showed, or as numbered text where neither can be used.
-import { AnswerError, type Answers, askAsText, givenTexts, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
-import { KEY_BELONGS, keyShapeRefusal, NOT_REPEATED } from "../../workspace/index.ts";
-import type { Asking, FormAsking, OperationContext } from "./common.ts";
-import { HandlerError } from "../errors.ts";
+// question UI, or as numbered text where that cannot be used.
+import { AnswerError, type Answers, askAsText, givenTexts, numbersAsValues, type Questionnaire, withoutNumbers } from "../../session/index.ts";
+import type { Asking, OperationContext } from "./common.ts";
 import type { FieldSchema } from "../input.ts";
 
 /** The input that asks for the numbered text on a host with a question UI. */
-export const AS_TEXT_FIELD: FieldSchema = { type: "boolean", description: "Numbered text, for when your question tool is missing, refused or cancelled." };
-
-function isAskedAsText(context: OperationContext, asText: boolean | undefined): boolean {
-  return asText === true || context.questionUi === undefined;
-}
-
-/** Has the session remember the questions as it shows them, those of `numbered` as text. */
-function remember({ name, questions }: Questionnaire, context: Shown, asText: boolean, numbered: readonly Question[]): void {
-  const before = context.shownQuestions?.get(name)?.questions ?? [];
-  const now = questions.map((question) => [question.id, { question, asText: numbered.includes(question) }] as const);
-  context.shownQuestions?.set(name, { asText, questions: new Map([...before, ...now]) });
-}
+export const AS_TEXT_FIELD: FieldSchema = { type: "boolean", description: "Numbered text, for when your question tool is missing, refused or cancelled, or gets no reply." };
 
 type Shown = Pick<OperationContext, "shownQuestions">;
 
-function completed({ answer, step, within }: Asking, next: string, asked: { ask?: unknown; answers?: Answers }): unknown {
-  const whole = { ...answer, ask: undefined, ...asked, [step.field]: next };
+/** Has the session remember the questions as it shows them. `asText` says whether they are asked as text again, `numbered` whether they are numbered text now. */
+function remember({ name, questions }: Questionnaire, context: Shown, asText: boolean, numbered: boolean): void {
+  const before = context.shownQuestions?.get(name)?.questions ?? [];
+  const now = questions.map((question) => [question.id, { question, asText: numbered }] as const);
+  context.shownQuestions?.set(name, { asText, questions: new Map([...before, ...now]) });
+}
+
+function completed({ answer, step, within }: Asking, next: string, ask: unknown): unknown {
+  const whole = { ...answer, ask, [step.field]: next };
   return within === undefined ? whole : { ...within.beside, [within.field]: whole };
 }
 
-/** The tool's answer with its questions as the planner shows them, or with the user's answers where a form asked them. */
-export async function withQuestions<Answer>(asking: Asking, context: OperationContext, asText: boolean | undefined): Promise<Answer> {
-  const { questionnaire, form } = asking;
-  if (asText !== true && context.askInForms !== undefined && form !== null && questionnaire.questions.length > 0) return (await context.askInForms({ ...asking, form })) as Answer;
-  if (isAskedAsText(context, asText)) return withText(asking, context) as Answer;
-  remember(questionnaire, context, false, []);
-  return completed(asking, asking.step.ui, { ask: context.questionUi!.layOut(questionnaire) }) as Answer;
+/** The tool's answer with every question as numbered text. */
+function withText(asking: Asking, context: Shown, asText: boolean): unknown {
+  remember(asking.questionnaire, context, asText, true);
+  return completed(asking, asking.step.text, askAsText(asking.questionnaire));
 }
 
-/** The tool's answer with every question as numbered text; `said` goes before what the planner does next. */
-export function withText(asking: Asking, context: Shown, said = ""): unknown {
-  const { questionnaire } = asking;
-  remember(questionnaire, context, true, questionnaire.questions);
-  return completed(asking, `${said}${asking.step.text}`, { ask: askAsText(questionnaire) });
-}
-
-const REST_AS_TEXT = "The form could not ask the questions in ask: show the user their text as it is, and pass their answers in the same call, each under its question's id. ";
-
-/** Throws the refusal of answers of which one has the shape of a key, naming its question and never the text. */
-function refuseKeys({ questions }: Questionnaire, answers: Answers): void {
-  const keyed = questions.find(({ id }) => keyShapeRefusal(answers[id]) !== null);
-  if (keyed === undefined) return;
-  throw new HandlerError("refused", `the answer to "${keyed.topic}" has the shape of a key; ${KEY_BELONGS}; ${NOT_REPEATED}. No answer from the form is kept: tell the user so, then ask again`);
-}
-
-/** The tool's answer with what the user answered in a form, and the questions no form could ask as numbered text. */
-export function withFormAnswers(asking: FormAsking, context: Shown, answers: Answers, notAsked: readonly Question[]): unknown {
-  const { questionnaire, form } = asking;
-  if (form.refusesKeys === true) refuseKeys(questionnaire, answers);
-  remember(questionnaire, context, false, notAsked);
-  if (notAsked.length === 0) return completed(asking, form.answered, { answers });
-  return completed(asking, `${REST_AS_TEXT}${form.answered}`, { answers, ask: askAsText({ ...questionnaire, questions: [...notAsked] }) });
+/** The tool's answer with its questions as the planner shows them. */
+export function withQuestions<Answer>(asking: Asking, context: OperationContext, asText: boolean | undefined): Answer {
+  const { questionnaire, step } = asking;
+  if (asText === true || context.questionUi === undefined) return withText(asking, context, true) as Answer;
+  const laidOut = context.questionUi.layOut(questionnaire);
+  // The question tool did not fail, so the next questions are laid out for it again.
+  if (laidOut === null) return withText(asking, context, false) as Answer;
+  remember(questionnaire, context, false, false);
+  return completed(asking, step.ui, laidOut) as Answer;
 }
 
 /** Whether the session last showed the questionnaire as numbered text, so it is asked again the same way. */

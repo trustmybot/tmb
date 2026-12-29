@@ -180,7 +180,7 @@ function drawnRemoteCheck(check: FailedRemoteCheck, taskId: string): Drawn {
       <>
         <span>Failed remote check</span>
         <span className="font-semibold wrap-anywhere">{check.name}</span>
-        <Badge value={endingStatus(check.ending)} />
+        <Badge value={endingStatus(check.ending, check.ran_on)} />
       </>
     ),
     facts: [...(place === null ? [] : [`ran on ${place}`]), others.length === 0 ? 'may come from this task' : `may come from this task or ${counted(others.length, 'other')}`],

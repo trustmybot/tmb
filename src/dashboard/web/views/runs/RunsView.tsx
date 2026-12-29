@@ -174,7 +174,7 @@ const sortInForce = (kinds: readonly RunKind[], { sort }: ListQuery): TableSort 
 
 const isLocal = (r: Row) => !isRemoteCheck(r);
 
-const ENDINGS = ['open', 'merged_red', 'closed', 'fixed', 'rerun'];
+const ENDINGS = ['open', 'merged_red', 'closed', 'gone', 'fixed', 'rerun'];
 
 /** The Model menu's fields, whose choice the runs' read has already applied: a choice here leaves out the checks, which have no model. */
 const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: isAgentRun }));

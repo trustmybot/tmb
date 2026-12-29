@@ -1,0 +1,51 @@
+// "Ask the Human" on Codex: a questionnaire laid out as the questions Codex's request_user_input_async
+// takes, and its replies read back by question. The tool's name and facts live in host.ts.
+import { type Answers, givenTexts, offeredOption, type Question, type Questionnaire, type QuestionUi, unofferedValue } from "../../engine/index.ts";
+import { answersUnder, askedText, shownOptions, typedTexts } from "../common/index.ts";
+import { ASK_TOOL } from "./host.ts";
+
+/** One question, as request_user_input_async takes it; without options the user types a text. */
+export type CodexQuestion = { title: string; options?: string[] };
+/** A whole questionnaire for Codex: `questions` is the argument of one request_user_input_async call. */
+export type AskUserLayout = {
+  tool: string;
+  how: string;
+  questions: CodexQuestion[];
+  /** Each question's title, and its stable id, which keys its answer even when the title changes. */
+  ids: Record<string, string>;
+};
+
+const HOW =
+  `Call ${ASK_TOOL.name} once, with questions exactly as they are. Stay in this turn and wait for the reply with ${ASK_TOOL.waitTool}, up to ${ASK_TOOL.waitMinutes} minutes: it comes as a message. ` +
+  "Pass each answer of the reply, as it is, under its question or under that question's id in ids. " +
+  "Leave a question the user skipped out of the answers: nothing is stored for it, and tmb asks it again. " +
+  `When ${ASK_TOOL.name} is missing or refused, or no reply came in that time, nothing is answered: call the tool that gave you these questions again with as_text, and show the user that text whole.`;
+
+const takesSeveralPicks = ({ kind, options }: Question): boolean => kind === "pick_several" && options.length > 0;
+
+function askedQuestion(question: Question): CodexQuestion {
+  const title = askedText(question);
+  return question.options.length === 0 ? { title } : { title, options: shownOptions(question) };
+}
+
+/** The values the user picked or typed for a question. */
+function valuesOf(question: Question, given: unknown): string[] {
+  if (question.options.length === 0) return typedTexts(given);
+  return givenTexts(question, given).map((text) => offeredOption(question, text)?.value ?? unofferedValue(question, text));
+}
+
+export const requestUserInput: QuestionUi = {
+  layOut({ questions }: Questionnaire): AskUserLayout | null {
+    if (questions.some(takesSeveralPicks)) return null;
+    return {
+      tool: ASK_TOOL.name,
+      how: HOW,
+      questions: questions.map(askedQuestion),
+      ids: Object.fromEntries(questions.map((question) => [askedText(question), question.id])),
+    };
+  },
+
+  readAnswers(questionnaire: Questionnaire, given: Record<string, unknown>): Answers {
+    return answersUnder(questionnaire, given, valuesOf);
+  },
+};

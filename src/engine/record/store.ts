@@ -60,6 +60,8 @@ import type { RecordKind, StoredEvent } from "./projections.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
 import { PendingPostRepository } from "./pending-posts.ts";
 import { RemoteEditRepository } from "./remote-edits.ts";
+import { LocalRunRepository } from "./local-runs.ts";
+import { addModelsNamedBy, ModelRepository } from "./models.ts";
 import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
@@ -119,6 +121,10 @@ export class Store {
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
   readonly runs: RunRepository;
+  /** The model IDs the runs and sessions name, and the exact builds of the local ones. */
+  readonly models: ModelRepository;
+  /** The build, server, settings, computer and speed of each run a local server served. */
+  readonly localRuns: LocalRunRepository;
   /** The questions roles asked the planner in the middle of a run (trustmybot/tmb#1167). */
   readonly questions: QuestionRepository;
   readonly reviews: ReviewRepository;
@@ -171,7 +177,9 @@ export class Store {
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
-    this.log = new EventLog(db);
+    this.log = new EventLog(db, (event) => addModelsNamedBy(db, event));
+    this.models = new ModelRepository(this.log);
+    this.localRuns = new LocalRunRepository(this.log);
     this.prices = new PriceRepository(this.log);
     this.issues = new IssueRepository(this.log);
     this.milestones = new MilestoneRepository(this.log);

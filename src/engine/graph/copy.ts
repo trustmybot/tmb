@@ -13,11 +13,20 @@ import { keepFromChildren, type Program, programName, programStateDir, runningNa
  * The code-graph versions a tmb that is no dev build takes, checked with Bun.semver. As in npm, a
  * prerelease satisfies it only when the range names one of the same major, minor and patch.
  */
-export const CODE_GRAPH_RANGE = ">=0.1.0-dev.40.gh111 <0.2.0";
+export const CODE_GRAPH_RANGE = ">=0.1.0-rc.2 <0.2.0";
 
 /** The range `program` takes its code-graph from; null for tmb-dev and tmb-local, which take any version. */
 export function codeGraphRangeOf(program: Program): string | null {
   return program.channel === "dev" || program.name === programName("local") ? null : CODE_GRAPH_RANGE;
+}
+
+/** A prerelease with the identifier `dev`, first or after a candidate's, as in `0.1.0-rc.2.dev.60.gh217`. */
+const DEVELOPMENT_BUILD = /^[^-+]*-(?:[^+]*\.)?dev(?:[.+]|$)/;
+
+/** Whether `program` takes the code-graph `version`: with a range, only one inside it that is no development build. */
+export function takesCodeGraph(program: Program, version: string): boolean {
+  const range = codeGraphRangeOf(program);
+  return range === null || (Bun.semver.satisfies(version, range) && !DEVELOPMENT_BUILD.test(version));
 }
 
 /** The folder in a program's state folder that holds its code-graph, one folder per version. Absolute, since a link and a process in another folder name it. */
