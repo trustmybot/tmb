@@ -45,13 +45,13 @@ const BUG_AND_ADAPTERS: ListStep[] = [{ pair: PAIR, open: true }, { pair: PAIR, 
 
 describe("which filters pair on each page", () => {
   const PAGES: Array<{ page: string; file: string; pairs: string; fields: (mod: Record<string, unknown>) => readonly Field[]; expected: Pair[]; alone: string[] }> = [
-    { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_PAIRS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["state", "failed_check"], ["linked_to", "intent"]], alone: ["author", "billing"] },
+    { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_WHEELS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["failed_check", "linked_to"], ["intent"]], alone: ["author", "billing"] },
     { page: "Issues", file: "views/issues/IssueList.tsx", pairs: "ISSUE_FILTER_WHEELS", fields: (m) => m["ISSUE_FILTERS"] as Field[], expected: [["status", "priority"], ["milestone", "type"], ["author", "assignee"], ["intent"], ["sync"]], alone: ["label", "billing"] },
     { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_PAIRS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"]], alone: ["kind", "delivery", "issue", "intent", "billing", "agent_runs"] },
     { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_PAIRS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"]], alone: ["kind", "outcome", "ended_as", "vendor", "family", "model", "effort", "billing", "intent"] },
   ];
 
-  test.each(PAGES)("$page declares its pairs, and Issues its single wheels too, in one list of filters the bar offers, and no filter twice", async ({ file, pairs, fields, expected, alone }) => {
+  test.each(PAGES)("$page declares its pairs, and Issues and Pull Requests their single wheels too, in one list of filters the bar offers, and no filter twice", async ({ file, pairs, fields, expected, alone }) => {
     const mod = (await import(path.join(WEB, file))) as Record<string, unknown>;
     const declared = (mod[pairs] as ReadonlyArray<Pair | { keys: Pair }>).map((each) => (Array.isArray(each) ? each : (each as { keys: Pair }).keys)) as readonly Pair[];
     expect(declared).toEqual(expected);
@@ -77,10 +77,10 @@ describe("which filters pair on each page", () => {
   });
 
   test("another page's pair keeps its words on its button and draws no mark on its wheels", async () => {
-    const pull = (state: string): Row => ({ id: state, repo: "o/r", number: 1, title: state, state, labels: [], opened_at: "2026-01-01T00:00:00Z" });
-    const [loaded, opened] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", "#/pulls", [{ pair: "state+failed_check", open: true }], [pull("open"), pull("merged")]);
-    expect(loaded!.pairs["state+failed_check"]).toMatchObject({ name: null, tooltip: null, icon: "", trigger: expect.stringContaining(" · ") });
-    expect(opened!.pairs["state+failed_check"]!.wheels.flatMap((w) => w.marks).filter((mark) => mark !== null)).toEqual([]);
+    const task = (state: string): Row => ({ id: state, title: state, state, kind: "code", remote_checks: [], updated_at: "2026-01-01T00:00:00Z" });
+    const [loaded, opened] = await render("views/tasks/TasksView.tsx", "TaskList", "#/tasks", [{ pair: "state+remote_check", open: true }], [task("in_progress"), task("done")]);
+    expect(loaded!.pairs["state+remote_check"]).toMatchObject({ name: null, tooltip: null, icon: "", trigger: expect.stringContaining(" · ") });
+    expect(opened!.pairs["state+remote_check"]!.wheels.flatMap((w) => w.marks).filter((mark) => mark !== null)).toEqual([]);
   });
 
   test("a pair is one button naming its two filters, in the place of the first, and the others keep their menus", async () => {

@@ -340,68 +340,93 @@ describe("the Pull Requests page", () => {
   const pull = (number: number, more: Row): Row => ({ id: `p${number}`, url: `https://github.com/o/r/pull/${number}`, state: "open", draft: false, checks: null, failed_checks: 0, linked_to: "nothing", labels: null, opened_at: `2026-01-0${number}T00:00:00Z`, ...more });
   const PULLS = [pull(1, { linked_to: "feature", linked_issues: [{ id: "i1", title: "Issue One" }] }), pull(2, { state: "merged", checks: "success" }), pull(3, { checks: "failure", failed_checks: 2 })];
 
-  test("lists newest first with its menus, and keeps in its address the choices that narrow it", async () => {
-    const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue" }]);
-    expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Planner", "Author", "Checks", "Linked to", "Opened"]);
-    expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+  const PAIR = "failed_check+linked_to";
+  const list = (rows: Row[], hash = "#/pulls", steps: ListStep[] = [], account: string | null = null) => render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows, account }, hash, steps);
+  const titles = (view: ListView) => view.rows.map(([title]) => title);
+  const shownAt = (hashes: string[], rows = PULLS) => Promise.all(hashes.map(async (hash) => titles((await list(rows, hash))[0]!)));
+  const [ONE, TWO, THREE] = ["o/r#1", "o/r#2", "o/r#3"];
+
+  test("lists newest first as rows of no table, each choice of a wheel kept in the address", async () => {
+    const [loaded, failed, cleared, linked] = await list(PULLS, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue" }]);
+    expect(loaded!.headers).toEqual([]);
+    expect(titles(loaded!)).toEqual([THREE, TWO, ONE]);
     expect(Object.keys(loaded!.menus)).toEqual(["author", "billing"]);
-    expect(Object.keys(loaded!.pairs)).toEqual(["state+failed_check", "linked_to+intent"]);
-    expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
+    expect(Object.keys(loaded!.pairs)).toEqual([PAIR, "intent"]);
+    expect(loaded!.pairs[PAIR]).toMatchObject({ name: "Filter by has a failed check and linked to", icon: expect.stringContaining("octicon-checklist") });
+    expect([failed!.hash, titles(failed!)]).toEqual(["#/pulls?failed_check=yes", [THREE]]);
     expect(cleared!.rows).toEqual(loaded!.rows);
-    expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
+    expect([linked!.hash, titles(linked!)]).toEqual(["#/pulls?linked_to=issue", [ONE]]);
+  });
+
+  test("the wheels show the icons the rows use, and none for a choice the rows do not draw", async () => {
+    const rows = [...PULLS, pull(4, { linked_to: "task", task_id: "t1", task_title: "Task One" }), pull(5, { linked_to: "unread", closes: null })];
+    const [, opened] = await list(rows, "#/pulls", [{ pair: PAIR, open: true }]);
+    const drawn = opened!.pairs[PAIR]!.wheels.map(({ label, items, marks }) => [label, items.map((item, i) => [item, /octicon-([\w-]+)/.exec(marks[i] ?? "")?.[1] ?? null])]);
+    expect(drawn).toEqual([
+      ["Has a failed check", [["Any has a failed check", null], ["Yes", "x-circle-fill"], ["No", null]]],
+      ["Linked to", [["Any linked to", null], ["Task", "tasklist"], ["Issue", "issue-opened"], ["Not read yet", "link"], ["Nothing", null]]],
+    ]);
+  });
+
+  test("an address naming a state opens its tab, one naming several the first of them, and Clear filters keeps the tab", async () => {
+    expect(await shownAt(["#/pulls?state=merged", "#/pulls?state=merged&state=open", "#/pulls?state=%7Eany", "#/pulls?state=gone"])).toEqual([[TWO], [THREE, ONE], [THREE, TWO, ONE], [THREE, TWO, ONE]]);
+    const [narrowed, cleared] = await list(PULLS, "#/pulls?state=open&failed_check=yes", [{ clear: true }]);
+    expect([titles(narrowed!), cleared!.hash, titles(cleared!)]).toEqual([[THREE], "#/pulls?state=open", [THREE, ONE]]);
+  });
+
+  test("a tab is kept in the address, and All leaves it without one", async () => {
+    const [, closed, all] = await list(PULLS, "#/pulls", [{ clickOn: '[role="radio"]:nth-child(5)' }, { clickOn: '[role="radio"]:nth-child(1)' }]);
+    expect([closed!.hash, closed!.empty]).toEqual(["#/pulls?state=closed", "No closed pull requests yet"]);
+    expect([all!.hash, titles(all!)]).toEqual(["#/pulls", [THREE, TWO, ONE]]);
+  });
+
+  test("the address's search, sort and order still work, and a sort by nothing the list has shows newest first", async () => {
+    const sorted = { "sort=opened_at&order=asc": [ONE, TWO, THREE], "sort=title&order=asc": [ONE, TWO, THREE], "sort=url": [THREE, TWO, ONE], "sort=checks&order=asc": [THREE, TWO, ONE], "sort=checks&order=desc": [TWO, THREE, ONE], "sort=state&order=desc": [TWO, THREE, ONE], "sort=gone&order=asc": [THREE, TWO, ONE], "q=r%232": [TWO] };
+    expect(await shownAt(Object.keys(sorted).map((query) => `#/pulls?${query}`))).toEqual(Object.values(sorted));
+  });
+
+  test("the Sort menu keeps its choice in the address", async () => {
+    const chosen = (await list(PULLS, "#/pulls", [{ clickOn: "[data-sort-menu] button" }, { clickOn: "[data-sort-menu] [role=menuitemradio]:nth-child(2)" }])).at(-1)!;
+    expect([chosen.hash, titles(chosen)]).toEqual(["#/pulls?sort=opened_at&order=asc", [ONE, TWO, THREE]]);
   });
 
   test("Billing keeps a pull request under each billing of its tasks' runs, and one with no run only while nothing is chosen", async () => {
     const rows = [pull(1, { billings: ["Local", "Subscription"] }), pull(2, { billings: [] }), pull(3, { billings: ["Custom endpoint"] })];
-    const kept = async (hash: string) => cell((await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows }, hash))[0]!, "Title");
-    expect(await Promise.all(["#/pulls", "#/pulls?billing=Subscription", "#/pulls?billing=Local&billing=Custom+endpoint"].map(kept))).toEqual([["o/r#3", "o/r#2", "o/r#1"], ["o/r#1"], ["o/r#3", "o/r#1"]]);
-  });
-
-  // The card's width in rem at each window's width, as a browser lays it out.
-  test.each([
-    ["1280 px", 75, ["Author"]],
-    ["1440 px", 80, ["Author"]],
-    ["1720 px", 87, ["Author"]],
-    ["2560 px", 102, []],
-  ])("at a %s window the table hides only Author, before the planner", async (_window, cardRem, hidden) => {
-    const [view] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls");
-    expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
+    expect(await shownAt(["#/pulls", "#/pulls?billing=Subscription", "#/pulls?billing=Local&billing=Custom+endpoint"], rows)).toEqual([[THREE, TWO, ONE], [ONE], [THREE, ONE]]);
   });
 
   describe("with the project's account set", () => {
     const AUTHORED = [pull(1, { author: "Octo-Cat" }), pull(2, { author: "ann" }), pull(3, { author: null })];
-    const list = (hash: string, steps: ListStep[] = [], account = "octo-cat") => render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: AUTHORED, account }, hash, steps);
+    const authored = (hash: string, steps: ListStep[] = [], account = "octo-cat") => list(AUTHORED, hash, steps, account);
+    const author = (view: ListView) => view.menus["author"]!.name;
 
-    test("starts on that account's pull requests, in any case of letters, and those with no author, each a chip, and clearing lists all and keeps that in the address", async () => {
-      const [loaded, cleared] = await list("#/pulls", [{ clear: true }]);
-      expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#1"]);
-      expect(loaded!.chips).toEqual(["Author: Octo-Cat|Remove filter Author: Octo-Cat", "Author: No author|Remove filter Author: No author"]);
-      expect([cleared!.hash, cleared!.chips, cell(cleared!, "Title")]).toEqual(["#/pulls?author=%7Eany", [], ["o/r#3", "o/r#2", "o/r#1"]]);
-      const [reloaded] = await list(cleared!.hash);
-      expect(cell(reloaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+    test("starts on that account's pull requests, in any case of letters, and those with no author, both said by the filter's button, and clearing lists all and keeps that in the address", async () => {
+      const [loaded, cleared] = await authored("#/pulls", [{ clear: true }]);
+      expect([titles(loaded!), author(loaded!)]).toEqual([[THREE, ONE], "Filter by author: 2 chosen (Octo-Cat, No author)"]);
+      expect([cleared!.hash, author(cleared!), titles(cleared!)]).toEqual(["#/pulls?author=%7Eany", "Filter by author", [THREE, TWO, ONE]]);
+      const [reloaded] = await authored(cleared!.hash);
+      expect(titles(reloaded!)).toEqual([THREE, TWO, ONE]);
     });
 
-    test("each chip can be removed, and an author the address names wins", async () => {
-      const [, own, all] = await list("#/pulls", [{ removeChip: 1 }, { removeChip: 0 }]);
-      expect([cell(own!, "Title"), cell(all!, "Title")]).toEqual([["o/r#1"], ["o/r#3", "o/r#2", "o/r#1"]]);
-      const [named] = await list("#/pulls?author=ann");
-      expect(cell(named!, "Title")).toEqual(["o/r#2"]);
+    test("each starting author can be unticked, and an author the address names wins", async () => {
+      const [, own, all] = await authored("#/pulls", [{ menu: "author", item: "No author" }, { menu: "author", item: "Octo-Cat" }]);
+      expect([titles(own!), titles(all!)]).toEqual([[ONE], [THREE, TWO, ONE]]);
+      const [named] = await authored("#/pulls?author=ann");
+      expect(titles(named!)).toEqual([TWO]);
     });
 
-    test("an account that opened none still names itself in a chip", async () => {
-      const [loaded] = await list("#/pulls", [], "bob");
-      expect(loaded!.chips[0]).toStartWith("Author: bob|");
-      expect(cell(loaded!, "Title")).toEqual(["o/r#3"]);
+    test("an account that opened none is still named by the filter", async () => {
+      const [loaded] = await authored("#/pulls", [], "bob");
+      expect([author(loaded!), titles(loaded!)]).toEqual(["Filter by author: 2 chosen (bob, No author)", [THREE]]);
     });
 
-    test("another selected account starts on its own pull requests alone, unless the address names an author", async () => {
-      const [loaded] = await list("#/pulls", [], "ANN");
-      expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2"]);
-      expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Author: ann", "Author: No author"]);
-      const [named] = await list("#/pulls?author=Octo-Cat", [], "ANN");
-      expect(cell(named!, "Title")).toEqual(["o/r#1"]);
-      const [all] = await list("#/pulls?author=%7Eany", [], "ANN");
-      expect(cell(all!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+    test("another selected account starts on its own pull requests, unless the address names an author", async () => {
+      const [loaded] = await authored("#/pulls", [], "ANN");
+      expect([titles(loaded!), author(loaded!)]).toEqual([[THREE, TWO], "Filter by author: 2 chosen (ann, No author)"]);
+      const [named] = await authored("#/pulls?author=Octo-Cat", [], "ANN");
+      expect(titles(named!)).toEqual([ONE]);
+      const [all] = await authored("#/pulls?author=%7Eany", [], "ANN");
+      expect(titles(all!)).toEqual([THREE, TWO, ONE]);
     });
   });
 });
@@ -413,20 +438,9 @@ describe("pressing a chip's × while its field's menu holds a new tick", () => {
     const { hash: address, chips } = views.at(-1)!;
     return [address, chips.map((words) => words.split("|")[0])];
   };
-  const pulls = ["kim", "lee"].map((author, i) => ({ id: `p${i}`, url: `https://github.com/o/r/pull/${i}`, state: "open", author, opened_at: "2026-01-01T00:00:00Z" }));
-  const pressedAuthor = (props: object, hash: string) => pressed("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: pulls, ...props }, hash, "author", "lee", "Author: kim");
-
   test("keeps the tick and drops the chip's value on Tasks", async () => {
     const rows = TASKS.map((task, i) => ({ ...task, billings: [i % 2 === 0 ? "API" : "Local"] }));
     expect(await pressed("views/tasks/TasksView.tsx", "TaskList", { rows }, "#/tasks?billing=API", "billing", "Local", "Billing: API")).toEqual(["#/tasks?billing=Local", ["Billing: Local"]]);
-  });
-
-  test("keeps the tick and drops the chip's value on Pull Requests", async () => {
-    expect(await pressedAuthor({}, "#/pulls?author=kim")).toEqual(["#/pulls?author=lee", ["Author: lee"]]);
-  });
-
-  test("keeps the tick and the other starting values where the address names none", async () => {
-    expect(await pressedAuthor({ account: "kim" }, "#/pulls")).toEqual(["#/pulls?author=%7Enone&author=lee", ["Author: No author", "Author: lee"]]);
   });
 
   test("keeps the tick and drops the chip's value on Insights", async () => {

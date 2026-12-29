@@ -14,13 +14,14 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
-const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS, matchesPullRequest } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
+const { matchesPullRequest, PULL_REQUEST_FILTERS, PULL_REQUEST_SORT_COLUMNS, PULL_REQUEST_SORTS, PULL_REQUEST_TABS } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
+const { pullRequestRow } = await import(path.join(VIEWS, "pulls", "pullRequestRow.tsx"));
 const { PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
 const { TimelineSection } = await import(path.join(VIEWS, "tasks", "TimelineSection.tsx"));
 const { Markdown } = await import(path.join(VIEWS, "..", "ui", "index.ts"));
 const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
 const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
-const { applyFilters, MayComeFrom, shareLine, TaskRow } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
+const { applyFilters, MayComeFrom, shareLine, tabCounts, TaskRow } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -29,8 +30,10 @@ const REMOTE = "github.com/o/r";
 
 type AnyRow = Record<string, unknown>;
 const words = (element: ReactElement) => textOf(renderToStaticMarkup(element), "|").replaceAll(/\|+/g, "|");
-const cellWords = (columns: Array<{ key: string; cell: (row: AnyRow) => unknown }>, key: string, row: AnyRow) =>
-  words(createElement("p", null, columns.find((c) => c.key === key)!.cell(row) as ReactElement)).replace(/^\||\|$/g, "");
+const spaced = (html: string) => textOf(html, "|").replaceAll(/\|+/g, "|").replace(/^\||\|$/g, "");
+/** One part of a pull request's row in the list, as markup. */
+const partOf = (row: AnyRow, part: "mark" | "title" | "facts" | "side") => renderToStaticMarkup(createElement("p", null, pullRequestRow(row)[part] as ReactElement));
+const namesIn = (markup: string) => [...markup.matchAll(/role="img" aria-label="([^"]*)" title="\1"/g)].map((found) => found[1]);
 
 let record: TestRecord;
 let store: Store;
@@ -84,92 +87,104 @@ function write(sql: string, ...params: string[]): void {
 const taskRow = (id: string) => queries.tasks().find((task) => task.id === id)!;
 
 describe("the Pull Requests list", () => {
-  test("shows every pull request the record holds, each with its state, checks and what it is linked to in words", () => {
-    const shown = queries.pullRequests().map((row) => ["title", "state", "checks", "linked_to"].map((key) => cellWords(PULL_REQUEST_COLUMNS, key, row)));
+  const listed = (id: string): AnyRow => queries.pullRequests().find((row) => row.id === id)!;
+  /** What the second line says the row is linked to, each as its kind and its words. */
+  const linkedIn = (id: string) => partOf(listed(id), "facts").split('<span data-linked-to="').slice(1).map((part) => [part.slice(0, part.indexOf('"')), spaced(part.slice(part.indexOf(">") + 1))]);
+  const checksIn = (id: string) => {
+    const checks = partOf(listed(id), "facts").split('<span data-row-checks=""')[1]?.split("<span data-linked-to=")[0];
+    return checks === undefined ? null : spaced(checks.slice(checks.indexOf(">") + 1));
+  };
+
+  test("shows every pull request the record holds, each with its state's icon named in words, its checks and what it is linked to", () => {
+    const shown = queries.pullRequests().map((row) => [textOf(partOf(row, "title")), namesIn(partOf(row, "mark")), checksIn(row.id), linkedIn(row.id)]);
     expect(shown).toEqual([
-      ["o/r#11", "Open", "Failed|(2)", "The goal|and 1 more|Own pull request"],
-      ["o/r#12", "Draft", "Passed|1 failed check recorded", "The goal"],
-      ["o/r#13", "Merged", "Pending", "The goal"],
-      ["o/r#14", "Closed", "—", "Nothing"],
-      ["o/r#15", "Open", "—", "Not read yet"],
+      ["o/r#11", ["Open"], "Checks: |Failed|(2)", [["issue", "The goal| and 1 more"], ["task", "Own pull request"]]],
+      ["o/r#12", ["Draft"], "Checks: |Passed|1 failed check recorded", [["issue", "The goal"]]],
+      ["o/r#13", ["Merged"], "Checks: |Pending", [["issue", "The goal"]]],
+      ["o/r#14", ["Closed"], null, []],
+      ["o/r#15", ["Open"], null, [["unread", "Not read yet"]]],
     ]);
   });
 
+  test("marks each state with GitHub's icon for it, in the colour of its tone", () => {
+    const looks = [ids.task, ids.branch, ids.issueOnly, ids.nothing].map((id) => {
+      const mark = partOf(listed(id), "mark");
+      return [/tmb-tone-(\w+)/.exec(mark)![1], /octicon-(git-[\w-]+)/.exec(mark)![1]];
+    });
+    expect(looks).toEqual([["ok", "git-pull-request"], ["neutral", "git-pull-request-draft"], ["ok", "git-merge"], ["neutral", "git-pull-request-closed"]]);
+  });
+
   test("names and links the first issue a row closes or its tasks serve with how many more, one the record does not hold by its number, and nothing when there is none", () => {
-    const linkedCell = (id: string) => renderToStaticMarkup(createElement("p", null, PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "linked_to").cell(queries.pullRequests().find((row) => row.id === id)!)));
-    for (const id of [ids.task, ids.branch, ids.issueOnly]) expect(linkedCell(id)).toContain(`<a href="#/issues/${ids.issue}" title="The goal"`);
-    const absent = linkedCell(pullRequest(50, { closes: JSON.stringify([99]), closes_read: 1 }));
-    expect(absent).toContain(`href="https://${REMOTE}/issues/99"`);
-    expect(textOf(absent)).toContain("#99, not in this record");
+    for (const id of [ids.task, ids.branch, ids.issueOnly]) expect(partOf(listed(id), "facts")).toContain(`<a href="#/issues/${ids.issue}" title="The goal"`);
+    const absent = pullRequest(50, { closes: JSON.stringify([98, 99]), closes_read: 1 });
+    expect(partOf(listed(absent), "facts")).toContain(`href="https://${REMOTE}/issues/98"`);
+    expect(linkedIn(absent)).toEqual([["issue", "#98, not in this record| and 1 more"]]);
     const empty = store.createFeature(PLANNER, { name: "feat/empty", baseBranch: "dev", baseCommit: "base", repo: "tools" });
-    expect(textOf(linkedCell(pullRequest(51, { feature_id: empty, link_source: "tmb", closes_read: 1 })))).toBe("Nothing");
+    expect(linkedIn(pullRequest(51, { feature_id: empty, link_source: "tmb", closes_read: 1 }))).toEqual([]);
     const second = store.mirror.createMirrored(SYNCER, "issue", { title: "A second goal", body: "", repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: "I6", remote_url: `https://${REMOTE}/issues/6` });
     store.appendTask(PLANNER, { issueId: second, title: "For the second goal", featureId: ids.feature, state: "in_progress", repo: "tools" });
-    expect(textOf(linkedCell(ids.branch), "|").replaceAll(/\|+/g, "|")).toBe("|The goal|and 1 more|");
+    expect(linkedIn(ids.branch)).toEqual([["issue", "The goal| and 1 more"]]);
   });
 
-  test("cuts a first linked issue the record does not hold inside its cell, whole on hover, and never its icon or the count of the others", () => {
-    const id = pullRequest(52, { closes: JSON.stringify([98, 99]), closes_read: 1 });
-    const markup = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "linked_to").cell(queries.pullRequests().find((row) => row.id === id)!));
-    expect(markup).toMatch(new RegExp(`<a href="https://${REMOTE}/issues/98" title="#98, not in this record"[^>]* class="[^"]*\\bflex min-w-0\\b`));
-    expect(markup).toContain('<span class="min-w-0 truncate">#98, not in this record</span>');
-    expect(markup).toMatch(/<svg[^>]*class="[^"]*\bshrink-0\b[^"]*"[^>]*aria-label="opens on the remote"|<svg[^>]*aria-label="opens on the remote"[^>]*class="[^"]*\bshrink-0\b/);
-    expect(markup).toMatch(/<span class="shrink-0 [^"]*">and 1 more<\/span>/);
-  });
-
-  test("shows the stored title over its repo and number, and search finds it by either", () => {
-    const titled = pullRequest(20, { title: "Draw the burn-up chart" });
-    const row = queries.pullRequests().find((pull) => pull.id === titled)!;
-    expect(cellWords(PULL_REQUEST_COLUMNS, "title", row)).toBe("Draw the burn-up chart|o/r#20");
+  test("puts the whole title first, linking to its page here, then its labels, and its repo and number below it as a link to GitHub; search finds it by any of them", () => {
+    const title = "Draw the burn-up chart with a title long enough that a table would have cut it after a few of its words";
+    const titled = pullRequest(20, { title, labels: JSON.stringify(["ui", "area/dashboard"]) });
+    const [first, second] = [partOf(listed(titled), "title"), partOf(listed(titled), "facts")];
+    expect(spaced(first).split("|").filter((text) => text.trim() !== "")).toEqual([title, "ui", "area/dashboard"]);
+    expect(first).toContain(`href="#/pulls/${titled}"`);
+    expect(second).toMatch(new RegExp(`<a href="https://${REMOTE}/pull/20"[^>]*target="_blank"[^>]*>o/r#20<svg[^>]*aria-label="opens on the remote"`));
+    expect(first).not.toContain("truncate");
     const found = (needle: string) => queries.pullRequests().filter((pull) => matchesPullRequest(pull, needle)).map((pull) => pull.id);
-    expect(found("burn-up")).toEqual([titled]);
-    expect(found("o/r#20")).toEqual([titled]);
+    for (const needle of ["burn-up", "o/r#20", "area/dash"]) expect(found(needle)).toEqual([titled]);
     expect(found("o/r#11")).toEqual([ids.task]);
   });
 
-  test("shows a titled row's repo and number once: in the Remote column, and under the title only while that column is hidden", () => {
-    const titled = pullRequest(20, { title: "Draw the burn-up chart" });
-    const row = queries.pullRequests().find((pull) => pull.id === titled)!;
-    const remote = PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "url");
-    expect(remote.hideBelow).toBe("md");
-    expect(cellWords(PULL_REQUEST_COLUMNS, "url", row)).toBe("o/r|#20");
-    const title = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "title").cell(row));
-    expect(title).toMatch(/<span class="[^"]*@min-\[48rem\]:hidden[^"]*">o\/r#20<\/span>/);
+  test("names on hover and to a screen reader each fact its word alone does not explain", () => {
+    const facts = partOf(listed(pullRequest(22, { checks: "success", closes: JSON.stringify([5]), closes_read: 1, remote_created_at: "2026-12-19T10:00:00Z", task_id: ids.plainTask, link_source: "tmb" })), "facts");
+    expect(namesIn(facts)).toEqual(["Issue", "Task"]);
+    expect(facts).toMatch(/<time dateTime="2026-12-19T10:00:00Z" title="Opened /);
+    expect(facts).toContain('title="How its checks on GitHub stand, and how many failed ones the record holds"');
+    expect(namesIn(partOf(listed(ids.unread), "facts"))).toEqual(["Linked to"]);
   });
 
-  test("cuts a long repo name in the Remote column, whole on hover, and never its number", () => {
-    const url = "https://github.com/trustmybot/marketplace-dev/pull/12";
-    const markup = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "url").cell({ url }));
-    expect(markup).toContain(`<a href="${url}" title="trustmybot/marketplace-dev#12"`);
-    expect(markup).toContain('<span class="min-w-0 truncate">trustmybot/marketplace-dev</span><span class="shrink-0">#12</span>');
+  test("a row opens the pull request's page and takes its state's tone", () => {
+    expect(pullRequestRow(listed(ids.issueOnly))).toMatchObject({ href: `#/pulls/${ids.issueOnly}`, tone: "ok", name: "o/r#13" });
   });
 
-  test("each filter keeps the right rows, alone and combined", () => {
-    const kept = (choice: Record<string, string[]>) => applyFilters(queries.pullRequests(), PULL_REQUEST_FILTERS, choice).map((row: PullRequestRow) => row.id);
+  test("each filter keeps the right rows, alone and combined, and each tab holds its state and counts it under the filters", () => {
+    const kept = (choice: Record<string, string[]>) => applyFilters(queries.pullRequests(), [PULL_REQUEST_TABS, ...PULL_REQUEST_FILTERS], choice).map((row: PullRequestRow) => row.id);
     for (const [state, id] of [["draft", ids.branch], ["merged", ids.issueOnly], ["closed", ids.nothing]]) expect(kept({ state: [state!] })).toEqual([id!]);
     expect(kept({ state: ["open"] })).toEqual([ids.task, ids.unread]);
+    expect(kept({ state: ["all"] })).toHaveLength(5);
     for (const [linked, id] of [["task", ids.task], ["unread", ids.unread], ["nothing", ids.nothing]]) expect(kept({ linked_to: [linked!] })).toEqual([id!]);
     expect(kept({ linked_to: ["issue"] })).toEqual([ids.branch, ids.issueOnly]);
     expect(kept({ failed_check: ["yes"] })).toEqual([ids.task, ids.branch]);
     expect(kept({ failed_check: ["no"] })).toEqual([ids.issueOnly, ids.nothing, ids.unread]);
     expect(kept({ failed_check: ["yes"], state: ["draft"] })).toEqual([ids.branch]);
+    const counts = (choice: Record<string, string[]>) => tabCounts(queries.pullRequests(), PULL_REQUEST_FILTERS, choice, PULL_REQUEST_TABS).map((tab: { name: string; count: number }) => [tab.name, tab.count]);
+    expect(counts({})).toEqual([["All", 5], ["Open", 2], ["Draft", 1], ["Merged", 1], ["Closed", 1]]);
+    expect(counts({ failed_check: ["yes"] })).toEqual([["All", 2], ["Open", 1], ["Draft", 1], ["Merged", 0], ["Closed", 0]]);
   });
 
-  test("no cell, filter choice or search of the list names a feature branch", () => {
+  test("the Sort menu offers every order the columns gave, in both directions but for what it is linked to and its state", () => {
+    const keys: string[] = PULL_REQUEST_SORT_COLUMNS.map((column: { key: string }) => column.key);
+    const directions = (key: string) => PULL_REQUEST_SORTS.filter(({ sort }: { sort: { key: string } }) => sort.key === key).length;
+    expect(Object.fromEntries(keys.map((key) => [key, directions(key)]))).toEqual({ author: 2, checks: 2, linked_to: 1, opened_at: 2, planner: 2, state: 1, title: 2, url: 2 });
+    expect(PULL_REQUEST_SORTS[0]).toEqual({ name: "Newest first", sort: { key: "opened_at", desc: true } });
+  });
+
+  const wholeRow = (row: AnyRow) => (["mark", "title", "facts", "side"] as const).map((part) => partOf(row, part)).join("");
+
+  test("no row, filter choice or search of the list names a feature branch", () => {
     const rows = queries.pullRequests();
-    const cells = rows.flatMap((row) => PULL_REQUEST_COLUMNS.map((column: { cell: (row: AnyRow) => ReactElement }) => renderToStaticMarkup(createElement("p", null, column.cell(row))))).join("");
-    for (const gone of ["feat/charts", "feature=", "octicon-git-branch"]) expect(cells).not.toContain(gone);
+    for (const gone of ["feat/charts", "feature=", "octicon-git-branch"]) expect(rows.map(wholeRow).join("")).not.toContain(gone);
     const linkedTo = PULL_REQUEST_FILTERS.find((field: { key: string }) => field.key === "linked_to");
     expect(linkedTo.order.map(linkedTo.name)).toEqual(["Task", "Issue", "Not read yet", "Nothing"]);
     expect(rows.filter((row) => matchesPullRequest(row, "feat/charts"))).toEqual([]);
   });
 
-  test("links each row to its page on GitHub, and no cell of any row is a control that changes the pull request", () => {
-    const rows = queries.pullRequests();
-    const cells = (row: AnyRow) => PULL_REQUEST_COLUMNS.map((column: { cell: (row: AnyRow) => ReactElement }) => renderToStaticMarkup(createElement("p", null, column.cell(row))));
-    const remote = PULL_REQUEST_COLUMNS.findIndex((c: { key: string }) => c.key === "url");
-    expect(rows.map((row) => /<a\b[^>]*href="([^"]*)"/.exec(cells(row)[remote]!)?.[1])).toEqual([11, 12, 13, 14, 15].map((number) => `https://${REMOTE}/pull/${number}`));
-    for (const row of rows) expect(cells(row).join("")).not.toMatch(/<(button|input|textarea|select|form)\b/);
+  test("no row holds a control that changes the pull request", () => {
+    for (const row of queries.pullRequests()) expect(wholeRow(row)).not.toMatch(/<(button|input|textarea|select|form)\b/);
   });
 
   test("narrows to a repo, and a merge known only from the feature branch reads as merged", () => {
@@ -237,8 +252,7 @@ describe("a pull request's page", () => {
   test("closed without merging, it shows the closed pull request icon and the word, on the list and its page; merged shows the merge icon", () => {
     for (const [id, icon, word] of [[ids.nothing, "git-pull-request-closed", "Closed"], [ids.issueOnly, "git-merge", "Merged"]] as const) {
       const row = queries.pullRequests().find((pull) => pull.id === id)!;
-      const cell = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "state").cell(row));
-      for (const markup of [cell, page(id)]) {
+      for (const markup of [partOf(row, "mark"), page(id)]) {
         expect(markup).toContain(`octicon-${icon}`);
         expect(markup).toContain(word);
         expect(markup).not.toContain("octicon-issue-closed");
@@ -252,7 +266,8 @@ describe("a pull request's page", () => {
     const openedBy = (number: number, actor: Actor) => store.mirror.createMirrored(actor, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: `P${number}` });
     const named = openedBy(61, { kind: "agent", role: "planner", host: "codex", session });
     const unnamed = openedBy(62, { kind: "agent", role: "planner", host: "codex" });
-    const authorOf = (id: string) => renderToStaticMarkup(createElement("p", null, PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "author").cell(queries.pullRequests().find((row) => row.id === id)!)));
+    /** What the row's second line draws between its link to GitHub and its age. */
+    const authorOf = (id: string) => /<\/a><\/span>(.*?)<time/s.exec(partOf(queries.pullRequests().find((row) => row.id === id)!, "facts"))![1]!;
     for (const [id, name] of [[named, "Dashboard"], [unnamed, "Planner"]] as const) {
       expect(textOf(authorOf(id))).toBe(name);
       for (const markup of [authorOf(id), page(id)]) expect(markup).toContain('aria-label="Codex" title="Codex" data-app-logo="codex"');
@@ -260,16 +275,12 @@ describe("a pull request's page", () => {
     }
     expect(textOf(authorOf(ids.task))).toBe("ADada");
     expect(authorOf(ids.task)).not.toContain("data-app-logo");
-    expect(textOf(authorOf(ids.nothing))).toBe("—");
+    expect(authorOf(ids.nothing)).toBe("");
   });
 
-  test("names the planner behind it before its author, in its row and with its app's own session id on its page, as its task's page does in place of who recorded it", () => {
-    const keys = PULL_REQUEST_COLUMNS.map((column: { key: string }) => column.key);
-    expect(keys[keys.indexOf("author") - 1]).toBe("planner");
-    const shownFrom = Object.fromEntries(PULL_REQUEST_COLUMNS.map((column: { key: string; hideBelow?: string }) => [column.key, column.hideBelow]));
-    expect(shownFrom).toMatchObject({ url: "md", planner: "lg", author: "monitor" });
+  test("names the planner behind it at the right of its row and with its app's own session id on its page, as its task's page does in place of who recorded it", () => {
     const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
-    expect(cellWords(PULL_REQUEST_COLUMNS, "planner", rowOf(ids.branch))).toBe("—");
+    expect(pullRequestRow(rowOf(ids.branch)).side).toBeNull();
     expect(textOf(page(ids.branch), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|—|");
     const sidebar = (id: string) => renderToStaticMarkup(createElement(TaskSidebar, { task: queries.taskDetail(id)!.task }));
     expect(textOf(sidebar(ids.branchTask))).toContain("Recorded By");
@@ -281,7 +292,7 @@ describe("a pull request's page", () => {
     };
     started("first-id", "Checkout");
     const newest = started("second-id", "Dashboard");
-    const cell = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "planner").cell(rowOf(ids.branch)));
+    const cell = partOf(rowOf(ids.branch), "side");
     expect(textOf(cell)).toBe("Dashboard+1");
     expect(cell).toContain('title="Dashboard, Checkout"');
     const markup = page(ids.branch);
