@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useRef } from 'react';
-import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, ProjectIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
@@ -52,12 +52,6 @@ export const ISSUE_TABS: TabField = { key: 'state', label: 'State', icon: IssueO
 /** The assignees the list starts on when an account is selected: its login as the rows spell it, since logins ignore case. */
 const startingAssignees = (rows: readonly Row[], account: string): readonly string[] => [loginAsSpelled(rows.flatMap(listValues('assignees')), account)];
 
-const PROJECT_FIELD: FilterField = { key: 'project', label: 'Project', icon: ProjectIcon, values: listValues('projects'), multi: 'any', noneLabel: 'No project' };
-
-/** Offered only once a row is in a Project, so that an unused filter takes no room. */
-const projectFilter = (rows: readonly Row[]): readonly FilterField[] =>
-  rows.some((row) => PROJECT_FIELD.values(row).length > 0) ? [PROJECT_FIELD] : [];
-
 /** The filters, in the order their buttons stand. */
 const issueFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
   { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status', mark: statusMark(rows) },
@@ -65,7 +59,6 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
   { key: 'type', label: 'Type', icon: OTHER_TYPE_ICON, values: textValues('type'), noneLabel: 'No type', mark: typeMark },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone', mark: milestoneMark },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
-  ...projectFilter(rows),
   { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author'), name: authorName, mark: authorMark },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', mark: assigneeMark, defaults: account === null ? [] : startingAssignees(rows, account) },
   intentField(intentsIn(rows)),

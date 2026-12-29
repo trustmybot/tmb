@@ -17,7 +17,7 @@ export interface FilterField {
   label: string;
   icon: FieldIcon;
   values: (row: Row) => string[];
-  /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one, such as its kind, and any one chosen keeps it. */
+  /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one or several, such as its kind or its billings, and any one chosen keeps it. */
   multi?: boolean | 'any';
   name?: (value: string) => string;
   /** What the list's rows draw for a value, such as its icon, shown beside its name, which says it in words; null for a value with none. */

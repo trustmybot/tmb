@@ -5,7 +5,6 @@ import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
 import { capitalized, PRIORITIES } from './issueWords.ts';
 import { milestoneName } from './NewIssue.tsx';
-import { Projects } from './Projects.tsx';
 import { Relationships } from './Relationships.tsx';
 import { IssueMessages } from './IssueMessages.tsx';
 import { MirroredFrom, SyncStatus } from './remote.tsx';
@@ -68,7 +67,6 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
       <ChoiceField title="Type" field="type" {...choice} choices={options?.types.map(asChoice)} />
       <ChoiceField title="Priority" field="priority" {...choice} choices={PRIORITY_CHOICES} />
       <ChoiceField title="Milestone" field="milestone" {...choice} choices={milestones?.map((m) => ({ value: m.title, name: milestoneName(m) }))} />
-      <Projects projects={detail.projects} />
       {detail.intent && (
         <Section title="Intent">
           <span className="flex items-start gap-2">
