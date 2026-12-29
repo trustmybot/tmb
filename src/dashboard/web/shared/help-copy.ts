@@ -110,8 +110,8 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       title: 'Pin several runs',
       text: 'Press this checkbox to select runs and checks, pin or unpin them together, then save with the check mark beside it. The pinned ones stay above the list for everyone who opens this dashboard, up to three in each repo.',
     },
-    { target: 'per-session', title: 'Totals', text: '[Per Session], and [Per Day] below it, add up only the runs your filters leave. [Unmeasured] counts the runs whose tokens are not known.' },
-    { target: 'gate-decisions', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
+    { target: 'run-lists', title: 'Totals', text: '[Sessions] and [Days] add up only the runs your filters leave. [Unmeasured] counts the runs whose tokens are not known.' },
+    { target: 'run-lists', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
     trajectoryStep('runs'),
   ],
   messages: [

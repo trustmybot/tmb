@@ -1,6 +1,6 @@
-import { CalendarIcon, IterationsIcon, PersonIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon } from '@primer/octicons-react';
-import { type ReactNode, useMemo } from 'react';
-import { type InsightFilterOptions, type Intent, type NamedSession, type PinChange, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
+import { CalendarIcon, IterationsIcon, PersonIcon, SearchIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { type GateDecisionPage, type InsightFilterOptions, type Intent, type NamedSession, type PinChange, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
 import {
   authorCell,
   authorName,
@@ -30,13 +30,13 @@ import {
   paramValues,
   type PinnedRows,
   type PinnedShape,
+  queryHref,
   readChoice,
   repoRead,
   SessionName,
   sessionText,
   LoadMoreOnScroll,
   type SortChoice,
-  Subhead,
   type TabField,
   tabCounts,
   type TableSort,
@@ -54,18 +54,32 @@ import {
   usePinSelecting,
   useRepoFilter,
   useRepoRead,
+  valueName,
 } from '../../shared/index.ts';
-import { browserTzOffset } from '../../ui/index.ts';
+import { Blankslate, browserTzOffset, Button, ExpandingSearch } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { endingMark, hostMark, roleMark, statusMark } from './filterMarks.tsx';
 import { isAgentRun, isRemoteCheck, listedRow, type RunKind, runRow } from './runRow.tsx';
 
+/** A gate decision's event in plain words by its type ("After agent stop"); the event as it is when it names none. */
+export function gateEventWords(event: string): string {
+  try {
+    const type = (JSON.parse(event) as { type?: unknown } | null)?.type;
+    return typeof type === 'string' ? capitalized(type.replaceAll('-', ' ')) : event;
+  } catch {
+    return event;
+  }
+}
+
+/** The server sorts the decisions over every page, so the table keeps the order they come in. */
+const AS_READ = { compare: () => 0 };
+
 export const GATE_DECISION_COLUMNS: Column[] = [
-  { key: 'created_at', header: 'At', cell: time('created_at') },
-  { key: 'author', header: 'Agent', cell: authorCell, hideBelow: 'sm' },
-  { key: 'event', header: 'Event', truncate: true },
-  { key: 'decision', header: 'Decision', cell: badge('decision') },
-  { key: 'reason', header: 'Reason', truncate: 'fill' },
+  { key: 'created_at', header: 'At', cell: time('created_at'), ...AS_READ },
+  { key: 'author', header: 'Agent', cell: authorCell, hideBelow: 'sm', ...AS_READ },
+  { key: 'event', header: 'Event', truncate: true, cell: (r) => gateEventWords(String(r['event'])), ...AS_READ },
+  { key: 'decision', header: 'Decision', cell: badge('decision'), ...AS_READ },
+  { key: 'reason', header: 'Reason', truncate: 'fill', ...AS_READ },
 ];
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
@@ -198,18 +212,15 @@ export const RUN_PINS: PinnedShape = {
   rowOf: (pin) => listedRow({ kind: pin.kind === 'check' ? 'check' : 'run', row: pin.row }),
 };
 
-/** The most rows Per Session and Per Day answer, the server's own cap. */
+/** The most rows Sessions and Days answer, the server's own cap. */
 const MEASURE_LIMIT = 1000;
-/** The most gate decisions their read answers. */
-const GATE_LIMIT = 300;
 
-/** Says that a list is cut at its limit, how many rows it has in all and what the filters can reach; nothing for a whole list. */
-function CutNote({ total, limit, noun, filteredFirst }: { total: number; limit: number; noun: string; filteredFirst: boolean }) {
+/** Says that a list is cut at its limit, how many rows it has in all and that the filters reach the rest; nothing for a whole list. */
+function CutNote({ total, limit, noun }: { total: number; limit: number; noun: string }) {
   if (total <= limit) return null;
-  const shown = limit.toLocaleString();
   return (
     <p data-cut-list className="text-sm text-fg-muted">
-      Shown: the newest {shown} of {total.toLocaleString()} {noun}. The filters narrow {filteredFirst ? 'the list and reach the older ones too' : `only these ${shown}`}.
+      Shown: the newest {limit.toLocaleString()} of {total.toLocaleString()} {noun}. The filters narrow the list and reach the older ones too.
     </p>
   );
 }
@@ -283,8 +294,8 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
 export function DayList({ rows, total = rows.length, empty }: { rows: Row[]; total?: number; empty?: ReactNode }) {
   return (
     <>
-      <CutNote total={total} limit={MEASURE_LIMIT} noun="days" filteredFirst />
-      <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} empty={empty} />
+      <CutNote total={total} limit={MEASURE_LIMIT} noun="days" />
+      <DataTable stickyHead rows={rows} columns={DAY_MEASURE_COLUMNS} empty={empty} />
     </>
   );
 }
@@ -296,7 +307,36 @@ export function RunsView() {
   return <RunsPage key={useChosenRepo()} />;
 }
 
+/** The page's lists, one shown at a time under its tab. */
+const LISTS = [
+  { value: 'runs', label: 'Runs' },
+  { value: 'sessions', label: 'Sessions' },
+  { value: 'days', label: 'Days' },
+  { value: 'gates', label: 'Gate Decisions' },
+] as const;
+
+type RunsPageList = (typeof LISTS)[number]['value'];
+
+const LIST_PARAM = 'list';
+
+/** The list an address opens, Runs when it names none. */
+const listOf = (params: URLSearchParams): RunsPageList => LISTS.find(({ value }) => value === params.get(LIST_PARAM))?.value ?? 'runs';
+
+const LIST_VIEW: Record<RunsPageList, () => ReactNode> = { runs: RunsTab, sessions: SessionsTab, days: DaysTab, gates: GateDecisionsTab };
+
 function RunsPage() {
+  const list = listOf(useListParams());
+  const List = LIST_VIEW[list];
+  return (
+    <div className="space-y-4">
+      <SegmentedControl data-tour="run-lists" label="Lists of this page" segments={LISTS} value={list} onChange={(next) => goQuery({ [LIST_PARAM]: next === 'runs' ? null : next })} />
+      <List />
+    </div>
+  );
+}
+
+/** What the address asks of the runs: its filters, kind and search, which Runs, Sessions and Days all answer. */
+function useAskedRuns() {
   const params = useListParams();
   const filters = useMemo(() => readChoice(params, RUN_FILTERS), [params]);
   const tzOffset = browserTzOffset();
@@ -308,42 +348,110 @@ function RunsPage() {
   const tab = tabOf(query.choice);
   const ofKind: Array<[string, string]> = tab === ALL_KINDS ? [] : [[RUN_TABS.key, tab]];
   const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
-  const everyFilter = [...ofKind, ...fieldParams(RUN_FILTERS, filters), ...search];
+  const asked: Array<[string, string]> = [...ofKind, ...fieldParams(RUN_FILTERS, filters), ...search, ['tz_offset', String(tzOffset)]];
+  // Sessions and Days have no kind tabs, so there the kind is one more filter to name and clear.
+  const narrowed: ListQuery = tab === ALL_KINDS ? query : { ...query, fields: query.narrowing, clearChanges: { ...query.clearChanges, [RUN_TABS.key]: null }, active: true };
+  return { query, tab, asked, narrowed };
+}
+
+function RunsTab() {
+  const { query, tab, asked } = useAskedRuns();
   const { chosen: repo, ready } = useRepoFilter();
   const sort = sortInForce(kindsUnder(tab), query);
-  const inZone: Array<[string, string]> = [...everyFilter, ['tz_offset', String(tzOffset)]];
-  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, inZone), repo), { enabled: ready });
-  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, inZone), { keepPrevious: true });
-  const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
-  const guards = useRepoRead<Row[]>(`gate-decisions?limit=${GATE_LIMIT}`);
-  const totals = useRepoRead<RunTotals>(withParams(`run-totals?tz_offset=${tzOffset}`, everyFilter), { keepPrevious: true }).data;
+  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, asked), repo), { enabled: ready });
   const pins = usePinnedRows('runs', RUN_PINS);
   const changing = usePinChanging('runs', RUN_PINS);
-  // The tab narrows the lists below, which have none of their own, so there it is one more filter to name and clear.
-  const narrowed: ListQuery = tab === ALL_KINDS ? query : { ...query, fields: query.narrowing, clearChanges: { ...query.clearChanges, [RUN_TABS.key]: null }, active: true };
-  const noneMatch = (rows: Row[], noun: string) => (rows.length === 0 && narrowed.active ? <FilteredEmpty list={narrowed} noun={noun} /> : undefined);
   return (
-    <div className="space-y-8">
-      <section>
-        <Subhead>Agent Runs, Check Runs and Failed Remote Checks</Subhead>
-        <Loading q={list}>
-          {({ pages }) => <RunList pages={pages} onMore={list.hasNextPage ? () => void list.fetchNextPage() : undefined} loadingMore={list.isFetchingNextPage || list.isPlaceholderData} isStale={list.isPlaceholderData} pins={pins} changing={changing} useModelOptions={useRunModelOptions} />}
-        </Loading>
-      </section>
-      <section>
-        <Subhead data-tour="per-session">Per Session</Subhead>
-        {totals && <CutNote total={totals.sessions} limit={MEASURE_LIMIT} noun="sessions" filteredFirst />}
-        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(rows, 'sessions')} />}</Loading>
-      </section>
-      <section>
-        <Subhead>Per Day</Subhead>
-        <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(rows, 'agent runs')} />}</Loading>
-      </section>
-      <section>
-        <Subhead data-tour="gate-decisions">Gate Decisions</Subhead>
-        {totals && <CutNote total={totals.gateDecisions} limit={GATE_LIMIT} noun="gate decisions" filteredFirst={false} />}
-        <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GATE_DECISION_COLUMNS} />}</Loading>
-      </section>
+    <Loading q={list}>
+      {({ pages }) => <RunList pages={pages} onMore={list.hasNextPage ? () => void list.fetchNextPage() : undefined} loadingMore={list.isFetchingNextPage || list.isPlaceholderData} isStale={list.isPlaceholderData} pins={pins} changing={changing} useModelOptions={useRunModelOptions} />}
+    </Loading>
+  );
+}
+
+/** Names the runs' filters, kind and search in force over a list that has no controls for them, and clears them; nothing without any. */
+function FiltersInForce({ list }: { list: ListQuery }) {
+  if (!list.active) return null;
+  const chosen = list.fields.flatMap((field) => (list.choice[field.key] ?? []).map((value) => `${field.label}: ${valueName(field, value)}`));
+  const named = list.needle ? [...chosen, `search “${list.search.trim()}”`] : chosen;
+  return (
+    <div data-filters-in-force="" className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+      <p>Filters in force: {named.join(', ')}</p>
+      <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="no-underline">
+        Clear filters
+      </Button>
     </div>
+  );
+}
+
+const useRunTotals = (asked: Array<[string, string]>) => useRepoRead<RunTotals>(withParams('run-totals', asked), { keepPrevious: true }).data;
+
+const noneMatch = (list: ListQuery, rows: Row[], noun: string) => (rows.length === 0 && list.active ? <FilteredEmpty list={list} noun={noun} /> : undefined);
+
+function SessionsTab() {
+  const { asked, narrowed } = useAskedRuns();
+  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
+  const totals = useRunTotals(asked);
+  return (
+    <>
+      <FiltersInForce list={narrowed} />
+      {totals && <CutNote total={totals.sessions} limit={MEASURE_LIMIT} noun="sessions" />}
+      <Loading q={sessions}>{(rows) => <DataTable stickyHead rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(narrowed, rows, 'sessions')} />}</Loading>
+    </>
+  );
+}
+
+function DaysTab() {
+  const { asked, narrowed } = useAskedRuns();
+  const days = useRepoRead<Row[]>(withParams(`run-measures/days?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
+  const totals = useRunTotals(asked);
+  return (
+    <>
+      <FiltersInForce list={narrowed} />
+      <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(narrowed, rows, 'agent runs')} />}</Loading>
+    </>
+  );
+}
+
+const GATES_NEWEST_FIRST: TableSort = { key: 'created_at', desc: true };
+
+function GateDecisionsTab() {
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState(GATES_NEWEST_FIRST);
+  const needle = search.trim();
+  const { chosen: repo, ready } = useRepoFilter();
+  const asked: Array<[string, string]> = [['sort', sort.key], ['order', sort.desc ? 'desc' : 'asc'], ...(needle ? [['q', needle] as [string, string]] : [])];
+  const list = useApiPages<GateDecisionPage>(repoRead(withParams('gate-decisions', asked), repo), { enabled: ready });
+  return (
+    <>
+      <ExpandingSearch label="Search gate decisions" placeholder="Search by agent, event, decision or reason" value={search} onValueChange={setSearch} openWidth="24rem" />
+      <Loading q={list}>
+        {({ pages }) => {
+          // A decision made between two reads moves the later ones down by one, so the next page can begin with one already shown.
+          const rows = [...new Map(pages.flatMap((page) => page.rows).map((row) => [row['id'], row])).values()];
+          return (
+            <div className="space-y-3">
+              <DataTable
+                stickyHead
+                filter={false}
+                rows={rows}
+                columns={GATE_DECISION_COLUMNS}
+                sort={sort}
+                onSort={(next) => setSort(next ?? GATES_NEWEST_FIRST)}
+                empty={needle ? <Blankslate icon={SearchIcon} heading="No gate decisions match this search" /> : undefined}
+              />
+              {/* The table draws the rows already read before the next ones are asked for, so its own button hides this one. */}
+              {list.hasNextPage && (
+                <div className="[:has([data-show-more])+&]:hidden">
+                  <ShowMore onMore={() => void list.fetchNextPage()} isLoading={list.isFetchingNextPage || list.isPlaceholderData} />
+                </div>
+              )}
+              <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
+                {pages.at(-1)!.matching.toLocaleString()} gate decisions {needle ? 'match' : 'in all'}
+              </p>
+            </div>
+          );
+        }}
+      </Loading>
+    </>
   );
 }

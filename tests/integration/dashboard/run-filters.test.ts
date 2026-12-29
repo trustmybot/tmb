@@ -1,4 +1,4 @@
-// Runs & Gates' list, Per Session and Per Day under every filter of the page and its search, run as
+// Runs & Gates' lists of runs, sessions and days under every filter of the page and its search, run as
 // `tmb dashboard`: the three count the same agent runs, in their reads and on the page.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -155,55 +155,67 @@ describe("the three reads", () => {
 });
 
 describe("the page", () => {
-  const LIST = "section:nth-of-type(1) li[data-hover-highlight-row]";
-  const [SESSIONS, DAYS] = [2, 3].map((nth) => `section:nth-of-type(${nth}) tbody tr[data-hover-highlight-row]`) as [string, string];
-  const [SESSION_RUNS, DAY_RUNS] = [`${SESSIONS} td:nth-child(4)`, `${DAYS} td:nth-child(2)`];
-  const selectors = [LIST, SESSION_RUNS, DAY_RUNS];
-  const counts = (step: RenderedStep) => [step.found[LIST]!.length, ...[SESSION_RUNS, DAY_RUNS].map((column) => step.found[column]!.reduce((sum, text) => sum + Number(text), 0))];
+  const LIST = "main li[data-hover-highlight-row]";
+  const ROWS = "tbody tr[data-hover-highlight-row]";
+  const [SESSION_RUNS, DAY_RUNS] = [`${ROWS} td:nth-child(4)`, `${ROWS} td:nth-child(2)`];
+  /** The page under one query on each tab whose list answers it. */
+  const tabs = (query: string): RenderStep[] => [
+    { hash: `#/runs?${query}`, texts: ["matching"], selectors: [LIST] },
+    { hash: `#/runs?list=sessions&${query}`, texts: ["Unmeasured"], selectors: [SESSION_RUNS] },
+    { hash: `#/runs?list=days&${query}`, texts: ["Duration"], selectors: [DAY_RUNS] },
+  ];
+  const summed = (step: RenderedStep, column: string) => step.found[column]!.reduce((sum, text) => sum + Number(text), 0);
+  const counts = ([runs, sessions, days]: RenderedStep[]) => [runs!.found[LIST]!.length, summed(sessions!, SESSION_RUNS), summed(days!, DAY_RUNS)];
 
-  test("lists as many agent runs as Per Session and Per Day count, whatever the filters", () => {
-    const steps = render(CASES.map(([query]) => ({ hash: `#/runs?${query}`, texts: ["Per Session", "Per Day"], selectors })));
-    expect(steps.map(counts)).toEqual(CASES.map(([, kept]) => [kept.length, kept.length, kept.length]));
+  test("lists as many agent runs as Sessions and Days count, whatever the filters", () => {
+    const steps = render(CASES.flatMap(([query]) => tabs(query)));
+    expect(CASES.map((_, at) => counts(steps.slice(3 * at, 3 * at + 3)))).toEqual(CASES.map(([, kept]) => [kept.length, kept.length, kept.length]));
   });
 
-  test("Per Session names each session first, by its app's logo and its name, tells those of one name on one app apart, and has no Host column", () => {
-    const [HEADER, HEADERS, NAMES] = ["section:nth-of-type(2) thead th:first-child", "section:nth-of-type(2) thead th", `${SESSIONS} td:first-child`];
+  test("Sessions names each session first, by its app's logo and its name, tells those of one name on one app apart, and has no Host column", () => {
+    const [HEADER, HEADERS, NAMES] = ["thead th:first-child", "thead th", `${ROWS} td:first-child`];
     const logoOf = (app: string) => `${NAMES} [role=img][aria-label="${app}"][title="${app}"]`;
-    const [shown] = render([{ hash: "#/runs", texts: ["Per Session"], selectors: [HEADER, HEADERS, NAMES, ...["Claude Code", "Codex"].map(logoOf)] }]);
+    const [shown] = render([{ hash: "#/runs?list=sessions", texts: ["Unmeasured"], selectors: [HEADER, HEADERS, NAMES, ...["Claude Code", "Codex"].map(logoOf)] }]);
     expect(shown!.found[HEADER]).toEqual(["Session"]);
     expect(shown!.found[NAMES]!.toSorted()).toEqual(["Claude Code", "Claude Code 2", "Release Notes", "Release Notes (release-notes-1)", "Release Notes (release-notes-2)"]);
     expect(shown!.found[HEADERS]).not.toContain("Host");
     expect(["Claude Code", "Codex"].map((app) => shown!.found[logoOf(app)]!.length)).toEqual([2, 1]);
   });
 
-  test("a search typed in the box narrows all three at once, and the menus still offer every value it leaves", () => {
+  test("a search typed in the box stays on the other tabs, and the menus still offer every value it leaves", () => {
     const ROLE_AND_HOST = '[data-filter-pair="role+host"]';
     const ROLES = `${ROLE_AND_HOST} [role=listbox][aria-label="Role"] [role=option]`;
-    const [typed, chosen] = render([
-      { hash: "#/runs", texts: ["Per Day"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-list-header] [role=search] input', value: "Checkout" }], selectors },
-      { hash: "#/runs?role=worker&outcome=finished", texts: ["Per Day"], press: [`${ROLE_AND_HOST} > button`], selectors: [...selectors, ROLES] },
+    const TAB = (nth: number) => `[data-tour="run-lists"] button:nth-of-type(${nth})`;
+    const [typed, sessions, days, chosen] = render([
+      { hash: "#/runs", texts: ["matching"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-list-header] [role=search] input', value: "Checkout" }], selectors: [LIST] },
+      { hash: "#/runs?q=Checkout", press: [TAB(2)], texts: ["search “Checkout”", "Unmeasured"], selectors: [SESSION_RUNS] },
+      { hash: "#/runs?list=sessions&q=Checkout", press: [TAB(3)], texts: ["search “Checkout”", "Duration"], selectors: [DAY_RUNS] },
+      { hash: "#/runs?role=worker&outcome=finished", texts: ["matching"], press: [`${ROLE_AND_HOST} > button`], selectors: [LIST, ROLES] },
     ]);
     expect(typed!.hash).toBe("#/runs?q=Checkout");
-    expect(counts(typed!)).toEqual([3, 3, 3]);
-    expect(counts(chosen!)).toEqual([2, 2, 2]);
+    expect(new URLSearchParams(days!.hash.split("?")[1]).get("q")).toBe("Checkout");
+    expect(counts([typed!, sessions!, days!])).toEqual([3, 3, 3]);
+    expect(chosen!.found[LIST]).toHaveLength(2);
     expect(chosen!.found[ROLES]).toContain("reviewer");
   });
 
   test("the days a run started in and its stop cause each have a button in words, only while in force", () => {
-    const [both, hour] = render([
-      { hash: "#/runs?started=2026-01-01..2026-01-02&stop_cause=max_turns", texts: ["Per Day"], selectors },
-      { hash: "#/runs?started=2026-01-01T12", texts: ["Per Day"], selectors },
-    ]);
-    for (const button of ["Filter by started: 1 Jan to 2 Jan 2026", "Filter by stop cause: Max turns"]) expect(both!.labels).toContain(button);
-    expect(hour!.labels.filter((label) => label.startsWith("Filter by stop cause"))).toEqual([]);
-    expect(counts(both!)).toEqual([1, 1, 1]);
-    expect(hour!.labels).toContain("Filter by started: 1 Jan 2026, 12:00 to 13:00");
-    expect(counts(hour!)).toEqual([2, 2, 2]);
+    const steps = render([...tabs("started=2026-01-01..2026-01-02&stop_cause=max_turns"), ...tabs("started=2026-01-01T12")]);
+    const [both, hour] = [steps.slice(0, 3), steps.slice(3)];
+    for (const button of ["Filter by started: 1 Jan to 2 Jan 2026", "Filter by stop cause: Max turns"]) expect(both[0]!.labels).toContain(button);
+    expect(hour[0]!.labels.filter((label) => label.startsWith("Filter by stop cause"))).toEqual([]);
+    expect(counts(both)).toEqual([1, 1, 1]);
+    expect(hour[0]!.labels).toContain("Filter by started: 1 Jan 2026, 12:00 to 13:00");
+    expect(counts(hour)).toEqual([2, 2, 2]);
   });
 
   test("where the filters leave nothing, both tables say so and name every filter and the search", () => {
-    const [none] = render([{ hash: "#/runs?role=reviewer&outcome=stopped&q=checkout", texts: ["No sessions match these filters", "No agent runs match these filters"] }]);
-    expect(none!.text.split("Filters in force: Role: reviewer, Status: Stopped, search “checkout”.")).toHaveLength(4);
+    const query = "role=reviewer&outcome=stopped&q=checkout";
+    const steps = render([
+      { hash: `#/runs?list=sessions&${query}`, texts: ["No sessions match these filters"] },
+      { hash: `#/runs?list=days&${query}`, texts: ["No agent runs match these filters"] },
+    ]);
+    for (const step of steps) expect(step.text).toContain("Filters in force: Role: reviewer, Status: Stopped, search “checkout”.");
   });
 });
 

@@ -257,7 +257,8 @@ describe("every page shows its data", () => {
   });
 
   test("runs, checks and gate decisions", async () => {
-    await show("#/runs", "Agent Runs, Check Runs and Failed Remote Checks", "Agent run", "Check", "Per Session", "Per Day", "Gate Decisions", SEED.taskTitle, SEED.guardReason, SEED.workerModel, "max turns");
+    await show("#/runs", "Runs", "Sessions", "Days", "Gate Decisions", "Agent run", "Check", SEED.taskTitle, SEED.workerModel, "max turns");
+    await show("#/runs?list=gates", SEED.guardReason);
   });
 
   test.each(["#/audit", "#/audit?kind=waiver&sort=what&order=asc", "#/audit/1"])("%s, an address of the page that is gone, shows Overview", async (hash) => {

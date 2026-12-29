@@ -403,6 +403,20 @@ const RUNS_IN_REPO = `(SELECT r.id${RUN_FROM} WHERE ${RUN_IN_REPO})`;
 /** The run of the agent that gate decision `g` answered: the one it names, unless that run is another role's, such as one a planner starts. */
 const GATE_ACTOR_RUN = "(SELECT own.id FROM runs own WHERE own.id = g.run_id AND own.role = json_extract(g.created_by, '$.role'))";
 const GATE_IN_REPO = `g.run_id IN ${RUNS_IN_REPO}`;
+/** Who asked for gate decision `g`, as authorOf names them. */
+const GATE_AUTHOR = "CASE json_extract(g.created_by, '$.kind') WHEN 'agent' THEN json_extract(g.created_by, '$.role') WHEN 'tmb' THEN COALESCE(json_extract(g.created_by, '$.remote'), 'tmb') ELSE json_extract(g.created_by, '$.kind') END";
+/** The type of gate decision `g`'s event, or the event's own text when it names none. */
+const GATE_EVENT_TYPE = "COALESCE(CASE WHEN json_valid(g.event) THEN json_extract(g.event, '$.type') END, g.event)";
+/** Each column the gate decisions sort by, under its key in the page's table. */
+const GATE_SORTS = { created_at: "g.created_at", author: GATE_AUTHOR, event: GATE_EVENT_TYPE, decision: "g.decision", reason: "g.reason" };
+/** What a search of the gate decisions looks in: every column, the event's type in the words the page shows too. */
+const GATE_SEARCHED = [...Object.values(GATE_SORTS), "g.event", `replace(${GATE_EVENT_TYPE}, '-', ' ')`].map((column) => `COALESCE(${column}, '')`).join(" || char(10) || ");
+/** How many gate decisions one read answers. */
+const GATE_PAGE_SIZE = 100;
+/** `sort` is a column's key; newest first for one the table does not have. */
+type GateDecisionsAsk = { search: string; sort: string; desc: boolean; offset: number };
+/** `matching` counts the decisions the search keeps, over every page. */
+type GateDecisionPage = { rows: Row[]; matching: number };
 
 /** A run's host: its own, else its session's, else that of the agent that recorded it. */
 const RUN_HOST = "COALESCE(r.host, (SELECT s.host FROM sessions s WHERE s.id = r.session_id), json_extract(r.created_by, '$.host'))";
@@ -3492,10 +3506,14 @@ export class RecordQueries {
     return repo === undefined ? undefined : ((this.db.query("SELECT id FROM repos WHERE path = ?").get(repo) as { id: string } | null)?.id ?? "");
   }
 
-  /** The gate's decisions, newest first; narrowed to a repo, those made in one of its runs. */
-  gateDecisions(limit: number, repo?: string): Row[] {
+  /** The page of the gate's decisions from row `offset` on, searched and sorted over the whole record before it is cut; narrowed to a repo, those made in one of its runs. */
+  gateDecisions({ search, sort, desc, offset }: GateDecisionsAsk, repo?: string): GateDecisionPage {
     const names = new NamedSessions(this.store);
-    return this.allIn(repo, `SELECT g.*, ${GATE_ACTOR_RUN} AS own_run_id FROM gate_decisions g`, GATE_IN_REPO, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(names, r));
+    const found = search === "" ? { conditions: [], params: [] } : { conditions: [`instr(lower(${GATE_SEARCHED}), lower(?)) > 0`], params: [search] };
+    const [counted] = this.allIn(repo, "SELECT count(*) AS matching FROM gate_decisions g", GATE_IN_REPO, found.conditions, "", ...found.params) as [{ matching: number }];
+    const order = Object.hasOwn(GATE_SORTS, sort) ? `${GATE_SORTS[sort as keyof typeof GATE_SORTS]} COLLATE NOCASE ${desc ? "DESC" : "ASC"}, g.id DESC` : "g.id DESC";
+    const rows = this.allIn(repo, `SELECT g.*, ${GATE_ACTOR_RUN} AS own_run_id FROM gate_decisions g`, GATE_IN_REPO, found.conditions, `ORDER BY ${order} LIMIT ? OFFSET ?`, ...found.params, GATE_PAGE_SIZE, offset);
+    return { rows: rows.map((row) => shape(names, row)), matching: counted.matching };
   }
 
   /** The Overview's Needs attention: the engine's exceptions, then the open issues whose decision waits for the user. */

@@ -124,7 +124,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     const list = await read<{ rows: Array<{ row: Row }>; matching: number; total: number }>("run-list", repo);
     expect(ids(list.rows.map(({ row }) => row))).toEqual(sorted([mine().run, mine().recentRun, mine().check, mine().recentCheck]));
     expect(list).toMatchObject({ matching: 4, total: 4 });
-    expect(ids(await read<Row[]>("gate-decisions?limit=50", repo))).toEqual([mine().gate]);
+    expect(ids((await read<{ rows: Row[] }>("gate-decisions", repo)).rows)).toEqual([mine().gate]);
     expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, sessions: 1, days: 2, checks: 2, failedChecks: 0, gateDecisions: 1 });
     const [session, ...more] = await read<Row[]>("run-measures/sessions?limit=50", repo);
     expect(more).toEqual([]);
@@ -175,7 +175,7 @@ describe("without a repo", () => {
     expect(ids(await read<Row[]>("pull-requests"))).toEqual(sorted(all("pullRequest")));
     expect(ids(await read<Row[]>("runs?limit=50"))).toEqual(sorted([...all("run"), ...all("recentRun"), unattributed.plannerRun]));
     expect(ids(await read<Row[]>("checks?limit=50"))).toEqual(sorted([...all("check"), ...all("recentCheck")]));
-    expect(ids(await read<Row[]>("gate-decisions?limit=50"))).toEqual(sorted([...all("gate"), unattributed.gate]));
+    expect(ids((await read<{ rows: Row[] }>("gate-decisions")).rows)).toEqual(sorted([...all("gate"), unattributed.gate]));
     expect(await read<Row>("run-totals")).toMatchObject({ runs: 5, checks: 4, failedChecks: 0, gateDecisions: 3 });
     expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, tasks_in_no_pull_request: 4, open_runs: 3 });
     expect((await read<Array<{ work_id: string }>>("needs-attention")).map((e) => e.work_id).sort()).toEqual(sorted(all("failedTask")));

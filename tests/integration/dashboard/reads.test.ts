@@ -14,6 +14,8 @@ import type { IssueDetail, Row, Summary, TaskDetail } from "../../../src/dashboa
 /** One day of the run measures, as the days read answers it; the record's queries type it as a plain row. */
 type DayMeasure = { day: string; runs: number; unmeasured: number };
 
+type GatePage = { rows: Row[]; matching: number };
+
 setDefaultTimeout(30_000);
 
 beforeAll(startServer, 60_000);
@@ -146,9 +148,34 @@ describe("the API reads the record", () => {
     expect(runs.find((r) => r.role === "reviewer")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api<Row[]>("runs?limit=1")).toHaveLength(1);
     expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed", feature_id: ids.featureId, feature_name: SEED.featureName });
-    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker", author_session: null });
+    expect((await api<GatePage>("gate-decisions")).rows[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker", author_session: null });
     for (const gone of ["api/audit", "api/features"]) expect((await realFetch(new URL(gone, base))).status).toBe(404);
     expect(typeof (await api<{ data_version: number }>("version")).data_version).toBe("number");
+  });
+
+  test("the gate decisions come a page at a time, searched and sorted over every page, with how many the search keeps", async () => {
+    const LATE = "zebra crossing";
+    onRecordAt(projectDir(), (store) => {
+      const planner: Actor = { kind: "agent", role: "planner", host: "codex" };
+      writeGateDecision(store, planner, { event: '{"type":"before-push"}', decision: "deny", reason: LATE });
+      for (let made = 0; made < 100; made += 1) writeGateDecision(store, planner, { event: '{"type":"after-agent-stop"}', decision: "allow", reason: `reason ${made}` });
+    }, false);
+    const page = (params: string) => api<GatePage>(`gate-decisions?${params}`);
+    const [first, second] = [await page(""), await page("offset=100")];
+    expect(first.rows).toHaveLength(100);
+    expect(second.rows.length).toBeGreaterThan(0);
+    expect(second.matching).toBe(first.matching);
+    const every = [...first.rows, ...second.rows].map((row) => String(row.id));
+    expect(new Set(every).size).toBe(first.matching);
+    expect(every).toEqual(every.toSorted().reverse());
+    expect((await page(`offset=${first.matching}`)).rows).toEqual([]);
+
+    expect(await page("q=ZEBRA")).toMatchObject({ matching: 1, rows: [{ reason: LATE }] });
+    expect(await page("q=before%20push")).toMatchObject({ matching: 1, rows: [{ reason: LATE }] });
+    expect(await page("q=100%25")).toEqual({ matching: 0, rows: [] });
+    expect((await page("sort=reason&order=desc")).rows[0]).toMatchObject({ reason: LATE });
+    expect((await page("sort=no_such_column")).rows.map((row) => row.id)).toEqual(first.rows.map((row) => row.id));
+    expect((await realFetch(new URL("api/gate-decisions?offset=-1", base))).status).toBe(400);
   });
 });
 
@@ -282,7 +309,7 @@ describe("who made a row", () => {
     const one = (rows: Row[], id: string) => rows.find((row) => row.id === id);
     expect(one(await api<Row[]>("issues"), made.issueId)).toMatchObject({ author: "planner", author_session: session });
     const issue = await api<IssueDetail>(`issues/${made.issueId}`);
-    for (const row of [issue.issue, issue.comments[0]!, one(await api<Row[]>("tasks"), made.taskId)!, (await api<TaskDetail>(`tasks/${made.taskId}`)).task, (await api<Row[]>("gate-decisions"))[0]!]) expect(row).toMatchObject({ author_session: session });
+    for (const row of [issue.issue, issue.comments[0]!, one(await api<Row[]>("tasks"), made.taskId)!, (await api<TaskDetail>(`tasks/${made.taskId}`)).task, (await api<GatePage>("gate-decisions")).rows[0]!]) expect(row).toMatchObject({ author_session: session });
     const runs = await api<Row[]>("runs");
     expect(one(runs, made.ownRun)).toMatchObject({ role: "planner", author_session: session });
     expect(one(runs, made.workerRun)).toMatchObject({ role: "worker", author_session: null });
@@ -334,7 +361,7 @@ describe("who made a row", () => {
     expect(runs[0]).not.toHaveProperty("provider");
     const own = { author_ran_on: made.cases[0][1] };
     expect((await api<Row[]>("checks")).find((check) => check.id === made.checkId)).toMatchObject(own);
-    expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject(own);
+    expect((await api<GatePage>("gate-decisions")).rows[0]).toMatchObject(own);
     const issue = await api<IssueDetail>(`issues/${made.issueId}`);
     expect(issue.issue).toMatchObject({ author_session: { billed_as: "api", api: "API" }, author_ran_on: null });
     expect(issue.comments[0]).toMatchObject({ author_ran_on: { maker: null, billed_as: "not_recorded", api: null } });

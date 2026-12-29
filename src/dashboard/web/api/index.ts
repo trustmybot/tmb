@@ -14,7 +14,7 @@ export { type ProjectSync, type QueuedPost, type RepoSync, type SyncPush, useSyn
 export { readTheme, saveTheme } from './client.ts';
 export { type Identity } from './client.ts';
 export { type InsightChangeImpact, type InsightExplore, type Pivot, type PivotAggregate, type PivotCell, type PivotDimension, type PivotMeasure } from './client.ts';
-export { type RunListPage, useApiPages } from './client.ts';
+export { type GateDecisionPage, type RunListPage, useApiPages } from './client.ts';
 export { type Billed, type ChangedItem, type MessageEvent, type MessageParty, type MessageThread, type MessageThreadDetail, type MessageThreads, type NamedSession, type WorkPlanner, type RanOn, type ReadSession, type ThreadMessage, type UnreadSession, type UserThread, useNoticeEnd, useNoticeLimits, useNoticeSend } from './client.ts';
 export { AREA_GROUP } from './label-groups.ts';
 export { type AnyChange, type Batch, type BatchResult, type ChosenChange, type PinChange, type RowChanges, runBatch, useBatch } from './batch.ts';

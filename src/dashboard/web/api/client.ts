@@ -562,6 +562,12 @@ export type OfferedThreads = Pick<MessageThread, 'kind' | 'state'> & { sessions:
  */
 export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: NamedSession[] };
 
+/** GET /api/gate-decisions: one page of the gate's decisions, searched and sorted over the whole record; `matching` counts those the search keeps, over every page. */
+export interface GateDecisionPage {
+  rows: Row[];
+  matching: number;
+}
+
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {
   rows: Array<{ kind: 'run' | 'check'; row: Row } | { kind: 'remote_check'; row: FailedRemoteCheck }>;

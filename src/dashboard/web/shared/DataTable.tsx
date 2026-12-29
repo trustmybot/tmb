@@ -175,6 +175,7 @@ export function DataTable({
   onSort,
   empty,
   compact = false,
+  stickyHead = false,
 }: {
   rows: Row[];
   columns: Column[];
@@ -186,6 +187,8 @@ export function DataTable({
   empty?: ReactNode;
   /** Narrower cell padding and main column, for a table of many columns. */
   compact?: boolean;
+  /** Keeps the heading row at the top of the window while the page scrolls, as long as the table fits its card's width. */
+  stickyHead?: boolean;
 }) {
   const density = DENSITY[compact ? 'compact' : 'regular'];
   const [ownSorting, setOwnSorting] = useState<SortingState>([]);
@@ -218,6 +221,8 @@ export function DataTable({
   const view = JSON.stringify([columns.map(({ key, header }) => [key, header]), compact, sorting, globalFilter, useListParams().toString()]);
   const { drawing, widths } = useHeldWidths(grid, scroller, view, isLong);
   const heldTable: CSSProperties | undefined = widths ? { tableLayout: 'fixed', width: widths.reduce((sum, width) => sum + width, 0) } : undefined;
+  // A box that scrolls sideways holds its sticky children, so a heading follows the page only where the box need not scroll.
+  const isHeadStuck = stickyHead && !overflow.before && !overflow.after;
 
   const renderRow = ({ id, original: row }: TableRow, index?: number) => (
     <tr key={id} aria-rowindex={index === undefined ? undefined : index + 2} data-hover-highlight-row="" className="group/row">
@@ -249,7 +254,7 @@ export function DataTable({
         <ExpandingSearch label="Filter rows" placeholder="Filter…" value={globalFilter} onValueChange={setGlobalFilter} />
       )}
       <div className="relative">
-      <Box ref={scroller} className="@container overflow-x-auto">
+      <Box ref={scroller} className={cx('@container', isHeadStuck ? 'overflow-x-clip' : 'overflow-x-auto')}>
         <table
           ref={grid}
           aria-rowcount={isLong ? matching.length + 1 : undefined}
@@ -271,6 +276,7 @@ export function DataTable({
                       className={cx(
                         'whitespace-nowrap p-0 text-(length:--tmb-table-head-text) font-semibold text-fg-muted',
                         widths !== null && 'print:w-auto!',
+                        isHeadStuck && 'sticky top-0 z-[1] bg-(--tmb-popover) first:rounded-tl-card last:rounded-tr-card',
                         hideClass(byKey.get(h.column.id)),
                       )}
                     >
