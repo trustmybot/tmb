@@ -376,7 +376,7 @@ describe("the runs and tasks behind a mark", () => {
       const count = DRILL.exec(name)?.[1];
       return count === undefined ? [] : [{ href, count: Number(count) }];
     });
-  const listed = (hrefs: string[]) => drawn(hrefs.map((hash) => ({ hash, texts: ["matching"], selectors: [ROWS] }))).map((step) => step.found[ROWS]!.length);
+  const listed = (hrefs: string[]) => drawn(hrefs.map((hash) => ({ hash, texts: ["Remote checks"], selectors: [ROWS] }))).map((step) => step.found[ROWS]!.length);
 
   test("every column and segment of the outcomes and the stop causes opens as many runs as it counted, by week and by hour", () => {
     const byWeek = marksOn("#/insights/quality", "Stop causes");

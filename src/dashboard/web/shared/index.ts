@@ -43,6 +43,7 @@ export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';
 export { DeliveryLink, NamedLink, NOT_IN_PULL_REQUEST, ReviewedDelivery, TaskPullRequest } from './taskPullRequest.tsx';
 export { Subhead } from './Subhead.tsx';
+export { RowFigure, RowFigures } from './RowFigure.tsx';
 export { PROGRESS_RINGS, StatusCircle } from './StatusCircle.tsx';
 export { STATUS, statusLook, type Tone, TONES, toneClass } from './status.ts';
 export { capitalized, statusText, taskState } from './taskState.ts';

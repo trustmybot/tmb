@@ -34,6 +34,8 @@ export type ListView = {
   compact: boolean;
   /** What the list says of how many rows it shows. */
   listCount: string | null;
+  /** What a list's head announces of how many rows match. */
+  announced: string | null;
   /** Whether the list loads its next page once its end comes near. */
   more: boolean;
   /** What each list cut at its limit says above the table. */
@@ -172,6 +174,7 @@ async function main(): Promise<void> {
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
     compact: all(root, "tbody tr[data-hover-highlight-row] td").every((td) => td.classList.contains("px-2.5")),
     listCount: root.querySelector("[data-list-count]")?.textContent ?? null,
+    announced: root.querySelector("p.sr-only[aria-live=polite]")?.textContent ?? null,
     more: root.querySelector("[data-load-more]") !== null,
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
     amountPanel: amountPanelOf(dom.document.body.querySelector("[data-amount-panel]")),

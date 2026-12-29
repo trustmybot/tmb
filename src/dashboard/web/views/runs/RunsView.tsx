@@ -243,7 +243,7 @@ interface RunListProps {
  * `useModelOptions` reads what the Model menu offers for the filters it is given.
  */
 export function RunList({ pages, onMore, loadingMore = false, isStale = false, pins, changing, useModelOptions = () => NO_OPTIONS }: RunListProps) {
-  const { matching, total, offered, intents } = pages.at(-1)!;
+  const { matching, offered, intents } = pages.at(-1)!;
   const fields = useMemo(() => runFilters(intents), [intents]);
   const query = useListQuery(fields, RUN_DEFAULT_SORT, RUN_TABS);
   const tab = tabOf(query.choice);
@@ -253,14 +253,15 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
   const rows = useMemo(() => [...new Map(pages.flatMap((page) => page.rows).map((entry) => [`${entry.kind}:${String(entry.row.id)}`, listedRow(entry)])).values()], [pages]);
   const offeredRows = useMemo(() => offered.flatMap(({ count, ...values }) => Array<Row>(count).fill(values)), [offered]);
   const tabs = tabCounts(offeredRows, query.narrowing, query.choice, RUN_TABS).map(({ value, name, count }) => ({ value, label: name, count }));
+  const noun = tab === ALL_KINDS ? 'runs' : KIND_PLURAL[tab as RunKind];
   const chosenRepo = useChosenRepo();
   const view = JSON.stringify([query.choice, query.needle, sort, chosenRepo, isStale]);
   const places = useKeptPlaces({ pinned: pins?.rows ?? [], listed: unpinned(rows, pins) }, rows, view, (changing?.collected.changes.size ?? 0) > 0);
   const selecting = usePinSelecting({ changing, pins, canPin: isLocal, noun: 'run', places, rowOf: runRow });
   return (
     <div className="space-y-4">
-      <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
-        Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
+      <p className="sr-only" aria-live="polite">
+        {matching} {matching === 1 ? noun.replace(/s$/, '') : noun}
       </p>
       <ListRows
         header={
@@ -283,7 +284,7 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
         {...places}
         rowOf={runRow}
         selection={selecting.selection}
-        empty={<FilteredEmpty list={query} noun={tab === ALL_KINDS ? 'runs' : KIND_PLURAL[tab as RunKind]} />}
+        empty={<FilteredEmpty list={query} noun={noun} />}
       />
       {onMore && <LoadMoreOnScroll onMore={onMore} isLoading={loadingMore} />}
     </div>

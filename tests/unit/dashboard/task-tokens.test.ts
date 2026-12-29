@@ -170,7 +170,7 @@ describe("a task's total", () => {
     const id = task();
     work(id, [used(1)]);
     const side = renderToStaticMarkup(taskRow(queries.tasks().find((row) => row.id === id)!).side);
-    const icons = [...side.matchAll(/data-task-figure="(\w+)".*?<svg[^>]*class="[^"]*?lucide-([\w-]+)/gs)].map(([, figure, icon]) => [figure, icon]);
+    const icons = [...side.matchAll(/data-row-figure="(\w+)".*?<svg[^>]*class="[^"]*?lucide-([\w-]+)/gs)].map(([, figure, icon]) => [figure, icon]);
     expect(icons).toEqual([["Tokens", "coins"], ["Amount", "circle-dollar-sign"]]);
   });
 

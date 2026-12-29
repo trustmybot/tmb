@@ -23,7 +23,7 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const STOPPED = '{"type":"after-agent-stop","role":"worker"}';
 const GATE_PAGE = 100;
 const GATES: Row[] = Array.from({ length: GATE_PAGE + 1 }, (_, at) => ({ id: `g${at}`, created_at: "2026-01-01T10:00:00Z", author: "worker", event: at === 0 ? STOPPED : "PreToolUse", decision: "allow", reason: `reason ${at}` }));
-const RUN_LIST = { rows: [], matching: 0, total: 0, offered: [], intents: [] };
+const RUN_LIST = { rows: [], matching: 0, offered: [], intents: [] };
 
 let react: typeof import("react");
 let createRoot: (box: El) => { render(node: unknown): void; unmount(): void };

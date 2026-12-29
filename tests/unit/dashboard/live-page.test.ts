@@ -192,7 +192,7 @@ describe("the Live page", () => {
     const row = taskRows(html)[0]!;
     expect(row).toMatch(/^<li [^>]*tabindex="0"/);
     expect(row).toMatch(/data-row-title.*href="#\/tasks\/T1".*data-row-facts.*href="#\/issues\/I1"/s);
-    expect(row).not.toMatch(/data-row-side|data-task-figure/);
+    expect(row).not.toMatch(/data-row-side|data-row-figure/);
   });
 
   test("a task's row names its repo in a workspace, and says when no run worked on it yet", () => {

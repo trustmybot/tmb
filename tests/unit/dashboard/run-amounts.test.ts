@@ -29,7 +29,7 @@ const { DataTable } = await import(path.join(WEB, "shared", "DataTable.tsx"));
 const TASK_COLUMNS = TASK_SORT_COLUMNS.map((column: { header: string }) => ({
   ...column,
   cell: (row: Row) => {
-    const figure = renderToStaticMarkup(taskRow(row).side).split("data-task-figure=").find((part) => part.startsWith(`"${column.header}"`));
+    const figure = renderToStaticMarkup(taskRow(row).side).split("data-row-figure=").find((part) => part.startsWith(`"${column.header}"`));
     const html = figure?.slice(figure.indexOf("</svg></span>") + "</svg></span>".length).replace(/<[^>]*$/, "") ?? "";
     return createElement("span", { dangerouslySetInnerHTML: { __html: html } });
   },
@@ -117,7 +117,7 @@ const amountCells = (rows: Row[], columns: Array<{ key: string }>, desc?: boolea
 const textOf = (html: string) => html.replace(/<span class="sr-only"> estimate<\/span>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 /** What stands at the right of a run's row in Runs & Gates: its tokens, then its amount. */
 const sideOf = (row: Row) => renderToStaticMarkup(createElement("div", null, runRow(row).side)).replaceAll("&#x27;", "'");
-const amountIn = (row: Row) => textOf(sideOf(row)).replace(/^tokens not measured /, "");
+const amountIn = (row: Row) => textOf(sideOf(row)).replace(/^not measured /, "");
 const runAmounts = () => (runsAndChecks(queries.runs(100), []) as Row[]).map(amountIn);
 
 describe("a stored amount as the reads answer it", () => {
@@ -273,7 +273,7 @@ describe("the reviews of a task's feature branch", () => {
 describe("the amount of a run in Runs & Gates", () => {
   test("stands right after its tokens, and a pinned run holds the same amount", () => {
     const id = run(whole(line(1)));
-    expect(textOf(sideOf(runsAndChecks(queries.runs(1), [])[0]))).toBe("tokens not measured USD 1.00 est.");
+    expect(textOf(sideOf(runsAndChecks(queries.runs(1), [])[0]))).toBe("not measured USD 1.00 est.");
     store.recordSettingChange({ kind: "human" }, { key: "pins.runs", repo: null, oldValue: null, newValue: JSON.stringify([{ kind: "run", id, at: STARTED }]) });
     expect(queries.pins("runs").pins.map((pin) => pin.row.amount)).toEqual([queries.runs(1)[0]!.amount]);
   });

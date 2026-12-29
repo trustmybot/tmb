@@ -1,6 +1,6 @@
 // Runs & Gates over a record with more agent runs and more check runs than one page holds, run as
-// `tmb dashboard`: the read reaches every one, a filter reads the whole record, and the page says
-// how many rows it shows, how many match and how many there are.
+// `tmb dashboard`: the read reaches every one, a filter reads the whole record, and the page's tabs
+// count every row that matches.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,7 +71,7 @@ describe("the read", () => {
     const [first, last] = await Promise.all([read(`kind=${kind}`), read(`kind=${kind}&offset=${RUN_PAGE_SIZE}`)]);
     expect(first.rows).toHaveLength(RUN_PAGE_SIZE);
     expect([...idsOf(first), ...idsOf(last)]).toEqual([...all()].reverse());
-    for (const page of [first, last]) expect(page).toMatchObject({ matching: EACH, total: 2 * EACH });
+    for (const page of [first, last]) expect(page).toMatchObject({ matching: EACH });
   });
 
   test("filters, searches and sorts over the whole record", async () => {
@@ -87,11 +87,13 @@ describe("the read", () => {
 
 describe("the page", () => {
   const LIST = "main li[data-hover-highlight-row]";
-  const [COUNT, MORE] = ["[data-list-count]", "[data-load-more]"];
+  const MORE = "[data-load-more]";
+  const TABS = '[data-tour="run-tabs"] [role=radio]';
 
-  test("a list of more than one page says how many rows show, and loads the next ones without a button", () => {
-    const [first] = render([{ hash: "#/runs?kind=check", texts: ["matching"], selectors: [LIST, COUNT, MORE, `${MORE} button`] }]);
-    expect(first!.found[COUNT]).toEqual([`Showing ${RUN_PAGE_SIZE} of ${EACH} matching, ${2 * EACH} in all`]);
+  test("a list of more than one page counts every row on its tab, and loads the next ones without a button", () => {
+    const [first] = render([{ hash: "#/runs?kind=check", texts: ["Remote checks"], selectors: [LIST, TABS, MORE, `${MORE} button`] }]);
+    expect(first!.found[TABS]).toContain(`Checks ${EACH}`);
+    expect(first!.text).not.toContain("Showing");
     expect(first!.found[LIST]!.some((text) => text.includes("The oldest"))).toBe(false);
     expect(first!.found[MORE]).toHaveLength(1);
     expect(first!.found[`${MORE} button`]).toEqual([]);
@@ -101,10 +103,8 @@ describe("the page", () => {
   test("the failed check runs listed are every one the record holds, the Status wheel offers them, and the tab counts them", () => {
     const STATUS_BUTTON = '[data-filter-pair="outcome+ended_as"] > button';
     const OUTCOMES = '[data-filter-pair="outcome+ended_as"] [role=listbox][aria-label="Status"] [role=option]';
-    const TABS = '[data-tour="run-tabs"] [role=radio]';
-    const [failed] = render([{ hash: "#/runs?kind=check&outcome=failed", texts: ["matching"], press: [STATUS_BUTTON], selectors: [LIST, COUNT, OUTCOMES, TABS] }]);
+    const [failed] = render([{ hash: "#/runs?kind=check&outcome=failed", texts: ["Remote checks"], press: [STATUS_BUTTON], selectors: [LIST, OUTCOMES, TABS] }]);
     expect(failed!.found[LIST]).toHaveLength(FAILED);
-    expect(failed!.found[COUNT]).toEqual([`Showing ${FAILED} of ${FAILED} matching, ${2 * EACH} in all`]);
     expect(failed!.found[OUTCOMES]!.map((text) => text.trim())).toContain("Failed");
     expect(failed!.found[TABS]).toContain(`Checks ${FAILED}`);
   });

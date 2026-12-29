@@ -176,8 +176,6 @@ export type RunPage = {
   page: ListedRun[];
   /** How many rows the filters keep, over every page. */
   matching: number;
-  /** How many rows there are without a filter. */
-  total: number;
   /** The rows the search, the Model menu and the filters no menu offers leave, which the other menus count. */
   offered: OfferedRuns[];
 };
@@ -200,5 +198,5 @@ function offeredOf(rows: readonly ListedRun[], filters: RunFilters): OfferedRuns
 /** The page of `rows` that starts at `offset` once every row is filtered and sorted. */
 export function pageOfRuns(rows: readonly ListedRun[], { filters, sort, offset }: { filters: RunFilters; sort: RunSort; offset: number }): RunPage {
   const kept = rows.filter((row) => passesRunFilters(row, filters));
-  return { page: sorted(kept, sort).slice(offset, offset + RUN_PAGE_SIZE), matching: kept.length, total: rows.length, offered: offeredOf(rows, filters) };
+  return { page: sorted(kept, sort).slice(offset, offset + RUN_PAGE_SIZE), matching: kept.length, offered: offeredOf(rows, filters) };
 }

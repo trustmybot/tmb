@@ -160,7 +160,7 @@ describe("the page", () => {
   const [SESSION_RUNS, DAY_RUNS] = [`${ROWS} td:nth-child(4)`, `${ROWS} td:nth-child(2)`];
   /** The page under one query on each tab whose list answers it. */
   const tabs = (query: string): RenderStep[] => [
-    { hash: `#/runs?${query}`, texts: ["matching"], selectors: [LIST] },
+    { hash: `#/runs?${query}`, texts: ["Remote checks"], selectors: [LIST] },
     { hash: `#/runs?list=sessions&${query}`, texts: ["Unmeasured"], selectors: [SESSION_RUNS] },
     { hash: `#/runs?list=days&${query}`, texts: ["Duration"], selectors: [DAY_RUNS] },
   ];
@@ -187,10 +187,10 @@ describe("the page", () => {
     const ROLES = `${ROLE_AND_HOST} [role=listbox][aria-label="Role"] [role=option]`;
     const TAB = (nth: number) => `[data-tour="run-lists"] button:nth-of-type(${nth})`;
     const [typed, sessions, days, chosen] = render([
-      { hash: "#/runs", texts: ["matching"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-list-header] [role=search] input', value: "Checkout" }], selectors: [LIST] },
+      { hash: "#/runs", texts: ["Remote checks"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-list-header] [role=search] input', value: "Checkout" }], selectors: [LIST] },
       { hash: "#/runs?q=Checkout", press: [TAB(2)], texts: ["search “Checkout”", "Unmeasured"], selectors: [SESSION_RUNS] },
       { hash: "#/runs?list=sessions&q=Checkout", press: [TAB(3)], texts: ["search “Checkout”", "Duration"], selectors: [DAY_RUNS] },
-      { hash: "#/runs?role=worker&outcome=finished", texts: ["matching"], press: [`${ROLE_AND_HOST} > button`], selectors: [LIST, ROLES] },
+      { hash: "#/runs?role=worker&outcome=finished", texts: ["Remote checks"], press: [`${ROLE_AND_HOST} > button`], selectors: [LIST, ROLES] },
     ]);
     expect(typed!.hash).toBe("#/runs?q=Checkout");
     expect(new URLSearchParams(days!.hash.split("?")[1]).get("q")).toBe("Checkout");

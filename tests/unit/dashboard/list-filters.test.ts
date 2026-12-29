@@ -183,7 +183,7 @@ describe("the Tasks page", () => {
       const { side, facts } = taskRow({ ...TASKS[0]!, planners });
       const beside = markup(side);
       expect(said(beside)).toMatch(/Tokens ?9\.5k ?1 of 4 runs not measured ?Amount ?not priced.+/);
-      expect(beside.match(/data-task-figures=/g)).toHaveLength(1);
+      expect(beside.match(/data-row-figures=/g)).toHaveLength(1);
       expect(beside).toContain('data-tour="task-tokens"');
       expect(markup(facts)).not.toContain("9.5k");
       for (const key of ["tokens", "amount"]) {
@@ -491,7 +491,7 @@ describe("the Runs & Gates page", () => {
   let tabs: Field;
   let rows: Row[];
   let runsAndChecks: (runs: Row[], checks: Row[], remoteChecks?: Row[]) => Row[];
-  let runRow: (row: Row) => { title: ReactElement; facts: ReactElement; href?: string };
+  let runRow: (row: Row) => { title: ReactElement; facts: ReactElement; side: ReactElement; href?: string };
   beforeAll(async () => {
     const view = (await import(path.join(WEB, "views", "runs", "RunsView.tsx"))) as { RUN_FILTERS: Field[]; RUN_TABS: Field };
     ({ runRow, runsAndChecks } = await import(path.join(WEB, "views", "runs", "runRow.tsx")));
@@ -522,9 +522,9 @@ describe("the Runs & Gates page", () => {
     expect(titles(view!)).toEqual(NEWEST);
     expect([remote!.mark, withoutTime(remote!.facts), remote!.side]).toEqual(["Fixed", ["Remote check"], ""]);
     expect([check!.mark, withoutTime(check!.facts), check!.side]).toEqual(["Failed", ["Check", "worker", "1 of 2 commands failed", "Claude Code", "1 min"], ""]);
-    expect([running!.mark, withoutTime(running!.facts), running!.side]).toEqual(["Running", ["Agent run", "reviewer", "gpt", "Codex", "tokens not measurednot priced"], "tokens not measurednot priced"]);
-    expect([stopped!.mark, withoutTime(stopped!.facts).slice(0, -1)]).toEqual(["Stopped", ["Agent run", "worker", "max turns", "Claude Code", "1 h"]]);
-    expect([finished!.mark, withoutTime(finished!.facts).slice(0, -1), finished!.side]).toEqual(["Finished", ["Agent run", "worker", "opus", "Claude Code", "5 min"], "15 tokensnot priced"]);
+    expect([running!.mark, withoutTime(running!.facts), running!.side]).toEqual(["Running", ["Agent run", "reviewer", "gpt", "Codex"], "not measurednot priced"]);
+    expect([stopped!.mark, withoutTime(stopped!.facts)]).toEqual(["Stopped", ["Agent run", "worker", "max turns", "Claude Code", "1 h"]]);
+    expect([finished!.mark, withoutTime(finished!.facts), finished!.side]).toEqual(["Finished", ["Agent run", "worker", "opus", "Claude Code", "5 min"], "15not priced"]);
     expect([untimed!.mark, untimed!.facts]).toEqual(["Not known yet", ["Remote check"]]);
     expect(view!.lines.map(({ buttons }) => buttons)).toEqual(NEWEST.map(() => 0));
   });
@@ -606,6 +606,16 @@ describe("the Runs & Gates page", () => {
     const [[gone], [closed]] = await Promise.all([show("#/runs?ended_as=gone", [], { remoteChecks }), show("#/runs?ended_as=closed", [], { remoteChecks })]);
     expect([marked(gone!), gone!.tabs]).toEqual([[marked(open!)[1]!], ["[All 1]", "Agent runs 0", "Checks 0", "Remote checks 1"]]);
     expect(marked(closed!)).toEqual([marked(open!)[0]!]);
+  });
+
+  test("a run's tokens and amount stand once in its row, behind the coins icon and the circled dollar sign as in a task's, each explained on hover, and a check has neither", () => {
+    const side = renderToStaticMarkup(runRow(rows[0]!).side);
+    const icons = [...side.matchAll(/data-row-figure="(\w+)".*?<svg[^>]*class="[^"]*?lucide-([\w-]+)/gs)].map(([, figure, icon]) => [figure, icon]);
+    expect(icons).toEqual([["Tokens", "coins"], ["Amount", "circle-dollar-sign"]]);
+    expect(side).toContain('title="Tokens of every kind the agent run used"');
+    expect(side.match(/title="What an agent run&#x27;s tokens cost/g)).toHaveLength(2);
+    expect(renderToStaticMarkup(runRow(rows[0]!).facts)).not.toContain("data-row-figure");
+    expect(renderToStaticMarkup(createElement("div", null, runRow(rows[3]!).side))).not.toContain("data-row-figure");
   });
 
   test("Ended as offers each ending in words and keeps only remote checks, which the run filters never count", () => {
@@ -750,31 +760,21 @@ describe("the Runs & Gates page", () => {
     const EXTRA = 5;
     const checks = Array.from({ length: RUN_PAGE_SIZE + EXTRA }, (_, at) => ({ ...CHECKS[0]!, id: at + 1, task_title: `Task ${at + 1}`, result: at === 0 ? "failed" : "passed", started_at: new Date(Date.UTC(2026, 0, 1, 0, at)).toISOString() }));
 
-    test("says how many rows it shows, how many match and how many there are, and coming to its end reaches the oldest", async () => {
+    test("shows its first page and announces how many match, and coming to its end reaches the oldest", async () => {
       const [first, whole] = await show("#/runs?kind=check", [{ more: true }], { runs: RUNS, checks });
       expect(first!.lines).toHaveLength(RUN_PAGE_SIZE);
-      expect(first!.listCount).toBe(`Showing ${RUN_PAGE_SIZE} of ${checks.length} matching, ${checks.length + RUNS.length} in all`);
+      expect([first!.listCount, first!.announced]).toEqual([null, `${checks.length} check runs`]);
       expect(first!.tabs).toContain(`[Checks ${checks.length}]`);
       expect(titles(first!)).not.toContain("Task 1");
       expect(first!.more).toBe(true);
       expect(titles(whole!)).toEqual(checks.map((check) => check.task_title).reverse());
-      expect(whole!.listCount).toBe(`Showing ${checks.length} of ${checks.length} matching, ${checks.length + RUNS.length} in all`);
       expect(whole!.more).toBe(false);
-    });
-
-    test("says so above the list, since its next rows load before its end is reached", () => {
-      const [page] = answers({ checks }, new URLSearchParams());
-      const html = renderToStaticMarkup(createElement(RunList, { pages: [page] }));
-      const [count, card, row] = ["data-list-count", 'class="tmb-card', "data-hover-highlight-row"].map((part) => html.indexOf(part));
-      expect(count).toBeGreaterThan(-1);
-      expect(count).toBeLessThan(card!);
-      expect(card).toBeLessThan(row!);
     });
 
     test("a filter finds a row older than the first page", async () => {
       const [failed] = await show("#/runs?outcome=failed", [], { checks });
       expect(titles(failed!)).toEqual(["Task 1"]);
-      expect(failed!.listCount).toBe(`Showing 1 of 1 matching, ${checks.length} in all`);
+      expect(failed!.announced).toBe("1 run");
       expect(failed!.more).toBe(false);
     });
 
@@ -788,7 +788,7 @@ describe("the Runs & Gates page", () => {
 
     test("a list its filters leave empty says that none match, by the kind its tab holds", async () => {
       const [none] = await show("#/runs?q=nothing-holds-this", [], { checks: CHECKS });
-      expect(none!.listCount).toBe("Showing 0 of 0 matching, 1 in all");
+      expect(none!.announced).toBe("0 runs");
       expect(none!.empty).toBe("No runs match these filters");
       expect((await show("#/runs?kind=run", [], { checks: CHECKS }))[0]!.empty).toBe("No agent runs yet");
     });
@@ -946,8 +946,8 @@ describe("the Model menu on Insights", () => {
 test("in the Runs head the Model menu holds its choice until a click outside applies it, and Escape drops it", async () => {
   const held: ListStep[] = [openModel, { inModel: "effort", tick: "high" }];
   const runs = (end: ListStep) => render(RUN_LIST, "ServedRunList", { runs: [{ id: "r1", created_by: agent("worker"), started_at: "2026-01-01T00:00:00Z" }] }, "#/runs", [...held, end]);
-  const [[, , ticked, applied], escaped] = await Promise.all([runs({ clickOn: "[data-list-count]" }), runs({ key: "Escape" })]);
-  expect([ticked!.hash, ticked!.hashChanges, ticked!.listCount]).toEqual(["#/runs", 0, "Showing 1 of 1 matching, 1 in all"]);
+  const [[, , ticked, applied], escaped] = await Promise.all([runs({ clickOn: "[data-row-title]" }), runs({ key: "Escape" })]);
+  expect([ticked!.hash, ticked!.hashChanges, ticked!.announced]).toEqual(["#/runs", 0, "1 run"]);
   expect([applied!.hash, applied!.hashChanges, applied!.modelMenu!.text]).toEqual(["#/runs?effort=high", 1, "high"]);
   expect([escaped.at(-1)!.hash, escaped.at(-1)!.hashChanges, escaped.at(-1)!.modelMenu!.open]).toEqual(["#/runs", 0, "false"]);
 });

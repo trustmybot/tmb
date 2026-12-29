@@ -1,9 +1,9 @@
 // A task as a row of a list: its title first, its other facts quieter below, and what it used and its planner at the right.
 import { ChecklistIcon, CodeIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, type Icon, IssueOpenedIcon, PackageIcon, PlayIcon } from '@primer/octicons-react';
-import { CircleDollarSign, Coins, type LucideIcon } from 'lucide-react';
+import { CircleDollarSign, Coins } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
-import { Badge, capitalized, type Column, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, PlannerTile, pullRequestStatus, type RowParts, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
+import { Badge, capitalized, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, PlannerTile, pullRequestStatus, RowFigure, RowFigures, type RowParts, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 import { AMOUNT_COLUMN, TOKENS_COLUMN } from './taskColumns.ts';
 
@@ -81,30 +81,20 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
   );
 }
 
-/** A figure behind its icon, which says on hover what the figure counts; what it leaves out stands under it at the right of a wide list, else after it. */
-const Figure = ({ of: { header, title }, icon: FigureIcon, children, ...data }: { of: Column; icon: LucideIcon; children: ReactNode; 'data-tour'?: string }) => (
-  <span {...data} data-task-figure={header} className="inline-flex items-start gap-1 @min-[48rem]:min-w-24 @min-[48rem]:justify-end">
-    <span title={title} className="inline-flex h-4 shrink-0 items-center text-fg-muted">
-      <FigureIcon size={14} role="img" aria-label={header} />
-    </span>
-    <span className="inline-flex flex-wrap items-baseline gap-x-1.5 @min-[48rem]:flex @min-[48rem]:flex-col @min-[48rem]:flex-nowrap @min-[48rem]:items-end @min-[48rem]:gap-x-0">{children}</span>
-  </span>
-);
-
 /** What a task used. A row whose read says nothing of a figure leaves it out. */
 function Figures({ task }: { task: Row }) {
   const { tokens, amount } = task;
   return (
     <>
       {tokens !== undefined && (
-        <Figure of={TOKENS_COLUMN} icon={Coins} data-tour="task-tokens">
+        <RowFigure of={TOKENS_COLUMN} icon={Coins} data-tour="task-tokens">
           {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
-        </Figure>
+        </RowFigure>
       )}
       {(tokens !== undefined || amount !== undefined) && (
-        <Figure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
+        <RowFigure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
           <TaskAmountOrNone amount={amount as TaskAmountTotal | null | undefined} />
-        </Figure>
+        </RowFigure>
       )}
     </>
   );
@@ -130,9 +120,9 @@ export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): 
     side: hasFigures || plannersOf(task).length > 0 ? (
       <>
         {hasFigures && (
-          <span data-task-figures="" className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-fg-muted @min-[48rem]:flex-nowrap @min-[48rem]:items-start @min-[48rem]:text-inherit">
+          <RowFigures>
             <Figures task={task} />
-          </span>
+          </RowFigures>
         )}
         <span className="@min-[48rem]:min-w-6.5">
           <PlannerTile row={task} />

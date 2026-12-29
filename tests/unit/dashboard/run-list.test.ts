@@ -55,7 +55,7 @@ describe("a filter keeps", () => {
     ["q=che", ["check"]],
   ])("under %p only %p", (query, kept) => {
     expect(ids(query)).toEqual(kept);
-    expect(ask(query)).toMatchObject({ matching: kept.length, total: ROWS.length });
+    expect(ask(query)).toMatchObject({ matching: kept.length });
   });
 });
 

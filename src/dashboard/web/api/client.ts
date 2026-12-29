@@ -574,9 +574,8 @@ export interface GateDecisionPage {
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {
   rows: Array<{ kind: 'run' | 'check'; row: Row } | { kind: 'remote_check'; row: FailedRemoteCheck }>;
-  /** How many rows the filters keep, over every page, and how many there are without a filter. */
+  /** How many rows the filters keep, over every page. */
   matching: number;
-  total: number;
   /** What the menus count: how many of the rows the search and the Model menu leave hold these values together. */
   offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; billings: string[]; intents: Intent[]; count: number }>;
   /** Every intent of the record, for the filter to name. */

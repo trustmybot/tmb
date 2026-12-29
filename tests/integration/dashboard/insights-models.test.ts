@@ -164,7 +164,7 @@ describe("the runs behind a mark", () => {
       ["#/insights/hosts", "host-share", "codex: 1 of 1 run", 1],
     ];
     for (const [hash, card, words, runs] of CASES) {
-      const [opened] = render([{ hash, texts: ["matching"], press: [linkOf(card, words)], selectors: [LISTED] }]);
+      const [opened] = render([{ hash, texts: ["Remote checks"], press: [linkOf(card, words)], selectors: [LISTED] }]);
       expect(opened!.hash).toStartWith("#/runs?kind=run&");
       expect([words, opened!.found[LISTED]!.length]).toEqual([words, Math.min(runs, RUN_PAGE_SIZE)]);
       const res = await fetch(new URL(`api/run-totals?${opened!.hash.split("?")[1]}&tz_offset=${-new Date().getTimezoneOffset()}`, dashboard.url));

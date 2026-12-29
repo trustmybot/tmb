@@ -191,8 +191,8 @@ export const TIP_CACHE_MS = 1500;
 export const LIVE_ACTIVITY_ROWS = 8;
 /** GET /api/run-totals. */
 export type RunTotals = { runs: number; sessions: number; days: number; checks: number; failedChecks: number; gateDecisions: number };
-/** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, `matching` of the `total`; `intents` are all the record's. */
-export type RunList = { rows: Array<{ kind: "run" | "check"; row: Row } | { kind: "remote_check"; row: FailedRemoteCheck }>; matching: number; total: number; offered: OfferedRuns[]; intents: Intent[] };
+/** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, of the `matching` ones; `intents` are all the record's. */
+export type RunList = { rows: Array<{ kind: "run" | "check"; row: Row } | { kind: "remote_check"; row: FailedRemoteCheck }>; matching: number; offered: OfferedRuns[]; intents: Intent[] };
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
 

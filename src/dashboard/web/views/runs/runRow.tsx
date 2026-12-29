@@ -1,5 +1,6 @@
 // A run, a check run or a failed remote check as a row of a list: its task first, and its other facts quieter below.
 import { ChecklistIcon, CloudIcon, CpuIcon, type Icon, PlayIcon, StopIcon, StopwatchIcon, TerminalIcon, ToolsIcon } from '@primer/octicons-react';
+import { CircleDollarSign, Coins } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Actor, FailedRemoteCheck, LinkedTask, Row, RunListPage, WorkDelivery } from '../../api/index.ts';
 import {
@@ -9,6 +10,7 @@ import {
   AuthorCell,
   authorName,
   capitalized,
+  type Column,
   durationText,
   endingStatus,
   ENTITY_LINK,
@@ -22,6 +24,8 @@ import {
   recorderOf,
   RemoteLink,
   ReviewedDelivery,
+  RowFigure,
+  RowFigures,
   type RowParts,
   runAmountCell,
   runAuthor,
@@ -133,16 +137,21 @@ const Fact = ({ name, icon: FactIcon, children }: { name: string; icon: Icon; ch
   </span>
 );
 
+const TOKENS: Column = { key: 'tokens', header: 'Tokens', title: 'Tokens of every kind the agent run used' };
 const AMOUNT = amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: runAmountCell });
 
 /** What an agent run used. A press on its amount opens the prices, and never selects the row. */
 const Usage = ({ run }: { run: Row }) => (
-  <>
-    <RunTokens run={run} named />
-    <span title={AMOUNT.title} onClick={(e) => e.stopPropagation()}>
-      {AMOUNT.cell!(run)}
-    </span>
-  </>
+  <RowFigures>
+    <RowFigure of={TOKENS} icon={Coins}>
+      <RunTokens run={run} />
+    </RowFigure>
+    <RowFigure of={AMOUNT} icon={CircleDollarSign}>
+      <span title={AMOUNT.title} onClick={(e) => e.stopPropagation()}>
+        {AMOUNT.cell!(run)}
+      </span>
+    </RowFigure>
+  </RowFigures>
 );
 
 /** Whether the run's end reads the same as its start, such as "8 hours ago"; its row then says both on the start's hover. */
@@ -211,11 +220,6 @@ function Facts({ run, isDetailed }: { run: Row; isDetailed: boolean }) {
       )}
       {run['started_at'] ? <RelativeTime value={run['started_at']} event={isRemoteCheck(run) ? 'Ended' : 'Started'} more={isDetailed && endsAsStarted(run) ? `ended ${saidTime(new Date(String(run['ended_at'])))}` : undefined} /> : null}
       {isDetailed && <Details run={run} />}
-      {isAgentRun(run) && (
-        <span data-run-usage="below" className="flex basis-full flex-wrap items-baseline gap-x-3 gap-y-1 text-fg @min-[40rem]:hidden">
-          <Usage run={run} />
-        </span>
-      )}
       {candidates.length > 0 && (
         <div className="min-w-0 basis-full">
           <MayComeFrom tasks={candidates} />
@@ -225,20 +229,17 @@ function Facts({ run, isDetailed }: { run: Row; isDetailed: boolean }) {
   );
 }
 
-/** On a narrow card the planner is its logo alone, its name cut away for the eye, and what the run used stands under the facts. */
+/** On a narrow card the planner is its logo alone, its name cut away for the eye. */
 const PLANNER_ROOM = 'w-6.5 overflow-x-clip @min-[40rem]:w-auto @min-[40rem]:overflow-x-visible';
 
+/** An agent run's side has its two parts even with no planner, as a parted side places them by their order. */
 function sideOf(run: Row): ReactNode {
-  const isPlanned = plannersOf(run).length > 0;
-  if (!isAgentRun(run) && !isPlanned) return null;
+  const planner = plannersOf(run).length > 0 && <div className={PLANNER_ROOM}>{PLANNER_COLUMN.cell!(run)}</div>;
+  if (!isAgentRun(run)) return planner || null;
   return (
     <>
-      {isAgentRun(run) && (
-        <span data-run-usage="beside" className="hidden items-baseline gap-3 @min-[40rem]:mr-2 @min-[40rem]:flex">
-          <Usage run={run} />
-        </span>
-      )}
-      {isPlanned && <div className={PLANNER_ROOM}>{PLANNER_COLUMN.cell!(run)}</div>}
+      <Usage run={run} />
+      <div>{planner}</div>
     </>
   );
 }
@@ -257,6 +258,7 @@ export const runRow = (run: Row, { isDetailed = false }: { isDetailed?: boolean 
     title: <Title run={run} />,
     facts: <Facts run={run} isDetailed={isDetailed} />,
     side: sideOf(run),
+    isSideParted: isAgentRun(run),
     tone,
     name: nameOf(run),
   };

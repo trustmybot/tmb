@@ -121,9 +121,9 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
   test("Runs & Gates: runs, check runs and gate decisions through their task", async () => {
     expect(ids(await read<Row[]>("runs?limit=50", repo))).toEqual(sorted([mine().run, mine().recentRun]));
     expect(ids(await read<Row[]>("checks?limit=50", repo))).toEqual(sorted([mine().check, mine().recentCheck]));
-    const list = await read<{ rows: Array<{ row: Row }>; matching: number; total: number }>("run-list", repo);
+    const list = await read<{ rows: Array<{ row: Row }>; matching: number }>("run-list", repo);
     expect(ids(list.rows.map(({ row }) => row))).toEqual(sorted([mine().run, mine().recentRun, mine().check, mine().recentCheck]));
-    expect(list).toMatchObject({ matching: 4, total: 4 });
+    expect(list).toMatchObject({ matching: 4 });
     expect(ids((await read<{ rows: Row[] }>("gate-decisions", repo)).rows)).toEqual([mine().gate]);
     expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, sessions: 1, days: 2, checks: 2, failedChecks: 0, gateDecisions: 1 });
     const [session, ...more] = await read<Row[]>("run-measures/sessions?limit=50", repo);
