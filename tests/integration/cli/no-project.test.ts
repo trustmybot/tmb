@@ -141,6 +141,7 @@ for (const { id, hooks, nothing, toolCall } of HOSTS) {
         const started = hook(id, "session-start", folder);
         expect(started.status).toBe(0);
         expect(started.stdout).toContain(OPEN_WORK_HEADING);
+        if (id === "codex") expect(started.stdout).toContain(`${OPEN_WORK_HEADING}\n\nNo open issues.`);
         expect(await withServer(id, folder, toolNames)).toContain("task_brief");
       }
     });

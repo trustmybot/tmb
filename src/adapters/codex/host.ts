@@ -207,16 +207,18 @@ export const DEFAULT_SUBAGENT = "default";
  */
 export const EDIT_TOOL = "apply_patch";
 
-/** The planner's line on starting a subagent in Codex, for its session start; short, as each byte here is one the stalled runs lose. */
-export const START_SUBAGENT_NOTE =
-  "Start subagents with spawn_agent: set `agent_type` to the role, `task_name` to `task_<task id in lowercase>` or " +
-  "`feature_<feature id in lowercase>` (the brief's `spawnName`). Codex encrypts the `message`: " +
-  "open it with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
+/** The most the two notes below may take together as the host note, blank line included, in UTF-8 bytes: each byte here is one the state loses. */
+export const HOST_NOTE_MAX_BYTES = 410;
 
-/** The planner's lines on asking the user in Codex, for its session start; short, as each byte here is one the state loses. */
+/** The planner's line on starting a subagent in Codex, for its session start. */
+export const START_SUBAGENT_NOTE =
+  "Start subagents with spawn_agent: `agent_type` = role, `task_name` = the brief's `spawnName`. " +
+  "Codex encrypts `message`: open it with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
+
+/** The planner's lines on asking the user in Codex, for its session start. */
 export const ASK_USER_NOTE =
   `User's choice: \`${ASK_TOOL.name}\` unasked, max 4 questions; wait in-turn by \`${ASK_TOOL.waitTool}\`. ` +
-  `Missing, refused or ${ASK_TOOL.waitMinutes} min silent: end with all questions and options as numbered text. ` +
+  `Missing, refused or ${ASK_TOOL.waitMinutes} min silent: all questions and options as numbered text. ` +
   "Never claim a card; no Plan mode.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
