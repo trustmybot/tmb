@@ -1,5 +1,5 @@
 // The filters on a run's model, collapsed into one button that says the current choice in words and opens
-// one setting at a time: Vendor, Family, Model and Effort, each listing the values the read offers under
+// one setting at a time: Vendor, Family, Model, Model ID and Effort, each listing the values the read offers under
 // the choices above it, with how many runs and main sessions hold each. While the menu is open the choice is
 // held in it, and its settings offer what the held choice leaves; closing it applies the choice once, and Escape drops it.
 import { CpuIcon } from '@primer/octicons-react';

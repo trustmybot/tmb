@@ -1,5 +1,5 @@
-// The filters every chart reads: the Role menu, the Model button that folds vendor, family, model and
-// effort, the Billing and Intent menus, how many filters are in force, a named chip per chosen value with its own remove button, and
+// The filters every chart reads: the Role menu, the Model button that folds vendor, family, model,
+// model ID and effort, the Billing and Intent menus, how many filters are in force, a named chip per chosen value with its own remove button, and
 // Clear filters. A chosen value that a higher choice excludes is dropped from the address.
 import { XIcon } from '@primer/octicons-react';
 import { BILLING_FIELD, type FilterChoice, type FilterField, FilterMenu, goChoices, ModelMenu, optionsOf, queryHref, removeChosen, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';

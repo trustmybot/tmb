@@ -3,7 +3,7 @@
 // computed here and nowhere else.
 import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
-import { isDay, UNKNOWN_GROUP, vendorAndFamilyOf } from "../../engine/index.ts";
+import { isDay, UNKNOWN_GROUP } from "../../engine/index.ts";
 import { type AmountSum, type HeldAmount, isEstimate, type TaskAmountTotal, taskAmountOf } from "./amounts.ts";
 import { DAY_MS, MINUTE_MS } from "../../engine/index.ts";
 
@@ -545,13 +545,17 @@ export function amountChange(before: AmountValue, after: AmountValue): MeasureCh
 /** The columns of a run its filter values are read from. */
 export const RUN_DIMENSIONS = ["role", "model", "effort"] as const;
 export type RunDimension = (typeof RUN_DIMENSIONS)[number];
+/** What a model ID is at each level, widest first: its family and its model, such as Claude and Opus, then the ID itself. */
+export const MODEL_LEVELS = ["family", "model", "model_id"] as const;
+export type ModelLevel = (typeof MODEL_LEVELS)[number];
 /** The dimensions a run has by its model, so a main session that used none has no value in them. */
-const OF_MODEL = ["family", "model", "effort"] as const;
+const OF_MODEL = [...MODEL_LEVELS, "effort"] as const;
 /** The Model menu's dimensions, who served the run and then its model's, highest first: a choice in one narrows the values each later one offers. */
 export const MODEL_DIMENSIONS = ["vendor", ...OF_MODEL] as const;
-/** The dimensions an Insights read filters its runs by: vendor is who served the run, family is read from its model's name, billing is the name of how it was billed, the others are columns of the run. */
+/** The dimensions an Insights read filters its runs by: vendor is who served the run, model_id is the model it names, family and model are what the record's list of models says of that ID, billing is the name of how it was billed, the others are columns of the run. */
 export const INSIGHT_DIMENSIONS = ["role", ...MODEL_DIMENSIONS, "billing"] as const;
 export type InsightDimension = (typeof INSIGHT_DIMENSIONS)[number];
+export const isModelLevel = (dimension: InsightDimension): dimension is ModelLevel => (MODEL_LEVELS as readonly InsightDimension[]).includes(dimension);
 /** The filter value for runs that name no value in a dimension, such as a run with no effort. */
 export const FILTER_NONE = "~none";
 
@@ -563,7 +567,7 @@ export type FilterName = (typeof FILTER_NAMES)[number];
 /** The values chosen per filter, null for "names none"; an empty list keeps every run. */
 export type InsightFilters = Record<FilterName, Array<string | null>>;
 
-export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [], billing: [], intent: [] };
+export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], model_id: [], effort: [], billing: [], intent: [] };
 
 /** Whether any filter has a value chosen. */
 export const hasFilters = (filters: InsightFilters): boolean => FILTER_NAMES.some((name) => filters[name].length > 0);
@@ -574,16 +578,36 @@ export const parseChosen = (values: readonly string[]): Array<string | null> => 
 /** The filters the parameters name: each one's values, repeated, FILTER_NONE for none. */
 export function parseFilters(valuesOf: (name: FilterName) => readonly string[]): InsightFilters {
   const chosen = (name: FilterName) => parseChosen(valuesOf(name));
-  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort"), billing: chosen("billing"), intent: chosen("intent") };
+  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), model_id: chosen("model_id"), effort: chosen("effort"), billing: chosen("billing"), intent: chosen("intent") };
 }
 
 /** A run's values in the filters' dimensions. */
 export type DimensionValues = Record<InsightDimension, string | null>;
 
-const familyOf = (model: string | null): string => vendorAndFamilyOf(model).family;
+/** A run's values at the levels of its model, each null when it names no model. */
+export type ModelLevels = Pick<DimensionValues, ModelLevel>;
+export const NO_MODEL_LEVELS: ModelLevels = { family: null, model: null, model_id: null };
+/** The levels of a model ID, a part the record's list of models does not tell being UNKNOWN_GROUP. */
+export type NamedModel = Record<ModelLevel, string>;
 
-/** The filter values of a run whose columns hold `run`, served by `vendor` and billed under the name `billing`. */
-export const dimensionValuesOf = (run: Omit<DimensionValues, "family">): DimensionValues => ({ ...run, family: familyOf(run.model) });
+/** The record's list of models, as rows of its `models` table. */
+export class ModelList {
+  private readonly named: ReadonlyMap<string, NamedModel>;
+
+  constructor(rows: ReadonlyArray<{ id: string; family: string | null; model: string | null }>) {
+    this.named = new Map(rows.map(({ id, family, model }) => [id, { family: family || UNKNOWN_GROUP, model: model || UNKNOWN_GROUP, model_id: id }]));
+  }
+
+  levelsOf(id: string): NamedModel {
+    return this.named.get(id) ?? { family: UNKNOWN_GROUP, model: UNKNOWN_GROUP, model_id: id };
+  }
+
+  /** The levels of every model that has `value` at `level`. */
+  having(level: ModelLevel, value: string | null): readonly ModelLevels[] {
+    if (value === null) return [NO_MODEL_LEVELS];
+    return level === "model_id" ? [this.levelsOf(value)] : [...this.named.values()].filter((held) => held[level] === value);
+  }
+}
 
 /** Whether a run's values are among those chosen in every dimension but `except`; its intent is told apart, by keepsIntents. */
 export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: FilterName): boolean {
@@ -602,12 +626,12 @@ export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): 
 }
 
 /** A session's values in the filters' dimensions: its role, who served it, how it was billed, and every model its cost names. */
-export type SessionValues = { role: string; vendor: string | null; billing: string; models: readonly string[] };
+export type SessionValues = { role: string; vendor: string | null; billing: string; models: readonly NamedModel[] };
 
 /** A session's filter values, one set per model its cost names, or one that names none. */
-export const sessionDimensionValues = ({ role, vendor, billing, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [null] : models).map((model) => dimensionValuesOf({ role, vendor, model, effort: null, billing }));
+export const sessionDimensionValues = ({ role, vendor, billing, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [NO_MODEL_LEVELS] : models).map((levels) => ({ role, vendor, ...levels, effort: null, billing }));
 
-/** Whether the filters, but `except`'s, keep a session: by its role, its vendor, its billing and any one of its models; an effort filter, or an intent, keeps no session, and a choice of family or model, or of none recorded, keeps none that used no tokens. */
+/** Whether the filters, but `except`'s, keep a session: by its role, its vendor, its billing and any one of its models; an effort filter, or an intent, keeps no session, and a choice of family, model or model ID, or of none recorded, keeps none that used no tokens. */
 export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: FilterName): boolean {
   if (except !== "intent" && !intentKeepsSessions(filters)) return false;
   if (except !== "effort" && filters.effort.length > 0) return false;
@@ -621,9 +645,11 @@ export function offeredUnder(values: Partial<DimensionValues>, dimension: Insigh
   return above.every((d) => filters[d].length === 0 || values[d] === undefined || filters[d].includes(values[d]));
 }
 
-/** Whether a chosen value no run or session holds can still stand under the choices above it: a model by its own family; any vendor may serve either. */
-export function canStandUnder(value: string | null, dimension: InsightDimension, filters: InsightFilters): boolean {
-  return dimension !== "model" || offeredUnder({ family: familyOf(value) }, dimension, filters);
+/** Whether a chosen value no run or session holds can still stand under the choices above it: a model by what the record's list says of it, unless the list has none such; any vendor may serve any. */
+export function canStandUnder(value: string | null, dimension: InsightDimension, filters: InsightFilters, models: ModelList): boolean {
+  if (!isModelLevel(dimension)) return true;
+  const having = models.having(dimension, value);
+  return having.length === 0 || having.some((levels) => offeredUnder(levels, dimension, filters));
 }
 
 /** One Insights read: its period and filters, the browser's offset from UTC, the repo it narrows to, and what a chart over time draws a column for, by the period's length when left out. */
@@ -976,16 +1002,19 @@ export function summaryOf(values: readonly number[], notMeasured: number): Summa
   };
 }
 
+/** What the models read groups its runs by. */
+type RunGrouping = "vendor" | ModelLevel;
+
 /** A run as the models read counts it; its tokens and time are null when not measured, `vendor` is who served it, and `issueKey` names its issue, else the feature branch it judged, else itself. */
-export type ModelRun = { host: string | null; role: string; vendor: string | null; model: string | null; taskId: string | null; issueKey: string; outputTokens: number | null; totalTokens: number | null; durationMs: number | null; amount: HeldAmount | null };
+export type ModelRun = Pick<DimensionValues, RunGrouping> & { host: string | null; role: string; taskId: string | null; issueKey: string; outputTokens: number | null; totalTokens: number | null; durationMs: number | null; amount: HeldAmount | null };
 /** Tokens, time and amount per run, or per task. */
 export type ModelMeasures = { outputTokens: Summary; totalTokens: Summary; durationMs: Summary; amount: WithTally<Summary> };
 /** The runs of one role on one host by one model, family or vendor; `name` is null for runs that name no model or no vendor. Tasks are those of its runs, a task with a run not measured being not measured itself, and `withoutTask` runs have none. */
 export type ModelGroup = { host: string | null; role: string; name: string | null; slot: number; runs: number; few: boolean; perRun: ModelMeasures; tasks: number; withoutTask: number; perTask: ModelMeasures };
-/** A vendor's or a family's part of one role's runs, and of their output tokens, on every host, each host named; the name is null for runs whose vendor is not recorded, the tokens when no run of it was measured. */
+/** A vendor's, a family's or a model's part of one role's runs, and of their output tokens, on every host, each host named; the name is null for runs whose vendor, or model, is not recorded, the tokens when no run of it was measured. */
 export type RunShare = { name: string | null; slot: number; runs: number; share: number; outputTokens: number | null; tokenShare: number | null; hosts: Array<string | null> };
 /** `outputTokens` sums the `measured` of the runs. */
-export type RoleShares = { role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[] };
+export type RoleShares = { role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[]; models: RunShare[] };
 /** A main session's use of one model, as one of the units of a SessionGroup. */
 export type ModelSession = { host: string; role: string; model: string; outputTokens: number; totalTokens: number; amount: HeldAmount | null };
 /** The main sessions of one role on one host that used a model, apart from every run. */
@@ -998,9 +1027,10 @@ export type ModelsMix = {
   /** The runs whose tokens were not measured, and those with no end. */
   notMeasured: number;
   notEnded: number;
-  /** Each role's runs by vendor and by family, most first. */
+  /** Each role's runs by vendor, by family and by model, most first. */
   shares: RoleShares[];
-  models: Array<ModelGroup & { family: string }>;
+  modelIds: ModelGroup[];
+  models: ModelGroup[];
   families: ModelGroup[];
   vendors: ModelGroup[];
   sessions: SessionGroup[];
@@ -1033,27 +1063,26 @@ const taskSums = (runs: readonly ModelRun[]) =>
   });
 
 /**
- * How the runs divide by model, by the model's family and by who served them, each role and each host apart.
- * `recorded` are all the models and vendors the record holds in the scope, whatever the period, so that a slot does not change with it.
+ * How the runs divide by model ID, by model, by family and by who served them, each role and each host apart.
+ * `recorded` are all the names of each kind the record holds in the scope, whatever the period, so that a slot does not change with it.
  */
-export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelSession[], recorded: { models: readonly string[]; vendors: readonly string[] }): ModelsMix {
-  const slotIn = (slots: ReadonlyMap<string, number>) => (name: string | null) => (name === null ? slots.size : slots.get(name)!);
-  const modelSlot = slotIn(slotsOf(recorded.models));
-  const vendorSlot = slotIn(slotsOf(recorded.vendors));
-  const familySlot = slotIn(slotsOf([UNKNOWN_GROUP, ...recorded.models].map(familyOf)));
-  const vendorOfRun = (run: ModelRun) => run.vendor;
-  const familyOfRun = (run: ModelRun) => familyOf(run.model);
+export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelSession[], recorded: Readonly<Record<RunGrouping, readonly string[]>>): ModelsMix {
+  const slotIn = (names: readonly string[]) => {
+    const slots = slotsOf(names);
+    return (name: string | null) => (name === null ? slots.size : slots.get(name)!);
+  };
+  const slotOf = { vendor: slotIn(recorded.vendor), family: slotIn(recorded.family), model: slotIn(recorded.model), model_id: slotIn(recorded.model_id) };
 
-  const groupsBy = <N extends string | null>(nameOf: (run: ModelRun) => N, slotOf: (name: N) => number): Array<ModelGroup & { name: N }> =>
-    [...Map.groupBy(runs, (run) => JSON.stringify([run.role, run.host, nameOf(run)])).values()]
+  const groupsBy = (grouping: RunGrouping): ModelGroup[] =>
+    [...Map.groupBy(runs, (run) => JSON.stringify([run.role, run.host, run[grouping]])).values()]
       .map((held) => {
         const tasks = taskSums(held);
-        const name = nameOf(held[0]!);
+        const name = held[0]![grouping];
         return {
           host: held[0]!.host,
           role: held[0]!.role,
           name,
-          slot: slotOf(name),
+          slot: slotOf[grouping](name),
           runs: held.length,
           few: held.length < MIN_SAMPLE,
           perRun: measuresOf(held, held),
@@ -1065,12 +1094,12 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
       .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.runs - a.runs || a.slot - b.slot);
 
   const outputOf = (held: readonly ModelRun[]) => sumOf(held.map((run) => run.outputTokens));
-  const sharesBy = (held: readonly ModelRun[], nameOf: (run: ModelRun) => string | null, slotOf: (name: string | null) => number): RunShare[] => {
+  const sharesBy = (held: readonly ModelRun[], grouping: RunGrouping): RunShare[] => {
     const whole = outputOf(held);
-    return [...Map.groupBy(held, nameOf)]
+    return [...Map.groupBy(held, (run) => run[grouping])]
       .map(([name, of]) => {
         const outputTokens = outputOf(of);
-        return { name, slot: slotOf(name), runs: of.length, share: of.length / held.length, outputTokens, tokenShare: outputTokens === null || !whole ? null : outputTokens / whole, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) };
+        return { name, slot: slotOf[grouping](name), runs: of.length, share: of.length / held.length, outputTokens, tokenShare: outputTokens === null || !whole ? null : outputTokens / whole, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) };
       })
       .sort((a, b) => b.runs - a.runs || a.slot - b.slot);
   };
@@ -1081,17 +1110,18 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
     notMeasured: runs.filter((run) => run.outputTokens === null).length,
     notEnded: runs.filter((run) => run.durationMs === null).length,
     shares: [...Map.groupBy(runs, (run) => run.role)]
-      .map(([role, held]) => ({ role, runs: held.length, measured: held.filter((run) => run.outputTokens !== null).length, outputTokens: outputOf(held), vendors: sharesBy(held, vendorOfRun, vendorSlot), families: sharesBy(held, familyOfRun, familySlot) }))
+      .map(([role, held]) => ({ role, runs: held.length, measured: held.filter((run) => run.outputTokens !== null).length, outputTokens: outputOf(held), vendors: sharesBy(held, "vendor"), families: sharesBy(held, "family"), models: sharesBy(held, "model") }))
       .sort((a, b) => a.role.localeCompare(b.role)),
-    models: groupsBy((run) => run.model, modelSlot).map((group) => ({ ...group, family: familyOf(group.name) })),
-    families: groupsBy(familyOfRun, familySlot),
-    vendors: groupsBy(vendorOfRun, vendorSlot),
+    modelIds: groupsBy("model_id"),
+    models: groupsBy("model"),
+    families: groupsBy("family"),
+    vendors: groupsBy("vendor"),
     sessions: [...Map.groupBy(sessions, ({ host, role, model }) => JSON.stringify([role, host, model])).values()]
       .map((held) => ({
         host: held[0]!.host,
         role: held[0]!.role,
         name: held[0]!.model,
-        slot: modelSlot(held[0]!.model),
+        slot: slotOf.model_id(held[0]!.model),
         sessions: held.length,
         outputTokens: summaryOf(held.map((session) => session.outputTokens), 0),
         totalTokens: summaryOf(held.map((session) => session.totalTokens), 0),
@@ -1163,11 +1193,11 @@ export type ModelChange = { host: string | null; role: string; name: string | nu
  */
 export function modelChangesOf(before: readonly ModelRun[], afters: ReadonlyArray<readonly ModelRun[]>, recorded: Iterable<string>): ModelChange[][] {
   const slots = slotsOf(recorded);
-  const byModel = (runs: readonly ModelRun[]) => Map.groupBy(runs, ({ role, host, model }) => JSON.stringify([role, host, model]));
+  const byModel = (runs: readonly ModelRun[]) => Map.groupBy(runs, ({ role, host, model_id }) => JSON.stringify([role, host, model_id]));
   const held = { before: byModel(before), afters: afters.map(byModel) };
   const models = [...new Set([...held.afters, held.before].flatMap((runs) => [...runs.keys()]))].map((key) => {
     const was = held.before.get(key) ?? [];
-    const { host, role, model } = [was, ...held.afters.map((runs) => runs.get(key) ?? [])].find((runs) => runs.length > 0)![0]!;
+    const { host, role, model_id: model } = [was, ...held.afters.map((runs) => runs.get(key) ?? [])].find((runs) => runs.length > 0)![0]!;
     return held.afters.map((runs): ModelChange => {
       const is = runs.get(key) ?? [];
       const values = { before: medianValue(issueValues(was, "outputTokens")), after: medianValue(issueValues(is, "outputTokens")) };

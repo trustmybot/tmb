@@ -136,7 +136,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     {
       target: 'menu-Measure',
       title: 'Tokens or money',
-      text: 'This menu switches the charts between [Tokens] and [Amount], the cost in money. The Model menu, in the same row, which says [All models], filters them by vendor, family, model or effort.',
+      text: 'This menu switches the charts between [Tokens] and [Amount], the cost in money. The Model menu, in the same row, which says [All models], filters them by vendor, family, model, model ID or effort.',
     },
   ],
   code: [

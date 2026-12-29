@@ -1,13 +1,13 @@
 // Explore: the pivot the address names, and its reads' answers as the chart, the table and the words the page
 // shows. The reads aggregate and compare; these only name and lay out.
 import type { BasisWords, InsightChangeImpact, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount } from '../../api/index.ts';
-import { intentName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
+import { intentName, modelValueName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
 import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
 import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW } from './format.ts';
 import { type CardModel, pullRequestName } from './mappings.ts';
 import { amountState, grouped } from './measure.ts';
-import { hostName, modelName, vendorName } from './models.ts';
+import { hostName } from './models.ts';
 import { dayWords, localToday } from './period.ts';
 import { markName, typeName } from './workMix.ts';
 
@@ -41,6 +41,7 @@ export const PIVOT_DIMENSION_WORDS: Readonly<Record<PivotDimension, string>> = {
   vendor: 'Vendor',
   family: 'Family',
   model: 'Model',
+  model_id: 'Model ID',
   effort: 'Effort',
   host: 'Host',
   repo: 'Repo',
@@ -57,7 +58,7 @@ export const choicesOf = <K extends string>(words: Readonly<Record<K, string>>):
 
 const isKeyOf = <K extends string>(words: Readonly<Record<K, unknown>>, value: string | null): value is K => value !== null && Object.hasOwn(words, value);
 
-const DEFAULT_PIVOT: Pivot = { measure: 'outputTokens', aggregate: 'median', group: 'model', split: null };
+const DEFAULT_PIVOT: Pivot = { measure: 'outputTokens', aggregate: 'median', group: 'model_id', split: null };
 
 /** The pivot the address names, each choice it leaves out or misnames taking its default. */
 export function pivotOfAddress(params: URLSearchParams): Pivot {
@@ -110,10 +111,11 @@ function weekOf(monday: string, periods: readonly Days[]) {
 /** A value of a dimension as the page names it, words of its own for runs that have none. */
 export function dimensionValueName(dimension: PivotDimension, value: string | null, periods: readonly Days[]): string {
   switch (dimension) {
-    case 'model':
-      return modelName(value);
     case 'vendor':
-      return vendorName(value);
+    case 'family':
+    case 'model':
+    case 'model_id':
+      return modelValueName(dimension, value);
     case 'host':
       return hostName(value);
     case 'type':

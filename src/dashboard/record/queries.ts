@@ -89,7 +89,6 @@ import {
   DEFAULT_LABEL_GROUP,
   defaultGranularity,
   type DimensionValues,
-  dimensionValuesOf,
   type DurationSpread,
   durationSpreadOf,
   type Granularity,
@@ -108,10 +107,15 @@ import {
   MIN_SAMPLE,
   type ModelChange,
   modelChangesOf,
+  type ModelLevel,
+  type ModelLevels,
   type ModelRun,
   type ModelSession,
   type ModelsMix,
   modelsMixOf,
+  ModelList,
+  isModelLevel,
+  NO_MODEL_LEVELS,
   type ClosesPerDay,
   closesPerDayOf,
   rowsPerBucket,
@@ -941,7 +945,7 @@ const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
  * each place, a day or, by the hour, an hour, is in, and the instants worth asking SQL for, a day wider on each side so
  * no offset loses a row; the rows are then kept by their place, which each holds as its `day`. `keeps` tells whether the intents chosen keep a row.
  */
-type InsightWindow = { granularity: Granularity; days: string[]; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters; keeps: (work: WorkRef) => boolean };
+type InsightWindow = { granularity: Granularity; days: string[]; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters; keeps: (work: WorkRef) => boolean; models: ModelList };
 
 /** The place of `instant` in the window, null when it is outside it. */
 function placeIn(window: InsightWindow, instant: string): string | null {
@@ -959,9 +963,10 @@ const runBilling = (row: Row): string | null => (row.run_role === null ? null : 
 /** Who served a row's run, null for a row that names no run. */
 const runVendor = (row: Row, subscriptionVendors: SubscriptionVendors): string | null =>
   row.run_role === null ? null : servedBy({ billing: row.run_billing, provider: row.run_provider, host: row.run_host } as VendorSource, subscriptionVendors);
-const dimensionValues = (row: Row, subscriptionVendors: SubscriptionVendors): DimensionValues => {
+const dimensionValues = (row: Row, subscriptionVendors: SubscriptionVendors, models: ModelList): DimensionValues => {
   const valueOf = (d: RunDimension) => (row[`run_${d}`] === null || row[`run_${d}`] === undefined || row[`run_${d}`] === "" ? null : String(row[`run_${d}`]));
-  return dimensionValuesOf({ role: valueOf("role"), vendor: runVendor(row, subscriptionVendors), model: valueOf("model"), effort: valueOf("effort"), billing: runBilling(row) });
+  const model = valueOf("model");
+  return { role: valueOf("role"), vendor: runVendor(row, subscriptionVendors), ...(model === null ? NO_MODEL_LEVELS : models.levelsOf(model)), effort: valueOf("effort"), billing: runBilling(row) };
 };
 
 /** The values of a JSON list given as a parameter. */
@@ -987,7 +992,7 @@ const listedRunOf = (run: Row, dimensions: DimensionValues, intents: WorkIntents
   texts: [`run:${String(run.id)}`, run.task_title, run.run_model, run.requested_model, run.run_role, run.run_host, run.runner, run.stop_cause],
 });
 
-const NO_MODEL = { vendor: null, family: null, model: null, effort: null, billing: null };
+const NO_MODEL = { vendor: null, ...NO_MODEL_LEVELS, effort: null, billing: null };
 const NO_USAGE = { tokens: () => null, amount: () => [] };
 
 const LISTED_CHECK_SQL = `
@@ -1283,8 +1288,13 @@ export class RecordQueries {
     this.store = new Store(db);
   }
 
-  private dimensionsOf(row: Row): DimensionValues {
-    return dimensionValues(row, this.subscriptionVendors);
+  private dimensionsOf(row: Row, models: ModelList): DimensionValues {
+    return dimensionValues(row, this.subscriptionVendors, models);
+  }
+
+  /** The record's list of models, which a read takes once for all its rows. */
+  private modelList(): ModelList {
+    return new ModelList(this.db.query("SELECT id, family, model FROM models").all() as ConstructorParameters<typeof ModelList>[0]);
   }
 
   private all(sql: string, ...params: (string | number)[]): Row[] {
@@ -1747,8 +1757,9 @@ export class RecordQueries {
     const remoteChecks = this.failedChecks(Number.MAX_SAFE_INTEGER, repo);
     const names = new NamedSessions(this.store);
     const intents = workIntents(this.db);
+    const models = this.modelList();
     const listed = [
-      ...this.allIn(repo, RUN_FILTER_SQL, RUN_IN_REPO, [], "").map((run) => listedRunOf(run, this.dimensionsOf(run), intents, names)),
+      ...this.allIn(repo, RUN_FILTER_SQL, RUN_IN_REPO, [], "").map((run) => listedRunOf(run, this.dimensionsOf(run, models), intents, names)),
       ...this.allIn(repo, LISTED_CHECK_SQL, TASK_IN_REPO, [], "").map((check) => listedCheckOf(check, intents, names)),
       ...remoteChecks.map((check) => listedRemoteCheckOf(check, intents)),
     ];
@@ -1770,7 +1781,8 @@ export class RecordQueries {
     if (!hasRunFilters(filters)) return { conditions: [], params: [] };
     const intents = workIntents(this.db);
     const names = new NamedSessions(this.store);
-    const kept = this.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(listedRunOf(run, this.dimensionsOf(run), intents, names), filters));
+    const models = this.modelList();
+    const kept = this.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(listedRunOf(run, this.dimensionsOf(run, models), intents, names), filters));
     return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
   }
 
@@ -1859,8 +1871,8 @@ export class RecordQueries {
     return typeof first?.at === "string" ? dayAt(first.at, tzOffset) : null;
   }
 
-  /** The period's days at the scope's offset; All Time starts on the record's first day, or on `to` when that is later. */
-  private insightWindow(scope: InsightScope): InsightWindow {
+  /** The period's days at the scope's offset; All Time starts on the record's first day, or on `to` when that is later. A read of several periods takes the list of models once and hands it to each. */
+  private insightWindow(scope: InsightScope, models = this.modelList()): InsightWindow {
     const { period, tzOffset } = scope;
     const first = period.from ?? this.firstDay(tzOffset) ?? period.to;
     const days = daysBetween(first < period.to ? first : period.to, period.to);
@@ -1870,7 +1882,7 @@ export class RecordQueries {
     const granularity = scope.granularity ?? defaultGranularity(days.length);
     const buckets = timeBuckets(days, granularity);
     const bucketOf = new Map(buckets.flatMap((bucket, i) => (granularity === "hour" ? [bucket.from] : daysBetween(bucket.from, bucket.to)).map((place) => [place, i] as const)));
-    return { granularity, days, buckets, bucketOf, since, until, tzOffset, filters: scope.filters, keeps: intentFilter(this.db, scope.filters.intent) };
+    return { granularity, days, buckets, bucketOf, since, until, tzOffset, filters: scope.filters, keeps: intentFilter(this.db, scope.filters.intent), models };
   }
 
   /** The rows of `select` whose `at` column falls in the window, each with its place there. */
@@ -1884,7 +1896,7 @@ export class RecordQueries {
   /** The window's runs with `columns`, those the filters keep but `except`'s. */
   private runsInWindow(window: InsightWindow, repo: string | undefined, columns: string, except?: InsightDimension): Array<Row & { day: string }> {
     return this.inWindow(window, repo, `SELECT r.started_at AS at, ${columns}, ${INTENT_ISSUE}, ${dimensionColumns("r")}${RUN_FROM}`, RUN_IN_REPO, "r.started_at").filter(
-      (run) => passesFilters(this.dimensionsOf(run), window.filters, except) && window.keeps({ issue: run.intent_issue_id }),
+      (run) => passesFilters(this.dimensionsOf(run, window.models), window.filters, except) && window.keeps({ issue: run.intent_issue_id }),
     );
   }
 
@@ -1897,7 +1909,7 @@ export class RecordQueries {
   private reviewsInWindow(window: InsightWindow, repo: string | undefined, columns: string, conditions: string[] = []): Array<Row & { day: string }> {
     const select = `SELECT v.created_at AS at, ${columns}, v.feature_id AS intent_feature_id, vt.issue_id AS intent_issue_id, ${dimensionColumns("vr")} ${REVIEW_FROM} LEFT JOIN runs vr ON vr.id = v.run_id`;
     return this.inWindow(window, repo, select, REVIEW_IN_REPO, "v.created_at", ["v.carried_from IS NULL", ...conditions]).filter(
-      (review) => passesFilters(this.dimensionsOf(review), window.filters) && window.keeps({ issue: review.intent_issue_id, feature: review.intent_feature_id }),
+      (review) => passesFilters(this.dimensionsOf(review, window.models), window.filters) && window.keeps({ issue: review.intent_issue_id, feature: review.intent_feature_id }),
     );
   }
 
@@ -1920,7 +1932,7 @@ export class RecordQueries {
       if (added !== null && typeof row.at === "string") session.readings.push({ at: row.at, cost: added });
     }
     return [...recorded.values()].flatMap(({ host, role, vendor, billing, startedAt, cost, amount, readings }): SessionUsage[] => {
-      const keeps = (...models: string[]) => sessionPassesFilters({ role, vendor, billing, models }, filters);
+      const keeps = (...models: string[]) => sessionPassesFilters({ role, vendor, billing, models: models.map((id) => window.models.levelsOf(id)) }, filters);
       const chosen = (usage: ModelUsage) => keeps(usage.model);
       const keepsUnnamed = keeps();
       const used: SessionUsage["used"] = [];
@@ -1934,24 +1946,24 @@ export class RecordQueries {
       const unused = startDay !== null && usedNone && keepsUnnamed;
       if (unused && cost !== null) used.push({ day: startDay, cost: [] });
       if (used.length === 0 && !unused) return [];
-      return [{ host, role, vendor, billing, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used, amount: amountOnDays(amount, used, window.tzOffset) }];
+      return [{ host, role, vendor, billing, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))].map((id) => window.models.levelsOf(id)), used, amount: amountOnDays(amount, used, window.tzOffset) }];
     });
   }
 
   /**
    * The values each filter offers: those the period's runs in the repo and its main sessions hold,
    * with how many of each hold them under the other filters, and every chosen value even when none
-   * holds it. A session that used no tokens has a role, a vendor, a billing and no model. A choice of vendor, family or model narrows what the filters after it offer, and a
+   * holds it. A session that used no tokens has a role, a vendor, a billing and no model. A choice of vendor, family, model or model ID narrows what the filters after it offer, and a
    * chosen value it excludes is not offered: an effort only when the period's runs under that choice
    * hold others instead, as none at all exclude nothing. A session has no effort, so it offers none.
    */
   insightFilterOptions(scope: InsightScope): InsightFilterOptions {
     const window = this.insightWindow(scope);
-    const unfiltered = this.insightWindow({ ...scope, filters: NO_FILTERS });
+    const unfiltered = this.insightWindow({ ...scope, filters: NO_FILTERS }, window.models);
     const intents = workIntents(this.db);
     const runs = this.runsInWindow(unfiltered, scope.repo, "r.id").map((run) => {
       const { intent_issue_id: issue } = run;
-      return { values: this.dimensionsOf(run), intents: intents.of({ issue }), kept: window.keeps({ issue }) };
+      return { values: this.dimensionsOf(run, window.models), intents: intents.of({ issue }), kept: window.keeps({ issue }) };
     });
     const sessions = this.sessionsInWindow(unfiltered, scope.repo).map((session) => ({ session, held: sessionDimensionValues(session) }));
     /** The filters with each value a choice above it excludes left out, filled from the highest down. */
@@ -1972,15 +1984,15 @@ export class RecordQueries {
       for (const { values, kept } of runs) if (offered(values)) optionOf(values[dimension]).runs += kept && passesFilters(values, scope.filters, dimension) ? 1 : 0;
       if (dimension !== "effort") {
         for (const { session, held } of sessions) {
-          if ((dimension === "family" || dimension === "model") && session.models.length === 0) continue;
+          if (isModelLevel(dimension) && session.models.length === 0) continue;
           const values = new Set(held.filter(offered).map((of) => of[dimension]));
           for (const value of values) {
-            const models = held.filter((of) => of[dimension] === value).flatMap((of) => of.model ?? []);
+            const models = session.models.filter((_, i) => held[i]![dimension] === value);
             optionOf(value).sessions += sessionPassesFilters({ ...session, models }, scope.filters, dimension) ? 1 : 0;
           }
         }
       }
-      standing[dimension] = scope.filters[dimension].filter((value) => options.has(value) || (!(options.size > 0 && excluded.has(value)) && canStandUnder(value, dimension, standing)));
+      standing[dimension] = scope.filters[dimension].filter((value) => options.has(value) || (!(options.size > 0 && excluded.has(value)) && canStandUnder(value, dimension, standing, window.models)));
       for (const value of standing[dimension]) optionOf(value);
       return mostHeldFirst(options.values());
     };
@@ -1992,17 +2004,17 @@ export class RecordQueries {
       const withSessions = sessions.filter(({ session }) => sessionPassesFilters(session, scope.filters, "intent")).length;
       return mostHeldFirst([...new Set([null, ...ofIssues, ...ofRuns, ...scope.filters.intent])].map((value) => ({ value, runs: ofRuns.filter((id) => id === value).length, sessions: value === null ? withSessions : 0 })));
     };
-    return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), effort: optionsOf("effort"), billing: optionsOf("billing"), intent: intentOptions(), intents: intents.all };
+    return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), model_id: optionsOf("model_id"), effort: optionsOf("effort"), billing: optionsOf("billing"), intent: intentOptions(), intents: intents.all };
   }
 
   /** The slot of every token series, and of every role, the record holds in the scope's repo, whatever the period and filters. */
-  private tokenSlots({ tzOffset, repo }: InsightScope): { series: Map<string, number>; roles: Map<string, number> } {
-    const window = this.insightWindow({ period: { from: null, to: this.today(tzOffset) }, filters: NO_FILTERS, tzOffset, repo });
+  private tokenSlots({ tzOffset, repo }: InsightScope, models: ModelList): { series: Map<string, number>; roles: Map<string, number> } {
+    const window = this.insightWindow({ period: { from: null, to: this.today(tzOffset) }, filters: NO_FILTERS, tzOffset, repo }, models);
     const runs = this.runsInWindow(window, repo, "r.cost, r.usage_source");
     const sessions = this.sessionsInWindow(window, repo);
     const ofRuns = runs.flatMap((run) => (measuredCost(run) ?? []).map((usage) => runSeries(usage.model)));
-    const ofSessions = sessions.flatMap(({ role, models }) => models.map((model) => sessionSeries(role, model)));
-    return { series: slotsOf([...ofRuns, ...ofSessions]), roles: slotsOf([...runs.map((run) => this.dimensionsOf(run).role!), ...sessions.map((session) => session.role)]) };
+    const ofSessions = sessions.flatMap(({ role, models }) => models.map(({ model_id }) => sessionSeries(role, model_id)));
+    return { series: slotsOf([...ofRuns, ...ofSessions]), roles: slotsOf([...runs.map((run) => this.dimensionsOf(run, models).role!), ...sessions.map((session) => session.role)]) };
   }
 
   /**
@@ -2027,7 +2039,7 @@ export class RecordQueries {
       into[cost === null ? "notMeasured" : "runs"] += 1;
       if (cost === null) continue;
       into.ofRuns.add(cost, null, (model) => heldAmountOf(stored, (part) => part.model === model));
-      into.uses.push({ ...use, role: this.dimensionsOf(run).role!, outputTokens: tokensOf(cost)!.output });
+      into.uses.push({ ...use, role: this.dimensionsOf(run, window.models).role!, outputTokens: tokensOf(cost)!.output });
     }
     const sessions = this.sessionsInWindow(window, scope.repo);
     for (const [i, session] of sessions.entries()) {
@@ -2048,7 +2060,7 @@ export class RecordQueries {
         into.uses.push({ ...use, role: session.role, outputTokens: tokensOf(cost)!.output });
       }
     }
-    const slots = this.tokenSlots(scope);
+    const slots = this.tokenSlots(scope, window.models);
     const measuredSessions = sessions.filter((session) => session.used.length > 0).length;
     return {
       granularity: window.granularity,
@@ -2505,7 +2517,7 @@ export class RecordQueries {
     );
     const window = this.insightWindow(scope);
     const runs = this.runsInWindow(window, scope.repo, `r.id, r.host, r.tmb_version, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`).map((run): PromptRun => {
-      const { role, model } = this.dimensionsOf(run);
+      const { role, model_id: model } = this.dimensionsOf(run, window.models);
       return {
         version: (run.tmb_version as string | null) || null,
         role: role!,
@@ -2871,7 +2883,7 @@ export class RecordQueries {
     }
     for (const run of this.all(`SELECT t.issue_id, r.cost, r.usage_source, r.amount, r.billing, ${dimensionColumns("r")} FROM runs r JOIN tasks t ON t.id = r.task_id`)) {
       const held = closed.get(String(run.issue_id));
-      if (held === undefined || !passesFilters(this.dimensionsOf(run), window.filters)) continue;
+      if (held === undefined || !passesFilters(this.dimensionsOf(run, window.models), window.filters)) continue;
       held.runs += 1;
       held.amounts.push(runAmount(run));
       const tokens = tokensOf(measuredCost(run));
@@ -2927,7 +2939,8 @@ export class RecordQueries {
    * chosen a task none of whose runs it keeps is left out.
    */
   insightTaskTokens(scope: InsightScope, compared?: ComparedWith): InsightTaskTokens {
-    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period, granularity: "day" }));
+    const models = this.modelList();
+    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period, granularity: "day" }, models));
     const closed = this.closings(scope.repo).filter((task) => windows[0]!.keeps({ issue: task.issue_id }));
     const byRun = hasFilters({ ...scope.filters, intent: [] });
     return {
@@ -2936,7 +2949,7 @@ export class RecordQueries {
       notMeasured: closed.filter((task) => task.at === null).length,
       periods: windows.map((window) => {
         const ended = closed.flatMap((task) => (typeof task.at === "string" && isInWindow(window, task.at) ? [{ id: String(task.id), title: String(task.title), endedAt: task.at }] : []));
-        const uses = this.taskUses(ended.map((task) => task.id), scope.filters);
+        const uses = this.taskUses(ended.map((task) => task.id), window);
         const tasks = ended
           .flatMap((task): TaskTokens[] => {
             const use = uses.get(task.id);
@@ -2950,8 +2963,8 @@ export class RecordQueries {
   }
 
   /** What the runs of each task the filters keep used, whenever they ran; a task with no such run is in none. */
-  private taskUses(taskIds: readonly string[], filters: InsightFilters): Map<string, Pick<TaskTokens, "runs" | "notMeasured" | "tokens" | "toolCalls">> {
-    const runs = this.all(`SELECT r.task_id, r.cost, r.usage_source, r.tool_calls, ${dimensionColumns("r")} FROM runs r WHERE r.task_id IN ${LISTED}`, JSON.stringify(taskIds)).filter((run) => passesFilters(this.dimensionsOf(run), filters));
+  private taskUses(taskIds: readonly string[], { filters, models }: InsightWindow): Map<string, Pick<TaskTokens, "runs" | "notMeasured" | "tokens" | "toolCalls">> {
+    const runs = this.all(`SELECT r.task_id, r.cost, r.usage_source, r.tool_calls, ${dimensionColumns("r")} FROM runs r WHERE r.task_id IN ${LISTED}`, JSON.stringify(taskIds)).filter((run) => passesFilters(this.dimensionsOf(run, models), filters));
     const uses = new Map<string, Pick<TaskTokens, "runs" | "notMeasured" | "tokens" | "toolCalls">>();
     for (const run of runs) {
       const id = String(run.task_id);
@@ -3067,7 +3080,7 @@ export class RecordQueries {
 
   insightCost(scope: InsightScope): InsightCost {
     const window = this.insightWindow(scope);
-    const everyRun = this.costRuns(scope, window.keeps);
+    const everyRun = this.costRuns(scope.repo, window);
     const runs = everyRun.filter((run) => isInWindow(window, run.startedAt));
     const ownRuns = Map.groupBy(everyRun.filter((run) => run.taskId !== null), (run) => run.taskId!);
     const worked = new Set(runs.flatMap((run) => run.taskId ?? []));
@@ -3091,11 +3104,11 @@ export class RecordQueries {
   }
 
   /** Every run the filters keep, whenever it ran, under the task it is an own run of: the one it worked on, or the one its review judged. */
-  private costRuns({ repo, filters }: InsightScope, keeps: InsightWindow["keeps"]): Array<CostRun & { outputTokens: number }> {
+  private costRuns(repo: string | undefined, { filters, keeps, models }: InsightWindow): Array<CostRun & { outputTokens: number }> {
     return this.allIn(repo, `SELECT r.started_at, r.cost, r.usage_source, r.amount, r.billing, COALESCE(r.task_id, vt.id) AS own_task_id, ${INTENT_ISSUE}, ${dimensionColumns("r")}${RUN_FROM}`, RUN_IN_REPO, [], "ORDER BY r.id")
-      .filter((run) => passesFilters(this.dimensionsOf(run), filters) && keeps({ issue: run.intent_issue_id }))
+      .filter((run) => passesFilters(this.dimensionsOf(run, models), filters) && keeps({ issue: run.intent_issue_id }))
       .map((run) => {
-        const { role, model } = this.dimensionsOf(run);
+        const { role, model_id: model } = this.dimensionsOf(run, models);
         const cost = measuredCost(run);
         const stored = storedAmount(run);
         return {
@@ -3161,23 +3174,22 @@ export class RecordQueries {
       for (const { cost } of used) tokens.add(cost);
       return tokens.rows().map((row): ModelSession => ({ host, role, model: row.model, outputTokens: row.output, totalTokens: allTokens(row), amount: heldAmountOf(amount, (part) => part.model === row.model) }));
     });
-    const always = this.insightWindow({ period: { from: null, to: this.today(scope.tzOffset) }, filters: NO_FILTERS, tzOffset: scope.tzOffset, repo: scope.repo });
-    const recordedRuns = this.runsInWindow(always, scope.repo, "r.id").map((run) => this.dimensionsOf(run));
-    const recorded = {
-      models: [...recordedRuns.flatMap(({ model }) => model ?? []), ...this.sessionsInWindow(always, scope.repo).flatMap((session) => session.models)],
-      vendors: recordedRuns.flatMap(({ vendor }) => vendor ?? []),
-    };
+    const always = this.insightWindow({ period: { from: null, to: this.today(scope.tzOffset) }, filters: NO_FILTERS, tzOffset: scope.tzOffset, repo: scope.repo }, window.models);
+    const recordedRuns = this.runsInWindow(always, scope.repo, "r.id").map((run) => this.dimensionsOf(run, window.models));
+    const recordedModels: readonly ModelLevels[] = [...recordedRuns, ...this.sessionsInWindow(always, scope.repo).flatMap((session) => session.models)];
+    const namesAt = (level: ModelLevel) => recordedModels.flatMap((levels) => levels[level] ?? []);
+    const recorded = { vendor: recordedRuns.flatMap(({ vendor }) => vendor ?? []), family: namesAt("family"), model: namesAt("model"), model_id: namesAt("model_id") };
     const runs = this.modelRuns(window, scope.repo);
     const mix = modelsMixOf(runs, used, recorded);
     const runsIn = ({ buckets }: InsightWindow, held: ModelRun[]) => ({ runs: held, span: { from: buckets[0]!.from, to: buckets.at(-1)!.to, amount: usageAmountOf(held.map((run) => useOfRun(run.amount))) } });
     const runsOver = (period: Period) => {
-      const over = this.insightWindow({ ...scope, period });
+      const over = this.insightWindow({ ...scope, period }, window.models);
       return runsIn(over, this.modelRuns(over, scope.repo));
     };
     const changesOver = ({ baseline, later }: ComparedWith) => {
       const before = runsOver(baseline);
       const after = [runsIn(window, runs), ...later.map(runsOver)];
-      const changes = modelChangesOf(before.runs, after.map((held) => held.runs), recorded.models);
+      const changes = modelChangesOf(before.runs, after.map((held) => held.runs), recorded.model_id);
       return { baseline: before.span, compared: after.map(({ span }, i) => ({ ...span, changes: changes[i]! })) };
     };
     return {
@@ -3192,7 +3204,8 @@ export class RecordQueries {
 
   /** The pivot over the runs the filters keep, in the period or, when `compared` is given, in each period, Period 1 first. */
   insightExplore(scope: InsightScope, pivot: Pivot, compared?: ComparedWith): InsightExplore {
-    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period, granularity: "day" }));
+    const models = this.modelList();
+    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period, granularity: "day" }, models));
     const issues = this.issuesById();
     const intents = workIntents(this.db);
     const works = this.workBindings();
@@ -3216,7 +3229,7 @@ export class RecordQueries {
       (SELECT path FROM repos WHERE id = COALESCE(t.repo_id, vt.repo_id, f.repo_id)) AS repo_path`;
     return this.runsInWindow(window, repo, columns).map((run): ExploredRun => {
       const tokens = tokensOf(measuredCost(run));
-      const dimensions = this.dimensionsOf(run);
+      const dimensions = this.dimensionsOf(run, window.models);
       const pullRequest = works.pullRequestOf(run.bound_work);
       const reviewKind = pullRequest === null ? "unbound_review" : "pull_request_review";
       return {
@@ -3256,7 +3269,7 @@ export class RecordQueries {
        FROM check_runs c JOIN tasks t ON t.id = c.task_id
        LEFT JOIN runs r ON r.id = (SELECT w.id FROM runs w WHERE w.task_id = c.task_id AND w.role = '${WORKER}' AND w.started_at <= c.started_at ORDER BY w.started_at DESC, w.id DESC LIMIT 1)`;
     const checks = this.inWindow(window, repo, select, TASK_IN_REPO, "c.started_at", [FIRST_CHECK_RUN]).filter((check) => window.keeps({ issue: check.issue_id }));
-    const kept = checks.filter((check) => check.run_id !== null && passesFilters(this.dimensionsOf(check), window.filters, "role"));
+    const kept = checks.filter((check) => check.run_id !== null && passesFilters(this.dimensionsOf(check, window.models), window.filters, "role"));
     const checked = kept.filter((check) => check.result === CHECK_PASSED || check.result === CHECK_FAILED);
     return {
       tasks: checked.map((check) => ({ host: (check.host as string | null) || null, passed: check.result === CHECK_PASSED })),
@@ -3268,12 +3281,14 @@ export class RecordQueries {
   private modelRuns(window: InsightWindow, repo: string | undefined): ModelRun[] {
     return this.runsInWindow(window, repo, `r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`).map((run) => {
       const tokens = tokensOf(measuredCost(run));
-      const { role, vendor, model } = this.dimensionsOf(run);
+      const { role, vendor, family, model, model_id } = this.dimensionsOf(run, window.models);
       return {
         host: (run.host as string | null) || null,
         role: role!,
         vendor,
+        family,
         model,
+        model_id,
         taskId: run.task_id as string | null,
         issueKey: issueKeyOf(run),
         outputTokens: tokens === null ? null : tokens.output,
@@ -3350,7 +3365,7 @@ export class RecordQueries {
     const works = this.workBindings();
     const now = this.headlines(window, scope.repo, timelines, works);
     const over = (period: Period) => {
-      const held = this.insightWindow({ ...scope, period, granularity: window.granularity });
+      const held = this.insightWindow({ ...scope, period, granularity: window.granularity }, window.models);
       return { headlines: this.headlines(held, scope.repo, timelines, works), span: { from: held.days[0]!, to: held.days.at(-1)! } };
     };
     const before = compared === undefined ? null : over(compared.baseline);
