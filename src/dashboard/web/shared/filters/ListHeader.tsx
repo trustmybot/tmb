@@ -6,9 +6,8 @@ import { KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
-import { ExpandingSearch, MENU_ITEM } from '../../ui/index.ts';
-import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, type WheelFields } from './facets.ts';
-import { CLEAR_ALL } from './FilterBar.tsx';
+import { Button, ExpandingSearch, MENU_ITEM } from '../../ui/index.ts';
+import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, type SharedMark, type WheelFields } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
 import { queryHref } from './hashQuery.ts';
@@ -16,7 +15,7 @@ import { type HeaderLayout, headerLayout } from './headerLayout.ts';
 import { IconMenu } from './IconMenu.tsx';
 import { SortMenu, type SortMenuProps } from './SortMenu.tsx';
 import type { ListQuery } from './useListQuery.ts';
-import { useMenu } from './useMenu.ts';
+import { SWALLOWED_CLICK, useMenu } from './useMenu.ts';
 
 /** One button of the bar that may go into More. */
 export interface HeaderButton {
@@ -92,11 +91,10 @@ function useButtonInUse(buttons: { current: HTMLElement | null }) {
       const button = [...(buttons.current?.children ?? [])].find((el) => keyOf(el) === inUse);
       if (!button?.contains(document.activeElement)) setInUse(null);
     };
-    document.addEventListener('click', release);
-    document.addEventListener('keyup', release);
+    const ends = ['click', SWALLOWED_CLICK, 'keyup'];
+    for (const type of ends) document.addEventListener(type, release);
     return () => {
-      document.removeEventListener('click', release);
-      document.removeEventListener('keyup', release);
+      for (const type of ends) document.removeEventListener(type, release);
     };
   }, [inUse, buttons]);
   return [inUse, setInUse] as const;
@@ -118,14 +116,14 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
     isKept: isInForce(field),
     render: (menu) => <FilterMenu key={field.key} iconOnly field={field} options={facetOptions(rows, list.narrowing, list.choice, field)} chosen={list.choice[field.key] ?? []} onChange={(values) => list.setValues(field, values)} {...menu} />,
   });
-  const wheelButton = (fields: WheelFields, icon: FieldIcon): HeaderButton => {
+  const wheelButton = (fields: WheelFields, icon: FieldIcon, markBoth?: SharedMark['markBoth']): HeaderButton => {
     const key = fields.map((field) => field.key).join('+');
     return {
       key,
       label: wheelsName(fields),
       icon,
       isKept: fields.some(isInForce),
-      render: (menu) => <FilterPairMenu key={key} icon={icon} fields={fields} rows={rows} narrowing={list.narrowing} choice={list.choice} onApply={list.setChoices} {...menu} />,
+      render: (menu) => <FilterPairMenu key={key} icon={icon} markBoth={markBoth} fields={fields} rows={rows} narrowing={list.narrowing} choice={list.choice} onApply={list.setChoices} {...menu} />,
     };
   };
   const filterButtons = filters.flatMap((field) => {
@@ -133,7 +131,7 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
     if (!declared) return [menuButton(field)];
     const [first, second] = declared.keys.flatMap((key) => filters.filter((other) => other.key === key));
     if (!first || field !== filters.find((other) => other === first || other === second)) return [];
-    return [wheelButton(second ? [first, second] : [first], 'icon' in declared ? declared.icon : first.icon)];
+    return [second && 'icon' in declared ? wheelButton([first, second], declared.icon, declared.markBoth) : wheelButton([first], 'icon' in declared ? declared.icon : first.icon)];
   });
   const offered = selecting?.buttons ?? filterButtons;
   const isKept = (button: HeaderButton) => button.key === inUse || button.isKept === true;
@@ -198,10 +196,9 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
           {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
           {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
           {!selecting && list.active && (
-            <a href={queryHref(list.clearChanges)} className={`${CLEAR_ALL} min-h-[28px] min-w-[28px] shrink-0 justify-center whitespace-nowrap`} title="Clear filters" data-after-filters="">
-              <XIcon size={layout.compact ? 16 : 12} aria-hidden="true" />
+            <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 no-underline" title="Clear filters" data-after-filters="">
               <span className={layout.compact ? 'sr-only' : undefined}>Clear filters</span>
-            </a>
+            </Button>
           )}
           {!selecting && (
             <div className="shrink-0" data-after-filters="">

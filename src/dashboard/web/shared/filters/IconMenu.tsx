@@ -24,6 +24,8 @@ interface IconTriggerProps {
   /** The tooltip and accessible name, with the values in full. */
   name: string;
   values: readonly ShownValue[];
+  /** Drawn once before all the values, in place of their own marks. */
+  sharedMark?: ReactNode;
   opens: 'menu' | 'dialog';
   open: boolean;
   controls?: string;
@@ -33,7 +35,7 @@ interface IconTriggerProps {
   onKeyDown: (e: KeyboardEvent) => void;
 }
 
-export function IconTrigger({ ref, icon: TriggerIcon, name, values, opens, open, controls, disabled, tour, onClick, onKeyDown }: IconTriggerProps) {
+export function IconTrigger({ ref, icon: TriggerIcon, name, values, sharedMark, opens, open, controls, disabled, tour, onClick, onKeyDown }: IconTriggerProps) {
   const width = values.length > 1 ? 'max-w-24 in-[[data-list-header=compact]]:max-w-14' : 'max-w-32 in-[[data-list-header=compact]]:max-w-20';
   const iconAt = Math.max(0, values.findIndex(({ mark }) => !mark));
   const hasIcon = values.length === 0 || values.some(({ mark }) => !mark);
@@ -58,11 +60,12 @@ export function IconTrigger({ ref, icon: TriggerIcon, name, values, opens, open,
       onKeyDown={onKeyDown}
     >
       {values.length === 0 && triggerIcon}
+      {sharedMark}
       {values.map(({ text, mark }, i) => (
         <Fragment key={i}>
           {i > 0 && <span aria-hidden="true">·</span>}
-          {mark}
-          {i === iconAt && triggerIcon}
+          {!sharedMark && mark}
+          {!sharedMark && i === iconAt && triggerIcon}
           <span className={`${width} truncate font-semibold text-fg`}>{text}</span>
         </Fragment>
       ))}

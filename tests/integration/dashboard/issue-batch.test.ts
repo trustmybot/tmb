@@ -157,7 +157,7 @@ describe("changing", () => {
     const last = views.at(-1)!;
     expect(last.report).toBe("Changed 3 issues, 1 not changed");
     expect(last.failures).toEqual([{ text: expect.stringMatching(/^Busy: .*task/), href: `#/issues/${made["Busy"]}` }]);
-    expect([last.count, selected(last), changes(last)]).toEqual(["1 selected", ["Busy"], { Busy: ["Todo → Done"] }]);
+    expect([last.count, selected(last), changes(last)]).toEqual(["1 selected · 1 to save", ["Busy"], { Busy: ["Todo → Done"] }]);
     expect(last.writes.map(({ body }) => [body["state"], body["status"]])).toEqual(Array(4).fill(["closed", "done"]));
     expect(["First", "Second", "Third", "Busy"].map((title) => [issueOf(title).state, issueOf(title).status])).toEqual([["closed", "done"], ["closed", "done"], ["closed", "done"], ["open", "todo"]]);
   });

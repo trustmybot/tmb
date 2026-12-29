@@ -20,30 +20,51 @@ export function usePopoverLeft(open: boolean, trigger: RefObject<HTMLElement | n
   return left;
 }
 
+/** Told on the document in place of a click that only closed a popover of a list's head, once the focus has left the popover. */
+export const SWALLOWED_CLICK = 'tmb:swallowed-click';
+
 /**
  * Calls `onLeave` when a click ends outside `root`, or the keyboard takes the focus out of it. Not as the press starts: what
  * leaving applies can widen a button beside it, and the click would then miss what was pressed.
+ * In a list's head that press does nothing else: what is under it neither hears it nor takes the focus.
  */
 export function useLeaving(open: boolean, root: RefObject<HTMLElement | null>, onLeave: () => void): void {
   const latest = useRef(onLeave);
   latest.current = onLeave;
   useEffect(() => {
     if (!open) return;
+    const isInHead = root.current?.closest('[data-list-header]') != null;
     let isPressing = false;
     const isOutside = (e: Event) => !root.current?.contains(e.target as Node);
-    const onPress = () => {
+    const swallow = (e: Event) => {
+      if (!isInHead || !isOutside(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onPress = (e: Event) => {
       isPressing = true;
+      // Its default stays: cancelled, a browser sends no mousedown, whose own default is what moves the focus.
+      if (isInHead && isOutside(e)) e.stopPropagation();
     };
     const onRelease = () => {
       isPressing = false;
     };
     const onClick = (e: Event) => {
-      if (isOutside(e)) latest.current();
+      if (!isOutside(e)) return;
+      swallow(e);
+      latest.current();
+      if (!isInHead) return;
+      if (root.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      document.dispatchEvent(new Event(SWALLOWED_CLICK));
+    };
+    // A middle click, which would open a link in a new tab.
+    const onAuxClick = (e: Event) => {
+      if (isInHead && (e as MouseEvent).button === 1) onClick(e);
     };
     const onFocus = (e: Event) => {
       if (!isPressing && isOutside(e)) latest.current();
     };
-    const listeners = [['pointerdown', onPress], ['pointerup', onRelease], ['pointercancel', onRelease], ['click', onClick], ['focusin', onFocus]] as const;
+    const listeners = [['pointerdown', onPress], ['mousedown', swallow], ['pointerup', onRelease], ['pointercancel', onRelease], ['click', onClick], ['auxclick', onAuxClick], ['focusin', onFocus]] as const;
     for (const [type, listener] of listeners) document.addEventListener(type, listener, true);
     return () => {
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
@@ -54,7 +75,7 @@ export function useLeaving(open: boolean, root: RefObject<HTMLElement | null>, o
 export type MenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
 
 /**
- * A button's menu of items of `role`, and any plain `menuitem` beside them: it opens with the focus on the item checked, or the first; the arrow keys, Home and End move in it, and Escape, Tab or a press outside closes it.
+ * A button's menu of items of `role`, and any plain `menuitem` beside them: it opens with the focus on the item checked, or the first; the arrow keys, Home and End move in it, and Escape, Tab or a click outside closes it.
  * With `onClose` the menu holds a choice until it closes: a click outside, Tab, Enter on a checkbox or its own button keeps the choice, and Escape drops it. */
 export function useMenu(role: MenuItemRole, startsOpen = false, onClose?: (outcome: 'kept' | 'dropped') => void) {
   const [open, setOpen] = useState(startsOpen);
@@ -67,16 +88,10 @@ export function useMenu(role: MenuItemRole, startsOpen = false, onClose?: (outco
     onClose?.(outcome);
     setOpen(false);
   };
-  useLeaving(open && holdsChoice, root, () => shut());
+  useLeaving(open, root, () => shut());
   useEffect(() => {
     if (!open) return;
     (items().find((el) => el.getAttribute('aria-checked') === 'true') ?? items()[0] ?? trigger.current)?.focus();
-    if (holdsChoice) return;
-    const closeOutside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
   }, [open]);
   const close = (outcome?: 'kept' | 'dropped') => {
     shut(outcome);

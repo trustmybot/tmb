@@ -8,7 +8,7 @@
 // and clicks a row and what is on it, and prints where each led. With `sort` it chooses each of the Sort
 // menu's choices in turn and prints a view after each. With `narrow` the header has that width in pixels,
 // and at an address that names no filter it opens Sync from the More menu by keyboard, leaves it unused, then chooses a value in it.
-// With `narrow-pair` it opens Author and assignee from More at that width, leaves it unused, then chooses an author in it.
+// With `narrow-pair` it opens Author and assignee from More at that width, leaves it unused, by a click on a row too, does the same with More, then chooses an author in it.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { drawnPage } from "./drawn-page.ts";
@@ -378,6 +378,13 @@ async function main(): Promise<void> {
     (dom.document.activeElement as El).blur();
     await click(dom.document.body, "beside the header");
     out.push(view("left"));
+    await openPair();
+    await click(listed()[0], "a row beside the open pair");
+    out.push(view("left by a row"));
+    await click(root.querySelector("[data-more-filters] > button"), "More");
+    out.push(view("More open"));
+    await click(listed()[0], "a row beside More");
+    out.push(view("More left by a row"));
     await openPair();
     await pairStep({ pair, turn: "Author", to: "octocat" });
     await pairStep({ pair, close: "outside" });

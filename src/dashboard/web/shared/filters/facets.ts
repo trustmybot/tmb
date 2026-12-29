@@ -192,8 +192,13 @@ export type PairedFields = readonly [FilterField, FilterField];
 /** The one or two filters behind a button that opens a wheel picker for each. */
 export type WheelFields = readonly [FilterField] | PairedFields;
 
+export interface SharedMark {
+  /** The one mark drawn for the pair's two values together, in place of a mark for each. */
+  markBoth?: (first: string, second: string) => ReactNode;
+}
+
 /** A list header's filters by wheel picker: one, or a pair with the one icon its button shows. */
-export type FilterWheels = { keys: readonly [string] } | { keys: FilterPair; icon: FieldIcon };
+export type FilterWheels = { keys: readonly [string] } | ({ keys: FilterPair; icon: FieldIcon } & SharedMark);
 
 /** The declared pairs whose two filters are both among `offered`. */
 export const pairedFields = (offered: readonly ListField[], pairs: readonly FilterPair[]): readonly PairedFields[] =>

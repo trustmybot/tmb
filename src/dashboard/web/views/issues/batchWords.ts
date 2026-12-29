@@ -1,4 +1,4 @@
-// What the changes to several issues came to, in words.
+// How many issues are selected and to be saved, and what the changes to them came to, in words.
 import type { BatchResult } from '../../api/index.ts';
 
 const issuesInWords = (count: number) => `${count} ${count === 1 ? 'issue' : 'issues'}`;
@@ -14,3 +14,5 @@ export function resultWords({ changed, waiting, failed }: BatchResult): string[]
 }
 
 export const applyName = (count: number): string => (count === 0 ? 'No changes to apply' : `Apply changes to ${issuesInWords(count)}`);
+
+export const selectedWords = (selected: number, toSave: number): string => [`${selected} selected`, ...(toSave === 0 ? [] : [`${toSave} to save`])].join(' · ');

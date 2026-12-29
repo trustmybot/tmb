@@ -8,12 +8,12 @@ import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { type CSSProperties, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
 import { WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
-import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type WheelFields } from './facets.ts';
+import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
 import { chosenLook, FILTER_TRIGGER, filterName, Mark, markOf } from './FilterMenu.tsx';
 import { IconTrigger } from './IconMenu.tsx';
 import { useLeaving, usePopoverLeft } from './useMenu.ts';
 
-export interface FilterPairMenuProps {
+export interface FilterPairMenuProps extends SharedMark {
   fields: WheelFields;
   /** The rows the page's search leaves, and every field that narrows them with what is chosen in each. */
   rows: readonly Row[];
@@ -36,7 +36,7 @@ const chosenName = (field: FilterField, chosen: readonly string[]) => chosenLook
 
 export const wheelsName = ([first, second]: WheelFields) => (second ? `${first.label} and ${second.label.toLowerCase()}` : first.label);
 
-export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon, startsOpen = false, onOpen }: FilterPairMenuProps) {
+export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon, markBoth, startsOpen = false, onOpen }: FilterPairMenuProps) {
   const [open, setOpen] = useState(startsOpen);
   const [draft, setDraft] = useState<Draft>({});
   const root = useRef<HTMLDivElement>(null);
@@ -92,13 +92,18 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
     const look = chosenLook(field, valuesOf(field, choice));
     return look ? [{ ...look, said: second ? `${field.label}: ${look.inFull}` : look.inFull }] : [];
   });
+  const [firstValue, secondValue] = fields.map((field) => {
+    const chosen = valuesOf(field, choice);
+    return chosen.length === 1 ? chosen[0] : undefined;
+  });
+  const sharedMark = firstValue !== undefined && secondValue !== undefined ? markBoth?.(firstValue, secondValue) : undefined;
   const buttonName = [dialogName, inForce.map(({ said }) => said).join(', ')].filter(Boolean).join(second ? '. ' : ': ');
   const draftedWords = fields.map((field) => `${field.label}: ${chosenName(field, valuesOf(field, drafted))}`).join(' · ');
   const toggle = () => (open ? keep() : setOpen(true));
   return (
     <div ref={root} className="tmb-filter-pair relative shrink-0" style={{ '--tmb-filter-pair-left': `${left}px` } as CSSProperties} {...(second ? { 'data-filter-pair': `${first.key}+${second.key}` } : { 'data-filter-menu': first.key })} data-tour={`filter-${first.key}`}>
       {icon ? (
-        <IconTrigger ref={trigger} icon={icon} name={buttonName} values={inForce} opens="dialog" open={open} tour={second && `filter-${second.key}`} onClick={toggle} onKeyDown={onTriggerKey} />
+        <IconTrigger ref={trigger} icon={icon} name={buttonName} values={inForce} sharedMark={sharedMark && <Mark>{sharedMark}</Mark>} opens="dialog" open={open} tour={second && `filter-${second.key}`} onClick={toggle} onKeyDown={onTriggerKey} />
       ) : (
         <button
           ref={trigger}

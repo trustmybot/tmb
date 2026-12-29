@@ -67,6 +67,9 @@ export const StatusShape = ({ issue }: { issue: Row }) => <span className="inlin
 /** The shape of an issue with no status, in the colour of a priority, or of none. */
 export const PriorityCircle = ({ priority = null }: { priority?: string | null }) => <span className={`inline-flex ${colourOf(priority)}`}>{OPENED}</span>;
 
+/** The circle a row draws for an issue's status, in the colour of `priority`. */
+export const StatusInPriority = ({ issue, priority }: { issue: Row; priority: string }) => <span className={`inline-flex ${colourOf(priority)}`}>{shapeOf(issue)}</span>;
+
 /** The dot in Primer's opened circle. */
 const STATUS_DOT = 'M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z';
 

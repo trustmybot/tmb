@@ -1,7 +1,10 @@
 // Selecting rows of the Issues list and changing them together: which rows a press selects, what all or some of them
 // hold, the changes collected for each, at what pace they are sent, and what is said of those changed, waiting and failed.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { ApiError as ApiErrorClass, BatchChange, BatchResult, ChosenChange, IssueChanges, IssueOptions, Row, runBatch as RunBatch, alreadyHolds as AlreadyHolds } from "../../../src/dashboard/web/api/index.ts";
 import type { SelectStep, SelectView } from "./issue-filters-render.ts";
 import { valuesToSend } from "../../../src/dashboard/web/api/issueWrites.ts";
@@ -20,7 +23,7 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { alreadyHolds, ApiError, runBatch } = (await import(path.join(WEB, "api", "index.ts"))) as { alreadyHolds: typeof AlreadyHolds; ApiError: typeof ApiErrorClass; runBatch: typeof RunBatch };
 const { heldBy, NONE_SELECTED, onlyShown, pressed } = (await import(path.join(WEB, "views", "issues", "selection.ts"))) as SelectionModule;
-const { applyName, resultWords } = (await import(path.join(WEB, "views", "issues", "batchWords.ts"))) as { applyName(count: number): string; resultWords(result: BatchResult): string[] };
+const { applyName, resultWords, selectedWords } = (await import(path.join(WEB, "views", "issues", "batchWords.ts"))) as { applyName(count: number): string; resultWords(result: BatchResult): string[]; selectedWords(selected: number, toSave: number): string };
 type Collected = ReadonlyMap<string, IssueChanges>;
 const { changeWords, collect, pinnedAfter, withChanges } = (await import(path.join(WEB, "views", "issues", "collected.ts"))) as {
   changeWords(changes: IssueChanges): string[];
@@ -192,14 +195,46 @@ describe("sending the changes", () => {
   });
 });
 
-test("a row's waiting changes are read with a comma between them, and Apply shows how many issues change, and no number for none", async () => {
+test("a row's waiting changes are read with a comma between them, and the words, not Apply, show how many issues are to be saved", async () => {
   const steps: SelectStep[] = [{ box: true }, { row: "a" }, { menu: "Set priority", items: ["Low"] }, { press: "Pin" }];
   const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "issue-filters-render.ts"), JSON.stringify([issue("a", { priority: "medium" })]), "#/issues", "select", JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   if (code !== 0) throw new Error(err);
   const [on, , one, two] = JSON.parse(out) as SelectView[];
   expect([on, one, two].map((view) => view!.rows[0]!.unsaved)).toEqual([null, "Not saved yet: Medium → Low", "Not saved yet: Medium → Low, Pin"]);
-  expect([on, two].map((view) => [view!.apply!.name, view!.apply!.words])).toEqual([["No changes to apply", ""], ["Apply changes to 1 issue", "1"]]);
+  expect([on, two].map((view) => [view!.apply!.name, view!.apply!.words])).toEqual([["No changes to apply", ""], ["Apply changes to 1 issue", ""]]);
+  expect([on, two].map((view) => view!.count)).toEqual(["0 selected", "1 selected · 1 to save"]);
+});
+
+test("the selected words say how many issues are to be saved, and nothing of it with none", () => {
+  expect([selectedWords(3, 0), selectedWords(3, 2), selectedWords(0, 1)]).toEqual(["3 selected", "3 selected · 2 to save", "0 selected · 1 to save"]);
+});
+
+test("the head's checkbox, before and while selecting, Apply and Cancel are squares of one size, whatever the number of changes, and a row's checkbox stays small", async () => {
+  const { SelectIssues } = await import(path.join(WEB, "views", "issues", "SelectingHeader.tsx"));
+  const { SelectBox } = await import(path.join(WEB, "views", "issues", "SelectBox.tsx"));
+  const SQUARE = ["size-(--tmb-bar-square)!", "min-h-0!", "rounded-chip!", "border!", "p-0!"];
+  const controls = (isOn: boolean, changed: number) => {
+    const changing = { selection: { ...NONE_SELECTED, isOn }, collected: { changes: new Map(Array.from({ length: changed }, (_, i) => [String(i), {}])) }, batch: { progress: null, result: null } };
+    const html = renderToStaticMarkup(createElement(SelectIssues, { ...changing, showing: [], box: { current: null } } as object));
+    return [...html.matchAll(/<(?:input|button)[^>]*? class="([^"]*)"/g)].map(([, classes]) => SQUARE.filter((name) => classes!.split(" ").includes(name)));
+  };
+  expect(controls(false, 0)).toEqual([SQUARE]);
+  for (const changed of [0, 1, 120]) expect(controls(true, changed)).toEqual([SQUARE, SQUARE, SQUARE]);
+  expect(renderToStaticMarkup(createElement(SelectBox, { name: "Select a", held: "none" } as object))).toMatch(/class="[^"]*\bsize-4\b/);
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  expect(css).toContain("--tmb-bar-square: 1.5rem;");
+  expect(/\.tmb-select-box:indeterminate::before \{([^}]*)\}/.exec(css)![1]).toMatch(/width: [\d.]+%;\s+height: [\d.]+%;/);
+});
+
+test("a click on a row while a change's menu is open only closes the menu", async () => {
+  const steps: SelectStep[] = [{ box: true }, { row: "a" }, { menu: "Set priority", items: [] }, { row: "b" }, { row: "b" }];
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "issue-filters-render.ts"), JSON.stringify([issue("a"), issue("b")]), "#/issues", "select", JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(err);
+  const [, , opened, closed, pressed] = JSON.parse(out) as SelectView[];
+  expect(opened!.menu).not.toEqual([]);
+  expect([closed!.menu, closed!.count, pressed!.count]).toEqual([[], "1 selected", "2 selected"]);
 });
 
 test("several repos offer only the values all of them have, and a mirrored issue only GitHub's milestones", () => {

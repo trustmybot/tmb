@@ -7,9 +7,10 @@ import path from "node:path";
 import { drawnPage } from "./drawn-page.ts";
 import { pairViews, pickInPair, type PairStep, type PairView, leave, type Leaving, takePairStep } from "./filter-pair-driver.ts";
 
+/** `clickOn` presses the element a selector finds as a pointer does, with each event a browser sends. */
 /** One act on a drop-down list: its button, a tick of a value, a key where the focus is in it, or what leaves it. */
 export type ListMenuStep = { list: string } & ({ open: true } | { tick: string } | { press: string } | { close: Leaving });
-export type ListStep = { menu: string; item: string } | ListMenuStep | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
+export type ListStep = { menu: string; item: string } | ListMenuStep | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string } | { clickOn: string };
 
 export type ListView = {
   step: string;
@@ -43,6 +44,10 @@ export type ListView = {
   empty: string | null;
   emptyDescription: string | null;
   emptyActions: string[];
+  /** The names of the list head's buttons whose menu or popover is open. */
+  opened: string[];
+  /** Whether the page kept the browser from acting on the last `clickOn`. */
+  clickPrevented: boolean | null;
 };
 
 type El = {
@@ -85,6 +90,7 @@ async function main(): Promise<void> {
   createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
 
   let hashChanges = 0;
+  let clickPrevented: boolean | null = null;
   addEventListener("hashchange", () => hashChanges++);
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
@@ -154,6 +160,8 @@ async function main(): Promise<void> {
     empty: root.querySelector("[data-scrollspy-skip] h2")?.textContent ?? null,
     emptyDescription: root.querySelector("[data-scrollspy-skip] p")?.textContent ?? null,
     emptyActions: all(root, "[data-scrollspy-skip] a").map((a) => a.textContent ?? ""),
+    opened: all(root, "[data-list-header] [aria-expanded=true]").map((button) => button.getAttribute("aria-label") ?? ""),
+    clickPrevented,
   });
   const click = async (el: El | null | undefined, what: string) => {
     if (!el) throw new Error(`nothing to click: ${what}`);
@@ -211,6 +219,14 @@ async function main(): Promise<void> {
     } else if ("openAmount" in step) {
       await click(all(root, "[data-amount-open]")[step.openAmount], `amount ${step.openAmount}`);
       out.push(view(`amount ${step.openAmount}`));
+    } else if ("clickOn" in step) {
+      const target = root.querySelector(step.clickOn);
+      if (!target) throw new Error(`nothing to click: ${step.clickOn}`);
+      const send = (type: string) => target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) send(type);
+      clickPrevented = !send("click");
+      await settle();
+      out.push(view(`click on ${step.clickOn}`));
     } else if ("key" in step) {
       dom.document.body.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true }), { key: step.key }));
       await settle();

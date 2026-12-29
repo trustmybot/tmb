@@ -5,9 +5,9 @@ import type { BatchChange, Row } from '../../api/index.ts';
 import type { HeaderSelecting, PinnedRows } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { batchButtons } from './batchButtons.tsx';
-import { applyName } from './batchWords.ts';
+import { applyName, selectedWords } from './batchWords.ts';
 import { pinnedAfter, withChanges } from './collected.ts';
-import { SelectBox } from './SelectBox.tsx';
+import { HEAD_SQUARE, SelectBox } from './SelectBox.tsx';
 import { type Changing, heldBy, leaveSelecting } from './selection.ts';
 
 const idOf = (issue: Row) => String(issue['id']);
@@ -17,7 +17,7 @@ const TAKES_ESCAPE = '[role="menu"]:not([hidden]), [role="dialog"]:not([hidden],
 
 const focusBox = (box: RefObject<HTMLElement | null>) => box.current?.querySelector('input')?.focus();
 
-const ACTION = 'h-(--tmb-bar-control) min-w-(--tmb-bar-control) aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:translate-y-0';
+const ACTION = `${HEAD_SQUARE} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:translate-y-0`;
 
 /** Whether rows are being selected. Rows that no longer show leave the selection, and Escape ends it with its changes. */
 export function useSelecting(changing: Changing | undefined, showing: readonly Row[], box: RefObject<HTMLElement | null>): boolean {
@@ -68,13 +68,11 @@ export function SelectIssues({ showing, box, ...changing }: Changing & { showing
   return (
     <div className="flex items-center gap-1.5 in-data-[list-header=compact]:gap-1">
       <div ref={box} data-tour="select-issues" className="flex h-(--tmb-bar-control) items-center pr-1.5 in-data-[list-header=compact]:pl-1">
-        <SelectBox name={isOn ? 'Select all issues shown' : 'Select issues'} held={held} disabled={isBusy} onPress={press} />
+        <SelectBox name={isOn ? 'Select all issues shown' : 'Select issues'} held={held} disabled={isBusy} inHead onPress={press} />
       </div>
       {isOn && (
         <>
-          <Button size="small" variant="primary" leadingVisual={CheckIcon} className={`${ACTION} tabular-nums`} aria-label={applyName(count)} title={applyName(count)} aria-disabled={cannotApply || undefined} onClick={() => !cannotApply && void apply()}>
-            <span className="min-w-[1ch]">{count > 0 && count}</span>
-          </Button>
+          <Button size="small" variant="primary" leadingVisual={CheckIcon} className={ACTION} aria-label={applyName(count)} title={applyName(count)} aria-disabled={cannotApply || undefined} onClick={() => !cannotApply && void apply()} />
           <Button size="small" leadingVisual={XIcon} className={ACTION} aria-label="Cancel" title="Cancel" disabled={isBusy} onClick={() => leaveSelecting(changing)} />
         </>
       )}
@@ -102,7 +100,7 @@ export function selectingHeader({ selection, collected, batch, showing, pins, wo
   return {
     words: (
       <span ref={words} tabIndex={-1} aria-live="polite" data-selected-count="" className="px-1 text-[0.8125rem] whitespace-nowrap text-fg-muted tabular-nums outline-none">
-        {progress === null ? `${saved.length} selected` : `Changing ${progress.at} of ${progress.total}`}
+        {progress === null ? selectedWords(saved.length, collected.changes.size) : `Changing ${progress.at} of ${progress.total}`}
       </span>
     ),
     buttons: batchButtons({

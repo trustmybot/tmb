@@ -1,8 +1,9 @@
 // What the Issues page's rows draw for a value of each filter, for its menu to show beside the value's name.
 import { MilestoneIcon } from '@primer/octicons-react';
+import type { ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
 import { AuthorChip, Avatar, BillingIcon, type FilterField, namedAuthor, NO_VALUE } from '../../shared/index.ts';
-import { PriorityCircle, StatusShape } from './IssueStatusCircle.tsx';
+import { PriorityCircle, StatusInPriority, StatusShape } from './IssueStatusCircle.tsx';
 import { isSyncStatus, SyncShape } from './remote.tsx';
 import { TypeShape } from './TypeIcon.tsx';
 
@@ -15,10 +16,17 @@ const heldBy =
     value === NO_VALUE ? null : mark(value);
 
 /** A status the circle has no shape of its own for follows its category, which only a row that holds it tells. */
+const issueOfStatus = (rows: readonly Row[], status: string): Row => rows.find((row) => row['status'] === status) ?? { state: 'open', status };
+
 export const statusMark =
   (rows: readonly Row[]): MarkOf =>
   (value) =>
-    value === NO_VALUE ? <PriorityCircle /> : <StatusShape issue={rows.find((row) => row['status'] === value) ?? { state: 'open', status: value }} />;
+    value === NO_VALUE ? <PriorityCircle /> : <StatusShape issue={issueOfStatus(rows, value)} />;
+
+/** One circle for a status and a priority, as a row that holds both draws it. */
+export const statusAndPriorityMark =
+  (rows: readonly Row[]) =>
+  (status: string, priority: string): ReactNode => <StatusInPriority issue={issueOfStatus(rows, status)} priority={priority} />;
 
 export const priorityMark: MarkOf = (value) => <PriorityCircle priority={value} />;
 export const typeMark = heldBy((type) => <TypeShape type={type} />);

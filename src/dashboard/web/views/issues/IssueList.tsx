@@ -33,7 +33,7 @@ import {
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { BatchReport } from './BatchReport.tsx';
-import { assigneeMark, authorMark, billingMark, milestoneMark, priorityMark, statusMark, syncMark, typeMark } from './filterMarks.tsx';
+import { assigneeMark, authorMark, billingMark, milestoneMark, priorityMark, statusAndPriorityMark, statusMark, syncMark, typeMark } from './filterMarks.tsx';
 import { ISSUE_LIST_COLUMNS } from './issueColumns.tsx';
 import { IssueRows } from './IssueRows.tsx';
 import { PriorityIcon, StatusAndPriorityIcon } from './IssueStatusCircle.tsx';
@@ -69,13 +69,15 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
 export const ISSUE_FILTERS = issueFilters([], null);
 
 /** The filters chosen by wheel picker, as an issue holds one value of each; those it can hold several of are drop-down lists. Assignee shares its author's button. */
-export const ISSUE_FILTER_WHEELS: readonly FilterWheels[] = [
-  { keys: ['status', 'priority'], icon: StatusAndPriorityIcon },
-  { keys: ['type', 'milestone'], icon: OTHER_TYPE_ICON },
+const issueFilterWheels = (rows: readonly Row[]): readonly FilterWheels[] => [
+  { keys: ['status', 'priority'], icon: StatusAndPriorityIcon, markBoth: statusAndPriorityMark(rows) },
+  { keys: ['milestone', 'type'], icon: MilestoneIcon },
   { keys: ['author', 'assignee'], icon: PeopleIcon },
   { keys: ['intent'] },
   { keys: ['sync'] },
 ];
+
+export const ISSUE_FILTER_WHEELS = issueFilterWheels([]);
 
 /** The tone of each of the engine's status categories; none of them means failed. */
 const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
@@ -105,6 +107,7 @@ export const ISSUE_PINS: PinnedShape = { refOf: (r) => ({ kind: 'issue', id: Str
 /** `account` is the selected account, whose issues the Assignee filter starts on until the address names an assignee. Without `changing` no issue can be selected. */
 export function IssueList({ rows, pins, actions, account = null, changing }: { rows: Row[]; pins?: PinnedRows; actions?: ReactNode; account?: string | null; changing?: Changing }) {
   const fields = useMemo(() => issueFilters(rows, account), [rows, account]);
+  const wheels = useMemo(() => issueFilterWheels(rows), [rows]);
   const query = useListQuery(fields, NEWEST_FIRST, ISSUE_TABS);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, query.narrowing, query.choice);
@@ -130,7 +133,7 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
             <ListHeader
               list={query}
               filters={fields}
-              wheels={ISSUE_FILTER_WHEELS}
+              wheels={wheels}
               rows={searched}
               searchLabel="Search issues"
               searchPlaceholder="Search by title, label, milestone or id"

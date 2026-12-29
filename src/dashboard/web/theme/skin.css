@@ -79,6 +79,7 @@
   --tmb-pin-button: 1.75rem;
   --tmb-bar-control: 2rem;
   --tmb-bar-pad: 0.375rem;
+  --tmb-bar-square: 1.5rem;
 
   --tmb-teal: light-dark(#0d9488, #2dd4bf);
   --tmb-bg: light-dark(#edf6f3, #070b10);
@@ -563,7 +564,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
   /* A checkbox that is hollow while unmarked, as GitHub's: the browser fills its own grey. */
   .tmb-select-box {
     display: inline-grid;
-    place-content: center;
+    grid-template: 100% / 100%;
+    place-items: center;
     border: 1px solid var(--fgColor-muted);
     border-radius: 3px;
     background: transparent;
@@ -576,8 +578,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-select-box:checked::before,
   .tmb-select-box:indeterminate::before {
-    width: 10px;
-    height: 10px;
+    width: 71.5%;
+    height: 71.5%;
     background: var(--tmb-bg);
     clip-path: polygon(10% 48%, 0 60%, 38% 95%, 100% 20%, 88% 8%, 37% 70%);
     content: "";
