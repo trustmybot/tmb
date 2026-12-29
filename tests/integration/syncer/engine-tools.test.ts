@@ -12,7 +12,7 @@ import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { type Ask, Folder, foldPullRequest, remoteIssueReader, runBackfill, type Send, syncProject, writeIssue } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
 import { takeOutsideChanges } from "../../lib/outside-changes.ts";
-import { runStepTo } from "../../lib/older-record.ts";
+import { runStepsFrom } from "../../lib/older-record.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 import { downgradeGithubFieldsToV51 } from "../../unit/engine/record/store-fixtures.ts";
@@ -107,30 +107,7 @@ describe("the engine's tools with the syncer", () => {
     const db = new Database(projectDbPath(dir));
     try {
       downgradeGithubFieldsToV51(db);
-      runStepTo(db, 52);
-      runStepTo(db, 53);
-      runStepTo(db, 54);
-      runStepTo(db, 55);
-      runStepTo(db, 56);
-      runStepTo(db, 57);
-      runStepTo(db, 58);
-      runStepTo(db, 59);
-      runStepTo(db, 60);
-      runStepTo(db, 61);
-      runStepTo(db, 62);
-      runStepTo(db, 63);
-      runStepTo(db, 64);
-      runStepTo(db, 65);
-      runStepTo(db, 66);
-      runStepTo(db, 67);
-      runStepTo(db, 68);
-      runStepTo(db, 69);
-      runStepTo(db, 70);
-      runStepTo(db, 71);
-      runStepTo(db, 72);
-      runStepTo(db, 73);
-      runStepTo(db, 74);
-      runStepTo(db, 75);
+      runStepsFrom(db, 52);
     } finally {
       db.close();
     }

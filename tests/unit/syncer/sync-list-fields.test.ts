@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type Changes, Folder, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { runStepsFrom, runStepTo } from "../../lib/older-record.ts";
+import { runStepsFrom } from "../../lib/older-record.ts";
 import { downgradeGithubFieldsToV51 } from "../engine/record/store-fixtures.ts";
 import { dir, eventCount, everyList, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -196,19 +196,7 @@ test("the first poll after the upgrade to version 52 reads each list again and f
   const db = new Database(recordFile());
   try {
     downgradeGithubFieldsToV51(db);
-    runStepTo(db, 52);
-    runStepTo(db, 53);
-    runStepTo(db, 54);
-    runStepTo(db, 55);
-    runStepTo(db, 56);
-    runStepTo(db, 57);
-    runStepTo(db, 58);
-    runStepTo(db, 59);
-    runStepTo(db, 60);
-    runStepTo(db, 61);
-    runStepTo(db, 62);
-    runStepTo(db, 63);
-    runStepsFrom(db, 64);
+    runStepsFrom(db, 52);
   } finally {
     db.close();
   }
