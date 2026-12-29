@@ -1,30 +1,31 @@
 // The buttons that choose changes for the selected issues, in place of the filters on the Issues list's head and with their icons.
-import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PinIcon, PinSlashIcon, TagIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, TagIcon } from '@primer/octicons-react';
 import { type BatchChange, type Row, valuesOf } from '../../api/index.ts';
-import { BAR_BUTTON, type ChangeChoice, ChangeMenu, type HeaderButton, NO_VALUE } from '../../shared/index.ts';
+import { type ChangeChoice, ChangeMenu, type HeaderButton, heldBy, NO_VALUE, pinButtons, pinnedAfter, pinnedIn, type PinnedRows, rowId, type SelectedRows } from '../../shared/index.ts';
+import { collect, withChanges } from './collected.ts';
 import { assigneeMark, milestoneMark, priorityMark, statusMark, typeMark } from './filterMarks.tsx';
 import { PriorityIcon } from './IssueStatusCircle.tsx';
 import { capitalized, ISSUE_STATUS_ORDER, PRIORITIES, words } from './issueWords.ts';
 import { type OfferedField, useRepoChoices } from './repoChoices.ts';
-import { heldBy } from './selection.ts';
 import { OTHER_TYPE_ICON } from './TypeIcon.tsx';
 
 /** Every status but Duplicate, which needs the other issue named. */
 const SETTABLE_STATUSES = ISSUE_STATUS_ORDER.filter((status) => status !== 'duplicate');
 const CLOSING_STATUSES: readonly string[] = ['done', 'not_planned'];
 
-interface Batch {
+type MenuProps = {
   /** The selected issues, with the changes chosen for them in place. */
   issues: readonly Row[];
   /** The same issues as the record holds them. */
   saved: readonly Row[];
-  isPinned: (issue: Row) => boolean;
-  /** Set while changes are sent. */
-  isBusy: boolean;
   choose: (change: BatchChange) => void;
-}
-
-type MenuProps = Pick<Batch, 'issues' | 'saved' | 'choose'> & { buttonKey: string; name: string; icon: HeaderButton['icon']; disabled: boolean; startsOpen: boolean; onOpen: () => void };
+  buttonKey: string;
+  name: string;
+  icon: HeaderButton['icon'];
+  disabled: boolean;
+  startsOpen: boolean;
+  onOpen: () => void;
+};
 
 const fieldValue = (value: string) => (value === NO_VALUE ? '' : value);
 
@@ -73,31 +74,20 @@ function ListMenu({ field, issues, saved, choose, ...menu }: MenuProps & { field
 }
 
 /** The buttons in the order they stand. */
-export function batchButtons({ issues, saved, isPinned, isBusy, choose }: Batch): HeaderButton[] {
-  const isIdle = isBusy || issues.length === 0;
-  const pinned = heldBy(issues, isPinned);
+export function batchButtons(pins: PinnedRows | undefined, { rows: saved, collected, batch, focusWords }: SelectedRows<BatchChange>): HeaderButton[] {
+  const isBusy = batch.progress !== null;
+  const isPinned = pinnedIn(pins);
+  const changesOf = (issue: Row) => collected.changes.get(rowId(issue));
+  const issues = saved.map((issue) => withChanges(issue, changesOf(issue)));
+  const choose = (change: BatchChange) => collected.update((now) => collect(now, saved, change, isPinned));
+  const disabled = isBusy || saved.length === 0;
   const menu = (key: string, label: string, icon: HeaderButton['icon'], draw: (props: MenuProps) => ReturnType<HeaderButton['render']>): HeaderButton => ({
     key: `set-${key}`,
     label,
     icon,
-    disabled: isIdle,
-    render: (opening) => draw({ buttonKey: `set-${key}`, name: label, icon, disabled: isIdle, issues, saved, choose, ...opening }),
+    disabled,
+    render: (opening) => draw({ buttonKey: `set-${key}`, name: label, icon, disabled, issues, saved, choose, ...opening }),
   });
-  const pin = (name: string, PinLook: typeof PinIcon, pins: boolean, disabled: boolean): HeaderButton => {
-    const onPress = () => choose({ kind: 'pin', pin: pins });
-    return {
-      key: name,
-      label: name,
-      icon: PinLook,
-      disabled,
-      onPress,
-      render: () => (
-        <button key={name} type="button" data-header-button={name} className={BAR_BUTTON} aria-label={name} title={name} disabled={disabled} onClick={onPress}>
-          <PinLook size={16} aria-hidden="true" />
-        </button>
-      ),
-    };
-  };
   return [
     menu('status', 'Mark as', IssueOpenedIcon, (props) => <StatusMenu key={props.buttonKey} {...props} />),
     menu('priority', 'Set priority', PriorityIcon, (props) => <PriorityMenu key={props.buttonKey} {...props} />),
@@ -105,7 +95,14 @@ export function batchButtons({ issues, saved, isPinned, isBusy, choose }: Batch)
     menu('labels', 'Change labels', TagIcon, (props) => <ListMenu key={props.buttonKey} field="labels" {...props} />),
     menu('milestone', 'Set milestone', MilestoneIcon, (props) => <OfferedMenu key={props.buttonKey} field="milestone" {...props} />),
     menu('assignees', 'Change assignees', PeopleIcon, (props) => <ListMenu key={props.buttonKey} field="assignees" {...props} />),
-    pin('Pin', PinIcon, true, isIdle || pinned === 'all'),
-    pin('Unpin', PinSlashIcon, false, isIdle || pinned === 'none'),
+    ...pinButtons({
+      rows: saved,
+      isPinned: (issue) => pinnedAfter(isPinned(issue), changesOf(issue)),
+      isBusy,
+      choose: (pin) => {
+        focusWords();
+        choose({ kind: 'pin', pin });
+      },
+    }),
   ];
 }

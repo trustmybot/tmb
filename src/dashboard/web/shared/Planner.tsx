@@ -36,14 +36,21 @@ function PlannerCell({ planners }: { planners: readonly WorkPlanner[] }) {
   );
 }
 
-export const plannerColumn = (hideBelow: Column['hideBelow']): Column => ({
+export const PLANNER_COLUMN: Column = {
   key: 'planner',
   header: 'Planner',
   title: "The planner's session the work belongs to, by the name it has now",
   sortValue: (r) => plannersOf(r).slice(0, 1).map(sessionText)[0],
   cell: (r) => <PlannerCell planners={plannersOf(r)} />,
-  hideBelow,
-});
+};
+
+/** The logo's tile alone, for a list's row: the name after it is cut away for the eye, and stays on hover and for a screen reader. Nothing for a row with no planner. */
+export const PlannerTile = ({ row }: { row: Row }) =>
+  plannersOf(row).length === 0 ? null : (
+    <div className="w-6.5 overflow-x-clip">
+      <PlannerCell planners={plannersOf(row)} />
+    </div>
+  );
 
 /** Every planner behind the work, each with its app and the app's own id of each session that did it, to find that session by. */
 export function PlannerFact({ row }: { row: Row }) {

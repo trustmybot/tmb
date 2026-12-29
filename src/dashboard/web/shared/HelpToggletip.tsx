@@ -1,6 +1,7 @@
 // Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on tmb's glass control and popover without Primer CSS.
 import { QuestionIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
+import { HoverHighlight } from '../ui/index.ts';
 
 export const HOVER_OPEN_MS = 150;
 export const HOVER_GRACE_MS = 200;
@@ -121,6 +122,7 @@ export function HelpToggletip({ term, text, children }: { term: string; text: st
       <button
         ref={trigger}
         type="button"
+        data-hover-highlight-host={isWord ? undefined : ''}
         className={isWord ? WORD_TRIGGER : TRIGGER}
         {...(isWord ? { 'aria-describedby': panelId } : { 'aria-label': `About ${term}`, 'aria-expanded': state.open, 'aria-controls': panelId })}
         onFocus={() => {
@@ -128,7 +130,12 @@ export function HelpToggletip({ term, text, children }: { term: string; text: st
         }}
         onClick={() => dispatch({ type: 'click' })}
       >
-        {children ?? <QuestionIcon size={12} aria-hidden="true" />}
+        {children ?? (
+          <>
+            <QuestionIcon size={12} aria-hidden="true" />
+            <HoverHighlight />
+          </>
+        )}
       </button>
       <div
         id={panelId}

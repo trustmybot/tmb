@@ -8,6 +8,9 @@ const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 
 
 const SAID = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeStyle: 'short' });
 
+/** A time in full, to the minute. */
+export const saidTime = (date: Date): string => SAID.format(date);
+
 const RELATIVE_LIMIT = 30 * DAY_MS;
 
 export function relativeText(date: Date, now: Date): string {
@@ -23,19 +26,18 @@ export function relativeText(date: Date, now: Date): string {
   return RELATIVE.format(Math.trunc(diff / DAY_MS), 'day');
 }
 
-/** `event`, such as "Opened", says on hover and to a screen reader what happened then; the eye sees the time alone. */
-export function RelativeTime({ value, now, event }: { value: unknown; now?: Date; event?: string }) {
+/** `event`, such as "Opened", says on hover and to a screen reader what happened then; the eye sees the time alone. `more` is said there after it, such as another time. */
+export function RelativeTime({ value, now, event, more }: { value: unknown; now?: Date; event?: string; more?: string }) {
   if (value === null || value === undefined || value === '') return <span className="text-fg-muted">—</span>;
   const iso = String(value);
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return <>{iso}</>;
   const relative = relativeText(date, now ?? new Date());
   if (event !== undefined) {
-    const words = `${event} ${relative}, ${SAID.format(date)}`;
+    const words = `${event} ${relative}, ${saidTime(date)}${more === undefined ? '' : `; ${more}`}`;
     return (
-      <time dateTime={iso} title={words} className="whitespace-nowrap">
-        <span aria-hidden="true">{relative}</span>
-        <span className="sr-only">{words}</span>
+      <time dateTime={iso} title={words} aria-label={words} className="whitespace-nowrap">
+        {relative}
       </time>
     );
   }

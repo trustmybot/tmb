@@ -11,7 +11,7 @@ export const callsText = (c: CallCounts) => `${plural(c.resolved + c.external + 
 export const hasCalls = (c: CallCounts) => c.resolved + c.external + c.unresolved > 0;
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-export { areaRead, AT_MAP, conceptRead, followed, functionAddress, functionPlace, functionRead, type GraphAddress, type GraphPath, graphQuery, type OpenBox, pathOf, placeParams, type Place, refStep, type Step } from './address.ts';
+export { areaRead, AT_MAP, conceptRead, followed, functionAddress, functionRead, type GraphAddress, type GraphPath, graphQuery, type OpenBox, pathOf, placeParams, type Place, refStep, type Step } from './address.ts';
 
 export const GRAPH_PATH = 'code';
 export const FILES_PATH = 'code/files';
@@ -38,7 +38,7 @@ export function GraphFooter({ data }: { data: Base }) {
   );
 }
 
-export const LINK = 'text-fg-link hover:underline';
+export const LINK = 'tmb-plain-link text-fg-link';
 
 type Crumb = { key: string; name: string; title?: string; href: string };
 

@@ -1,8 +1,10 @@
-// Which rows of the Issues list are selected. It lives in the page's memory only, not in the address.
+// Which rows of a list are selected. It lives in the page's memory only, not in the address.
 import { useState } from 'react';
-import type { IssueBatch, Row } from '../../api/index.ts';
-import type { ChangeHeld } from '../../shared/index.ts';
-import type { Collected } from './collected.ts';
+import type { Row } from '../../api/index.ts';
+import type { ChangeHeld } from '../filters/index.ts';
+
+/** What tells a list's rows apart: the id each row holds. */
+export const rowId = (row: Row): string => String(row['id']);
 
 export interface Selected {
   ids: ReadonlySet<string>;
@@ -43,19 +45,6 @@ export interface Selection extends Selected {
   set: (ids: Iterable<string>) => void;
   /** Drops the rows that no longer show. */
   keepShown: (shown: readonly string[]) => void;
-}
-
-/** What lets several issues of the list be changed at once. */
-export interface Changing {
-  selection: Selection;
-  collected: Collected;
-  batch: IssueBatch;
-}
-
-/** Ends selecting and drops every change not saved. */
-export function leaveSelecting({ selection, collected }: Changing): void {
-  collected.keep([]);
-  selection.leave();
 }
 
 export function useSelection(): Selection {

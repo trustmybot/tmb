@@ -76,14 +76,19 @@
   --tmb-table-head-text: 0.875rem;
   --tmb-table-head-h: 2.625rem;
   --tmb-table-sort-icon: 1.15em;
-  --tmb-pin-button: 1.75rem;
   --tmb-bar-control: 2rem;
+  /* A button in a group on the bar: the group's height without its border and padding. */
+  --tmb-bar-button: calc(var(--tmb-bar-control) - 6px);
   --tmb-bar-pad: 0.375rem;
-  --tmb-bar-square: 1.5rem;
 
   --tmb-teal: light-dark(#0d9488, #2dd4bf);
   --tmb-bg: light-dark(#edf6f3, #070b10);
   --tmb-surface: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.05));
+  /* What color-mix takes to lay the surface over another colour: the surface opaque, and its alpha by day and by night as a share. */
+  --tmb-surface-opaque: rgb(from var(--tmb-surface) r g b / 1);
+  --tmb-surface-share-day: 60%;
+  --tmb-surface-share-night: 5%;
+  --tmb-soft-highlight: rgb(from var(--tmb-teal) r g b / 17%);
   --tmb-surface-hover: light-dark(rgb(255 255 255 / 0.78), rgb(255 255 255 / 0.075));
   --tmb-surface-muted: light-dark(rgb(12 60 54 / 0.04), rgb(255 255 255 / 0.035));
   --tmb-chrome: light-dark(rgb(255 255 255 / 0.55), rgb(16 24 30 / 0.55));
@@ -176,14 +181,18 @@
   --tmb-stars-opacity: 0.8;
   --tmb-painting-scrim: 63%;
   --tmb-painting-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-painting-scrim));
-  --tmb-aurora-card-fill: 72%;
+  --tmb-aurora-card-fill: 80%;
   --tmb-aurora-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-aurora-card-fill));
-  --tmb-card-veil: transparent;
+  /* A card does not blur the page behind it: over the painting, whose strokes would stand behind its text, its veil is denser. */
+  --tmb-painting-card-fill: 82%;
+  --tmb-painting-card-veil: rgb(from color-mix(in srgb, var(--tmb-bg) 88%, rgb(40 70 130)) r g b / var(--tmb-painting-card-fill));
+  --tmb-card-veil: light-dark(rgb(0 190 190 / 1%), rgb(10 40 90 / 5%));
+  /* A card in a card lies on that card's surface, so by night it needs more light to stand off it. */
+  --tmb-inner-card-veil: light-dark(transparent, rgb(200 215 255 / 4%));
   /* Muted text outside a card. Each background sets its own below: 4.5:1 or more on its darkest and lightest part. */
   --tmb-page-muted: light-dark(#525c67, #a3abb4);
   --tmb-card-muted: var(--fgColor-muted);
   --tmb-pane-fill: none;
-  --tmb-pane-filter: none;
   --tmb-pane-shadow: none;
   --tmb-chip-fill: 80%;
   --tmb-scrim: rgb(from var(--tmb-bg) r g b / 62%);
@@ -273,7 +282,7 @@
 }
 
 /* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky,
-   and a card over them dims it once more, over the painting by the same scrim, so its muted text stays readable. */
+   and a card over them dims it once more, so its muted text stays readable. */
 [data-color-mode="dark"] {
   --tmb-chart-wash: 0.24;
   --tmb-rain-opacity: 0.3;
@@ -284,12 +293,11 @@
 }
 [data-color-mode="dark"][data-background="aurora"] {
   --tmb-card-veil: var(--tmb-aurora-veil);
-  --tmb-pane-fill: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-aurora-veil);
-  --tmb-pane-filter: blur(14px) saturate(160%);
+  --tmb-pane-fill: color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-night), var(--tmb-aurora-veil));
   --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
 }
 [data-color-mode="dark"][data-background="stars"] {
-  --tmb-card-veil: var(--tmb-painting-veil);
+  --tmb-card-veil: var(--tmb-painting-card-veil);
 }
 @media (prefers-color-scheme: dark) {
   [data-color-mode="auto"] {
@@ -302,12 +310,11 @@
   }
   [data-color-mode="auto"][data-background="aurora"] {
     --tmb-card-veil: var(--tmb-aurora-veil);
-    --tmb-pane-fill: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-aurora-veil);
-    --tmb-pane-filter: blur(14px) saturate(160%);
+    --tmb-pane-fill: color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-night), var(--tmb-aurora-veil));
     --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
   }
   [data-color-mode="auto"][data-background="stars"] {
-    --tmb-card-veil: var(--tmb-painting-veil);
+    --tmb-card-veil: var(--tmb-painting-card-veil);
   }
 }
 
@@ -378,8 +385,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     scrollbar-width: thin;
   }
   body {
-    background: var(--tmb-backdrop-fill);
-    background-attachment: fixed;
+    background: var(--tmb-bg);
   }
   ::-webkit-scrollbar {
     width: 10px;
@@ -457,20 +463,31 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-glass-bar {
     border: 1px solid var(--tmb-bar-line);
     background: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.02)), var(--tmb-chrome);
+    box-shadow: var(--tmb-bar-shadow);
+  }
+  /* Only what floats over content that moves behind it blurs it. The browser blurs again on each change behind or in
+     such an element, over its whole area, so what lies on the page's own background, a card or the header, has a tint alone. */
+  .tmb-glass-bar:is(.tmb-dock, .tmb-tabbar, .tmb-dock-handle > *) {
     -webkit-backdrop-filter: blur(26px) saturate(180%);
     backdrop-filter: blur(26px) saturate(180%);
-    box-shadow: var(--tmb-bar-shadow);
   }
 
   .tmb-card {
     --fgColor-muted: var(--tmb-card-muted);
+    position: relative;
+    isolation: isolate;
     border-radius: var(--radius-card);
-    background: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-card-veil);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-    backdrop-filter: blur(14px) saturate(160%);
+    /* The surface over the veil as one colour: of a background image, a gradient too, Chrome keeps a picture as tall as the card. */
+    background: light-dark(
+      color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-day), var(--tmb-card-veil)),
+      color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-night), var(--tmb-card-veil))
+    );
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
   }
 
+  :root[data-background="static"] .tmb-card .tmb-card {
+    --tmb-card-veil: var(--tmb-inner-card-veil);
+  }
   :root[data-background="rain"] .tmb-card .tmb-card {
     --tmb-card-veil: transparent;
   }
@@ -488,8 +505,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     z-index: -1;
     border-radius: var(--radius-card);
     background: var(--tmb-pane-fill);
-    -webkit-backdrop-filter: var(--tmb-pane-filter);
-    backdrop-filter: var(--tmb-pane-filter);
     box-shadow: var(--tmb-pane-shadow);
     pointer-events: none;
   }
@@ -574,18 +589,15 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-select-box:checked,
   .tmb-select-box:indeterminate {
     border-color: var(--tmb-teal);
+  }
+  .tmb-select-box:checked {
     background: var(--tmb-teal);
   }
-  .tmb-select-box:checked::before,
   .tmb-select-box:indeterminate::before {
-    width: 71.5%;
-    height: 71.5%;
-    background: var(--tmb-bg);
-    clip-path: polygon(10% 48%, 0 60%, 38% 95%, 100% 20%, 88% 8%, 37% 70%);
+    width: 8px;
+    height: 2px;
+    background: var(--tmb-teal);
     content: "";
-  }
-  .tmb-select-box:indeterminate::before {
-    clip-path: inset(40% 5%);
   }
   @media (forced-colors: active) {
     .tmb-select-box {
@@ -637,37 +649,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     background: linear-gradient(to left, transparent, color-mix(in srgb, var(--tmb-bg) 92%, transparent) 60%);
   }
 
-  /* The pin column: as narrow as its button, so the main column keeps its room. Pinned and not
-     pinned differ by the icon's shape, filled or outline, and by the button's name, never by colour alone. */
-  .tmb-pin-head {
-    display: block;
-    height: var(--tmb-table-head-h);
-    border-bottom: 1px solid var(--tmb-line);
-  }
-  .tmb-pin-cell {
-    width: 1px;
-    padding: calc((1.25rem + 1rem - var(--tmb-pin-button)) / 2) 0 0 0.5rem;
-  }
-  .tmb-pin-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--tmb-pin-button);
-    height: var(--tmb-pin-button);
-    border-radius: var(--radius-chip);
-    color: var(--fgColor-muted);
-    cursor: pointer;
-  }
-  .tmb-pin-button:hover,
-  .tmb-pin-button-on {
-    color: var(--fgColor-default);
-  }
-  .tmb-pin-button:hover {
-    background-color: rgb(from var(--tmb-teal) r g b / 12%);
-  }
-  .tmb-pin-button:disabled {
-    cursor: progress;
-  }
   .tmb-pinned-label {
     padding: 0.375rem 0.75rem;
     font-size: 0.75rem;
@@ -724,7 +705,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-dock-item:hover {
     color: var(--fgColor-default);
-    background-color: rgb(from var(--fgColor-default) r g b / 7%);
     border-color: var(--tmb-line);
   }
   .tmb-dock-item[aria-current="page"] {
@@ -903,6 +883,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
 
   .tmb-glass {
     background: var(--tmb-chrome);
+  }
+  /* Hidden, it has nothing to blur. */
+  .tmb-glass:not(.tmb-scrollspy-label, [inert] *),
+  .tmb-scrollspy-tick:is(:hover, :focus-visible) .tmb-glass {
     -webkit-backdrop-filter: blur(18px) saturate(160%);
     backdrop-filter: blur(18px) saturate(160%);
   }
@@ -1233,7 +1217,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-settings-menu-item:hover {
     color: var(--fgColor-default);
-    background-color: rgb(from var(--fgColor-default) r g b / 7%);
   }
   .tmb-settings-menu-item[aria-pressed="true"] {
     color: var(--fgColor-default);
@@ -1252,7 +1235,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
     background: var(--tmb-popover);
   }
 
-  [data-hover-highlight-host] {
+  /* Weightless, so that a host that is placed by a class of its own, as a menu's tile is, stays there. */
+  :where([data-hover-highlight-host]) {
     position: relative;
     isolation: isolate;
   }
@@ -1260,6 +1244,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-hover-highlight-cell: 11px;
     --tmb-hover-highlight-gap: 3px;
     --tmb-hover-highlight-radius: 2px;
+    /* An item this low, as a button or a menu's item, takes smaller squares, which then still read as a mosaic. */
+    --tmb-hover-highlight-small-item: 36px;
+    --tmb-hover-highlight-small-cell: 6px;
+    --tmb-hover-highlight-small-gap: 2px;
+    --tmb-hover-highlight-small-radius: 1.5px;
     --tmb-hover-highlight-wave: 0.9s;
     --tmb-hover-highlight-rise: 0.36s;
     --tmb-hover-highlight-crest: 1;
@@ -1268,8 +1257,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-hover-highlight-breath: 4s;
     --tmb-hover-highlight-breath-depth: 0.3;
     --tmb-hover-highlight-fade: 0.45s;
-    /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
-    --tmb-hover-highlight-period: 1.6;
+    /* The pointer's wave, whose period the root holds: how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
     --tmb-hover-highlight-speed: 450px;
     --tmb-hover-highlight-strength: 0.7;
     --tmb-hover-highlight-ring: 65%;
@@ -1383,8 +1371,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-hl);
     color: var(--fgColor-muted);
     font-size: 0.8125rem;
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
     transition: border-color 0.2s, box-shadow 0.2s;
   }
   .tmb-search:hover {
@@ -1407,7 +1393,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-search button:hover {
     color: var(--fgColor-default);
-    background-color: rgb(from var(--fgColor-default) r g b / 7%);
   }
   .tmb-search button:focus-visible {
     outline: 2px solid var(--tmb-teal);
@@ -1420,65 +1405,33 @@ html[data-tmb-reveal]::view-transition-new(root) {
     display: none;
   }
   [data-list-header="compact"] .tmb-search-trigger {
-    min-width: var(--tmb-bar-control);
+    min-width: var(--tmb-bar-button);
     padding: 0;
   }
-
-  /* On a list's header bar the search and the tabs are plain: no box at rest, a soft surface under the pointer or the focus. */
-  [data-list-header] .tmb-search-slot .tmb-search {
+  [data-list-header] .tmb-search {
     height: var(--tmb-bar-control);
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-chip);
-    background: none;
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
-  [data-list-header] .tmb-search-slot[data-open="true"] .tmb-search {
-    background: var(--control-transparent-bgColor-hover);
+  /* A row of tabs, a tab group's or a page's own on a narrow screen: one wider than its place scrolls sideways in it, with no scroll bar, fading at each edge that hides more. */
+  .tmb-segments {
+    --tmb-segments-before: 0px;
+    --tmb-segments-after: 0px;
+    min-width: 0;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    border-radius: calc(var(--radius-control) - 1px);
+    scrollbar-width: none;
   }
-  [data-list-header] .tmb-search-slot .tmb-search:has(input:focus-visible) {
-    box-shadow: inset 0 0 0 1px var(--tmb-teal);
+  .tmb-segments::-webkit-scrollbar {
+    display: none;
   }
-  [data-list-header] .tmb-search button:focus-visible {
-    background-color: var(--control-transparent-bgColor-hover);
+  .tmb-segments[data-more-before] {
+    --tmb-segments-before: 1.5rem;
   }
-  .tmb-bar-tab {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-height: var(--tmb-bar-control);
-    padding-inline: 0.5rem;
-    border-radius: var(--radius-chip);
-    font-size: 0.8125rem;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: color 0.2s, background-color 0.2s;
+  .tmb-segments[data-more-after] {
+    --tmb-segments-after: 1.5rem;
   }
-  .tmb-bar-tab:hover,
-  .tmb-bar-tab:focus-visible {
-    background-color: var(--control-transparent-bgColor-hover);
-  }
-  .tmb-bar-tab:focus-visible {
-    outline: 2px solid var(--tmb-teal);
-    outline-offset: -2px;
-  }
-  .tmb-bar-tab-open::after {
-    content: "";
-    position: absolute;
-    inset-inline: 0.25rem;
-    bottom: calc(-1px - var(--tmb-bar-pad));
-    border-bottom: 2px solid var(--tmb-teal);
-  }
-  [data-list-header][data-stacked] .tmb-bar-tab-open::after {
-    bottom: -2px;
-  }
-  [data-list-header="compact"] .tmb-bar-tab {
-    gap: 0.25rem;
-    padding-inline: 0.25rem;
-    font-size: 0.75rem;
+  .tmb-segments:is([data-more-before], [data-more-after]) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--tmb-segments-before), #000 calc(100% - var(--tmb-segments-after)), transparent);
   }
   .tmb-search-back {
     aspect-ratio: 1;
@@ -1522,12 +1475,25 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-decoration-color: rgb(from var(--tmb-teal) r g b / 55%);
     text-decoration-thickness: 1px;
     text-underline-offset: 0.2em;
-    transition: text-decoration-color 0.2s;
+    transition: background-color 0.2s, box-shadow 0.2s;
   }
-  .tmb-link:hover,
-  .tmb-link:focus-visible {
-    text-decoration-color: var(--tmb-teal);
-    text-decoration-thickness: 2px;
+  /* Glass behind the words of what is pointed at or focused, in place of an underline. A plain link needs none
+     inside a card or row that lights up itself. */
+  .tmb-link:is(:hover, :focus-visible),
+  .tmb-soft-highlight:is(:hover, :focus-visible),
+  .tmb-plain-link:is(:hover, :focus-visible):not(:where([data-hover-highlight-host], .tmb-row-hover, .group\/row) *) {
+    border-radius: var(--radius-chip);
+    background-color: var(--tmb-soft-highlight);
+    box-shadow: 0 0 0 2px var(--tmb-soft-highlight);
+    text-decoration-line: none;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .tmb-link:hover:not(:focus-visible),
+  .tmb-soft-highlight:hover:not(:focus-visible),
+  .tmb-plain-link:hover:not(:focus-visible, :where([data-hover-highlight-host], .tmb-row-hover, .group\/row) *) {
+    outline: 1px solid rgb(from var(--tmb-teal) r g b / 42%);
+    outline-offset: 2px;
   }
 
   .tmb-scrollspy {
@@ -1703,6 +1669,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-calendar-month-button:is(:hover, [aria-expanded="true"]),
   .tmb-calendar-step:not([aria-disabled]):hover {
     border-color: var(--tmb-line-strong);
+  }
+  .tmb-calendar-month-button[aria-expanded="true"] {
     background: var(--control-transparent-bgColor-hover);
   }
   .tmb-calendar-week {
@@ -1909,6 +1877,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     transform: none;
   }
   .tmb-filter-pair .tmb-wheel-picker-window {
+    --tmb-wheel-picker-height: calc(var(--tmb-wheel-picker-rows) * var(--tmb-wheel-picker-item) + 2px);
     top: calc(100% + var(--tmb-calendar-space-small));
     left: var(--tmb-filter-pair-left, 0);
     z-index: 50;
@@ -2001,7 +1970,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-align: center;
     cursor: pointer;
   }
-  .tmb-wheel-picker-item[aria-selected="true"] {
+  .tmb-wheel-picker-item:is([aria-selected="true"], [data-repeats-selected]) {
     color: var(--fgColor-default);
     font-weight: 700;
   }
@@ -2093,6 +2062,72 @@ html[data-tmb-reveal]::view-transition-new(root) {
 @keyframes tmb-pulse {
   50% {
     opacity: 0.35;
+  }
+}
+
+/* The blade cursor (ui/BladeCursor.tsx). */
+:root {
+  /* Seconds between the hover highlight's waves, and for the drawn blade's colour to run one way. */
+  --tmb-hover-highlight-period: 1.6;
+  /* The colours of the logo's six blades in their order (assets/trustmybot-mark-dark.svg), and what sets the blade off from any ground. */
+  --tmb-blade-colours: #2dd4bf #2bc0ae #29ac9d #27988d #25847c #24716b;
+  --tmb-blade-outline: #0b1512;
+  --tmb-blade-edge: #ffffff;
+}
+@media not (forced-colors: active) {
+  :root[data-blade-cursor] {
+    --tmb-cursor-pointer: var(--tmb-blade-cursor-image), pointer;
+    --tmb-cursor-default: var(--tmb-blade-cursor-image), default;
+    --tmb-cursor-not-allowed: var(--tmb-blade-cursor-image), not-allowed;
+    cursor: var(--tmb-blade-cursor-image), auto;
+  }
+  .tmb-blade-cursor[data-blade-cursor-drawn] {
+    display: block;
+  }
+  /* The first layer: its !important wins over every other rule's, in a layer or out of one, and over every inline style without one. */
+  @layer theme {
+    [style*="cursor: pointer"],
+    [style*="cursor:pointer"],
+    [cursor="pointer"] {
+      cursor: var(--tmb-cursor-pointer, pointer) !important;
+    }
+    :root[data-blade-cursor] [data-blade-cursor-text] {
+      cursor: text !important;
+    }
+    :root [data-blade-cursor-drawn],
+    :root [data-blade-cursor-drawn]::before,
+    :root [data-blade-cursor-drawn]::after {
+      cursor: none !important;
+    }
+  }
+}
+@layer base {
+  /* The browser's own sheet gives these their cursor. */
+  :any-link {
+    cursor: var(--tmb-cursor-pointer, pointer);
+  }
+  :where(button, select, label, input:disabled, textarea:disabled, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"]) {
+    cursor: var(--tmb-cursor-default, default);
+  }
+}
+.tmb-blade-cursor {
+  display: none;
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 2147483647;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  pointer-events: none;
+  will-change: transform;
+}
+@media print {
+  :root .tmb-blade-cursor {
+    display: none !important;
   }
 }
 

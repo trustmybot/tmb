@@ -8,7 +8,7 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ISSUE_STATUSES } from "./engine-values.ts";
 import { escapeRegExp, textOf } from "./html-text.ts";
-import type { CalmReport, HoverHighlightReport, LitReport, SkinMotionReport } from "./skin-motion-render.ts";
+import type { ButtonsReport, CalmReport, HoverHighlightReport, LitReport, SkinMotionReport } from "./skin-motion-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -100,6 +100,37 @@ describe("the hover highlight", () => {
     expect(at["toned e"]).toEqual({ tone: "warn", item: "toned" });
   });
 
+  test("lights nothing in the head or the gaps of a card with rows, and the whole of one whose only rows are a nested card's", async () => {
+    const at = JSON.parse(await render("hover-highlight")) as HoverHighlightReport;
+    expect([at["card head"], at["card gap"]]).toEqual([null, null]);
+    expect(at["outer f"]).toEqual({ tone: "ok", item: "outer" });
+  });
+
+  test("lights a button alone, and in a tab group or a menu only the item under the mouse or the focus; a disabled button lights nothing", async () => {
+    const { highlights, lit } = JSON.parse(await render("buttons")) as ButtonsReport;
+    expect(lit).toEqual({
+      disabled: [],
+      "aria-disabled": [],
+      tab: ["Closed"],
+      "between tabs": [],
+      "menu item": ["shop"],
+      "menu's edge": [],
+      "focused tab": ["Open"],
+      button: ["alone"],
+      "button disabled while lit": [],
+    });
+    // Three buttons, the tab group and the menu's own button; a closed menu mounts none.
+    expect(highlights).toBe(5);
+  });
+
+  test("gives a low item, such as a button, smaller squares, at least three rows of them", () => {
+    const layer = highlightCss()(".tmb-hover-highlight");
+    const size = (name: string) => Number(layer.match(new RegExp(`--tmb-hover-highlight-${name}:\\s*([\\d.]+)px`))?.[1]);
+    expect(size("small-cell")).toBeLessThan(size("cell"));
+    expect(26 / (size("small-cell") + size("small-gap"))).toBeGreaterThan(3);
+    expect(size("small-radius")).toBeLessThan(size("small-cell") / 2);
+  });
+
   const highlightCss = () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     return (selector: string) => css.match(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`))?.[1] ?? "";
@@ -165,7 +196,9 @@ describe("the hover highlight", () => {
   test("repeats the pointer's wave from named tokens, never stronger than the squares' own colours, and stops it once the item is left", () => {
     const rule = highlightCss();
     const token = (name: string) => Number.parseFloat(rule(".tmb-hover-highlight").match(new RegExp(`--tmb-hover-highlight-${name}:\\s*([\\d.]+)`))?.[1] ?? "NaN");
-    for (const name of ["period", "speed", "strength", "ring"]) expect(token(name), name).toBeGreaterThan(0);
+    for (const name of ["speed", "strength", "ring"]) expect(token(name), name).toBeGreaterThan(0);
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    expect(Number.parseFloat(css.match(/:root \{[^}]*--tmb-hover-highlight-period:\s*([\d.]+)/)?.[1] ?? "NaN"), "period").toBeGreaterThan(0);
     expect(token("lit") + token("strength")).toBeLessThanOrEqual(1);
     expect(rule(".tmb-hover-highlight")).toContain("--tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period))");
     expect(rule(".tmb-hover-highlight-ring")).toMatch(/animation: tmb-hover-highlight-spread calc\(var\(--tmb-hover-highlight-period\) \* 1s\) linear .* infinite;/);
@@ -261,8 +294,8 @@ describe("the hover highlight", () => {
     );
     for (const html of [chart, loading]) {
       expect(html).toContain("data-chart-card");
-      expect(html).not.toContain("tmb-hover-highlight");
-      expect(html).not.toContain("data-hover-highlight-host");
+      expect(html.replace(/<button.*?<\/button>/gs, "")).not.toContain("tmb-hover-highlight");
+      expect(html).toMatch(/^<div data-chart-card=""(?![^>]*data-hover-highlight-host)/);
     }
   });
 
@@ -297,10 +330,20 @@ describe("the hover highlight", () => {
       expect(lit.steps.left.glows[0]!.source).toBe(lit.steps.scrolled.glows[0]!.source);
     });
 
+    test("lights no row that comes under the pointer while the page scrolls, until the page rests", () => {
+      expect(lit.steps.passing.glows.map((g) => [g.top, g.lit])).toEqual([["40px", false]]);
+      expect(lit.steps.nextRow.glows.some((g) => g.top === "80px" && g.lit)).toBe(true);
+    });
+
     test("fades the row it leaves while the next one lights, then drops it", () => {
       expect(lit.steps.nextRow.glows.map((g) => [g.top, g.lit])).toEqual([["40px", false], ["80px", true]]);
       expect(lit.steps.left.glows.map((g) => g.lit)).toEqual([false, false]);
       expect(lit.steps.faded).toEqual({ hidden: true, glows: [] });
+    });
+
+    test("fades the row and lights nothing when the pointer goes to the card's head, nor when the keyboard focuses it", () => {
+      expect(lit.steps.head.glows.map((g) => [g.top, g.lit])).toEqual([["40px", false], ["80px", false]]);
+      expect(lit.steps.headFocused.glows).toEqual([]);
     });
 
     test("lights a row on keyboard focus from its centre, not on a click's focus, and fades on blur", () => {

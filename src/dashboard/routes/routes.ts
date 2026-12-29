@@ -243,7 +243,7 @@ export class DashboardRoutes {
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),
-      "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
+      "/api/gate-decisions": this.read((req) => q.gateDecisions({ search: (param(req, "q") ?? "").trim(), sort: param(req, "sort") ?? "", desc: param(req, "order") !== "asc", offset: offsetOf(req) }, this.repoOf(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.
       "/api/graph/repos": this.read(() => {

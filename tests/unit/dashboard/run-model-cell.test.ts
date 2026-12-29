@@ -14,6 +14,11 @@ type Cell = (row: Record<string, unknown>) => unknown;
 /** A run as the server answers it. */
 const answered = (run: { model: string; requested_model: string | null }) => ({ ...run, ran_another_model: ranAnotherModel(run) });
 const runModelCell = async (): Promise<Cell> => ((await import(COLUMNS)) as { runModelCell: Cell }).runModelCell;
+/** The second line of a run's row in the Runs & Gates list. */
+const runFacts = async () => {
+  const { runRow } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "runRow.tsx"))) as { runRow: (row: Record<string, unknown>) => { facts: ReactElement } };
+  return (row: Record<string, unknown>) => renderToStaticMarkup(runRow(row).facts);
+};
 
 describe("a run row's Model column", () => {
   test.each([
@@ -49,31 +54,32 @@ describe("a run row's Model column", () => {
     for (const none of [null, undefined, ""]) expect(renderToStaticMarkup(cell({ model: null, requested_model: none }) as ReactElement)).toContain("—");
   });
 
-  test("an empty cell says in a tooltip, and to a screen reader, that the model was not recorded, in the run list too; a check's does not", async () => {
+  test("an empty cell says in a tooltip, and to a screen reader, that the model was not recorded", async () => {
     const words = "The model was not recorded for this run";
-    const { RUN_LIST_COLUMNS } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "RunsView.tsx"))) as { RUN_LIST_COLUMNS: Array<{ key: string; cell: Cell }> };
-    const listCell = RUN_LIST_COLUMNS.find((column) => column.key === "model")!.cell;
-    const markup = (cell: Cell, row: Record<string, unknown>) => renderToStaticMarkup(cell(row) as ReactElement);
-    for (const drawn of [markup(await runModelCell(), { model: null }), markup(listCell, { kind: "run", model: null })]) {
-      expect(drawn).toContain(`title="${words}"`);
-      expect(drawn).toContain(`<span class="sr-only">${words}</span>`);
-    }
-    expect(markup(listCell, { kind: "check", model: null })).not.toContain(words);
-    expect(listCell({ kind: "remote_check" })).toBeNull();
-    expect(markup(listCell, { kind: "run", model: "claude-sonnet-5-5" })).not.toContain(words);
+    const drawn = renderToStaticMarkup((await runModelCell())({ model: null }) as ReactElement);
+    expect(drawn).toContain(`title="${words}"`);
+    expect(drawn).toContain(`<span class="sr-only">${words}</span>`);
+  });
+
+  test("the run list's row names the model, and draws none for a run whose model was not recorded, a check or a remote check", async () => {
+    const facts = await runFacts();
+    expect(facts({ kind: "run", role: "worker", model: "claude-sonnet-5-5" })).toMatch(/title="Model".*claude-sonnet-5-5/);
+    for (const kind of ["run", "check", "remote_check"]) expect(facts({ kind, model: null })).not.toContain('title="Model"');
   });
 });
 
 describe("a run row's Host column", () => {
-  test("is its app's logo on the same chip as the role's, then the app's name in words, in the run list too", async () => {
+  test("is its app's logo on the same chip as the role's, then the app's name in words, in the run list too, which draws no host for a row with none", async () => {
     const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: Array<{ key: string; cell: Cell }> };
-    const { RUN_LIST_COLUMNS } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "RunsView.tsx"))) as { RUN_LIST_COLUMNS: Array<{ key: string; cell: Cell }> };
-    for (const columns of [RUN_COLUMNS, RUN_LIST_COLUMNS]) {
-      const shown = (host: string | null) => renderToStaticMarkup(columns.find((column) => column.key === "host")!.cell({ kind: "run", role: "worker", host }) as ReactElement);
+    const facts = await runFacts();
+    const inTable = (host: string | null) => renderToStaticMarkup(RUN_COLUMNS.find((column) => column.key === "host")!.cell({ kind: "run", role: "worker", host }) as ReactElement);
+    const inList = (host: string | null) => /<span title="Host">.*$/.exec(facts({ kind: "check", host }))?.[0] ?? "";
+    for (const shown of [inTable, inList]) {
       expect(shown("claude-code")).toMatch(/<span aria-hidden="true" data-app-logo="claude-code" class="[^"]*size-5/);
       expect(textOf(shown("claude-code"))).toBe("Claude Code");
       expect(textOf(shown("host-quiet"))).toBe("Host Quiet");
-      expect(textOf(shown(null))).toBe("—");
     }
+    expect(textOf(inTable(null))).toBe("—");
+    expect(inList(null)).toBe("");
   });
 });

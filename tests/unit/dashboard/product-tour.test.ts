@@ -19,7 +19,7 @@ const { placePopover, POPOVER_EDGE, POPOVER_GAP } = await load("ui", "tourPlacem
 const { TRAJECTORY_PAGE_NAME, PAGE_NAME } = await load("shared", "help-copy.ts");
 const { MANAGE_LABEL, MANAGED_PAGES } = await load("views", "issues", "ManageMenu.tsx");
 const { ISSUE_TABS } = await load("views", "issues", "IssueList.tsx");
-const { RUN_FILTERS } = await load("views", "runs", "RunsView.tsx");
+const { RUN_TABS } = await load("views", "runs", "RunsView.tsx");
 const { PULL_REQUEST_FILTERS } = await load("views", "pulls", "PullRequestsView.tsx");
 const { MESSAGE_FILTERS } = await load("views", "messages", "index.ts");
 const { PRESET_GROUPS } = await load("ui", "rangePicking.ts");
@@ -40,13 +40,13 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
   live: { source: ["views/live"] },
-  issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/SelectingHeader.tsx", "views/issues/IssueRows.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
+  issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "shared/rows", "views/issues/issueRow.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
   issue: { source: ["IssuePage", "IssueEditor", "Comments", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`).concat(CONTAINER, "views/tasks/TasksSection.tsx"), composed: [TRAJECTORY_PAGE_NAME.runs] },
   pulls: { source: ["views/pulls/PullRequestsView.tsx", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, ...valueNames(PULL_REQUEST_FILTERS.find((f: { key: string }) => f.key === "linked_to"))] },
   pull: { source: ["views/pulls/PullRequestView.tsx", "views/issues/Section.tsx", CONTAINER, "views/tasks/TasksSection.tsx"], composed: [TRAJECTORY_PAGE_NAME.runs] },
-  tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", SIDE_NAV, ...LIST], composed: TRAJECTORY_NAMES },
+  tasks: { source: ["views/tasks/TasksView.tsx", "views/tasks/taskRow.tsx", "shared/rows", SIDE_NAV, ...LIST], composed: TRAJECTORY_NAMES },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx", CONTAINER], composed: [TRAJECTORY_PAGE_NAME.runs] },
-  runs: { source: ["views/runs", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
+  runs: { source: ["views/runs", "shared/rows", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, MODEL_BUTTON, ...valueNames(RUN_TABS)] },
   messages: { source: ["views/messages", ...LIST], composed: [...valueNames(MESSAGE_FILTERS.find((f: { key: string }) => f.key === "state"))] },
   insights: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "ui/SideNav.tsx", "ui/SettingsMenu.tsx", "views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON, ...PRESET_GROUPS] },
   code: { source: ["views/code", "ui/ExpandingSearch.tsx"] },
@@ -178,12 +178,17 @@ describe("the product tours' steps", () => {
     expect(list).toMatch(/<ListHeader[^]*tabs=\{<SegmentedControl data-tour="issue-tabs"/);
   });
 
-  test("the Issues tour says what the head's checkbox does in place of a pin button, and the other lists keep their pin step", () => {
+  test("the tours of Issues, Tasks and Runs & Gates say what the head's checkbox does in place of a pin button", () => {
     const targets = (page: string) => HELP[page]!.map(({ target }) => target);
     expect(targets("issues")).toContain("select-issues");
     expect(targets("issues")).not.toContain("pin");
     expect(HELP["issues"]!.find(({ target }) => target === "select-issues")!.text).toMatch(/change or pin them together/);
-    for (const page of ["tasks", "runs"]) expect(targets(page)).toContain("pin");
+    expect(targets("tasks")).toContain("select-tasks");
+    expect(targets("tasks")).not.toContain("pin");
+    expect(HELP["tasks"]!.find(({ target }) => target === "select-tasks")!.text).toMatch(/pin or unpin them together/);
+    expect(targets("runs")).toContain("select-runs");
+    expect(targets("runs")).not.toContain("pin");
+    expect(HELP["runs"]!.find(({ target }) => target === "select-runs")!.text).toMatch(/pin or unpin them together/);
   });
 
   test("on Issues, one step points at the Manage button and says it opens Milestones, Labels, Types and Sync in a drawer", () => {

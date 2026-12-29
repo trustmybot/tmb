@@ -15,7 +15,6 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const { IssuePage } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "IssuePage.tsx"));
-const { ISSUE_COLUMNS } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "issueColumns.tsx"));
 const { firstLine } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts"));
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -161,15 +160,6 @@ describe("who acted on an issue", () => {
     expect(one.calls).toBeGreaterThan(1);
     expect(many.calls).toBe(one.calls);
   });
-});
-
-test("a narrowing list of issues hides Author and Milestone before Planner, which stands right after Sync", () => {
-  const columns: Array<{ key: string; hideBelow?: string }> = ISSUE_COLUMNS;
-  const keys = columns.map(({ key }) => key);
-  const sync = keys.indexOf("remote_url");
-  expect(keys.slice(sync, sync + 4)).toEqual(["remote_url", "planner", "author", "milestone"]);
-  const hideBelow = (key: string) => columns.find((column) => column.key === key)?.hideBelow;
-  expect({ planner: hideBelow("planner"), author: hideBelow("author"), milestone: hideBelow("milestone") }).toEqual({ planner: "xl", author: "monitor", milestone: "monitor" });
 });
 
 test("an issue's sidebar names each planner behind its tasks, with its app and the app's own id to copy, and shows a dash for none", () => {

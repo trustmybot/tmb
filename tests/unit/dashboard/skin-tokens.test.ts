@@ -6,7 +6,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement } from "react";
+import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 setDefaultTimeout(30_000);
@@ -315,7 +315,6 @@ describe("the dashboard has one green, the logo's teal", () => {
       .filter((f) => f !== PRIMER_FILE && f !== RAIN_FILE)
       .flatMap((f) => coloursIn(code(readFileSync(f, "utf8"))).filter((c) => isGreen(c.rgb)).map((c) => `${path.relative(WEB, f)}: ${c.written}`));
     expect(found).toEqual([]);
-    expect(SKIN).not.toContain("--tmb-green");
   });
 
   test("every green token of Primer's generated file takes the skin's value", () => {
@@ -363,20 +362,47 @@ describe("the dashboard has one green, the logo's teal", () => {
   });
 });
 
-describe("a card over the painting of the starry night", () => {
-  /** The moon's brightest colour in the scan once a card's glass has blurred it. */
-  const MOON = [190, 192, 126];
+describe("what grows with a list is painted without an image, which Chrome would keep a picture of as tall as the list", () => {
+  const IMAGE = /gradient\(|url\(|image/;
+  const background = (selector: string) => /(?<![-\w])background: ([^;]+);/.exec(new RegExp(`\\n  ${selector} \\{([^}]*)\\}`).exec(code(SKIN))![1]!)![1]!;
 
-  test("keeps plain and muted text at 4.5:1 over the moon, from the one scrim token", () => {
+  test("a card is one plain colour, its surface over its veil", () => {
+    expect(background("\\.tmb-card").replace(/\s+/g, " ")).toBe(
+      "light-dark( color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-day), var(--tmb-card-veil)), color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-night), var(--tmb-card-veil)) )",
+    );
+    expect(SKIN).toContain("--tmb-surface-opaque: rgb(from var(--tmb-surface) r g b / 1);");
+    const { day, night } = tokens().get("--tmb-surface")!;
+    expect([share("--tmb-surface-share-day"), share("--tmb-surface-share-night")]).toEqual([rgba(day)[1], rgba(night)[1]]);
+  });
+
+  test("the page is its plain colour, and the fixed backdrop alone draws the glow", () => {
+    expect(background("body")).toBe("var(--tmb-bg)");
+    expect(background("\\.tmb-backdrop")).toBe("var(--tmb-backdrop-fill)");
+    expect(/\.tmb-backdrop \{[^}]*\}/.exec(SKIN)?.[0]).toContain("position: fixed;");
+  });
+
+  test("the pane under every page holds no image", () => {
+    const fills = [...code(SKIN).matchAll(/--tmb-pane-fill: ([^;]+);/g)].map((m) => m[1]!);
+    expect(fills).toHaveLength(3);
+    expect(fills.filter((fill) => IMAGE.test(fill))).toEqual([]);
+  });
+});
+
+describe("a card over the painting of the starry night", () => {
+  /** The brightest pixel of the scan: a card does not blur what is behind it. */
+  const BRIGHTEST = [246, 255, 254];
+
+  test("keeps plain and muted text at 4.5:1 over the painting's brightest pixel, on a veil denser than the painting's scrim", () => {
     const scrim = Number(/--tmb-painting-scrim: (\d+)%;/.exec(SKIN)?.[1]) / 100;
     expect(SKIN).toContain("--tmb-painting-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-painting-scrim));");
-    expect(SKIN.match(/--tmb-card-veil: var\(--tmb-painting-veil\);/g)).toHaveLength(2);
+    expect(SKIN.match(/--tmb-card-veil: var\(--tmb-painting-card-veil\);/g)).toHaveLength(2);
+    const [, own, tint] = /--tmb-painting-card-veil: rgb\(from color-mix\(in srgb, var\(--tmb-bg\) (\d+)%, (rgb\([\d ]+\))\) r g b \/ var\(--tmb-painting-card-fill\)\);/.exec(SKIN)!;
     expect(/\.tmb-card \{[^}]*\}/.exec(SKIN)?.[0]).toContain("var(--tmb-card-veil)");
     expect(/\.tmb-painting::after \{\s*content[^}]*\}/.exec(SKIN)?.[0]).toContain("background: var(--tmb-painting-veil);");
     const t = tokens();
     const [page] = rgba(t.get("--tmb-bg")!.night);
     const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")!.night);
-    const card = over(surface, surfaceAlpha, over(page, scrim, over(page, scrim, MOON)));
+    const card = over(surface, surfaceAlpha, over(over(page, Number(own) / 100, rgba(tint!)[0]), share("--tmb-painting-card-fill"), over(page, scrim, BRIGHTEST)));
     const primer = readFileSync(path.join(WEB, "theme", "primer-tokens.css"), "utf8");
     for (const name of ["--fgColor-default", "--fgColor-muted"]) {
       const text = new RegExp(`\\[data-color-mode="dark"\\][^]*?${name}: (#[0-9a-f]{6});`).exec(primer)![1]!;
@@ -446,16 +472,16 @@ describe("a card over the digital rain", () => {
 });
 
 describe("a card over the aurora by night", () => {
-  /** The aurora's brightest colour once a card's glass has blurred it, measured over 30 seconds. */
-  const CURTAIN = [13, 125, 88];
+  /** The aurora's brightest pixel, a star, sampled on the rendered page over 30 seconds: a card does not blur it. */
+  const BRIGHTEST = [143, 145, 147];
 
-  test("keeps plain and muted text at 4.5:1 over the brightest curtain", () => {
+  test("keeps plain and muted text at 4.5:1 over its brightest pixel", () => {
     expect(SKIN).toContain("--tmb-aurora-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-aurora-card-fill));");
     expect(SKIN.match(/\[data-background="aurora"\] \{\s*--tmb-card-veil: var\(--tmb-aurora-veil\);/g)).toHaveLength(2);
     const t = tokens();
     const [page] = rgba(t.get("--tmb-bg")!.night);
     const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")!.night);
-    const card = over(surface, surfaceAlpha, over(page, share("--tmb-aurora-card-fill"), CURTAIN));
+    const card = over(surface, surfaceAlpha, over(page, share("--tmb-aurora-card-fill"), BRIGHTEST));
     for (const name of ["--fgColor-default", "--fgColor-muted"]) expect(contrast(primerText(name, "dark"), card)).toBeGreaterThanOrEqual(4.5);
   });
 });
@@ -512,7 +538,7 @@ describe("text outside a card, set directly on the background", async () => {
     expect(users).toEqual(["App.tsx"]);
     expect(readFileSync(path.join(WEB, "App.tsx"), "utf8")).toMatch(/<main ref=\{main\} className="tmb-pane /);
     expect(/\.tmb-pane::before \{[^}]*\}/.exec(SKIN)?.[0]).toContain("background: var(--tmb-pane-fill);");
-    const fills = [...SKIN.matchAll(/([^{}]*)\{[^{}]*--tmb-pane-fill: linear-gradient\(var\(--tmb-surface\), var\(--tmb-surface\)\), var\(--tmb-aurora-veil\);/g)].map((m) => m[1]!.trim());
+    const fills = [...SKIN.matchAll(/([^{}]*)\{[^{}]*--tmb-pane-fill: color-mix\(in srgb, var\(--tmb-surface-opaque\) var\(--tmb-surface-share-night\), var\(--tmb-aurora-veil\)\);/g)].map((m) => m[1]!.trim());
     expect(fills).toEqual(['[data-color-mode="dark"][data-background="aurora"]', '[data-color-mode="auto"][data-background="aurora"]']);
   });
 
@@ -687,5 +713,67 @@ describe("a word's help and the product tour", () => {
       for (const name of ["--fgColor-default", "--fgColor-muted"]) expect(contrast(primerText(name, theme), hex(under[mode]))).toBeGreaterThanOrEqual(4.5);
       for (const behind of [[0, 0, 0], [255, 255, 255]]) expect(contrast(primerText("--fgColor-default", theme), over(hex(under[mode]), glass, behind))).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+/** Each class that draws or restyles an underline on hover or focus, such as `hover:underline` or `group-hover:[&_span]:decoration-solid`. */
+const underlinesWhenPointedAt = (text: string) => text.match(/[^\s'"`]*(?:hover|focus)[^\s'"`]*:(?:underline|decoration-)[^\s'"`]*/g) ?? [];
+
+describe("a link that is pointed at or focused", () => {
+  test("the check reads each form of a hover or focus underline, and no class that takes one away", () => {
+    expect(underlinesWhenPointedAt('"text-fg hover:underline focus-visible:underline"')).toEqual(["hover:underline", "focus-visible:underline"]);
+    expect(underlinesWhenPointedAt("'group-hover:underline hover:[&_span]:decoration-solid'")).toEqual(["group-hover:underline", "hover:[&_span]:decoration-solid"]);
+    expect(underlinesWhenPointedAt("'underline hover:no-underline hover:text-fg'")).toEqual([]);
+  });
+
+  test("no source of the dashboard's pages holds a hover or focus underline class", () => {
+    const sources = readdirSync(WEB, { recursive: true, encoding: "utf8" }).filter((file) => /\.(tsx?|css|html)$/.test(file));
+    expect(sources.length).toBeGreaterThan(0);
+    expect(sources.flatMap((file) => underlinesWhenPointedAt(readFileSync(path.join(WEB, file), "utf8")).map((found) => `${file}: ${found}`))).toEqual([]);
+  });
+
+  test("the skin has one highlight for it, which takes the line at rest away, and none of its hover or focus rules draws a line", () => {
+    const rules = [...SKIN.replaceAll(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
+    const pointedAt = rules.filter(({ selector }) => /:hover|:focus/.test(selector));
+    expect(pointedAt.filter(({ body }) => /text-decoration[^;]*(?:underline|solid)/.test(body))).toEqual([]);
+    const highlights = pointedAt.filter(({ body }) => body.includes("background-color: var(--tmb-soft-highlight)"));
+    expect(highlights).toHaveLength(1);
+    for (const link of [".tmb-link:is(", ".tmb-soft-highlight:is(", ".tmb-plain-link:is("]) expect(highlights[0]!.selector).toContain(link);
+    expect(highlights[0]!.body).toContain("text-decoration-line: none;");
+  });
+});
+
+test("a tab group wider than its place scrolls sideways with no scrollbar drawn and fades at the edge that hides more", () => {
+  expect(SKIN).toMatch(/\.tmb-segments \{[^}]*overflow: auto hidden;[^}]*scrollbar-width: none;/);
+  expect(SKIN).toMatch(/\.tmb-segments::-webkit-scrollbar \{\s*display: none;/);
+  expect(SKIN).toMatch(/\.tmb-segments:is\(\[data-more-before\], \[data-more-after\]\) \{\s*mask-image: linear-gradient/);
+});
+
+test("the page tabs of a narrow screen scroll in the same row as a tab group, so no scroll bar stands under them", async () => {
+  const { SideTabRow } = (await import(path.join(WEB, "ui", "SideNav.tsx"))) as { SideTabRow: ComponentType<{ label: string; tabs: unknown[]; active: string; hrefOf: (key: string) => string }> };
+  const row = renderToStaticMarkup(createElement(SideTabRow, { label: "Pages", tabs: [["tasks", "Tasks", () => null]], active: "tasks", hrefOf: (key) => `#/${key}` }));
+  const classes = /<nav[^>]*class="([^"]*)"/.exec(row)![1]!.split(" ");
+  expect(classes).toContain("tmb-segments");
+  expect(classes.filter((name) => name.startsWith("overflow"))).toEqual([]);
+});
+
+describe("glass blurs only what moves behind it", () => {
+  /** The skin's innermost rules, each with its selector. */
+  const rules = [...SKIN.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
+  const blurring = rules.filter(({ body }) => /(?<!-webkit-)backdrop-filter: (?!none)/.test(body)).map(({ selector }) => selector);
+
+  test("no card, list, header, search box or pane holds a backdrop-filter", () => {
+    expect(blurring).toContain(".tmb-glass-bar:is(.tmb-dock, .tmb-tabbar, .tmb-dock-handle > *)");
+    const onThePage = /\.tmb-(?:card|pane|search|row|glass-bar)(?![\w-]|:is\()/;
+    expect(blurring.filter((selector) => onThePage.test(selector))).toEqual([]);
+  });
+
+  test("a label or a settings button has one only while it shows", () => {
+    expect(blurring.filter((selector) => selector.includes(".tmb-glass") && !selector.startsWith(".tmb-glass-bar"))).toEqual([".tmb-glass:not(.tmb-scrollspy-label, [inert] *),\n  .tmb-scrollspy-tick:is(:hover, :focus-visible) .tmb-glass"]);
+  });
+
+  test("a component blurs by a class only over the page, as a dialog's or a drawer's backdrop", () => {
+    const users = SCANNED.filter((f) => /backdrop-blur/.test(code(readFileSync(f, "utf8")))).map((f) => path.relative(WEB, f));
+    expect(users.toSorted()).toEqual(["shared/Dialog.tsx", "shared/Drawer.tsx"]);
   });
 });

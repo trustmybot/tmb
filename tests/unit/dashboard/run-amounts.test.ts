@@ -6,6 +6,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries, type ShownAmount, type TaskAmountTotal } from "../../../src/dashboard/record/index.ts";
+import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
 import type { Actor, Amount, AmountLine, PublishedPrice, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -18,10 +19,21 @@ type Row = Record<string, unknown>;
 // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
 const WEB = path.join(REPO_ROOT, "src", "dashboard", "web");
 const { TaskPage } = await import(path.join(WEB, "views", "tasks", "TaskPage.tsx"));
-const { TASK_COLUMNS } = await import(path.join(WEB, "views", "tasks", "TasksView.tsx"));
-const { RUN_LIST_COLUMNS, runsAndChecks } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
+const { TASK_COLUMNS: TASK_SORT_COLUMNS } = await import(path.join(WEB, "views", "tasks", "taskColumns.ts"));
+const { taskRow } = await import(path.join(WEB, "views", "tasks", "taskRow.tsx"));
+const { listedRow, runRow, runsAndChecks } = await import(path.join(WEB, "views", "runs", "runRow.tsx"));
 const { AmountBreakdown } = await import(path.join(WEB, "shared", "amounts.tsx"));
 const { DataTable } = await import(path.join(WEB, "shared", "DataTable.tsx"));
+
+/** What the Tasks list sorts by, each column showing the figure a task's row draws for it. */
+const TASK_COLUMNS = TASK_SORT_COLUMNS.map((column: { header: string }) => ({
+  ...column,
+  cell: (row: Row) => {
+    const figure = renderToStaticMarkup(taskRow(row).side).split("data-row-figure=").find((part) => part.startsWith(`"${column.header}"`));
+    const html = figure?.slice(figure.indexOf("</svg></span>") + "</svg></span>".length).replace(/<[^>]*$/, "") ?? "";
+    return createElement("span", { dangerouslySetInnerHTML: { __html: html } });
+  },
+}));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
@@ -103,7 +115,10 @@ function columnCells(rows: Row[], columns: Array<{ key: string }>, column: strin
 const amountCells = (rows: Row[], columns: Array<{ key: string }>, desc?: boolean) => columnCells(rows, columns, "amount", desc);
 /** A mark's words for a screen reader are left out: "est." stands for them. */
 const textOf = (html: string) => html.replace(/<span class="sr-only"> estimate<\/span>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-const runCells = (desc?: boolean, checks: Row[] = []) => amountCells(runsAndChecks(queries.runs(100), checks), RUN_LIST_COLUMNS, desc);
+/** What stands at the right of a run's row in Runs & Gates: its tokens, then its amount. */
+const sideOf = (row: Row) => renderToStaticMarkup(createElement("div", null, runRow(row).side)).replaceAll("&#x27;", "'");
+const amountIn = (row: Row) => textOf(sideOf(row)).replace(/^not measured /, "");
+const runAmounts = () => (runsAndChecks(queries.runs(100), []) as Row[]).map(amountIn);
 
 describe("a stored amount as the reads answer it", () => {
   test("adds the lines of one currency, keeps both ends of a range, and never adds two currencies", () => {
@@ -255,19 +270,19 @@ describe("the reviews of a task's feature branch", () => {
   });
 });
 
-describe("the Amount column of Runs & Gates", () => {
-  test("stands right after Tokens, and a pinned run holds the same amount", () => {
-    const keys = RUN_LIST_COLUMNS.map(({ key }: { key: string }) => key);
-    expect(keys[keys.indexOf("tokens") + 1]).toBe("amount");
+describe("the amount of a run in Runs & Gates", () => {
+  test("stands right after its tokens, and a pinned run holds the same amount", () => {
     const id = run(whole(line(1)));
+    expect(textOf(sideOf(runsAndChecks(queries.runs(1), [])[0]))).toBe("not measured USD 1.00 est.");
     store.recordSettingChange({ kind: "human" }, { key: "pins.runs", repo: null, oldValue: null, newValue: JSON.stringify([{ kind: "run", id, at: STARTED }]) });
     expect(queries.pins("runs").pins.map((pin) => pin.row.amount)).toEqual([queries.runs(1)[0]!.amount]);
   });
 
-  test("says not priced, never zero, for a run with no amount and one with no priced line, and that it does not apply to a check run", () => {
+  test("says not priced, never zero, for a run with no amount and one with no priced line, and nothing for a check run", () => {
     run(null);
     run(NOTHING_PRICED);
-    expect(runCells(undefined, [{ id: "c", started_at: STARTED, ended_at: STARTED, result: "passed", commands: [] }])).toEqual(["not priced", "not priced", "not applicable to a check run"]);
+    expect(runAmounts()).toEqual(["not priced", "not priced"]);
+    expect(runRow(runsAndChecks([], [{ id: "c", started_at: STARTED, ended_at: STARTED, result: "passed", commands: [] }])[0]).side).toBeNull();
   });
 
   test("writes the currency's code, a range, the word partial, and an amount under a cent as more than zero", () => {
@@ -275,23 +290,24 @@ describe("the Amount column of Runs & Gates", () => {
     run({ lines: [line(2)], missing: [EARLY] });
     run(whole(line(1.2, { high: 3.4 })));
     run(whole(line(3.7095988)));
-    expect(runCells()).toEqual(["USD 3.71 est.", "USD 1.20 to 3.40 est.", "USD 2.00 est. partial", "USD 0.0012 est."]);
+    expect(runAmounts()).toEqual(["USD 3.71 est.", "USD 1.20 to 3.40 est.", "USD 2.00 est. partial", "USD 0.0012 est."]);
   });
 
   test("keeps a currency, its figure and est. on one line, and lets a range wrap only before its high end", () => {
     const id = task();
     run(whole(line(1.29)), id);
     run(whole(line(1.2, { high: 3.4 })), id);
-    const partsIn = (rows: Row[], columns: Array<{ key: string }>) =>
-      [...renderToStaticMarkup(createElement(DataTable, { rows, columns, filter: false })).matchAll(/<span data-amount-part="true" class="whitespace-nowrap">(.*?)<\/span> /gs)].map(([part]) => textOf(part));
-    expect(partsIn(runsAndChecks(queries.runs(100), []), RUN_LIST_COLUMNS)).toEqual(["USD 1.20", "to 3.40 est.", "USD 1.29 est."]);
-    expect(partsIn(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 2.49", "to 4.69 est."]);
+    const partsIn = (html: string) =>
+      [...html.matchAll(/<span data-amount-part="true" class="whitespace-nowrap">(.*?)<\/span> /gs)].map(([part]) => textOf(part));
+    expect(partsIn(runsAndChecks(queries.runs(100), []).map(sideOf).join(""))).toEqual(["USD 1.20", "to 3.40 est.", "USD 1.29 est."]);
+    expect(partsIn(renderToStaticMarkup(createElement(DataTable, { rows: queries.tasks(), columns: TASK_COLUMNS, filter: false })))).toEqual(["USD 2.49", "to 4.69 est."]);
   });
 
   test("sorts by currency, then by the low end and the high end, with runs not priced last in both directions", () => {
     for (const amount of [whole(line(10)), null, whole(line(2)), whole(line(2, { high: 3 })), NOTHING_PRICED, whole(line(50, { currency: "CNY" }))]) run(amount);
-    expect(runCells(false)).toEqual(["CNY 50.00 est.", "USD 2.00 est.", "USD 2.00 to 3.00 est.", "USD 10.00 est.", "not priced", "not priced"]);
-    expect(runCells(true)).toEqual(["USD 10.00 est.", "USD 2.00 to 3.00 est.", "USD 2.00 est.", "CNY 50.00 est.", "not priced", "not priced"]);
+    const inOrder = (desc: boolean) => queries.runList({ filters: NO_RUN_FILTERS, sort: { key: "amount", desc }, offset: 0 }).rows.map((entry) => amountIn(listedRow(entry)));
+    expect(inOrder(false)).toEqual(["CNY 50.00 est.", "USD 2.00 est.", "USD 2.00 to 3.00 est.", "USD 10.00 est.", "not priced", "not priced"]);
+    expect(inOrder(true)).toEqual(["USD 10.00 est.", "USD 2.00 to 3.00 est.", "USD 2.00 est.", "CNY 50.00 est.", "not priced", "not priced"]);
   });
 });
 
@@ -299,10 +315,7 @@ describe("where an amount comes from", () => {
   const LIST_PRICES = "these tokens at the vendor's list prices.";
   const billed = (id: string, billing: "api" | "subscription") => db.query("UPDATE runs SET billing = ? WHERE id = ?").run(billing, id);
   const reports = (id: string, amount: number) => db.query("UPDATE runs SET host_report = ? WHERE id = ?").run(JSON.stringify({ vendorReportedCost: { amount, currency: "USD" } }), id);
-  const cellHtml = (column = "amount") => {
-    const { cell } = RUN_LIST_COLUMNS.find(({ key }: { key: string }) => key === column) as { cell: (row: Row) => never };
-    return renderToStaticMarkup(cell(runsAndChecks(queries.runs(1), [])[0]!)).replaceAll("&#x27;", "'");
-  };
+  const cellHtml = () => sideOf(runsAndChecks(queries.runs(1), [])[0]);
   const breakdownOf = () => {
     const [row] = queries.runs(1);
     return renderToStaticMarkup(createElement(AmountBreakdown, { amount: row!.amount, cost: row!.cost })).replaceAll("&#x27;", "'");
@@ -318,7 +331,7 @@ describe("where an amount comes from", () => {
     ] as const;
     for (const { billing, cell, source } of cases) {
       if (billing !== null) billed(id, billing);
-      expect(runCells()).toEqual([cell]);
+      expect(runAmounts()).toEqual([cell]);
       expect(cellHtml()).toContain(`title="USD 3.07\n${source}"`);
       expect(cellHtml().includes('<span class="sr-only"> estimate</span>')).toBe(billing !== "api");
       expect(sourceLine()).toBe(source);
@@ -349,7 +362,7 @@ describe("where an amount comes from", () => {
   test("a vendor's cost stands beside tmb's own figure, which stays the cell's", () => {
     const id = run(whole(line(3.07)));
     reports(id, 1.2);
-    expect(runCells()).toEqual(["USD 3.07 est."]);
+    expect(runAmounts()).toEqual(["USD 3.07 est."]);
     expect(textOf(breakdownOf())).toContain("USD 3.07 est. The vendor reported USD 1.20 for this run.");
   });
 
@@ -359,7 +372,7 @@ describe("where an amount comes from", () => {
     for (const amount of [null, NOTHING_PRICED]) {
       const own = run(amount, id);
       reports(own, 1.2);
-      expect(runCells()[0]).toBe("USD 1.20 reported by the vendor");
+      expect(runAmounts()[0]).toBe("USD 1.20 reported by the vendor");
       expect(textOf(breakdownOf())).toStartWith("This figure is reported by the vendor; tmb has none of its own for this run. USD 1.20 reported by the vendor");
       expect(breakdownOf()).not.toContain("The vendor reported");
     }
@@ -384,11 +397,10 @@ describe("where an amount comes from", () => {
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 3.00"]);
   });
 
-  test("the heading of each Amount column explains the three sources", () => {
-    for (const columns of [RUN_LIST_COLUMNS, TASK_COLUMNS]) {
-      const { title } = columns.find(({ key }: { key: string }) => key === "amount");
-      for (const words of ["computed", '"est."', '"reported by the vendor"']) expect(title).toContain(words);
-    }
+  test("the heading of the Tasks page's Amount column, and a run's amount on hover, explain the three sources", () => {
+    run(null);
+    const { title } = TASK_COLUMNS.find(({ key }: { key: string }) => key === "amount");
+    for (const explained of [title, cellHtml().replaceAll("&quot;", '"')]) for (const words of ["computed", '"est."', '"reported by the vendor"']) expect(explained).toContain(words);
   });
 });
 

@@ -14,7 +14,7 @@ export const badge = (key: string) => (r: Row) => <Badge value={r[key]} />;
 export const time = (key: string) => (r: Row) => <span className="text-fg-muted"><RelativeTime value={r[key]} /></span>;
 
 export const ENTITY_LINK =
-  'rounded-sm text-inherit hover:text-accent hover:underline focus-visible:text-accent focus-visible:underline focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
+  'tmb-plain-link rounded-sm text-inherit hover:text-accent focus-visible:text-accent focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
 
 export type EntityKind = 'task' | 'issue' | 'pull_request';
 
@@ -29,15 +29,6 @@ export function hrefFor(kind: EntityKind, id: unknown): string {
 
 /** A row's author. */
 export const authorCell = (r: Row) => <AuthorCell author={authorOf(r)} />;
-
-export const entityLink = (kind: EntityKind, idKey: string, labelKey: string = idKey) => (r: Row) =>
-  r[idKey] === null || r[idKey] === undefined || r[idKey] === '' ? (
-    <span className="text-fg-muted">—</span>
-  ) : (
-    <a href={hrefFor(kind, r[idKey])} className={ENTITY_LINK} onClick={(e) => e.stopPropagation()}>
-      {String(r[labelKey] ?? '')}
-    </a>
-  );
 
 export function Sha({ sha }: { sha: unknown }) {
   const full = sha === null || sha === undefined ? '' : String(sha);
@@ -72,9 +63,11 @@ export function durationText(ms: number): string {
 }
 
 /** A run's total over every kind of token, with each kind in the title, or "not measured". */
-export const runTokensCell = (r: Row) => {
-  return <TokenFigure total={runTokenTotal(r)} note={runUsage(r)?.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />;
-};
+export const RunTokens = ({ run }: { run: Row }) => (
+  <TokenFigure total={runTokenTotal(run)} note={runUsage(run)?.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />
+);
+
+export const runTokensCell = (r: Row) => <RunTokens run={r} />;
 
 /** Tokens per model as one input + output total, with each model's split in the title, or "not measured". */
 export const modelTokensCell = (key: string) => (r: Row) => {
@@ -122,19 +115,17 @@ const hostCell = (r: Row) => {
   return host ? <AppName host={host} /> : MUTED_DASH;
 };
 
-export const TASK_TITLE_COLUMN: Column = { key: 'task_title', header: 'Task', cell: entityLink('task', 'task_id', 'task_title'), truncate: true };
-
+/** An agent run's facts, as a task's timeline lists them. */
 export const RUN_COLUMNS: Column[] = [
   { key: 'role', header: 'Role', cell: (r) => <AuthorCell author={runAuthor(r)} /> },
   { key: 'outcome', header: 'Status', cell: endedBadge('outcome', 'ended') },
-  TASK_TITLE_COLUMN,
-  { key: 'host', header: 'Host', cell: hostCell, hideBelow: 'md' },
+  { key: 'host', header: 'Host', cell: hostCell },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
-  { key: 'ended_at', header: 'Ended', cell: time('ended_at'), hideBelow: 'sm' },
-  { key: 'model', header: 'Model', cell: runModelCell, truncate: true, hideBelow: 'sm' },
-  { key: 'runner', header: 'Runner', cell: textCell('runner'), truncate: true, hideBelow: 'md' },
+  { key: 'ended_at', header: 'Ended', cell: time('ended_at') },
+  { key: 'model', header: 'Model', cell: runModelCell },
+  { key: 'runner', header: 'Runner', cell: textCell('runner') },
   { key: 'tokens', header: 'Tokens', cell: runTokensCell },
-  { key: 'duration', header: 'Duration', cell: runDurationCell, hideBelow: 'sm' },
-  { key: 'tool_calls', header: 'Tool calls', cell: (r) => (typeof r['tool_calls'] === 'number' ? count(r['tool_calls']) : MUTED_DASH), hideBelow: 'md' },
-  { key: 'stop_cause', header: 'Stop cause', cell: textCell('stop_cause'), hideBelow: 'md' },
+  { key: 'duration', header: 'Duration', cell: runDurationCell },
+  { key: 'tool_calls', header: 'Tool calls', cell: (r) => (typeof r['tool_calls'] === 'number' ? count(r['tool_calls']) : MUTED_DASH) },
+  { key: 'stop_cause', header: 'Stop cause', cell: textCell('stop_cause') },
 ];

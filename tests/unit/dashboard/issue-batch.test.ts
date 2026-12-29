@@ -9,6 +9,8 @@ import type { ApiError as ApiErrorClass, BatchChange, BatchResult, ChosenChange,
 import type { SelectStep, SelectView } from "./issue-filters-render.ts";
 import { valuesToSend } from "../../../src/dashboard/web/api/issueWrites.ts";
 
+type Result = BatchResult<BatchChange>;
+type Chosen = ChosenChange<BatchChange>;
 type Selected = { ids: ReadonlySet<string>; last: string | null };
 type SelectionModule = {
   NONE_SELECTED: Selected;
@@ -22,13 +24,13 @@ setDefaultTimeout(30_000);
 // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { alreadyHolds, ApiError, runBatch } = (await import(path.join(WEB, "api", "index.ts"))) as { alreadyHolds: typeof AlreadyHolds; ApiError: typeof ApiErrorClass; runBatch: typeof RunBatch };
-const { heldBy, NONE_SELECTED, onlyShown, pressed } = (await import(path.join(WEB, "views", "issues", "selection.ts"))) as SelectionModule;
-const { applyName, resultWords, selectedWords } = (await import(path.join(WEB, "views", "issues", "batchWords.ts"))) as { applyName(count: number): string; resultWords(result: BatchResult): string[]; selectedWords(selected: number, toSave: number): string };
+const { heldBy, NONE_SELECTED, onlyShown, pressed } = (await import(path.join(WEB, "shared", "rows", "selection.ts"))) as SelectionModule;
+const { applyName, resultWords, selectedWords } = (await import(path.join(WEB, "shared", "rows", "batchWords.ts"))) as { applyName(count: number, noun: string): string; resultWords(result: Result, noun: string): string[]; selectedWords(selected: number, toSave: number): string };
 type Collected = ReadonlyMap<string, IssueChanges>;
-const { changeWords, collect, pinnedAfter, withChanges } = (await import(path.join(WEB, "views", "issues", "collected.ts"))) as {
+const { pinnedAfter } = (await import(path.join(WEB, "shared", "rows", "index.ts"))) as { pinnedAfter(isPinned: boolean, changes: IssueChanges | undefined): boolean };
+const { changeWords, collect, withChanges } = (await import(path.join(WEB, "views", "issues", "collected.ts"))) as {
   changeWords(changes: IssueChanges): string[];
   collect(collected: Collected, issues: readonly Row[], change: BatchChange, isPinned: (issue: Row) => boolean): Collected;
-  pinnedAfter(isPinned: boolean, changes: IssueChanges | undefined): boolean;
   withChanges(issue: Row, changes: IssueChanges | undefined): Row;
 };
 const { choicesOfAll } = (await import(path.join(WEB, "views", "issues", "repoChoices.ts"))) as { choicesOfAll(repos: IssueOptions[], field: string, onRemoteOnly: boolean): { value: string }[] };
@@ -128,9 +130,9 @@ describe("collecting changes", () => {
 });
 
 describe("sending the changes", () => {
-  const issues = ["a", "b", "c", "d", "e", "f"].map((id): IssueChanges => ({ issue: issue(id), chosen: [{ change: HIGH, over: issue(id) }] }));
+  const issues = ["a", "b", "c", "d", "e", "f"].map((id): IssueChanges => ({ row: issue(id), chosen: [{ change: HIGH, over: issue(id) }] }));
   const waits = (state: string) => new ApiError(409, { error: "refused", message: "kept", pending: [{ id: "p", field: "priority", value: "high", state, askedAt: "" }] });
-  const idOf = ({ over }: ChosenChange) => String(over["id"]);
+  const idOf = ({ over }: Chosen) => String(over["id"]);
 
   test("sends at most four issues at a time and tells how far it is", async () => {
     let [running, most] = [0, 0];
@@ -151,14 +153,14 @@ describe("sending the changes", () => {
 
   test("tells apart what is changed, what waits for GitHub and what failed, in the list's order", async () => {
     const answers: Record<string, Error> = { a: new Error("no answer"), b: waits("waiting"), d: waits("conflict"), e: new ApiError(409, { error: "conflict", message: "GitHub holds low", conflicts: [{ field: "priority" }] }), f: new ApiError(409, { error: "stale", message: "Changed elsewhere." }) };
-    const send = async (chosen: ChosenChange) => {
+    const send = async (chosen: Chosen) => {
       const error = answers[idOf(chosen)];
       if (error) throw error;
     };
     const result = await runBatch(issues, send, () => {});
     expect([result.changed, result.waiting]).toEqual([1, 1]);
-    expect(result.failed.map(({ issue, reasons }) => [issue["id"], reasons])).toEqual([["a", ["no answer"]], ["d", ["kept"]], ["e", ["GitHub holds low"]], ["f", ["Changed elsewhere. Choose the value again to set it over the one held now."]]]);
-    expect(resultWords(result)).toEqual(["Changed 1 issue", "1 waits for GitHub", "4 not changed"]);
+    expect(result.failed.map(({ row, reasons }) => [row["id"], reasons])).toEqual([["a", ["no answer"]], ["d", ["kept"]], ["e", ["GitHub holds low"]], ["f", ["Changed elsewhere. Choose the value again to set it over the one held now."]]]);
+    expect(resultWords(result, "issue")).toEqual(["Changed 1 issue", "1 waits for GitHub", "4 not changed"]);
   });
 
   test("an issue's changes go one after the other, and only those that failed are kept", async () => {
@@ -166,7 +168,7 @@ describe("sending the changes", () => {
     const sent: unknown[] = [];
     const over = issue("a");
     const { changed, failed } = await runBatch(
-      [{ issue: over, chosen: [HIGH, TYPE].map((change) => ({ change, over })) }],
+      [{ row: over, chosen: [HIGH, TYPE].map((change) => ({ change, over })) }],
       async ({ change }) => {
         sent.push(change);
         if (change === HIGH) throw new Error("refused");
@@ -174,13 +176,13 @@ describe("sending the changes", () => {
       () => {},
     );
     expect(sent).toEqual([HIGH, TYPE]);
-    expect([changed, failed]).toEqual([0, [{ issue: over, chosen: [{ change: HIGH, over }], reasons: ["refused"] }]]);
+    expect([changed, failed]).toEqual([0, [{ row: over, chosen: [{ change: HIGH, over }], reasons: ["refused"] }]]);
   });
 
   test("an issue is pinned only once those to unpin have made room", async () => {
     const order: string[] = [];
-    const pin = (id: string, pins: boolean): IssueChanges => ({ issue: issue(id), chosen: [{ change: { kind: "pin", pin: pins }, over: issue(id) }] });
-    const send = async (chosen: ChosenChange) => {
+    const pin = (id: string, pins: boolean): IssueChanges => ({ row: issue(id), chosen: [{ change: { kind: "pin", pin: pins }, over: issue(id) }] });
+    const send = async (chosen: Chosen) => {
       if (idOf(chosen) === "old") await Bun.sleep(5);
       order.push(idOf(chosen));
     };
@@ -189,9 +191,9 @@ describe("sending the changes", () => {
   });
 
   test("the result leaves out what is zero, and Apply is named by how many issues it changes", () => {
-    const words = (changed: number, waiting: number, failed: number) => resultWords({ changed, waiting, failed: Array(failed).fill({}) as BatchResult["failed"] }).join(", ");
+    const words = (changed: number, waiting: number, failed: number) => resultWords({ changed, waiting, failed: Array(failed).fill({}) as Result["failed"] }, "issue").join(", ");
     expect([words(2, 0, 0), words(0, 1, 0), words(0, 2, 1), words(0, 0, 1)]).toEqual(["Changed 2 issues", "1 issue waits for GitHub", "2 issues wait for GitHub, 1 not changed", "1 issue not changed"]);
-    expect([0, 1, 2].map(applyName)).toEqual(["No changes to apply", "Apply changes to 1 issue", "Apply changes to 2 issues"]);
+    expect([0, 1, 2].map((count) => applyName(count, "issue"))).toEqual(["No changes to apply", "Apply changes to 1 issue", "Apply changes to 2 issues"]);
   });
 });
 
@@ -210,21 +212,49 @@ test("the selected words say how many issues are to be saved, and nothing of it 
   expect([selectedWords(3, 0), selectedWords(3, 2), selectedWords(0, 1)]).toEqual(["3 selected", "3 selected · 2 to save", "0 selected · 1 to save"]);
 });
 
-test("the head's checkbox, before and while selecting, Apply and Cancel are squares of one size, whatever the number of changes, and a row's checkbox stays small", async () => {
-  const { SelectIssues } = await import(path.join(WEB, "views", "issues", "SelectingHeader.tsx"));
-  const { SelectBox } = await import(path.join(WEB, "views", "issues", "SelectBox.tsx"));
-  const SQUARE = ["size-(--tmb-bar-square)!", "min-h-0!", "rounded-chip!", "border!", "p-0!"];
-  const controls = (isOn: boolean, changed: number) => {
+describe("the head's controls while selecting", () => {
+  const head = async (isOn: boolean, changed: number) => {
+    const { SelectRows } = await import(path.join(WEB, "shared", "rows", "useSelecting.tsx"));
     const changing = { selection: { ...NONE_SELECTED, isOn }, collected: { changes: new Map(Array.from({ length: changed }, (_, i) => [String(i), {}])) }, batch: { progress: null, result: null } };
-    const html = renderToStaticMarkup(createElement(SelectIssues, { ...changing, showing: [], box: { current: null } } as object));
-    return [...html.matchAll(/<(?:input|button)[^>]*? class="([^"]*)"/g)].map(([, classes]) => SQUARE.filter((name) => classes!.split(" ").includes(name)));
+    return renderToStaticMarkup(createElement(SelectRows, { ...changing, noun: "issue", showing: [], box: { current: null } } as object));
   };
-  expect(controls(false, 0)).toEqual([SQUARE]);
-  for (const changed of [0, 1, 120]) expect(controls(true, changed)).toEqual([SQUARE, SQUARE, SQUARE]);
-  expect(renderToStaticMarkup(createElement(SelectBox, { name: "Select a", held: "none" } as object))).toMatch(/class="[^"]*\bsize-4\b/);
-  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-  expect(css).toContain("--tmb-bar-square: 1.5rem;");
-  expect(/\.tmb-select-box:indeterminate::before \{([^}]*)\}/.exec(css)![1]).toMatch(/width: [\d.]+%;\s+height: [\d.]+%;/);
+  const classesOf = (html: string, tag: string) => [...html.matchAll(new RegExp(`<${tag}[^>]*? class="([^"]*)"`, "g"))].map(([, classes]) => classes!.trim().split(/\s+/));
+
+  test("the head's checkbox, the rows' and the icons of Apply and Cancel share one size", async () => {
+    const { SelectBox } = await import(path.join(WEB, "shared", "rows", "SelectBox.tsx"));
+    const boxLook = (html: string) => /<input[^>]*>/.exec(html)![0].match(/(?:class|style)="[^"]*"/g);
+    const onRow = boxLook(renderToStaticMarkup(createElement(SelectBox, { name: "Select a", held: "none" } as object)));
+    expect(onRow).toContain('style="width:16px;height:16px"');
+    for (const isOn of [false, true]) expect(boxLook(await head(isOn, 0))).toEqual(onRow);
+    expect([...(await head(true, 1)).matchAll(/<svg[^>]*? width="(\d+)"/g)].map(([, width]) => width)).toEqual(["16", "16"]);
+  });
+
+  test("Apply and Cancel are one glass group of the head's own buttons, Apply in the text colour once there is something to save, and the checkbox's press area is as high", async () => {
+    const { BAR_BUTTON, BAR_GROUP } = (await import(path.join(WEB, "shared", "filters", "index.ts"))) as Record<string, string>;
+    const button = BAR_BUTTON!.split(" ");
+    expect(classesOf(await head(true, 0), "div")[1]).toEqual(BAR_GROUP!.split(" "));
+    expect(classesOf(await head(true, 0), "button")).toEqual([button, button]);
+    for (const changed of [1, 120]) expect(classesOf(await head(true, changed), "button")).toEqual([[...button, "text-fg!"], button]);
+    expect(classesOf(await head(true, 0), "label")[0]).toContain("size-(--tmb-bar-control)");
+  });
+
+  test("Apply and Cancel follow the checkbox, and only while selecting", async () => {
+    const names = (html: string) => [...html.matchAll(/<(?:input|button)[^>]*? aria-label="([^"]*)"/g)].map(([, name]) => name);
+    expect(names(await head(false, 0))).toEqual(["Select issues"]);
+    expect(await head(false, 0)).not.toContain("tmb-control");
+    expect(names(await head(true, 0))).toEqual(["Select all issues shown", "No changes to apply", "Cancel"]);
+  });
+
+  test("no checkbox holds a check mark: checked is filled, unchecked is hollow, and some selected is a dash in a hollow box", () => {
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    const rules = [...css.matchAll(/(\.tmb-select-box[^{}]*)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors!.split(",").map((selector) => selector.trim()), body: body! }));
+    const drawn = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map(({ body }) => body).join("");
+    expect(drawn(".tmb-select-box")).toContain("background: transparent;");
+    expect(drawn(".tmb-select-box:checked")).toContain("background: var(--tmb-teal);");
+    expect(drawn(".tmb-select-box:indeterminate")).not.toContain("background");
+    expect(rules.flatMap(({ selectors }) => selectors).filter((selector) => selector.includes("::"))).toEqual([".tmb-select-box:indeterminate::before"]);
+    expect(drawn(".tmb-select-box:indeterminate::before")).toMatch(/width: 8px;\s+height: 2px;/);
+  });
 });
 
 test("a click on a row while a change's menu is open only closes the menu", async () => {
@@ -253,17 +283,6 @@ test("labels ticked are kept as the menu closes by a click outside, Tab, Enter o
   const dropped = { menu: [], changes: [], count: "1 selected", sent: [] };
   expect(await closedBy({ key: "Escape" })).toEqual(dropped);
   expect(await closedBy({ key: "Escape" }, { menu: LABELS, items: [] }, { outside: true })).toEqual(dropped);
-});
-
-test("the head's checkbox, Apply and Cancel stand one gap apart, with more room after the last of them", async () => {
-  const { SelectIssues } = await import(path.join(WEB, "views", "issues", "SelectingHeader.tsx"));
-  const changing = { selection: { ...NONE_SELECTED, isOn: true }, collected: { changes: new Map() }, batch: { progress: null, result: null } };
-  const html = renderToStaticMarkup(createElement(SelectIssues, { ...changing, showing: [], box: { current: null } } as object));
-  const [group, box, ...controls] = [...html.matchAll(/<(?:div|input|button)[^>]*? class="([^"]*)"/g)].map(([, classes]) => classes!.split(" "));
-  expect(group).toEqual(expect.arrayContaining(["gap-1.5", "in-data-[list-header=compact]:gap-1", "pr-1.5"]));
-  expect(controls).toHaveLength(3);
-  expect(box!.filter((name) => /(^|:)(p|px|pr|pe)-/.test(name))).toEqual([]);
-  expect([box!, ...controls].flat().filter((name) => /(^|:)-?m[xlres]?-/.test(name))).toEqual([]);
 });
 
 test("several repos offer only the values all of them have, and a mirrored issue only GitHub's milestones", () => {

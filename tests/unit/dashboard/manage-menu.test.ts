@@ -62,7 +62,7 @@ describe("the Manage button", () => {
 
   test("is as wide as it is tall, like the other icon-only buttons on the list's bar", () => {
     const classes = /<button\b[^>]*\bclass="([^"]*)"/.exec(markup())![1]!.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(["h-(--tmb-bar-control)", "min-w-(--tmb-bar-control)"]));
+    expect(classes).toEqual(expect.arrayContaining(["h-(--tmb-bar-button)", "min-w-(--tmb-bar-button)"]));
   });
 
   test("comes after the New issue button in the Issues page's actions", () => {

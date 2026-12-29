@@ -20,6 +20,8 @@ export interface FilterField {
   /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one or several, such as its kind or its billings, and any one chosen keeps it. */
   multi?: boolean | 'any';
   name?: (value: string) => string;
+  /** Names the choice of every value where "Any" and the label do not read as short plain words, such as "Any link". */
+  anyName?: string;
   /** What the list's rows draw for a value, such as its icon, shown beside its name, which says it in words; null for a value with none. */
   mark?: (value: string) => ReactNode;
   /** Offers the rows that hold no value under this name, such as "No milestone". */
@@ -52,6 +54,8 @@ export interface NumberField {
 /** One field a list's tabs choose by: always exactly one of `order`, whose first is the tab an address that names none opens. */
 export interface TabField extends FilterField {
   order: readonly [string, ...string[]];
+  /** The tab that holds the rows of all the others, which an address that names several of them opens. */
+  all?: string;
 }
 
 export type ListField = FilterField | NumberField;
@@ -99,6 +103,9 @@ export function valueName(field: ListField, value: string): string {
   return value === NO_VALUE ? (field.noneLabel ?? `No ${field.label.toLowerCase()}`) : (field.name?.(value) ?? value);
 }
 
+/** The name of the choice that leaves the field unfiltered. */
+export const anyName = ({ anyName: own, label }: FilterField): string => own ?? `Any ${label.toLowerCase()}`;
+
 export function chosenValues(params: URLSearchParams, field: ListField): string[] {
   if (isNumberField(field)) {
     const above = wholeNumber(params.get(field.key) ?? '');
@@ -111,8 +118,9 @@ export function chosenValues(params: URLSearchParams, field: ListField): string[
 
 /** The tab the address opens: the first one when it names none of them. */
 export function chosenTab(params: URLSearchParams, tabs: TabField): string {
-  const named = params.getAll(tabs.key);
-  return tabs.order.find((v) => named.includes(v)) ?? tabs.order[0];
+  const inAddress = params.getAll(tabs.key);
+  const named = tabs.order.filter((v) => inAddress.includes(v));
+  return (named.length > 1 ? tabs.all : undefined) ?? named[0] ?? tabs.order[0];
 }
 
 /** Each tab with how many rows it holds under every filter in force. */
@@ -180,11 +188,11 @@ export function facetOptions(rows: readonly Row[], fields: readonly ListField[],
     .sort((a, b) => rank(a.value) - rank(b.value) || (field.order ? 0 : (b.count ?? 0) - (a.count ?? 0)) || a.name.localeCompare(b.name));
 }
 
-/** The values a dependent filter offers: those of `field` that occur in a row under the other fields' filters, and any chosen. */
+/** The values a dependent filter offers: those of `field` that occur in a row under the other fields' filters, any chosen, and each one `offered`, as the rows read cannot rule it out. */
 export const occurringOptions = (rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] =>
-  facetOptions(rows, fields, choice, field).filter((o) => (o.count ?? 0) > 0 || (choice[field.key] ?? []).includes(o.value));
+  facetOptions(rows, fields, choice, field).filter((o) => (o.count ?? 0) > 0 || (choice[field.key] ?? []).includes(o.value) || field.offered?.includes(o.value));
 
-/** Two filters a reader narrows together, by their keys: they share one button in the filter bar, which opens a wheel picker for each. */
+/** Two filters a reader narrows together, by their keys: they share one button in a list's header, which opens a wheel picker for each. */
 export type FilterPair = readonly [string, string];
 
 export type PairedFields = readonly [FilterField, FilterField];
@@ -199,12 +207,5 @@ export interface SharedMark {
 
 /** A list header's filters by wheel picker: one, or a pair with the one icon its button shows. */
 export type FilterWheels = { keys: readonly [string] } | ({ keys: FilterPair; icon: FieldIcon } & SharedMark);
-
-/** The declared pairs whose two filters are both among `offered`. */
-export const pairedFields = (offered: readonly ListField[], pairs: readonly FilterPair[]): readonly PairedFields[] =>
-  pairs.flatMap((keys) => {
-    const [first, second] = keys.map((key) => offered.find((f): f is FilterField => f.key === key && !isNumberField(f)));
-    return first && second ? [[first, second] as const] : [];
-  });
 
 export type ChoiceChange = readonly [field: ListField, values: string[]];

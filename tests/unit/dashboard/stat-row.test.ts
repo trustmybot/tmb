@@ -47,6 +47,13 @@ describe("the Overview's stat labels", () => {
     }
   });
 
+  test("the totals are one highlight's host, and each tile a row of it", () => {
+    const html = renderToStaticMarkup(createElement(StatRow, { summary: SUMMARY, runs: RUNS }));
+    expect(html).toMatch(/<nav [^>]*data-hover-highlight-host="rows"/);
+    expect(html.match(/<a [^>]*data-hover-highlight-row=""/g)).toHaveLength(LABELS.length);
+    expect(html.match(/class="tmb-hover-highlight"/g)).toHaveLength(1);
+  });
+
   test("Agents Running counts the runs the Live page counts as running, not every run with no end", () => {
     const work: LiveWork = { project: "shop", frozen: null, tasks_in_no_pull_request: 0, sessions: [], runs: RUNS, tasks: [], last_run_at: null };
     const live = tile(renderToStaticMarkup(createElement(Live, { work })), "Runs Running");

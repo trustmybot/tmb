@@ -5,12 +5,16 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
-import { refusedWords } from "../../../src/dashboard/web/views/issues/refusedWords.ts";
+import type { AnsweredRemoteEdit } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, type ShownRemoteEdit, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { github } from "./github-issue.ts";
 import { onRecordAt } from "./record.ts";
 
 setDefaultTimeout(30_000);
+
+// A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const { refusedWords } = (await import(path.join(WEB, "views", "issues", "refusedWords.ts"))) as { refusedWords(answer: AnsweredRemoteEdit, token: string): string };
 
 const HUMAN: Actor = { kind: "human" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -198,7 +202,7 @@ test("each refusal the engine words for the user is shown in the page's own word
     store.pendingChanges.keep(HUMAN, { issueId: ids.issue, field: "title", value: "Mine, newer", base: "Mine", baseUpdatedAt: null, askedAt: "2026-12-25T00:00:00Z", why: null, theirs: null, state: "waiting" });
   });
   const answers = [over, title, blank, note].map((id) => ({ id, token: tokens.get(id)!, keep: "remote" }));
-  const refused = (await post(ANSWER, { answers })).body.answers as Parameters<typeof refusedWords>[0][];
+  const refused = (await post(ANSWER, { answers })).body.answers as AnsweredRemoteEdit[];
   expect(refused.every(({ why }) => why!.includes("the user"))).toBe(true);
   expect(refused.map((each) => refusedWords(each, tokens.get(each.id)!))).toEqual([
     "It is over: GitHub shows your text again.",

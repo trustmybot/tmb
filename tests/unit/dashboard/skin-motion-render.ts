@@ -1,7 +1,8 @@
 // Drives the dashboard's expanding search box in a DOM of its own process, as theme-menu-render.ts
 // does, and prints what a user would see after each step as JSON.
 //
-// Usage: bun skin-motion-render.ts [calm | hover-highlight | lit]
+// Usage: bun skin-motion-render.ts [calm | hover-highlight | lit | buttons]
+// With buttons, it prints what a mouse or the keyboard lights on a button alone, a disabled one, a tab group and a menu.
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
 // badge, the clock, the running times and how often each rendered, and the hover highlight show then. With hover-highlight, it prints the tone and item the
 // hover highlight takes for each point in a page of cards and rows. With lit, it prints the hover highlight's state as a mouse enters a
@@ -20,13 +21,14 @@ export type SearchStep = {
 export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; highlightLitOnEnter: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
 export type SkinMotionReport = { steps: SearchStep[] };
 export type HoverHighlightReport = Record<string, { tone: string; item: string } | null>;
+export type ButtonsReport = { highlights: number; lit: Record<string, string[]> };
 export type LitGlow = { tone: string | null; lit: boolean; top: string; height: string; groups: string[]; rings: number; source: string; squares: string[] };
 export type LitStep = { hidden: boolean; glows: LitGlow[] };
 export type LitReport = {
   listeners: string[];
   inside: { renders: number; framesAsked: number; framesWaiting: number; sourceBeforeFrame: string; mutations: number };
   framesAfterLeaving: number;
-  steps: Record<"before" | "entered" | "moved" | "scrolled" | "nextRow" | "left" | "faded" | "clicked" | "focused" | "blurred" | "hoveredFocus" | "focusKept" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
+  steps: Record<"before" | "entered" | "moved" | "scrolled" | "passing" | "nextRow" | "head" | "left" | "faded" | "clicked" | "headFocused" | "focused" | "blurred" | "hoveredFocus" | "focusKept" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
 };
 
 type El = {
@@ -106,7 +108,7 @@ async function calm(): Promise<void> {
     badgeText: document.querySelector("[data-status-tone]")?.textContent ?? "",
     slidingClock: document.querySelector("[data-clock]") !== null,
     clock: document.querySelector("time [aria-hidden]")?.textContent ?? null,
-    highlightLitOnEnter: document.querySelector(".tmb-hover-highlight")?.hidden === false,
+    highlightLitOnEnter: document.querySelector(".tmb-card > .tmb-hover-highlight")?.hidden === false,
     slidingElapsed: document.querySelector("[data-run-time] [data-sliding]") !== null,
     elapsed: elapsedFirst,
     elapsedLater: elapsed(),
@@ -124,18 +126,20 @@ async function hoverHighlight(): Promise<void> {
   const { highlightItem, highlightTone } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "HoverHighlight.tsx"));
   document.body.innerHTML = `
   <div id="card" data-hover-highlight-host>
+    <header><button id="head">Sort</button></header>
     <div id="plain" data-hover-highlight-row><span id="a">a</span></div>
     <div id="running" data-hover-highlight-row><span data-status-tone="run">running</span><span id="b">b</span></div>
     <div id="failed" data-hover-highlight-row data-hover-highlight-tone="bad"><span data-status-tone="ok">done</span><span id="c">c</span></div>
     <div id="inner" data-hover-highlight-host><span id="d">d</span></div>
   </div>
-  <div id="toned" data-hover-highlight-host data-hover-highlight-tone="warn"><span id="e">e</span></div>`;
+  <div id="toned" data-hover-highlight-host data-hover-highlight-tone="warn"><span id="e">e</span></div>
+  <div id="outer" data-hover-highlight-host><span id="f">f</span><div data-hover-highlight-host><div data-hover-highlight-row>g</div></div></div>`;
   const at = (host: string, target: string) => {
     const card = document.getElementById(host)!;
     const item = highlightItem(card, document.getElementById(target)!) as Node | null;
     return item && { tone: highlightTone(card, item) as string, item: item.id };
   };
-  const report: HoverHighlightReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e") };
+  const report: HoverHighlightReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e"), "card head": at("card", "head"), "card gap": at("card", "card"), "outer f": at("outer", "f") };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }
@@ -194,7 +198,7 @@ async function lit(): Promise<void> {
   document.body.appendChild(mount);
   const root = createRoot(mount);
   let renders = 0;
-  const page = (rows: number) => createElement(Profiler, { id: "card", onRender: () => renders++ }, createElement(Box, { tone: "run" }, Array.from({ length: rows }, (_, i) => createElement(BoxRow, { key: i, id: `row${i}`, tabIndex: 0 }, createElement("span", { id: `a${i}` }, "a"), createElement("span", { id: `b${i}` }, "b")))));
+  const page = (rows: number) => createElement(Profiler, { id: "card", onRender: () => renders++ }, createElement(Box, { tone: "run" }, createElement("header", { id: "head", tabIndex: 0 }, "Head"), Array.from({ length: rows }, (_, i) => createElement(BoxRow, { key: i, id: `row${i}`, tabIndex: 0 }, createElement("span", { id: `a${i}` }, "a"), createElement("span", { id: `b${i}` }, "b")))));
   await act(async () => root.render(page(10)));
 
   const step = (): LitStep => {
@@ -248,7 +252,11 @@ async function lit(): Promise<void> {
   scrolled = 0;
   steps.scrolled = step();
   await point("pointerover", "#a2", 300, 100);
+  steps.passing = step();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
   steps.nextRow = step();
+  await point("pointerover", "#head", 300, 5);
+  steps.head = step();
   await point("pointerleave", ".tmb-card");
   steps.left = step();
   const askedOnLeaving = framesAsked;
@@ -260,6 +268,8 @@ async function lit(): Promise<void> {
   steps.clicked = step();
   await act(async () => document.querySelector("#row3")!.blur());
   keyboard = true;
+  await act(async () => document.querySelector("#head")!.focus());
+  steps.headFocused = step();
   await act(async () => document.querySelector("#row3")!.focus());
   steps.focused = step();
   await point("pointerover", "#a3", 40, 130);
@@ -285,9 +295,84 @@ async function lit(): Promise<void> {
   process.exit(0);
 }
 
+async function buttons(): Promise<void> {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ Button }, { RepoMenu }, { SegmentedControl }, { createRoot }, react] = await Promise.all([
+    import(path.join(web, "ui", "Button.tsx")),
+    import(path.join(web, "ui", "RepoMenu.tsx")),
+    import(path.join(web, "views", "code", "SegmentedControl.tsx")),
+    import("react-dom/client"),
+    import("react"),
+  ]);
+  const { act, createElement } = react;
+  type Found = El & { parentElement: Found; textContent: string; offsetTop: number; focus(): void; blur(): void; closest(s: string): Found | null; matches(s: string): boolean; getBoundingClientRect(): object; querySelectorAll(s: string): Iterable<Found>; style: { left: string } };
+  const dom = globalThis as unknown as Dom & { document: { querySelector(s: string): Found | null; querySelectorAll(s: string): Iterable<Found> }; Element: { prototype: Found } };
+  dom.IS_REACT_ACT_ENVIRONMENT = true;
+  const { document } = dom;
+  // Each item stands at a left of its own, by which its light is known.
+  const places = new Map<string, number>();
+  const itemOf = (el: Found) => (el.matches("[data-hover-highlight-row]") ? el.textContent : null);
+  dom.Element.prototype.getBoundingClientRect = function (this: Found) {
+    const item = itemOf(this);
+    if (item !== null && !places.has(item)) places.set(item, 100 * (places.size + 1));
+    const left = item === null ? 0 : places.get(item)!;
+    return { left, right: left + 60, width: 60, top: 0, bottom: 26, height: 26, x: left, y: 0 };
+  };
+  let keyboard = false;
+  const matches = dom.Element.prototype.matches;
+  dom.Element.prototype.matches = function (this: Found, s: string) {
+    return s === ":focus-visible" ? keyboard : matches.call(this, s);
+  };
+  const mount = document.createElement("div");
+  document.body.appendChild(mount);
+  const page = (busy: boolean) =>
+    createElement(
+      "div",
+      null,
+      createElement(Button, { id: "alone", disabled: busy }, "Save"),
+      createElement(Button, { id: "off", disabled: true }, "Off"),
+      createElement(Button, { id: "ariaOff", "aria-disabled": true }, "Aria off"),
+      createElement(SegmentedControl, { label: "Tabs", value: "open", onChange() {}, segments: [{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }] }),
+      createElement(RepoMenu, { repos: ["shop"], chosen: null, onChoose() {} }),
+    );
+  const root = createRoot(mount);
+  await act(async () => root.render(page(false)));
+  const highlights = [...document.querySelectorAll(".tmb-hover-highlight")].length;
+  const litNow = () =>
+    [...document.querySelectorAll(".tmb-hover-highlight-clip[data-lit]")].map((clip) => {
+      const left = Number.parseFloat(clip.style.left);
+      return left === 0 ? (clip.closest("[data-hover-highlight-host]")!.getAttribute("id") ?? "a host") : [...places].find(([, at]) => at === left)![0];
+    });
+  const lit: ButtonsReport["lit"] = {};
+  const point = async (step: string, selector: string) => {
+    const el = document.querySelector(selector)!;
+    await act(async () => void el.dispatchEvent(new dom.PointerEvent("pointerover", { bubbles: true })));
+    lit[step] = litNow();
+    return () => act(async () => void el.closest("[data-hover-highlight-host]")!.dispatchEvent(new dom.PointerEvent("pointerleave", { bubbles: false })));
+  };
+  await (await point("disabled", "#off"))();
+  await (await point("aria-disabled", "#ariaOff"))();
+  await (await point("tab", '[role="radio"]:nth-of-type(2)'))();
+  await (await point("between tabs", '[data-hover-highlight-host]:has(> [role="radio"])'))();
+  await act(async () => document.querySelector("[data-repo-menu] > button")!.click());
+  await (await point("menu item", '[role="menuitemradio"]:nth-of-type(2)'))();
+  await (await point("menu's edge", '[role="menu"]'))();
+  keyboard = true;
+  await act(async () => document.querySelector('[role="radio"]')!.focus());
+  lit["focused tab"] = litNow();
+  await act(async () => document.querySelector('[role="radio"]')!.blur());
+  await point("button", "#alone");
+  await act(async () => root.render(page(true)));
+  lit["button disabled while lit"] = litNow();
+  process.stdout.write(JSON.stringify({ highlights, lit } satisfies ButtonsReport));
+  process.exit(0);
+}
+
 async function main(): Promise<void> {
   if (process.argv[2] === "calm") return calm();
   if (process.argv[2] === "lit") return lit();
+  if (process.argv[2] === "buttons") return buttons();
   if (process.argv[2] === "hover-highlight") return hoverHighlight();
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const { MotionGlobalConfig } = await import("motion/react");

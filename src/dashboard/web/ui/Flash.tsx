@@ -14,7 +14,7 @@ const VARIANT: Record<FlashVariant, { icon: Icon; tone: string }> = {
 export function Flash({ variant = 'default', children }: { variant?: FlashVariant; children: ReactNode }) {
   const { icon: FlashIcon, tone } = VARIANT[variant];
   return (
-    <div role={variant === 'danger' ? 'alert' : undefined} className={`tmb-tinted flex items-start gap-2 rounded-control px-4 py-3 text-sm text-fg backdrop-blur-md ${tone}`}>
+    <div role={variant === 'danger' ? 'alert' : undefined} className={`tmb-tinted flex items-start gap-2 rounded-control px-4 py-3 text-sm text-fg ${tone}`}>
       <FlashIcon size={16} className="mt-0.5 shrink-0 text-(--tone-text)" aria-hidden="true" />
       <div className="min-w-0">{children}</div>
     </div>

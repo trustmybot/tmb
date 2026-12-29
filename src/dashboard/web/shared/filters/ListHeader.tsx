@@ -1,21 +1,24 @@
-// A list's own header, one flat bar at the top of its card: the search and the tabs, then a button per filter or pair of filters, Sort and the page's actions.
-// With no room for them in one row, the tabs, the search and the actions stand in a row over the filters and Sort.
+// A list's own header, one flat bar at the top of its card with its controls on glass of one height: the search and the tabs, then a group with a button per filter or pair of filters and Sort, and a group of the page's actions.
+// With no room for them in one row, the tabs and the actions stand in a row over the search, the filters and Sort.
 // While its own width has no room for every filter, those not in force go from the end into one More menu.
 // While rows are being selected, buttons that choose changes for them stand in place of the filters, Sort and the page's actions.
-import { KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
+import { CpuIcon, KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
-import { Button, ExpandingSearch, MENU_ITEM } from '../../ui/index.ts';
-import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, type SharedMark, type WheelFields } from './facets.ts';
+import { Button, ExpandingSearch, HOVER_HIGHLIGHT_ROW, HoverHighlight, MENU_ITEM, SWALLOWED_CLICK } from '../../ui/index.ts';
+import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, isNumberField, type ListField, type NumberField, type SharedMark, valueName, type WheelFields } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
 import { queryHref } from './hashQuery.ts';
 import { type HeaderLayout, headerLayout } from './headerLayout.ts';
-import { IconMenu } from './IconMenu.tsx';
+import { BAR_GAP, BAR_GROUP, IconMenu } from './IconMenu.tsx';
+import { MODEL_FIELDS } from './modelFilters.ts';
+import { MODEL_MENU_KEY, ModelMenu, type ModelMenuProps } from './ModelMenu.tsx';
+import { NumberMenu } from './NumberMenu.tsx';
 import { SortMenu, type SortMenuProps } from './SortMenu.tsx';
 import type { ListQuery } from './useListQuery.ts';
-import { SWALLOWED_CLICK, useMenu } from './useMenu.ts';
+import { useMenu } from './useMenu.ts';
 
 /** One button of the bar that may go into More. */
 export interface HeaderButton {
@@ -25,6 +28,8 @@ export interface HeaderButton {
   /** It always stands in the header, as a filter in force does. */
   isKept?: boolean;
   disabled?: boolean;
+  /** Why it is disabled, in words: its tooltip in More. */
+  disabledReason?: string;
   /** What choosing it in More does, for one that opens no menu; left out, its menu opens in the bar. */
   onPress?: () => void;
   /** The button, whose root says its key as `data-header-button` or, a filter's, as `data-filter-menu`, or a pair's, as `data-filter-pair`. */
@@ -40,8 +45,10 @@ export interface HeaderSelecting {
 
 export interface ListHeaderProps {
   list: ListQuery;
-  /** The filters, in the order their buttons stand. */
-  filters: readonly FilterField[];
+  /** The filters, in the order their buttons stand: a number by its box, a field only a link sets by a button only while in force, and any other by a drop-down list or, named in `wheels`, a wheel picker. */
+  filters: readonly ListField[];
+  /** Draws the filters on a run's model as the one Model menu, in the place of the first of them. */
+  model?: Pick<ModelMenuProps, 'useOptions' | 'disabledReason'>;
   /** The filters chosen by wheel picker, each pair in the place of whichever of its two stands first; the others are drop-down lists. */
   wheels?: readonly FilterWheels[];
   /** The rows the search leaves, which the menus count. */
@@ -56,7 +63,18 @@ export interface ListHeaderProps {
   selecting?: HeaderSelecting | null;
 }
 
+const pixels = (length: string) => parseFloat(length) || 0;
+
 const widthOf = (el: Element | null | undefined) => Math.ceil(el?.getBoundingClientRect().width ?? 0);
+
+/** How wide the search's open field grows where it has the room, and the least it keeps in the second row, in rem. */
+const OPEN_SEARCH = { most: 24, least: 10 };
+
+/** The tabs' own width, also while they scroll in less. */
+function tabsWidth(tabs: Element | null | undefined): number {
+  const scroller = tabs?.firstElementChild;
+  return widthOf(tabs) + (scroller ? scroller.scrollWidth - scroller.clientWidth : 0);
+}
 
 const keyOf = (el: Element) => el.getAttribute('data-filter-menu') ?? el.getAttribute('data-filter-pair') ?? el.getAttribute('data-header-button');
 
@@ -71,7 +89,7 @@ function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[];
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
       <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
         {buttons.map((button) => (
-          <button key={button.key} type="button" role="menuitem" tabIndex={-1} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
+          <button key={button.key} type="button" role="menuitem" data-hover-highlight-row="" tabIndex={-1} title={button.disabledReason} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
             <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>
@@ -89,7 +107,10 @@ function useButtonInUse(buttons: { current: HTMLElement | null }) {
     // Told by the end of a press or a key: were the buttons to move as a press starts, it would end beside its button.
     const release = () => {
       const button = [...(buttons.current?.children ?? [])].find((el) => keyOf(el) === inUse);
-      if (!button?.contains(document.activeElement)) setInUse(null);
+      // A menu may draw its panel outside its button's place, which the button names.
+      const panelId = button?.querySelector('[aria-controls]')?.getAttribute('aria-controls');
+      const panel = panelId ? document.getElementById(panelId) : null;
+      if (![button, panel].some((part) => part?.contains(document.activeElement))) setInUse(null);
     };
     const ends = ['click', SWALLOWED_CLICK, 'keyup'];
     for (const type of ends) document.addEventListener(type, release);
@@ -100,15 +121,16 @@ function useButtonInUse(buttons: { current: HTMLElement | null }) {
   return [inUse, setInUse] as const;
 }
 
-export function ListHeader({ list, filters, wheels = [], rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
+export function ListHeader({ list, filters, model, wheels = [], rows, searchLabel, searchPlaceholder, tabs, sort, actions, select, selecting = null }: ListHeaderProps) {
   const row = useRef<HTMLDivElement>(null);
   const selectBox = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
+  const group = useRef<HTMLDivElement>(null);
   const actionsBox = useRef<HTMLDivElement>(null);
-  const [inUse, setInUse] = useButtonInUse(buttons);
+  const [inUse, setInUse] = useButtonInUse(group);
   const [layout, setLayout] = useState<HeaderLayout>({ compact: false, stacked: false, shown: filters.length });
-  const isInForce = ({ key }: FilterField) => (list.choice[key] ?? []).length > 0;
+  const isInForce = ({ key }: ListField) => (list.choice[key] ?? []).length > 0;
   const menuButton = (field: FilterField): HeaderButton => ({
     key: field.key,
     label: field.label,
@@ -116,6 +138,31 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
     isKept: isInForce(field),
     render: (menu) => <FilterMenu key={field.key} iconOnly field={field} options={facetOptions(rows, list.narrowing, list.choice, field)} chosen={list.choice[field.key] ?? []} onChange={(values) => list.setValues(field, values)} {...menu} />,
   });
+  /** Offers what is chosen alone, to untick: only a link sets the field. */
+  const linkedButton = (field: FilterField): HeaderButton => {
+    const chosen = list.choice[field.key] ?? [];
+    return {
+      ...menuButton(field),
+      render: (menu) => <FilterMenu key={field.key} iconOnly field={{ ...field, multi: 'any' }} options={chosen.map((value) => ({ value, name: valueName(field, value) }))} chosen={chosen} onChange={(values) => list.setValues(field, values)} {...menu} />,
+    };
+  };
+  const numberButton = (field: NumberField): HeaderButton => ({
+    key: field.key,
+    label: field.label,
+    icon: field.icon,
+    isKept: list.typed(field) !== '',
+    render: (menu) => <NumberMenu key={field.key} field={field} text={list.typed(field)} chosen={list.choice[field.key] ?? []} onChange={(text) => list.setValues(field, text.trim() === '' ? [] : [text])} {...menu} />,
+  });
+  const modelButton = (props: NonNullable<typeof model>): HeaderButton => ({
+    key: MODEL_MENU_KEY,
+    label: 'Model',
+    icon: CpuIcon,
+    isKept: MODEL_FIELDS.some(isInForce),
+    disabled: props.disabledReason !== undefined,
+    disabledReason: props.disabledReason,
+    render: (menu) => <ModelMenu key={MODEL_MENU_KEY} iconOnly filters={list.choice} onApply={list.setChoices} {...props} {...menu} />,
+  });
+  const isModelField = ({ key }: ListField) => MODEL_FIELDS.some((field) => field.key === key);
   const wheelButton = (fields: WheelFields, icon: FieldIcon, markBoth?: SharedMark['markBoth']): HeaderButton => {
     const key = fields.map((field) => field.key).join('+');
     return {
@@ -127,9 +174,12 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
     };
   };
   const filterButtons = filters.flatMap((field) => {
+    if (model && isModelField(field)) return field === filters.find(isModelField) ? [modelButton(model)] : [];
+    if (isNumberField(field)) return [numberButton(field)];
+    if (field.chipOnly) return isInForce(field) ? [linkedButton(field)] : [];
     const declared = wheels.find(({ keys }) => keys.some((key) => key === field.key));
     if (!declared) return [menuButton(field)];
-    const [first, second] = declared.keys.flatMap((key) => filters.filter((other) => other.key === key));
+    const [first, second] = declared.keys.flatMap((key) => filters.filter((other): other is FilterField => other.key === key && !isNumberField(other)));
     if (!first || field !== filters.find((other) => other === first || other === second)) return [];
     return [second && 'icon' in declared ? wheelButton([first, second], declared.icon, declared.markBoth) : wheelButton([first], 'icon' in declared ? declared.icon : first.icon)];
   });
@@ -142,20 +192,30 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
 
   const fit = () => {
     const header = widthOf(row.current);
-    if (header === 0 || !row.current || !buttons.current) return;
-    const each = [...buttons.current.children];
+    if (header === 0 || !row.current || !buttons.current || !group.current) return;
+    const each = [...group.current.children];
+    const glass = getComputedStyle(group.current);
     const buttonOf = (key: string) => each.find((el) => keyOf(el) === key);
     const button = widthOf(loose.map(({ key }) => buttonOf(key)).find((el) => el !== undefined)) || widthOf(each.find((el) => el.hasAttribute('data-more-filters'))) || iconWidth.current;
     iconWidth.current = button;
+    const searchSlot = row.current.querySelector('[role="search"]');
+    const search = widthOf(searchSlot);
+    const isSearchOpen = searchSlot?.getAttribute('data-open') === 'true';
+    const rem = pixels(getComputedStyle(document.documentElement).fontSize);
     const next = headerLayout(
       {
         header,
-        gap: parseFloat(getComputedStyle(row.current).columnGap) || 0,
+        gap: pixels(getComputedStyle(row.current).columnGap),
         lead: widthOf(selectBox.current),
-        search: widthOf(row.current.querySelector('[role="search"]')),
-        tabs: widthOf(tabsBox.current),
+        // An open field grows and shrinks with the room, so its own width would turn the layout back and forth.
+        search: isSearchOpen ? Math.max(search, OPEN_SEARCH.most * rem) : search,
+        searchStacked: isSearchOpen ? OPEN_SEARCH.least * rem : search,
+        tabs: tabsWidth(tabsBox.current?.querySelector('[role="radiogroup"]')),
         kept: offered.filter(isKept).map(({ key }) => widthOf(buttonOf(key))),
         after: each.filter((el) => el.hasAttribute('data-after-filters')).map(widthOf),
+        buttonGap: pixels(glass.columnGap),
+        frame: [glass.paddingLeft, glass.paddingRight, glass.borderLeftWidth, glass.borderRightWidth].reduce((sum, side) => sum + pixels(side), 0),
+        beside: [...buttons.current.children].filter((el) => el.hasAttribute('data-beside-group')).map(widthOf),
         actions: widthOf(actionsBox.current),
         button,
       },
@@ -166,6 +226,8 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
   const latest = useRef(fit);
   latest.current = fit;
   useLayoutEffect(fit);
+  // The page draws its own actions, so the bar marks each as a row of the group's highlight.
+  useLayoutEffect(() => actionsBox.current?.querySelectorAll('button, a').forEach((action) => action.setAttribute(HOVER_HIGHLIGHT_ROW, '')));
   useEffect(() => {
     if (!row.current || typeof ResizeObserver === 'undefined') return;
     // Drawn at once, so that no frame shows the buttons wrapped.
@@ -174,40 +236,44 @@ export function ListHeader({ list, filters, wheels = [], rows, searchLabel, sear
     return () => resize.disconnect();
   }, []);
 
-  const gap = layout.compact ? 'gap-x-0.5' : 'gap-x-1.5';
   return (
     <header className="rounded-t-card border-b border-(--tmb-line) bg-canvas-muted px-3 py-(--tmb-bar-pad) data-[list-header=compact]:px-2" data-list-header={layout.compact ? 'compact' : ''} data-stacked={layout.stacked ? '' : undefined}>
-      <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${gap}`}>
+      <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${BAR_GAP}`}>
         {select && (
           <div ref={selectBox} className="shrink-0">
             {select}
           </div>
         )}
-        <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className={`min-w-0 ${layout.stacked ? 'order-2 data-[open=true]:flex-1 data-[open=true]:basis-40' : ''}`} />
-        <div ref={tabsBox} className={`max-w-full ${layout.stacked ? 'order-1' : ''}`}>
+        <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth={`${OPEN_SEARCH.most}rem`} className={`min-w-0 ${layout.stacked ? 'order-4 data-[open=true]:flex-1 data-[open=true]:basis-40' : ''}`} />
+        <div ref={tabsBox} className={layout.stacked ? 'order-1 flex min-w-0 flex-1 basis-0' : 'max-w-full'}>
           {tabs}
         </div>
-        <div ref={buttons} className={`flex max-w-full flex-wrap items-center gap-y-1 ${gap} ${layout.stacked ? 'order-4 basis-full' : 'ml-auto justify-end'}`}>
+        {layout.stacked && <span aria-hidden="true" className="order-3 -mt-1 h-0 basis-full" />}
+        <div ref={buttons} className={`flex max-w-full flex-wrap items-center gap-y-1 ${BAR_GAP} ${layout.stacked ? 'order-5' : 'ml-auto justify-end'}`}>
           {selecting && (
-            <div className="shrink-0" data-after-filters="">
+            <div className="shrink-0" data-beside-group="">
               {selecting.words}
             </div>
           )}
-          {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
-          {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
+          <div ref={group} className={BAR_GROUP} data-hover-highlight-host="rows" data-button-group="">
+            {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
+            {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
+            {!selecting && (
+              <div className="shrink-0" data-after-filters="">
+                <SortMenu {...sort} onSort={list.setSort} />
+              </div>
+            )}
+            <HoverHighlight />
+          </div>
           {!selecting && list.active && (
-            <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 no-underline" title="Clear filters" data-after-filters="">
+            <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 no-underline" title="Clear filters" data-beside-group="">
               <span className={layout.compact ? 'sr-only' : undefined}>Clear filters</span>
             </Button>
           )}
-          {!selecting && (
-            <div className="shrink-0" data-after-filters="">
-              <SortMenu {...sort} onSort={list.setSort} />
-            </div>
-          )}
         </div>
         {!selecting && actions && (
-          <div ref={actionsBox} className={`flex shrink-0 items-center ${gap} ${layout.stacked ? 'order-3 ml-auto' : ''}`} data-header-actions="">
+          <div ref={actionsBox} className={`${BAR_GROUP} shrink-0 ${layout.stacked ? 'order-2' : ''}`} data-hover-highlight-host="rows" data-header-actions="">
+            <HoverHighlight />
             {actions}
           </div>
         )}

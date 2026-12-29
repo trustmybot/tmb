@@ -191,8 +191,8 @@ export const TIP_CACHE_MS = 1500;
 export const LIVE_ACTIVITY_ROWS = 8;
 /** GET /api/run-totals. */
 export type RunTotals = { runs: number; sessions: number; days: number; checks: number; failedChecks: number; gateDecisions: number };
-/** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, `matching` of the `total`; `intents` are all the record's. */
-export type RunList = { rows: Array<{ kind: "run" | "check"; row: Row } | { kind: "remote_check"; row: FailedRemoteCheck }>; matching: number; total: number; offered: OfferedRuns[]; intents: Intent[] };
+/** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, of the `matching` ones; `intents` are all the record's. */
+export type RunList = { rows: Array<{ kind: "run" | "check"; row: Row } | { kind: "remote_check"; row: FailedRemoteCheck }>; matching: number; offered: OfferedRuns[]; intents: Intent[] };
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
 
@@ -354,19 +354,26 @@ WHERE p.task_id IN (SELECT t.id FROM tasks t WHERE t.issue_id = i.id)
   OR (p.remote = i.remote AND EXISTS (SELECT 1 FROM json_each(p.closes) c WHERE i.remote_url LIKE '%/issues/' || c.value))
 ORDER BY p.id`;
 
+/** What every read of a task holds: what a row of a list, its filters, its sorts and its search use, and what its pull request is found by. */
 const TASK_COLUMNS = `
-SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
-  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id AND p.link_source = 'tmb' ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
-  t.push_detail, t.created_by, t.created_at, t.updated_at,
+SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.state, t.kind, t.branch, t.commit_sha, t.feature_id,
+  t.created_by, t.created_at, t.updated_at,
   (SELECT c.result FROM check_runs c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_check`;
 const TASK_FROM = `
 FROM tasks t
 JOIN issues i ON i.id = t.issue_id
 LEFT JOIN features f ON f.id = t.feature_id`;
-const TASK_SQL = `${TASK_COLUMNS}${TASK_FROM}`;
-/** The Tasks list's rows: each task with its number of agent runs, every role counted, from one grouped read. */
-const TASK_LIST_SQL = `${TASK_COLUMNS}, COALESCE(n.agent_runs, 0) AS agent_runs${TASK_FROM}
+/** A task's own page: the spec and where its work went besides, which a list of every task would hold for nothing. */
+const TASK_SQL = `${TASK_COLUMNS}, t.spec, t.worktree, t.base_commit, f.name AS feature_name, f.state AS feature_state,
+  (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id AND p.link_source = 'tmb' ORDER BY p.id DESC LIMIT 1) AS feature_pr_url,
+  t.review_mode, t.push_result, t.push_detail${TASK_FROM}`;
+/** Tasks with their number of agent runs, every role counted, from one grouped read. */
+const taskListSql = (columns: string) => `${columns}, COALESCE(n.agent_runs, 0) AS agent_runs${TASK_FROM}
 LEFT JOIN (SELECT task_id, count(*) AS agent_runs FROM runs WHERE task_id IS NOT NULL GROUP BY task_id) n ON n.task_id = t.id`;
+/** The Tasks list's rows. */
+const TASK_LIST_SQL = taskListSql(TASK_COLUMNS);
+/** The rows of the few tasks behind one pull request or issue, whose page shows each spec's intent. */
+const TASK_LIST_WITH_SPEC_SQL = taskListSql(`${TASK_COLUMNS}, t.spec`);
 
 const withPullRequests = (tasks: readonly Row[], boundTo: ReadonlyMap<string, BoundPullRequest | null>): Row[] =>
   tasks.map((task) => ({ ...task, pull_request: boundTo.get(String(task.id)) ?? null }));
@@ -399,6 +406,20 @@ const RUNS_IN_REPO = `(SELECT r.id${RUN_FROM} WHERE ${RUN_IN_REPO})`;
 /** The run of the agent that gate decision `g` answered: the one it names, unless that run is another role's, such as one a planner starts. */
 const GATE_ACTOR_RUN = "(SELECT own.id FROM runs own WHERE own.id = g.run_id AND own.role = json_extract(g.created_by, '$.role'))";
 const GATE_IN_REPO = `g.run_id IN ${RUNS_IN_REPO}`;
+/** Who asked for gate decision `g`, as authorOf names them. */
+const GATE_AUTHOR = "CASE json_extract(g.created_by, '$.kind') WHEN 'agent' THEN json_extract(g.created_by, '$.role') WHEN 'tmb' THEN COALESCE(json_extract(g.created_by, '$.remote'), 'tmb') ELSE json_extract(g.created_by, '$.kind') END";
+/** The type of gate decision `g`'s event, or the event's own text when it names none. */
+const GATE_EVENT_TYPE = "COALESCE(CASE WHEN json_valid(g.event) THEN json_extract(g.event, '$.type') END, g.event)";
+/** Each column the gate decisions sort by, under its key in the page's table. */
+const GATE_SORTS = { created_at: "g.created_at", author: GATE_AUTHOR, event: GATE_EVENT_TYPE, decision: "g.decision", reason: "g.reason" };
+/** What a search of the gate decisions looks in: every column, the event's type in the words the page shows too. */
+const GATE_SEARCHED = [...Object.values(GATE_SORTS), "g.event", `replace(${GATE_EVENT_TYPE}, '-', ' ')`].map((column) => `COALESCE(${column}, '')`).join(" || char(10) || ");
+/** How many gate decisions one read answers. */
+const GATE_PAGE_SIZE = 100;
+/** `sort` is a column's key; newest first for one the table does not have. */
+type GateDecisionsAsk = { search: string; sort: string; desc: boolean; offset: number };
+/** `matching` counts the decisions the search keeps, over every page. */
+type GateDecisionPage = { rows: Row[]; matching: number };
 
 /** A run's host: its own, else its session's, else that of the agent that recorded it. */
 const RUN_HOST = "COALESCE(r.host, (SELECT s.host FROM sessions s WHERE s.id = r.session_id), json_extract(r.created_by, '$.host'))";
@@ -652,7 +673,7 @@ const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row =
 const checkRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row => ({ ...shape(names, r, { commands: [] }), planners: plannersOfRun(names, sessionOfCheck(r), task_created_by) });
 const issueRow = (names: NamedSessions) => (r: Row) => shape(names, r, { labels: [], assignees: [] });
 
-/** A task as every read answers it: its spec through `specOf`. */
+/** A task as every read answers it: its spec, where the read holds it, through `specOf`. */
 const taskRow = (names: NamedSessions) => (r: Row): Row => {
   const out = shape(names, r);
   out.planners = plannersThatMade(names, [r]);
@@ -1553,7 +1574,7 @@ export class RecordQueries {
     const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
     const issues = new Map(this.all("SELECT i.id, i.title, i.state FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))", JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue]));
     return {
-      ...this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(new NamedSessions(this.store))), closings),
+      ...this.asPullRequestTasks(this.all(`${TASK_LIST_WITH_SPEC_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(new NamedSessions(this.store))), closings),
       issue_tasks: issueIds.map((id) => {
         const tasks = counted.get(id) ?? [];
         const elsewhere = new Map<string, BoundPullRequest & { tasks: number }>();
@@ -1575,7 +1596,7 @@ export class RecordQueries {
 
   /** One group for each pull request that cites the issue, as it closes it or holds a task of it, oldest first, with the tasks bound to it; those bound to none last. */
   private taskGroups(issueId: string, names: NamedSessions): { task_groups: TaskGroup[]; tasks_usage: TasksUsage } {
-    const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow(names));
+    const listed = this.all(`${TASK_LIST_WITH_SPEC_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow(names));
     const closings = this.closingsOf(listed);
     const boundTo = this.bindings(listed, closings);
     const closing = closingPullRequests(this.db, issueId);
@@ -3485,10 +3506,14 @@ export class RecordQueries {
     return repo === undefined ? undefined : ((this.db.query("SELECT id FROM repos WHERE path = ?").get(repo) as { id: string } | null)?.id ?? "");
   }
 
-  /** The gate's decisions, newest first; narrowed to a repo, those made in one of its runs. */
-  gateDecisions(limit: number, repo?: string): Row[] {
+  /** The page of the gate's decisions from row `offset` on, searched and sorted over the whole record before it is cut; narrowed to a repo, those made in one of its runs. */
+  gateDecisions({ search, sort, desc, offset }: GateDecisionsAsk, repo?: string): GateDecisionPage {
     const names = new NamedSessions(this.store);
-    return this.allIn(repo, `SELECT g.*, ${GATE_ACTOR_RUN} AS own_run_id FROM gate_decisions g`, GATE_IN_REPO, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(names, r));
+    const found = search === "" ? { conditions: [], params: [] } : { conditions: [`instr(lower(${GATE_SEARCHED}), lower(?)) > 0`], params: [search] };
+    const [counted] = this.allIn(repo, "SELECT count(*) AS matching FROM gate_decisions g", GATE_IN_REPO, found.conditions, "", ...found.params) as [{ matching: number }];
+    const order = Object.hasOwn(GATE_SORTS, sort) ? `${GATE_SORTS[sort as keyof typeof GATE_SORTS]} COLLATE NOCASE ${desc ? "DESC" : "ASC"}, g.id DESC` : "g.id DESC";
+    const rows = this.allIn(repo, `SELECT g.*, ${GATE_ACTOR_RUN} AS own_run_id FROM gate_decisions g`, GATE_IN_REPO, found.conditions, `ORDER BY ${order} LIMIT ? OFFSET ?`, ...found.params, GATE_PAGE_SIZE, offset);
+    return { rows: rows.map((row) => shape(names, row)), matching: counted.matching };
   }
 
   /** The Overview's Needs attention: the engine's exceptions, then the open issues whose decision waits for the user. */
@@ -3642,7 +3667,7 @@ export class RecordQueries {
       tasks_by_state: this.allIn(repo, "SELECT t.state, count(*) AS count FROM tasks t", TASK_IN_REPO, [], "GROUP BY t.state ORDER BY t.state"),
       tasks_in_no_pull_request: this.tasksInNoPullRequest(repo),
       open_runs: this.countIn(repo, RUN_FROM, RUN_IN_REPO, ["r.ended_at IS NULL"]),
-      recent_runs: this.runs(RECENT_RUNS, repo),
+      recent_runs: this.withDeliveries(this.runs(RECENT_RUNS, repo)),
     };
   }
 

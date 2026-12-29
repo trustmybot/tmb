@@ -1,7 +1,6 @@
 import { AlertIcon, ClockIcon, DeviceDesktopIcon, SyncIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { RemoteLink } from '../../shared/index.ts';
-import { Named } from './NamedIcon.tsx';
+import { Named, RemoteLink } from '../../shared/index.ts';
 
 /** When it was opened: the remote's own time for a mirrored row, the record's for a local one. */
 export const openedAt = (row: Row): unknown => row['remote_created_at'] ?? row['created_at'];

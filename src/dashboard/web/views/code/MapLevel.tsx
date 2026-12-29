@@ -2,7 +2,7 @@
 // them. A card opens its area.
 import { StackIcon } from '@primer/octicons-react';
 import { useId, useMemo, useState } from 'react';
-import { buttonClass, Blankslate } from '../../ui/index.ts';
+import { Blankslate, Button } from '../../ui/index.ts';
 import { DASH } from './DepGraph.tsx';
 import { ArrowMarkers, EdgeLegend, edgeWidth } from './edges.tsx';
 import { TOP } from './folders.ts';
@@ -44,7 +44,7 @@ export function MapLevel({ data }: { data: AreaMapData }) {
           icon={StackIcon}
           heading="No areas yet"
           description="An area is a named part of the code, such as login or billing, with its purpose and the files it holds. The planner writes the areas, and they show here once it has."
-          action={<a className={buttonClass('default', 'medium')} href={placeHref({ dir: TOP })}>Browse the files</a>}
+          action={<Button href={placeHref({ dir: TOP })}>Browse the files</Button>}
         />
       ) : (
         <>

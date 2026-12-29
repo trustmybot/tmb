@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, CommentDiscussionIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
 import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam } from './shared/index.ts';
-import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
+import { APP_NAME, AppHeader, Backdrop, BladeCursor, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MessagesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
@@ -13,8 +13,6 @@ export const TABS: readonly NavTab[] = [
   [TRAJECTORY_TAB, TRAJECTORY_NAME, WorkflowIcon],
   ['code', PAGE_NAME.code, CodeIcon],
 ];
-
-const APP_NAME = 'TMB Dashboard';
 
 /** A hash segment decoded, or left as it is when it is not valid percent-encoding. */
 function decodeSegment(segment: string): string {
@@ -75,6 +73,7 @@ export function App() {
       </div>
       <ScrollspyNav root={main} page={id ? `${tab}/${id}` : tab} />
       <PageNav tabs={TABS} active={TABS.some(([key]) => key === tile) ? tile : 'overview'} hrefOf={(key) => pageHref(key === TRAJECTORY_TAB ? (trajectoryPage ?? lastTrajectoryPage()) : key)} />
+      <BladeCursor />
     </>
   );
 }

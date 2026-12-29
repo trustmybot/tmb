@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   };
   const box = () => root.querySelector('[data-tour="select-issues"] input');
   const rows = () => all("li[data-hover-highlight-row]");
-  const titleOf = (row: El) => text(row.querySelector("[data-issue-title] > a"));
+  const titleOf = (row: El) => text(row.querySelector("[data-row-title] > a"));
   const button = (name: string) => all("[data-list-header] button, [data-batch-report] button").find((el) => named(el) === name && !el.disabled);
 
   const act = async (step: BatchStep): Promise<void> => {
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
     views.push({
       hash: dom.window.location.hash,
       box: head && { name: head.getAttribute("aria-label"), checked: head.checked, mixed: head.getAttribute("aria-checked") },
-      rows: rows().map((row) => ({ title: titleOf(row), pinned: row.hasAttribute("data-pinned-row"), selected: row.querySelector("input[type=checkbox]")?.checked ?? null, ...(row.querySelector("[data-issue-change]") && { changes: all("[data-issue-change]", row).map(text) }) })),
+      rows: rows().map((row) => ({ title: titleOf(row), pinned: row.hasAttribute("data-pinned-row"), selected: row.querySelector("input[type=checkbox]")?.checked ?? null, ...(row.querySelector("[data-row-change]") && { changes: all("[data-row-change]", row).map(text) }) })),
       pinButtons: all("[data-pin]").length,
       count: count && text(count),
       live: count?.getAttribute("aria-live") ?? null,

@@ -1,10 +1,10 @@
 // The filters on a run's model, which Insights and Runs & Gates share: vendor, family, model and
 // effort, what each offers from the record's read, and the words for what is chosen.
 import { CpuIcon, type Icon, OrganizationIcon, StackIcon, ZapIcon } from '@primer/octicons-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { InsightFilterOption, InsightFilterOptions } from '../../api/index.ts';
 import { byOptionName, type FacetOption, type FilterChoice, type FilterField, NO_VALUE, valueName } from './facets.ts';
-import { type QueryChanges, queryHref } from './hashQuery.ts';
+import { queryHref } from './hashQuery.ts';
 
 const noValues = () => [];
 
@@ -59,8 +59,8 @@ export const optionsOf = (field: FilterField, options: InsightFilterOptions | un
     })
     .sort(byOptionName);
 
-/** The address's changes that drop each chosen value the read no longer offers because a higher choice excludes it; null when it offers them all. */
-export function excludedChanges(filters: FilterChoice, options: InsightFilterOptions): QueryChanges | null {
+/** The changes that drop each chosen value the read no longer offers because a higher choice excludes it; null when it offers them all. */
+export function excludedChanges(filters: FilterChoice, options: InsightFilterOptions): FilterChoice | null {
   const changes = MODEL_FIELDS.flatMap((field) => {
     const chosen = filters[field.key] ?? [];
     const offered = new Set(optionsOf(field, options).map((o) => o.value));
@@ -70,11 +70,21 @@ export function excludedChanges(filters: FilterChoice, options: InsightFilterOpt
   return changes.length === 0 ? null : Object.fromEntries(changes);
 }
 
-/** Drops from the address each chosen value a higher choice excludes, once the read for these filters has answered. */
-export function useDropExcluded(filters: FilterChoice, read: { data?: InsightFilterOptions; isPlaceholderData: boolean }): void {
+/** What the Model menu offers for some filters: `isPlaceholderData` while it is still the answer for others. */
+export interface ModelOptionsRead {
+  data?: InsightFilterOptions | undefined;
+  isPlaceholderData: boolean;
+}
+
+const dropFromAddress = (changes: FilterChoice) => window.location.replace(queryHref(changes));
+
+/** Drops, from the address when `drop` is left out, each chosen value a higher choice excludes, once the read for these filters has answered. */
+export function useDropExcluded(filters: FilterChoice, read: ModelOptionsRead, drop: (changes: FilterChoice) => void = dropFromAddress): void {
   const current = read.isPlaceholderData ? undefined : read.data;
+  const latest = useRef(drop);
+  latest.current = drop;
   useEffect(() => {
     const changes = current && excludedChanges(filters, current);
-    if (changes) window.location.replace(queryHref(changes));
+    if (changes) latest.current(changes);
   }, [current, filters]);
 }

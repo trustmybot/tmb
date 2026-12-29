@@ -3,6 +3,8 @@
 // or touch screen a row in the page that scrolls sideways inside itself. The tiles do not magnify, since a growing tile would reach over the cards and be cut where the dock scrolls.
 import { type RefObject, useEffect, useRef } from 'react';
 import { HidingDock } from './HidingDock.tsx';
+import { HoverHighlight } from './HoverHighlight.tsx';
+import { useOverflow } from './MoreCue.tsx';
 import { COMPACT_NAV_QUERY, type NavTab, type TabHref, useMediaQuery } from './PageNav.tsx';
 
 type SideNavProps = { label: string; tabs: readonly NavTab[]; active: string; hrefOf: TabHref };
@@ -22,13 +24,14 @@ export function SideDock({ label, tabs, active, hrefOf }: SideNavProps) {
   useCurrentInView(nav, active);
   return (
     <HidingDock edge="left" label={label} className="tmb-side-nav">
-      <nav ref={nav} aria-label={label} data-tour="sections-dock" className="tmb-nav-bar tmb-glass-bar tmb-dock tmb-side-dock">
+      <nav ref={nav} aria-label={label} data-tour="sections-dock" data-hover-highlight-host="rows" className="tmb-nav-bar tmb-glass-bar tmb-dock tmb-side-dock">
         {tabs.map(([key, name, TabIcon]) => (
-          <a key={key} href={hrefOf(key)} aria-current={key === active ? 'page' : undefined} className="tmb-dock-item">
+          <a key={key} data-hover-highlight-row="" href={hrefOf(key)} aria-current={key === active ? 'page' : undefined} className="tmb-dock-item">
             <TabIcon aria-hidden="true" />
             <span className="tmb-dock-name">{name}</span>
           </a>
         ))}
+        <HoverHighlight />
       </nav>
     </HidingDock>
   );
@@ -37,11 +40,13 @@ export function SideDock({ label, tabs, active, hrefOf }: SideNavProps) {
 export function SideTabRow({ label, tabs, active, hrefOf }: SideNavProps) {
   const nav = useRef<HTMLElement>(null);
   useCurrentInView(nav, active);
+  const overflow = useOverflow(nav);
   return (
-    <nav ref={nav} aria-label={label} data-tour="sections-dock" className="relative flex max-w-full gap-1 overflow-x-auto p-1">
+    <nav ref={nav} aria-label={label} data-tour="sections-dock" data-hover-highlight-host="rows" data-more-before={overflow.before ? '' : undefined} data-more-after={overflow.after ? '' : undefined} className="tmb-segments relative flex max-w-full gap-1 p-1">
       {tabs.map(([key, name, TabIcon]) => (
         <a
           key={key}
+          data-hover-highlight-row=""
           href={hrefOf(key)}
           aria-current={key === active ? 'page' : undefined}
           className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control border px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-(--tmb-teal) ${
@@ -52,6 +57,7 @@ export function SideTabRow({ label, tabs, active, hrefOf }: SideNavProps) {
           {name}
         </a>
       ))}
+      <HoverHighlight />
     </nav>
   );
 }

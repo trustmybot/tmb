@@ -12,7 +12,7 @@ const USER_ACTION: Partial<Record<AttentionEntry['cause'], string>> = {
   ticks_unconfirmed: 'open the issue to confirm the ticked outcomes, or untick them on GitHub',
 };
 
-const NAME_LINK = 'break-words font-semibold text-fg hover:text-accent hover:underline';
+const NAME_LINK = 'break-words font-semibold text-fg hover:text-accent';
 
 function AttentionRow({ entry }: { entry: AttentionEntry }) {
   return (

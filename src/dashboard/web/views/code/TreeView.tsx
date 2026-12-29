@@ -2,11 +2,13 @@
 // Forked from Primer React TreeView (github.com/primer/react, MIT), rebuilt on Primer control sizes and tmb's surfaces without @primer/react.
 import { ChevronDownIcon, ChevronRightIcon } from '@primer/octicons-react';
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
+import { HoverHighlight } from '../../ui/index.ts';
 
 export function TreeView({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <ul role="tree" aria-label={label} className="m-0 list-none p-0 text-sm">
+    <ul role="tree" data-hover-highlight-host="rows" aria-label={label} className="m-0 list-none p-0 text-sm">
       {children}
+      <HoverHighlight />
     </ul>
   );
 }
@@ -76,11 +78,12 @@ export function TreeViewItem({ level, label, current = false, tabStop = false, e
       className="outline-none [&:focus-visible>div]:outline-2 [&:focus-visible>div]:-outline-offset-2 [&:focus-visible>div]:outline-(--tmb-teal)"
     >
       <div
+        data-hover-highlight-row=""
         onClick={onSelect}
         className={`relative flex min-h-(--control-medium-size) cursor-pointer items-stretch rounded-inner border text-fg transition-colors ${
           current
             ? "tmb-selected after:absolute after:top-1/2 after:-left-2 after:h-6 after:w-1 after:-translate-y-1/2 after:rounded-chip after:bg-(--tmb-teal) after:content-['']"
-            : 'border-transparent hover:bg-(--tmb-surface-hover)'
+            : 'border-transparent'
         }`}
       >
         {Array.from({ length: level - 1 }, (_, i) => (

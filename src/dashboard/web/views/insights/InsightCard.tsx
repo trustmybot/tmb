@@ -6,7 +6,7 @@ import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Intent } from '../../api/index.ts';
 import { type FilterChoice, queryHref } from '../../shared/index.ts';
-import { Blankslate, Box, BoxHeader, Button, ChartCard, Flash } from '../../ui/index.ts';
+import { Blankslate, Box, BoxHeader, Button, ChartCard, Flash, HoverHighlight } from '../../ui/index.ts';
 import { activeFilterCount, clearFilterChanges, filtersBeyondIntent, filterWords, intentOnly } from './filters.ts';
 import { type CardModel, noDataText } from './mappings.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
@@ -121,9 +121,10 @@ export function InsightCard<T, M extends CardModel>({
           }
           action={
             narrowed && (
-              <a href={queryHref(clearFilterChanges())} className={CLEAR_FILTERS}>
+              <a data-hover-highlight-host="" href={queryHref(clearFilterChanges())} className={CLEAR_FILTERS}>
                 <XIcon size={14} aria-hidden="true" />
                 Clear filters
+                <HoverHighlight />
               </a>
             )
           }

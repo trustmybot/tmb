@@ -25,10 +25,6 @@ export const placeParams = (place: Place): Record<'dir' | 'file' | 'fn', string 
   fn: place.fn === undefined ? null : String(place.fn),
 });
 
-/** The place of a function: by file and name when it has a stable name, else by its id. */
-export const functionPlace = (fn: { id: number; path: string; qualifiedName: string; unnamed: boolean }): Place =>
-  fn.unnamed ? { fn: fn.id } : { file: fn.path, fn: fn.qualifiedName };
-
 /**
  * Which function an address names: by file and qualified name when it names a file, or by id for
  * an old address of digits alone; null when it names no function.

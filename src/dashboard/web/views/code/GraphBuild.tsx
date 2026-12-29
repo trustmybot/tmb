@@ -4,7 +4,7 @@ import { KebabHorizontalIcon, PlayIcon, SyncIcon } from '@primer/octicons-react'
 import { createContext, type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { type ActiveBuild, ApiError, buildActive, type GraphBuild, useGraphBuild } from '../../api/index.ts';
 import { Badge, Loading } from '../../shared/index.ts';
-import { Button, buttonClass, RelativeTime } from '../../ui/index.ts';
+import { Button, buttonClass, HoverHighlight, RelativeTime } from '../../ui/index.ts';
 import { RebuildBadge } from './RebuildBadge.tsx';
 
 /**
@@ -66,7 +66,7 @@ export function BuildButton({
 }
 
 const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg hover:bg-(--tmb-surface-hover) focus-visible:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed disabled:opacity-50';
+  'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed disabled:opacity-50';
 
 /** The small menu beside Re-index: its one item rebuilds `repo`'s graph from scratch. */
 export function IndexMenu({ repo, busy }: { repo: string | null; busy: boolean }) {
@@ -97,13 +97,15 @@ export function IndexMenu({ repo, busy }: { repo: string | null; busy: boolean }
   };
   return (
     <span ref={root} className="relative z-10 inline-flex" data-index-menu={repo ?? '.'}>
-      <button ref={trigger} type="button" className={buttonClass('default', 'small')} aria-label={MENU_LABEL} aria-haspopup="menu" aria-expanded={open} aria-controls={id} disabled={disabled} onClick={() => setOpen(!open)}>
+      <button ref={trigger} type="button" data-hover-highlight-host="" className={buttonClass('default', 'small')} aria-label={MENU_LABEL} aria-haspopup="menu" aria-expanded={open} aria-controls={id} disabled={disabled} onClick={() => setOpen(!open)}>
         <KebabHorizontalIcon size={16} aria-hidden="true" />
+        <HoverHighlight />
       </button>
-      <div id={id} role="menu" aria-label={MENU_LABEL} hidden={!open} onKeyDown={onMenuKey} className="absolute top-full right-0 z-50 mt-1.5 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)">
+      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={MENU_LABEL} hidden={!open} onKeyDown={onMenuKey} className="absolute top-full right-0 z-50 mt-1.5 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)">
         <button
           type="button"
           role="menuitem"
+          data-hover-highlight-row=""
           tabIndex={-1}
           className={MENU_ITEM}
           disabled={disabled}
@@ -115,6 +117,7 @@ export function IndexMenu({ repo, busy }: { repo: string | null; busy: boolean }
           <SyncIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
           <span>{REBUILD_LABEL}</span>
         </button>
+        {open && <HoverHighlight />}
       </div>
     </span>
   );

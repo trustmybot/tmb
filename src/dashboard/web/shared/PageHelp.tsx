@@ -1,11 +1,11 @@
 import { QuestionIcon } from '@primer/octicons-react';
 import { useEffect, useRef, useState } from 'react';
-import { isOnPage, ProductTour, type TourStep, useThemeMenuOpen } from '../ui/index.ts';
+import { HoverHighlight, isOnPage, ProductTour, type TourStep, useThemeMenuOpen } from '../ui/index.ts';
 import { type HelpStep, stepParts } from './help-copy.ts';
 
 /** An icon-only control, as wide as it is tall. */
 export const ICON_BUTTON =
-  'tmb-control flex size-(--tmb-ctl-h) cursor-pointer items-center justify-center text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
+  'tmb-control flex size-(--tmb-ctl-h) cursor-pointer items-center justify-center text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 /** Said at the button itself when the page shows none of its tour's controls, as while it loads. */
 const NOTHING_TO_SHOW: HelpStep = { target: 'tour-button', title: 'Nothing to show yet', text: 'This page has none of the controls its tour explains right now. Start the tour again once the page shows more.' };
@@ -34,8 +34,9 @@ export function PageHelp({ steps }: { steps: readonly HelpStep[] }) {
   };
   return (
     <div className="tmb-page-help flex" inert={themeMenuOpen}>
-      <button ref={trigger} type="button" data-tour="tour-button" className={ICON_BUTTON} aria-label="Start the tour of this page" aria-haspopup="dialog" aria-expanded={tour !== null} onClick={start}>
+      <button ref={trigger} type="button" data-tour="tour-button" data-hover-highlight-host="" className={ICON_BUTTON} aria-label="Start the tour of this page" aria-haspopup="dialog" aria-expanded={tour !== null} onClick={start}>
         <QuestionIcon size={16} aria-hidden="true" />
+        <HoverHighlight />
       </button>
       {tour !== null && <ProductTour steps={tour} onClose={() => setTour(null)} />}
     </div>

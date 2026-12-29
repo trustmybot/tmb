@@ -1,6 +1,7 @@
 // The entry point to the page's building blocks, which know nothing of tmb. Other web folders import this folder only through this file.
-export { AppHeader } from './AppHeader.tsx';
+export { APP_NAME, AppHeader } from './AppHeader.tsx';
 export { Backdrop } from './Backdrop.tsx';
+export { BladeCursor } from './BladeCursor.tsx';
 export { Blankslate } from './Blankslate.tsx';
 export { Box, BoxHeader, BoxRow } from './Box.tsx';
 export { Button, buttonClass } from './Button.tsx';
@@ -24,16 +25,16 @@ export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useRem } from './PageNav.tsx';
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
-export { WheelPicker, type WheelPickerItem, WheelPickerWindow } from './MonthYearWheelPicker.tsx';
+export { loopRows, WheelPicker, type WheelPickerItem, WheelPickerWindow } from './MonthYearWheelPicker.tsx';
 export { popoverLeft } from './popoverAlign.ts';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
 export { ARIA_SORT, SortIcon } from './SortIcon.tsx';
 export { CHIP_RADIUS } from './charts/series.ts';
-export { RelativeTime } from './RelativeTime.tsx';
+export { relativeText, RelativeTime, saidTime } from './RelativeTime.tsx';
 export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
-export { currentSection, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
-export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, useThemeMenuOpen } from './SettingsMenu.tsx';
+export { currentSection, drawnInPart, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
+export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, type SettingsTrigger, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
 export { DEFAULT_HOVER_HIGHLIGHT_TONE, HOVER_HIGHLIGHT_HOST, HOVER_HIGHLIGHT_ROW, HOVER_HIGHLIGHT_TONE, HoverHighlight, highlightItem, highlightTone, STATUS_TONE } from './HoverHighlight.tsx';
@@ -82,4 +83,5 @@ export { Sparkline, type SparklineProps, type SparkPoint } from './charts/Sparkl
 export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
 export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';
+export { SWALLOWED_CLICK, useLeaving, useOpened } from './useLeaving.ts';
 export { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS, TICK_MS } from './time.ts';

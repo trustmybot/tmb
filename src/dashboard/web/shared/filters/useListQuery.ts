@@ -3,7 +3,7 @@ import { syncSearch, typedSearch, type SearchState, useListParams } from '../lis
 import { type ChoiceChange, chosenTab, chosenValues, type FilterChoice, type ListField, type NumberField, paramValues, readChoice, type TabField } from './facets.ts';
 import type { TableSort } from '../DataTable.tsx';
 import { replaceHash } from '../route.ts';
-import { goQuery, queryHref, readSort, sortChanges, type QueryChanges } from './hashQuery.ts';
+import { goChoices, goQuery, queryHref, readSort, sortChanges, type QueryChanges } from './hashQuery.ts';
 
 /** A list page's search, filters and sort, kept in its address so a link or a reload restores them. */
 export interface ListQuery {
@@ -21,9 +21,7 @@ export interface ListQuery {
   setChoices: (changes: readonly ChoiceChange[]) => void;
   /** A number field's text as typed, which the address holds even when it is refused. */
   typed: (field: NumberField) => string;
-  setTyped: (field: NumberField, text: string) => void;
   clearChanges: QueryChanges;
-  clear: () => void;
   active: boolean;
   sort: TableSort;
   setSort: (next: TableSort | null) => void;
@@ -39,7 +37,6 @@ export function useListQuery(fields: readonly ListField[], defaultSort: TableSor
   const narrowing = useMemo(() => (tabs ? [tabs, ...fields] : fields), [tabs, fields]);
   const choice = useMemo(() => ({ ...readChoice(params, fields), ...(tabs && { [tabs.key]: [chosenTab(params, tabs)] }) }), [params, fields, tabs]);
   const needle = synced.text.trim().toLowerCase();
-  const setChoices = (changes: readonly ChoiceChange[]) => goQuery(Object.fromEntries(changes.map(([field, values]) => [field.key, paramValues(field, values)])));
   const clearChanges: QueryChanges = { q: null, ...Object.fromEntries(fields.map((f) => [f.key, paramValues(f, [])])) };
   return {
     fields,
@@ -51,14 +48,10 @@ export function useListQuery(fields: readonly ListField[], defaultSort: TableSor
       setSearchState(typedSearch(value));
       replaceHash(queryHref({ q: value.trim() || null }));
     },
-    setValues: (field, values) => setChoices([[field, values]]),
-    setChoices,
+    setValues: (field, values) => goChoices([[field, values]]),
+    setChoices: goChoices,
     typed: (field) => params.get(field.key) ?? '',
-    setTyped: (field, text) => {
-      replaceHash(queryHref({ [field.key]: text.trim() === '' ? null : text }));
-    },
     clearChanges,
-    clear: () => goQuery(clearChanges),
     active: needle !== '' || fields.some((f) => chosenValues(params, f).length > 0),
     sort: readSort(params, defaultSort),
     setSort: (next) => goQuery(sortChanges(next, defaultSort)),

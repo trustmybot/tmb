@@ -107,6 +107,17 @@ describe("the list", () => {
     expect(words(none)).toContain("Kind: Request");
   });
 
+  test("loads its next threads without a button, and nothing once all are shown", () => {
+    record.as("communication").notice("Hold merges into dev");
+    expect(page()).not.toContain("data-load-more");
+    const list = record.list();
+    const client = newClient();
+    client.setQueryData(["messages", "pages"], { pages: [{ ...list, matching: list.matching + 1 }], pageParams: [0] });
+    const html = drawn(client, createElement(MessagesView, { id: undefined }));
+    expect(html).toMatch(/<div data-load-more=""[^>]*><p role="status"><\/p><\/div>/);
+    expect(html).not.toContain("Show more");
+  });
+
   test("offers in each menu every value the threads hold, with how many hold it under the other filters, on every page read", () => {
     record.open("bare", null, "codex");
     record.as("bare").notice("Hold merges into dev");

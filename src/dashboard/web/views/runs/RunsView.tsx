@@ -1,78 +1,85 @@
-import { CalendarIcon, ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
-import { type ReactNode, useMemo } from 'react';
-import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type NamedSession, type Row, type RunListPage, type RunTotals, useApiPages, type WorkDelivery } from '../../api/index.ts';
-import { browserTzOffset, Button } from '../../ui/index.ts';
+import { CalendarIcon, IterationsIcon, PeopleIcon, PersonIcon, PlayIcon, SearchIcon, ServerIcon, ShieldCheckIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { type GateDecisionPage, type InsightFilterOptions, type Intent, type NamedSession, type PinChange, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
 import {
-  amountColumn,
-  AppName,
-  type Author,
-  AuthorCell,
-  Badge,
-  BILLING_FIELD,
-  capitalized,
-  type Column,
-  DataTable,
   authorCell,
   authorName,
   badge,
+  BILLING_FIELD,
+  billingMark,
+  capitalized,
+  type Changing,
+  type Column,
+  DataTable,
   durationText,
-  endingStatus,
   endingWord,
-  entityLink,
   fieldParams,
-  FilterBar,
   type FilterChoice,
   FilteredEmpty,
   type FilterField,
-  type FilterPair,
+  type FilterWheels,
+  goQuery,
   intentField,
+  ListHeader,
+  type ListQuery,
+  ListRows,
+  Loading,
   MODEL_FIELDS,
-  namedAuthor,
-  plannerColumn,
-  ModelMenu,
+  type ModelOptionsRead,
   modelTokensCell,
-  NO_MODEL_CELL,
-  MayComeFrom,
-  RanOn,
-  RemoteLink,
+  paramValues,
+  type PinnedRows,
+  type PinnedShape,
+  queryHref,
   readChoice,
   repoRead,
-  ReviewedDelivery,
-  runAmountCell,
-  recorderOf,
-  runAuthor,
-  runDurationCell,
-  runModelText,
-  runTokensCell,
-  runTokenTotal,
   SessionName,
-  shownEnding,
   sessionText,
-  statusText,
+  LoadMoreOnScroll,
+  type SortChoice,
+  type TabField,
+  tabCounts,
   type TableSort,
   textValues,
-  timeRangeField,
   time,
-  Loading,
-  Subhead,
+  timeRangeField,
+  unpinned,
   useChosenRepo,
   useDropExcluded,
-  useListPins,
-  type PinShape,
-  type TablePins,
-  type ListQuery,
+  useKeptPlaces,
   useListParams,
   useListQuery,
+  usePinChanging,
+  usePinnedRows,
+  usePinSelecting,
   useRepoFilter,
   useRepoRead,
+  valueName,
 } from '../../shared/index.ts';
+import { Blankslate, browserTzOffset, Button, ExpandingSearch } from '../../ui/index.ts';
+import { SegmentedControl } from '../code/index.ts';
+import { endingMark, hostMark, roleMark, statusMark } from './filterMarks.tsx';
+import { isAgentRun, isRemoteCheck, listedRow, type RunKind, runRow } from './runRow.tsx';
+
+/** A gate decision's event in plain words by its type ("After agent stop"); the event as it is when it names none. */
+export function gateEventWords(event: string): string {
+  try {
+    const type = (JSON.parse(event) as { type?: unknown } | null)?.type;
+    return typeof type === 'string' ? capitalized(type.replaceAll('-', ' ')) : event;
+  } catch {
+    return event;
+  }
+}
+
+/** The server sorts the decisions over every page, so the table keeps the order they come in. */
+const AS_READ = { compare: () => 0 };
 
 export const GATE_DECISION_COLUMNS: Column[] = [
-  { key: 'created_at', header: 'At', cell: time('created_at') },
-  { key: 'author', header: 'Agent', cell: authorCell, hideBelow: 'sm' },
-  { key: 'event', header: 'Event', truncate: true },
-  { key: 'decision', header: 'Decision', cell: badge('decision') },
-  { key: 'reason', header: 'Reason', truncate: 'fill' },
+  { key: 'created_at', header: 'At', cell: time('created_at'), ...AS_READ },
+  { key: 'author', header: 'Agent', cell: authorCell, hideBelow: 'sm', ...AS_READ },
+  { key: 'event', header: 'Event', truncate: true, cell: (r) => gateEventWords(String(r['event'])), ...AS_READ },
+  { key: 'decision', header: 'Decision', cell: badge('decision'), ...AS_READ },
+  { key: 'reason', header: 'Reason', truncate: 'fill', ...AS_READ },
 ];
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
@@ -96,87 +103,90 @@ export const DAY_MEASURE_COLUMNS: Column[] = [
   { key: 'duration_ms', header: 'Duration', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
 ];
 
-export type RunKind = 'run' | 'check' | 'remote_check';
-
-const KIND_NAME: Record<RunKind, string> = { run: 'Agent run', check: 'Check', remote_check: 'Remote check' };
-
+/** What the page calls the rows of each kind, in running text. */
 const KIND_PLURAL: Record<RunKind, string> = { run: 'agent runs', check: 'check runs', remote_check: 'remote checks' };
 
-const KINDS = Object.keys(KIND_NAME) as RunKind[];
+const KINDS = Object.keys(KIND_PLURAL) as RunKind[];
 
-/** The columns each kind of row can fill; a column shows while the Kind filter leaves a kind that fills it. */
-export const KIND_COLUMNS: Record<RunKind, readonly string[]> = {
+const ALL_KINDS = 'all';
+const TAB_NAME: Readonly<Record<string, string>> = { [ALL_KINDS]: 'All', run: 'Agent runs', check: 'Checks', remote_check: 'Remote checks' };
+
+/** The tabs a row is under. An address that names several kinds opens All, which holds them. */
+export const RUN_TABS: TabField = {
+  key: 'kind',
+  label: 'Kind',
+  icon: StackIcon,
+  values: (r) => [ALL_KINDS, ...textValues('kind')(r)],
+  name: (v) => TAB_NAME[v] ?? v,
+  order: [ALL_KINDS, 'run', 'check', 'remote_check'],
+  defaults: [ALL_KINDS],
+  all: ALL_KINDS,
+};
+
+const tabOf = (choice: FilterChoice) => choice[RUN_TABS.key]![0]!;
+
+const kindsUnder = (tab: string): readonly RunKind[] => (tab === ALL_KINDS ? KINDS : [tab as RunKind]);
+
+/** What each kind of row can be sorted by: a sort is offered while the tab holds a kind with a value for it. */
+const KIND_SORTS: Record<RunKind, readonly string[]> = {
   run: ['kind', 'role', 'status', 'task_title', 'planner', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
   check: ['kind', 'status', 'task_title', 'planner', 'host', 'duration', 'started_at'],
   remote_check: ['kind', 'status', 'task_title', 'started_at'],
 };
 
-/** The kinds the Kind filter leaves: every kind when it names none this page knows. */
-export function kindsShown(choice: FilterChoice): RunKind[] {
-  const chosen = KINDS.filter((kind) => choice['kind']?.includes(kind));
-  return chosen.length === 0 ? KINDS : chosen;
-}
-
-const fillsAny = (kinds: readonly RunKind[], column: string) => kinds.some((kind) => KIND_COLUMNS[kind].includes(column));
-
-export const columnsFor = (kinds: readonly RunKind[]): Column[] => RUN_LIST_COLUMNS.filter((column) => fillsAny(kinds, column.key));
+const fillsAny = (kinds: readonly RunKind[], key: string) => kinds.some((kind) => KIND_SORTS[kind].includes(key));
 
 /** Why the Model menu is off, in words: the kinds shown have no model; undefined when one has. */
-function noModelReason(kinds: readonly RunKind[]): string | undefined {
-  if (fillsAny(kinds, 'model')) return undefined;
-  return `${capitalized(kinds.map((kind) => KIND_PLURAL[kind]).join(' and '))} have no model`;
-}
+const noModelReason = (kinds: readonly RunKind[]): string | undefined => (fillsAny(kinds, 'model') ? undefined : `${capitalized(kinds.map((kind) => KIND_PLURAL[kind]).join(' and '))} have no model`);
 
-const actorOf = (r: Row) => (r['created_by'] ?? null) as Actor | null;
-const roleOf = (actor: Actor | null) => (actor === null ? null : actor.kind === 'agent' ? actor.role : actor.kind);
-const hostOf = (actor: Actor | null) => (actor?.kind === 'agent' ? actor.host : null);
-const statusOf = (r: Row, resultKey: string) => (r['ended_at'] ? (r[resultKey] ?? 'ended') : 'running');
-const isCheck = (r: Row) => r['kind'] === 'check';
-const isRemoteCheck = (r: Row) => r['kind'] === 'remote_check';
+export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
+
+const NEWEST_FIRST: SortChoice = { name: 'Newest first', sort: RUN_DEFAULT_SORT };
+
+const OTHER_SORTS: readonly SortChoice[] = [
+  { name: 'Oldest first', sort: { key: 'started_at', desc: false } },
+  { name: 'Task name', sort: { key: 'task_title', desc: false } },
+  { name: 'Kind', sort: { key: 'kind', desc: false } },
+  { name: 'Role', sort: { key: 'role', desc: false } },
+  { name: 'Status', sort: { key: 'status', desc: false } },
+  { name: 'Planner', sort: { key: 'planner', desc: false } },
+  { name: 'Model', sort: { key: 'model', desc: false } },
+  { name: 'Host', sort: { key: 'host', desc: false } },
+  { name: 'Most tokens', sort: { key: 'tokens', desc: true } },
+  { name: 'Fewest tokens', sort: { key: 'tokens', desc: false } },
+  { name: 'Highest amount', sort: { key: 'amount', desc: true } },
+  { name: 'Lowest amount', sort: { key: 'amount', desc: false } },
+  { name: 'Longest', sort: { key: 'duration', desc: true } },
+  { name: 'Shortest', sort: { key: 'duration', desc: false } },
+];
+
+/** The Sort menu's choices for the kinds a tab holds, the default first. */
+const sortsFor = (kinds: readonly RunKind[]): readonly [SortChoice, ...SortChoice[]] => [NEWEST_FIRST, ...OTHER_SORTS.filter(({ sort }) => fillsAny(kinds, sort.key))];
+
+/** Name a sort an address holds in the direction the menu does not offer. */
+const SORT_COLUMNS: readonly Column[] = [
+  { key: 'task_title', header: 'Task name' },
+  ...['kind', 'role', 'status', 'planner', 'model', 'host'].map((key) => ({ key, header: capitalized(key) })),
+];
+
+/** The address's sort, or newest first when it names one the kinds shown have no value for. */
+const sortInForce = (kinds: readonly RunKind[], { sort }: ListQuery): TableSort => (fillsAny(kinds, sort.key) ? sort : RUN_DEFAULT_SORT);
+
 const isLocal = (r: Row) => !isRemoteCheck(r);
-const failedCommands = (r: Row) => (Array.isArray(r['commands']) ? (r['commands'] as Row[]) : []).filter((c) => c['status'] === 'failed').length;
-const commandCount = (r: Row) => (Array.isArray(r['commands']) ? r['commands'].length : 0);
-
-/**
- * Agent runs, check runs and failed remote checks as one list, each with its kind, role, host and status in the same
- * columns. A remote check is placed by its end, the one time the remote gives, and holds nothing of a run.
- */
-export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remoteChecks: readonly FailedRemoteCheck[] = []): Row[] {
-  return [
-    ...runs.map((r) => ({ ...r, id: `run:${String(r['id'])}`, kind: 'run', role: r['role'] ?? roleOf(actorOf(r)), host: r['host'] ?? hostOf(actorOf(r)), status: statusOf(r, 'outcome') })),
-    ...checks.map((c) => ({ ...c, id: `check:${String(c['id'])}`, kind: 'check', role: roleOf(actorOf(c)), host: hostOf(actorOf(c)), model: null, status: statusOf(c, 'result') })),
-    ...remoteChecks.map((c) => ({
-      id: `remote_check:${c.id}`,
-      kind: 'remote_check',
-      task_title: c.name,
-      url: c.url,
-      pull_request_id: c.pull_request_id,
-      pull_request_url: c.pull_request_url,
-      ran_on: c.ran_on,
-      branch: c.branch,
-      head_commit: c.head_commit,
-      commit_url: c.commit_url,
-      may_come_from: c.may_come_from,
-      ending: shownEnding(c.ending, c.ran_on),
-      status: endingStatus(c.ending, c.ran_on),
-      started_at: c.ended_at,
-    })),
-  ];
-}
 
 const ENDINGS = ['open', 'merged_red', 'closed', 'gone', 'fixed', 'rerun'];
 
 /** The Model menu's fields, whose choice the runs' read has already applied: a choice here leaves out the checks, which have no model. */
-const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: (r) => !isCheck(r) && isLocal(r) }));
+const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: isAgentRun }));
 
+/** The filters, in the order their buttons stand. */
 const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
-  { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), multi: 'any', name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
-  { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), name: authorName, noneLabel: 'No role', appliesTo: isLocal },
-  { key: 'outcome', label: 'Status', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
-  { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
+  { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), name: authorName, noneLabel: 'No role', appliesTo: isLocal, mark: roleMark },
+  { key: 'outcome', label: 'Status', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal, mark: statusMark },
+  { key: 'ended_as', label: 'Ended as', anyName: 'Any ending', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck, mark: endingMark },
   ...RUN_MODEL_FIELDS,
-  { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
-  BILLING_FIELD,
+  { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal, mark: hostMark },
+  { ...BILLING_FIELD, mark: billingMark },
   { ...intentField(intents), filteredByRead: true },
   { key: 'stop_cause', label: 'Stop cause', icon: StopIcon, values: textValues('stop_cause'), name: capitalized, chipOnly: true, filteredByRead: true },
   timeRangeField({ key: 'started', label: 'Started', icon: CalendarIcon, filteredByRead: true }, (r) => (typeof r['started_at'] === 'string' ? r['started_at'] : null)),
@@ -184,176 +194,99 @@ const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
 
 export const RUN_FILTERS = runFilters([]);
 
-/** The filters a reader narrows together: who ran it and where. Status and Ended as stay apart, since no row holds both. */
-export const RUN_FILTER_PAIRS: readonly FilterPair[] = [['role', 'host']];
+/** The filters chosen by wheel picker: who ran it and where, how it stands or, for a remote check, how it ended, and its intent. */
+export const RUN_FILTER_WHEELS: readonly FilterWheels[] = [{ keys: ['role', 'host'], icon: PersonIcon }, { keys: ['outcome', 'ended_as'], icon: VerifiedIcon }, { keys: ['intent'] }];
 
 /** The filters whose choice narrows what the Model menu counts. */
 const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'billing' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
 
-export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
+const NO_OPTIONS: ModelOptionsRead = { isPlaceholderData: false };
 
-const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
-
-/** A cell whose column has no meaning for a check run, which runs shell commands, not a model: blank, but explained to a screen reader. */
-const NOT_APPLICABLE = <span className="sr-only">not applicable to a check run</span>;
-
-const modelCell = (r: Row) => {
-  const model = runModelText(r);
-  if (model === null) return NO_MODEL_CELL;
-  return (
-    <span className="block max-w-48 truncate text-fg-muted" title={model}>
-      {model}
-    </span>
-  );
-};
-
-const KIND_ICON: Record<RunKind, Icon> = { run: PlayIcon, check: ChecklistIcon, remote_check: CloudIcon };
-
-function KindCell({ kind }: { kind: unknown }) {
-  const KindIcon = KIND_ICON[kind as RunKind] ?? PlayIcon;
-  return (
-    <span className="inline-flex items-center gap-1.5 text-fg-muted">
-      <KindIcon size={14} aria-hidden="true" />
-      {KIND_NAME[kind as RunKind] ?? String(kind)}
-    </span>
-  );
-}
-
-/** The run's status, with why it stopped or, for a check, how many commands failed. */
-function StatusCell({ row }: { row: Row }) {
-  const note =
-    isCheck(row)
-      ? failedCommands(row) > 0
-        ? `${failedCommands(row)} of ${commandCount(row)} failed`
-        : null
-      : row['stop_cause']
-        ? statusText(row['stop_cause'])
-        : null;
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <Badge value={row['status']} />
-      {note && <span className="text-xs text-fg-muted">{note}</span>}
-    </span>
-  );
-}
-
-const durationMs = (r: Row) => {
-  const ms = Date.parse(String(r['ended_at'] ?? '')) - Date.parse(String(r['started_at'] ?? ''));
-  return Number.isNaN(ms) ? undefined : ms;
-};
-
-/** A remote check's name, a link to the remote, where it ran (RanOn), and the tasks it may come from. */
-const remoteCheckCell = (r: Row) => (
-  <>
-    <RemoteLink href={r['url'] as string | null}>{String(r['task_title'])}</RemoteLink>
-    <span className="text-fg-muted">
-      {' on '}
-      <RanOn check={r as unknown as FailedRemoteCheck} />
-    </span>
-    <div className="mt-1 max-w-md text-xs whitespace-normal empty:hidden">
-      <MayComeFrom tasks={r['may_come_from'] as LinkedTask[]} />
-    </div>
-  </>
-);
-
-const taskCell = entityLink('task', 'task_id', 'task_title');
-
-/** A column that says nothing of a remote check, which no agent runs: its cell is empty there. */
-const localOnly = (column: Column): Column => ({ ...column, cell: (r) => (isRemoteCheck(r) ? null : column.cell!(r)) });
-
-/** Who ran the row; null when it names no one. A check's maker is who recorded it. */
-function whoRan(r: Row): Author | null {
-  if (!r['role']) return null;
-  if (!isCheck(r)) return runAuthor(r);
-  return hostOf(actorOf(r)) === null ? namedAuthor(String(r['role'])) : recorderOf(r);
-}
-
-export const RUN_LIST_COLUMNS: Column[] = [
-  { key: 'kind', header: 'Kind', cell: (r) => <KindCell kind={r['kind']} /> },
-  localOnly({
-    key: 'role',
-    header: 'Role',
-    cell: (r) => <AuthorCell author={whoRan(r)} />,
-  }),
-  { key: 'status', header: 'Status', cell: (r) => <StatusCell row={r} /> },
-  { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : r['delivery'] ? <ReviewedDelivery delivery={r['delivery'] as WorkDelivery} /> : taskCell(r)) },
-  localOnly(plannerColumn('lg')),
-  localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
-  localOnly({ key: 'host', header: 'Host', cell: (r) => (r['host'] ? <AppName host={String(r['host'])} /> : muted(null)), hideBelow: '3xl' }),
-  localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
-  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'desktop' })),
-  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: '3xl' }),
-  { key: 'started_at', header: 'Started', title: 'When a run started; for a remote check, when it ended', cell: (r) => (isRemoteCheck(r) && r['started_at'] === null ? null : time('started_at')(r)) },
-];
-
-/** A row the list's or the pins' read answers, in the list's own shape. */
-const listedRow = (entry: RunListPage['rows'][number]): Row =>
-  (entry.kind === 'remote_check' ? runsAndChecks([], [], [entry.row]) : entry.kind === 'run' ? runsAndChecks([entry.row], []) : runsAndChecks([], [entry.row]))[0]!;
+/** What the Model menu offers for `filters`, over every day. */
+const useRunModelOptions = (filters: FilterChoice) =>
+  useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${browserTzOffset()}`, fieldParams(OPTION_FIELDS, filters)), { keepPrevious: true });
 
 /** A listed run's id is its kind and its record id, `run:<id>` or `check:<id>`, as runsAndChecks gives it. */
-const RUN_PINS: PinShape = {
+export const RUN_PINS: PinnedShape = {
   refOf: (r) => ({ kind: String(r['kind']), id: String(r['id']).slice(String(r['kind']).length + 1) }),
   rowOf: (pin) => listedRow({ kind: pin.kind === 'check' ? 'check' : 'run', row: pin.row }),
-  canPin: isLocal,
-  nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || authorName(String(r['role'] ?? '')) || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
 };
 
-/** The most rows Per Session and Per Day answer, the server's own cap. */
+/** The most rows Sessions and Days answer, the server's own cap. */
 const MEASURE_LIMIT = 1000;
-/** The most gate decisions their read answers. */
-const GATE_LIMIT = 300;
 
-/** Says that a list is cut at its limit, how many rows it has in all and what the filters can reach; nothing for a whole list. */
-function CutNote({ total, limit, noun, filteredFirst }: { total: number; limit: number; noun: string; filteredFirst: boolean }) {
+/** Says that a list is cut at its limit, how many rows it has in all and that the filters reach the rest; nothing for a whole list. */
+function CutNote({ total, limit, noun }: { total: number; limit: number; noun: string }) {
   if (total <= limit) return null;
-  const shown = limit.toLocaleString();
   return (
     <p data-cut-list className="text-sm text-fg-muted">
-      Shown: the newest {shown} of {total.toLocaleString()} {noun}. The filters narrow {filteredFirst ? 'the list and reach the older ones too' : `only these ${shown}`}.
+      Shown: the newest {limit.toLocaleString()} of {total.toLocaleString()} {noun}. The filters narrow the list and reach the older ones too.
     </p>
   );
 }
 
-/** The address's sort, or newest first when it names a column the kinds shown do not have. */
-const sortInForce = ({ choice, sort }: ListQuery): TableSort => (columnsFor(kindsShown(choice)).some((column) => column.key === sort.key) ? sort : RUN_DEFAULT_SORT);
-
-/** The server sorts over the whole record, so a header here only says which way: the rows keep the order they came in. */
-function inOrderOf(rows: readonly Row[], columns: readonly Column[], { desc }: TableSort): Column[] {
-  const place = new Map(rows.map((row, at) => [row, at]));
-  const direction = desc ? -1 : 1;
-  return columns.map((column) => ({ ...column, compare: (a, b) => direction * (place.get(a)! - place.get(b)!) }));
+interface RunListProps {
+  pages: readonly RunListPage[];
+  onMore?: () => void;
+  loadingMore?: boolean;
+  /** Set while `pages` still answer the filters before those in force. */
+  isStale?: boolean;
+  pins?: PinnedRows;
+  /** Left out, no row can be selected. */
+  changing?: Changing<PinChange>;
+  useModelOptions?: (filters: FilterChoice) => ModelOptionsRead;
 }
 
 /**
  * The runs, check runs and failed remote checks in one list, as the server filtered, searched and sorted them:
  * `pages` are those read so far, and `onMore` reads the next one, left out once every matching row shows.
- * `modelOptions` is what the Model menu offers.
+ * `useModelOptions` reads what the Model menu offers for the filters it is given.
  */
-export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions }: { pages: readonly RunListPage[]; onMore?: () => void; loadingMore?: boolean; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
-  const { matching, total, offered, intents } = pages.at(-1)!;
+export function RunList({ pages, onMore, loadingMore = false, isStale = false, pins, changing, useModelOptions = () => NO_OPTIONS }: RunListProps) {
+  const { matching, offered, intents } = pages.at(-1)!;
   const fields = useMemo(() => runFilters(intents), [intents]);
-  const query = useListQuery(fields, RUN_DEFAULT_SORT);
-  const kinds = kindsShown(query.choice);
-  const sort = sortInForce(query);
+  const query = useListQuery(fields, RUN_DEFAULT_SORT, RUN_TABS);
+  const tab = tabOf(query.choice);
+  const kinds = kindsUnder(tab);
+  const sort = sortInForce(kinds, query);
   // A run that starts between two reads moves the later rows down by one, so the next page can begin with a row already shown.
   const rows = useMemo(() => [...new Map(pages.flatMap((page) => page.rows).map((entry) => [`${entry.kind}:${String(entry.row.id)}`, listedRow(entry)])).values()], [pages]);
   const offeredRows = useMemo(() => offered.flatMap(({ count, ...values }) => Array<Row>(count).fill(values)), [offered]);
-  const columns = inOrderOf(rows, columnsFor(kinds), sort);
-  const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
+  const tabs = tabCounts(offeredRows, query.narrowing, query.choice, RUN_TABS).map(({ value, name, count }) => ({ value, label: name, count }));
+  const noun = tab === ALL_KINDS ? 'runs' : KIND_PLURAL[tab as RunKind];
+  const chosenRepo = useChosenRepo();
+  const view = JSON.stringify([query.choice, query.needle, sort, chosenRepo, isStale]);
+  const places = useKeptPlaces({ pinned: pins?.rows ?? [], listed: unpinned(rows, pins) }, rows, view, (changing?.collected.changes.size ?? 0) > 0);
+  const selecting = usePinSelecting({ changing, pins, canPin: isLocal, noun: 'run', places, rowOf: runRow });
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, remote check, pull request, model, role or host" overflow={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} pairs={RUN_FILTER_PAIRS} />
-      <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
-        Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
+      <p className="sr-only" aria-live="polite">
+        {matching} {matching === 1 ? noun.replace(/s$/, '') : noun}
       </p>
-      <DataTable rows={rows} columns={columns} filter={false} compact sort={sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
-      {onMore && (
-        <div className="flex justify-center">
-          <Button data-show-more="" onClick={onMore} disabled={loadingMore}>
-            Show more
-          </Button>
-        </div>
-      )}
+      <ListRows
+        header={
+          <>
+            <ListHeader
+              list={query}
+              filters={fields}
+              wheels={RUN_FILTER_WHEELS}
+              model={{ useOptions: useModelOptions, disabledReason: noModelReason(kinds) }}
+              rows={offeredRows}
+              searchLabel="Search runs"
+              searchPlaceholder="Search by task, remote check, pull request, model, role or host"
+              tabs={<SegmentedControl data-tour="run-tabs" label="Runs by kind" segments={tabs} value={tab} onChange={(next) => goQuery({ [RUN_TABS.key]: paramValues(RUN_TABS, [next]) })} />}
+              sort={{ choices: sortsFor(kinds), sort, columns: SORT_COLUMNS }}
+              {...selecting.header}
+            />
+            {selecting.report}
+          </>
+        }
+        {...places}
+        rowOf={runRow}
+        selection={selecting.selection}
+        empty={<FilteredEmpty list={query} noun={noun} />}
+      />
+      {onMore && <LoadMoreOnScroll onMore={onMore} isLoading={loadingMore} />}
     </div>
   );
 }
@@ -362,8 +295,8 @@ export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions
 export function DayList({ rows, total = rows.length, empty }: { rows: Row[]; total?: number; empty?: ReactNode }) {
   return (
     <>
-      <CutNote total={total} limit={MEASURE_LIMIT} noun="days" filteredFirst />
-      <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} empty={empty} />
+      <CutNote total={total} limit={MEASURE_LIMIT} noun="days" />
+      <DataTable stickyHead rows={rows} columns={DAY_MEASURE_COLUMNS} empty={empty} />
     </>
   );
 }
@@ -375,49 +308,146 @@ export function RunsView() {
   return <RunsPage key={useChosenRepo()} />;
 }
 
+/** The page's lists, one shown at a time under its tab. */
+const LISTS = [
+  { value: 'runs', label: 'Runs', icon: PlayIcon },
+  { value: 'sessions', label: 'Sessions', icon: PeopleIcon },
+  { value: 'days', label: 'Days', icon: CalendarIcon },
+  { value: 'gates', label: 'Gate Decisions', icon: ShieldCheckIcon },
+] as const;
+
+type RunsPageList = (typeof LISTS)[number]['value'];
+
+const LIST_PARAM = 'list';
+
+/** The list an address opens, Runs when it names none. */
+const listOf = (params: URLSearchParams): RunsPageList => LISTS.find(({ value }) => value === params.get(LIST_PARAM))?.value ?? 'runs';
+
+const LIST_VIEW: Record<RunsPageList, () => ReactNode> = { runs: RunsTab, sessions: SessionsTab, days: DaysTab, gates: GateDecisionsTab };
+
 function RunsPage() {
+  const list = listOf(useListParams());
+  const List = LIST_VIEW[list];
+  return (
+    <div className="space-y-4">
+      <SegmentedControl data-tour="run-lists" label="Lists of this page" segments={LISTS} value={list} onChange={(next) => goQuery({ [LIST_PARAM]: next === 'runs' ? null : next })} />
+      <List />
+    </div>
+  );
+}
+
+/** What the address asks of the runs: its filters, kind and search, which Runs, Sessions and Days all answer. */
+function useAskedRuns() {
   const params = useListParams();
   const filters = useMemo(() => readChoice(params, RUN_FILTERS), [params]);
   const tzOffset = browserTzOffset();
-  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, fieldParams(OPTION_FIELDS, filters)), { keepPrevious: true });
+  const options = useRunModelOptions(filters);
   useDropExcluded(filters, options);
   const intents = options.data?.intents;
   const fields = useMemo(() => runFilters(intents ?? []), [intents]);
-  const query = useListQuery(fields, RUN_DEFAULT_SORT);
+  const query = useListQuery(fields, RUN_DEFAULT_SORT, RUN_TABS);
+  const tab = tabOf(query.choice);
+  const ofKind: Array<[string, string]> = tab === ALL_KINDS ? [] : [[RUN_TABS.key, tab]];
   const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
-  const everyFilter = [...fieldParams(RUN_FILTERS, filters), ...search];
+  const asked: Array<[string, string]> = [...ofKind, ...fieldParams(RUN_FILTERS, filters), ...search, ['tz_offset', String(tzOffset)]];
+  // Sessions and Days have no kind tabs, so there the kind is one more filter to name and clear.
+  const narrowed: ListQuery = tab === ALL_KINDS ? query : { ...query, fields: query.narrowing, clearChanges: { ...query.clearChanges, [RUN_TABS.key]: null }, active: true };
+  return { query, tab, asked, narrowed };
+}
+
+function RunsTab() {
+  const { query, tab, asked } = useAskedRuns();
   const { chosen: repo, ready } = useRepoFilter();
-  const sort = sortInForce(query);
-  const inZone: Array<[string, string]> = [...everyFilter, ['tz_offset', String(tzOffset)]];
-  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, inZone), repo), { enabled: ready });
-  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, inZone), { keepPrevious: true });
-  const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
-  const guards = useRepoRead<Row[]>(`gate-decisions?limit=${GATE_LIMIT}`);
-  const totals = useRepoRead<RunTotals>(withParams(`run-totals?tz_offset=${tzOffset}`, everyFilter), { keepPrevious: true }).data;
-  const pins = useListPins('runs', RUN_PINS);
-  const noneMatch = (rows: Row[], noun: string) => (rows.length === 0 && query.active ? <FilteredEmpty list={query} noun={noun} /> : undefined);
+  const sort = sortInForce(kindsUnder(tab), query);
+  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, asked), repo), { enabled: ready });
+  const pins = usePinnedRows('runs', RUN_PINS);
+  const changing = usePinChanging('runs', RUN_PINS);
   return (
-    <div className="space-y-8">
-      <section>
-        <Subhead>Agent Runs, Check Runs and Failed Remote Checks</Subhead>
-        <Loading q={list}>
-          {({ pages }) => <RunList pages={pages} onMore={list.hasNextPage ? () => void list.fetchNextPage() : undefined} loadingMore={list.isFetchingNextPage || list.isPlaceholderData} pins={pins} modelOptions={options.data} />}
-        </Loading>
-      </section>
-      <section>
-        <Subhead data-tour="per-session">Per Session</Subhead>
-        {totals && <CutNote total={totals.sessions} limit={MEASURE_LIMIT} noun="sessions" filteredFirst />}
-        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(rows, 'sessions')} />}</Loading>
-      </section>
-      <section>
-        <Subhead>Per Day</Subhead>
-        <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(rows, 'agent runs')} />}</Loading>
-      </section>
-      <section>
-        <Subhead data-tour="gate-decisions">Gate Decisions</Subhead>
-        {totals && <CutNote total={totals.gateDecisions} limit={GATE_LIMIT} noun="gate decisions" filteredFirst={false} />}
-        <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GATE_DECISION_COLUMNS} />}</Loading>
-      </section>
+    <Loading q={list}>
+      {({ pages }) => <RunList pages={pages} onMore={list.hasNextPage ? () => void list.fetchNextPage() : undefined} loadingMore={list.isFetchingNextPage || list.isPlaceholderData} isStale={list.isPlaceholderData} pins={pins} changing={changing} useModelOptions={useRunModelOptions} />}
+    </Loading>
+  );
+}
+
+/** Names the runs' filters, kind and search in force over a list that has no controls for them, and clears them; nothing without any. */
+function FiltersInForce({ list }: { list: ListQuery }) {
+  if (!list.active) return null;
+  const chosen = list.fields.flatMap((field) => (list.choice[field.key] ?? []).map((value) => `${field.label}: ${valueName(field, value)}`));
+  const named = list.needle ? [...chosen, `search “${list.search.trim()}”`] : chosen;
+  return (
+    <div data-filters-in-force="" className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+      <p>Filters in force: {named.join(', ')}</p>
+      <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="no-underline">
+        Clear filters
+      </Button>
     </div>
+  );
+}
+
+const useRunTotals = (asked: Array<[string, string]>) => useRepoRead<RunTotals>(withParams('run-totals', asked), { keepPrevious: true }).data;
+
+const noneMatch = (list: ListQuery, rows: Row[], noun: string) => (rows.length === 0 && list.active ? <FilteredEmpty list={list} noun={noun} /> : undefined);
+
+function SessionsTab() {
+  const { asked, narrowed } = useAskedRuns();
+  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
+  const totals = useRunTotals(asked);
+  return (
+    <>
+      <FiltersInForce list={narrowed} />
+      {totals && <CutNote total={totals.sessions} limit={MEASURE_LIMIT} noun="sessions" />}
+      <Loading q={sessions}>{(rows) => <DataTable stickyHead rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(narrowed, rows, 'sessions')} />}</Loading>
+    </>
+  );
+}
+
+function DaysTab() {
+  const { asked, narrowed } = useAskedRuns();
+  const days = useRepoRead<Row[]>(withParams(`run-measures/days?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
+  const totals = useRunTotals(asked);
+  return (
+    <>
+      <FiltersInForce list={narrowed} />
+      <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(narrowed, rows, 'agent runs')} />}</Loading>
+    </>
+  );
+}
+
+const GATES_NEWEST_FIRST: TableSort = { key: 'created_at', desc: true };
+
+function GateDecisionsTab() {
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState(GATES_NEWEST_FIRST);
+  const needle = search.trim();
+  const { chosen: repo, ready } = useRepoFilter();
+  const asked: Array<[string, string]> = [['sort', sort.key], ['order', sort.desc ? 'desc' : 'asc'], ...(needle ? [['q', needle] as [string, string]] : [])];
+  const list = useApiPages<GateDecisionPage>(repoRead(withParams('gate-decisions', asked), repo), { enabled: ready });
+  return (
+    <>
+      <ExpandingSearch label="Search gate decisions" placeholder="Search by agent, event, decision or reason" value={search} onValueChange={setSearch} openWidth="24rem" />
+      <Loading q={list}>
+        {({ pages }) => {
+          // A decision made between two reads moves the later ones down by one, so the next page can begin with one already shown.
+          const rows = [...new Map(pages.flatMap((page) => page.rows).map((row) => [row['id'], row])).values()];
+          return (
+            <div className="space-y-3">
+              <DataTable
+                stickyHead
+                filter={false}
+                rows={rows}
+                columns={GATE_DECISION_COLUMNS}
+                sort={sort}
+                onSort={(next) => setSort(next ?? GATES_NEWEST_FIRST)}
+                empty={needle ? <Blankslate icon={SearchIcon} heading="No gate decisions match this search" /> : undefined}
+              />
+              <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
+                {pages.at(-1)!.matching.toLocaleString()} gate decisions {needle ? 'match' : 'in all'}
+              </p>
+              {list.hasNextPage && <LoadMoreOnScroll onMore={() => void list.fetchNextPage()} isLoading={list.isFetchingNextPage || list.isPlaceholderData} />}
+            </div>
+          );
+        }}
+      </Loading>
+    </>
   );
 }

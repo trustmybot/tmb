@@ -1,10 +1,11 @@
 // The Overview's Needs attention and Live activity cards, run as `tmb dashboard` over the prepared
 // record: their routes read what the engine derives and the runs in order, and the page renders them.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
 import { SEED } from "./record.ts";
 import { ALL_ACCOUNTS } from "../../../src/account-choice.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
-import { api, base, ids, projectDir, startServer, stopServer } from "./server.ts";
+import { api, base, ids, projectDir, startServer, stopServer, WEB } from "./server.ts";
 import { DEFAULT_LABEL_LIST, featureTipReader, memoisedTipOf, pendingExceptions, type Store, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import { DECISION_WAITS, LIVE_ACTIVITY_ROWS, NEEDS_HUMAN_LABEL } from "../../../src/dashboard/record/index.ts";
@@ -176,11 +177,12 @@ describe("Live activity", () => {
   });
 });
 
-test("an issue's page and an old filtered link name the user User, never by the stored kind", () => {
+test("an issue's page and an old filtered link name the user User, never by the stored kind", async () => {
+  const { SLOGAN } = (await import(path.join(WEB, "ui", "AppHeader.tsx"))) as { SLOGAN: string };
   const [issue, list] = render([
     { hash: `#/issues/${ids.issueId}`, texts: ["Newest decision", "Participants"], selectors: ["[data-comment]"] },
     { hash: "#/issues?state=closed&author=human", texts: ["Fix the login typo", "User"] },
   ]);
   expect(issue!.found["[data-comment]"]!.some((text) => text.includes("decisionUser"))).toBe(true);
-  for (const { text } of [issue!, list!]) expect(text.replaceAll("needs-human", "")).not.toMatch(/human/i);
+  for (const { text } of [issue!, list!]) expect(text.replace(SLOGAN, "").replaceAll("needs-human", "")).not.toMatch(/human/i);
 });

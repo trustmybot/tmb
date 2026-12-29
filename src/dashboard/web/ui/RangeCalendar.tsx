@@ -5,6 +5,7 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from '@prim
 import { type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
+import { HoverHighlight } from './HoverHighlight.tsx';
 import { ListWheelPicker, MonthYearWheelPicker, QuarterWheelPicker } from './MonthYearWheelPicker.tsx';
 import { type DayPart, type PresetRange, presetGroupPick, paintDay, partOn, periodColour, type PickedPeriod, pickDay, pickPreset, type Picking, QUARTER_PRESET_GROUP, PRESET_GROUPS, type PresetGroup, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
@@ -174,7 +175,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
   };
 
   const step = (by: -1 | 1, blocked: boolean) => (
-    <button type="button" className="tmb-calendar-step" aria-label={by < 0 ? 'Previous month' : 'Next month'} aria-disabled={blocked || undefined} onClick={() => !blocked && showLeft(addMonths(left, by))}>
+    <button type="button" className="tmb-calendar-step" data-hover-highlight-row="" aria-label={by < 0 ? 'Previous month' : 'Next month'} aria-disabled={blocked || undefined} onClick={() => !blocked && showLeft(addMonths(left, by))}>
       {by < 0 ? <ChevronLeftIcon size={16} aria-hidden="true" /> : <ChevronRightIcon size={16} aria-hidden="true" />}
     </button>
   );
@@ -190,7 +191,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
   };
 
   return (
-    <div ref={calendar} className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
+    <div ref={calendar} className="tmb-calendar" data-hover-highlight-host="rows" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
       <div role="group" aria-label={slots.length > 1 ? `Preset ranges for ${periodName(active)}` : 'Preset ranges'} className="tmb-calendar-preset">
         {PRESET_GROUPS.map((group) => (
           <div key={group} className="tmb-calendar-preset-group">
@@ -207,7 +208,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
             <div className="tmb-calendar-head">
               {at === 0 && step(-1, atStart)}
               <div className="tmb-calendar-name">
-                <button type="button" className="tmb-calendar-month-button" data-month-button={at} aria-haspopup="dialog" aria-expanded={wheelPickerAt === at} onClick={() => setWheelPickerAt(wheelPickerAt === at ? null : at)}>
+                <button type="button" className="tmb-calendar-month-button" data-hover-highlight-row="" data-month-button={at} aria-haspopup="dialog" aria-expanded={wheelPickerAt === at} onClick={() => setWheelPickerAt(wheelPickerAt === at ? null : at)}>
                   {monthWords(month)}
                   <ChevronDownIcon size={14} aria-hidden="true" />
                 </button>
@@ -258,7 +259,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
               <span className="tmb-period-name">{periodName(slot)}</span>
               <span className="tmb-period-dates">{half ? `${dayWords(pivot)} to …` : span ? datesWords(span) : 'No days yet'}</span>
               <span className="tmb-period-count">{span && !half ? countWords(span) : ''}</span>
-              <button type="button" className="tmb-calendar-step" aria-label={`Remove ${periodName(slot)}`} onClick={() => remove(slot)}>
+              <button type="button" className="tmb-calendar-step" data-hover-highlight-row="" aria-label={`Remove ${periodName(slot)}`} onClick={() => remove(slot)}>
                 <XIcon size={16} aria-hidden="true" />
               </button>
             </li>
@@ -280,6 +281,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
           Save
         </Button>
       </div>
+      <HoverHighlight />
     </div>
   );
 }

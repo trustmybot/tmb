@@ -31,6 +31,8 @@ const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   run_id: "1", run_role: "worker", run_host: "codex", run_ran_on: { maker: "OpenAI", billed_as: "subscription", api: null }, run_session: null, run_outcome: null, run_ended_at: null, ...extra,
 });
 const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
+/** The open tasks' rows, which stand last on the page. */
+const taskRows = (page: string): string[] => page.split(/(?=<li data-hover-highlight-row)/).slice(1);
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown, inWorkspace: false }));
 
 describe("the Live page", () => {
@@ -146,7 +148,7 @@ describe("the Live page", () => {
       expect(textOf(title)).not.toMatch(/API|OpenAI|Anthropic/);
     }
     expect(html).toContain('href="#/tasks/T1"');
-    expect(html.slice(0, html.indexOf("<table"))).toContain('href="#/issues/I1"');
+    expect(html.slice(0, html.indexOf("data-row-title"))).toContain('href="#/issues/I1"');
   });
 
   test("a review of a whole branch says how many tasks it covers and links to their first issue while they are in no pull request", () => {
@@ -169,11 +171,35 @@ describe("the Live page", () => {
     expect(html.indexOf('data-live-run="3"')).toBeGreaterThan(html.indexOf("No session recorded"));
   });
 
-  test("the table gives each task its state and its latest run's maker's logo, role and state", () => {
-    const table = textOf(html.slice(html.indexOf("<table")));
-    for (const words of ["Task 1", "in review", "The issue", "Reviewer", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
-    expect(table).not.toContain("Codex");
-    expect(html.slice(html.indexOf("<table"))).toMatch(/<span role="img" aria-label="OpenAI" title="OpenAI".*Reviewer/s);
+  /** A row's text as a screen reader has it, each named icon read before its words. */
+  const saidIn = (row: string) => textOf(row.replace(/<svg[^>]*aria-label="([^"]+)"[^>]*>/g, "$1: "));
+
+  test("each task's row has its state, its issue, and its latest run's maker's logo, role and state", () => {
+    const [running, silent, stopped] = taskRows(html);
+    expect(running).toMatch(/data-task-state="in_progress" role="img" aria-label="In progress" title="In progress"/);
+    expect(silent).toMatch(/role="img" aria-label="In review" title="In review"/);
+    for (const [row, title, run] of [[running, "Task 1", "WorkerRunning"], [silent, "Task 2", "ReviewerNo event for 42 min"], [stopped, "Task 4", "WorkerStopped"]] as const) {
+      const words = saidIn(row!);
+      expect(words).toContain(title);
+      expect(words).toContain("Issue: The issue");
+      expect(words).toContain(`Latest run: ${run}`);
+      expect(words).not.toContain("Codex");
+    }
+    expect(silent).toMatch(/<span role="img" aria-label="OpenAI" title="OpenAI".*Reviewer/s);
+  });
+
+  test("a task's row opens the task, links its issue, and leaves out what this read does not give", () => {
+    const row = taskRows(html)[0]!;
+    expect(row).toMatch(/^<li [^>]*tabindex="0"/);
+    expect(row).toMatch(/data-row-title.*href="#\/tasks\/T1".*data-row-facts.*href="#\/issues\/I1"/s);
+    expect(row).not.toMatch(/data-row-side|data-row-figure/);
+  });
+
+  test("a task's row names its repo in a workspace, and says when no run worked on it yet", () => {
+    const [placed, unplaced] = taskRows(render(work({ tasks: [task({ repo: "api" }), task({ id: "T2", run_id: null, run_role: null })] })));
+    expect(saidIn(placed!)).toContain("Repo: api");
+    expect(textOf(unplaced!)).toContain("No run yet");
+    expect(saidIn(unplaced!)).not.toMatch(/Repo:|Latest run:/);
   });
 
   test("a planner's own run and a task it ran last show its app's logo on the chip and its session's name, or Planner with no session", () => {
@@ -183,18 +209,18 @@ describe("the Live page", () => {
     for (const [session, name] of [[own, "Dashboard"], [null, "Planner"]] as const) {
       const markup = shown(session);
       const chipThenName = (between: string) => new RegExp(`<span role="img" aria-label="Codex" title="Codex" data-app-logo="codex" class="[^"]*size-5[^"]*"><svg[^>]*><path[^>]*></path></svg></span>${between}<span class="[^"]*">${name}</span>`);
-      expect(markup.slice(0, markup.indexOf("<table"))).toMatch(chipThenName('</span><span class="min-w-0"><span class="[^"]*">'));
-      expect(markup.slice(markup.indexOf("<table"))).toMatch(chipThenName(""));
+      expect(markup.slice(0, markup.indexOf("data-row-title"))).toMatch(chipThenName('</span><span class="min-w-0"><span class="[^"]*">'));
+      expect(taskRows(markup)[0]!).toMatch(chipThenName(""));
       expect(markup).not.toContain("lucide-cpu");
     }
   });
 
-  test("the table gives each task its pull request by number and state in words, or says it is in none yet", () => {
+  test("each task's row gives its pull request by number and state in words, or says it is in none yet", () => {
     const bound = { id: "P1", number: 7, title: null, state: "merged", url: "https://github.com/o/r/pull/7", draft: false, merged: true, opened_at: ago(60), merged_at: ago(5) };
-    const table = render(work({ tasks: [task({ pull_request: bound }), task({ id: "T2", title: "Task 2" })] }));
-    expect(textOf(table, "|")).toMatch(/#7\|+merged\|/);
-    expect(table).toContain('href="#/pulls/P1"');
-    expect(textOf(table)).toContain("Not in a pull request yet");
+    const [inOne, inNone] = taskRows(render(work({ tasks: [task({ pull_request: bound }), task({ id: "T2", title: "Task 2" })] })));
+    expect(textOf(inOne!, "|")).toMatch(/#7\|+merged\|/);
+    expect(inOne).toContain('href="#/pulls/P1"');
+    expect(textOf(inNone!)).toContain("Not in a pull request yet");
   });
 
   test("the tile counts the tasks not in a pull request yet, leads to them on Tasks, and nothing names a feature branch", () => {
@@ -203,16 +229,15 @@ describe("the Live page", () => {
     expect(html).not.toMatch(/feature/i);
   });
 
-  test("the tasks tile and the tasks table share the name Open Tasks and the count of tasks in progress and in review", () => {
+  test("the tasks tile and the tasks list share the name Open Tasks and the count of tasks in progress and in review", () => {
     expect(text).toContain("3Open Tasks");
     expect(text.split("Open Tasks")).toHaveLength(3);
     expect(text).not.toContain("Tasks in Progress");
-    expect(html.slice(html.indexOf("<table")).match(/<tr\b/g)).toHaveLength(4);
+    expect(taskRows(html)).toHaveLength(3);
   });
 
-  test("has no control but the table's sort buttons", () => {
-    expect(html).not.toMatch(/<(form|input|select|textarea)\b/);
-    expect([...html.matchAll(/<button\b[^>]*>/g)].every(([tag]) => tag.includes("data-sort-target"))).toBe(true);
+  test("has no control", () => {
+    expect(html).not.toMatch(/<(form|input|select|textarea|button)\b/);
   });
 
   test("a frozen project shows the word and its reason", () => {
@@ -239,7 +264,6 @@ describe("the Live page's sessions", () => {
 
   test("the tile counts only the live sessions", () => {
     expect(text).toContain("1Live Sessions");
-    expect(text).not.toContain("Open Sessions");
   });
 
   test("a live session is listed above, and the others in a collapsed section named with their count", () => {

@@ -114,10 +114,10 @@ test("the totals count the days at the same time zone the days read uses, before
 describe("the page", () => {
   const NONE = "No agent runs match these filters";
 
-  test("Per Day asks for the role, model and host chosen, and keeps its runs while a chosen kind has some", () => {
+  test("Days asks for the role, model and host chosen, and keeps its runs while a chosen kind has some", () => {
     const [filtered, mixed] = render([
-      { hash: "#/runs?role=worker&model=opus&host=claude-code", texts: ["Per Day", "2026-01-01"] },
-      { hash: "#/runs?kind=run&kind=check", texts: ["Per Day", "2026-01-01"] },
+      { hash: "#/runs?list=days&role=worker&model=opus&host=claude-code", texts: ["2026-01-01"] },
+      { hash: "#/runs?list=days&kind=run&kind=check", texts: ["2026-01-01"] },
     ]);
     const read = filtered!.reads.filter((url) => url.includes("run-measures/days")).at(-1)!;
     expect(["role", "model", "host"].map((key) => new URL(read, dashboard.url).searchParams.getAll(key))).toEqual([["worker"], ["opus"], ["claude-code"]]);
@@ -127,10 +127,10 @@ describe("the page", () => {
     expect(mixed!.text).not.toContain(NONE);
   });
 
-  test("Per Day says that no agent runs match, naming the filters, when they or the kinds chosen leave none", () => {
+  test("Days says that no agent runs match, naming the filters, when they or the tab chosen leave none", () => {
     const [noKind, noHost] = render([
-      { hash: "#/runs?kind=check&kind=remote_check", texts: [NONE, "Filters in force: Kind: Check, Kind: Remote check."] },
-      { hash: "#/runs?role=reviewer&host=codex", texts: [NONE, "Filters in force: Role: reviewer, Host: codex."] },
+      { hash: "#/runs?list=days&kind=check", texts: [NONE, "Filters in force: Kind: Checks."] },
+      { hash: "#/runs?list=days&role=reviewer&host=codex", texts: [NONE, "Filters in force: Role: reviewer, Host: codex."] },
     ]);
     expect(noKind!.text).not.toContain("2026-01-01");
     expect(noHost!.text).toContain(NONE);

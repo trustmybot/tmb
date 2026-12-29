@@ -60,7 +60,7 @@ export function FolderListing({ data, repo }: { data: TreeData; repo: string | n
 function ChildRow({ child: c, purposes }: { child: TreeChild; purposes: Map<string, string> }) {
   const notParsed = c.kind === 'file' ? c.notParsed : null;
   return (
-    <tr data-path={c.path} className="border-t border-(--borderColor-muted) tmb-row-hover">
+    <tr data-path={c.path} data-hover-highlight-row="" className="border-t border-(--borderColor-muted)">
       <td className={CELL}>
         <span className="flex min-w-0 items-center gap-2">
           {c.kind === 'dir' ? (
@@ -68,7 +68,7 @@ function ChildRow({ child: c, purposes }: { child: TreeChild; purposes: Map<stri
           ) : (
             <FileCodeIcon size={16} className="shrink-0 text-fg-muted" aria-hidden="true" />
           )}
-          <a className="min-w-0 truncate text-fg hover:underline hover:decoration-(--tmb-teal)" href={c.kind === 'dir' ? placeHref({ dir: c.path }) : placeHref({ file: c.path })} title={c.path}>
+          <a className="min-w-0 truncate text-fg" href={c.kind === 'dir' ? placeHref({ dir: c.path }) : placeHref({ file: c.path })} title={c.path}>
             {c.name}
           </a>
           {notParsed !== null && (

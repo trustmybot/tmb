@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import { useCallback, useSyncExternalStore } from 'react';
 import { Dock, DockIcon, DockItem, DockLabel, DOCK_TILE_RATIO } from './Dock.tsx';
 import { HidingDock } from './HidingDock.tsx';
+import { HoverHighlight } from './HoverHighlight.tsx';
 
 export type NavTab = readonly [key: string, label: string, icon: Icon];
 /** A tab's link: by default its page alone; a caller may carry what the address keeps across pages. */
@@ -76,11 +77,11 @@ export function PageDock({ tabs, active, magnify = true, hrefOf = pageOnly }: { 
 export function PageTabBar({ tabs, active, animate = true, hrefOf = pageOnly }: { tabs: readonly NavTab[]; active: string; animate?: boolean; hrefOf?: TabHref }) {
   return (
     <div className="tmb-nav">
-      <nav aria-label={NAV_LABEL} className="tmb-nav-bar tmb-glass-bar tmb-tabbar">
+      <nav aria-label={NAV_LABEL} data-hover-highlight-host="rows" className="tmb-nav-bar tmb-glass-bar tmb-tabbar">
         {tabs.map(([key, label, TabIcon]) => {
           const current = key === active;
           return (
-            <a key={key} href={hrefOf(key)} aria-current={current ? 'page' : undefined} className="tmb-tab">
+            <a key={key} data-hover-highlight-row="" href={hrefOf(key)} aria-current={current ? 'page' : undefined} className="tmb-tab">
               {current && (
                 <motion.span
                   layoutId="tmb-tab-current"
@@ -94,6 +95,7 @@ export function PageTabBar({ tabs, active, animate = true, hrefOf = pageOnly }: 
             </a>
           );
         })}
+        <HoverHighlight />
       </nav>
     </div>
   );

@@ -3,13 +3,13 @@
 // value is marked by a check and aria-checked, never by colour alone. While the menu is open what is
 // ticked is held in it, and closing it applies the choice once; Escape drops it.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { type FacetOption, type FilterField, sameValues, valueName } from './facets.ts';
+import { type MouseEvent, type ReactNode, useId, useState } from 'react';
+import { anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
 import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu, usePopoverLeft } from './useMenu.ts';
-import { MENU_ITEM } from '../../ui/index.ts';
+import { HoverHighlight, MENU_ITEM, useOpened } from '../../ui/index.ts';
 
-export const FILTER_TRIGGER =
+const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
 
 export interface FilterMenuProps {
@@ -25,7 +25,7 @@ export interface FilterMenuProps {
   onOpen?: () => void;
 }
 
-export const filterName = (field: FilterField) => `Filter by ${field.label.toLowerCase()}`;
+export const filterName = (field: Pick<ListField, 'label'>) => `Filter by ${field.label.toLowerCase()}`;
 
 /** Room for a value's mark, empty for a value with none so that the names line up. The name beside it says it. */
 export const Mark = ({ children }: { children?: ReactNode }) => (
@@ -38,14 +38,14 @@ export const Mark = ({ children }: { children?: ReactNode }) => (
 export const markOf = (field: FilterField, value: string | null): ReactNode => (value === null ? null : (field.mark?.(value) ?? null));
 
 /** What a filter's button says of the values chosen, `inFull` naming each of several; null while none is. */
-export function chosenLook(field: FilterField, chosen: readonly string[]): { text: string; inFull: string; mark: ReactNode } | null {
+export function chosenLook(field: ListField, chosen: readonly string[]): { text: string; inFull: string; mark: ReactNode } | null {
   const [first, ...others] = chosen;
   if (first === undefined) return null;
   if (others.length > 0) {
     const text = `${chosen.length} chosen`;
     return { text, inFull: `${text} (${chosen.map((v) => valueName(field, v)).join(', ')})`, mark: null };
   }
-  const mark = markOf(field, first);
+  const mark = isNumberField(field) ? null : markOf(field, first);
   return { text: valueName(field, first), inFull: valueName(field, first), mark: mark !== null && <Mark>{mark}</Mark> };
 }
 
@@ -63,11 +63,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   const { open, toggle, close, root, trigger, menu, onTriggerKey, onMenuKey } = state;
   const left = usePopoverLeft(open && !iconOnly, trigger, () => menu.current);
   const id = useId();
-  const opened = useRef(onOpen);
-  opened.current = onOpen;
-  useEffect(() => {
-    if (open) opened.current?.();
-  }, [open]);
+  useOpened(open, onOpen);
   const pick = (value: string | null) => (e: MouseEvent<HTMLButtonElement>) => {
     if (field.multi && value !== null) {
       // Safari gives a pressed button no focus, and Enter and Escape are heard from the menu's focus.
@@ -80,7 +76,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   };
   const summary = chosenLook(field, chosen);
   const entries: Array<{ key: string; name: string; value: string | null; count?: number; checked: boolean }> = [
-    ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: ticked.length === 0 }]),
+    ...(field.multi ? [] : [{ key: '', name: anyName(field), value: null, checked: ticked.length === 0 }]),
     ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: ticked.includes(o.value) })),
   ];
   const isMarked = entries.some((e) => markOf(field, e.value) !== null);
@@ -88,7 +84,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
     <>
       {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
       {entries.map((e) => (
-        <button key={e.key} type="button" role={role} aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+        <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
           <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
           {isMarked && <Mark>{markOf(field, e.value)}</Mark>}
           <span className="min-w-0 flex-1 truncate">{e.name}</span>
@@ -110,6 +106,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
           <button
             ref={trigger}
             type="button"
+            data-hover-highlight-host=""
             className={FILTER_TRIGGER}
             aria-haspopup="menu"
             aria-expanded={open}
@@ -122,9 +119,11 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
             {summary?.mark}
             {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
             <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+            <HoverHighlight />
           </button>
-          <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>
+          <div ref={menu} id={id} role="menu" data-hover-highlight-host="rows" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>
             {choices}
+            {open && <HoverHighlight />}
           </div>
         </>
       )}

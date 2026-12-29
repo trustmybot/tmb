@@ -94,14 +94,13 @@ describe("the Theme menu", () => {
     expect(step("focus leaves for the page").focus).not.toBe("panel");
   });
 
-  test("the header's Theme button is a named glass control with aria-expanded, replacing the colour-mode toggle", async () => {
+  test("the header's Theme button is a named glass control with aria-expanded", async () => {
     const { AppHeader } = await import(path.join(WEB, "ui", "index.ts"));
     const html = renderToStaticMarkup(createElement(AppHeader, { home: "#/overview" }));
     const button = /<button[^>]*tmb-settings-menu-trigger[^>]*>/.exec(html)?.[0] ?? "";
     expect(button).toContain('aria-label="Theme settings"');
     expect(button).toContain('aria-expanded="false"');
     expect(button).toMatch(/class="[^"]*tmb-control/);
-    expect(html).not.toContain("Colour mode");
   });
 
   test("the closed Theme button takes its fill from tmb-control alone, as the Help button beside it does, not the darker fill of tmb-glass", async () => {
@@ -126,13 +125,15 @@ describe("the Theme menu's layer", () => {
   const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
   const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
 
-  test("sits above every other layer of the page but the product tour, from a portal on the body", () => {
+  test("sits above every other layer of the page but the product tour and the blade cursor, from a portal on the body", () => {
     const tourZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-tour"))?.[1]);
     const layerZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-settings-menu-layer"))?.[1]);
-    const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ && z !== tourZ);
+    const cursorZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-blade-cursor"))?.[1]);
+    const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ && z !== tourZ && z !== cursorZ);
     expect(others.length).toBeGreaterThan(0);
     expect(layerZ).toBeGreaterThan(Math.max(...others));
     expect(tourZ).toBeGreaterThan(layerZ);
+    expect(cursorZ).toBeGreaterThan(tourZ);
     expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-settings-menu-layer[\s\S]*document\.body\s*,?\s*\)/);
   });
 

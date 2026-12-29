@@ -2,6 +2,7 @@
 import { ArrowLeftIcon, SearchIcon, XIcon } from '@primer/octicons-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { HoverHighlight } from './HoverHighlight.tsx';
 
 const SPRING = { type: 'spring', bounce: 0.1, duration: 0.25 } as const;
 const STILL = { duration: 0 } as const;
@@ -98,16 +99,16 @@ export function ExpandingSearch({ label, value, onValueChange, placeholder, open
         if (e.relatedTarget !== null && !e.currentTarget.contains(e.relatedTarget)) onLeave?.();
       }}
     >
-      <motion.div className="tmb-search" initial={false} animate={{ width: open ? openWidth : 'auto' }} transition={calm ? STILL : SPRING}>
+      <motion.div className="tmb-search" data-hover-highlight-host="rows" initial={false} animate={{ width: open ? openWidth : 'auto' }} transition={calm ? STILL : SPRING}>
         {open ? (
           <>
-            <button type="button" className="tmb-search-back" aria-label="Close search" onClick={collapse}>
+            <button type="button" className="tmb-search-back" data-hover-highlight-row="" aria-label="Close search" onClick={collapse}>
               <ArrowLeftIcon size={16} aria-hidden="true" />
             </button>
             {scope === undefined ? null : (
               <span data-search-scope className="tmb-search-scope">
                 <span title={scope.label}>{scope.label}</span>
-                <button type="button" aria-label={`Remove “${scope.label}” from the search`} onClick={removeScope}>
+                <button type="button" data-hover-highlight-row="" aria-label={`Remove “${scope.label}” from the search`} onClick={removeScope}>
                   <XIcon size={12} aria-hidden="true" />
                 </button>
               </span>
@@ -135,11 +136,12 @@ export function ExpandingSearch({ label, value, onValueChange, placeholder, open
             />
           </>
         ) : (
-          <button ref={button} type="button" className="tmb-search-trigger" aria-label={searchButtonName(label)} aria-expanded={false} onClick={expand}>
+          <button ref={button} type="button" className="tmb-search-trigger" data-hover-highlight-row="" aria-label={searchButtonName(label)} aria-expanded={false} onClick={expand}>
             <SearchIcon size={16} aria-hidden="true" />
             <span>Search</span>
           </button>
         )}
+        <HoverHighlight />
       </motion.div>
       {children}
     </div>

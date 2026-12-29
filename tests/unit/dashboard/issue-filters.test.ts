@@ -5,6 +5,7 @@
 // address so a reload or a copied link restores them. Each issue is a row of two lines behind one hollow
 // circle, whose shape says the status and whose colour the priority.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ISSUE_STATUS_CATEGORIES, ISSUE_STATUSES, STARTED } from "./engine-values.ts";
 import { IssueOpenedIcon } from "@primer/octicons-react";
@@ -280,7 +281,7 @@ describe("the status circle", () => {
     const svg = drawing(circle(open({ status })));
     expect(svg).toContain('viewBox="0 0 16 16" width="16" height="16"');
     expect(svg).toContain(`<path fill="currentColor" d="${RING}"></path>`);
-    expect(svg).toContain(`<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="${arc}"></path>`);
+    expect(svg).toContain(`<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="${arc}"></path>`);
   });
 
   test("of a status the map does not know follows its category, or else its state", () => {
@@ -306,14 +307,6 @@ describe("the status circle", () => {
     expect(names.map(nameOf)).toEqual(["In review, high priority", "Todo, no priority", "Done, high priority", "Draft, high priority", "Open, low priority"]);
     for (const html of names) expect(html).toContain(`role="img" aria-label="${nameOf(html)}" title="${nameOf(html)}"`);
   });
-
-  test("stands beside its word in the Status cell the milestone page shows", async () => {
-    const { ISSUE_COLUMNS } = await import(path.join(WEB, "views", "issues", "issueColumns.tsx"));
-    const issue = open({ status: "in_progress", priority: "high" });
-    const cell = renderToStaticMarkup(ISSUE_COLUMNS.find((c: { key: string }) => c.key === "state").cell(issue));
-    expect(cell).toContain(circle(issue));
-    expect(cell).toContain('<span aria-hidden="true">In progress</span>');
-  });
 });
 
 describe("an issue's row", () => {
@@ -336,7 +329,7 @@ describe("an issue's row", () => {
   });
 
   test("has type, sync and number, author, age, milestone, tasks and sub-issues on its second line, in that order", () => {
-    expect(full.facts.map((fact) => fact.replace(/\s+/g, " "))).toEqual(["Bug", "Synced #9", "OCoctocat", expect.stringMatching(/^on .*2020$/), "v1", "1 of 3 tasks closed 1/3", "3 of 7 sub-issues closed 3/7"]);
+    expect(full.facts.map((fact) => fact.replace(/\s+/g, " "))).toEqual(["Bug", "Synced #9", "OCoctocat", expect.stringMatching(/^Opened on .* on .*2020$/), "v1", "1 of 3 tasks closed 1/3", "3 of 7 sub-issues closed 3/7"]);
   });
 
   test("writes no priority, sync state, opened or updated for the eye, and names each on hover and to a screen reader", async () => {
@@ -352,7 +345,7 @@ describe("an issue's row", () => {
   });
 
   test("leaves out what the issue does not have", () => {
-    expect(bare.facts).toEqual(["Local", expect.stringMatching(/^on /)]);
+    expect(bare.facts).toEqual(["Local", expect.stringMatching(/^Opened on /)]);
     expect([bare.labels, bare.people]).toEqual([[], []]);
   });
 
@@ -364,14 +357,15 @@ describe("an issue's row", () => {
 
   test("shows when the issue was updated while the list is sorted by that", async () => {
     const [row] = (await loadedAt([FULL], "#/issues?sort=updated_at&order=desc")).rows;
-    expect(row!.facts[3]).toMatch(/^on .*2021$/);
+    expect(row!.facts[3]).toMatch(/^Updated on .* on .*2021$/);
     expect(row!.age!.tooltip).toMatch(/^Updated on .*2021/);
   });
 
   test("draws an icon of its own for each type, and one other for any type it does not know", async () => {
-    const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
+    const { ListRows } = await import(path.join(WEB, "shared", "rows", "index.ts"));
+    const { issueRow } = await import(path.join(WEB, "views", "issues", "issueRow.tsx"));
     const iconOf = (type: string) => {
-      const html = renderToStaticMarkup(createElement(IssueRows, { pinned: [], listed: [{ ...BARE, type }], sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+      const html = renderToStaticMarkup(createElement(ListRows, { pinned: [], listed: [{ ...BARE, type }], rowOf: (row: Row) => issueRow(row, { key: "opened_at", desc: true }), empty: null }));
       const [, name, icon] = /data-issue-type="[^"]*" role="img" aria-label="([^"]*)" title="\1"[^>]*><svg[^>]*class="octicon (octicon-[\w-]+)"/.exec(html)!;
       return { name, icon };
     };
@@ -417,8 +411,9 @@ describe("opening an issue from its row, and the pinned rows", () => {
   });
 
   test("the pinned rows are a list named Pinned", async () => {
-    const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
-    const html = renderToStaticMarkup(createElement(IssueRows, { pinned: rows.slice(2), listed: rows.slice(0, 2), sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+    const { ListRows } = await import(path.join(WEB, "shared", "rows", "index.ts"));
+    const { issueRow } = await import(path.join(WEB, "views", "issues", "issueRow.tsx"));
+    const html = renderToStaticMarkup(createElement(ListRows, { pinned: rows.slice(2), listed: rows.slice(0, 2), rowOf: (row: Row) => issueRow(row, { key: "opened_at", desc: true }), empty: null }));
     const [, id] = /<p id="([^"]+)" class="tmb-pinned-label">.*?Pinned/.exec(html)!;
     expect(html).toContain(`<ul role="list" aria-labelledby="${id}" data-pinned-rows=""`);
   });
@@ -440,7 +435,7 @@ describe("the Issues page in a browser", () => {
   test("each row's hover highlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
     expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(step("loaded").rows.map((r) => r.tone)).toEqual(["ok", "ok", "run"]);
-    const { issueTone } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
+    const { issueTone } = await import(path.join(WEB, "views", "issues", "issueRow.tsx"));
     // The state is one no issue has, so a category without a tone of its own would show.
     const tones = ISSUE_STATUS_CATEGORIES.map((category: string) => [category, issueTone({ status: "Any name", status_category: category, state: "failed" })]);
     expect(Object.fromEntries(tones)).toEqual({ backlog: "neutral", planned: "neutral", started: "run", completed: "ok", not_planned: "neutral", duplicate: "neutral" });
@@ -509,23 +504,47 @@ describe("the Issues page in a browser", () => {
     expect([loaded.above, loaded.chips, loaded.more]).toEqual([0, 0, null]);
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.tabs).toEqual([
-      { text: "Open 3", checked: "true", bold: true, underlined: true },
-      { text: "Active 1", checked: "false", bold: false, underlined: false },
-      { text: "Closed 1", checked: "false", bold: false, underlined: false },
+      { text: "Open 3", checked: "true", bold: true, highlighted: true },
+      { text: "Active 1", checked: "false", bold: false, highlighted: false },
+      { text: "Closed 1", checked: "false", bold: false, highlighted: false },
     ]);
   });
 
-  test("the header is one flat bar: no control on it has a box, and other pages' tabs and menus keep theirs", async () => {
+  test("the header's controls stand on glass: Search, the filters with Sort, and the page's actions, all of one height", async () => {
+    const { BAR_BUTTON, BAR_GROUP, ListHeader } = (await import(path.join(WEB, "shared", "filters", "index.ts"))) as Record<string, Parameters<typeof createElement>[0]>;
+    const list = { search: "", setSearch() {}, setValues() {}, setSort() {}, choice: { type: ["Bug"] }, narrowing: [], active: false };
+    const newest = { key: "opened_at", desc: true };
+    const sort = { choices: [{ name: "Newest first", sort: newest }], sort: newest, columns: [] };
+    const bar = renderToStaticMarkup(createElement(ListHeader!, { list, filters: fields, rows: [], searchLabel: "Search", searchPlaceholder: "", tabs: null, actions: createElement("button", { className: BAR_BUTTON as string }), sort } as object));
+    const group = (BAR_GROUP as string).split(" ");
+    expect(group).toEqual(expect.arrayContaining(["tmb-control", "min-h-(--tmb-bar-control)", "p-0.5"]));
+    const groups = [...bar.matchAll(/class="([^"]*)"/g)].map(([, classes]) => classes!.split(" ")).filter((classes) => classes.includes("tmb-control"));
+    expect(groups).toHaveLength(2);
+    for (const classes of groups) expect(classes).toEqual(expect.arrayContaining(group));
+    const buttons = [...bar.matchAll(/<button[^>]*? class="([^"]*)"/g)].map(([, classes]) => classes!).filter((classes) => classes.includes("--tmb-bar-"));
+    expect(buttons.length).toBeGreaterThan(3);
+    for (const classes of buttons) expect(classes.split(" ")).toEqual(expect.arrayContaining(["h-(--tmb-bar-button)", "min-w-(--tmb-bar-button)", "rounded-inner"]));
+    expect(buttons.filter((classes) => classes.includes("tmb-selected"))).toHaveLength(1);
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    expect(/\[data-list-header\] \.tmb-search \{([^}]*)\}/.exec(css)![1]!.trim()).toBe("height: var(--tmb-bar-control);");
+  });
+
+  test("the header's tabs are the button group of every other page, as high as the header's controls, with the open one highlighted, plain counts and nothing underlined", async () => {
     const { ListHeader, FilterMenu } = (await import(path.join(WEB, "shared", "filters", "index.ts"))) as Record<string, Parameters<typeof createElement>[0]>;
     const { SegmentedControl } = await import(path.join(WEB, "views", "code", "index.ts"));
-    const tabsOn = (look?: string) => createElement(SegmentedControl, { label: "Tabs", segments: [{ value: "open", label: "Open", count: 3 }], value: "open", onChange() {}, look });
+    const tabs = createElement(SegmentedControl, { label: "Tabs", segments: [{ value: "open", label: "Open", count: 3 }, { value: "closed", label: "Closed", count: 61 }], value: "open", onChange() {} });
     const list = { search: "", setSearch() {}, setValues() {}, setSort() {}, choice: {}, narrowing: [], active: false };
     const newest = { key: "opened_at", desc: true };
     const sort = { choices: [{ name: "Newest first", sort: newest }], sort: newest, columns: [] };
-    const bar = renderToStaticMarkup(createElement(ListHeader!, { list, filters: fields, rows: [], searchLabel: "Search", searchPlaceholder: "", tabs: tabsOn("plain"), sort } as object));
+    const bar = renderToStaticMarkup(createElement(ListHeader!, { list, filters: fields, rows: [], searchLabel: "Search", searchPlaceholder: "", tabs, sort } as object));
     expect(bar).toMatch(/^<header class="[^"]*bg-canvas-muted/);
-    expect(bar).not.toMatch(/tmb-control|tmb-selected|tmb-glass/);
-    expect(renderToStaticMarkup(tabsOn())).toMatch(/tmb-control[^]*tmb-selected/);
+    expect(bar).toContain(renderToStaticMarkup(tabs));
+    expect(bar).toMatch(/<div role="radiogroup"[^>]*class="tmb-control /);
+    const buttons = [...bar.matchAll(/<button[^>]*role="radio"[^>]*class="([^"]*)"[^>]*>([^]*?)<\/button>/g)];
+    expect(buttons.map(([, classes, inside]) => [inside, classes!.split(" ").includes("tmb-selected")])).toEqual([["Open 3", true], ["Closed 61", false]]);
+    for (const [, classes] of buttons) expect(classes).toContain("in-[[data-list-header]]:min-h-[calc(var(--tmb-bar-control)-0.25rem-2px)]");
+    expect(bar).not.toMatch(/(?<!no-)underline/);
+    expect(bar).toMatch(/<div role="radiogroup"[^>]*class="[^"]*\bmax-w-full\b[^"]*"><div class="tmb-segments">/);
     expect(renderToStaticMarkup(createElement(FilterMenu!, { field: field("type"), options: [], chosen: [], onChange() {} } as object))).toContain("tmb-control");
   });
 
@@ -604,7 +623,7 @@ describe("the Issues page in a browser", () => {
   test("a tab keeps the filters and is in the address; Open, the default, is the address without one", () => {
     const closed = step("Closed tab");
     expect(closed.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone&state=closed");
-    expect(closed.tabs.map((t) => [t.checked, t.bold, t.underlined])).toEqual([["false", false, false], ["false", false, false], ["true", true, true]]);
+    expect(closed.tabs.map((t) => [t.checked, t.bold, t.highlighted])).toEqual([["false", false, false], ["false", false, false], ["true", true, true]]);
     expect(closed.titles).toEqual([]);
     expect(step("Active tab").hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone&state=active");
     expect(step("Active tab").empty).toBe("No active issues match these filters");
@@ -826,18 +845,23 @@ describe("the header where it is too narrow for every filter", () => {
 
   test("takes one row while the least it must show fits, then two, and never puts one filter alone into More", async () => {
     const { headerLayout } = (await import(path.join(WEB, "shared", "filters", "headerLayout.ts"))) as { headerLayout(widths: object, loose: readonly number[]): { compact: boolean; stacked: boolean; shown: number } };
-    const at = (header: number, loose = 10, kept: number[] = [], width = 36) => headerLayout({ header, gap: 6, search: 90, tabs: 270, kept, after: [36], actions: 78, button: 36 }, Array<number>(loose).fill(width));
+    const at = (header: number, loose = 10, kept: number[] = [], width = 36, glass: object = {}) => headerLayout({ header, gap: 6, search: 90, searchStacked: 30, tabs: 270, kept, after: [36], buttonGap: 6, frame: 0, beside: [], actions: 78, button: 36, ...glass }, Array<number>(loose).fill(width));
     const ALL = 90 + 270 + 12 + 11 * 6 + 10 * 36 + 36 + 78;
     expect(at(ALL)).toEqual({ compact: false, stacked: false, shown: 10 });
     expect(at(ALL - 1)).toEqual({ compact: false, stacked: false, shown: 8 });
     const LEAST = 90 + 270 + 12 + 12 + 36 + 36 + 78;
     expect(at(LEAST)).toEqual({ compact: false, stacked: false, shown: 0 });
     expect(at(LEAST - 1)).toMatchObject({ stacked: true, shown: 10 });
-    expect(at(330)).toMatchObject({ compact: true, stacked: true, shown: 6 });
+    expect(at(330)).toMatchObject({ compact: true, stacked: true, shown: 5 });
     expect(at(330, 9, [300])).toMatchObject({ stacked: true, shown: 0 });
     expect(at(100, 0)).toMatchObject({ stacked: true, shown: 0 });
     // Wider buttons than More's: fewer of them fit.
-    expect(at(330, 10, [], 50)).toMatchObject({ stacked: true, shown: 4 });
+    expect(at(330, 10, [], 50)).toMatchObject({ stacked: true, shown: 3 });
+    // The group's border, padding and own gap count, and so does what stands beside it.
+    const GLASS = { buttonGap: 2, frame: 6 };
+    const IN_GROUP = 90 + 270 + 78 + 18 + 6 + 11 * 36 + 10 * 2;
+    expect([at(IN_GROUP, 10, [], 36, GLASS).shown, at(IN_GROUP - 1, 10, [], 36, GLASS).shown]).toEqual([10, 8]);
+    expect([at(IN_GROUP + 106, 10, [], 36, { ...GLASS, beside: [100] }).shown, at(IN_GROUP + 105, 10, [], 36, { ...GLASS, beside: [100] }).shown]).toEqual([10, 8]);
   });
 });
 
@@ -857,7 +881,7 @@ describe("collecting changes for the selected issues", () => {
     expect(last.rows[1]!.labels).toEqual(["api"]);
     expect(views[2]!.count).toBe("1 selected · 1 to save");
     expect(last.menu.filter(([, checked]) => checked !== "false")).toEqual([["Urgent", "mixed"], ["High", "mixed"]]);
-    expect(last.apply).toEqual({ name: "Apply changes to 2 issues", words: "", dimmed: false, primary: true });
+    expect(last.apply).toEqual({ name: "Apply changes to 2 issues", words: "", dimmed: false });
     expect(last.sent).toEqual([]);
     expect(last.reads.filter((read) => !/^(graph\/repos|issues\/new\?repo=shop$)/.test(read))).toEqual([]);
     expect(views[3]!.reads).toEqual(views[1]!.reads);
@@ -865,7 +889,7 @@ describe("collecting changes for the selected issues", () => {
 
   test("a change back to what the issue holds drops out, and Apply then stays, dimmed, and does nothing", async () => {
     const [on, , , back, pinned, unpinned, pressed] = await steps({ box: true }, { row: "A" }, { menu: "Set priority", items: ["High"] }, { menu: "Set priority", items: ["Low"] }, { press: "Pin" }, { press: "Unpin" }, { press: "No changes to apply" });
-    const NOTHING = { name: "No changes to apply", words: "", dimmed: true, primary: true };
+    const NOTHING = { name: "No changes to apply", words: "", dimmed: true };
     expect([on!.lead.slice(0, 3), on!.apply]).toEqual([["Select all issues shown", "No changes to apply", "Cancel"], NOTHING]);
     expect([changes(back!)["A"], back!.apply]).toEqual([[], NOTHING]);
     expect([changes(pinned!)["A"], pinned!.apply!.name]).toEqual([["Pin"], "Apply changes to 1 issue"]);

@@ -54,7 +54,7 @@ function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId,
           <span data-comment-facts className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
             {kind}
             <span className="font-semibold text-fg"><AuthorName author={author} /></span>
-            <a href={entryHref(`issues/${encodeURIComponent(issueId)}`, id)} title="Link to this entry" className="hover:underline" onClick={(e) => e.stopPropagation()}>
+            <a href={entryHref(`issues/${encodeURIComponent(issueId)}`, id)} title="Link to this entry" className="tmb-plain-link" onClick={(e) => e.stopPropagation()}>
               <RelativeTime value={at} />
             </a>
           </span>
