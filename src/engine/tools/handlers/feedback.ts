@@ -181,7 +181,6 @@ export class FeedbackService {
           next: "",
         },
         step: { field: "next", ui: next, text: next },
-        form: null,
       },
       this.context,
       asText,

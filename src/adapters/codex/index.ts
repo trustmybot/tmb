@@ -5,8 +5,9 @@ import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
 import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { ApiKeyRule, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
+import type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
+import { requestUserInput } from "./ask-user.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
@@ -19,7 +20,6 @@ import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./
 import { CodexRunReader } from "./run-stream.ts";
 import { sessionReadingOf, watchThread } from "./rollout.ts";
 import { codexLeftovers } from "./sandbox.ts";
-import { questionForms } from "./question-form.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 import { wakeSession } from "./wake.ts";
 
@@ -95,7 +95,8 @@ export class CodexAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
-  readonly askInForms = questionForms;
+  /** No variable that Codex sets for the commands it runs is known, so no command knows that it runs in a session. */
+  readonly askHuman: AskHuman = { ...requestUserInput, inSession: () => false };
   readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
   readonly roleCommand = roleCommand;
   readonly apiKey: ApiKeyRule = {

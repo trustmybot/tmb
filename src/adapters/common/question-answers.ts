@@ -1,6 +1,6 @@
 // What the hosts' question UIs share: a question's words, the "none of these" option, and an answer's
 // key and typed text read back. Each host's limits stay in its own adapter.
-import { AnswerError, type Answers, type Question, type Questionnaire, refusedAnswer } from "../../engine/index.ts";
+import { AnswerError, type Answers, cardMarksOf, DETAIL, foundSentence, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "../../engine/index.ts";
 
 /** The option added beside those of a question that cannot be shown with its own alone. */
 export const NOT_HERE = "None of these";
@@ -20,6 +20,25 @@ export function notHereAlone(question: Question): AnswerError {
 /** The question as one text: what tmb does here, what it found, then the decision. */
 export function questionText(question: Question, found: string): string {
   return [question.leadIn, found, question.question].filter((piece) => piece !== "").join(" ");
+}
+
+/** The question as one text, which says what to type where it has no option. */
+export function askedText(question: Question): string {
+  const text = questionText(question, foundSentence(question));
+  return question.options.length > 0 ? text : `${text} Type ${question.other ?? "your answer"}.`;
+}
+
+/** An option's label and its detail, where one text holds both. */
+export const withDetail = (label: string, detail: string): string => (detail === "" ? label : `${label}${DETAIL}${detail}`);
+
+/** An option as one text, each of its marks apart before it. */
+function shownOption({ label, detail, recommended, stored }: QuestionOption): string {
+  return [cardMarksOf({ recommended }), cardMarksOf({ stored }), withDetail(label, detail)].filter((part) => part !== "").join(" ");
+}
+
+/** A question's options, each as one text, the recommended one first. */
+export function shownOptions({ options }: Question): string[] {
+  return [...options.filter((option) => option.recommended), ...options.filter((option) => !option.recommended)].map(shownOption);
 }
 
 /** The answer to a question with no option, as typed. */
@@ -59,4 +78,17 @@ export function answersOf(questionnaire: Questionnaire, read: ReadonlyMap<string
     }
   }
   return answers;
+}
+
+/** The answers of a UI that shows each question once, under its askedText: each is given under that text or the question's id, and `valuesOf` reads the values in it. */
+export function answersUnder(questionnaire: Questionnaire, given: Record<string, unknown>, valuesOf: (question: Question, answer: unknown) => string[]): Answers {
+  const { questions } = questionnaire;
+  const read = new Map<string, string[]>();
+  for (const [key, answer] of Object.entries(given)) {
+    const asked = questions.find((question) => question.id === key || askedText(question) === key) ?? questions.find((question) => question.id === idAsked(questionnaire, key));
+    if (asked === undefined) throw unknownKey(questionnaire);
+    const values = valuesOf(asked, answer);
+    if (values.length > 0) read.set(asked.id, [...(read.get(asked.id) ?? []), ...values]);
+  }
+  return answersOf(questionnaire, read);
 }
