@@ -351,19 +351,26 @@ WHERE p.task_id IN (SELECT t.id FROM tasks t WHERE t.issue_id = i.id)
   OR (p.remote = i.remote AND EXISTS (SELECT 1 FROM json_each(p.closes) c WHERE i.remote_url LIKE '%/issues/' || c.value))
 ORDER BY p.id`;
 
+/** What every read of a task holds: what a row of a list, its filters, its sorts and its search use, and what its pull request is found by. */
 const TASK_COLUMNS = `
-SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
-  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id AND p.link_source = 'tmb' ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
-  t.push_detail, t.created_by, t.created_at, t.updated_at,
+SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.state, t.kind, t.branch, t.commit_sha, t.feature_id,
+  t.created_by, t.created_at, t.updated_at,
   (SELECT c.result FROM check_runs c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_check`;
 const TASK_FROM = `
 FROM tasks t
 JOIN issues i ON i.id = t.issue_id
 LEFT JOIN features f ON f.id = t.feature_id`;
-const TASK_SQL = `${TASK_COLUMNS}${TASK_FROM}`;
-/** The Tasks list's rows: each task with its number of agent runs, every role counted, from one grouped read. */
-const TASK_LIST_SQL = `${TASK_COLUMNS}, COALESCE(n.agent_runs, 0) AS agent_runs${TASK_FROM}
+/** A task's own page: the spec and where its work went besides, which a list of every task would hold for nothing. */
+const TASK_SQL = `${TASK_COLUMNS}, t.spec, t.worktree, t.base_commit, f.name AS feature_name, f.state AS feature_state,
+  (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id AND p.link_source = 'tmb' ORDER BY p.id DESC LIMIT 1) AS feature_pr_url,
+  t.review_mode, t.push_result, t.push_detail${TASK_FROM}`;
+/** Tasks with their number of agent runs, every role counted, from one grouped read. */
+const taskListSql = (columns: string) => `${columns}, COALESCE(n.agent_runs, 0) AS agent_runs${TASK_FROM}
 LEFT JOIN (SELECT task_id, count(*) AS agent_runs FROM runs WHERE task_id IS NOT NULL GROUP BY task_id) n ON n.task_id = t.id`;
+/** The Tasks list's rows. */
+const TASK_LIST_SQL = taskListSql(TASK_COLUMNS);
+/** The rows of the few tasks behind one pull request or issue, whose page shows each spec's intent. */
+const TASK_LIST_WITH_SPEC_SQL = taskListSql(`${TASK_COLUMNS}, t.spec`);
 
 const withPullRequests = (tasks: readonly Row[], boundTo: ReadonlyMap<string, BoundPullRequest | null>): Row[] =>
   tasks.map((task) => ({ ...task, pull_request: boundTo.get(String(task.id)) ?? null }));
@@ -649,7 +656,7 @@ const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row =
 const checkRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row => ({ ...shape(names, r, { commands: [] }), planners: plannersOfRun(names, sessionOfCheck(r), task_created_by) });
 const issueRow = (names: NamedSessions) => (r: Row) => shape(names, r, { labels: [], assignees: [] });
 
-/** A task as every read answers it: its spec through `specOf`. */
+/** A task as every read answers it: its spec, where the read holds it, through `specOf`. */
 const taskRow = (names: NamedSessions) => (r: Row): Row => {
   const out = shape(names, r);
   out.planners = plannersThatMade(names, [r]);
@@ -1553,7 +1560,7 @@ export class RecordQueries {
     const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
     const issues = new Map(this.all("SELECT i.id, i.title, i.state FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))", JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue]));
     return {
-      ...this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(new NamedSessions(this.store))), closings),
+      ...this.asPullRequestTasks(this.all(`${TASK_LIST_WITH_SPEC_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(new NamedSessions(this.store))), closings),
       issue_tasks: issueIds.map((id) => {
         const tasks = counted.get(id) ?? [];
         const elsewhere = new Map<string, BoundPullRequest & { tasks: number }>();
@@ -1575,7 +1582,7 @@ export class RecordQueries {
 
   /** One group for each pull request that cites the issue, as it closes it or holds a task of it, oldest first, with the tasks bound to it; those bound to none last. */
   private taskGroups(issueId: string, names: NamedSessions): { task_groups: TaskGroup[]; tasks_usage: TasksUsage } {
-    const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow(names));
+    const listed = this.all(`${TASK_LIST_WITH_SPEC_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow(names));
     const closings = this.closingsOf(listed);
     const boundTo = this.bindings(listed, closings);
     const closing = closingPullRequests(this.db, issueId);
