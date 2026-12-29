@@ -5,7 +5,7 @@ import type { Asking, OperationContext } from "./common.ts";
 import type { FieldSchema } from "../input.ts";
 
 /** The input that asks for the numbered text on a host with a question UI. */
-export const AS_TEXT_FIELD: FieldSchema = { type: "boolean", description: "Numbered text, for when your question tool is missing, refused or cancelled." };
+export const AS_TEXT_FIELD: FieldSchema = { type: "boolean", description: "Numbered text, for when your question tool is missing, refused or cancelled, or gets no reply." };
 
 type Shown = Pick<OperationContext, "shownQuestions">;
 

@@ -384,7 +384,7 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read tmb's `recommended` values for the unset settings, to set without asking (the account, issue sync, whose mentions count, the issue lists, base branch, checks), and `may_ask`, the ranked questions you may pick from, often none. With `ask`, the ids you pick, it lays those out for your host's question UI, or gives the user's answers where a form asked. " +
+      "Read tmb's `recommended` values for the unset settings, to set without asking (the account, issue sync, whose mentions count, the issue lists, base branch, checks), and `may_ask`, the ranked questions you may pick from, often none. With `ask`, the ids you pick, it lays those out for your host's question UI, or as numbered text. " +
       "Use it when settings are unset, and when the user wants other models: ask role_model:worker and role_model:reviewer, never listed. Then settings_set, or settings_answer for answers.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,

@@ -32,7 +32,9 @@ const NOT_HERE = "None of these";
 /** The options a question shows on a host, each as the card has it. */
 type ShownOn = (question: Question) => Map<QuestionOption, string>;
 /** Each option with its text on a card that shows the recommended ones first; none for a question the card cannot take. */
-function recommendedFirst({ options }: Question, texts: readonly string[]): Map<QuestionOption, string> {
+function recommendedFirst({ options }: Question, texts: readonly string[] | undefined): Map<QuestionOption, string> {
+  if (texts === undefined) return new Map();
+  if (texts.length < options.length) throw new Error(`the card shows ${texts.length} of ${options.length} options: ${texts.join(" | ")}`);
   const inOrder = [...options.filter(({ recommended }) => recommended), ...options.filter(({ recommended }) => !recommended)];
   return new Map(texts.slice(0, inOrder.length).map((text, at) => [inOrder[at]!, text]));
 }
@@ -54,7 +56,7 @@ const HOSTS: readonly { host: string; ui: QuestionUi | undefined; shownOn: Shown
   {
     host: "codex",
     ui: requestUserInput,
-    shownOn: (question) => recommendedFirst(question, (requestUserInput.layOut({ name: "test", questions: [question] }) as AskUserLayout | null)?.questions[0]!.options ?? []),
+    shownOn: (question) => recommendedFirst(question, (requestUserInput.layOut({ name: "test", questions: [question] }) as AskUserLayout | null)?.questions[0]!.options),
   },
   { host: "a host with no question tool", ui: undefined, shownOn: () => new Map() },
 ];
