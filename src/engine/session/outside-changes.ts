@@ -525,7 +525,7 @@ const failureEvents = (store: Store, failures: readonly FailedCheck[]): StoredEv
  * the one that still stands any event. A later failure is news for a failed test that nothing told in the stretch had named. A stretch that is kept
  * quiet counts as none, but one that was told stays told, whatever is read since. A pass is the one after the last stretch that counts, when the planner still
  * holds the check for red: a failure was told, and no pass after it. When that pass was read while a later stretch still counted, the pass of the later one is told.
- * That the check no longer runs ends a stretch as a pass does. What comes before an end that was told is over. An event given to a session once is news to each it was given to, whatever the record holds since.
+ * A pass is told of no stretch while one that counts stands, as it may be newer than that pass where their order is not known. That the check no longer runs ends a stretch as a pass does. What comes before an end that was told is over. An event given to a session once is news to each it was given to, whatever the record holds since.
  */
 function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { read, routed }: FailureTelling): StoredEvent[] {
   if (givenAmong(store, [event]).length > 0) return [event];
@@ -545,6 +545,8 @@ function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { 
   for (const stretch of new Set([...shown, ...stretches.slice(-1).filter(({ end }) => end === null)])) {
     const first = stretch.failures.find((failure) => !isOver(failure));
     if (first === undefined || !counts(stretch) || stretch.failures.some(isTold)) continue;
+    // An older failure that was told and ends later, as its order to this stretch's pass is not known, already holds the check for red.
+    if (stretches.slice(stretches.indexOf(stretch) + 1).some((later) => later.failures.some((failure) => isTold(failure) && compareOnBranch(positionOf(failure), positionOf(first)) < 0))) continue;
     // A planner that holds the check for red already hears of a stretch parted from the told one only with its first failure, but of one that was quiet always.
     const isBegun = stretch === own && shown.length > 0 && first.id === check.id;
     const wasQuiet = (stretch.flaky?.times ?? 0) >= FLAKY_QUIET_FROM;

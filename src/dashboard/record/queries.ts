@@ -62,7 +62,7 @@ import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, hel
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
 import { type ChangeImpact, changeImpactOf, type ExploredRun, type Pivot, type PivotMeasure, pivotOf, type PivotResult } from "./explore.ts";
 import { type Intent, intentFilter, keepsIntents, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
-import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, type LinkedTask } from "./failed-checks.ts";
+import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, type LinkedTask, type ShownEnding, shownEnding } from "./failed-checks.ts";
 import {
   addDays,
   amountChange,
@@ -732,7 +732,7 @@ export type Rework = { tasks: ReworkRates; pullRequests: ReworkRates; notInPullR
  * request of the work it counts has a check result. `pullRequestReviews` and `tasks` count the reviews and the tasks beside the checks. `escapes` are the pull requests of
  * the checks our review had passed first, the newest failure first.
  */
-export type RemoteFailures = { pullRequestReviews: PullRequestReviewsPassed; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
+export type RemoteFailures = { pullRequestReviews: PullRequestReviewsPassed; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: ShownEnding; failed: number; passedReview: number }>; tasks: TasksPastReview };
 /**
  * `failed` are, of the reviews of a pull request that passed in the period, those with a failed remote check, at any time,
  * on the commit they reviewed. The reviews are of `pullRequests` pull requests, and the failed ones of
@@ -995,8 +995,8 @@ const listedRemoteCheckOf = (check: FailedRemoteCheck, intents: WorkIntents): Li
   id: check.id,
   title: check.name,
   dimensions: { role: null, ...NO_MODEL },
-  outcome: `check_${check.ending ?? "not_known"}`,
-  ending: check.ending,
+  outcome: `check_${shownEnding(check) ?? "not_known"}`,
+  ending: shownEnding(check),
   host: null,
   stopCause: null,
   startedAt: check.ended_at,
@@ -2285,7 +2285,7 @@ export class RecordQueries {
     return {
       pullRequestReviews: this.pullRequestReviewsPassed(window, repo, checks, works, recorded),
       passedReview: rateOf(escaped(failed), failed.length),
-      endings: [...Map.groupBy(failed, (check) => check.ending)].map(([ending, held]) => ({ ending, failed: held.length, passedReview: escaped(held) })).sort((a, b) => b.failed - a.failed || String(a.ending).localeCompare(String(b.ending))),
+      endings: [...Map.groupBy(failed, shownEnding)].map(([ending, held]) => ({ ending, failed: held.length, passedReview: escaped(held) })).sort((a, b) => b.failed - a.failed || String(a.ending).localeCompare(String(b.ending))),
       escapes: this.escapes(failed),
       tasks: this.tasksPastReview(window, repo, checks, works, recorded),
     };

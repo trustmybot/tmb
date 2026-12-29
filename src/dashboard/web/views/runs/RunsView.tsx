@@ -46,6 +46,7 @@ import {
   runTokensCell,
   runTokenTotal,
   SessionName,
+  shownEnding,
   sessionText,
   statusText,
   type TableSort,
@@ -156,14 +157,14 @@ export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remo
       head_commit: c.head_commit,
       commit_url: c.commit_url,
       may_come_from: c.may_come_from,
-      ending: c.ending,
+      ending: shownEnding(c.ending, c.ran_on),
       status: endingStatus(c.ending, c.ran_on),
       started_at: c.ended_at,
     })),
   ];
 }
 
-const ENDINGS = ['open', 'merged_red', 'closed', 'fixed', 'rerun'];
+const ENDINGS = ['open', 'merged_red', 'closed', 'gone', 'fixed', 'rerun'];
 
 /** The Model menu's fields, whose choice the runs' read has already applied: a choice here leaves out the checks, which have no model. */
 const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: (r) => !isCheck(r) && isLocal(r) }));

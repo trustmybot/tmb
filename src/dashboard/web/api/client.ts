@@ -446,6 +446,9 @@ export interface LinkedTask {
   state?: string;
 }
 
+/** An ending as the filters and the counts tell it apart: `gone` is that of a check that no longer runs on its base branch. */
+export type ShownEnding = FailedRemoteCheck['ending'] | 'gone';
+
 /** A failed attempt of a check on the remote, on a pull request, a merge queue or a base branch; `ending` is null while how it ended is not known. */
 export interface FailedRemoteCheck {
   id: string;
@@ -836,7 +839,7 @@ export interface InsightQuality extends Sampled {
   /** How the period's tasks and pull requests held up over their whole life, a pull request being reopened when a task of it went back to work, and why tasks went back to work in the period, `tasksReopened` of them. */
   rework: { tasks: ReworkRates; pullRequests: ReworkRates; notInPullRequest: number; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
   /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `pullRequestReviews.failed` are, of the reviews of `pullRequests` pull requests that passed in the period, those with a failed remote check on the commit they reviewed, on `pullRequestsFailed` of them; `failedAfter` and `pullRequestsFailedAfter` count only a check that failed after our review had passed, and `notInPullRequest` passed reviews of work in no pull request yet are in none of these. `tasks.failedAfter` are, of the tasks covered by a review that passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `reviewedAlone` of its total passed a review of their own and `reviewedTogether` only one of the whole change they are part of. `tasks.withoutReview` finished in the period with no passing review that covers them and are in none of these. */
-  remoteFailures: { pullRequestReviews: { failed: RecordedRate; pullRequests: number; pullRequestsFailed: number; failedAfter: RecordedRate; pullRequestsFailedAfter: number; notInPullRequest: number }; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: RecordedRate; reviewedAlone: number; reviewedTogether: number; withoutReview: number } };
+  remoteFailures: { pullRequestReviews: { failed: RecordedRate; pullRequests: number; pullRequestsFailed: number; failedAfter: RecordedRate; pullRequestsFailedAfter: number; notInPullRequest: number }; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: ShownEnding; failed: number; passedReview: number }>; tasks: { failedAfter: RecordedRate; reviewedAlone: number; reviewedTogether: number; withoutReview: number } };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { amount: UsageAmount; tasks: TaskRunsRow[]; notMeasured: number };
   /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */

@@ -16,6 +16,7 @@ import {
   ClockIcon,
   DashIcon,
   DotFillIcon,
+  EyeClosedIcon,
   EyeIcon,
   FileRemovedIcon,
   GitMergeIcon,
@@ -134,7 +135,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   check_merged_red: look('bad', AlertIcon, 'merged while failing'),
   check_open: look('bad', StopIcon, 'still failing'),
   check_closed: look('neutral', NoEntryIcon, 'closed while failing'),
-  check_gone: look('neutral', NoEntryIcon, 'no longer runs'),
+  check_gone: look('neutral', EyeClosedIcon, 'no longer runs'),
   check_not_known: look('neutral', QuestionIcon, 'not known yet'),
 
   message_active: look('neutral', MegaphoneIcon, 'active'),

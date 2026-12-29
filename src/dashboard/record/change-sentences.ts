@@ -58,8 +58,9 @@ export function branchCheckSentence(name: string | null, { ranOn, branch, hasPul
   return ranOn === "base_branch" ? `${did} on the base branch` : `${did} in the merge queue of ${branch}${hasPullRequests ? " on" : ""}`;
 }
 
-/** That a check which failed no longer runs on a base branch, whose name follows: it was on none of the newest `commits`. */
-export const goneCheckSentence = (name: string, commits: number): string => `The check ${name} has not run on the newest ${commits} commits of the base branch`;
+/** That a check which failed no longer runs on a base branch, whose name follows: it was on none of the later commits read, `atLeast` or more. */
+export const goneCheckSentence = (name: string, atLeast: number): string =>
+  `The check ${name} has not run on the commits read after its last failure, at least ${atLeast}, and no pass was seen, on the base branch`;
 
 export function changeSentence(facts: ChangeFacts): string {
   const { event, changed, checks, isUser, by } = facts;

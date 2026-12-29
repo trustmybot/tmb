@@ -7,8 +7,14 @@ import { SmallTaskRow } from './TaskRow.tsx';
 
 const NOT_KNOWN = 'not_known';
 
-/** The status a failed remote check's ending is shown under in the status map; null is one not known yet. On a base branch, which never closes, `closed` says that the check no longer runs there. */
-export const endingStatus = (ending: unknown, ranOn?: FailedRemoteCheck['ran_on']): string => ranOn === 'base_branch' && ending === 'closed' ? 'check_gone' : `check_${typeof ending === 'string' ? ending : NOT_KNOWN}`;
+/** How a failed remote check ended, as the pages tell it apart: on a base branch, which never closes, `closed` says that the check no longer runs there. */
+export const shownEnding = <Ending,>(ending: Ending, ranOn?: FailedRemoteCheck['ran_on']): Ending | 'gone' => (ranOn === 'base_branch' && ending === 'closed' ? 'gone' : ending);
+
+/** The status a failed remote check's ending is shown under in the status map; null is one not known yet. */
+export function endingStatus(ending: unknown, ranOn?: FailedRemoteCheck['ran_on']): string {
+  const shown = shownEnding(ending, ranOn);
+  return `check_${typeof shown === 'string' ? shown : NOT_KNOWN}`;
+}
 
 export const endingWord = (ending: unknown): string => statusLook(endingStatus(ending)).word;
 

@@ -395,13 +395,16 @@ function forget(): void {
 
 /**
  * Whether a run of failures looks so flaky that nobody hears of it: it is on one commit alone, and at least two runs before it, each over at most 14 days
- * before it began and each after a pass, failed in every test it fails in. A failure that no poll read, as its rerun passed first, counts for nothing.
+ * before it began and each after a known pass, failed in every test it fails in. A failure that no poll read, as its rerun passed first, counts for nothing.
  */
 function isQuiet(check: string, { failures }: ModelStretch): boolean {
   const [first] = failures as [Placed];
-  const held = new Set(allFailedChecks().map(({ remoteId }) => remoteId));
-  const hadPassed = inOrder(check).findIndex(({ isPass }) => isPass) === 0;
+  const recorded = allFailedChecks();
+  const held = new Set(recorded.map(({ remoteId }) => remoteId));
   const stretches = stretchesOf(check);
+  // A pass too far back to be looked for, or whose order a lost row took, is not known.
+  const passesKnown = new Set(recorded.flatMap(({ name, lastPass, nextPass }) => (name === check ? [lastPass, nextPass] : [])).flatMap((pass) => (pass === null ? [] : [`${pass.commit} ${pass.at}`])));
+  const hadPassed = inOrder(check).some((result) => result.isPass && passesKnown.has(`${result.commit} ${minute(result.at)}`) && isAfter(stretches[0]!.failures[0]!, result));
   const own = stretches.findIndex((each) => each.failures[0]!.id === first.id);
   const alike = stretches.slice(0, own).filter(({ failures: earlier, pass }, index) => {
     if (pass === null || (index === 0 && !hadPassed)) return false;
@@ -453,14 +456,15 @@ class Model {
   }
 }
 
-/** The lines that are wrong by the whole branch, whatever the row had known: of a failure that a later pass had ended, of a pass that a failure came after, or that a check has not run which did. */
+/** The lines that are wrong by the whole branch, whatever the row had known: of a failure that a later pass had ended, of a pass that a failure which is not kept quiet came after, or that a check has not run which did. */
 const wrongLines = (lines: readonly string[]): string[] =>
   lines.filter((line) =>
     Object.keys(WORKFLOWS).some((check) => {
       const results = inOrder(check);
       const failure = results.find(({ id }) => line === `fails: ${id}`);
       if (failure !== undefined) return results.some((result) => result.isPass && isAfter(result, failure));
-      if (line.startsWith(`${check} passes on `)) return !results.at(-1)!.isPass;
+      const red = stretchesOf(check).at(-1)!;
+      if (line.startsWith(`${check} passes on `)) return !results.at(-1)!.isPass && !isQuiet(check, red);
       return line === `${check} has not run` && results.some(({ place }) => place >= oldestShown());
     }),
   );
@@ -490,16 +494,17 @@ const randomOf = (seed: number) => (): number => {
   return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
 };
 
-/** Some of what happens on a branch between two polls: a commit lands, with or without results, or an older or the newest commit gets one. */
+const ACTS_MAX = 3;
+/** Some of what happens on a branch between two polls: a commit lands, with or without results, or an older or the newest commit gets one, but for those that may leave the history before the poll. */
 function goOn(random: () => number, log: string[]): void {
   const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!;
-  for (let act = 0, acts = 1 + Math.floor(random() * 3); act < acts; act += 1) {
+  for (let act = 0, acts = 1 + Math.floor(random() * ACTS_MAX); act < acts; act += 1) {
     const at = clock + 1 + act;
     const check = random() < 0.75 ? "test" : "nightly";
     const result = random() < 0.5 ? passes(at, check) : fails(at, pick([["a"], ["a"], ["b"], ["a", "c"]]), check);
     const isLanding = random() < 0.45;
     if (isLanding) land(`m${branch.length + 1}`);
-    const commit = isLanding ? branch.at(-1)! : pick(branch.slice(-BASE_HISTORY_COMMITS));
+    const commit = isLanding ? branch.at(-1)! : pick(branch.slice(ACTS_MAX - BASE_HISTORY_COMMITS));
     if (isLanding && random() < 0.3) log.push(`${at}: ${commit.oid} lands`);
     else {
       commit.results.push(result);

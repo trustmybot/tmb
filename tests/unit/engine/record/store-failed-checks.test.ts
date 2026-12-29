@@ -266,6 +266,28 @@ describe("failed checks of a base branch and of a merge queue", () => {
     expect([6, 9].map(stretch)).toEqual([["CR6"], ["CR9"]]);
   });
 
+  test("a pass on a commit whose order to a failure is not known ends another failure there and not that one, which a later pass ends", () => {
+    const s = (store = openTestStore());
+    s.mirror.remoteOf(SYNCER, DEV.remote);
+    const fail = (n: number): void => void s.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${n}`, workflow: "CI" }), commitPlace: n }]);
+    const ends = (n: number, at: number): void => s.failedChecks.recordPasses(SYNCER, held(s, `CR${n}`).id, { nextPass: { ...pass(`c${at}`, at), place: at }, lastPass: null, noPass: false });
+    const stretches = () => s.failedChecks.tellableStretches(held(s, "CR2").id).map(({ failures, pass: end }) => [failures.map(({ headCommit }) => headCommit), end?.commit ?? null]);
+    fail(2);
+    s.failedChecks.recordUnordered(SYNCER, held(s, "CR2").id, 9);
+    const events = s.newestEventId();
+    s.failedChecks.recordUnordered(SYNCER, held(s, "CR2").id, 9);
+    expect(s.newestEventId()).toBe(events);
+    fail(5);
+    ends(5, 7);
+    fail(8);
+    expect(stretches()).toEqual([[["c5"], "c7"], [["c2", "c8"], null]]);
+    expect(s.failedChecks.unendedBaseFailures(DEV).map(({ headCommit }) => headCommit)).toEqual(["c2", "c8"]);
+    ends(2, 11);
+    ends(8, 11);
+    expect(stretches()).toEqual([[["c5"], "c7"], [["c2", "c8"], "c11"]]);
+    expectRebuildEqual(s);
+  });
+
   test("a failure held as one kind stays that kind, by its remote id or as a copy, whoever reads it next", () => {
     const s = (store = openTestStore());
     const [one, two] = [pullRequest(s, 1), pullRequest(s, 2)];

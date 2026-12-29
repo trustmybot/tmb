@@ -206,7 +206,7 @@ describe("the checks of one workflow that no longer run on a base branch", () =>
     for (const job of ["unit", "lint"]) store.failedChecks.endWithoutPass(SYNCER, [idOf(job, 3)]);
     failOnDev(["docs"], 3);
     expect(told()).toEqual([
-      expect.stringContaining(`base branch "dev": 2 checks of the workflow "CI" have not run on the branch's newest 50 commits, and no pass was seen; 2 other checks of that workflow still fail there; that ends failed checks ${idOf("unit", 3)} "unit", ${idOf("lint", 3)} "lint", "${RUN}"; read by`),
+      expect.stringContaining(`base branch "dev": 2 checks of the workflow "CI" have not run on the commits read after their last failures, at least 10, and no pass was seen; 2 other checks of that workflow still fail there; that ends failed checks ${idOf("unit", 3)} "unit", ${idOf("lint", 3)} "lint", "${RUN}"; read by`),
       expect.stringContaining(`failed check ${idOf("docs", 3)} "docs"`),
     ]);
   });
@@ -666,7 +666,7 @@ describe("a line told to several sessions", () => {
     store.failedChecks.endWithoutPass(SYNCER, [idOf("unit", 3)]);
     const [end, ...others] = ask(b);
     expect(others).toEqual([]);
-    expect(end).toMatch(/has not run on the branch's newest 50 commits.*; claim it before you act on it/);
+    expect(end).toMatch(/has not run on the commits read after its last failure, at least 10, and no pass was seen.*; claim it before you act on it/);
     expect(acts(b).claim({ change: changeIn(end!) })).toMatchObject({ held_by: "beta", change: { line: expect.stringContaining("has not run") } });
     refusesAll([b, c], [eventOf("unit", 3)], "alpha");
     refusesAll([a, c], [changeIn(end!)], "beta");
