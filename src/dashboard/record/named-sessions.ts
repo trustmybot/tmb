@@ -1,11 +1,8 @@
 // Who a session is to a person: the name its host shows, its address and its host, and what tells it from another session of that name;
 // and what the run of an agent that is no planner ran on.
 import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
-import type { NamedSession, RanOn } from "../answers/index.ts";
+import type { NamedSession, RanOn, WorkPlanner } from "../answers/index.ts";
 import { billedOf, NOT_RECORDED, ranOn } from "./ran-on.ts";
-
-/** A planner's session behind a piece of work, named as it is now; `host_session_ids` are its host's own ids of the sessions that did the work, more than one when a clear came between. */
-export type WorkPlanner = NamedSession & { host_session_ids: string[] };
 
 /** Two names that differ only in case, spaces or marks are one to a reader. */
 function nameKey({ hostName, name, host }: Session): string {

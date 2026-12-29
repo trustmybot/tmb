@@ -1,18 +1,17 @@
 // The Labels page's read and write: the project's label list in force, and the user's edit of it,
 // written through the engine's own setting write, which checks it and keeps its history.
 import { type Actor, FROM_REMOTE, labelsInForce as listInForce, readSettings, type Store, workingRepos, unsetSetting, workspaceRepos, writeSetting } from "../../engine/index.ts";
+import type { GraphAreaLabel, ProjectLabels } from "../answers/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 import { areaLabel, graphAreas } from "./issue-options.ts";
 import { inEnginesWords } from "./setting-refusal.ts";
 
-type GraphAreaLabel = { name: string; description: string; repos: string[] };
-
 /**
  * The list the page shows: the project's, or the chosen `repo`'s own where it has one (`of_repo`,
  * read only there), one it names or one its remote gives it under a default that follows.
  */
-export function labelsInForce(store: Store, projectDir: string, queries: RecordQueries, repo?: string) {
+export function labelsInForce(store: Store, projectDir: string, queries: RecordQueries, repo?: string): ProjectLabels {
   return {
     ...inEnginesWords(() => {
       const settings = readSettings(store);

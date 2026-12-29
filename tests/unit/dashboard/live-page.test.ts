@@ -5,7 +5,7 @@ import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LiveRun, LiveSession, LiveTask, LiveWork } from "../../../src/dashboard/record/index.ts";
+import type { LiveRun, LiveSession, LiveTask, LiveWork } from "../../../src/dashboard/answers/index.ts";
 import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

@@ -443,6 +443,17 @@
       }
     },
     {
+      "name": "dashboard-web-not-engine",
+      "comment": "The page knows the engine only through what the dashboard server answers: no file under src/dashboard/web/ imports one under src/engine/, src/cli/, src/adapters/ or src/syncer/, not even a type.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/"
+      },
+      "to": {
+        "path": "^src/(engine|cli|adapters|syncer)/"
+      }
+    },
+    {
       "name": "dashboard-web-not-server",
       "comment": "The web is the browser's code: no file under src/dashboard/web/ imports a dashboard server file (src/dashboard/ outside web/). The one file it may import is answers/index.ts, the types of what the server answers.",
       "severity": "error",

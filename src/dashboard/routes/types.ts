@@ -1,6 +1,7 @@
 // The Types page's read and write: the project's issue types in force, and the user's edit of them,
 // written through the engine's own setting write, which checks them and keeps their history.
 import { type Actor, FROM_REMOTE, listsInForce, readSettings, type Store, typesOf, unsetSetting, workingRepos, writeSetting } from "../../engine/index.ts";
+import type { ProjectTypes } from "../answers/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 import { inEnginesWords } from "./setting-refusal.ts";
@@ -9,7 +10,7 @@ import { inEnginesWords } from "./setting-refusal.ts";
  * The types the page shows: the project's, or the chosen `repo`'s own where it has some (`of_repo`,
  * read only there), written for it or followed from its remote. `unset` when there is no list at all.
  */
-export function typesInForce(store: Store, queries: RecordQueries, repo?: string) {
+export function typesInForce(store: Store, queries: RecordQueries, repo?: string): ProjectTypes {
   return {
     ...inEnginesWords(() => {
       const settings = readSettings(store);
@@ -23,7 +24,7 @@ export function typesInForce(store: Store, queries: RecordQueries, repo?: string
   };
 }
 
-function listOf(store: Store, repo: string | null) {
+function listOf(store: Store, repo: string | null): Pick<ProjectTypes, "list" | "unset" | "remote"> {
   const settings = readSettings(store);
   const { types, unread } = listsInForce(store, settings, repo);
   const list = { list: types ?? {}, unset: types === null };

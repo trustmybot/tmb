@@ -4,7 +4,7 @@ import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { MessageThreads } from "../../../src/dashboard/record/index.ts";
+import type { MessageThreads } from "../../../src/dashboard/answers/index.ts";
 import { registerNewsAtStartOnly } from "../../lib/record.ts";
 import { textOf } from "./html-text.ts";
 import type { DialogReport, LostReport, RefreshReport, Scenario } from "./messages-refresh-render.ts";

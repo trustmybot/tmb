@@ -19,3 +19,27 @@ export type UsageAmount = TaskAmountTotal & { sessions: number; pricedSessions: 
 
 /** A statistic of an amount, over the priced rows in one currency, and what it covers. */
 export type WithTally<S> = S & { tally: UsageAmount };
+
+/** Where a figure of tmb's own comes from, as the engine names it. */
+export type AmountSource = "computed" | "estimate";
+
+/** How a run's amount says it was billed; null when not known. */
+export type AmountBilling = "subscription" | "api" | "local" | "custom_endpoint" | null;
+
+/** One price behind an amount, per million tokens; `conditions` says what it holds for, empty for none, and `validFrom` is a day in words. */
+export type AmountPrice = { model: string; kind: string; conditions: string; amount: number; currency: string; validFrom: string };
+
+/** Tokens with no amount: the UTC day in words, null when the usage does not say it, and why in words. */
+export type AmountGap = { day: string | null; reason: string };
+
+/**
+ * A run's amount as the pages show it, with a cost its vendor reported, which is in no total. No `totals` and no `source` means nothing was
+ * priced; `partial` means some tokens were priced and some were not.
+ */
+export type ShownAmount = AmountSum & {
+  source: AmountSource | null;
+  billing: AmountBilling;
+  vendorReported: { amount: number; currency: string } | null;
+  prices: AmountPrice[];
+  gaps: AmountGap[];
+};

@@ -1,14 +1,14 @@
 // What the conflict dialog asks and what each answer sends. A change goes out only for a field the person chose to keep, with the
 // token the server gave for the value on GitHub they were shown, or for one that waited beside it and whose value in the record is still the one it was made over.
 // A conflict with a value saved here has no token and nothing of the save was kept, so its answer sends that whole save again, over the text shown.
-import { conflictsIn, type FieldConflict, type IssueWrite, keptIn, type PendingChange, type PendingValue, type Row } from '../../api/index.ts';
+import { type AskedConflict, conflictsIn, type IssueWrite, keptIn, type PendingChange, type PendingValue, type Row } from '../../api/index.ts';
 import { fieldName } from './changeWords.ts';
 import { remoteName, remoteUrl } from './remote.tsx';
 
 const LIST = new Intl.ListFormat('en-GB');
 
 /** One field in conflict, as the dialog shows it. */
-export interface Question extends FieldConflict {
+export interface Question extends AskedConflict {
   /** The kept change it asks about; left out when the refusal named none. */
   changeId?: string;
   /** What the record held when the edit was made; left out when it had never read it. */

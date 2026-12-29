@@ -1,6 +1,7 @@
 // A record of messages between planner sessions, made through the engine's own acts, for the tests of the Messages page and its reads.
 import { Database } from "bun:sqlite";
-import { type MessageFilters, type MessageThread, type MessageThreadDetail, type MessageThreads, parseMessageFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import type { MessageThread, MessageThreadDetail, MessageThreads } from "../../../src/dashboard/answers/index.ts";
+import { type MessageFilters, parseMessageFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { continueCleared, endUserNotice, hearingOf, messageActs, openRecord, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges } from "../../lib/record.ts";
 

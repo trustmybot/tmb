@@ -2,7 +2,7 @@
 import { ChecklistIcon, CloudIcon, CpuIcon, type Icon, PlayIcon, StopIcon, StopwatchIcon, TerminalIcon, ToolsIcon } from '@primer/octicons-react';
 import { CircleDollarSign, Coins } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { Actor, FailedRemoteCheck, LinkedTask, Row, RunListPage, WorkDelivery } from '../../api/index.ts';
+import type { Actor, FailedRemoteCheck, LinkedTask, Row, RunKind, RunListPage, WorkDelivery } from '../../api/index.ts';
 import {
   amountColumn,
   AppName,
@@ -37,8 +37,6 @@ import {
   statusText,
 } from '../../shared/index.ts';
 import { relativeText, RelativeTime, saidTime } from '../../ui/index.ts';
-
-export type RunKind = 'run' | 'check' | 'remote_check';
 
 const KIND: Record<RunKind, { name: string; icon: Icon }> = {
   run: { name: 'Agent run', icon: PlayIcon },

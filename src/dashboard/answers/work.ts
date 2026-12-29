@@ -24,3 +24,18 @@ export type ShownEnding = "fixed" | "rerun" | "merged_red" | "closed" | "open" |
 
 /** Why a stopped run stopped, as the record names it. */
 export type StopCause = "failed" | "max_turns" | "canceled" | "escalated" | "stuck" | "not_started" | "max_budget" | "input_required";
+
+/** Who made a record: the user, an agent named by its role and host, and by its session where its host gives one, or tmb's own syncer or upgrade. */
+export type Actor = { kind: "human" } | { kind: "agent"; role: string; host: string; session?: string } | { kind: "tmb"; source: string; remote?: string | null };
+
+/** What a run ran on, and whether its model is clearly not the one requested. */
+export type RunRanOn = RanOn & { ran_another_model: boolean };
+
+/** A planner's session behind a piece of work, named as it is now; `host_session_ids` are its host's own ids of the sessions that did the work, more than one when a clear came between. */
+export type WorkPlanner = NamedSession & { host_session_ids: string[] };
+
+/** An issue or a task by its title and state. */
+export type TitledState = { id: string; title: string; state: string };
+
+/** A task a failed remote check names. */
+export type LinkedTask = TitledState;

@@ -1,6 +1,6 @@
 // What an agent's run ran on, as the pages show it: who made its model, who served it, how it was billed, and whether it is the model requested.
 import { type Billing, isClearlyAnotherModel, LOCAL_PROVIDER, makerOf, vendorOf } from "../../engine/index.ts";
-import type { Billed, BilledAs, RanOn } from "../answers/index.ts";
+import type { AmountBilling, Billed, BilledAs, RanOn, RunRanOn } from "../answers/index.ts";
 
 /** How a run or a planner's session was billed: a model on a local server is a kind of its own. */
 export const BILLED_AS = ["subscription", "api", "local", "not_recorded"] as const satisfies readonly BilledAs[];
@@ -10,8 +10,6 @@ export type BillingSource = { billing: Billing | null; provider: string | null }
 type RunModels = { model: string | null; requested_model: string | null };
 /** The columns of a run it is read from. */
 export type RanOnRow = RunModels & BillingSource;
-/** What a run ran on, and whether its model is clearly not the one requested. */
-export type RunRanOn = RanOn & { ran_another_model: boolean };
 
 export const NOT_RECORDED: RanOn = { maker: null, billed_as: "not_recorded", api: null };
 
@@ -54,9 +52,6 @@ export function billedOf({ billing, provider }: BillingSource): Billed {
   if (billing === "api" || vendor === API_ONLY) return { billed_as: "api", api: apiNameOf(vendor) };
   return { billed_as: billing === "subscription" ? "subscription" : "not_recorded", api: null };
 }
-
-/** How a run's amount says it was billed; null when not known. */
-export type AmountBilling = "subscription" | "api" | "local" | "custom_endpoint" | null;
 
 /** `billedOf` for an amount's words: `api` only when the record says so, as the figure is computed only then. */
 export function amountBillingOf(source: BillingSource): AmountBilling {

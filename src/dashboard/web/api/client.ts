@@ -1,552 +1,14 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActiveBuild, AmountTotal, GraphBuild, GraphBuildList, GraphStatus, GraphUpdate, GraphUpdateList, Intent, NamedSession, RanOn, TaskAmountTotal } from '../../answers/index.ts';
+import type { ActiveBuild, AnsweredRemoteEdit, AnsweredRemoteEdits, AnsweredTicks, ConfirmedTicks, FieldConflict, GraphBuild, GraphBuildList, GraphStatus, GraphUpdate, GraphUpdateList, IssueDetail, IssueLinkKind, LabelList, LinkedIssue, Milestone, NoticeLimits, PendingChange, PendingValue, PinList, ProjectTypes, RecordVersion, RefusedEdit, Row, SyncPush, WriteToken } from '../../answers/index.ts';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, type ListChoice, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
 import { readQueue } from './readQueue.ts';
-
-export type Row = Record<string, unknown>;
-
-/** Who made a record: the user, an agent named by its role and host, or tmb's own syncer or upgrade. */
-export type Actor = { kind: 'human' } | { kind: 'agent'; role: string; host: string } | { kind: 'tmb'; source: string; remote?: string | null };
-
-export interface Summary {
-  issues: { open: number; closed: number };
-  tasks_by_state: Array<{ state: string; count: number }>;
-  /** The tasks bound to no pull request, the abandoned left out. */
-  tasks_in_no_pull_request: number;
-  open_runs: number;
-  recent_runs: Row[];
-}
-
-/** What the work on a feature branch delivers or decides: the pull request its tasks are in, null while one is in none, then the issues of those, and how many tasks it is. */
-export interface WorkDelivery {
-  pull_request: BoundPullRequest | null;
-  issues: Array<{ id: string; title: string }>;
-  tasks: number;
-}
-
-/** An issue a pull request is linked to; one the record does not hold is known by its number and its page on the remote. */
-export type IssueOfPullRequest = { id: string; title: string } | { id: null; number: number; url: string };
-
-/** The work a Needs attention entry is on, which names the page it links to; `feature` is told by its delivery. */
-export type AttentionWorkKind = 'task' | 'feature' | 'issue';
-
-/** GET /api/needs-attention: the exceptions the engine's needs-attention derivation holds, in its order, then the open issues whose decision waits for the user, newest first. */
-export type AttentionEntry = {
-  work_id: string;
-  work_name: string;
-  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'text_edited' | 'ticks_unconfirmed' | 'decision_waits';
-  /** The commit sha or event id the condition rests on; the label, for a decision that waits. */
-  revision: string;
-  /** What resolves it: a tool, or an edit of the work. */
-  resolved_by: string;
-  /** When the condition arose, or null when the record cannot say. */
-  at: string | null;
-  /** Null only for work on no feature branch. */
-} & ({ work_kind: AttentionWorkKind; delivery: WorkDelivery } | { work_kind: Exclude<AttentionWorkKind, 'feature'>; delivery: null });
-
-/** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
-export type ActivityRun = Row & { running: boolean };
-
-/** What a run ran on, and whether its model is clearly not the one requested. */
-export type RunRanOn = RanOn & { ran_another_model: boolean };
-
-/** A planner's session behind a piece of work, named as it is now, with its host's own ids of the sessions that did the work: more than one when a clear came between. */
-export type WorkPlanner = NamedSession & { host_session_ids: string[] };
-
-/** GET /api/live: a run with no end; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it. */
-export type LiveRun = RunRanOn & {
-  id: string;
-  session_id: string | null;
-  role: string;
-  host: string | null;
-  model: string | null;
-  requested_model: string | null;
-  effort: string | null;
-  task_id: string | null;
-  task_title: string | null;
-  issue_id: string | null;
-  issue_title: string | null;
-  started_at: string;
-  stalled: boolean;
-  stalled_at: string | null;
-  last_event_at: string;
-  /** The session of a planner's own run; null for any other role's. */
-  author_session: NamedSession | null;
-  /** What a review of a whole feature branch judges; any other run has none. */
-  delivery?: WorkDelivery;
-};
-export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
-export type LiveTask = {
-  id: string;
-  title: string;
-  state: string;
-  issue_id: string;
-  issue_title: string;
-  pull_request: BoundPullRequest | null;
-  repo: string | null;
-  run_id: string | null;
-  run_role: string | null;
-  run_host: string | null;
-  /** What the latest run ran on; null with no run. */
-  run_ran_on: RanOn | null;
-  /** The session of a latest run that is a planner's own. */
-  run_session: NamedSession | null;
-  run_outcome: string | null;
-  run_ended_at: string | null;
-};
-export interface LiveWork {
-  project: string;
-  frozen: { reason: string; at: string } | null;
-  /** The tasks bound to no pull request, the abandoned left out. */
-  tasks_in_no_pull_request: number;
-  sessions: LiveSession[];
-  runs: LiveRun[];
-  tasks: LiveTask[];
-  last_run_at: string | null;
-}
-
-/** How one issue links to another: the other is its parent, blocks it, or is the issue it duplicates. */
-export type IssueLinkKind = 'parent' | 'blocked_by' | 'duplicate_of';
-
-/** The issue at the other end of a live link; `stage` is what a blocked_by link blocks, null when not recorded. */
-export interface LinkedIssue {
-  kind: IssueLinkKind;
-  stage: string | null;
-  id: string;
-  title: string;
-  state: string;
-  updated_at: string;
-}
-
-/** A pull request of an issue; `checks` is the remote's own word for its checks, null when not recorded. */
-export interface IssuePullRequest {
-  id: string;
-  url: string;
-  title: string | null;
-  state: string;
-  draft: boolean;
-  checks: string | null;
-}
-
-/** A field's value; an issue's state goes with its status, under the field `state`. */
-export type PendingValue = string | string[] | { state?: string; status?: string | null } | null;
-
-/** One edit of a text on GitHub: the login, null for an account GitHub no longer names, when, and whether it is the user's own. */
-export interface TextEditor {
-  login: string | null;
-  at: string;
-  yours: boolean;
-}
-
-/** An edit somebody else made on GitHub of a text of the user's: `open` waits for their answer, `kept` is answered and not on GitHub yet, and `checking`, only in a refused answer, waits until GitHub said who edited it. */
-export interface ShownRemoteEdit {
-  id: string;
-  target: { kind: 'issue' | 'comment' | 'note' | 'decision'; id: string };
-  field: 'title' | 'body';
-  mine: string;
-  theirs: string;
-  /** Newest first; empty where GitHub does not say. */
-  editors: readonly TextEditor[];
-  /** Whether `editors` are all there were. */
-  sure: boolean;
-  /** Stands for `theirs` in an answer. */
-  token: string;
-  state: 'open' | 'kept' | 'checking';
-  /** Why the user's text, once kept, stays in tmb alone; null where a sync puts it back on GitHub. */
-  why: string | null;
-  /** Said where the user's own edit is the newest. */
-  note?: string;
-}
-
-/** One of GET /api/remote-edits: an edited issue title that waits for the user, with its issue. */
-export interface EditedTitle {
-  on: { id: string; url: string | null; repo: string | null };
-  edit: ShownRemoteEdit;
-}
 
 export interface RemoteEditAnswer {
   id: string;
   token: string;
   keep: 'mine' | 'remote';
-}
-
-/** What came of one answer; a refused one has `why`, and the edit as it stands unless it is settled. */
-export interface AnsweredRemoteEdit {
-  id: string;
-  result: 'taken' | 'kept' | 'refused';
-  why?: string;
-  edit?: ShownRemoteEdit;
-}
-
-/** An edit by somebody else that ticked required outcomes nobody confirmed; `tickedBy` is null where GitHub does not say. */
-export interface ShownTicks {
-  id: string;
-  outcomes: { outcome: string; tickedBy: TextEditor | null }[];
-}
-
-export interface ConfirmedTicks {
-  id: string;
-  result: 'confirmed' | 'refused';
-  why?: string;
-}
-
-/** One field's change that waits for GitHub, or, in `conflict`, for the user: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
-export interface PendingChange {
-  id: string;
-  field: string;
-  value: PendingValue;
-  base?: PendingValue;
-  state: 'waiting' | 'conflict';
-  why?: string;
-  askedAt: string;
-  theirs?: PendingValue;
-  theirsChangedAt?: string;
-  theirsChangedBy?: string | null;
-  /** Who edited `theirs`, newest first, where GitHub was asked; `theirsSure` says whether that is everyone. */
-  theirsEditors?: readonly TextEditor[];
-  theirsSure?: boolean;
-  /** Replaces GitHub's value when sent back as `replace_remote`. */
-  token?: string;
-  /** The answer to a send of it never came, so GitHub may already hold it. */
-  inDoubt?: true;
-}
-
-/** One field of a refused edit that would replace a value on GitHub the person was not shown; `token` replaces `theirs` when sent back as `replace_remote`. One with a value saved here, on a local issue or in the user's own waiting edit, has none: its `theirs` goes back as the `base` of `mine`. */
-export interface FieldConflict {
-  field: string;
-  mine: PendingValue;
-  theirs: PendingValue;
-  changedAt?: string;
-  changedBy?: string | null;
-  token?: string;
-  /** Who edited `theirs`, newest first, where GitHub was asked; `sure` says whether that is everyone. */
-  editors?: readonly TextEditor[];
-  sure?: boolean;
-}
-
-export interface IssueDetail {
-  issue: Row;
-  /** The repo's path in the project, `.` for the project folder; null when the issue names none. */
-  repo: string | null;
-  /** `links` are the issue's own; `linked` are those other issues hold to it, such as a sub-issue's parent link. */
-  relationships: { links: LinkedIssue[]; linked: LinkedIssue[] };
-  /** Null for an issue that has none or is itself one. */
-  intent: Intent | null;
-  pull_requests: IssuePullRequest[];
-  comments: Row[];
-  decision_in_force: string | null;
-  /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */
-  task_groups: TaskGroup[];
-  tasks_usage: TasksUsage;
-  milestones: string[];
-  /** The user's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
-  pending: PendingChange[];
-  /** The edits somebody else made on GitHub of its texts, those left out that a change in `pending` waits on. */
-  remote_edits: ShownRemoteEdit[];
-  ticks_to_confirm: ShownTicks[];
-  /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
-  changed_on_remote: string[];
-}
-
-/** GET /api/pull-requests/:id: a pull request as the Pull Requests list reads it with its stored commit count, its failed checks, the issues it closes and its task or its feature branch's tasks. */
-export interface PullRequestDetail {
-  pull_request: Row;
-  failed_checks: FailedRemoteCheck[];
-  /** `issue` is null when the record holds no issue of that number. */
-  issues: Array<{ number: number; url: string; issue: TitledState | null }>;
-  /** The tasks bound to it: each task is bound to at most one pull request. */
-  tasks: PullRequestTask[];
-  tasks_usage: TasksUsage;
-  /** One entry for each issue it closes that the record holds and each issue of its tasks. */
-  issue_tasks: IssueTaskShare[];
-  /** The edits somebody else made on GitHub of the user's comments on it. */
-  remote_edits: ShownRemoteEdit[];
-}
-
-/** A pull request as the tasks bound to it name it; `number` is null when its url ends in none. */
-export interface BoundPullRequest {
-  id: string;
-  number: number | null;
-  title: string | null;
-  state: string;
-  url: string;
-  draft: boolean;
-  merged: boolean;
-  opened_at: string;
-  merged_at: string | null;
-}
-
-/** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
-export interface IssueTaskShare {
-  issue: TitledState;
-  here: number;
-  total: number;
-  elsewhere: Array<BoundPullRequest & { tasks: number }>;
-  in_no_pull_request: number;
-}
-
-/** An issue's tasks bound to one pull request that cites it, oldest first; none when it only closes the issue. */
-export interface TaskGroup {
-  pull_request: BoundPullRequest | null;
-  /** Whether that pull request closes the issue; one that does not only references it. */
-  closes_issue: boolean;
-  tasks: PullRequestTask[];
-}
-
-/** What the runs behind several tasks used together, each run counted once however many of the tasks it served. */
-export type TasksUsage = Pick<PullRequestTask, 'tokens' | 'amount'>;
-
-/** A task as a pull request's page draws it: its state, its agent facts and the issue it serves. A fact the record lacks is null. */
-export interface PullRequestTask extends TitledState, RunRanOn {
-  kind: string | null;
-  intent: string | null;
-  commit_sha: string | null;
-  agent_runs: number;
-  tokens: TaskTokenTotal;
-  amount: TaskAmountTotal;
-  closed_at: string | null;
-  /** Its newest worker run's, as are its maker and API. */
-  model: string | null;
-  requested_model: string | null;
-  /** How long its ended worker runs took together. */
-  work_ms: number | null;
-  /** Null when the record holds no issue for it. */
-  issue: TitledState | null;
-}
-
-/** An issue or a task by its title and state. */
-export interface TitledState {
-  id: string;
-  title: string;
-  state: string;
-}
-
-/** GET /api/milestones: a milestone with its issues counted; `due_on` is a day as YYYY-MM-DD, `repo` is null for one of the project folder, and a mirrored one names its `remote`, such as github.com/owner/name. */
-export interface Milestone {
-  id: string;
-  title: string;
-  description: string;
-  due_on: string | null;
-  state: 'open' | 'closed';
-  updated_at: string;
-  repo: string | null;
-  mirrored: boolean;
-  remote: string | null;
-  open_issues: number;
-  closed_issues: number;
-}
-
-/** GET /api/milestones/:id: the milestone, and its issues as the Issues list reads them, open ones first. */
-export interface MilestoneDetail {
-  milestone: Milestone;
-  issues: Row[];
-}
-
-/** One command of a check run, as the engine records it. */
-export interface CheckCommand {
-  command: string;
-  status: 'passed' | 'failed' | 'not_run';
-  exitCode: number | null;
-  startedAt: string | null;
-  endedAt: string | null;
-  outputTail: string;
-  reason?: string;
-}
-
-/** One thing a review found; a review fails on a blocking one. */
-export interface ReviewFinding {
-  text: string;
-  blocking: boolean;
-  /** Only in a panel reviewer's answer: what it says of another host's finding. */
-  answers?: { review: string; note: string };
-}
-
-/** A review, or a panel reviewer's report or answer, whose `verdict` is `panel`, with the reviewer's run that wrote it; `shared_with` is how many tasks a branch review covered, null for a review of the task itself. */
-export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null; shared_with: number | null };
-
-/** A run's measured tokens: each kind its record holds, and their sum. */
-export interface TokenUsage {
-  total: number;
-  kinds: Array<{ kind: string; tokens: number }>;
-}
-
-/** The tokens of a task's runs, the reviews of its feature branch included: null when none was measured, `notMeasured` of the `runs` left out. */
-export interface TaskTokenTotal {
-  total: number | null;
-  runs: number;
-  notMeasured: number;
-}
-
-/** Where a figure of tmb's own comes from, as the engine names it. */
-export type AmountSource = 'computed' | 'estimate';
-
-/** A run's stored amount: no `totals` and no `source` when nothing was priced, `partial` when only some of its tokens were. `billing` is null when not known, and `vendorReported` is the vendor's own figure, in no total. Days and reasons are in words, prices per million tokens. */
-export interface ShownAmount {
-  totals: AmountTotal[];
-  partial: boolean;
-  source: AmountSource | null;
-  billing: 'subscription' | 'api' | 'local' | 'custom_endpoint' | null;
-  vendorReported: { amount: number; currency: string } | null;
-  prices: Array<{ model: string; kind: string; conditions: string; amount: number; currency: string; validFrom: string }>;
-  gaps: Array<{ day: string | null; reason: string }>;
-}
-
-/** GET /api/run-totals: how many rows each list of Runs & Gates has before its limit cuts it. */
-export interface RunTotals {
-  runs: number;
-  sessions: number;
-  days: number;
-  checks: number;
-  failedChecks: number;
-  gateDecisions: number;
-}
-
-export interface LinkedTask {
-  id: string;
-  title: string;
-  /** Left out by an answer older than the field. */
-  state?: string;
-}
-
-/** A failed attempt of a check on the remote, on a pull request, a merge queue or a base branch; `ending` is null while how it ended is not known. */
-export interface FailedRemoteCheck {
-  id: string;
-  name: string;
-  url: string | null;
-  ran_on: 'pull_request' | 'merge_queue' | 'base_branch';
-  /** The base branch it ran on, or that its merge queue merges into; null for one on a pull request. */
-  branch: string | null;
-  /** The pull request it ran on; both null for one on a base branch or a merge queue. */
-  pull_request_id: string | null;
-  pull_request_url: string | null;
-  /** The pull request it ran on, or those tied to it, the last merged first. */
-  pull_requests: Array<{ id: string; url: string; head_commit: string | null }>;
-  /** The commit it ran on. */
-  head_commit: string;
-  /** That commit's page on the remote; null for one on a pull request. */
-  commit_url: string | null;
-  /** The remote's word for its result, such as `failure` or `timed_out`. */
-  conclusion: string;
-  ended_at: string | null;
-  recorded_at: string;
-  ending: 'fixed' | 'rerun' | 'merged_red' | 'closed' | 'open' | null;
-  /** Our own review had passed the failing commit, or that of a pull request tied to it, before the check failed. */
-  escaped_review: boolean;
-  /** The pull requests whose commit such a review had passed, and when. */
-  passed_reviews: Array<{ pull_request_id: string; at: string }>;
-  /** The tasks it may come from: candidates, never the cause. */
-  may_come_from: LinkedTask[];
-  /** The tasks started or reopened to fix it. */
-  fixed_by: LinkedTask[];
-}
-
-/** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
-export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
-/** The issue or the pull request an outside change was made to. */
-export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
-/**
- * What a claimed failed check that ran on no pull request of its own is about: the base branch, with the page of the check that failed there, null
- * for a pass or where the remote gives none; or the pull requests of the merge queue's commit, the first few, with how many `more` there are.
- */
-export type CheckedBranch = { kind: 'base_branch'; title: string; url: string | null } | { kind: 'merge_queue'; pull_requests: ChangedItem[]; more: number };
-
-export type MessageThread = {
-  id: string;
-  /** The first line of its first message, as Markdown, or the change it claims as a sentence. */
-  title: string;
-  kind: 'notice' | 'request';
-  state: 'active' | 'lifted' | 'submitted' | 'working' | 'completed' | 'canceled' | 'failed' | 'rejected';
-  holder: NamedSession | null;
-  /** Whether it is claimed by a session that is no longer open. */
-  holder_gone: boolean;
-  sender: MessageParty;
-  /** Null for every session. */
-  to: NamedSession | null;
-  /** Whether it is the claim of a change on the remote, which was sent to no session. */
-  about_change: boolean;
-  /** Every session that wrote in it or claimed it, the sender first; the user is none. */
-  sessions: NamedSession[];
-  issue: { id: string; title: string } | null;
-  changed_at: string;
-};
-
-/** A message of the user's to every session: how many of the sessions it went to have read it. Once it has ended, it is held to have gone to its readers alone. */
-export type UserThread = MessageThread & { readers: { read: number; of: number } };
-
-/** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
-export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withdrawn' | 'declined' | 'given_up' | 'done' | 'lifted';
-/** `place` orders the thread's messages and events together, by when each was recorded. */
-export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: NamedSession | null; why: string | null };
-
-/** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = NamedSession & { hears_at: 'woken' | 'turn' | 'start' | null };
-
-export type ReadSession = NamedSession & { read_at: string };
-
-export type ThreadMessage = {
-  id: string;
-  place: number;
-  /** With the model it used by then, where the record tells. */
-  sender: MessageParty;
-  at: string;
-  /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
-  text: string;
-  /** What a request that claims an outside change is about; null for a message with a text of its own, and for a change the record lacks. */
-  changed: ChangedItem | CheckedBranch | null;
-  /** The sessions it went to, but for its sender, who is told only of what others do with it. */
-  read_by: ReadSession[];
-  unread_by: UnreadSession[];
-  events: MessageEvent[];
-};
-
-/** GET /api/messages/:id. */
-export type MessageThreadDetail = {
-  thread: MessageThread;
-  messages: ThreadMessage[];
-  /** Of a message of the user's, the newest active one the user sent after it. */
-  newer_active: { id: string; text: string } | null;
-};
-
-/** How many threads the search leaves hold these values, for the menus to count; `sessions` has the value the session filter takes for each session in them. */
-export type OfferedThreads = Pick<MessageThread, 'kind' | 'state'> & { sessions: string[]; count: number };
-
-/**
- * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `total` counts these and the user's
- * messages before the search and the menus' filters. The first page alone has `from_user`, every message of the user's that the filters keep,
- * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
- * whose page has none of these, they are empty, and only the threads about it are read and counted.
- */
-export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: NamedSession[] };
-
-/** GET /api/gate-decisions: one page of the gate's decisions, searched and sorted over the whole record; `matching` counts those the search keeps, over every page. */
-export interface GateDecisionPage {
-  rows: Row[];
-  matching: number;
-}
-
-/** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
-export interface RunListPage {
-  rows: Array<{ kind: 'run' | 'check'; row: Row } | { kind: 'remote_check'; row: FailedRemoteCheck }>;
-  /** How many rows the filters keep, over every page. */
-  matching: number;
-  /** What the menus count: how many of the rows the search and the Model menu leave hold these values together. */
-  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; billings: string[]; intents: Intent[]; count: number }>;
-  /** Every intent of the record, for the filter to name. */
-  intents: Intent[];
-}
-
-export interface TaskDetail {
-  task: Row;
-  check_runs: Array<Row & { commands: CheckCommand[] }>;
-  runs: Row[];
-  /** The reviews of the task, and those of its feature branch made after the task's first run started. */
-  reviews: TaskReview[];
-  /** The failed remote checks that may come from the task. */
-  failed_checks: FailedRemoteCheck[];
-  /** The failed remote checks it was started or reopened to fix. */
-  fixes: FailedRemoteCheck[];
 }
 
 export const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
@@ -640,7 +102,7 @@ export function useLiveRefresh(): void {
   const seen = useRef<number | null>(null);
   const { data } = useQuery({
     queryKey: ['__version'],
-    queryFn: () => getJson<{ data_version: number }>('version'),
+    queryFn: () => getJson<RecordVersion>('version'),
     refetchInterval: POLL_MS,
   });
   useEffect(() => {
@@ -757,7 +219,7 @@ let token: Promise<string> | null = null;
 
 /** The token a change must carry; the server hands it only to a page on its own address. */
 function writeToken(): Promise<string> {
-  token ??= getJson<{ token: string }>('token').then((t) => t.token, (error: unknown) => {
+  token ??= getJson<WriteToken>('token').then((t) => t.token, (error: unknown) => {
     token = null;
     throw error;
   });
@@ -783,11 +245,17 @@ const listIn = <T>(error: unknown, key: string): T[] => (error instanceof ApiErr
 /** Whether an answer was not sent because the kept change it answers is no longer the one shown. */
 export const isEditChanged = (error: unknown) => error instanceof ApiError && error.body['error'] === 'edit_changed';
 
+/**
+ * A field in conflict as the page asks about it: one the server refused, or one the page found itself, which may not name when or by whom `theirs` was changed.
+ * One with a value saved here, on a local issue or in the user's own waiting edit, has no `token`.
+ */
+export type AskedConflict = Omit<FieldConflict, 'changedAt' | 'changedBy'> & Partial<Pick<FieldConflict, 'changedAt' | 'changedBy'>>;
+
 /** The fields of a refused edit whose value on GitHub the person has to be asked about; none for any other error. */
-export const conflictsIn = (error: unknown) => listIn<FieldConflict>(error, 'conflicts');
+export const conflictsIn = (error: unknown) => listIn<AskedConflict>(error, 'conflicts' satisfies keyof RefusedEdit);
 
 /** The changes a refused edit left waiting for GitHub or for the person; none when it was not kept. */
-export const keptIn = (error: unknown) => listIn<PendingChange>(error, 'pending');
+export const keptIn = (error: unknown) => listIn<PendingChange>(error, 'pending' satisfies keyof RefusedEdit);
 
 /** Whether a write was refused for what it holds: not because the issue changed elsewhere, and not kept as a waiting change. */
 export const isRefusal = (error: unknown) => !isStale(error) && keptIn(error).length === 0;
@@ -806,9 +274,6 @@ async function postJson(path: string, body: Row): Promise<Row> {
     return postWith(await writeToken(), path, body);
   }
 }
-
-/** GET /api/broadcasts: the most characters a message of the user's may have. */
-export type NoticeLimits = { text_max: number };
 
 const NOTICES = 'broadcasts';
 
@@ -830,46 +295,6 @@ export function useNoticeEnd() {
     mutationFn: (id: string) => postJson(`${NOTICES}/${id}/end`, {}),
     onSettled: () => void refetchRecordReads(client),
   });
-}
-
-/** One field of an issue form, as the engine's issue_form_list gives it. */
-export interface IssueFormField {
-  id: string;
-  type: string;
-  label: string;
-  description: string | null;
-  required: boolean;
-  /** A dropdown's options as text; a checkboxes field's boxes. */
-  options: (string | { label: string; required: boolean })[];
-  render: string | null;
-  multiple: boolean;
-}
-
-/** An issue form of the repo, or one that does not parse, with the reason and no fields. */
-export interface IssueForm {
-  file: string;
-  error?: string;
-  name: string | null;
-  description: string | null;
-  title: string | null;
-  labels: string[];
-  type: string | null;
-  fields: IssueFormField[];
-}
-
-/** GET /api/issues/new: what an issue in the repo can name. */
-export interface IssueOptions {
-  forms: IssueForm[];
-  /** Why the repo's forms could not be read, or null. */
-  forms_problem: string | null;
-  /** `on_remote` marks those the repo's remote has, the only ones a mirrored issue takes. */
-  milestones: { title: string; state: string; on_remote: boolean }[];
-  types: string[];
-  /** The names the repo's issues are assigned to, and the project's `account`. */
-  assignees: string[];
-  label_groups: { name: string; at_most: number | null; labels: { name: string; description: string }[] }[];
-  /** The group that holds the engine's triage mark, or null when the project's labels have none. */
-  triage_group: string | null;
 }
 
 /** Records a new issue as the user; a refusal comes back as the mutation's error. */
@@ -946,7 +371,7 @@ export function changedSinceShown(fields: readonly IssueFieldName[], { over = {}
 
 /** Refuses an edit that would take the place of the person's own waiting one, where that is neither the value theirs was made from nor the one they save. */
 function refuseUnseenWaiting(change: Row, { pending }: IssueRead): void {
-  const conflicts = Object.entries((change['base'] ?? {}) as Row).flatMap(([field, base]): FieldConflict[] => {
+  const conflicts = Object.entries((change['base'] ?? {}) as Row).flatMap(([field, base]): AskedConflict[] => {
     const waiting = pending.find((kept) => kept.field === field);
     const mine = change[field] as PendingValue;
     if (waiting === undefined || [base, mine].some((known) => sameValues(valuesOf({ [field]: known }, field as IssueFieldName), valuesOf({ [field]: waiting.value }, field as IssueFieldName)))) return [];
@@ -1069,7 +494,7 @@ async function postInLine<T>(client: QueryClient, line: string, path: string, bo
 /** Answers edits somebody else made on GitHub, each by itself, in the line of the page of `id`. */
 export function useRemoteEditAnswers(id: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (answers: readonly RemoteEditAnswer[]) => postInLine<AnsweredRemoteEdit[]>(client, id, 'remote-edits/answer', { answers }, 'answers') });
+  return useMutation({ mutationFn: (answers: readonly RemoteEditAnswer[]) => postInLine<AnsweredRemoteEdit[]>(client, id, 'remote-edits/answer', { answers }, 'answers' satisfies keyof AnsweredRemoteEdits) });
 }
 
 /** Answers edited titles of several issues in one call. */
@@ -1077,14 +502,14 @@ export function useEditedTitleAnswers() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (answered: readonly { issueId: string; answer: RemoteEditAnswer }[]) =>
-      postInLine<AnsweredRemoteEdit[]>(client, 'edited-titles', 'remote-edits/answer', { answers: answered.map(({ answer }) => answer) }, 'answers', answered.map(({ issueId }) => issueId)),
+      postInLine<AnsweredRemoteEdit[]>(client, 'edited-titles', 'remote-edits/answer', { answers: answered.map(({ answer }) => answer) }, 'answers' satisfies keyof AnsweredRemoteEdits, answered.map(({ issueId }) => issueId)),
   });
 }
 
 /** Confirms the outcomes somebody else ticked on issue `id`, by the ids of its `ticks_to_confirm`. */
 export function useTicksConfirm(id: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (ids: readonly string[]) => postInLine<ConfirmedTicks[]>(client, id, 'ticks/confirm', { ids }, 'confirmed') });
+  return useMutation({ mutationFn: (ids: readonly string[]) => postInLine<ConfirmedTicks[]>(client, id, 'ticks/confirm', { ids }, 'confirmed' satisfies keyof AnsweredTicks) });
 }
 
 export interface IssueChoices {
@@ -1163,19 +588,10 @@ export function useIssueLinkWrite(id: string) {
   });
 }
 
-/** A dashboard list the user can pin rows on. */
-export type PinList = 'issues' | 'tasks' | 'runs';
-
 /** What a pin names: the kind of row, such as a run or a check run on Runs & Gates, and its id. */
 export interface PinRef {
   kind: string;
   id: string;
-}
-
-/** GET /api/pins/:list: the list's pinned rows, newest pin first, each with the row as the list reads it. */
-export interface ListPins {
-  cap: number;
-  pins: Array<PinRef & { repo: string | null; at: string; row: Row }>;
 }
 
 const sendPin = (list: PinList, pin: boolean, ref: PinRef) => postJson(`pins/${list}/${pin ? 'pin' : 'unpin'}`, { kind: ref.kind, id: ref.id });
@@ -1190,58 +606,6 @@ export function usePinWrite(list: PinList) {
     mutationFn: ({ pin, ref }: { pin: boolean; ref: PinRef }) => sendPin(list, pin, ref),
     onSettled: () => refetchRecordReads(client),
   });
-}
-
-/** The project's label list as the `labels` setting holds it: each label, `<group>/<value>`, with its description. */
-export interface LabelList {
-  groups: Record<string, { at_most?: number; labels: Record<string, string> }>;
-  /** The project's own labels in no group, each name with its description. */
-  other?: Record<string, string>;
-  mapping?: Record<string, string>;
-}
-
-/** How many issues are open and how many closed. */
-export interface IssueCount {
-  open: number;
-  closed: number;
-}
-
-/** Whose list a page shows, for the labels and the types alike. */
-export interface ListSource {
-  /** Set where the list follows the issue remote, which the page shows read only; `unread` while nothing was read, `each` where each repo follows its own. */
-  remote?: 'read' | 'unread' | 'each';
-  /** The chosen repo, where the list is that repo's own and read only. */
-  of_repo?: string;
-  /** With the project's list, the repos of a workspace that name their own. */
-  own_repos?: string[];
-}
-
-/** GET /api/types: the issue types in force, each with what it means, and what the page says beside them. */
-export interface ProjectTypes extends ListSource {
-  list: Record<string, string>;
-  /** Whether there is no list, so an issue takes any type. */
-  unset: boolean;
-  /** How many open issues have each type, over every repo, as a save touches them all; one none has is left out. */
-  open_issues: Record<string, number>;
-  /** The chosen repo's issues that have each type, or every repo's with none chosen; one none has is left out. */
-  issues: Record<string, IssueCount>;
-  /** Every type an issue of any repo has: the project's own list starts from them. */
-  in_use: string[];
-}
-
-/** GET /api/labels: the label list in force, and what the page says beside it. */
-export interface ProjectLabels extends ListSource {
-  list: LabelList;
-  /** Whether the list is tmb's default, as the project sets none, or sets one that breaks the rules. */
-  default: boolean;
-  /** The rule the project's own list breaks, or null. */
-  problem: string | null;
-  /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
-  graph_areas: { name: string; description: string; repos: string[] }[];
-  /** How many open issues carry each label, over every repo, as a save touches them all; one none carries is left out. */
-  open_issues: Record<string, number>;
-  /** The chosen repo's issues that carry each label, or every repo's with none chosen; one none carries is left out. */
-  issues: Record<string, IssueCount>;
 }
 
 /** Saves the whole label list, or with a null `list` removes the project's own; `read` is the list the page read, so a list changed since is refused, never overwritten. */
@@ -1260,47 +624,6 @@ export function useTypesSave() {
     mutationFn: (body: { list: ProjectTypes['list'] | null; read: ProjectTypes['list'] }) => postJson('types', body),
     onSuccess: () => refetchRecordReads(client),
   });
-}
-
-/** A kind of what tmb sends to GitHub, as the `sync.issues.push` setting names it. */
-export type SyncPush = 'fields' | 'issues' | 'notes' | 'decisions';
-
-/** What a `sync` setting sends, and whether sync, or its issues, is off, which holds it back. */
-interface SyncSends {
-  push: SyncPush[];
-  sync_off: boolean;
-  issues_off: boolean;
-}
-
-/** A repo whose own `sync` setting changes what it sends. */
-export interface RepoSync extends SyncSends {
-  repo: string;
-  /** Whether the project's list is the one in force there, so that only what is on or off differs. */
-  follows_project: boolean;
-}
-
-/** A local issue, note or decision queued for GitHub. */
-export interface QueuedPost {
-  kind: Exclude<SyncPush, 'fields'>;
-  state: 'refused' | 'waiting' | 'sending';
-  why: string | null;
-  asked_at: string;
-  issue_id: string;
-  issue_title: string;
-  /** Whether the project's choice decides for its repo, so that turning its kind off drops it. */
-  follows_project: boolean;
-  /** Whether the settings in force for its repo no longer send its kind, so that the next sync or save drops it unless it is being sent. */
-  left: boolean;
-  /** What is off in its repo and keeps it waiting; null when nothing is, or when its kind has left. */
-  held_by: 'sync' | 'issues' | null;
-}
-
-/** GET /api/sync: what the project sends to GitHub, each repo whose own settings change that, and what is queued, the refused first. */
-export interface ProjectSync extends SyncSends {
-  /** Every kind there is to choose, in the engine's order. */
-  kinds: SyncPush[];
-  own_repos: RepoSync[];
-  posts: QueuedPost[];
 }
 
 /** Saves the whole list of what tmb sends; `read` is the list the page read, as for the labels. */
@@ -1324,5 +647,3 @@ export async function saveTheme(key: ThemeSettingName, value: string): Promise<v
   }
 }
 
-/** GET /api/identity: the choice of account in force, which is the selected login, one of the project's `account` setting, or `all` for every account, where `account` is null as it is when none is set; every login to choose from; and the name of the machine the dashboard runs on. */
-export type Identity = { account: string | null; all: boolean; logins: string[]; machine: string };

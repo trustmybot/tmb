@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { changeFacts, registerNewsAtStartOnly } from "../../lib/record.ts";
 import { changeSentence } from "../../../src/dashboard/record/change-sentences.ts";
-import type { MessageEvent, MessageThread } from "../../../src/dashboard/record/index.ts";
+import type { MessageEvent, MessageThread } from "../../../src/dashboard/answers/index.ts";
 import { MessagesRecord } from "./messages-record.ts";
 
 setDefaultTimeout(30_000);

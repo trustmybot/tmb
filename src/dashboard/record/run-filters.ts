@@ -2,7 +2,7 @@
 // failed remote checks its address keeps, as its list, Per Session and Per Day reads take them, and
 // the page of them the list shows. The page's own menus (web/views/runs) name the same fields.
 import { isInTimeRange, parseTimeRange, type TimeRange } from "../../local-times.ts";
-import type { AmountTotal, Intent } from "../answers/index.ts";
+import type { AmountTotal, Intent, OfferedRuns, RunKind } from "../answers/index.ts";
 import { keepsIntents } from "./intents.ts";
 import { type DimensionValues, hasFilters, type InsightFilters, MODEL_DIMENSIONS, NO_FILTERS, parseChosen, parseFilters, passesFilters, PeriodError } from "./insights.ts";
 
@@ -47,8 +47,6 @@ export function parseRunFilters(params: URLSearchParams, tzOffset = 0): RunFilte
 
 export const hasRunFilters = (filters: RunFilters): boolean =>
   hasFilters(filters) || filters.search !== "" || filters.started !== null || [filters.kind, filters.outcome, filters.endedAs, filters.host, filters.stopCause].some((chosen) => chosen.length > 0);
-
-export type RunKind = "run" | "check" | "remote_check";
 
 /** What the filters read of one row: its values as the list shows them, and the texts the search looks in. */
 export type FilteredRun = {
@@ -168,9 +166,6 @@ function sorted(rows: readonly ListedRun[], { key, desc }: RunSort): ListedRun[]
 
 /** How many rows of Runs & Gates one read of its list answers, agent runs, check runs and remote checks alike. */
 export const RUN_PAGE_SIZE = 100;
-
-/** How many rows hold these values, for the page's menus to count, each value under the field's name in the list's rows. */
-export type OfferedRuns = { kind: RunKind; role: string | null; status: string; ending: string | null; host: string | null; billings: readonly string[]; intents: readonly Intent[]; count: number };
 
 export type RunPage = {
   page: ListedRun[];

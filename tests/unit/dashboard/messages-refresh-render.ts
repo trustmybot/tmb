@@ -3,7 +3,7 @@
 // It takes the reads' answers as JSON on its standard input.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
-import type { MessageThreadDetail, MessageThreads } from "../../../src/dashboard/record/index.ts";
+import type { MessageThreadDetail, MessageThreads } from "../../../src/dashboard/answers/index.ts";
 import { printReport } from "../../lib/print-report.ts";
 
 type Shown = { threads: number; open: string | undefined; /** Whether the open thread is still the element first drawn, so its scroll stands. */ sameThread: boolean };

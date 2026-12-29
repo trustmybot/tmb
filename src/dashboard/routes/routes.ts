@@ -7,10 +7,10 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { endUserNotice, hearingOf, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
-import type { RepoList } from "../answers/index.ts";
+import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -131,8 +131,8 @@ export class DashboardRoutes {
     // A post one of these queues starts a poll that is due, and never waits for it.
     const issueWrites: OperationContext = { ...this.context, onPostQueued: () => void this.recordRead(false) };
     const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, issueWrites));
-    const answered = async (operation: "issue_answer_edits" | "issue_confirm_ticks", input: Json) => {
-      const result = await OPERATIONS[operation].run(this.store, this.actor, input, issueWrites);
+    const answered = async <T>(answer: Promise<T>): Promise<T> => {
+      const result = await answer;
       void this.recordRead(false);
       return result;
     };
@@ -140,10 +140,10 @@ export class DashboardRoutes {
     return {
       "/": page,
       "/favicon.ico": () => new Response(Bun.file(faviconPath), { headers: { "content-type": "image/x-icon" } }),
-      "/api/token": this.read(() => ({ token: this.guard.token }), "none"),
+      "/api/token": this.read((): WriteToken => ({ token: this.guard.token }), "none"),
       // The open page asks this again and again: it starts a poll that is due and never waits for
       // it, and the page reads its data again once the poll has changed the record.
-      "/api/version": this.read(() => ({ data_version: q.dataVersion() }), "start"),
+      "/api/version": this.read((): RecordVersion => ({ data_version: q.dataVersion() }), "start"),
       "/api/summary": this.read((req) => q.summary(this.repoOf(req))),
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
@@ -151,9 +151,9 @@ export class DashboardRoutes {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), issueWrites), { create: true }),
       },
-      "/api/issues/:id": this.read(async (req) => {
+      "/api/issues/:id": this.read(async (req): Promise<IssueDetail | null> => {
         const detail = refreshed(() => q.issueDetail(req.params.id!));
-        return detail && { ...detail, changed_on_remote: await fieldsChangedOnRemote(q, this.actor, this.context, detail.issue as Record<string, unknown>) };
+        return detail && { ...detail, changed_on_remote: await fieldsChangedOnRemote(q, this.actor, this.context, detail.issue) };
       }),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
@@ -201,7 +201,7 @@ export class DashboardRoutes {
       "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), (session) => hearingOf(this.context.projectDir, session, this.context.sessionWakers), req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
-        GET: this.read(() => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
+        GET: this.read((): NoticeLimits => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
         POST: this.write((_, body) => this.sendNotice(body), { create: true }),
       },
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
@@ -290,8 +290,8 @@ export class DashboardRoutes {
       "/api/issues/:id/reopen": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "open" }), { fresh: true }) },
       // The user's answers to what somebody else did on the remote to their texts: whose text stays, and which ticks count.
       "/api/remote-edits": this.read((req) => q.editedTitles(this.repoOf(req))),
-      "/api/remote-edits/answer": { POST: this.write((_, body) => answered("issue_answer_edits", onlyWith("answers", body)), { answers: true }) },
-      "/api/ticks/confirm": { POST: this.write((_, body) => answered("issue_confirm_ticks", onlyWith("ids", body)), { answers: true }) },
+      "/api/remote-edits/answer": { POST: this.write((_, body): Promise<AnsweredRemoteEdits> => answered(OPERATIONS.issue_answer_edits.run(this.store, this.actor, onlyWith("answers", body), issueWrites)), { answers: true }) },
+      "/api/ticks/confirm": { POST: this.write((_, body): Promise<AnsweredTicks> => answered(OPERATIONS.issue_confirm_ticks.run(this.store, this.actor, onlyWith("ids", body), issueWrites)), { answers: true }) },
       "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),
       "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
       "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
@@ -370,7 +370,7 @@ export class DashboardRoutes {
   }
 
   /** The list a pin read or change names in its path; one that is no list with pins is refused. */
-  private pinListOf(named: string): PagePinList {
+  private pinListOf(named: string): PinList {
     const list = PAGE_PIN_LISTS.find((candidate) => candidate === named);
     if (list === undefined) throw new HttpError(404, "not_found", `no list ${JSON.stringify(named)} to pin rows on; the lists are ${PAGE_PIN_LISTS.join(", ")}`);
     return list;
