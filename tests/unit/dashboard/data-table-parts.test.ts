@@ -226,7 +226,10 @@ describe("a list read a page at a time", () => {
   const TOTAL = 35;
   /** How many rows it takes to push the list's end out of reach. */
   let fills: number;
-  let failing: boolean;
+  /** The offset from which on a read fails; null while each is answered. */
+  let failingFrom: number | null;
+  /** What an answer waits for. */
+  let held: Promise<void> | undefined;
   let asked: number[];
   let observed: Array<() => void>;
   let client: InstanceType<typeof query.QueryClient>;
@@ -245,7 +248,7 @@ describe("a list read a page at a time", () => {
   };
 
   beforeEach(() => {
-    [fills, failing, asked, observed] = [0, false, [], []];
+    [fills, failingFrom, held, asked, observed] = [0, null, undefined, [], []];
     client = new query.QueryClient();
     class Observer {
       private readonly watch: () => void;
@@ -259,13 +262,14 @@ describe("a list read a page at a time", () => {
         observed = observed.filter((watch) => watch !== this.watch);
       }
     }
-    const answer = (input: string) => {
+    const answer = async (input: string) => {
+      await held;
       const offset = Number(new URL(input, "http://127.0.0.1").searchParams.get("offset"));
       asked.push(offset);
-      if (failing && offset > 0) return new Response(JSON.stringify({ message: "The record is locked" }), { status: 409 });
+      if (failingFrom !== null && offset >= failingFrom) return new Response(JSON.stringify({ message: "The record is locked" }), { status: 409 });
       return new Response(JSON.stringify({ rows: Array.from({ length: Math.min(PAGE, TOTAL - offset) }, (_, at) => `row ${offset + at + 1}`), matching: TOTAL }));
     };
-    Object.assign(globalThis, { IntersectionObserver: Observer, fetch: async (input: string) => answer(input) });
+    Object.assign(globalThis, { IntersectionObserver: Observer, fetch: answer });
   });
   afterEach(() => {
     client.clear();
@@ -305,17 +309,37 @@ describe("a list read a page at a time", () => {
   });
 
   test("keeps its rows over a read that failed, says why, and asks again only on Retry", async () => {
-    [fills, failing] = [15, true];
+    [fills, failingFrom] = [15, PAGE];
     await draw();
     expect([asked, listed().length]).toEqual([[0, 10], PAGE]);
     expect(part()!.querySelector("[role=alert]")!.textContent).toBe("The record is locked");
-    failing = false;
+    failingFrom = null;
     await look();
     expect(asked).toEqual([0, 10]);
     await react.act(async () => part()!.querySelector("button")!.click());
     await look();
     expect([asked, listed().length]).toEqual([[0, 10, 10], 20]);
     expect(part()!.querySelector("[role=alert], button")).toBeNull();
+  });
+
+  test("keeps its rows while a refresh after a failed next page runs, and when that fails too", async () => {
+    [fills, failingFrom] = [15, PAGE];
+    await draw();
+    const alerts = () => Array.from(drawn.box.querySelectorAll("[role=alert]"), (alert) => alert.textContent);
+    let release = () => {};
+    held = new Promise((resolve) => (release = resolve));
+    failingFrom = 0;
+    let refreshed: Promise<void>;
+    await react.act(async () => void (refreshed = client.refetchQueries()));
+    await look();
+    expect([listed().length, alerts()]).toEqual([PAGE, ["The record is locked"]]);
+    await react.act(async () => (release(), await refreshed));
+    await look();
+    expect([asked, listed().length, alerts()]).toEqual([[0, 10, 0], PAGE, ["The record is locked", "The record is locked"]]);
+    [fills, failingFrom] = [0, null];
+    await react.act(async () => client.refetchQueries());
+    await look();
+    expect([listed().length, alerts()]).toEqual([PAGE, []]);
   });
 
   test("says to a screen reader that rows are on their way", async () => {

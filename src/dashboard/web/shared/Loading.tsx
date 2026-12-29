@@ -7,12 +7,21 @@ export const ReadSoFar = createContext<{ data: unknown; failure: Error | null }>
 interface Read<T> {
   data?: T;
   error: Error | null;
-  /** Set when only the next page of a list failed: the pages read before it still show. */
+  isFetching?: boolean;
+  /** Only a list read page by page has it: whether its next page is what failed. */
   isFetchNextPageError?: boolean;
 }
 
 export function Loading<T>({ q, children }: { q: Read<T>; children: (data: T) => ReactNode }) {
-  if (q.error && !q.isFetchNextPageError) return <Flash variant="danger">{q.error.message}</Flash>;
+  const isPaged = q.isFetchNextPageError !== undefined;
+  const failure = q.error && !q.isFetchNextPageError && <Flash variant="danger">{q.error.message}</Flash>;
+  if (failure && (!isPaged || q.data === undefined)) return failure;
   if (q.data === undefined) return <p className="text-fg-muted">Loading…</p>;
-  return <ReadSoFar value={{ data: q.data, failure: q.error }}>{children(q.data)}</ReadSoFar>;
+  // The next page's failure stands at the list's end, and stays the read's error until a refresh answers.
+  return (
+    <ReadSoFar value={{ data: q.data, failure: q.error }}>
+      {!q.isFetching && failure}
+      {children(q.data)}
+    </ReadSoFar>
+  );
 }
