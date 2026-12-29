@@ -597,6 +597,10 @@ export function lackedOf<Name extends string>(groups: readonly (readonly [Name, 
     .map(([name]) => name);
 }
 
+/** Whether an answer's errors say that the remote does not know the query, so that it refuses it whatever it is asked about. */
+export const isQueryUnknown = (errors: readonly unknown[]): boolean =>
+  errors.some((error) => /^undefined|^argumentLiteralsIncompatible$/.test(text((error as Json | null)?.extensions?.code)) || /doesn't exist on type|^No such type|has an invalid value/.test(text((error as Json | null)?.message)));
+
 /** The field groups of the batched ask that an answer's errors say the remote lacks a field of. The Projects too, when the sign-in lacks their scope. */
 export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
   const lacked = lackedOf([...GROUPS, ...LIST_GROUPS], errors);
@@ -899,7 +903,11 @@ export function checksQuery(names: readonly string[] | null, without: Without = 
 }`;
   return { query, variables };
 }
-/** The most commits one query of `commitChecksQuery` reads. */
+/** The commits of one pull request alone, each with the cursor the older ones go on from: about 1 rate-limit point for COMMITS_PAGE of them. */
+export const PULL_REQUEST_COMMITS_QUERY = `query($id: ID!, $last: Int!, $before: String) {
+  node(id: $id) { ... on PullRequest { commits(last: $last, before: $before) { pageInfo { hasPreviousPage } edges { cursor node { commit { id oid } } } } } }
+}`;
+/** The most commits one ask for the base branch's or a merge queue's reads. */
 export const COMMIT_CHECKS_BATCH = 10;
 /**
  * The finished checks of some commits and the state of each, whether or not a pull request holds them: by their node ids, or of one commit by
