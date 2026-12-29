@@ -32,7 +32,6 @@ import * as settings from "./settings.ts";
 import * as skillEval from "./skill-eval.ts";
 import * as task from "./tasks.ts";
 import * as taskInputs from "./task-inputs.ts";
-import * as userQuestions from "./user-questions.ts";
 import * as failedReviews from "./failed-reviews.ts";
 import * as trail from "./trail.ts";
 import * as dryRun from "./dry-run.ts";
@@ -60,8 +59,6 @@ type OperationBody = {
    * most-called tools; at most five, as tests/lint/tool-budget.test.ts holds.
    */
   alwaysLoad?: true;
-  /** List this tool only where the tool server can ask in the host's forms: on another host the planner asks with the host's own question tool. */
-  needsForms?: true;
   /**
    * The code-graph group the tool belongs to, sent in tools/list under code-graph's TOOL_GROUP_KEY,
    * so tmb's own graph tools read as one grouped list with the code-graph tools tmb passes through.
@@ -301,16 +298,6 @@ const DEFINITIONS = {
     inputSchema: questions.questionAnswerSchema,
     run: questions.questionAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },
-  },
-  question_ask_user: {
-    title: "Ask the user your questions",
-    needsForms: true,
-    permission: "question.answer",
-    description:
-      `Ask the user one to ${userQuestions.PLANNER_QUESTIONS_MAX} questions of your own in a form, and get their answers by topic, or the questions as numbered text to show where no form was answered. Use it when a choice is the user's to make, without waiting to be asked for a form. Stores nothing: record a decision yourself. Refused where no one can answer.`,
-    inputSchema: userQuestions.questionAskUserSchema,
-    run: userQuestions.questionAskUser,
-    annotations: { readOnlyHint: true, openWorldHint: false },
   },
   task_abandon: {
     title: "Abandon a task",
@@ -691,12 +678,6 @@ export const OPERATIONS = Object.fromEntries(
 
 export function isOperationName(name: unknown): name is OperationName {
   return typeof name === "string" && Object.hasOwn(OPERATIONS, name);
-}
-
-/** Whether tools/list gives the tool `name` only where the tool server can ask in the host's forms. */
-export function needsForms(name: string): boolean {
-  const operation: Operation | null = isOperationName(name) ? OPERATIONS[name] : null;
-  return operation?.needsForms === true;
 }
 
 /** Every permission a call of `operation` can need: its one permission, or each its input can name. */

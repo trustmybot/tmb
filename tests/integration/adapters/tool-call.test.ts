@@ -6,15 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { Tool } from "@modelcontextprotocol/server";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { Tool, Transport } from "@modelcontextprotocol/server";
 import { adapterById } from "../../../src/adapters/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { defaultPermissions, localRoleTools, localSessionEnvironment, toolsByToolCall, toolsOutOfReach } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { TOOL_ANSWER_CAP } from "../../../src/engine/tools/index.ts";
-import { listTools, ToolSession } from "../../../src/engine/tools/server.ts";
-import { formClient, modernClient, PROTOCOLS } from "../../lib/form-client.ts";
-import { severalLogins } from "../../lib/setup-questions.ts";
+import { listTools, toolServer, ToolSession } from "../../../src/engine/tools/server.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 import { readSessionId } from "../../lib/session-meta.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
@@ -48,7 +47,7 @@ afterEach(() => {
 function toolSession(host: string, kind: Kind = "planner", namesInToolCall = false): ToolSession {
   const none = undefined;
   const start = kind === "worker" ? { id: "start-1", model: LOCAL.model } : none;
-  const session = new ToolSession(project, host, false, none, none, none, none, none, none, codex.recommendModels, none, null, none, none, readSessionId, none, none, none, none, none, none, kind === "planner" ? LOCAL : none, none, start, none, none, none, none, none, codex.askInForms, namesInToolCall);
+  const session = new ToolSession(project, host, false, none, none, none, none, none, none, codex.recommendModels, none, null, none, none, readSessionId, none, none, none, none, none, none, kind === "planner" ? LOCAL : none, none, start, none, none, none, none, none, namesInToolCall);
   sessions.push(session);
   return session;
 }
@@ -132,7 +131,7 @@ describe.each(HOSTS)("tool_call in a local planner's session on %s", (host) => {
   });
 
   test("names the tools the role may use and does not start with, which follow the role's permissions", () => {
-    const names = toolsByToolCall(project, true);
+    const names = toolsByToolCall(project);
     const loaded = localRoleTools("planner", true)!;
     const outOfReach = toolsOutOfReach(defaultPermissions("planner"));
     const listed = toolSession(host).tools().map((tool) => tool.name);
@@ -143,35 +142,17 @@ describe.each(HOSTS)("tool_call in a local planner's session on %s", (host) => {
   });
 });
 
-describe.each(PROTOCOLS)("a tool that asks in a form, reached by tool_call, protocol %s", (protocol) => {
-  test("shows the form and completes the answer as a direct call does", async () => {
-    severalLogins(store, project);
-    const session = toolSession("codex");
-    const decline = () => ({ action: "decline" }) as const;
-    const client = await formClient(protocol, session, decline);
-    try {
-      const direct = await client.call("settings_questions", { ask: ["account"], role: "planner" });
-      const byName = await client.call("tool_call", { name: "settings_questions", input: { ask: ["account"] }, role: "planner" });
-      expect(client.forms).toHaveLength(2);
-      expect(client.forms[1]).toEqual(client.forms[0]!);
-      expect(byName).toEqual(direct);
-      expect(byName.text).toContain("declined");
-    } finally {
-      await client.close();
-    }
-  });
-});
-
 describe("the sessions without tool_call", () => {
   test.each(["hosted", "worker"] as const)("a %s session lists what it listed before and does not know the name", async (kind) => {
     for (const host of HOSTS) {
       const session = toolSession(host, kind);
-      const client = await modernClient(session);
+      const [transport, served] = InMemoryTransport.createLinkedPair();
+      await toolServer(session, "1.0.0").connect(served as unknown as Transport);
+      const client = new Client({ name: "by-name", version: "1" });
+      await client.connect(transport);
       try {
-        const { result } = await client.send("tools/list");
-        expect(JSON.stringify(result!.tools)).toBe(JSON.stringify(listTools(session.listing())));
-        const { error } = await client.send("tools/call", { name: "tool_call", arguments: { name: "task_list" } });
-        expect(error!.message).toContain("Unknown tool: tool_call");
+        expect((await client.listTools()).tools).toEqual(JSON.parse(JSON.stringify(listTools(session.listing()))));
+        await expect(client.callTool({ name: "tool_call", arguments: { name: "task_list" } })).rejects.toThrow("Unknown tool: tool_call");
       } finally {
         await client.close();
       }
@@ -184,7 +165,7 @@ test("a local planner's list adds tool_call alone, whose description names the t
   expect(plain.slice(0, -1)).toEqual(listTools(toolSession("claude-code").listing()));
   expect(plain.at(-1)!.name).toBe("tool_call");
   expect(plain.at(-1)!.description).not.toContain("team_role_list");
-  expect(toolSession("codex", "planner", true).tools().at(-1)!.description).toEndWith(` The names: ${toolsByToolCall(project, true).join(", ")}.`);
+  expect(toolSession("codex", "planner", true).tools().at(-1)!.description).toEndWith(` The names: ${toolsByToolCall(project).join(", ")}.`);
 });
 
 test("Claude Code's command gives the planner the names in its instruction, and hides none of tool_call", () => {

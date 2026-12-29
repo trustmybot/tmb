@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
+import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { AnswerError, checkOnboardAnswer, type Questionnaire, onboardQuestionnaire, type QuestionUi, readSettings, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { answersById } from "../../../src/engine/tools/handlers/asked-questions.ts";
@@ -116,7 +117,8 @@ const WITH_NUMBERS = ["awk 'length(substr($0, 81)) > 0 {exit 1}' src", "awk 'len
 const HOSTS: readonly { host: string; ui: QuestionUi | undefined }[] = [
   { host: "claude-code", ui: claudeCode.askHuman },
   { host: "antigravity", ui: antigravity.askHuman },
-  { host: "codex", ui: undefined },
+  { host: "codex", ui: codex.askHuman },
+  { host: "a host with no question tool", ui: undefined },
 ];
 const WAYS = [{ way: "a card", as_text: false }, { way: "numbered text", as_text: true }];
 
