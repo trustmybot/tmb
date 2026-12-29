@@ -8,7 +8,7 @@ import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { type CSSProperties, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
 import { useLeaving, useOpened, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
-import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
+import { ANY_VALUE, anyName, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
 import { chosenLook, FILTER_TRIGGER, filterName, Mark, markOf } from './FilterMenu.tsx';
 import { IconTrigger } from './IconMenu.tsx';
 import { usePopoverLeft } from './useMenu.ts';
@@ -29,8 +29,6 @@ export interface FilterPairMenuProps extends SharedMark {
 
 /** A wheel's turned value, null for any; a field not turned keeps what the address holds. */
 type Draft = Record<string, string | null>;
-
-const anyName = (field: FilterField) => `Any ${field.label.toLowerCase()}`;
 
 const chosenName = (field: FilterField, chosen: readonly string[]) => chosenLook(field, chosen)?.text ?? anyName(field);
 

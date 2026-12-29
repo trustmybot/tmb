@@ -20,6 +20,8 @@ export interface FilterField {
   /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one or several, such as its kind or its billings, and any one chosen keeps it. */
   multi?: boolean | 'any';
   name?: (value: string) => string;
+  /** Names the choice of every value where "Any" and the label do not read as short plain words, such as "Any link". */
+  anyName?: string;
   /** What the list's rows draw for a value, such as its icon, shown beside its name, which says it in words; null for a value with none. */
   mark?: (value: string) => ReactNode;
   /** Offers the rows that hold no value under this name, such as "No milestone". */
@@ -98,6 +100,9 @@ export function valueName(field: ListField, value: string): string {
   if (isNumberField(field)) return `more than ${value}`;
   return value === NO_VALUE ? (field.noneLabel ?? `No ${field.label.toLowerCase()}`) : (field.name?.(value) ?? value);
 }
+
+/** The name of the choice that leaves the field unfiltered. */
+export const anyName = ({ anyName: own, label }: FilterField): string => own ?? `Any ${label.toLowerCase()}`;
 
 export function chosenValues(params: URLSearchParams, field: ListField): string[] {
   if (isNumberField(field)) {

@@ -363,8 +363,8 @@ describe("the Pull Requests page", () => {
     const [, opened] = await list(rows, "#/pulls", [{ pair: PAIR, open: true }]);
     const drawn = opened!.pairs[PAIR]!.wheels.map(({ label, items, marks }) => [label, items.map((item, i) => [item, /octicon-([\w-]+)/.exec(marks[i] ?? "")?.[1] ?? null])]);
     expect(drawn).toEqual([
-      ["Has a failed check", [["Any has a failed check", null], ["Yes", "x-circle-fill"], ["No", null]]],
-      ["Linked to", [["Any linked to", null], ["Task", "tasklist"], ["Issue", "issue-opened"], ["Not read yet", "link"], ["Nothing", null]]],
+      ["Has a failed check", [["Any checks", null], ["Yes", "x-circle-fill"], ["No", null]]],
+      ["Linked to", [["Any link", null], ["Task", "tasklist"], ["Issue", "issue-opened"], ["Not read yet", "link"], ["Nothing", null]]],
     ]);
   });
 

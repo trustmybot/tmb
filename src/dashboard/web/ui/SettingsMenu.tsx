@@ -503,18 +503,17 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
     setExpanded(panel.current?.contains(document.activeElement) && focusedRow ? focusedRow : null);
   };
 
-  const tour = `menu-${name}`;
   return (
     <>
       {trigger ? (
-        trigger({ ref: button, open, controls: panelId, tour, disabledReason, onClick: toggle })
+        trigger({ ref: button, open, controls: panelId, tour: `menu-${name}`, disabledReason, onClick: toggle })
       ) : (
         <button
           ref={button}
           type="button"
           className="tmb-settings-menu-trigger tmb-control"
           data-summary={summary === undefined ? undefined : ''}
-          data-tour={tour}
+          data-tour={`menu-${name}`}
           aria-label={summary === undefined ? `${name} settings` : undefined}
           title={disabledReason ?? (summary === undefined ? name : undefined)}
           aria-disabled={disabledReason === undefined ? undefined : true}

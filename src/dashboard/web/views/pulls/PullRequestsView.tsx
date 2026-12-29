@@ -57,8 +57,8 @@ const startingAuthors = (rows: readonly Row[], account: string): readonly string
 
 /** The filters, in the order their buttons stand. */
 const pullRequestFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
-  { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'], mark: (v) => (v === 'yes' ? <StatusIcon value="failed" /> : null) },
-  { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER, mark: linkedMark },
+  { key: 'failed_check', label: 'Has a failed check', anyName: 'Any checks', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'], mark: (v) => (v === 'yes' ? <StatusIcon value="failed" /> : null) },
+  { key: 'linked_to', label: 'Linked to', anyName: 'Any link', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER, mark: linkedMark },
   { key: 'author', label: 'Author', icon: PersonIcon, multi: 'any', values: textValues('author'), noneLabel: 'No author', mark: authorMark, defaults: account === null ? [] : startingAuthors(rows, account) },
   intentField(intentsIn(rows)),
   { ...BILLING_FIELD, mark: billingMark },

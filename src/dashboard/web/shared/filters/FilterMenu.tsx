@@ -4,7 +4,7 @@
 // ticked is held in it, and closing it applies the choice once; Escape drops it.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { type MouseEvent, type ReactNode, useId, useState } from 'react';
-import { type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
+import { anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
 import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu, usePopoverLeft } from './useMenu.ts';
 import { MENU_ITEM, useOpened } from '../../ui/index.ts';
@@ -76,7 +76,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   };
   const summary = chosenLook(field, chosen);
   const entries: Array<{ key: string; name: string; value: string | null; count?: number; checked: boolean }> = [
-    ...(field.multi ? [] : [{ key: '', name: `Any ${field.label.toLowerCase()}`, value: null, checked: ticked.length === 0 }]),
+    ...(field.multi ? [] : [{ key: '', name: anyName(field), value: null, checked: ticked.length === 0 }]),
     ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: ticked.includes(o.value) })),
   ];
   const isMarked = entries.some((e) => markOf(field, e.value) !== null);
