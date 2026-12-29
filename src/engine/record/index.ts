@@ -2,7 +2,7 @@ export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRole
 export { ABANDONED, APPROVED, type Billing, BILLINGS, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, FAILED_CHECK_PLACES, type FailedCheckPlace, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, PRIORITY_FIELD, priorityIn, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, MILESTONE_STATES, OPEN, PANEL_REPORT, RENAMED_STATES, REVIEW_STRATEGIES, type ReviewStrategy, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, AMOUNT_SOURCES, type AmountSource, EFFORT_SOURCES, type EffortSource, isDay, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, unwritableRecord } from "./open.ts";
 export { agentFamilyOf, type Attribution, type AttributionColumns, attributionColumns, CODE_FENCE, attributionLines, attributionOf, authorName, DECIDED_BY, type DecidedBy, localAgentFamilyOf, readAttribution, readOwnAttribution, writeAttribution } from "./attribution.ts";
-export { isClearlyAnotherModel, makerOf, MODEL_GROUPS, MODEL_PREFIXES, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts";
+export { isClearlyAnotherModel, makerOf, MODEL_GROUPS, MODEL_PREFIXES, type ModelParts, modelPartsOf, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts";
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
@@ -158,6 +158,9 @@ export { editedBy, editorName, isMetByChange, mainEditor, openEdits, ownNewestNo
 export { isBlankComment, isOpenEdit, isPutBackUnderWay, isSameText, isTicksAlone, keptEditors, type RemoteEdit, type RemoteEditAnswer, type RemoteEditJudgment, type TextEditor, type TextField, textKey, type TextOwner, textToken, unattributed, UNTITLED, valueToken } from "./remote-edits.ts";
 export { type StartOptions, stopDetailOf } from "./runs.ts";
 export type { Question, QuestionOver } from "./questions.ts";
+export type { LocalRun, LocalRunDetails } from "./local-runs.ts";
+export { type LocalResult, localResults } from "./local-results.ts";
+export type { Model, ModelBuild, ModelBuildDetails, NewModelBuild } from "./models.ts";
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";
 export type { SessionWork, WorkItem } from "./session-work.ts";
@@ -169,7 +172,7 @@ export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, SYNCER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
-export { IN_REVIEW, ISSUE_STATES, OPEN_FEATURE_STATES } from "./values.ts";
+export { CHECK_PASSED, IN_REVIEW, ISSUE_STATES, OPEN_FEATURE_STATES, VERDICT_FAIL, VERDICT_PASS } from "./values.ts";
 export { SYNTHETIC_MODEL } from "./usage.ts";
 export { BUSY_TIMEOUT_MS } from "./open.ts";
 export { costUnderModel, hostFailureOf, LOCAL_PROVIDER, runLastEventAt } from "./runs.ts";

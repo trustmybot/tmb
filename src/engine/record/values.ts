@@ -145,6 +145,9 @@ export const PULL_REQUEST_TASK_LINK_SOURCES = ["tmb", "commit"] as const satisfi
 export type PullRequestTaskLinkSource = (typeof PULL_REQUEST_TASK_LINK_SOURCES)[number];
 /** A gate decision is `pending` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
 export const GATE_DECISIONS = ["pending", "allow", "deny"] as const;
+export const CHECK_PASSED = "passed";
+export const VERDICT_PASS = "pass";
+export const VERDICT_FAIL = "fail";
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */
 export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;

@@ -1,9 +1,8 @@
 // The amounts of runs and sessions in the record: written with each cost, computed again when a price
 // arrives, and read back with its source.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { type Amount, type Billing, type HostRunReading, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
-import { WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { WORKER, openTestStore, peek, raw, useStoreFixture } from "./store-fixtures.ts";
 import { hostReportOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
@@ -56,14 +55,6 @@ function withPrices(s: Store, ...prices: PublishedPrice[]): void {
   s.prices.addPrices({ prices, days: [] });
 }
 const lastEvent = (s: Store, id: string) => s.history(id).at(-1)!;
-function raw(sql: string): void {
-  const db = new Database(dbPath);
-  try {
-    db.run(sql);
-  } finally {
-    db.close();
-  }
-}
 
 describe("a cost is written with its amount", () => {
   test("in the one event of a run's end, of a later reading, and of a run made with its cost", () => {
