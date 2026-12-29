@@ -330,6 +330,11 @@ describe("the hover highlight", () => {
       expect(lit.steps.left.glows[0]!.source).toBe(lit.steps.scrolled.glows[0]!.source);
     });
 
+    test("lights no row that comes under the pointer while the page scrolls, until the page rests", () => {
+      expect(lit.steps.passing.glows.map((g) => [g.top, g.lit])).toEqual([["40px", false]]);
+      expect(lit.steps.nextRow.glows.some((g) => g.top === "80px" && g.lit)).toBe(true);
+    });
+
     test("fades the row it leaves while the next one lights, then drops it", () => {
       expect(lit.steps.nextRow.glows.map((g) => [g.top, g.lit])).toEqual([["40px", false], ["80px", true]]);
       expect(lit.steps.left.glows.map((g) => g.lit)).toEqual([false, false]);

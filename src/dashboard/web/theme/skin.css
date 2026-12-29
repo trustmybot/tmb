@@ -177,7 +177,7 @@
   --tmb-stars-opacity: 0.8;
   --tmb-painting-scrim: 63%;
   --tmb-painting-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-painting-scrim));
-  --tmb-aurora-card-fill: 72%;
+  --tmb-aurora-card-fill: 80%;
   --tmb-aurora-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-aurora-card-fill));
   /* A card does not blur the page behind it: over the painting, whose strokes would stand behind its text, its veil is denser. */
   --tmb-painting-card-fill: 82%;
@@ -307,7 +307,7 @@
   [data-color-mode="auto"][data-background="aurora"] {
     --tmb-card-veil: var(--tmb-aurora-veil);
     --tmb-pane-fill: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-aurora-veil);
-      --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
+    --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
   }
   [data-color-mode="auto"][data-background="stars"] {
     --tmb-card-veil: var(--tmb-painting-card-veil);
@@ -471,14 +471,14 @@ html[data-tmb-reveal]::view-transition-new(root) {
 
   .tmb-card {
     --fgColor-muted: var(--tmb-card-muted);
-    border-radius: var(--radius-card);
     position: relative;
     isolation: isolate;
+    border-radius: var(--radius-card);
     background: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-card-veil);
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
   }
 
-  .tmb-card .tmb-card {
+  :root[data-background="static"] .tmb-card .tmb-card {
     --tmb-card-veil: var(--tmb-inner-card-veil);
   }
   :root[data-background="rain"] .tmb-card .tmb-card {

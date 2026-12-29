@@ -329,7 +329,7 @@ describe("an issue's row", () => {
   });
 
   test("has type, sync and number, author, age, milestone, tasks and sub-issues on its second line, in that order", () => {
-    expect(full.facts.map((fact) => fact.replace(/\s+/g, " "))).toEqual(["Bug", "Synced #9", "OCoctocat", expect.stringMatching(/^on .*2020$/), "v1", "1 of 3 tasks closed 1/3", "3 of 7 sub-issues closed 3/7"]);
+    expect(full.facts.map((fact) => fact.replace(/\s+/g, " "))).toEqual(["Bug", "Synced #9", "OCoctocat", expect.stringMatching(/^Opened on .* on .*2020$/), "v1", "1 of 3 tasks closed 1/3", "3 of 7 sub-issues closed 3/7"]);
   });
 
   test("writes no priority, sync state, opened or updated for the eye, and names each on hover and to a screen reader", async () => {
@@ -345,7 +345,7 @@ describe("an issue's row", () => {
   });
 
   test("leaves out what the issue does not have", () => {
-    expect(bare.facts).toEqual(["Local", expect.stringMatching(/^on /)]);
+    expect(bare.facts).toEqual(["Local", expect.stringMatching(/^Opened on /)]);
     expect([bare.labels, bare.people]).toEqual([[], []]);
   });
 
@@ -357,7 +357,7 @@ describe("an issue's row", () => {
 
   test("shows when the issue was updated while the list is sorted by that", async () => {
     const [row] = (await loadedAt([FULL], "#/issues?sort=updated_at&order=desc")).rows;
-    expect(row!.facts[3]).toMatch(/^on .*2021$/);
+    expect(row!.facts[3]).toMatch(/^Updated on .* on .*2021$/);
     expect(row!.age!.tooltip).toMatch(/^Updated on .*2021/);
   });
 

@@ -29,12 +29,11 @@ export const kindMark = (kind: string) => <KindShape kind={kind} />;
 export const issueMark = () => <IssueOpenedIcon size={14} aria-hidden="true" />;
 export const deliveryMark = (delivery: string) => (delivery === 'none' ? <GitPullRequestIcon size={14} aria-hidden="true" /> : <DeliveryShape status={pullRequestStatus({ state: delivery })} />);
 
-/** One part of the second line: its icon, and what it is on hover and to a screen reader. */
-export const TaskFact = ({ name, icon, children }: { name: string; icon: ReactNode; children: ReactNode }) => (
-  <span title={name} className="inline-flex min-w-0 items-center gap-1">
-    {icon}
-    <span className="sr-only">{name}: </span>
-    <span className="min-w-0 wrap-anywhere">{children}</span>
+/** One part of the second line: its icon, which names it to a screen reader, and its words, one element or one text. */
+export const TaskFact = ({ name, icon: FactIcon, children }: { name: string; icon: Icon; children: ReactNode }) => (
+  <span title={name} className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
+    <FactIcon size={14} aria-label={name} className="shrink-0" />
+    {children}
   </span>
 );
 
@@ -44,12 +43,12 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
   return (
     <>
       {present(task['kind']) && (
-        <TaskFact name="Kind" icon={kindMark(String(task['kind']))}>
+        <TaskFact name="Kind" icon={KIND_ICONS[String(task['kind'])] ?? PackageIcon}>
           {capitalized(String(task['kind']))}
         </TaskFact>
       )}
       {present(task['issue_id']) && (
-        <TaskFact name="Issue" icon={<IssueOpenedIcon size={14} aria-hidden="true" className="shrink-0" />}>
+        <TaskFact name="Issue" icon={IssueOpenedIcon}>
           <a href={hrefFor('issue', task['issue_id'])} className={ENTITY_LINK} onClick={(e) => e.stopPropagation()}>
             {String(task['issue_title'] ?? task['issue_id'])}
           </a>
@@ -57,22 +56,22 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
       )}
       {pullRequest === null && <TaskPullRequest pullRequest={null} />}
       {pullRequest && (
-        <TaskFact name="Pull request" icon={<GitPullRequestIcon size={14} aria-hidden="true" className="shrink-0" />}>
+        <TaskFact name="Pull request" icon={GitPullRequestIcon}>
           <TaskPullRequest pullRequest={pullRequest} />
         </TaskFact>
       )}
       {present(task['branch']) && (
-        <TaskFact name="Branch" icon={<GitBranchIcon size={14} aria-hidden="true" className="shrink-0" />}>
+        <TaskFact name="Branch" icon={GitBranchIcon}>
           <span className="font-mono">{String(task['branch'])}</span>
         </TaskFact>
       )}
       {present(task['last_check']) && (
-        <TaskFact name="Last check" icon={<ChecklistIcon size={14} aria-hidden="true" className="shrink-0" />}>
+        <TaskFact name="Last check" icon={ChecklistIcon}>
           <Badge value={task['last_check']} />
         </TaskFact>
       )}
       {agentRuns > 0 && (
-        <TaskFact name="Agent runs of every role, check runs not counted" icon={<PlayIcon size={14} aria-hidden="true" className="shrink-0" />}>
+        <TaskFact name="Agent runs of every role, check runs not counted" icon={PlayIcon}>
           <span className="tabular-nums">{agentRuns}</span>
         </TaskFact>
       )}
@@ -86,9 +85,8 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
 const Figure = ({ of: { header, title }, icon: FigureIcon, children, ...data }: { of: Column; icon: LucideIcon; children: ReactNode; 'data-tour'?: string }) => (
   <span {...data} data-task-figure={header} className="inline-flex items-start gap-1 @min-[48rem]:min-w-24 @min-[48rem]:justify-end">
     <span title={title} className="inline-flex h-4 shrink-0 items-center text-fg-muted">
-      <FigureIcon size={14} aria-hidden="true" />
+      <FigureIcon size={14} role="img" aria-label={header} />
     </span>
-    <span className="sr-only">{header}: </span>
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5 @min-[48rem]:flex @min-[48rem]:flex-col @min-[48rem]:flex-nowrap @min-[48rem]:items-end @min-[48rem]:gap-x-0">{children}</span>
   </span>
 );

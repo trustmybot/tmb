@@ -128,7 +128,15 @@ async function main(): Promise<void> {
   const modelTrigger = () => root.querySelector('[data-filter-bar] .tmb-settings-menu-trigger, [data-list-header] [data-filter-menu="model"] > button, [data-list-header] [data-filter-menu="model"] [aria-haspopup="dialog"]');
   const amountPanelOf = (panel: El | null) => panel && all(panel, "tr").map((tr) => all(tr, "th, td").map((each) => each.textContent ?? ""));
   const moreButton = () => all(root, "button").find((button) => button.textContent === "Show more");
-  const view = (step: string): ListView => ({
+  const window = globalThis as unknown as { dispatchEvent(event: Event): boolean };
+  /** What the page shows, with every row of a long list, as on paper: the page draws only those near the window. */
+  const view = (step: string): ListView => {
+    window.dispatchEvent(new Event("beforeprint"));
+    const whole = shown(step);
+    window.dispatchEvent(new Event("afterprint"));
+    return whole;
+  };
+  const shown = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
     hashChanges,

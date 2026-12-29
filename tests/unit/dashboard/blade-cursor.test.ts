@@ -1,5 +1,5 @@
-// The blade cursor: its shape and colours are the logo's, one attribute both hides the system's cursor and shows the
-// drawn blade, the rule that hides outranks every other cursor rule, and the drawn blade follows the mouse alone.
+// The blade cursor: its shape and colours are the logo's, one attribute both hides the system's cursor on the element
+// under the mouse and shows the drawn blade, no move changes the root, so the browser never works out the whole page anew, the rule that hides outranks every other cursor rule, and the drawn blade follows the mouse alone.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import tailwind from "bun-plugin-tailwind";
@@ -10,7 +10,7 @@ setDefaultTimeout(30_000);
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..");
 const WEB = path.join(ROOT, "src", "dashboard", "web");
-const HIDING = ':root[data-blade-cursor="drawn"] :not([data-blade-cursor-read])';
+const HIDING = ":root [data-blade-cursor-drawn]";
 
 type Style = { setProperty(name: string, value: string): void; getPropertyValue(name: string): string; getPropertyPriority(name: string): string; transform: string };
 type El = {
@@ -21,6 +21,7 @@ type El = {
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
   hasAttribute(name: string): boolean;
+  getAttributeNames(): string[];
   dispatchEvent(event: unknown): boolean;
   remove(): void;
 };
@@ -87,9 +88,9 @@ describe("the skin's cursor rules", () => {
 
   test("the attribute that hides the system's cursor is the one that shows the drawn blade, never under forced colours", () => {
     const guarded = skin.slice(skin.indexOf("@media not (forced-colors: active) {"), skin.indexOf("@layer base {", skin.indexOf("@media not (forced-colors: active) {")));
-    expect(guarded).toMatch(/:root\[data-blade-cursor="drawn"\] \.tmb-blade-cursor \{\s*display: block;/);
+    expect(guarded).toMatch(/\.tmb-blade-cursor\[data-blade-cursor-drawn\] \{\s*display: block;/);
     expect(guarded).toContain(HIDING);
-    expect(skin.replace(guarded, "")).not.toContain("data-blade-cursor=");
+    expect(skin.replace(guarded, "")).not.toContain("data-blade-cursor-drawn");
   });
 
   test("the hover highlight's wave and the blade's colour read one period", () => {
@@ -117,12 +118,15 @@ describe("following the mouse", () => {
   let under: El | null;
   const real = { getComputedStyle: dom.getComputedStyle, matchMedia: dom.matchMedia };
   const root = () => dom.document.documentElement;
-  const state = () => root().getAttribute("data-blade-cursor");
+  /** Whether the drawn blade shows, the still image does, or the page has the system's cursors. */
+  const state = () => (drawn.hasAttribute("data-blade-cursor-drawn") ? "drawn" : root().hasAttribute("data-blade-cursor") ? "still" : null);
+  /** The elements without the system's cursor. */
+  const hidden = () => [...dom.document.querySelectorAll("[data-blade-cursor-drawn]")].filter((of) => of !== drawn).map((of) => of.getAttribute("id"));
   const el = (id: string) => dom.document.getElementById(id)!;
 
   /** A cursor as the browser computes it under the skin: inherited from the nearest element that sets one, none while the blade is drawn. */
   const cursorOf = (of: El) => {
-    if (state() === "drawn" && !of.hasAttribute("data-blade-cursor-read")) return "none";
+    if (of.hasAttribute("data-blade-cursor-drawn")) return "none";
     return of.closest("[data-sets]")?.getAttribute("data-sets") ?? 'url("blade") 4 4, auto';
   };
   const mouse = (type: string, target: El, x = 0, y = 0, pointerType = "mouse") => target.dispatchEvent(new dom.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType }));
@@ -163,9 +167,21 @@ describe("following the mouse", () => {
     expect([state(), drawn.style.transform]).toEqual(["drawn", "translate3d(46px, 56px, 0)"]);
     mouse("pointermove", el("name"), 70, 80);
     expect(drawn.style.transform).toBe("translate3d(66px, 76px, 0)");
-    expect([...dom.document.querySelectorAll("[data-blade-cursor-read]")]).toHaveLength(0);
+    expect(hidden()).toEqual(["name"]);
     mouse("pointerover", el("plain"), 5, 5);
-    expect([state(), runs[0]!.isCancelled]).toEqual(["still", true]);
+    expect([state(), runs[0]!.isCancelled, hidden()]).toEqual(["still", true, []]);
+  });
+
+  test("a move changes nothing on the root, whatever it comes over, and hides the cursor on the one element under it", () => {
+    const attributes = () => root().getAttributeNames().map((name) => [name, root().getAttribute(name)]);
+    mouse("pointerover", el("plain"), 5, 5);
+    const before = attributes();
+    for (const id of ["name", "inner", "row", "other", "offText", "plain", "name"]) {
+      mouse("pointerover", el(id), 50, 60);
+      mouse("pointermove", el(id), 51, 61);
+      expect(attributes()).toEqual(before);
+      expect(hidden()).toEqual(state() === "drawn" ? [id] : []);
+    }
   });
 
   test("runs its colour from the brightest and back, one highlight period each way", () => {

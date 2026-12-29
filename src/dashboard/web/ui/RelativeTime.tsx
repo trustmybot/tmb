@@ -36,9 +36,8 @@ export function RelativeTime({ value, now, event, more }: { value: unknown; now?
   if (event !== undefined) {
     const words = `${event} ${relative}, ${saidTime(date)}${more === undefined ? '' : `; ${more}`}`;
     return (
-      <time dateTime={iso} title={words} className="whitespace-nowrap">
-        <span aria-hidden="true">{relative}</span>
-        <span className="sr-only">{words}</span>
+      <time dateTime={iso} title={words} aria-label={words} className="whitespace-nowrap">
+        {relative}
       </time>
     );
   }

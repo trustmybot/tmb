@@ -115,9 +115,10 @@ describe("the API reads the record", () => {
 
   test("tasks and one task in full", async () => {
     const [task] = await api<Row[]>("tasks");
-    expect(task).toMatchObject({ id: ids.taskId, title: SEED.taskTitle, issue_title: SEED.issueTitle, feature_name: SEED.featureName, branch: SEED.branch, kind: "code", last_check: "failed", agent_runs: 1 });
+    expect(task).toMatchObject({ id: ids.taskId, title: SEED.taskTitle, issue_title: SEED.issueTitle, branch: SEED.branch, kind: "code", last_check: "failed", agent_runs: 1 });
     const detail = await api<TaskDetail>(`tasks/${ids.taskId}`);
-    expect(detail.task.spec).toBe(SEED.taskSpec);
+    expect(task).not.toHaveProperty("spec");
+    expect(detail.task).toMatchObject({ spec: SEED.taskSpec, feature_name: SEED.featureName });
     expect(detail.check_runs).toHaveLength(1);
     expect(detail.check_runs[0]!.commands.map((c) => [c.command, c.status, c.outputTail])).toEqual([
       [SEED.checkCommand, "passed", SEED.checkOutput],

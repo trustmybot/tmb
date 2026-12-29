@@ -23,6 +23,8 @@ export const HOVER_HIGHLIGHT_EDGE_JITTER = 0.16;
 export const HOVER_HIGHLIGHT_FALLOFF = 3;
 /** The pointer's wave lights the squares in this many groups, picked at random and each a little later than the last, so its edge is ragged. */
 export const HOVER_HIGHLIGHT_WAVE_GROUPS = 3;
+/** How long after the last scroll event the page rests: an item that only passed under a still pointer never lights. */
+export const HOVER_HIGHLIGHT_REST_MS = 100;
 /** How many items may still be fading out at once when the pointer sweeps over a list. */
 export const HOVER_HIGHLIGHT_TRAIL = 4;
 
@@ -171,6 +173,8 @@ function lightItems(host: HTMLElement, layer: HTMLElement, show: (glows: Glow[])
   let nextId = 0;
   let pointer: Point = { x: 0, y: 0 };
   let frame: number | null = null;
+  let scrolling: ReturnType<typeof setTimeout> | null = null;
+  let passing: Element | null = null;
 
   const set = (next: Glow[]) => {
     glows = next;
@@ -231,14 +235,30 @@ function lightItems(host: HTMLElement, layer: HTMLElement, show: (glows: Glow[])
   const enter = (e: PointerEvent) => {
     const mouse = e.pointerType !== 'touch' && e.target instanceof Element;
     if (mouse) pointer = { x: e.clientX, y: e.clientY };
-    hold('pointer', mouse ? litItem(host, e.target as Element) : null, pointer);
+    const item = mouse ? litItem(host, e.target as Element) : null;
+    if (scrolling === null || item === held.pointer) return hold('pointer', item, pointer);
+    passing = item;
+    hold('pointer', null);
+  };
+  const rest = () => {
+    scrolling = null;
+    if (passing && host.contains(passing)) hold('pointer', passing, pointer);
+    passing = null;
+  };
+  const scroll = () => {
+    follow();
+    if (scrolling !== null) clearTimeout(scrolling);
+    scrolling = setTimeout(rest, HOVER_HIGHLIGHT_REST_MS);
   };
   const move = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
     pointer = { x: e.clientX, y: e.clientY };
     follow();
   };
-  const leave = () => hold('pointer', null);
+  const leave = () => {
+    passing = null;
+    hold('pointer', null);
+  };
   const focus = (e: FocusEvent) => {
     const el = e.target as Element;
     hold('focus', el.matches(':focus-visible') ? focusedItem(host, el) : null);
@@ -249,7 +269,7 @@ function lightItems(host: HTMLElement, layer: HTMLElement, show: (glows: Glow[])
   host.addEventListener('pointerover', enter);
   host.addEventListener('pointermove', move, { passive: true });
   host.addEventListener('pointerleave', leave);
-  document.addEventListener('scroll', follow, { capture: true, passive: true });
+  document.addEventListener('scroll', scroll, { capture: true, passive: true });
   host.addEventListener('focusin', focus);
   host.addEventListener('focusout', blur);
   return {
@@ -261,8 +281,9 @@ function lightItems(host: HTMLElement, layer: HTMLElement, show: (glows: Glow[])
       host.removeEventListener('pointerover', enter);
       host.removeEventListener('pointermove', move);
       host.removeEventListener('pointerleave', leave);
-      document.removeEventListener('scroll', follow, { capture: true });
+      document.removeEventListener('scroll', scroll, { capture: true });
       if (frame !== null) cancelAnimationFrame(frame);
+      if (scrolling !== null) clearTimeout(scrolling);
       host.removeEventListener('focusin', focus);
       host.removeEventListener('focusout', blur);
     },

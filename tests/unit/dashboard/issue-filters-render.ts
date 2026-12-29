@@ -252,7 +252,7 @@ async function main(): Promise<void> {
       circle: { status: circle.getAttribute("data-issue-status"), name: circle.getAttribute("aria-label") },
       facts: Array.from(row.querySelector("[data-row-facts]")!.children, (fact) => [named(fact), seenIn(fact)].filter(Boolean).join(" ")),
       seen: Array.from(row.querySelector("[data-row-facts]")!.children, seenIn),
-      age: age ? { tooltip: age.getAttribute("title"), said: age.querySelector(".sr-only")?.textContent ?? null } : null,
+      age: age ? { tooltip: age.getAttribute("title"), said: age.getAttribute("aria-label") } : null,
       sync: { status: sync.getAttribute("data-sync-status"), words: sync.getAttribute("aria-label") ?? sync.textContent ?? "", icons: all(sync, "svg[aria-hidden=true]").length },
       remote: remote
         ? { text: remote.textContent ?? "", href: remote.getAttribute("href"), tooltip: remote.getAttribute("title"), target: remote.getAttribute("target"), leaves: remote.querySelector("svg")?.getAttribute("aria-label") ?? null }

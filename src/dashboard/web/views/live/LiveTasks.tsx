@@ -15,7 +15,7 @@ function LatestRun({ task, open, now }: { task: LiveTask; open: LiveRun | undefi
   if (task.run_id === null || task.run_role === null) return <span>No run yet</span>;
   const { status, words } = latestState(task, open, now);
   return (
-    <TaskFact name="Latest run" icon={<PlayIcon size={14} aria-hidden="true" className="shrink-0" />}>
+    <TaskFact name="Latest run" icon={PlayIcon}>
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
         <AuthorLine author={agentAuthor({ role: task.run_role, host: task.run_host, session: task.run_session, ranOn: task.run_ran_on, words: capitalized(task.run_role) })} />
         <Badge value={status}>{words}</Badge>
@@ -32,7 +32,7 @@ export function LiveTasks({ tasks, runs, now }: { tasks: LiveTask[]; runs: reado
       more: (
         <>
           {task.repo !== null && (
-            <TaskFact name="Repo" icon={<RepoIcon size={14} aria-hidden="true" className="shrink-0" />}>
+            <TaskFact name="Repo" icon={RepoIcon}>
               {task.repo}
             </TaskFact>
           )}

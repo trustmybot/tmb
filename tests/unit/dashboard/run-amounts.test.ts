@@ -30,7 +30,7 @@ const TASK_COLUMNS = TASK_SORT_COLUMNS.map((column: { header: string }) => ({
   ...column,
   cell: (row: Row) => {
     const figure = renderToStaticMarkup(taskRow(row).side).split("data-task-figure=").find((part) => part.startsWith(`"${column.header}"`));
-    const html = figure?.slice(figure.indexOf(": </span>") + ": </span>".length).replace(/<[^>]*$/, "") ?? "";
+    const html = figure?.slice(figure.indexOf("</svg></span>") + "</svg></span>".length).replace(/<[^>]*$/, "") ?? "";
     return createElement("span", { dangerouslySetInnerHTML: { __html: html } });
   },
 }));

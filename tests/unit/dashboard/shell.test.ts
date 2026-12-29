@@ -122,7 +122,7 @@ describe("the side dock", () => {
 
   test("becomes, on a narrow screen, a row that scrolls inside itself with the current one filled, bordered and heavier", () => {
     const row = renderToStaticMarkup(createElement(SideTabRow, props));
-    expect(row).toMatch(/<nav[^>]*class="[^"]*max-w-full[^"]*overflow-x-auto/);
+    expect(row).toMatch(/<nav[^>]*class="tmb-segments [^"]*max-w-full/);
     expect(row).toMatch(/href="#\/trajectory" aria-current="page" class="[^"]*border [^"]*tmb-selected font-semibold/);
     expect(row.match(/tmb-selected/g)).toHaveLength(1);
   });

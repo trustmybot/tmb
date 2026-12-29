@@ -1,5 +1,5 @@
-// Every read of a task answers its spec the same way: a spec written as fields as an object, an
-// older Markdown spec as text; the task list as the task's own page does.
+// The task's page answers its spec, one written as fields as an object and an older Markdown one as text; the task
+// list, which shows none, leaves it out.
 import { Database } from "bun:sqlite";
 import path from "node:path";
 import { createElement, type FunctionComponent } from "react";
@@ -16,7 +16,7 @@ const MARKDOWN = "Add a `ThemeToggle` button to the header.";
 // Loaded by a non-literal path, which keeps the page, checked by the dashboard's own tsconfig, out of this one.
 const SECTIONS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "tasks", "sections.tsx");
 
-describe("a task's spec in every read", () => {
+describe("a task's spec in the reads", () => {
   let record: TestRecord;
   let db: Database;
   let issueId: string;
@@ -37,11 +37,11 @@ describe("a task's spec in every read", () => {
     record.close();
   });
 
-  test("the task list and the task's page answer the same spec", () => {
+  test("the task list holds no spec and no other field that only the task's page shows, and the page has the spec", () => {
     const queries = new RecordQueries(db);
-    const specs = (rows: Record<string, unknown>[]) => Object.fromEntries(rows.map((r) => [r.id as string, r.spec]));
-    const expected = { [fieldsTask]: FIELDS, [markdownTask]: MARKDOWN };
-    expect(specs(queries.tasks())).toEqual(expected);
+    const listed = queries.tasks();
+    expect(listed.map((task) => task.id).toSorted()).toEqual([fieldsTask, markdownTask].toSorted());
+    for (const task of listed) for (const key of ["spec", "worktree", "base_commit", "push_detail"]) expect(task).not.toHaveProperty(key);
     expect((queries.taskDetail(fieldsTask)!.task as Record<string, unknown>).spec).toEqual(FIELDS);
     expect((queries.taskDetail(markdownTask)!.task as Record<string, unknown>).spec).toBe(MARKDOWN);
   });

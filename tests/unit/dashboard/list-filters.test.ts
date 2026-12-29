@@ -134,9 +134,9 @@ describe("the Tasks page", () => {
 
   describe("a row", () => {
     const markup = (part: ReactElement) => renderToStaticMarkup(part);
-    /** The second line without the figures a narrow list puts under it. */
-    const factsOf = (row: Row) => markup(taskRow(row).facts).replace(/<span data-task-figures="below".*$/s, "");
-    const said = (html: string) => textOf(html.replaceAll(/<svg.*?<\/svg>/gs, "")).trim();
+    const factsOf = (row: Row) => markup(taskRow(row).facts);
+    /** The words, with an icon's own name where it has one. */
+    const said = (html: string) => textOf(html.replaceAll(/<svg([^>]*)>.*?<\/svg>/gs, (_, attributes: string) => (/aria-label="([^"]*)"/.exec(attributes)?.[1] ?? "").concat(" "))).trim();
 
     test("has the state's icon named by its word, and the whole title as a link to the task's page, which the row opens too", () => {
       const row = { ...TASKS[0]!, title: "A long title ".repeat(20).trim() };
@@ -168,7 +168,7 @@ describe("the Tasks page", () => {
       expect([...facts.matchAll(/<span title="([^"]+)" class="inline-flex min-w-0/g)].map(([, name]) => name)).toEqual(["Kind", "Issue", "Pull request", "Branch", "Last check", "Agent runs of every role, check runs not counted"]);
       for (const link of ['href="#/issues/i1"', 'href="#/pulls/p1"']) expect(facts).toContain(link);
       expect(facts).toMatch(/<span class="font-mono">tmb\/a<\/span>/);
-      expect(said(facts)).toMatch(/Kind: ?Code.*Issue: ?Issue One.*Pull request: ?#11 ?open.*Branch: ?tmb\/a.*Last check: ?passed.*not counted: ?4/);
+      expect(said(facts)).toMatch(/Kind ?Code.*Issue ?Issue One.*Pull request ?#11.*open.*Branch ?tmb\/a.*Last check +passed.*not counted ?4/);
       expect(facts).toMatch(/<time [^>]*title="Updated /);
     });
 
@@ -178,14 +178,14 @@ describe("the Tasks page", () => {
       expect(said(bare)).toBe("Not in a pull request yet");
     });
 
-    test("has at the right, or in a narrow list under the second line, its tokens and amount, each explained on its icon, then its planner", () => {
+    test("has once, at the right or in a narrow list under the second line, its tokens and amount, each explained on its icon, then its planner", () => {
       const planners = [{ host: "claude-code", id: "s1", name: "Ada", told_by: "name", host_session_ids: ["h1"], billed_as: "subscription" }];
       const { side, facts } = taskRow({ ...TASKS[0]!, planners });
       const beside = markup(side);
-      expect(said(beside)).toMatch(/Tokens: ?9\.5k ?1 of 4 runs not measured ?Amount: ?not priced.+/);
-      expect(beside).toMatch(/data-task-figures="beside" class="hidden [^"]*@min-\[48rem\]:flex"/);
-      expect(markup(facts)).toMatch(/data-task-figures="below" class="[^"]*@min-\[48rem\]:hidden".*9\.5k/s);
-      expect(markup(facts)).toContain('data-tour="task-tokens"');
+      expect(said(beside)).toMatch(/Tokens ?9\.5k ?1 of 4 runs not measured ?Amount ?not priced.+/);
+      expect(beside.match(/data-task-figures=/g)).toHaveLength(1);
+      expect(beside).toContain('data-tour="task-tokens"');
+      expect(markup(facts)).not.toContain("9.5k");
       for (const key of ["tokens", "amount"]) {
         const { title } = columns.find((c) => c.key === key)!;
         expect(title).toContain("the task's own agent runs and every review that covered it");

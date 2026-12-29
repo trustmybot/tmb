@@ -28,7 +28,7 @@ export type LitReport = {
   listeners: string[];
   inside: { renders: number; framesAsked: number; framesWaiting: number; sourceBeforeFrame: string; mutations: number };
   framesAfterLeaving: number;
-  steps: Record<"before" | "entered" | "moved" | "scrolled" | "nextRow" | "head" | "left" | "faded" | "clicked" | "headFocused" | "focused" | "blurred" | "hoveredFocus" | "focusKept" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
+  steps: Record<"before" | "entered" | "moved" | "scrolled" | "passing" | "nextRow" | "head" | "left" | "faded" | "clicked" | "headFocused" | "focused" | "blurred" | "hoveredFocus" | "focusKept" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
 };
 
 type El = {
@@ -252,6 +252,8 @@ async function lit(): Promise<void> {
   scrolled = 0;
   steps.scrolled = step();
   await point("pointerover", "#a2", 300, 100);
+  steps.passing = step();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
   steps.nextRow = step();
   await point("pointerover", "#head", 300, 5);
   steps.head = step();

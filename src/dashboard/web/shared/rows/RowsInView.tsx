@@ -9,7 +9,13 @@ import { rowId } from './selection.ts';
 /** A list of at most this many rows is drawn whole. */
 export const DRAWN_WHOLE = 60;
 /** The rows in view change by this many at a time: few enough that a step of a fast scroll is short. */
-const BLOCK = 10;
+const BLOCK = 5;
+/** How far above and below the window rows are drawn, in window heights. The browser collects its garbage once the page holds about four times what lives, so each row drawn costs its memory several times over. */
+const REACH = 0.5;
+/** A page scrolled by more windows a second than this passes a row before it can be drawn, let alone read: it is left out until the page slows down. */
+const PASSING_WINDOWS_PER_SECOND = 10;
+/** How long after the last scroll event the page has come to rest. */
+const REST_MS = 60;
 /** The height of a row before any is measured. */
 const FIRST_GUESS_PX = 64;
 
@@ -20,20 +26,39 @@ export type Span = readonly [from: number, to: number];
 export type RowPlace = { 'aria-posinset': number; 'aria-setsize': number };
 
 /** The rows' heights by id at one width of the list, kept while the page is open, so that coming back to a list finds it as long as it was left. */
-const measured = { width: 0, heights: new Map<string, number>() };
+const measured = { width: 0, heights: new Map<string, number>(), changes: 0 };
 
-/** Where each row starts, from the list's top, and last where the list ends. */
-function rowTops(rows: readonly Row[]): number[] {
-  const known = rows.map((row) => measured.heights.get(rowId(row)));
-  const heights = known.filter((height) => height !== undefined);
-  const usual = heights.length === 0 ? FIRST_GUESS_PX : heights.reduce((sum, height) => sum + height, 0) / heights.length;
-  const tops = [0];
-  for (const height of known) tops.push(tops.at(-1)! + (height ?? usual));
+/** The rows' ids, and where each row starts from the list's top, with where the list ends last. */
+interface Tops {
+  rows: readonly Row[];
+  ids: readonly string[];
+  tops: Float64Array;
+  /** The count of changes to the measured heights that `tops` holds. */
+  changes: number;
+}
+
+const topsFor = (rows: readonly Row[]): Tops => ({ rows, ids: rows.map(rowId), tops: new Float64Array(rows.length + 1), changes: -1 });
+
+/** The tops as the measured heights now give them, written over the last ones: a scroll asks for them many times a second. */
+function currentTops(held: Tops): Float64Array {
+  const { ids, tops } = held;
+  if (held.changes === measured.changes) return tops;
+  let known = 0;
+  let sum = 0;
+  for (const id of ids) {
+    const height = measured.heights.get(id);
+    if (height === undefined) continue;
+    known++;
+    sum += height;
+  }
+  const usual = known === 0 ? FIRST_GUESS_PX : sum / known;
+  for (let i = 0; i < ids.length; i++) tops[i + 1] = tops[i]! + (measured.heights.get(ids[i]!) ?? usual);
+  held.changes = measured.changes;
   return tops;
 }
 
 /** The whole blocks of rows that stand between two heights of the list. */
-export function spanBetween(tops: readonly number[], from: number, to: number): Span {
+export function spanBetween(tops: Float64Array, from: number, to: number): Span {
   const count = tops.length - 1;
   const first = tops.findIndex((_, i) => i === count || tops[i + 1]! > from);
   const after = tops.findIndex((top, i) => i === count || top >= to);
@@ -60,21 +85,30 @@ const spanWithin = ([from, to]: Span, count: number): Span => (from >= count ? [
 const drawnRows = (list: HTMLElement) => Array.from(list.children).filter((child) => child.hasAttribute('aria-posinset'));
 const indexOf = (row: Element) => Number(row.getAttribute('aria-posinset')) - 1;
 
-function measure(list: HTMLElement, rows: readonly Row[]): void {
+function measure(list: HTMLElement, ids: readonly string[]): void {
   const { width } = list.getBoundingClientRect();
   if (width !== measured.width) {
     measured.width = width;
     measured.heights.clear();
+    measured.changes++;
   }
   for (const drawn of drawnRows(list)) {
-    const row = rows[indexOf(drawn)];
+    const id = ids[indexOf(drawn)];
     const { height } = drawn.getBoundingClientRect();
-    if (row && height > 0) measured.heights.set(rowId(row), height);
+    if (id === undefined || height <= 0 || measured.heights.get(id) === height) continue;
+    measured.heights.set(id, height);
+    measured.changes++;
   }
 }
 
 /** Where the browser does not hold the page still by itself while rows above the window take their true height. */
 const holdsStill = () => typeof CSS !== 'undefined' && CSS.supports?.('overflow-anchor', 'auto');
+
+/** Whether a page at `to` that was at `from` before is only passing its rows, rather than having jumped to them. */
+export function isPassing(from: { y: number; at: number }, to: { y: number; at: number }, windowHeight: number): boolean {
+  const ms = to.at - from.at;
+  return ms <= REST_MS && Math.abs(to.y - from.y) / windowHeight > (PASSING_WINDOWS_PER_SECOND * ms) / 1000;
+}
 
 interface InView {
   span: Span;
@@ -89,19 +123,22 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
   const count = rows.length;
   const isShort = count <= DRAWN_WHOLE;
   const list = useRef<HTMLUListElement>(null);
-  const [inView, setInView] = useState<InView>({ span: [0, 2 * BLOCK], focused: null, isWhole: false });
+  const [inView, setInView] = useState<InView>({ span: [0, 4 * BLOCK], focused: null, isWhole: false });
   const kept = useRef<{ key: unknown[]; drawn: ReadonlyMap<string, ReactNode> }>({ key: [], drawn: new Map() });
+  const heldTops = useRef<Tops>(null);
+  if (heldTops.current?.rows !== rows) heldTops.current = topsFor(rows);
+  const { ids } = heldTops.current;
   const held = useRef<{ row: Element; top: number } | null>(null);
 
   const look = useEffectEvent(() => {
     const el = list.current;
     if (!el || isShort) return;
-    measure(el, rows);
+    measure(el, ids);
     const { top } = el.getBoundingClientRect();
-    const reach = window.innerHeight;
-    const span = spanBetween(rowTops(rows), -top - reach, -top + 2 * reach);
+    const { innerHeight } = window;
+    const span = spanBetween(currentTops(heldTops.current!), -top - REACH * innerHeight, -top + (1 + REACH) * innerHeight);
     const focusedRow = drawnRows(el).find((row) => row.contains(document.activeElement));
-    const focused = focusedRow ? rowId(rows[indexOf(focusedRow)]!) : null;
+    const focused = focusedRow ? ids[indexOf(focusedRow)]! : null;
     if (!holdsStill() && window.scrollY > 0) {
       const row = drawnRows(el).find((drawn) => drawn.getBoundingClientRect().bottom > 0);
       held.current = row ? { row, top: row.getBoundingClientRect().top } : null;
@@ -112,7 +149,7 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
   const topOf = useEffectEvent((row: number) => {
     const el = list.current!;
     const drawn = drawnRows(el).find((other) => indexOf(other) === row);
-    return drawn ? drawn.getBoundingClientRect().top : el.getBoundingClientRect().top + rowTops(rows)[row]!;
+    return drawn ? drawn.getBoundingClientRect().top : el.getBoundingClientRect().top + currentTops(heldTops.current!)[row]!;
   });
 
   useLayoutEffect(() => look(), [rows]);
@@ -131,7 +168,17 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
     const stopping = new AbortController();
     const heard = { passive: true, signal: stopping.signal };
     const again = () => look();
-    window.addEventListener('scroll', again, heard);
+    let last = { y: window.scrollY, at: 0 };
+    let resting: ReturnType<typeof setTimeout> | undefined;
+    const scrolled = () => {
+      const now = { y: window.scrollY, at: performance.now() };
+      const passes = isPassing(last, now, window.innerHeight);
+      last = now;
+      clearTimeout(resting);
+      if (passes) resting = setTimeout(again, REST_MS);
+      else look();
+    };
+    window.addEventListener('scroll', scrolled, heard);
     window.addEventListener('resize', again, heard);
     list.current!.addEventListener('focusin', again, heard);
     window.addEventListener('beforeprint', () => drawWhole(true), heard);
@@ -140,12 +187,13 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
     sizes?.observe(list.current!);
     return () => {
       stopping.abort();
+      clearTimeout(resting);
       sizes?.disconnect();
     };
   }, []);
 
-  const spans = isShort || inView.isWhole ? [[0, count] as const] : drawnSpans(count, spanWithin(inView.span, count), inView.focused === null ? -1 : rows.findIndex((row) => rowId(row) === inView.focused));
-  const tops = rowTops(rows);
+  const spans = isShort || inView.isWhole ? [[0, count] as const] : drawnSpans(count, spanWithin(inView.span, count), inView.focused === null ? -1 : ids.indexOf(inView.focused));
+  const tops = currentTops(heldTops.current);
   // A row drawn before keeps its element, so that a scroll draws only the rows that come into view.
   const key = [rows, renderRow];
   const before = key.every((part, i) => part === kept.current.key[i]) ? kept.current.drawn : new Map<string, ReactNode>();
@@ -157,8 +205,8 @@ export function RowsInView({ rows, renderRow }: { rows: readonly Row[]; renderRo
     if (from > next) items.push(gap(next, from));
     for (let i = from; i < to; i++) {
       const row = rows[i]!;
-      const item = before.get(rowId(row)) ?? renderRow(row, isShort ? undefined : { 'aria-posinset': i + 1, 'aria-setsize': count });
-      drawn.set(rowId(row), item);
+      const item = before.get(ids[i]!) ?? renderRow(row, isShort ? undefined : { 'aria-posinset': i + 1, 'aria-setsize': count });
+      drawn.set(ids[i]!, item);
       items.push(item);
     }
     next = to;
