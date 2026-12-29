@@ -64,10 +64,13 @@ export function answers({ runs = [], checks = [], remoteChecks = [] }: HarnessPr
   return read;
 }
 
+const MODEL_OPTIONS = { vendor: [], family: [], model: [], effort: [{ value: "high", runs: 1, sessions: 0 }] };
+const useModelOptions = () => ({ data: MODEL_OPTIONS, isPlaceholderData: false });
+
 export function ServedRunList(props: HarnessProps) {
   const params = useListParams();
   const [pages, setPages] = useState(1);
   const read = answers(props, params, pages);
   const shown = read.reduce((sum, page) => sum + page.rows.length, 0);
-  return createElement(RunList, { pages: read, onMore: shown < read[0]!.matching ? () => setPages(pages + 1) : undefined });
+  return createElement(RunList, { pages: read, useModelOptions, onMore: shown < read[0]!.matching ? () => setPages(pages + 1) : undefined });
 }

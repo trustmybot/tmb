@@ -908,3 +908,12 @@ describe("the Model menu on Insights", () => {
     expect([escaped.hash, escaped.hashChanges, charts(escaped).length, escaped.modelMenu!.text]).toEqual(["#/insights", 0, 1, "Model: All models"]);
   });
 });
+
+test("in the Runs bar the Model menu holds its choice until a click outside applies it, and Escape drops it", async () => {
+  const held: ListStep[] = [openModel, { inModel: "effort", tick: "high" }];
+  const runs = (end: ListStep) => render(RUN_LIST, "ServedRunList", { runs: [{ id: "r1", created_by: agent("worker"), started_at: "2026-01-01T00:00:00Z" }] }, "#/runs", [...held, end]);
+  const [[, , ticked, applied], escaped] = await Promise.all([runs({ clickOn: "[data-list-count]" }), runs({ key: "Escape" })]);
+  expect([ticked!.hash, ticked!.hashChanges, ticked!.listCount]).toEqual(["#/runs", 0, "Showing 1 of 1 matching, 1 in all"]);
+  expect([applied!.hash, applied!.hashChanges, applied!.modelMenu!.text]).toEqual(["#/runs?effort=high", 1, "Model: high"]);
+  expect([escaped.at(-1)!.hash, escaped.at(-1)!.hashChanges, escaped.at(-1)!.modelMenu!.open]).toEqual(["#/runs", 0, "false"]);
+});
