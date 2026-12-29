@@ -43,9 +43,11 @@ describe("the range", () => {
   });
 
   test.each([
-    ["0.1.0-dev.39.gh110", false],
-    ["0.1.0-dev.40.gh111", true],
-    ["0.1.0-dev.100.gh1", true],
+    ["0.1.0-dev.59.gh216", false],
+    ["0.1.0-dev.100.gh1", false],
+    ["0.1.0-rc.1", false],
+    ["0.1.0-rc.2", true],
+    ["0.1.0-rc.3", true],
     ["0.1.0", true],
     ["0.1.9", true],
     ["0.2.0-dev.1.gh1", false],
