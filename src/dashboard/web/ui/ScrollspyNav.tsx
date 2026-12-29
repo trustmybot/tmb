@@ -22,9 +22,15 @@ const END_SLACK_PX = 2;
 const SECTIONS_LABEL = 'Sections of this page';
 const STOPS_LABEL = 'Places in this list';
 
-export type SectionAnchor = { element: HTMLElement; name: string };
+/** A section's heading or a list's row. A row that may not be drawn has its list as the element, and its place in it as `row`. */
+export type SectionAnchor = { element: HTMLElement; row?: number; name: string };
 export type ScrollspyAnchors = { label: string; anchors: readonly SectionAnchor[] };
 export type ScrollFrame = { scrollY: number; scrollHeight: number; viewportHeight: number };
+
+/** What a list that draws only the rows near the window says of all its rows: how many they are, and where in the window each stands. */
+export const drawnInPart = new WeakMap<Element, { count: number; topOf: (row: number) => number }>();
+
+const topOf = ({ element, row }: SectionAnchor) => (row === undefined ? undefined : drawnInPart.get(element)?.topOf(row)) ?? element.getBoundingClientRect().top;
 
 export function scrolls({ scrollHeight, viewportHeight }: ScrollFrame): boolean {
   return scrollHeight - viewportHeight > END_SLACK_PX;
@@ -66,7 +72,10 @@ function readStops(root: HTMLElement): SectionAnchor[] {
   const list = root.querySelector<HTMLElement>(`[${SCROLLSPY_STOPS}]`);
   if (!list) return [];
   const rows = list.querySelectorAll<HTMLElement>(ROW_SELECTOR);
-  return stopRows(rows.length).map((at) => ({ element: rows[at]!, name: `${list.getAttribute(SCROLLSPY_STOPS)} ${at + 1} of ${rows.length}` }));
+  const parent = rows[0]?.parentElement;
+  const count = (parent && drawnInPart.get(parent)?.count) ?? null;
+  const total = count ?? rows.length;
+  return stopRows(total).map((at) => ({ ...(count === null ? { element: rows[at]! } : { element: parent!, row: at }), name: `${list.getAttribute(SCROLLSPY_STOPS)} ${at + 1} of ${total}` }));
 }
 
 function readSections(root: HTMLElement): SectionAnchor[] {
@@ -82,7 +91,7 @@ function readAnchors(root: HTMLElement): ScrollspyAnchors {
 }
 
 const sameAnchors = (a: readonly SectionAnchor[], b: readonly SectionAnchor[]) =>
-  a.length === b.length && a.every((x, i) => x.element === b[i]!.element && x.name === b[i]!.name);
+  a.length === b.length && a.every((x, i) => x.element === b[i]!.element && x.row === b[i]!.row && x.name === b[i]!.name);
 
 const readFrame = (): ScrollFrame => ({
   scrollY: window.scrollY,
@@ -127,7 +136,7 @@ function useScrollspyState(anchors: readonly SectionAnchor[]): ScrollspyState {
       frame = 0;
       const f = readFrame();
       const shown = anchors.length >= MIN_ANCHORS && scrolls(f);
-      const next = shown ? { shown, current: currentSection(anchors.map((a) => a.element.getBoundingClientRect().top), f), progress: scrollProgress(f) } : HIDDEN;
+      const next = shown ? { shown, current: currentSection(anchors.map(topOf), f), progress: scrollProgress(f) } : HIDDEN;
       setState((prev) => (prev.shown === next.shown && prev.current === next.current && prev.progress === next.progress ? prev : next));
     };
     const schedule = () => {
@@ -171,7 +180,7 @@ export function ScrollspyNav({ root, page }: { root: RefObject<HTMLElement | nul
 
   const jump = (anchor: SectionAnchor) => (e: MouseEvent) => {
     e.preventDefault();
-    const top = anchor.element.getBoundingClientRect().top + window.scrollY - scrollOffset();
+    const top = topOf(anchor) + window.scrollY - scrollOffset();
     window.scrollTo({ top: Math.max(0, top), behavior: calm ? 'auto' : 'smooth' });
   };
 

@@ -6,6 +6,7 @@ import { Box } from '../../ui/index.ts';
 import { FOCUS_RING } from '../DataTable.tsx';
 import type { Tone } from '../status.ts';
 import type { Places } from './keptPlaces.ts';
+import { type RowPlace, RowsInView } from './RowsInView.tsx';
 import { SelectBox } from './SelectBox.tsx';
 import { rowId } from './selection.ts';
 
@@ -18,6 +19,8 @@ export interface RowParts {
   facts: ReactNode;
   /** What stands at the row's right-hand side; null for nothing. */
   side?: ReactNode;
+  /** Set for a side of two parts whose first has no room at the right of a narrow list, and stands there under the facts. */
+  isSideParted?: boolean;
   /** The tone of the hover highlight. */
   tone: Tone;
   /** The row in words, for its checkbox and for the report of a change refused. */
@@ -100,9 +103,9 @@ const selectsOnRow = (press: ((isRange: boolean) => void) | undefined, open: (()
 export function ListRows({ pinned, listed, header, rowOf, selection = null, empty }: ListRowsProps) {
   const pinnedLabel = useId();
   const selectable = selection ? [...pinned, ...listed].filter((row) => selection.whyNot(row) === null).map(rowId) : [];
-  const renderRow = (row: Row, isPinned: boolean) => {
+  const renderRow = (row: Row, isPinned: boolean, place?: RowPlace) => {
     const id = rowId(row);
-    const { mark, title, facts, side, tone, name, href } = rowOf(row);
+    const { mark, title, facts, side, isSideParted = false, tone, name, href } = rowOf(row);
     const isSelected = selection?.ids.has(id) ?? false;
     const whyNot = selection?.whyNot(row) ?? null;
     const waiting = selection?.waitingOn(row) ?? [];
@@ -114,6 +117,17 @@ export function ListRows({ pinned, listed, header, rowOf, selection = null, empt
           }
         : undefined;
     const acts = selection ? (press || open) && selectsOnRow(press, open) : open && opensOnRow(open);
+    const content = (
+      <div className={`min-w-0 space-y-1 ${isSideParted ? '' : 'flex-1'}`}>
+        <div data-row-title="" className="text-base leading-6 wrap-anywhere">
+          {title}
+        </div>
+        <div data-row-facts="" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+          {facts}
+          {waiting.length > 0 && <NotSaved changes={waiting} />}
+        </div>
+      </div>
+    );
     const isPressable = selection ? press !== undefined : open !== undefined;
     return (
       <li
@@ -122,6 +136,7 @@ export function ListRows({ pinned, listed, header, rowOf, selection = null, empt
         data-hover-highlight-tone={tone}
         data-pinned-row={isPinned ? '' : undefined}
         data-selected-row={isSelected ? '' : undefined}
+        {...place}
         className={`tmb-row-hover flex ${isPressable ? 'cursor-pointer' : ''} items-start gap-2 border-t border-(--tmb-line) px-3 py-2 transition-colors first:border-t-0 ${isSelected ? 'bg-(--control-transparent-bgColor-selected)' : ''} ${FOCUS_RING}`}
         {...acts}
       >
@@ -132,19 +147,22 @@ export function ListRows({ pinned, listed, header, rowOf, selection = null, empt
         )}
         {isPinned && <span className="sr-only">Pinned</span>}
         <span className="flex h-6 shrink-0 items-center">{mark}</span>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div data-row-title="" className="text-base leading-6 wrap-anywhere">
-            {title}
+        {isSideParted ? (
+          <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1">
+            {content}
+            <div data-row-side="" className="contents items-center justify-end gap-1 text-xs *:first:col-start-1 *:first:row-start-2 *:last:col-start-2 *:last:row-start-1 @min-[48rem]:flex">
+              {side}
+            </div>
           </div>
-          <div data-row-facts="" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-            {facts}
-            {waiting.length > 0 && <NotSaved changes={waiting} />}
-          </div>
-        </div>
-        {side && (
-          <div data-row-side="" className="flex max-w-20 shrink-0 flex-wrap items-center justify-end gap-1 text-xs @min-[40rem]:max-w-none">
-            {side}
-          </div>
+        ) : (
+          <>
+            {content}
+            {side && (
+              <div data-row-side="" className="flex max-w-20 shrink-0 flex-wrap items-center justify-end gap-1 text-xs @min-[40rem]:max-w-none">
+                {side}
+              </div>
+            )}
+          </>
         )}
       </li>
     );
@@ -163,7 +181,7 @@ export function ListRows({ pinned, listed, header, rowOf, selection = null, empt
             </ul>
           </>
         )}
-        {listed.length > 0 ? <ul role="list">{listed.map((row) => renderRow(row, false))}</ul> : empty}
+        {listed.length > 0 ? <RowsInView rows={listed} renderRow={(row, place) => renderRow(row, false, place)} /> : empty}
       </div>
     </Box>
   );

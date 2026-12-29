@@ -33,7 +33,7 @@ export { ARIA_SORT, SortIcon } from './SortIcon.tsx';
 export { CHIP_RADIUS } from './charts/series.ts';
 export { relativeText, RelativeTime, saidTime } from './RelativeTime.tsx';
 export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
-export { currentSection, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
+export { currentSection, drawnInPart, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
 export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, type SettingsTrigger, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
