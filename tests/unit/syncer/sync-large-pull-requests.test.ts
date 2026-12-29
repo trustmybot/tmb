@@ -19,7 +19,8 @@ const PR = (number: number) => `https://github.com/trustmybot/tmb/pull/${number}
 
 /** One finished run of a check. */
 type Run = { id: string; name: string; isPass: boolean; at: string };
-type Commit = { oid: string; runs: Run[] };
+/** `isRunning`: a check of it has not ended. */
+type Commit = { oid: string; runs: Run[]; isRunning?: boolean };
 /** Whole ids as git has them, which differ from the start on. */
 const oidOf = (index: number, branch = "a"): string => Bun.hash(`${branch}${index}`).toString(16).padStart(16, "0").repeat(3).slice(0, 40);
 const timeOf = (index: number, second = 0): string => new Date(START + 86_400_000 + index * 60_000 + second * 1000).toISOString();
@@ -30,8 +31,9 @@ const commitsOf = (results: string, from = 0, branch = "a"): Commit[] =>
     runs: result === "." ? [] : [{ id: `${branch}${from + index}`, name: "test", isPass: result === "o", at: timeOf(from + index) }],
   }));
 
-type PullRequest = { number: number; commits: Commit[]; state?: "open" | "merged"; checks?: string };
-type Refusing = { most?: number; commits?: ReadonlySet<string>; pullRequests?: ReadonlySet<string>; answer?: (count: number) => Answer | null };
+type PullRequest = { number: number; commits: Commit[]; state?: "open" | "merged"; checks?: string; changedAt?: string };
+/** `partly`: more commits than `above` at once are answered in part, with the newest `given` of them and nulls for the others. */
+type Refusing = { most?: number; partly?: { above: number; given: number }; commits?: ReadonlySet<string>; pullRequests?: ReadonlySet<string>; answer?: (count: number) => Answer | null };
 
 const tooLarge = json({ data: { node: null }, errors: [{ message: "Resource limits for this query exceeded" }] });
 const limited = json({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] });
@@ -39,7 +41,7 @@ const limited = json({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] 
 /** The remote with these pull requests. `asked` lists what it was asked of their checks: how many commits, 0 for a list of them. */
 function remote(pulls: PullRequest[], refusing: Refusing = {}) {
   const asked: { pull: string; commits: number; names: boolean }[] = [];
-  const raw = ({ number, commits, state = "open" }: PullRequest) => ({
+  const raw = ({ number, commits, state = "open", changedAt = state === "open" ? "2026-12-21T00:00:00Z" : "2026-12-21T05:00:00Z" }: PullRequest) => ({
     html_url: PR(number), node_id: `P${number}`, number, title: "Work", body: "", draft: false, labels: [], assignees: [],
     state: state === "open" ? "open" : "closed",
     merged_at: state === "open" ? null : "2026-12-21T05:00:00Z",
@@ -47,12 +49,12 @@ function remote(pulls: PullRequest[], refusing: Refusing = {}) {
     head: { sha: commits.at(-1)!.oid, ref: `feat/${number}`, repo: { full_name: "trustmybot/tmb" } },
     base: { sha: "def5678", ref: "dev", repo: { full_name: "trustmybot/tmb" } },
     created_at: "2026-12-20T00:00:00Z",
-    updated_at: state === "open" ? "2026-12-21T00:00:00Z" : "2026-12-21T05:00:00Z",
+    updated_at: changedAt,
   });
   const details = graphqlStandIn(Object.fromEntries(pulls.map(({ number, commits, checks = "FAILURE" }) => [`P${number}`, { ...pullRequestNode({ checks }), commits: { totalCount: commits.length, nodes: [{ commit: { statusCheckRollup: { state: checks } } }] } }])));
-  const nodeOf = ({ oid, runs }: Commit, name: string | null) => {
+  const nodeOf = ({ oid, runs, isRunning = false }: Commit, name: string | null) => {
     const given = runs.filter((run) => name === null || (run.isPass && run.name === name)).map((run) => ({ id: run.id, name: run.name, conclusion: run.isPass ? "SUCCESS" : "FAILURE", completedAt: run.at, detailsUrl: null }));
-    return { id: `C_${oid}`, oid, status: null, checkSuites: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ id: `S_${oid}`, [name === null ? "checkRuns" : "passed0"]: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: given } }] } };
+    return { id: `C_${oid}`, oid, status: null, checkSuites: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ id: `S_${oid}`, status: isRunning ? "IN_PROGRESS" : "COMPLETED", [name === null ? "checkRuns" : "passed0"]: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: given } }] } };
   };
   const refuses = (pull: PullRequest, commits: Commit[]): boolean =>
     commits.length > (refusing.most ?? Infinity) || refusing.pullRequests?.has(`P${pull.number}`) === true || commits.some(({ oid }) => refusing.commits?.has(oid) === true);
@@ -77,6 +79,10 @@ function remote(pulls: PullRequest[], refusing: Refusing = {}) {
     const own = refusing.answer?.(asked.length) ?? null;
     if (own !== null) return own;
     if (isList) return refusing.pullRequests?.has(id) === true ? tooLarge : json({ data: { node: { commits: { pageInfo, edges: page.map(({ oid }, index) => ({ cursor: String(start + index), node: { commit: { id: `C_${oid}`, oid } } })) } } } });
+    if (refusing.partly !== undefined && page.length > refusing.partly.above) {
+      const { given } = refusing.partly;
+      return json({ data: { node: { commits: { pageInfo, nodes: page.map((commit, index) => (index < page.length - given ? null : { commit: { id: `C_${commit.oid}`, oid: commit.oid, checkSuites: null } })) } } }, errors: [{ message: "Resource limits for this query exceeded" }] });
+    }
     return refuses(pull, page) ? tooLarge : json({ data: { node: { commits: { pageInfo, nodes: page.map((commit) => ({ commit: nodeOf(commit, name0) })) } } } });
   };
   const { ask } = recordedAsk([["graphql", graphql], ...pulls.map((each): [string, Answer] => [`/pulls/${each.number}`, json(raw(each))]), ["/pulls?", json(pulls.map(raw))], ["repos/", json([])]]);
@@ -128,7 +134,7 @@ describe("a pull request the remote refuses in one request", () => {
     expect(first.asked.map(({ commits }) => commits)).toEqual([80, 0, 40, 20, 20, 20, 20]);
     expect(endings()).toEqual(endingsOf(pull.commits, true));
     expect(rowOf(FAILED_CHECKS_ROW)).toMatchObject({ resume: null, lastError: null });
-    expect(kept()).toEqual({ P2: { head: pull.commits.at(-1)!.oid, isOpen: true, size: { commits: 20, since: minutes(0).toISOString() } } });
+    expect(kept()).toEqual({ P2: { head: pull.commits.at(-1)!.oid, isOpen: true, changedAt: "2026-12-21T00:00:00Z", checks: "failure", size: { commits: 20, since: minutes(0).toISOString() } } });
     const second = remote([pull], { most: 20 });
     await poll(second.ask, 5);
     expect(second.asked.map(({ commits }) => commits)).toEqual([0, 20, 20, 20, 20]);
@@ -140,7 +146,7 @@ describe("a pull request the remote refuses in one request", () => {
     const part = json({ data: { node: { commits: { pageInfo: { hasPreviousPage: false }, nodes: [{ commit: { id: "C", oid: pull.commits[2]!.oid, checkSuites: { nodes: [{ id: "S", checkRuns: { nodes: [{ id: "early", name: "lint", conclusion: "FAILURE", completedAt: timeOf(2) }] } }] } } }, { commit: { id: "D", oid: pull.commits[3]!.oid, checkSuites: null } }] } } }, errors: [{ message: "Resource limits for this query exceeded" }] });
     const first = remote([pull], { answer: (count) => (count === 1 ? part : null) });
     await poll(first.ask);
-    expect(first.asked.map(({ commits }) => commits)).toEqual([4, 0, 1, 1, 1, 1]);
+    expect(first.asked.map(({ commits }) => commits)).toEqual([4, 0, 2, 2]);
     expect(failures().sort()).toEqual(["a2", "early"]);
     expect(rowOf(FAILED_CHECKS_ROW)!.lastError).toBeNull();
   });
@@ -272,7 +278,7 @@ describe("between two polls of one read", () => {
     const pushed = [...commits, ...commitsOf("xox", 300)];
     const second = remote([{ number: 2, commits: pushed }], { most });
     await poll(second.ask, 5);
-    expect(second.sizes()[0]).toBe(3);
+    expect(second.sizes().slice(0, 2)).toEqual([12, 3]);
     expect(failures()).toContain("a302");
     await pollToEnd({ number: 2, commits: pushed }, { most }, 5);
     expect(endings()).toEqual(endingsOf(pushed, true));
@@ -343,7 +349,7 @@ describe("between two polls of one read", () => {
   });
 });
 
-test("in any order of parts, pushes and late commits, each failure ends as by one read of everything", () => {
+test("in any order of parts, pushes, second reads of the newest commits and late commits, each failure ends as by one read of everything", () => {
   for (let seed = 1; seed <= 300; seed++) {
     let state = seed;
     const random = (below: number): number => ((state = (state * 48271) % 2147483647), state % below);
@@ -383,15 +389,17 @@ test("in any order of parts, pushes and late commits, each failure ends as by on
     while (place.gap !== null || pushedTo < total) {
       if (place.gap === null || (pushedTo < total && place.hasBegun && random(4) === 0)) {
         pushedTo = pushes.shift()!;
-        place.push();
+        place.lookAgain();
       }
+      // It also changes with no push.
+      if (random(6) === 0) place.lookAgain();
       const { before, until } = place.gap!;
       const older = before === null ? pushed() : pushed().slice(0, Number(before));
       const from = Math.max(older.findIndex(({ oid }) => oid === until) + 1, older.length - 1 - random(6));
       const batch = older.slice(from);
       const good = batch.filter(({ oid }) => !bad.has(oid));
       for (const { oid } of batch) if (bad.has(oid)) unread.add(oid);
-      unended.push(...failuresIn(good));
+      unended.push(...failuresIn(good).filter(({ id }) => ended[id] === undefined && !unended.some((check) => check.id === id)));
       if (batch.length > 0) place.take(batch.map(({ oid }) => oid), String(from), passesIn(good));
       keep();
       if (from === 0 || pushed()[from - 1]!.oid === until) place.close(from !== 0);
@@ -400,7 +408,7 @@ test("in any order of parts, pushes and late commits, each failure ends as by on
     for (const commit of all.filter(({ oid }) => unread.has(oid))) {
       unread.delete(commit.oid);
       unended.push(...failuresIn([commit]));
-      place.takeLate(passesIn([commit]));
+      place.takeLate([commit.oid], passesIn([commit]));
       keep();
     }
     const order = all.map(({ oid }) => oid);
@@ -426,4 +434,183 @@ test("a pull request whose further pages of runs use up a poll with no commit re
   await poll(second.ask, 5);
   expect(second.sizes()).toEqual([40, 40]);
   expect(endings()).toEqual(endingsOf(commits, true));
+});
+
+describe("a first answer in part", () => {
+  test.each([0, 1, 3])("that holds %i of 4 commits is followed by requests for 2", async (given) => {
+    const pull = { number: 2, commits: commitsOf("..x.") };
+    opened(2);
+    const first = remote([pull], { partly: { above: 2, given } });
+    await poll(first.ask);
+    expect(first.asked.map(({ commits }) => commits)).toEqual([4, 0, 2, 2]);
+    expect(endings()).toEqual(endingsOf(pull.commits, true));
+  });
+});
+
+/** Polls every five minutes, each time with what `at` gives, until a poll leaves nothing of a read; returns the requests of each poll. */
+async function pollRead(at: (count: number) => PullRequest, refusing: Refusing = {}, most = 30): Promise<number[]> {
+  const requests: number[] = [];
+  for (let count = 1; count <= most; count++) {
+    const one = remote([at(count)], refusing);
+    await poll(one.ask, count * 5);
+    expect(one.asked.length).toBeLessThanOrEqual(PULL_REQUEST_REQUESTS_MAX);
+    requests.push(one.asked.length);
+    if (count > 1 && kept().P2?.place === undefined) return requests;
+  }
+  throw new Error(`not read to its end after ${most} polls`);
+}
+const withRun = (commits: Commit[], index: number, isPass: boolean, at = timeOf(commits.length, 30)): Commit[] =>
+  commits.with(index, { oid: commits[index]!.oid, runs: [...commits[index]!.runs, { id: `late${index}`, name: "test", isPass, at }] });
+const runningAt = (commits: Commit[], index: number): Commit[] => commits.with(index, { ...commits[index]!, isRunning: true });
+
+describe("a check that ends on the newest commits while a read goes on", () => {
+  test.each([[150, undefined], [700, undefined], [700, 12], [848, 20]])("passes on an open pull request of %i commits, with at most %p a request: the failure ends there", async (size, most) => {
+    const before = commitsOf(`${".".repeat(size - 1)}x`);
+    const after = withRun(before, size - 1, true);
+    opened(2);
+    await pollRead((count) => (count === 1 ? { number: 2, commits: before } : { number: 2, commits: after, checks: "SUCCESS" }), { most });
+    expect(endings()).toEqual(endingsOf(after, true));
+    expect(endings()[`a${size - 1}`]!.nextPass).not.toBeNull();
+  }, 120_000);
+
+  test("is seen at the poll after it, though older commits are still to read", async () => {
+    const before = commitsOf(`${".".repeat(698)}ox`);
+    opened(2);
+    await poll(remote([{ number: 2, commits: before }], { most: 12 }).ask);
+    const second = remote([{ number: 2, commits: withRun(before, 699, true), checks: "SUCCESS" }], { most: 12 });
+    await poll(second.ask, 5);
+    expect(second.sizes()).toEqual(expect.arrayContaining([12]));
+    expect(endings().a699!.nextPass).toEqual({ commit: before[699]!.oid, at: timeOf(700, 30) });
+    expect(kept().P2!.place!.gaps).toHaveLength(1);
+  });
+
+  test.each([[4, true], [700, true], [4, false], [700, false]])("fails on a merged one of %i commits, which changes after it: %p", async (size, isChanged) => {
+    const before = runningAt(commitsOf(`o${".".repeat(size - 1)}`), size - 1);
+    const after = withRun(before, size - 1, false);
+    // The one of 4 has a commit that cannot be read, so its read goes on for longer than one poll too.
+    const refusing = { commits: new Set(size === 4 ? [before[1]!.oid] : []) };
+    opened(2);
+    for (let count = 0; count < 12; count++) {
+      const pull = { number: 2, state: "merged" as const, ...(count === 0 ? { commits: before } : { commits: after, ...(isChanged ? { changedAt: "2026-12-22T00:04:00Z" } : {}) }) };
+      await poll(remote([pull], refusing).ask, count * 5);
+    }
+    expect(failures()).toEqual([`late${size - 1}`]);
+    if (size > 4) expect(endings()).toEqual(endingsOf(after));
+  }, 120_000);
+
+  test("on a merged one with an unreadable commit, none of whose checks ran when it was read, it is read when the pull request changes, and only then", async () => {
+    const commits = commitsOf("....");
+    const refusing = { commits: new Set([commits[1]!.oid]) };
+    opened(2);
+    for (const at of [0, 5, 10]) await poll(remote([{ number: 2, commits, state: "merged" }], refusing).ask, at);
+    const late = withRun(commits, 3, false);
+    const same = remote([{ number: 2, commits: late, state: "merged" }], refusing);
+    await poll(same.ask, 12);
+    expect(same.asked).toEqual([]);
+    const changed = { number: 2, commits: late, state: "merged" as const, changedAt: "2026-12-22T00:12:00Z" };
+    await poll(remote([changed], refusing).ask, 15);
+    expect(failures()).toEqual(["late3"]);
+    const next = remote([changed], refusing);
+    await poll(next.ask, 16);
+    expect(next.asked).toEqual([]);
+  });
+
+  test("on the head of before a push, it is found though that commit is no longer the newest", async () => {
+    const before = runningAt(commitsOf(`${".".repeat(299)}.`), 299);
+    const pushed = commitsOf("....", 300);
+    opened(2);
+    await pollRead((count) => (count === 1 ? { number: 2, commits: before } : { number: 2, commits: count === 2 ? [...before, ...pushed] : [...withRun(before, 299, false), ...pushed] }), { most: 6 });
+    expect(failures()).toEqual(["late299"]);
+  });
+
+  test("a pull request that changes at every poll is still read to its end", async () => {
+    const commits = commitsOf(`x${".".repeat(698)}x`);
+    opened(2);
+    const requests = await pollRead((count) => ({ number: 2, commits: runningAt(commits, 699), checks: count % 2 === 0 ? "FAILURE" : "PENDING", changedAt: minutes(count * 5).toISOString() }), { most: 12 });
+    expect(endings()).toEqual(endingsOf(commits, true));
+    expect(requests.length).toBeLessThanOrEqual(12);
+  }, 120_000);
+
+  test("a check that never ends does not keep a read from its end", async () => {
+    const commits = Array.from({ length: 300 }, (_, index) => ({ ...commitsOf("x", index)[0]!, isRunning: true }));
+    opened(2);
+    await pollToEnd({ number: 2, commits, state: "merged" }, { most: 3 });
+    expect(endings()).toEqual(endingsOf(commits));
+    expect(kept()).toEqual({});
+  }, 120_000);
+});
+
+describe("one passing error on the last commits of a page", () => {
+  test.each(["merged", "open"] as const)("costs that request and the smaller ones for the same commits, and the size that worked stays: %s", async (state) => {
+    const commits = commitsOf(`x${".".repeat(847)}`);
+    opened(2);
+    let failed = 0;
+    let polls = 0;
+    do {
+      const one = remote([{ number: 2, commits, state }], { most: 12 });
+      const ask: Ask = async (request) => {
+        const ids = request.graphql?.variables.commits as string[] | undefined;
+        if (failed > 0 || ids?.length !== 4) return one.ask(request);
+        failed = one.asked.length;
+        return { ...json({ message: "Bad gateway" }), status: 502 } as Answer;
+      };
+      await poll(ask, polls * 5);
+      polls += 1;
+      if (failed > 0 && polls === 2) expect(kept().P2!.size?.commits ?? kept().P2!.place!.trial!.commits).toBe(12);
+    } while (kept().P2?.place !== undefined && polls < 60);
+    expect(failed).toBeGreaterThan(0);
+    expect(polls).toBeLessThanOrEqual(12);
+    expect(endings()).toEqual(endingsOf(commits, state === "open"));
+  }, 120_000);
+});
+
+test("a pull request of 100 commits is asked for with the same two requests at each poll, whatever still runs and changes", async () => {
+  const commits = runningAt(commitsOf(`${".".repeat(99)}x`), 99);
+  opened(2);
+  for (const count of [0, 1, 2]) {
+    const one = remote([{ number: 2, commits, checks: count === 1 ? "PENDING" : "FAILURE", changedAt: minutes(count * 5).toISOString() }]);
+    await poll(one.ask, count * 5);
+    expect(one.asked.map(({ commits: asked, names }) => [asked, names])).toEqual([[100, false], [100, true]]);
+    expect(rowOf(PULL_REQUEST_PARTS_ROW)).toBeUndefined();
+  }
+});
+
+describe("checks end, run again and commits are pushed between the polls of one read", () => {
+  test.each(Array.from({ length: 40 }, (_, index) => index + 1))("the record ends as one read at the last poll gives: history %i", async (seed) => {
+    let state = seed;
+    const random = (below: number): number => ((state = (state * 48271) % 2147483647), state % below);
+    for (let turn = 0; turn < 5; turn++) random(2);
+    const isMerged = random(2) === 0;
+    const most = 6 + random(8);
+    let runs = 0;
+    let commits: Commit[] = Array.from({ length: 100 + random(100) }, (_, index) => ({
+      oid: oidOf(index, `h${seed}`),
+      runs: ["test", "lint"].flatMap((name) => (random(3) === 0 ? [{ id: `r${runs++}`, name, isPass: random(2) === 0, at: timeOf(index, random(50)) }] : [])),
+    }));
+    const start = commits.length;
+    commits = commits.map((commit, index) => (index >= start - 3 && random(2) === 0 ? { ...commit, isRunning: true } : commit));
+    const resultOf = ({ isRunning, runs: ended }: Commit): string => (isRunning === true ? "PENDING" : ended.length > 0 && !ended.at(-1)!.isPass ? "FAILURE" : "SUCCESS");
+    let changedAt = "2026-12-21T06:00:00Z";
+    opened(2);
+    let polls = 0;
+    do {
+      if (polls > 0) {
+        // Each running check may have ended, and then the head's may run again or commits be pushed. One that runs again after it ended shows only when the pull request changes.
+        commits = commits.map((commit, index) => (commit.isRunning === true && random(2) === 0 ? { oid: commit.oid, runs: [...commit.runs, { id: `r${runs++}`, name: ["test", "lint"][random(2)]!, isPass: random(2) === 0, at: timeOf(10_000 + polls * 100 + index) }] } : commit));
+        if (random(4) === 0) {
+          commits = commits.with(-1, { ...commits.at(-1)!, isRunning: true });
+          changedAt = minutes(polls * 5).toISOString();
+        }
+        if (!isMerged && random(3) === 0) commits = [...commits, ...Array.from({ length: 1 + random(4) }, (_, index) => ({ oid: oidOf(commits.length + index, `h${seed}`), runs: [], isRunning: index < 2 }))];
+        if (random(3) === 0) changedAt = minutes(polls * 5).toISOString();
+      }
+      const one = remote([{ number: 2, commits, state: isMerged ? "merged" : "open", checks: resultOf(commits.at(-1)!), changedAt }], { most });
+      await poll(one.ask, polls * 5);
+      expect(one.asked.length).toBeLessThanOrEqual(PULL_REQUEST_REQUESTS_MAX);
+      polls += 1;
+    } while (kept().P2?.place !== undefined && polls < 60);
+    expect(polls).toBeLessThan(60);
+    expect(polls).toBeGreaterThan(1);
+    expect(endings()).toEqual(endingsOf(commits, !isMerged));
+  });
 });

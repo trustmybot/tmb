@@ -10,7 +10,7 @@
 import { emptySyncRow, type MirroredRow, type NewFailedCheck, type NewPassedCheck, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
 import { type CheckFieldName, type ChecksQuery, checksQuery, COMMIT_CHECKS_BATCH, commitChecksQuery, COMMITS_PAGE, GRAPHQL_PATH, isPendingResult, isPullRequestSuite, isQueryUnknown, isStatusRunning, isSuiteRunning, lackedCheckFields, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, PULL_REQUEST_COMMITS_QUERY, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, runAsPassedCheck, statusAsFailedCheck, statusAsPass, statusAsPassedCheck, type SuiteSource, suiteSource } from "./github.ts";
-import { dropPartsBut, isHeldBack, keepParts, type PartsKept, partsOf, passesAround, PlaceInRead, type PullRequestNow } from "./pull-request-parts.ts";
+import { type CommitId, dropPartsBut, isHeldBack, isUnchanged, keepParts, type PartsKept, partsOf, passesAround, PlaceInRead, type PullRequestNow } from "./pull-request-parts.ts";
 import { graphqlBody, leaveOut, type Refusal, refusalOf } from "./reader.ts";
 import { endsAsking, isRetryDue, RequestSize, type Retry } from "./request-parts.ts";
 import type { Ask } from "./transport.ts";
@@ -57,7 +57,9 @@ type Json = Record<string, any>;
  */
 type ChecksRead<T> = { found: T[]; commits: string[]; failure: Refusal | null; answered: boolean; refused: "query" | "part" | null; older: string | null };
 /** The failed checks found, and the passed ones. */
-export type FailedChecksRead = ChecksRead<NewFailedCheck> & { passed: NewPassedCheck[] };
+export type FailedChecksRead = ChecksRead<NewFailedCheck> & { passed: NewPassedCheck[]; seen: ReadonlyMap<string, CommitSeen> };
+/** A commit as a read found it: its node id, the result of all its checks in the remote's words, null when not asked for, and whether any has not ended. */
+type CommitSeen = { id: string; checks: string | null; isRunning: boolean };
 
 type ReadOptions = {
   repo: Repo;
@@ -89,8 +91,28 @@ const finishedStatus = (status: Json | null, commit: string): FinishedCheck => (
 export const readFailedChecks = (options: ReadOptions): Promise<FailedChecksRead> => readFinished(options, pullRequestCommits(options, null));
 
 async function readFinished(options: CommitReadOptions, source: CommitSource): Promise<FailedChecksRead> {
-  const { found, ...read } = await readChecks<FinishedCheck>(options, source, null, finishedRun, finishedStatus);
-  return { ...read, found: found.flatMap(({ failed }) => failed ?? []), passed: found.flatMap(({ passed }) => passed ?? []) };
+  const seen = new Map<string, CommitSeen>();
+  const noted: CommitSource = {
+    ...source,
+    pageIn: (data) => {
+      const page = source.pageIn(data);
+      for (const commit of page?.commits ?? []) {
+        if (typeof commit?.oid !== "string") continue;
+        const checks = typeof commit.statusCheckRollup?.state === "string" ? commit.statusCheckRollup.state.toLowerCase() : null;
+        seen.set(commit.oid, { id: String(commit.id), checks, isRunning: isPendingResult(checks) });
+      }
+      return page;
+    },
+    seeSuite: (suite, commit) => {
+      if (isSuiteRunning(suite)) seen.get(commit)!.isRunning = true;
+    },
+  };
+  const ofStatus = (status: Json | null, commit: string): FinishedCheck => {
+    if (isStatusRunning(status)) seen.get(commit)!.isRunning = true;
+    return finishedStatus(status, commit);
+  };
+  const { found, ...read } = await readChecks<FinishedCheck>(options, noted, null, finishedRun, ofStatus);
+  return { ...read, found: found.flatMap(({ failed }) => failed ?? []), passed: found.flatMap(({ passed }) => passed ?? []), seen };
 }
 
 /**
@@ -115,31 +137,11 @@ export type CommitChecksRead = { commits: Map<string, CommitChecks>; failure: Re
 /** Reads the finished checks of some commits, whether or not a pull request holds them, as a pull request's are read. Never throws. */
 export async function readCommitChecks(options: CommitReadOptions & { of: CommitsWanted }): Promise<CommitChecksRead> {
   const { of, repo } = options;
-  const wanted = commitsWanted(of, repo);
-  const states = new Map<string, string | null>();
-  const running = new Set<string>();
-  const source: CommitSource = {
-    ...wanted,
-    pageIn: (data) => {
-      const page = wanted.pageIn(data);
-      for (const commit of page?.commits ?? []) if (typeof commit?.oid === "string") states.set(commit.oid, typeof commit.statusCheckRollup?.state === "string" ? commit.statusCheckRollup.state.toLowerCase() : null);
-      return page;
-    },
-    seeSuite: (suite, commit) => {
-      if (isSuiteRunning(suite)) running.add(commit);
-    },
-  };
-  const ofStatus = (status: Json | null, commit: string): FinishedCheck => {
-    if (isStatusRunning(status)) running.add(commit);
-    return finishedStatus(status, commit);
-  };
-  const { found, failure, answered } = await readChecks<FinishedCheck>(options, source, null, finishedRun, ofStatus);
+  const { found, passed, seen, failure, answered } = await readFinished(options, commitsWanted(of, repo));
   if (failure !== null) return { commits: new Map(), failure, answered };
-  const commits = new Map<string, CommitChecks>([...states].map(([commit, checks]) => [commit, { failed: [], passes: [], checks, isRunning: running.has(commit) || isPendingResult(checks) }]));
-  for (const { failed, passed } of found) {
-    if (failed !== null) commits.get(failed.headCommit)!.failed.push(failed);
-    if (passed !== null && passed.conclusion === "success") commits.get(passed.headCommit)!.passes.push({ name: passed.name, workflow: passed.workflow, commit: passed.headCommit, at: passed.endedAt });
-  }
+  const commits = new Map<string, CommitChecks>([...seen].map(([commit, { checks, isRunning }]) => [commit, { failed: [], passes: [], checks, isRunning }]));
+  for (const failed of found) commits.get(failed.headCommit)!.failed.push(failed);
+  for (const { conclusion, name, workflow, headCommit, endedAt } of passed) if (conclusion === "success") commits.get(headCommit)!.passes.push({ name, workflow, commit: headCommit, at: endedAt });
   return { commits, failure: null, answered };
 }
 
@@ -476,10 +478,11 @@ async function readInto(options: ReadOptions & { store: Store; now: Date }, held
   const pullRequest = nowOf(held);
   const before = partsOf(store, remote)[id];
   const isSame = before?.isOpen === pullRequest.isOpen;
-  const place = isSame && !(isAnew && before?.place?.gaps.length === 0) ? before?.place : undefined;
+  const place = isSame && !(isAnew && before?.place?.isOver === true) ? before?.place : undefined;
   const kept: PartsKept = { ...pullRequest, ...(before?.size === undefined ? {} : { size: before.size }), ...(before?.unread === undefined ? {} : { unread: before.unread }), ...(place === undefined ? {} : { place }) };
-  const retry = isSame && before?.head === pullRequest.head ? before.retry : undefined;
-  const reads = new PullRequestReads(options, held, firstReadAt, baseBranch, kept, before?.head ?? null);
+  const isChanged = before === undefined || !isUnchanged(before, pullRequest);
+  const retry = isChanged ? undefined : before.retry;
+  const reads = new PullRequestReads(options, held, firstReadAt, baseBranch, kept, isChanged);
   const read = await reads.read();
   if (read.isDone) reads.finish();
   else if (read.failure !== null && read.commits === 0 && !read.isWaiting && !endsAsking(read.failure) && !reads.isQueryUnknown) reads.keep({ since: retry?.since ?? now.toISOString(), last: now.toISOString() });
@@ -487,7 +490,13 @@ async function readInto(options: ReadOptions & { store: Store; now: Date }, held
   return read;
 }
 
-const nowOf = (held: MirroredRow): PullRequestNow => ({ head: held.head_commit === null ? null : String(held.head_commit), isOpen: held.state === "open" });
+const nowOf = (held: MirroredRow): PullRequestNow => ({
+  head: textOf(held.head_commit),
+  isOpen: held.state === "open",
+  changedAt: textOf(held.remote_updated_at),
+  checks: textOf(held.checks),
+});
+const textOf = (value: unknown): string | null => (value === null || value === undefined ? null : String(value));
 
 /** One poll's asks for one pull request. */
 class PullRequestReads {
@@ -505,8 +514,9 @@ class PullRequestReads {
   /** Why a commit could not be read even alone in this poll, the first one. */
   private givenUp: Refusal | null = null;
   private readonly refusedNow = new Set<string>();
+  private readonly readNow = new Set<string>();
 
-  constructor(private readonly options: ReadOptions & { store: Store; now: Date }, private readonly held: MirroredRow, private readonly firstReadAt: string | null, baseBranch: string | null, private readonly before: PartsKept, headBefore: string | null) {
+  constructor(private readonly options: ReadOptions & { store: Store; now: Date }, private readonly held: MirroredRow, private readonly firstReadAt: string | null, baseBranch: string | null, private readonly before: PartsKept, isChanged: boolean) {
     const { store, repo, ask, now } = options;
     this.remote = remoteName(repo);
     const { onLacked, without: lacked } = lackedFieldsOf(store, this.remote);
@@ -531,7 +541,7 @@ class PullRequestReads {
     this.place = null;
     if (before.place === undefined) return;
     this.place = new PlaceInRead(before.place, this.unended(), [...this.unread.keys()]);
-    if (headBefore !== before.head) this.place.push();
+    if (isChanged) this.place.lookAgain();
   }
 
   async read(): Promise<PullRequestRead> {
@@ -550,11 +560,14 @@ class PullRequestReads {
     const read = await readFailedChecks({ ...this.asks, isOnePage: true });
     this.record(read);
     this.answered = read.answered || read.refused === "part";
-    if (read.failure !== null) return this.canAskLess(read, Math.min(firstPageOf(this.options.commitCount), read.commits.length || COMMITS_PAGE)) ? null : this.ended(read.failure);
+    if (read.failure !== null) return this.canAskLess(read, firstPageOf(this.options.commitCount)) ? null : this.ended(read.failure);
     if (read.older !== null) {
       this.place = new PlaceInRead(undefined, [], []);
       this.commits = read.commits.length;
-      this.advance(this.place, read.commits, read.older, read.passed);
+      // This request does not ask for the commit's overall result, which alone says that a check runs on a server that gives no suite's status.
+      const head = read.seen.get(this.before.head ?? "");
+      if (head !== undefined && isPendingResult(this.before.checks)) head.isRunning = true;
+      this.advance(this.place, read.commits, read.older, read);
       return null;
     }
     this.commits = read.commits.length;
@@ -574,7 +587,7 @@ class PullRequestReads {
     return this.done();
   }
 
-  /** Lists the commits still to read and reads their checks by the commits' ids, as many a request as the remote answers, then those that could not be read before. */
+  /** Lists the commits still to read and reads their checks by the commits' ids, as many a request as the remote answers, then again those on which a check still ran at an earlier poll, and last those that could not be read before. */
   private async readParts(place: PlaceInRead): Promise<PullRequestRead> {
     for (let { gap } = place; gap !== null; { gap } = place) {
       if (this.asked >= PULL_REQUEST_REQUESTS_MAX) return this.stopped();
@@ -591,11 +604,11 @@ class PullRequestReads {
       while (left.length > 0) {
         const { wanted, count } = this.batchOf(left);
         if (wanted.length > 0 && this.asked >= PULL_REQUEST_REQUESTS_MAX) return this.stopped();
-        const read = wanted.length === 0 ? { passed: [] } : await this.readCommits(wanted);
+        const read = wanted.length === 0 ? NOTHING_READ : await this.readCommits(wanted);
         if (read === "less") continue;
         if ("cannot" in read) return this.ended(read);
         const taken = left.splice(-count);
-        this.advance(place, taken.map(({ oid }) => oid), taken[0]!.cursor, read.passed);
+        this.advance(place, taken.map(({ oid }) => oid), taken[0]!.cursor, read);
         // A remote that gave none of the commits yet may give no other either.
         if (this.commits === 0 && this.givenUp !== null) return this.stopped();
       }
@@ -605,6 +618,18 @@ class PullRequestReads {
       } else if (page.commits.length === 0) return this.ended({ cannot: "failed", why: "the remote's list of commits goes on, but held none", waitUntil: null });
     }
     this.size.endTrial();
+    const running = place.runningToRead.filter(({ oid }) => !this.readNow.has(oid));
+    while (running.length > 0) {
+      if (this.asked >= PULL_REQUEST_REQUESTS_MAX) return this.stopped();
+      const batch = running.slice(0, this.size.current);
+      const read = await this.readCommits(batch);
+      if (read === "less") continue;
+      if ("cannot" in read) return this.ended(read);
+      running.splice(0, batch.length);
+      place.takeLate(batch.map(({ oid }) => oid), successesOf(read.passed));
+      place.readAgain(batch, runningOf(read));
+      this.keep();
+    }
     for (const oid of this.unread.keys()) if (!place.holds(oid)) this.unread.delete(oid);
     for (const [oid, { id, ...retry }] of [...this.unread]) {
       if (this.refusedNow.has(oid) || !isRetryDue(retry, this.options.now)) continue;
@@ -612,9 +637,11 @@ class PullRequestReads {
       const read = await this.readCommits([{ id, oid }]);
       if (read === "less") continue;
       if ("cannot" in read) return this.ended(read);
-      place.takeLate(successesOf(read.passed));
+      place.takeLate([oid], successesOf(read.passed));
+      place.noteRunning(runningOf(read));
       this.keep();
     }
+    place.end(this.unread.size > 0);
     this.keep();
     return this.unread.size === 0 ? this.done() : { ...this.stopped(), isWaiting: true };
   }
@@ -633,14 +660,17 @@ class PullRequestReads {
   }
 
   /** Reads these commits into the record: what was found, "less" when fewer are to be asked for, or why nothing more is to be asked. One refused alone is noted as such and gives nothing. */
-  private async readCommits(commits: readonly Pick<ListedCommit, "id" | "oid">[]): Promise<Pick<FailedChecksRead, "passed"> | "less" | Refusal> {
+  private async readCommits(commits: readonly Pick<ListedCommit, "id" | "oid">[]): Promise<CommitsRead | "less" | Refusal> {
     const read = await readFinished(this.asks, commitsWanted({ ids: commits.map(({ id }) => id) }, this.options.repo));
     this.record(read);
     this.answered ||= read.answered || read.refused === "part";
     if (read.failure === null) {
       this.size.took(commits.length);
       this.commits += commits.length;
-      for (const { oid } of commits) this.unread.delete(oid);
+      for (const { oid } of commits) {
+        this.unread.delete(oid);
+        this.readNow.add(oid);
+      }
       return read;
     }
     if (this.canAskLess(read, commits.length)) return "less";
@@ -651,7 +681,7 @@ class PullRequestReads {
     this.refusedNow.add(oid);
     this.givenUp ??= { ...read.failure, why: `commit ${oid.slice(0, 12)}: ${read.failure.why}` };
     this.size.restore();
-    return { passed: [] };
+    return NOTHING_READ;
   }
 
   /** Whether a failed request for this many commits is to be made for fewer, which is then set. */
@@ -662,8 +692,10 @@ class PullRequestReads {
     return true;
   }
 
-  private advance(place: PlaceInRead, commits: readonly string[], before: string | null, passed: readonly NewPassedCheck[]): void {
-    place.take(commits, before, successesOf(passed));
+  private advance(place: PlaceInRead, commits: readonly string[], before: string | null, read: CommitsRead): void {
+    place.take(commits, before, successesOf(read.passed));
+    place.noteRunning(runningOf(read));
+    for (const oid of commits) this.readNow.add(oid);
     this.keep();
   }
 
@@ -695,12 +727,13 @@ class PullRequestReads {
       const missing = new Set(this.unread.keys());
       for (const check of this.unended()) {
         const around = place?.passesOf(check, missing) ?? null;
-        if (around !== null) this.settle(check.id, around, this.before.isOpen);
+        // Once an ended pull request's failure is recorded as never passed, no later pass is looked for.
+        const isTooSoon = !this.before.isOpen && around?.nextPass === null && place?.isAnyRunning === true;
+        if (around !== null && !isTooSoon) this.settle(check.id, around, this.before.isOpen);
       }
       const unended = this.unended();
       keepParts(store, this.remote, id, {
-        head: this.before.head,
-        isOpen: this.before.isOpen,
+        ...this.pullRequest,
         ...(this.size.worked === null ? {} : { size: this.size.worked }),
         ...(retry === undefined ? {} : { retry }),
         ...(missing.size === 0 ? {} : { unread: Object.fromEntries(this.unread) }),
@@ -719,9 +752,13 @@ class PullRequestReads {
 
   /** Drops what was kept of the read; the size that worked stays for the next one of an open pull request. */
   finish(): void {
-    const { head, isOpen } = this.before;
     this.size.endTrial();
-    keepParts(this.options.store, this.remote, this.options.id, isOpen && this.size.worked !== null ? { head, isOpen, size: this.size.worked } : null);
+    keepParts(this.options.store, this.remote, this.options.id, this.before.isOpen && this.size.worked !== null ? { ...this.pullRequest, size: this.size.worked } : null);
+  }
+
+  private get pullRequest(): PullRequestNow {
+    const { head, isOpen, changedAt, checks } = this.before;
+    return { head, isOpen, changedAt, checks };
   }
 
   private done = (): PullRequestRead => ({ isDone: true, isWaiting: false, failure: null, answered: this.answered, commits: this.commits });
@@ -729,6 +766,10 @@ class PullRequestReads {
   private ended = (failure: Refusal | null): PullRequestRead => ({ ...this.stopped(), failure });
 }
 
+/** What a read of some commits gave, but for the failures, which are in the record. */
+type CommitsRead = Pick<FailedChecksRead, "passed" | "seen">;
+const NOTHING_READ: CommitsRead = { passed: [], seen: new Map() };
+const runningOf = ({ seen }: CommitsRead): CommitId[] => [...seen].flatMap(([oid, { id, isRunning }]) => (isRunning ? [{ id, oid }] : []));
 const successesOf = (passed: readonly NewPassedCheck[]): NamedPass[] => passed.filter(({ conclusion }) => conclusion === "success").map(({ name, headCommit, endedAt }) => ({ name, commit: headCommit, at: endedAt }));
 
 /**

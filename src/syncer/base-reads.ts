@@ -79,6 +79,7 @@ export class CommitReads {
     this.asked += 1;
     const { commits: read, failure } = await readCommitChecks({ repo, ask, now, of: { ids: commits.map(({ id }) => id) }, isOwnSuite: isBranchSuite, ...lackedFieldsOf(store, remoteName(repo)) });
     if (failure === null) {
+      this.size.took(commits.length);
       for (const { commit } of commits) {
         this.found.set(commit, read.get(commit) ?? { failed: [], passes: [], checks: null, isRunning: false });
         delete this.unread[commit];

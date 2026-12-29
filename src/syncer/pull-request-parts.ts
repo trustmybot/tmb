@@ -1,5 +1,6 @@
 // How far the read of a large pull request's checks came, kept between polls: which commits are still to read, and of those read only what
-// can still decide how a failure ended. The commits are read from the newest to the oldest, those pushed meanwhile first.
+// can still decide how a failure ended. The commits are read from the newest to the oldest. When the pull request changed since the last poll, the
+// newest are read again first, with those pushed meanwhile, and what they give replaces what was kept of them.
 import { type CheckPass, emptySyncRow, type FailedCheck, type PassesAround, type Store } from "../engine/index.ts";
 import type { NamedPass } from "./github.ts";
 import { isRetryDue, isSizeKept, type Retry, type SizeKept, type SizeTrial } from "./request-parts.ts";
@@ -16,6 +17,12 @@ type PlaceKept = {
   gaps: Gap[];
   /** The newest commit read. */
   newest: string | null;
+  /** The commit just older than the newest request's commits, null while it was not read: where a second read of those stops. */
+  under: string | null;
+  /** The newest commits on which a check still ran when they were read, with their node ids; `isAgain`: read a second time since. */
+  running?: Record<string, RunningCommit>;
+  /** Set once every commit was read or could not be, while the latter wait. */
+  isOver?: boolean;
   /** The commits read that still matter, oldest first, by the start of their ids. */
   order: string[];
   /** The passes that still matter, by the check's name: the commit and the time of each. */
@@ -26,11 +33,16 @@ type PlaceKept = {
   trial?: SizeTrial;
 };
 
-/** What is kept of one pull request. */
-export type PartsKept = {
-  /** Its head commit and whether it was open, as the record held them at its last read. */
-  head: string | null;
-  isOpen: boolean;
+type RunningCommit = { id: string; isAgain?: boolean };
+/** A commit with its node id. */
+export type CommitId = { id: string; oid: string };
+
+/** What the record says of a pull request: its head commit, whether it is open, when it changed on the remote and the result of its checks. It changed when any of them did. */
+export type PullRequestNow = { head: string | null; isOpen: boolean; changedAt: string | null; checks: string | null };
+export const isUnchanged = (a: PullRequestNow, b: PullRequestNow): boolean => a.head === b.head && a.isOpen === b.isOpen && a.changedAt === b.changedAt && a.checks === b.checks;
+
+/** What is kept of one pull request, with what the record said of it at its last read. */
+export type PartsKept = PullRequestNow & {
   /** How many commits a request may hold, kept for a day. */
   size?: SizeKept;
   /** Set while reads of it give no commit at all. */
@@ -39,8 +51,9 @@ export type PartsKept = {
   unread?: Record<string, Retry & { id: string }>;
   place?: PlaceKept;
 };
-/** What the record says of a pull request now. */
-export type PullRequestNow = Pick<PartsKept, "head" | "isOpen">;
+
+/** The most commits with a running check that are kept to be read a second time, the newest. */
+const RUNNING_MAX = 20;
 
 /** Enough of a commit's id to tell it from the others of its pull request. */
 const SHORT_ID = 12;
@@ -76,18 +89,19 @@ export function dropPartsBut(store: Store, remote: string, asked: ReadonlySet<st
     Object.fromEntries(
       Object.entries(parts).flatMap(([id, kept]): [string, PartsKept][] => {
         if (asked.has(id)) return [[id, kept]];
+        const { place: _place, unread: _unread, retry: _retry, ...rest } = kept;
         const isOpen = store.mirror.findMirrored("pull_request", id)?.state === "open";
-        return isOpen && kept.size !== undefined && isSizeKept(kept.size, now) ? [[id, { head: kept.head, isOpen, size: kept.size }]] : [];
+        return isOpen && kept.size !== undefined && isSizeKept(kept.size, now) ? [[id, { ...rest, isOpen }]] : [];
       }),
     ),
   );
 }
 
 /** Whether a pull request did not change since its last read and that read has nothing more to do yet. `isWhole`: it is to be read anew once read to its end. */
-export function isHeldBack(kept: PartsKept | undefined, { head, isOpen }: PullRequestNow, isWhole: boolean, now: Date): boolean {
-  if (kept === undefined || kept.head !== head || kept.isOpen !== isOpen) return false;
+export function isHeldBack(kept: PartsKept | undefined, pullRequest: PullRequestNow, isWhole: boolean, now: Date): boolean {
+  if (kept === undefined || !isUnchanged(kept, pullRequest)) return false;
   if (kept.retry !== undefined) return !isRetryDue(kept.retry, now);
-  return !isWhole && kept.place?.gaps.length === 0 && !Object.values(kept.unread ?? {}).some((unread) => isRetryDue(unread, now));
+  return !isWhole && kept.place?.isOver === true && !Object.values(kept.unread ?? {}).some((unread) => isRetryDue(unread, now));
 }
 
 /**
@@ -129,12 +143,18 @@ export class PlaceInRead {
   /** The commits read, oldest first, those that could not be read included; without those that no longer matter. */
   private order: string[];
   private passes: NamedPass[];
+  private under: string | null;
+  private readonly running: Map<string, RunningCommit>;
+  /** Every commit was read or could not be, in this poll. */
+  private isOver = false;
 
   constructor(kept: PlaceKept | undefined, unended: readonly Unended[], unread: readonly string[]) {
     this.gaps = kept?.gaps ?? [{ before: null, until: null }];
     this.newest = kept?.newest ?? null;
+    this.under = kept?.under ?? null;
+    this.running = new Map(Object.entries(kept?.running ?? {}));
     this.passes = Object.entries(kept?.passes ?? {}).flatMap(([name, passes]) => passes.map(([commit, at]) => ({ name, commit, at })));
-    const known = [...unread, ...this.ends(), ...unended.map(({ headCommit }) => headCommit), ...this.passes.map(({ commit }) => commit)];
+    const known = [...unread, ...this.running.keys(), ...this.ends(), ...unended.map(({ headCommit }) => headCommit), ...this.passes.map(({ commit }) => commit)];
     const byShortId = new Map(known.map((commit) => [commit.slice(0, SHORT_ID), commit]));
     this.order = (kept?.order ?? []).flatMap((short) => byShortId.get(short) ?? []);
   }
@@ -152,30 +172,78 @@ export class PlaceInRead {
     return this.order.includes(commit);
   }
 
-  /** The head commit changed: what is newer than the newest commit read is read first. */
-  push(): void {
-    if (this.gap?.before !== null) this.gaps.unshift({ before: null, until: this.newest });
+  /**
+   * The pull request changed: the commits of the newest request count as not read, so they are read again first, with those pushed since.
+   * Only that one request's, so however often it changes, each poll also comes to older ones.
+   */
+  lookAgain(): void {
+    const [gap] = this.gaps;
+    if (gap?.before === null) return;
+    if (this.under !== null) this.gaps.unshift({ before: null, until: this.under });
+    else if (gap === undefined) this.gaps.push({ before: null, until: null });
+    else gap.before = null;
+    this.newest = this.gaps[0]!.until;
+    this.under = null;
+    this.order = this.newest === null ? [] : this.order.slice(0, this.order.indexOf(this.newest) + 1);
+    this.passes = this.passes.filter(({ commit }) => this.order.includes(commit));
+    for (const commit of this.running.keys()) if (!this.order.includes(commit)) this.running.delete(commit);
   }
 
   /** Takes the newest commits of the gap, oldest first, as read; the gap goes on `before` there. */
   take(commits: readonly string[], before: string | null, passes: readonly NamedPass[]): void {
     const gap = this.gaps[0]!;
     if (gap.before === null) this.newest = commits.at(-1) ?? this.newest;
+    else this.under ??= commits.at(-1) ?? null;
     this.order.splice(gap.until === null ? 0 : this.order.indexOf(gap.until) + 1, 0, ...commits);
     this.passes.push(...passes);
     gap.before = before ?? gap.before;
   }
 
-  /** Takes the passes of a commit that could not be read before. */
-  takeLate(passes: readonly NamedPass[]): void {
-    this.passes.push(...passes);
+  /** Takes the passes of commits read by themselves, in place of those known of them. */
+  takeLate(commits: readonly string[], passes: readonly NamedPass[]): void {
+    this.passes = [...this.passes.filter(({ commit }) => !commits.includes(commit)), ...passes];
+  }
+
+  /** Notes on which of the commits just taken a check still runs. */
+  noteRunning(commits: readonly CommitId[]): void {
+    for (const { id, oid } of commits) this.running.set(oid, { id });
+    const newest = this.order.filter((commit) => this.running.has(commit)).slice(-RUNNING_MAX);
+    for (const commit of this.running.keys()) if (!newest.includes(commit)) this.running.delete(commit);
+  }
+
+  /** The commits on which a check still ran, not read a second time, the newest first. */
+  get runningToRead(): CommitId[] {
+    return this.order.toReversed().flatMap((oid) => {
+      const commit = this.running.get(oid);
+      return commit === undefined || commit.isAgain === true ? [] : [{ id: commit.id, oid }];
+    });
+  }
+
+  /** The commits were read a second time: those of `stillRunning` are kept in case the read waits for others. */
+  readAgain(commits: readonly CommitId[], stillRunning: readonly CommitId[]): void {
+    for (const { oid } of commits) this.running.delete(oid);
+    for (const { id, oid } of stillRunning) this.running.set(oid, { id, isAgain: true });
+  }
+
+  /** Whether a failure with no later pass may still get one, as a check still ran. */
+  get isAnyRunning(): boolean {
+    return this.running.size > 0;
+  }
+
+  /** Every commit was read or could not be, so what still runs is as it would be had all been read now. */
+  end(isWaiting: boolean): void {
+    this.isOver = isWaiting;
+    if (!isWaiting) this.running.clear();
+    for (const [oid, { id }] of this.running) this.running.set(oid, { id });
   }
 
   /** The gap was read to its end. When its last commit was not there, a rewritten branch no longer holds it nor any older one known, and all it holds now was read. */
   close(isUntilThere: boolean): void {
     const { until } = this.gaps.shift()!;
+    if (isUntilThere) this.under ??= until;
     if (until === null || isUntilThere) return;
     this.gaps = [];
+    this.under = null;
     this.order = this.order.slice(this.order.indexOf(until) + 1);
     this.passes = this.passes.filter(({ commit }) => this.order.includes(commit));
   }
@@ -184,33 +252,41 @@ export class PlaceInRead {
   passesOf(check: Unended, unread: ReadonlySet<string>): Pick<PassesAround, "nextPass" | "lastPass"> | null {
     const isEnd = this.gaps.length === 0;
     const at = this.order.indexOf(check.headCommit);
-    const missing = this.order.flatMap((commit, index) => (unread.has(commit) ? [index] : []));
+    const toReadAgain = this.isOver ? [] : [...this.running.keys()];
+    const missing = this.order.flatMap((commit, index) => (unread.has(commit) || toReadAgain.includes(commit) ? [index] : []));
     if (at === -1 ? !isEnd || missing.length > 0 : this.gaps.some(({ until }) => until !== null) || missing.some((index) => index >= at)) return null;
     const { nextPass, lastPass } = passesAround(check, this.passes, this.order);
     const isLastSure = lastPass !== null && !missing.some((index) => index < at && index > this.order.indexOf(lastPass.commit));
-    if (!isEnd && (nextPass === null || !isLastSure)) return null;
+    if ((!isEnd || toReadAgain.length > 0) && (nextPass === null || !isLastSure)) return null;
     return { nextPass, lastPass: isLastSure ? lastPass : null };
   }
 
   /** What to keep: of the passes, those that are around a failure not ended yet, or can be around one on a commit still to read. */
   kept(unended: readonly Unended[], unread: readonly string[]): PlaceKept {
-    const ends = [...new Set([...this.ends(), ...unread.filter((commit) => this.holds(commit))])];
+    const ends = [...new Set([...this.ends(), ...[...unread, ...this.running.keys()].filter((commit) => this.holds(commit))])];
+    // Those of the newest request's commits and of those with a running check may be read again, and then others count.
+    const steadyTo = this.order.indexOf(this.under ?? this.gap?.until ?? "");
+    const steady = this.passes.filter(({ commit }) => !this.running.has(commit) && this.order.indexOf(commit) <= steadyTo);
     const toCome = [...new Set(this.passes.map(({ name }) => name))].flatMap((name) => [
       { name, headCommit: "", endedAt: LONG_AGO, createdAt: LONG_AGO },
       ...ends.map((headCommit) => ({ name, headCommit, endedAt: LAST, createdAt: LAST })),
     ]);
     const passes: Record<string, Map<string, [string, string]>> = {};
-    for (const check of [...unended, ...toCome]) {
-      const { nextPass, lastPass } = passesAround(check, this.passes, this.order);
-      for (const pass of [nextPass, lastPass]) if (pass !== null) (passes[check.name] ??= new Map()).set(`${pass.commit} ${pass.at}`, [pass.commit, pass.at]);
-    }
+    const keep = (name: string, { commit, at }: CheckPass): void => void (passes[name] ??= new Map()).set(`${commit} ${at}`, [commit, at]);
+    for (const known of [this.passes, steady])
+      for (const check of [...unended, ...toCome]) {
+        const { nextPass, lastPass } = passesAround(check, known, this.order);
+        for (const pass of [nextPass, lastPass]) if (pass !== null) keep(check.name, pass);
+      }
+    for (const pass of this.passes) if (this.running.has(pass.commit)) keep(pass.name, pass);
     const kept = Object.fromEntries(Object.entries(passes).map(([name, each]) => [name, [...each.values()]]));
     const matter = new Set([...ends, ...unended.map(({ headCommit }) => headCommit), ...Object.values(kept).flatMap((each) => each.map(([commit]) => commit))]);
-    return { gaps: this.gaps, newest: this.newest, order: this.order.filter((commit) => matter.has(commit)).map((commit) => commit.slice(0, SHORT_ID)), passes: kept };
+    const running = this.running.size === 0 ? {} : { running: Object.fromEntries(this.running) };
+    return { gaps: this.gaps, newest: this.newest, under: this.under, ...running, ...(this.isOver ? { isOver: true } : {}), order: this.order.filter((commit) => matter.has(commit)).map((commit) => commit.slice(0, SHORT_ID)), passes: kept };
   }
 
   /** The commits read next to which others are still to come. */
   private ends(): string[] {
-    return [this.newest, ...this.gaps.map(({ until }) => until)].flatMap((commit) => commit ?? []);
+    return [this.newest, this.under, ...this.gaps.map(({ until }) => until)].flatMap((commit) => commit ?? []);
   }
 }

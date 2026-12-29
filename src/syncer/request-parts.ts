@@ -17,53 +17,84 @@ export type SizeKept = { commits: number; since: string };
 const SIZE_KEPT_MS = 24 * 60 * 60_000;
 export const isSizeKept = ({ since }: SizeKept, now: Date): boolean => now.getTime() - Date.parse(since) < SIZE_KEPT_MS;
 
-/** A size on trial: how many commits a request holds now, and how many are left of those the refused request asked for. */
-export type SizeTrial = { commits: number; left: number };
+/** A size on trial: how many commits a request holds now, how many are left of those the refused request asked for, and whether a request for this many was answered. */
+export type SizeTrial = { commits: number; left: number; isAnswered?: boolean };
 
 /** How many commits the next request asks for. */
 export class RequestSize {
   /** The size that worked, null while the most is not known to be refused. */
   worked: SizeKept | null;
-  current: number;
+  /** How many a request holds, but for a batch read in smaller parts. */
+  private size: number;
+  private isAnswered: boolean;
   private left: number | null;
+  /** Set while a batch smaller than the size that worked is read in smaller parts still, as it was refused. */
+  private batch: { commits: number; left: number } | null = null;
 
   constructor(private readonly most: number, kept: SizeKept | undefined, private readonly now: Date, trial?: SizeTrial) {
     this.worked = kept !== undefined && isSizeKept(kept, now) ? kept : null;
-    this.current = trial?.commits ?? this.worked?.commits ?? most;
+    this.size = trial?.commits ?? this.worked?.commits ?? most;
+    this.isAnswered = trial === undefined ? this.worked !== null : trial.isAnswered === true;
     this.left = trial?.left ?? null;
   }
 
+  get current(): number {
+    return this.batch?.commits ?? this.size;
+  }
+
   get trial(): SizeTrial | null {
-    return this.left === null ? null : { commits: this.current, left: this.left };
+    return this.left === null ? null : { commits: this.size, left: this.left, ...(this.isAnswered ? { isAnswered: true } : {}) };
   }
 
-  /** After a request for this many was refused. */
+  /** After a request for this many was refused. One for fewer than a size that worked says nothing of that size, so only its own commits are asked for in smaller parts. */
   halve(asked: number): void {
+    const half = Math.floor(asked / 2);
+    if (this.isAnswered && asked < this.size) {
+      this.batch = { commits: half, left: this.batch?.left ?? asked };
+      return;
+    }
     this.left ??= asked;
-    this.current = Math.floor(asked / 2);
+    this.size = half;
+    this.isAnswered = false;
   }
 
-  /** Counts commits as read. Once all that the refused request asked for were, their number was at fault, and the current size is the one that worked. */
+  /** Counts commits as read. Once all that the refused request asked for were, their number was at fault, and the size now is the one that worked. */
   took(commits: number): void {
+    if (commits >= this.size) this.isAnswered = true;
+    if (this.batch !== null) {
+      this.batch.left -= commits;
+      if (this.batch.left <= 0) this.batch = null;
+    }
     if (this.left === null) return;
     this.left -= commits;
     if (this.left <= 0) this.endTrial();
   }
 
   endTrial(): void {
-    if (this.left !== null) this.worked = { commits: this.current, since: this.now.toISOString() };
+    if (this.left !== null) {
+      this.worked = { commits: this.size, since: this.now.toISOString() };
+      this.isAnswered = true;
+    }
     this.left = null;
   }
 
   /** Back to the size before the halving, once one commit was at fault and not how many were asked for. */
   restore(): void {
-    this.current = this.worked?.commits ?? this.most;
+    if (this.batch !== null) {
+      this.batch = null;
+      return;
+    }
+    this.size = this.worked?.commits ?? this.most;
+    this.isAnswered = this.worked !== null;
     this.left = null;
   }
 
   /** The current size as it is kept, undefined for the most. */
   kept(): SizeKept | undefined {
-    if (this.current >= this.most) return undefined;
-    return this.current === this.worked?.commits ? this.worked : { commits: this.current, since: this.now.toISOString() };
+    return this.size >= this.most ? undefined : this.sizeNow();
+  }
+
+  private sizeNow(): SizeKept {
+    return this.size === this.worked?.commits ? this.worked : { commits: this.size, since: this.now.toISOString() };
   }
 }
