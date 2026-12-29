@@ -161,7 +161,7 @@ When a planner's session starts and the base branch or the checks is empty, the 
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
 - **It sets without asking the account, issue sync, under participating whose mentions count, and the issue lists**, each while it is unset, and tells you what it set. The models stay the defaults `tmb init` stored. In an unattended run it leaves these unset.
-- **It asks you only [what has no good or sure value](../flows/2_ONBOARD.md#what-setup-may-ask)**, such as which of several logins is yours or whether tmb may add its line to another tool's pre-push hook, in at most two groups of four questions, with the host's question UI: cards by AskUserQuestion in Claude Code and by `ask_question` in Antigravity, and a form in Codex, which tmb's tool server asks for with no change to your Codex settings. A session whose tool is missing, refused or cancelled, or whose form is declined, cancelled or cannot be shown, gets them as numbered text.
+- **It asks you only [what has no good or sure value](../flows/2_ONBOARD.md#what-setup-may-ask)**, such as which of several logins is yours or whether tmb may add its line to another tool's pre-push hook, in at most two groups of four questions, with the host's question UI: cards by AskUserQuestion in Claude Code, by `ask_question` in Antigravity and by `request_user_input_async` in Codex, with no change to your Codex settings. A session whose tool is missing, refused or cancelled, or in Codex gets no reply in 5 minutes, gets them as numbered text. So does a set in Codex with a question to pick several of.
 
 | Tool | Does |
 |---|---|
@@ -221,7 +221,7 @@ When no one can answer during a run, such as in CI, a scheduled job or an agent 
 
 `tmb --help` lists the commands in four groups, one line each. `tmb help <command>` and `tmb <command> --help` give that command's detail, and the same works one level down, as in `tmb feature waive --help`. The commands only a host, git or tmb itself calls are left out; `tmb help --all` lists them last.
 
-A command that asks you questions, today `tmb doctor --fix`, takes `--plan`. It changes nothing and prints, as JSON, what the command would do and the questions it needs answered. In a session the planner reads the same plan with `command_plan`, asks you with cards, a form or numbered text, and applies your answers with `command_apply`. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
+A command that asks you questions, today `tmb doctor --fix`, takes `--plan`. It changes nothing and prints, as JSON, what the command would do and the questions it needs answered. In a session the planner reads the same plan with `command_plan`, asks you with cards or numbered text, and applies your answers with `command_apply`. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
 
 A command tmb does not know is answered with the closest one, a usage line and where to read more, never with the full help:
 
@@ -558,7 +558,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_abandon`, `feature_review`, `feature_waive` |
 | `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_history` |
 | `run_` | `run_list` |
-| `question_` | `question_ask`, for a role that needs an answer midway; `question_answer`, for the planner, which gives the command that continues the role, and `question_ask_user`, for the planner on a host asked in forms, today Codex: one to four questions of its own to you, answered in a form or, where none can be shown, in text ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)) |
+| `question_` | `question_ask`, for a role that needs an answer midway; `question_answer`, for the planner, which gives the command that continues the role. The planner asks you its own questions with the host's question tool ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)) |
 | `failed_check_` | `failed_check_list` |
 | `failed_review_` | `failed_review_list` |
 | `check_` | `check_dry_run` |

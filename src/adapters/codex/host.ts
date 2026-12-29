@@ -48,12 +48,12 @@ export const turnOnHooks = (command: string): string => `run \`${command}\` in t
 export const RELOAD_TOOLS = "A new Codex session";
 
 /**
- * What a form of MCP elicitation takes in Codex's window (measured on codex-cli 0.179.0, trustmybot/tmb#1134):
- * a field that takes several picks makes Codex refuse the whole form, so a question that takes several is
- * asked as one yes or no for each option, up to `maxYesNo` of them. Codex also cuts a message to the
- * window's height and does not say so, so a message has at most `maxMessageLines` lines when wrapped at `messageColumns`.
+ * Codex's question tool that a session may use outside Plan mode (codex-cli 0.179.0, trustmybot/tmb#1324). A question is its
+ * whole text and its options, one text each, of which the user picks one or types a text; it has no field for several picks. It
+ * answers at once, without saying whether anything was shown: the user's reply comes later in the running turn, as a message.
+ * `waitTool` ends early when that message arrives; `waitMinutes` is how long the planner waits before it asks in text.
  */
-export const FORM = { maxYesNo: 4, maxMessageLines: 6, messageColumns: 80 } as const;
+export const ASK_TOOL = { name: "request_user_input_async", waitTool: "clock.sleep", waitMinutes: 5 } as const;
 
 /** The table of tool servers in Codex's config, one sub-table per server. */
 export const SERVERS_TABLE = "mcp_servers";
@@ -213,9 +213,11 @@ export const START_SUBAGENT_NOTE =
   "`feature_<feature id in lowercase>` (the brief's `spawnName`). Codex encrypts the `message`: " +
   "open it with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
 
-/** The planner's lines on asking the user in Codex, whose own question tools are refused outside Plan mode or do not say whether anything was shown (codex-cli 0.179.0). */
+/** The planner's lines on asking the user in Codex, for its session start; short, as each byte here is one the state loses. */
 export const ASK_USER_NOTE =
-  "For a user's choice call `question_ask_user` unasked, never request_user_input(_async) or Plan mode; it was shown only if answered.";
+  `User's choice: \`${ASK_TOOL.name}\` unasked, max 4 questions; wait in-turn by \`${ASK_TOOL.waitTool}\`. ` +
+  `Missing, refused or ${ASK_TOOL.waitMinutes} min silent: end with all questions and options as numbered text. ` +
+  "Never claim a card; no Plan mode.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
 export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;

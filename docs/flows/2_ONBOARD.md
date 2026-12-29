@@ -152,7 +152,7 @@ The ranking:
 
 The models and how a host is billed are never listed. [The models are asked about when the user wants others](#models-on-request).
 
-**`settings_questions` takes two calls.** Called plain, it lays out no card: it gives `recommended`, the values to apply with `settings_set`, and `may_ask`, each question with no stored answer, by group and in rank order, with its id, what tmb sets and what it found. Called with `ask`, the ids the planner picked, it lays those questions out for the host. An id that is neither in `may_ask` nor [a model's](#models-on-request) is refused. On a host that asks in a form, a call asks one group and says to call again for the other.
+**`settings_questions` takes two calls.** Called plain, it lays out no card: it gives `recommended`, the values to apply with `settings_set`, and `may_ask`, each question with no stored answer, by group and in rank order, with its id, what tmb sets and what it found. Called with `ask`, the ids the planner picked, it lays those questions out for the host. An id that is neither in `may_ask` nor [a model's](#models-on-request) is refused.
 
 - **Example 1.** A new project has one `gh` login, five local models and three hosts. The plain call lays out no card. The planner sets the branch, the login, all activity, the lists and the checks, and says so.
 - **Example 2.** Origin's default is `main`, and the last pull requests merged into `dev`. The planner asks for the base branch alone.
@@ -364,7 +364,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 
 ### Answers are stored one by one
 
-**`settings_answer` stores each answer its question takes. It names each one it refuses in `refused`, with why and the answers the question takes, and `next` says how to ask those questions alone again.** This holds on every host, for cards, a form and numbered text.
+**`settings_answer` stores each answer its question takes. It names each one it refuses in `refused`, with why and the answers the question takes, and `next` says how to ask those questions alone again.** This holds on every host, for cards and numbered text.
 
 - **Example.** The user answers issue sync and types a login with a space. Issue sync is stored, and only the login is asked again.
 - **An answer that needs a refused one is refused with it**, such as participating with no account.
@@ -373,7 +373,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 - **Edge case 1.** No answer can be stored. The call is an error, and nothing changed.
 - **Edge case 2.** Nobody can answer in the run. An account, a host's billing or the push hook's question is then refused with the whole call.
 
-**Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)). On Codex tmb's tool server shows them in a form, and `settings_questions` answers with what the user picked. On a host with neither, the same questions come as one text the engine words, with each option numbered.** So does a form that is declined, cancelled or cannot be shown, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
+**Claude Code, Antigravity and Codex have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)). On a host with none, the same questions come as one text the engine words, with each option numbered.** So does a group with a question that the host's tool cannot take, such as one to pick several of on Codex, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused, cancelled or not answered. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 
 - **Example.** The text reads "1. ann", and the user answers 1. `settings_answer` stores what the card's first option stores.
 - **Edge case.** The session restarted between the text and the answer. A number is then refused, as tmb no longer knows which option it stood for, and so is a number given to a card. A text that starts as an option's number, as `1. ann`, is refused unless it names an option the question has now. The planner takes the option's label or asks again with `as_text` ([the rule](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)).

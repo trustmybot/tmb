@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
+import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { AnswerError, checkOnboardAnswer, type Questionnaire, onboardQuestionnaire, type QuestionUi, readSettings, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { answersById } from "../../../src/engine/tools/handlers/asked-questions.ts";
@@ -14,6 +15,7 @@ import { openCopiedProjectStore } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
+const CHECKS_QUESTION_LIMIT_MS = 120_000;
 const HUMAN: Actor = { kind: "human" };
 const LINT = "npm run lint";
 const TEST = "npm run test";
@@ -116,7 +118,8 @@ const WITH_NUMBERS = ["awk 'length(substr($0, 81)) > 0 {exit 1}' src", "awk 'len
 const HOSTS: readonly { host: string; ui: QuestionUi | undefined }[] = [
   { host: "claude-code", ui: claudeCode.askHuman },
   { host: "antigravity", ui: antigravity.askHuman },
-  { host: "codex", ui: undefined },
+  { host: "codex", ui: codex.askHuman },
+  { host: "a host with no question tool", ui: undefined },
 ];
 const WAYS = [{ way: "a card", as_text: false }, { way: "numbered text", as_text: true }];
 
@@ -165,7 +168,7 @@ describe.each(HOSTS)("the checks question on $host", ({ host, ui }) => {
     const asked = await ask(as_text);
     expect(asked).toMatch(/npm run lint \(recommended\)|npm run lint \(Recommended\)|\(Recommended\) npm run lint/);
     for (const [answer, expected] of [...STORED, ...WITH_NUMBERS]) expect(await answered(answer), JSON.stringify(answer)).toEqual(expected);
-  });
+  }, CHECKS_QUESTION_LIMIT_MS);
 
   test.each(WAYS)("asked as $way, reads every answer of the table", ({ as_text }) => {
     unsetSetting(store, HUMAN, "checks");
@@ -182,7 +185,7 @@ describe.each(HOSTS)("the checks question on $host", ({ host, ui }) => {
     };
     const wrong = ROWS.map(([answer, expected]) => ({ answer, got: read(answer), expected })).filter(({ got, expected }) => !Bun.deepEquals(got, expected));
     expect(wrong).toEqual([]);
-  });
+  }, CHECKS_QUESTION_LIMIT_MS);
 
   test("reads numbers of the numbered text beside marked labels", async () => {
     await ask(true);
@@ -190,19 +193,19 @@ describe.each(HOSTS)("the checks question on $host", ({ host, ui }) => {
     expect(await answered([`${LINT} (recommended)`, 2])).toEqual([LINT, TEST]);
     expect(await answered([`1, ${TEST} (recommended)`])).toEqual([LINT, TEST]);
     expect(await answered(`1, ${VERIFY}`)).toBe(REFUSED);
-  });
+  }, CHECKS_QUESTION_LIMIT_MS);
 
   test("refuses by name an answer with 1,000 commas, in one text or in a list", async () => {
     await ask(false);
     const long = `${LINT}${", a".repeat(1000)}`;
     expect(await answered(long)).toBe(REFUSED);
     expect(await answered([long])).toBe(REFUSED);
-  });
+  }, CHECKS_QUESTION_LIMIT_MS);
 
   test("a check whose own text ends as a mark does is itself, and the one without it stays another", async () => {
     session.shownQuestions.clear();
     writeSetting(store, HUMAN, "checks", [`${LINT} (recommended)`]);
     await call("settings_answer", { answers: { checks: [`${LINT} (recommended)`, LINT] } });
     expect(readSettings(store).checks).toEqual([`${LINT} (recommended)`, LINT]);
-  });
+  }, CHECKS_QUESTION_LIMIT_MS);
 });

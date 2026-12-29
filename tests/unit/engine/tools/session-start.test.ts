@@ -19,7 +19,7 @@ beforeEach(() => {
   record = openRecord();
   const u = undefined;
   const unrunHooks = { remedy: "trust them.", startText: async () => START_TEXT, isSubagentCall: () => false };
-  tools = new ToolSession(record.dir, HOST, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, unrunHooks);
+  tools = new ToolSession(record.dir, HOST, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, u, unrunHooks);
 });
 
 afterEach(() => {
