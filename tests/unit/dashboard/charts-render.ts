@@ -1,15 +1,23 @@
 // Drives the chart building blocks in a DOM of its own process, as theme-menu-render.ts does, and
 // prints what a user would see as JSON.
 //
-// Usage: bun charts-render.ts [motion | calm | card]
+// Usage: bun charts-render.ts [motion | calm | card | rows | scatter]
 // motion: the bars' scale on first show, and through a re-render with new data once they have grown.
 // calm: the same under reduced motion. card: a ChartCard's menu, table view, focus and CSV download.
+// rows: the rows a long bar list draws as the page scrolls, takes the focus and prints.
+// scatter: the points a scatter plot's links lie over as the mouse and the keys move and its data changes.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { printReport } from "../../lib/print-report.ts";
 
 export type MotionReport = { firstShow: string[]; grown: string[]; afterNewData: string[][] };
 export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; byTokens: { sorts: (string | null)[]; arrow: string; first: (string | null)[] }[]; cues: { wide: string[]; scrolled: string[]; atEnd: string[]; fits: string[] }; csv: string | null; fileName: string | null };
+/** The rows drawn, by key, and the transform of each one's bar. */
+export type DrawnRows = { keys: string[]; bars: Record<string, string>; height: string | null };
+export type RowsReport = { short: string[]; top: DrawnRows; middle: DrawnRows; back: DrawnRows; focused: DrawnRows; focusKept: boolean; printing: number; ungrown: number; printed: number; places: Record<string, string | null>; noStops: string[]; diverging: DrawnRows; tips: Record<"onBar" | "rowGone" | "onLast" | "otherRowGone", string | null> };
+/** The link Tab stops at, the link under the mouse, the tooltip shown, and whether the first has the focus. */
+export type LinkAt = { stop: string | null; pressed: string | null; tip: string | null; links: number; hasFocus: boolean };
+export type ScatterReport = { rest: LinkAt; hovered: LinkAt; overlap: LinkAt; left: LinkAt; pressed: LinkAt; keys: Record<string, LinkAt>; data: Record<"apart" | "shifted" | "hoveredGone" | "hoveredBack" | "focused" | "focusedGone" | "focusedBack", LinkAt>; pointsRedrawn: number; boxReads: number };
 
 const UI = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts");
 const mode = process.argv[2] ?? "motion";
@@ -138,7 +146,147 @@ async function card(): Promise<CardReport> {
   return { before, menuItems, after, byTokens, cues, csv, fileName };
 }
 
-const report = mode === "card" ? await card() : await motion();
+type Listened = { dispatchEvent(event: unknown): boolean };
+type Drawn = { prototype: { getBoundingClientRect(): unknown } };
+type EventOf = new (type: string, init: object) => unknown;
+const page = globalThis as unknown as Listened & { Element: Drawn; SVGElement: Drawn; MouseEvent: EventOf; KeyboardEvent: EventOf; MutationObserver: new (heard: (changes: { target: El }[]) => void) => { observe(target: unknown, options: object): void } };
+const WINDOW_PX = 900;
+const ROW_PX = 34;
+
+async function rows(): Promise<RowsReport> {
+  let scrolled = 0;
+  Object.defineProperty(globalThis, "innerHeight", { value: WINDOW_PX, configurable: true });
+  Object.defineProperty(globalThis, "scrollY", { get: () => scrolled, configurable: true });
+  page.Element.prototype.getBoundingClientRect = () => ({ top: -scrolled, left: 0, width: 640, height: 0 });
+  const list = (count: number, more: object = {}, of: (i: number) => object = () => ({})) => createElement(ui.BarList, { label: "Runs", items: Array.from({ length: count }, (_, i) => ({ key: `r${i}`, label: `row ${i}`, value: count - i, ...of(i) })), ...more });
+  const drawnRows = () => [...document.querySelectorAll("[data-item]")];
+  const keys = () => drawnRows().map((row) => row.getAttribute("data-item")!);
+  const drawn = (): DrawnRows => ({
+    keys: keys(),
+    bars: Object.fromEntries(drawnRows().map((row) => [row.getAttribute("data-item")!, row.querySelector("[data-bar]")?.style.transform || "none"])),
+    height: document.querySelector("svg[role=group]")!.getAttribute("height"),
+  });
+  const scrollTo = async (y: number) => {
+    scrolled = y;
+    await act(async () => void page.dispatchEvent(new Event("scroll")));
+    await act(async () => sleep(130));
+  };
+  const show = (element: ReturnType<typeof list>, key: string) => act(async () => app.render(createElement("div", { key }, element)));
+
+  await show(list(60), "short");
+  const short = keys();
+  await show(list(1000), "long");
+  const top = drawn();
+  await scrollTo(500 * ROW_PX);
+  const middle = drawn();
+  await act(async () => sleep(ui.BAR_GROW_MS + ui.BAR_STAGGER_MS * 20 + 300));
+  await scrollTo(0);
+  await scrollTo(500 * ROW_PX);
+  const back = drawn();
+  const bar = document.querySelector("[data-item=r500] [tabindex]") as unknown as { focus(): void };
+  await act(async () => bar.focus());
+  await scrollTo(100 * ROW_PX);
+  const focused = drawn();
+  const focusKept = document.activeElement === (bar as unknown);
+  const places = Object.fromEntries(["r0", "r100", "r500", "r999"].map((key) => [key, document.querySelector(`[data-item=${key}] text`)!.getAttribute("y")]));
+  await act(async () => void page.dispatchEvent(new Event("beforeprint")));
+  const printing = keys().length;
+  const ungrown = Object.entries(drawn().bars).filter(([key, bar]) => Number(key.slice(1)) > 200 && bar !== "none").length;
+  await act(async () => void page.dispatchEvent(new Event("afterprint")));
+  const printed = keys().length;
+  await scrollTo(0);
+  const tip = () => document.querySelector("[role=tooltip]")?.textContent ?? null;
+  const enter = (key: string) => act(async () => void document.querySelector(`[data-item=${key}] [tabindex]`)!.dispatchEvent(new page.MouseEvent("mouseover", { bubbles: true })));
+  await show(list(1000), "tips");
+  await enter("r10");
+  const onBar = tip();
+  await scrollTo(500 * ROW_PX);
+  const rowGone = tip();
+  await scrollTo(0);
+  await enter("r10");
+  await enter("r999");
+  const onLast = tip();
+  await scrollTo(500 * ROW_PX);
+  const tips = { onBar, rowGone, onLast, otherRowGone: tip() };
+  await scrollTo(0);
+  await show(list(1000, {}, (i) => (i > 700 || (i > 300 && i < 400) ? { value: 0 } : {})), "zeros");
+  await scrollTo(300 * ROW_PX);
+  await act(async () => (document.querySelector("[data-item=r300] [tabindex]") as unknown as { focus(): void }).focus());
+  await scrollTo(0);
+  const noStops = keys();
+  await show(list(1000, { diverging: true }), "diverging");
+  return { short, top, middle, back, focused, focusKept, printing, ungrown, printed, places, noStops, diverging: drawn(), tips };
+}
+
+async function scatter(): Promise<ScatterReport> {
+  let boxReads = 0;
+  page.SVGElement.prototype.getBoundingClientRect = () => {
+    boxReads++;
+    return { left: 100, top: 50, width: 640, height: 318 };
+  };
+  const point = (key: string, x: number, y: number) => ({ key, label: `Task ${key}`, x, y, group: "ok", href: `#/tasks/${key}`, words: `${x} runs` });
+  // b and c stand a little apart, their hit areas over each other.
+  const points = [point("a", 1, 10), point("b", 10, 1000), point("c", 10.4, 1000), point("d", 1000, 100)];
+  const show = (shown: typeof points) => act(async () => app.render(createElement(ui.ScatterPlot, { label: "Runs", points: shown, groups: [{ key: "ok", label: "ok" }], xLabel: "runs", yLabel: "tokens" })));
+  await show(points);
+  const plot = document.querySelector("svg[role=group]")!;
+  const stop = () => document.querySelector("[data-mark][tabindex='0']")!;
+  /** The link drawn last, which lies over any other. */
+  const topLink = () => [...document.querySelectorAll("[data-mark]")].at(-1)!;
+  const nameOf = (link: El) => (link.getAttribute("aria-label")!.startsWith(`Task ${link.getAttribute("href")!.split("/").at(-1)}: `) ? link.getAttribute("href") : null);
+  const now = (): LinkAt => ({ stop: nameOf(stop()), pressed: nameOf(topLink()), tip: document.querySelector("[role=tooltip]")?.textContent ?? null, links: document.querySelectorAll("svg[role=group] a").length, hasFocus: document.activeElement === stop() });
+  const placeOf = (key: string) => {
+    const [, startX, y] = /^M([\d.]+) ([\d.]+)A/.exec(document.querySelector(`[data-scatter-point=${key}]`)!.getAttribute("d")!)!;
+    return { x: Number(startX) + 5, y: Number(y) };
+  };
+  const mouse = (type: string, x: number, y: number) => act(async () => void plot.dispatchEvent(new page.MouseEvent(type, { bubbles: true, clientX: 100 + x, clientY: 50 + y })));
+  const [b, c, d] = [placeOf("b"), placeOf("c"), placeOf("d")];
+  let pointsRedrawn = 0;
+  const drawnBefore = [...document.querySelectorAll("[data-scatter-point]")];
+  new page.MutationObserver((changes) => void (pointsRedrawn += changes.filter(({ target }) => target.getAttribute("data-scatter-point") !== null).length)).observe(drawnBefore[0]!.parentElement, { attributes: true, subtree: true, childList: true });
+
+  const rest = now();
+  boxReads = 0;
+  await mouse("mousemove", d.x + 7, d.y - 7);
+  const hovered = now();
+  await mouse("mousemove", (b.x + c.x) / 2, b.y);
+  const overlap = now();
+  for (let step = 0; step < 20; step++) await mouse("mousemove", b.x - 40 + step, b.y);
+  const left = now();
+  const reads = boxReads;
+  await mouse("mousemove", d.x, d.y);
+  await act(async () => void topLink().dispatchEvent(new page.MouseEvent("mousedown", { bubbles: true })));
+  await act(async () => (topLink() as unknown as { focus(): void }).focus());
+  const pressed = now();
+  const keys: Record<string, LinkAt> = {};
+  for (const key of ["Home", "ArrowRight", "ArrowDown", "ArrowLeft", "End"]) {
+    await act(async () => void stop().dispatchEvent(new page.KeyboardEvent("keydown", { key, bubbles: true })));
+    keys[key] = now();
+  }
+  await act(async () => sleep(0));
+  const redrawnByMoves = pointsRedrawn + [...document.querySelectorAll("[data-scatter-point]")].filter((el, i) => el !== drawnBefore[i]).length;
+
+  const [bLeft, cLeft] = [b.x - 8, c.x - 8];
+  await mouse("mousemove", (bLeft + cLeft) / 2, b.y);
+  const apart = now();
+  const more = [point("e", 30, 9000), ...points.map((held) => (held.key === "b" ? { ...held, words: "11 runs" } : held))];
+  await show(more);
+  const shifted = now();
+  await show(more.filter(({ key }) => key !== "b"));
+  const hoveredGone = now();
+  await show(points);
+  const hoveredBack = now();
+  await act(async () => void stop().dispatchEvent(new page.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+  const focused = now();
+  await show(points.filter(({ key }) => key !== "c"));
+  const focusedGone = now();
+  await show(points);
+  const focusedBack = now();
+  return { rest, hovered, overlap, left, pressed, keys, data: { apart, shifted, hoveredGone, hoveredBack, focused, focusedGone, focusedBack }, pointsRedrawn: redrawnByMoves, boxReads: reads };
+}
+
+const MODES: Record<string, () => Promise<unknown>> = { card, rows, scatter };
+const report = await (MODES[mode] ?? motion)();
 await act(async () => app.unmount());
 await printReport(report);
 await GlobalRegistrator.unregister();

@@ -3,7 +3,7 @@
 import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { type ChartLink, linkWords } from './csv.ts';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
@@ -164,8 +164,35 @@ export function useGrowOnce(): boolean {
   return !calm && !shown.current;
 }
 
+export interface RowGrowth {
+  calm: boolean;
+  /** The places of the rows drawn so far. */
+  seen: Set<number>;
+}
+
+/** What the rows of one chart, drawn as they come near the window, share to grow their bars once each. */
+export function useRowGrowth(): RowGrowth {
+  const calm = useReducedMotion() ?? false;
+  const [seen] = useState(() => new Set<number>());
+  return useMemo(() => ({ calm, seen }), [calm, seen]);
+}
+
+/** Whether the bar of the row at `place`, mounting now, should grow: when that place is first drawn, and in a chart drawn whole only on its first show. */
+export function useGrowsAt({ calm, seen }: RowGrowth, place: number, isWhole: boolean): boolean {
+  const [grows] = useState(() => !calm && (isWhole ? seen.size === 0 : !seen.has(place)));
+  useEffect(() => void seen.add(place), [seen, place]);
+  return grows;
+}
+
 const NEXT_KEYS = ['ArrowRight', 'ArrowDown'];
 const PREVIOUS_KEYS = ['ArrowLeft', 'ArrowUp'];
+
+/** The mark an arrow key, Home or End moves to from mark `current` of `count`; null when the key moves nowhere. */
+export function steppedTo(key: string, current: number, count: number): number | null {
+  const step = NEXT_KEYS.includes(key) ? 1 : PREVIOUS_KEYS.includes(key) ? -1 : 0;
+  const to = key === 'Home' ? 0 : key === 'End' ? count - 1 : current + step;
+  return to === current || to < 0 || to >= count ? null : to;
+}
 
 /** One tab stop for a chart of many marks: the arrow keys, Home and End move the focus among the `count` marks under `marks`. */
 export function useArrowKeys(count: number, first = 0) {
@@ -173,9 +200,8 @@ export function useArrowKeys(count: number, first = 0) {
   const marks = useRef<SVGGElement>(null);
   const current = Math.min(reached, count - 1);
   const onKeyDown = (e: KeyboardEvent) => {
-    const step = NEXT_KEYS.includes(e.key) ? 1 : PREVIOUS_KEYS.includes(e.key) ? -1 : 0;
-    const to = e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : current + step;
-    if (to === current || to < 0 || to >= count) return;
+    const to = steppedTo(e.key, current, count);
+    if (to === null) return;
     e.preventDefault();
     reach(to);
     marks.current?.querySelectorAll<SVGElement>('[data-mark]')[to]?.focus();
@@ -191,17 +217,62 @@ export interface Tip {
   colour?: string;
 }
 
+const isSameTip = (a: Tip | null, b: Tip | null) => a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.text === b.text && a.colour === b.colour);
+
+/** The tooltip a chart shows now, held outside its state: a new one draws `ChartTip` again and none of the marks. */
+export class ShownTip {
+  #now: Tip | null = null;
+  readonly #listeners = new Set<() => void>();
+  readonly now = () => this.#now;
+  readonly show = (tip: Tip | null) => {
+    if (isSameTip(this.#now, tip)) return;
+    this.#now = tip;
+    for (const heard of this.#listeners) heard();
+  };
+  /** Hides the tooltip; given `of`, only while that is the one shown. */
+  readonly hide = (of: Tip | null = this.#now) => {
+    if (isSameTip(of, this.#now)) this.show(null);
+  };
+  readonly subscribe = (heard: () => void) => {
+    this.#listeners.add(heard);
+    return () => void this.#listeners.delete(heard);
+  };
+}
+
 export function useTip() {
-  const [tip, setTip] = useState<Tip | null>(null);
-  const hide = useCallback(() => setTip(null), []);
-  return { tip, show: setTip, hide };
+  const [tip] = useState(() => new ShownTip());
+  return { tip, show: tip.show, hide: tip.hide };
+}
+
+interface TipOfMark {
+  tip: Tip;
+  onShow?: (tip: Tip) => void;
+  onHide?: (of?: Tip) => void;
+  isDrawn?: boolean;
+}
+
+/** What a mark listens to for its tooltip, which goes with the mark: one taken away under the mouse or the focus hears no leave and no blur. */
+function useTipOfMark({ tip, onShow, onHide, isDrawn = true }: TipOfMark) {
+  const shown = useRef<Tip>(null);
+  const show = () => {
+    shown.current = tip;
+    onShow?.(tip);
+  };
+  const hide = () => onHide?.();
+  const taken = useEffectEvent(() => {
+    if (shown.current) onHide?.(shown.current);
+  });
+  useEffect(() => (isDrawn ? () => taken() : undefined), [isDrawn]);
+  return { onFocus: show, onBlur: hide, onMouseEnter: show, onMouseLeave: hide };
 }
 
 const TIP_EDGE_GAP = 8;
 /** How far a tooltip moves sideways to stay whole inside a window of `width`. */
 export const shiftInside = (left: number, right: number, width: number) => Math.max(TIP_EDGE_GAP - left, Math.min(0, width - TIP_EDGE_GAP - right));
 
-export function ChartTip({ tip }: { tip: Tip | null }) {
+export const ChartTip = ({ tip }: { tip: ShownTip }) => <TipBox tip={useSyncExternalStore(tip.subscribe, tip.now, tip.now)} />;
+
+export function TipBox({ tip }: { tip: Tip | null }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!box.current) return;
@@ -240,7 +311,8 @@ export interface BarProps {
   label: string;
   tip: Tip;
   onShow: (tip: Tip) => void;
-  onHide: () => void;
+  /** Given the bar's own tooltip once the bar is no longer drawn: another's stays. */
+  onHide: (of?: Tip) => void;
   /** The list the bar leads to, which makes it a link. */
   link?: ChartLink;
   /** What stands in a linked bar's link beside it, such as its own label. */
@@ -251,12 +323,12 @@ const BAR_CLASS = 'stroke-(--series) [stroke-width:var(--series-stroke)] outline
 
 /** A focusable bar with its own label, showing its tooltip on focus and hover. */
 export function Bar({ x, y, width, height, corner, grows, grow, order, style, label, tip, onShow, onHide, link, children }: BarProps) {
-  if (width <= 0 || height <= 0) return null;
+  const isDrawn = width > 0 && height > 0;
+  const events = useTipOfMark({ tip, onShow, onHide, isDrawn });
+  if (!isDrawn) return null;
   const scale = grows === 'up' ? { scaleY: 0 } : { scaleX: 0 };
   const done = grows === 'up' ? { scaleY: 1 } : { scaleX: 1 };
   const origin = grows === 'up' ? { originY: 1 } : { originX: grows === 'right' ? 0 : 1 };
-  const show = () => onShow(tip);
-  const events = { onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
   const own = link
     ? { className: `${BAR_CLASS} group-focus-visible/bar:stroke-(--tmb-chart-marker) group-focus-visible/bar:[stroke-width:2]` }
     : { tabIndex: 0, 'aria-label': label, className: `cursor-default ${BAR_CLASS} focus-visible:stroke-(--tmb-chart-marker) focus-visible:[stroke-width:2]`, ...events };
@@ -297,8 +369,10 @@ export interface MarkProps {
   tip: Omit<Tip, 'text'>;
   /** -1 for a mark the arrow keys reach, in a chart of too many for a tab stop each. */
   tabIndex?: 0 | -1;
-  onShow: (tip: Tip) => void;
-  onHide: () => void;
+  /** Left out, with `onHide`, in a chart that itself finds the mark to show a tooltip for. */
+  onShow?: (tip: Tip) => void;
+  /** Given the mark's own tooltip once the mark is no longer drawn: another's stays. */
+  onHide?: (of?: Tip) => void;
   children: ReactNode;
 }
 
@@ -307,8 +381,8 @@ const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-mark
 
 /** A focusable area of a chart, a link, a button or neither, showing its tooltip on focus and hover. */
 export function Mark({ words, link, href = link?.href, onOpen, tip, tabIndex = 0, onShow, onHide, children }: MarkProps) {
-  const show = () => onShow({ ...tip, text: words });
-  const shared = { 'data-mark': '', 'aria-label': link ? linkWords(words, link) : words, tabIndex, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
+  const events = useTipOfMark({ tip: { ...tip, text: words }, onShow, onHide });
+  const shared = { 'data-mark': '', 'aria-label': link ? linkWords(words, link) : words, tabIndex, ...events };
   if (href !== undefined) {
     return (
       <a href={href} {...shared} className={`cursor-pointer ${MARK_CLASS}`}>
@@ -346,9 +420,9 @@ export function ChartFrame({ children }: { children: (width: number) => ReactNod
 }
 
 /** The chart's svg, its label stating its finding, scaled to the frame's width: a group when a mark in it takes focus, so that a screen reader reaches the marks, else one image. */
-export function ChartSvg({ label, width, height, focusable, children }: { label: string; width: number; height: number; focusable: boolean; children: ReactNode }) {
+export function ChartSvg({ label, width, height, focusable, picture, children }: { label: string; width: number; height: number; focusable: boolean; picture?: Ref<SVGSVGElement>; children: ReactNode }) {
   return (
-    <svg role={focusable ? 'group' : 'img'} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
+    <svg ref={picture} role={focusable ? 'group' : 'img'} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
       {children}
     </svg>
   );

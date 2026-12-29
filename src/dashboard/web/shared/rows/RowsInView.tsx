@@ -1,15 +1,12 @@
 // The rows of a long list in the page, of which only those near the window are drawn.
 import { type ReactNode, useCallback } from 'react';
 import type { Row } from '../../api/index.ts';
+import { DRAWN_FIRST, DRAWN_WHOLE } from '../../ui/index.ts';
 import { HOLDS_STILL, nothingMeasured, ROWS_NOT_DRAWN, useRowsInView } from '../useRowsInView.ts';
 import { rowId } from './selection.ts';
 
-export { drawnSpans, isPassing, spanBetween } from '../useRowsInView.ts';
-
-/** A list of at most this many rows is drawn whole. */
-export const DRAWN_WHOLE = 60;
-/** How many rows a longer list draws before the page is looked at. */
-const DRAWN_FIRST = 20;
+export { DRAWN_WHOLE, drawnSpans, isPassing } from '../../ui/index.ts';
+export { spanBetween } from '../useRowsInView.ts';
 
 /** What a row says of its place when not every row is drawn, for a screen reader. */
 export type RowPlace = { 'aria-posinset': number; 'aria-setsize': number };

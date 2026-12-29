@@ -1,4 +1,4 @@
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { notifyManager, useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useRef } from 'react';
 import { queryHref, useHashParam } from '../../shared/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
@@ -98,23 +98,42 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'change-impact': ChangeImpactCard,
 };
 
-/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once. An address change can reach `card` a render before the section that holds it opens. */
-function useScrollToCard(card: InsightCardKey | null, open: InsightSection) {
+const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
+
+/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once or the reader scrolls. Mounted for one visit to one card, so that a visit cut short leaves nothing to the next. It stands after the cards, whose reads start in their own effects: before them, it would find none to wait for. An address change can reach `card` a render before the section that holds it opens. Apart from the view, as the fetches it follows include the poll every two seconds, which would draw every card again. */
+function ScrollToCard({ card, open }: { card: InsightCardKey; open: InsightSection }) {
   const client = useQueryClient();
   const fetching = useIsFetching();
-  const landed = useRef<InsightCardKey | null>(null);
+  const finished = useRef(false);
   useEffect(() => {
-    if (card === landed.current || (card !== null && sectionOfCard(card) !== open)) return;
-    if (card !== null) scrollToCard(card);
-    if (client.isFetching() === 0) landed.current = card;
+    const stopping = new AbortController();
+    const heard = { passive: true, capture: true, signal: stopping.signal };
+    const leave = () => void (finished.current = true);
+    // A press may take hold of the scroll bar.
+    for (const input of ['wheel', 'touchmove', 'pointerdown']) window.addEventListener(input, leave, heard);
+    window.addEventListener('keydown', (e) => void (SCROLL_KEYS.includes(e.key) && leave()), heard);
+    return () => stopping.abort();
+  }, []);
+  useEffect(() => {
+    if (finished.current || sectionOfCard(card) !== open) return;
+    scrollToCard(card);
+    if (client.isFetching() > 0) return;
+    let isStale = false;
+    // A read that has just ended is drawn by a notification still on its way: the last scroll waits its turn behind it.
+    notifyManager.schedule(() => {
+      if (isStale || finished.current || client.isFetching() > 0) return;
+      scrollToCard(card);
+      finished.current = true;
+    });
+    return () => void (isStale = true);
   }, [card, open, client, fetching]);
+  return null;
 }
 
 export function InsightsView({ section }: { section?: string }) {
   const scope = useInsightScope();
   const card = linkedCard(useHashParam(SECTION_PARAM));
   const open = openSection(section, card);
-  useScrollToCard(card, open);
   const period = periodWords(scope.period, scope.today);
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-6">
@@ -132,6 +151,7 @@ export function InsightsView({ section }: { section?: string }) {
       <Section id={open.key} title={open.title}>
         <SectionBody section={open} scope={scope} />
       </Section>
+      {card !== null && <ScrollToCard key={card} card={card} open={open} />}
     </div>
   );
 }

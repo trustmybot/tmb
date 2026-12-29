@@ -4,11 +4,13 @@
 // gives each such file a fresh React.
 //
 // Usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']
-// A step is { hash, texts, selectors, press, fill, keys }: the page goes to `hash`, clicks what each `press`
+// A step is { hash, wheel, leaveTo, texts, selectors, press, fill, keys }: the page goes to `hash`, where with `wheel` the reader turns
+// the mouse wheel as soon as the page has scrolled to something, or with `leaveTo` presses the page then, goes to that address
+// and comes back before any read has answered, with only the scrolls since then reported, clicks what each `press`
 // selector names, types each `fill` value into the field its selector names and leaves the field, as a
 // person would, or with `pressOutside` presses the page beside it, presses each of `keys` in the field its selector names, then waits until it shows every text and
 // every read it started has answered and been drawn, and reports its text, every aria-label it
-// holds, each link that has one with its address, the API paths it has read so far, its address, the text of each element it scrolled to and, for each selector, the text of each
+// holds, each link that has one with its address, the API paths it has read so far, its address, the text of each element it scrolled to, what the page showed at its last scroll and, for each selector, the text of each
 // element it matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -16,10 +18,10 @@ import path from "node:path";
 import { printReport } from "../../lib/print-report.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
-export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[] };
+export type RenderStep = { hash: string; wheel?: true; leaveTo?: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
+export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[]; textAtLastScroll: string | null };
 
-type Found = { textContent: string | null; getAttribute(name: string): string | null };
+type Found = { textContent: string | null; isConnected: boolean; parentElement: { id: string } | null; getAttribute(name: string): string | null };
 type Field = Found & { value: string; focus(): void; blur(): void; click(): void; closest(selector: string): Found | null; dispatchEvent(event: Event): boolean };
 type Root = Found & { dispatchEvent(event: Event): boolean; querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Field | null };
 type Dom = { KeyboardEvent: new (type: string, init: { key: string; bubbles: boolean; cancelable: boolean }) => Event; document: { body: Root & { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
@@ -34,12 +36,14 @@ async function main(): Promise<void> {
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
   const reads: string[] = [];
+  let answersHeld: Promise<void> | null = null;
   const pageFetch = globalThis.fetch;
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     reads.push(url);
     if (failing.some((fragment) => url.includes(fragment))) return Promise.resolve(new Response("{}", { status: 500 }));
-    return pageFetch(input, init);
+    const held = answersHeld;
+    return held === null ? pageFetch(input, init) : held.then(() => pageFetch(input, init));
   }) as typeof fetch;
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
@@ -56,11 +60,19 @@ async function main(): Promise<void> {
   const turn = newsTurn(client);
   const out: RenderedStep[] = [];
   let scrolledTo: Found[] = [];
+  let textAtLastScroll: string | null = null;
+  let turnsWheel = false;
   (globalThis as unknown as { Element: { prototype: { scrollIntoView(this: Found): void } } }).Element.prototype.scrollIntoView = function () {
     scrolledTo.push(this);
+    textAtLastScroll = page.textContent;
+    if (turnsWheel) page.dispatchEvent(new Event("wheel", { bubbles: true }));
   };
   for (const step of steps) {
     scrolledTo = [];
+    textAtLastScroll = null;
+    turnsWheel = step.wheel === true;
+    const answers = Promise.withResolvers<void>();
+    answersHeld = step.leaveTo === undefined ? null : answers.promise;
     dom.window.location.hash = step.hash;
     const deadline = Date.now() + DEADLINE_MS;
     const shown = async (selector: string): Promise<Field> => {
@@ -71,6 +83,26 @@ async function main(): Promise<void> {
         await turn();
       }
     };
+    if (step.leaveTo !== undefined) {
+      const until = async (met: () => boolean, what: string) => {
+        while (!met()) {
+          if (Date.now() > deadline) throw new Error(`${step.hash} never ${what}`);
+          await Bun.sleep(1);
+        }
+      };
+      await until(() => scrolledTo.length > 0, "scrolled");
+      const left = scrolledTo[0]!;
+      const anchor = `#${left.parentElement!.id}`;
+      page.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      dom.window.location.hash = step.leaveTo;
+      await until(() => !left.isConnected, `left for ${step.leaveTo}`);
+      scrolledTo = [];
+      textAtLastScroll = null;
+      dom.window.location.hash = step.hash;
+      await until(() => page.querySelector(anchor) !== null, "came back");
+      answersHeld = null;
+      answers.resolve();
+    }
     for (const selector of step.press ?? []) {
       const pressed = await shown(selector);
       // happy-dom follows no link drawn in an SVG, so its address is opened as a browser would.
@@ -103,7 +135,7 @@ async function main(): Promise<void> {
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(page.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(page.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
     const links = Array.from(page.querySelectorAll("a[href][aria-label]"), (e) => ({ name: e.getAttribute("aria-label") ?? "", href: e.getAttribute("href") ?? "" }));
-    out.push({ text: page.textContent ?? "", found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? "") });
+    out.push({ text: page.textContent ?? "", found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? ""), textAtLastScroll });
   }
   await printReport(out);
 }
