@@ -605,6 +605,22 @@ describe("the requests a poll makes for the base branch alone", () => {
     expect((await poll()).own).toEqual(["history"]);
   });
 
+  test("are the same after a lost row, for a base that stays green and one that stays red", async () => {
+    const lose = (): void => withStore((store) => store.mirror.putSyncRow({ ...row()!, resume: null, fullPassAt: null }));
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    for (let index = 0; index < BASE_HISTORY_COMMITS; index += 1) base.push({ oid: `other${index}`, runs: [pass(11, { name: "other" })] });
+    base.push({ oid: "red", runs: [fail(11)] });
+    lose();
+    for (let turn = 0; turn < 8; turn += 1) await poll();
+    expect((await poll()).own).toEqual(["history", ["red"]]);
+    base.push({ oid: "green", runs: [pass(clock + 1)] });
+    await poll();
+    expect(held().map(({ next }) => next)).toEqual(["green", "green"]);
+    expect((await poll()).own).toEqual(["history"]);
+  });
+
   test("are one a poll for a newest commit with more suites than the history gives, which may hide one", async () => {
     merge(1, Array.from({ length: 31 }, (_, at) => pass(-60, { workflow: `W${at}` })));
     await poll();
@@ -698,6 +714,67 @@ describe("a check that no longer runs", () => {
     expect(isGone()).toEqual([false]);
     land(BASE_HISTORY_COMMITS - 5);
     await settle();
+    expect(isGone()).toEqual([true]);
+  });
+
+  /** Merges a pull request of this many commits by a merge commit, which brings them into the history. */
+  const mergeWith = (count: number): void => {
+    const parent = base.at(-1)!.oid;
+    for (let index = 0; index < count; index += 1) base.push({ oid: `work${base.length}`, runs: [fail(clock + 1, GONE)], ...(index === 0 ? { parent } : {}) });
+    base.push({ oid: `g${base.length}`, runs: [pass(clock + 1)], parent });
+  };
+
+  test("stays open while merge commits leave fewer than 10 of the branch's own commits in the history, and ends with the tenth", async () => {
+    mergeWith(BASE_HISTORY_COMMITS - 1);
+    await settle(3);
+    expect(isGone()).toEqual([false]);
+    land(8);
+    await settle(3);
+    expect(isGone()).toEqual([false]);
+    land(1);
+    await settle(1);
+    expect(isGone()).toEqual([true]);
+  });
+
+  test("ends after 10 merges of 4 commits each, not after 9", async () => {
+    for (let count = 0; count < 9; count += 1) mergeWith(4);
+    await settle();
+    expect(isGone()).toEqual([false]);
+    mergeWith(4);
+    await settle(1);
+    expect(isGone()).toEqual([true]);
+  });
+
+  test("is held open for a day at most by a check that never ends", async () => {
+    land(BASE_HISTORY_COMMITS - 1);
+    base.at(-1)!.running = true;
+    await poll();
+    land(1);
+    await settle(7);
+    clock += 23 * 60 - 5 * 8;
+    await poll();
+    expect(isGone()).toEqual([false]);
+    clock += 60;
+    await poll();
+    expect(isGone()).toEqual([true]);
+    const events = eventCount();
+    land(2);
+    expect(await settle(2)).toEqual([0, 0]);
+    expect(eventCount()).toBe(events);
+  });
+
+  test("stays open while the history holds commits that an older build dealt with, whose row does not say what ran there", async () => {
+    land(BASE_HISTORY_COMMITS - 1);
+    await settle();
+    withStore((store) => {
+      const { branch, checked, places, results, running, unread, searches } = JSON.parse(row()!.resume!);
+      store.mirror.putSyncRow({ ...row()!, resume: JSON.stringify({ branch, checked, places, results, running, unread, searches }) });
+    });
+    land(BASE_HISTORY_COMMITS - 1);
+    await settle();
+    expect(isGone()).toEqual([false]);
+    land(1);
+    await settle(1);
     expect(isGone()).toEqual([true]);
   });
 

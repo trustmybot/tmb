@@ -24,14 +24,26 @@ const down: Answer = { sent: true, status: 502, headers: {}, body: "{}" };
 /** The branch, the oldest commit first. */
 let branch: Commit[];
 let clock: number;
+/** When the merged pull request last changed: a change makes the next poll ask for the history of a branch it did not read before. */
+let pullChangedAt: number;
 /** Whether the remote refuses this read of some commits' checks. */
 let isRefused: (commits: string[]) => boolean;
-/** The last failure of each run of failures that ended as its check no longer ran, by the model. */
-let goneAfter: Set<string>;
+/** What the model knows beside the branch, by the failure's id. */
+let known: {
+  /** The failures that ended as their check no longer ran, each with the last one that ended with it. */
+  gone: Map<string, Placed>;
+  /** Up to which commit, by its place on the branch, a lost row left the order to a failure not known. */
+  unorderedTo: Map<string, number>;
+  /** The pass that had ended a failure when the row was lost. */
+  endedBy: Map<string, Placed>;
+  /** The failures from before a first read. */
+  past: Set<string>;
+};
 
 beforeEach(() => {
   set("base_branch", "dev");
-  [branch, clock, isRefused, goneAfter] = [[], 0, () => false, new Set()];
+  [branch, clock, pullChangedAt, isRefused] = [[], 0, 0, () => false];
+  known = { gone: new Map(), unorderedTo: new Map(), endedBy: new Map(), past: new Set() };
 });
 
 const land = (oid: string, ...results: Result[]): void => void branch.push({ oid, results });
@@ -78,7 +90,7 @@ const PULL = {
 async function poll(minutes = 5): Promise<void> {
   clock += minutes;
   const now = new Date(minute(clock));
-  const lists = recordedAsk([["/pulls?", json([PULL])], ["repos/", json([])]]);
+  const lists = recordedAsk([["/pulls?", json([{ ...PULL, updated_at: minute(pullChangedAt) }])], ["repos/", json([])]]);
   const history = () => ({ ref: { target: { history: { nodes: branch.slice(-BASE_HISTORY_COMMITS).map(nodeOf).reverse() } } } });
   const ask: Ask = async (request: Request) => {
     if (request.graphql === undefined) return lists.ask(request);
@@ -110,7 +122,7 @@ function told(): string[] {
       .map((line) => {
         const pass = /the check "(\w+)" passes again on commit "(\w+)"/.exec(line);
         if (pass !== null) return `${pass[1]} passes on ${pass[2]}`;
-        const gone = new RegExp(`the check "(\\w+)" has not run on the branch's newest ${BASE_HISTORY_COMMITS} commits`).exec(line);
+        const gone = /the check "(\w+)" has not run on the commits read after its last failure, at least 10, and no pass was seen/.exec(line);
         if (gone !== null) return `${gone[1]} has not run`;
         return `fails: ${store.failedChecks.getFailedCheck(/failed check (\w+) /.exec(line)![1]!)!.remoteId}`;
       });
@@ -158,6 +170,59 @@ describe.each([["lost", null], ["unreadable", "{"]])("with the row of the places
     expect(await pollAndTell()).toEqual([]);
     land("n3", passes(19));
     expect(await pollAndTell()).toEqual(["test passes on n3"]);
+  });
+});
+
+describe("a later failure that passed since, whose order to an older one the row alone knew", () => {
+  /** `test` failed on m2 and was told; then 58 commits land unread, among them f2, where it fails, and p2, where it passes. */
+  const landUnread = (): void => {
+    landPasses(20, 7, "nightly");
+    land("f2", fails(8, ["b"]));
+    landPasses(10, 8, "nightly");
+    land("p2", passes(9));
+    landPasses(26, 9, "nightly");
+  };
+  const ends = (): [string, string | null][] => allFailedChecks().map(({ headCommit, nextPass }): [string, string | null] => [headCommit, nextPass?.commit ?? null]).sort();
+  beforeEach(async () => {
+    land("m1", passes(-60));
+    expect(await pollAndTell()).toEqual([]);
+    land("m2", fails(6));
+    expect(await pollAndTell()).toEqual(["fails: m2 test 6"]);
+  });
+
+  const lost: [string, () => Promise<void>][] = [
+    ["the row is lost", async () => loseRow()],
+    ["the row is unreadable", async () => loseRow("{")],
+    [
+      "base_branch changed away and back",
+      async () => {
+        const dev = branch;
+        set("base_branch", "main");
+        branch = [{ oid: "other", results: [passes(7)] }];
+        pullChangedAt = clock + 1;
+        await poll();
+        expect(withStore((store) => store.mirror.syncRows(REMOTE).find(({ list }) => list === BASE_FAILURES_ROW)!.resume)).toStartWith('{"branch":"main"');
+        set("base_branch", "dev");
+        branch = dev;
+      },
+    ],
+  ];
+  test.each(lost)("is not told once %s, ends by its pass, and the older one ends by a pass on a later commit alone", async (_, lose) => {
+    await lose();
+    landUnread();
+    for (let turn = 0; turn < 8; turn += 1) expect(await pollAndTell()).toEqual([]);
+    expect(ends()).toEqual([["f2", "p2"], ["m2", null]]);
+    land("n1", passes(clock + 1, "nightly"));
+    expect(await pollAndTell()).toEqual([]);
+    // Lost once more, the record still knows that the order of p2 is not known.
+    await lose();
+    expect(await pollAndTell()).toEqual([]);
+    expect(ends()).toEqual([["f2", "p2"], ["m2", null]]);
+    land("n2", passes(clock + 1));
+    expect(await pollAndTell()).toEqual(["test passes on n2"]);
+    expect(ends()).toEqual([["f2", "p2"], ["m2", "n2"]]);
+    land("n3", fails(clock + 1));
+    expect(await pollAndTell()).toEqual([`fails: n3 test ${clock - 4}`]);
   });
 });
 
@@ -281,19 +346,51 @@ const inOrder = (check: string): Placed[] =>
     .flatMap(({ oid, results }, place) => results.filter((result) => result.check === check).map((result) => ({ ...result, id: runId(oid, result), commit: oid, place })))
     .sort((a, b) => a.place - b.place || a.at - b.at);
 
-/** The runs of failures in that order, each up to the pass that ends it, or to the last one before its check no longer ran. */
+const isAfter = (a: Placed, b: Placed): boolean => a.place > b.place || (a.place === b.place && a.at > b.at);
+
+/** The pass that ends a failure: the first after it on a commit whose order to it is known, null for none. */
+function passAfter(failure: Placed): Placed | null {
+  const from = known.unorderedTo.get(failure.id) ?? -1;
+  const next = inOrder(failure.check).find((result) => result.isPass && result.place > from && isAfter(result, failure));
+  const held = known.endedBy.get(failure.id);
+  return held !== undefined && (next === undefined || isAfter(next, held)) ? held : (next ?? null);
+}
+
+/** The runs of failures of a check, each up to the pass that ends it, or to the last one before its check no longer ran: in the order of their ends, the one that stands last. */
 function stretchesOf(check: string): ModelStretch[] {
-  const stretches: ModelStretch[] = [];
-  let failures: Placed[] = [];
-  for (const result of inOrder(check)) {
-    if (!result.isPass) failures.push(result);
-    const isGone = goneAfter.has(result.id);
-    if (failures.length > 0 && (result.isPass || isGone)) {
-      stretches.push({ failures, pass: isGone ? null : result, isGone });
-      failures = [];
-    }
+  const stretches = new Map<string, ModelStretch & { end: Placed | null }>();
+  for (const failure of inOrder(check).filter(({ isPass }) => !isPass)) {
+    const gone = known.gone.get(failure.id);
+    const pass = gone === undefined ? passAfter(failure) : null;
+    const end = gone ?? pass;
+    const stretch = stretches.get(end?.id ?? "");
+    if (stretch === undefined) stretches.set(end?.id ?? "", { failures: [failure], pass, isGone: gone !== undefined, end });
+    else stretch.failures.push(failure);
   }
-  return failures.length === 0 ? stretches : [...stretches, { failures, pass: null, isGone: false }];
+  return [...stretches.values()].sort((a, b) => (a.end === null || b.end === null ? Number(a.end === null) - Number(b.end === null) : isAfter(a.end, b.end) ? 1 : -1));
+}
+
+/** The place on the branch of the oldest commit that the history gives. */
+const oldestShown = (): number => Math.max(branch.length - BASE_HISTORY_COMMITS, 0);
+
+/**
+ * What the lost row takes from the model, by what the record holds then. The order of a failure on a commit that the history no longer gives to the
+ * commits it gives is not known, up to the first that the record names as a later one; one that had ended keeps its end. With no failure
+ * held nothing says that the branch was read before, so what failed before the next poll is past but on the newest commit.
+ */
+function forget(): void {
+  const held = allFailedChecks();
+  const named = new Set(held.flatMap(({ headCommit, nextPass, lastPass }) => [headCommit, nextPass?.commit, lastPass?.commit]));
+  const results = Object.keys(WORKFLOWS).flatMap(inOrder);
+  if (held.length === 0) for (const { id, isPass, commit } of results) if (!isPass && commit !== branch.at(-1)!.oid) known.past.add(id);
+  for (const { remoteId, nextPass, noPass } of held) {
+    const failure = results.find(({ id }) => id === remoteId)!;
+    if (noPass || failure.place >= oldestShown()) continue;
+    if (nextPass !== null) known.endedBy.set(remoteId, results.find(({ check, commit, isPass, at }) => isPass && check === failure.check && commit === nextPass.commit && minute(at) === nextPass.at)!);
+    const from = Math.max(failure.place, known.unorderedTo.get(remoteId) ?? -1);
+    const later = nextPass !== null ? -1 : branch.findIndex(({ oid }, place) => place >= oldestShown() && place > from && named.has(oid));
+    known.unorderedTo.set(remoteId, Math.max(from, (later === -1 ? branch.length : later) - 1));
+  }
 }
 
 /**
@@ -304,8 +401,10 @@ function isQuiet(check: string, { failures }: ModelStretch): boolean {
   const [first] = failures as [Placed];
   const held = new Set(allFailedChecks().map(({ remoteId }) => remoteId));
   const hadPassed = inOrder(check).findIndex(({ isPass }) => isPass) === 0;
-  const alike = stretchesOf(check).filter(({ failures: earlier, pass }, index) => {
-    if (pass === null || pass.place > first.place || (pass.place === first.place && pass.at > first.at) || (index === 0 && !hadPassed)) return false;
+  const stretches = stretchesOf(check);
+  const own = stretches.findIndex((each) => each.failures[0]!.id === first.id);
+  const alike = stretches.slice(0, own).filter(({ failures: earlier, pass }, index) => {
+    if (pass === null || (index === 0 && !hadPassed)) return false;
     const wait = first.at - pass.at;
     return wait >= 0 && wait <= 14 * 24 * 60 && failures.every(({ tests }) => tests.every((name) => earlier.some((each) => held.has(each.id) && each.tests.includes(name))));
   });
@@ -315,24 +414,24 @@ function isQuiet(check: string, { failures }: ModelStretch): boolean {
 /** What a planner that hears after each poll is told of one check. */
 class Model {
   private readonly seen = new Set<string>();
-  private readonly past = new Set<string>();
   /** The failures told since the last pass that was told. A test counts as told for the run of failures it was told in alone, as a session that opened since heard of no earlier one. */
   private standing: Placed[] = [];
 
   constructor(private readonly check: string) {}
 
   hears(): string[] {
-    const newest = inOrder(this.check).at(-1);
-    if (newest !== undefined && !newest.isPass && newest.place < branch.length - BASE_HISTORY_COMMITS) goneAfter.add(newest.id);
+    const standing = stretchesOf(this.check).find(({ pass, isGone }) => pass === null && !isGone)?.failures ?? [];
+    const isShown = inOrder(this.check).some(({ place }) => place >= oldestShown());
+    if (!isShown && standing.every(({ id }) => (known.unorderedTo.get(id) ?? -1) < oldestShown())) for (const { id } of standing) known.gone.set(id, standing.at(-1)!);
     const stretches = stretchesOf(this.check);
     const lines: string[] = [];
     const now: Placed[] = [];
     const isNew = (failure: Placed): boolean => !this.seen.has(failure.id);
-    for (const { failures, pass } of stretches) for (const failure of failures) if (isNew(failure) && pass !== null) this.past.add(failure.id);
+    for (const { failures, pass } of stretches) for (const failure of failures) if (isNew(failure) && pass !== null) known.past.add(failure.id);
     const isTold = (failure: Placed): boolean => this.standing.some(({ id }) => id === failure.id);
     // One that was told before it looked flaky stays told.
     const heard = stretches.filter((stretch) => stretch.failures.some(isTold) || !isQuiet(this.check, stretch));
-    const red = heard.find(({ pass, isGone }) => pass === null && !isGone)?.failures ?? [];
+    const red = heard.find(({ pass, isGone }) => pass === null && !isGone)?.failures.filter(({ id }) => !known.past.has(id)) ?? [];
     const tell = (failure: Placed): void => {
       this.standing.push(failure);
       now.push(failure);
@@ -345,7 +444,7 @@ class Model {
     // The attempts on one commit are one line, which names the newest.
     lines.push(...now.filter(({ commit, at }) => !now.some((other) => other.commit === commit && other.at > at)).map(({ id }) => `fails: ${id}`));
     if (red.length === 0 && this.standing.length > 0) {
-      const { pass } = heard.findLast(({ failures }) => failures.some(({ id }) => !this.past.has(id)))!;
+      const { pass } = heard.findLast(({ failures }) => failures.some(({ id }) => !known.past.has(id)))!;
       lines.push(pass === null ? `${this.check} has not run` : `${this.check} passes on ${pass.commit}`);
       this.standing = [];
     }
@@ -353,6 +452,18 @@ class Model {
     return lines;
   }
 }
+
+/** The lines that are wrong by the whole branch, whatever the row had known: of a failure that a later pass had ended, of a pass that a failure came after, or that a check has not run which did. */
+const wrongLines = (lines: readonly string[]): string[] =>
+  lines.filter((line) =>
+    Object.keys(WORKFLOWS).some((check) => {
+      const results = inOrder(check);
+      const failure = results.find(({ id }) => line === `fails: ${id}`);
+      if (failure !== undefined) return results.some((result) => result.isPass && isAfter(result, failure));
+      if (line.startsWith(`${check} passes on `)) return !results.at(-1)!.isPass;
+      return line === `${check} has not run` && results.some(({ place }) => place >= oldestShown());
+    }),
+  );
 
 /** The red stretches as the record gives them, by the remote's ids. */
 const recordedStretches = (): string[] =>
@@ -435,10 +546,10 @@ describe("random histories", () => {
         landPasses(count, clock + 1, check);
         log.push(`${count} commits up to ${branch.at(-1)!.oid} pass ${check}`);
       }
-      // With no failure held, nothing says that the branch was read before; with one whose commit left the history, less is told than the model says.
-      const held = allFailedChecks();
-      const isShown = held.filter(({ nextPass, noPass }) => nextPass === null && !noPass).every(({ headCommit }) => branch.slice(-BASE_HISTORY_COMMITS).some(({ oid }) => oid === headCommit));
-      if (random() < 0.4 && held.length > 0 && isShown) {
+      if (random() < 0.4) {
+        forget();
+        // With no failure held the branch is read again only with a poll's batched ask.
+        pullChangedAt = clock + 1;
         loseRow(random() < 0.5 ? null : "{");
         log.push("  the row is lost");
       }
@@ -447,6 +558,7 @@ describe("random histories", () => {
       const expected = models.flatMap((model) => model.hears()).sort();
       log.push(`  told: ${lines.join("; ")}`);
       const state = `seed ${seed}\n${log.join("\n")}`;
+      expect({ state, wrong: wrongLines(lines) }).toEqual({ state, wrong: [] });
       expect({ state, lines: lines.sort(), stretches: recordedStretches() }).toEqual({ state, lines: expected, stretches: modelStretches() });
     }
   });

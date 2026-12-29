@@ -17,14 +17,17 @@ function placesRecorded(recorded: readonly FailedCheck[]): Map<string, number> {
 }
 
 /**
- * After a lost row: the newest of these commits, the newest first, that may be older than a failure whose own commit is not among them; those
- * before it are older than it. A commit that the record names with a later place than the failure's shows that it and all newer ones are
- * newer. Null when all are, or when the failure's commit is among them.
+ * After a lost row: the newest of these commits, the newest first, whose order to a failure whose own commit is not among them is not known; nor
+ * is that of those older than it. A commit that the record names with a later place than the failure's shows that it and all newer ones are
+ * newer, but not one up to the place the record keeps as not ordered either. For a failure that ended it is the newest of all, as its end is known
+ * and nothing found now can change it. Null when all are newer, or when the failure's commit is among them.
  */
-export function newestUnplaced(failure: Pick<FailedCheck, "headCommit" | "commitPlace">, commits: readonly BaseCommit[], recorded: readonly FailedCheck[]): string | null {
+export function newestUnordered(failure: Pick<FailedCheck, "headCommit" | "commitPlace" | "nextPass" | "nextPassPlace">, commits: readonly BaseCommit[], recorded: readonly FailedCheck[]): string | null {
   if (commits.some(({ commit }) => commit === failure.headCommit)) return null;
+  if (failure.nextPass !== null) return commits[0]?.commit ?? null;
   const places = placesRecorded(recorded);
-  const oldestNewer = commits.findLastIndex(({ commit }) => (places.get(commit) ?? -Infinity) > (failure.commitPlace ?? 0));
+  const from = Math.max(failure.commitPlace ?? 0, failure.nextPassPlace ?? 0);
+  const oldestNewer = commits.findLastIndex(({ commit }) => (places.get(commit) ?? -Infinity) > from);
   return commits[oldestNewer + 1]?.commit ?? null;
 }
 

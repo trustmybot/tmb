@@ -37,8 +37,11 @@ export type NewFailedCheck = {
   failures?: readonly string[];
 };
 
-/** How many of a base branch's newest commits the syncer reads the checks of, as what a planner is told says. */
-const BASE_COMMITS_READ = 50;
+/**
+ * On how many commits after its newest failure a check of a base branch must be seen not to have run before it counts as gone: enough that one a path
+ * filter skips on a few commits does not, and few enough to be reached where merge commits bring the commits of their pull requests into the history read.
+ */
+const GONE_AFTER_COMMITS = 10;
 
 /** A base branch of a repository on a remote, named by the remote's text, host/owner/name. */
 export type RemoteBranch = { remote: string; branch: string };
@@ -93,7 +96,7 @@ export type FailedCheck = Omit<NewFailedCheck, "past" | "failures" | "workflow">
     pullRequestId: string | null;
     /** The base branch it ran on, or that its merge queue merges into; null for one on a pull request. */
     branch: string | null;
-    /** The places on the base branch (BranchPosition) of its commit and of those of its next and last pass; null where not known, and for one that ran elsewhere. With `noPass` on a base branch the next one's is that of the last failure of its red stretch. */
+    /** The places on the base branch (BranchPosition) of its commit and of those of its next and last pass; null where not known, and for one that ran elsewhere. With `noPass` on a base branch the next one's is that of the last failure of its red stretch. With no next pass and no `noPass` it is that of the newest commit whose order to this failure is not known (recordUnordered). */
     commitPlace: number | null;
     nextPassPlace: number | null;
     lastPassPlace: number | null;
@@ -154,19 +157,31 @@ export const passesHeldBy = ({ nextPass, nextPassPlace, lastPass, lastPassPlace 
   ...(lastPass === null ? [] : [{ ...lastPass, place: lastPassPlace }]),
 ];
 
-/** The red stretches of these failures on base branches, those of one check in the order of its branch: failures with the same first pass after them, of all the passes its failures hold, have none between them. Those that ended as their check no longer ran are one with none but each other. */
+/**
+ * The first pass after a failure on a base branch: the one it holds, else the nearest of these, but for those on commits whose order to it is not known
+ * (recordUnordered).
+ */
+function firstPassAfter(failure: FailedCheck, passes: readonly BranchPass[]): BranchPass | null {
+  if (failure.nextPass !== null) return { ...failure.nextPass, place: failure.nextPassPlace };
+  const own = positionOf(failure);
+  const from = endWithoutPassAt(failure.nextPassPlace);
+  return passesAroundOnBranch(failure.nextPassPlace !== null && compareOnBranch(from, own) > 0 ? from : own, passes).nextPass;
+}
+
+/** The red stretches of these failures on base branches, those of one check in the order of their ends, the one that stands last: failures with the same first pass after them have none between them. Those that ended as their check no longer ran are one with none but each other. */
 function redStretches(failures: readonly FailedCheck[]): RedStretchFailures[] {
   return [...Map.groupBy(failures, ({ repoId, branch, workflow, name }) => JSON.stringify([repoId, branch, workflow, name])).values()].flatMap((held) => {
     const passes = held.flatMap(passesHeldBy);
-    const stretches: RedStretchFailures[] = [];
+    const stretches = new Map<string, RedStretchFailures>();
     for (const failure of held.toSorted((a, b) => compareOnBranch(positionOf(a), positionOf(b)) || (a.id < b.id ? -1 : 1))) {
-      const pass = failure.noPass ? null : passesAroundOnBranch(positionOf(failure), passes).nextPass;
+      const pass = failure.noPass ? null : firstPassAfter(failure, passes);
       const end = failure.noPass ? endWithoutPassAt(failure.nextPassPlace) : pass;
-      const last = stretches.at(-1);
-      if (last !== undefined && (last.end === null || end === null ? last.end === end : compareOnBranch(last.end, end) === 0)) last.failures.push(failure);
-      else stretches.push({ failures: [failure], pass, end });
+      const key = end === null ? "" : `${end.place ?? 0} ${Date.parse(end.at!)}`;
+      const stretch = stretches.get(key);
+      if (stretch === undefined) stretches.set(key, { failures: [failure], pass, end });
+      else stretch.failures.push(failure);
     }
-    return stretches;
+    return [...stretches.values()].sort((a, b) => (a.end === null || b.end === null ? Number(a.end === null) - Number(b.end === null) : compareOnBranch(a.end, b.end)));
   });
 }
 
@@ -278,7 +293,7 @@ export function copiedFrom(db: Database, table: "failed_checks" | "passed_checks
 
 export class FailedCheckRepository {
   /** The one order of a check's results on a base branch, for the syncer, which finds the passes by it, and what planners are told of a check that no longer runs there. */
-  readonly onBranch = { compare: compareOnBranch, passesAround: passesAroundOnBranch, passesHeldBy, endWithoutPassAt, commitsRead: BASE_COMMITS_READ };
+  readonly onBranch = { compare: compareOnBranch, passesAround: passesAroundOnBranch, passesHeldBy, endWithoutPassAt, goneAfterCommits: GONE_AFTER_COMMITS };
 
   constructor(private readonly log: EventLog) {}
 
@@ -439,8 +454,15 @@ export class FailedCheckRepository {
   /** Ends failures of one check on a base branch, all those that stand, as the check no longer runs there: no pass of it is known. */
   endWithoutPass(actor: Actor, ids: readonly string[]): void {
     this.log.transaction(() => {
-      const places = ids.map((id) => this.getFailedCheck(id)!.commitPlace ?? 0);
+      const places = ids.map((id) => this.getFailedCheck(id)!).map(({ commitPlace, nextPassPlace }) => Math.max(commitPlace ?? 0, nextPassPlace ?? 0));
       for (const id of ids) this.log.update(actor, "failed_check", id, { no_pass: 1, next_pass_place: Math.max(...places) });
+    });
+  }
+
+  /** Keeps that the order of a standing failure on a base branch to the commits up to the one at `place` is not known: no pass on those ends it. */
+  recordUnordered(actor: Actor, id: string, place: number): void {
+    this.log.transaction(() => {
+      if (this.getFailedCheck(id)!.nextPassPlace !== place) this.log.update(actor, "failed_check", id, { next_pass_place: place });
     });
   }
 

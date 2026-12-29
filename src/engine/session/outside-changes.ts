@@ -621,12 +621,12 @@ function failedCheckNamed({ id, name, conclusion, failures }: FailedCheck): stri
 /** A failed check's page in a line. */
 const checkLink = ({ url }: FailedCheck): string => (url === null ? "no link" : quoted(url, LINK_MAX));
 
-/** That a check is not among those of the newest commits of its base branch: what was seen, as it may run rarely. */
-const notRun = (store: Store): string => `not run on the branch's newest ${store.failedChecks.onBranch.commitsRead} commits`;
+/** That checks which failed on a base branch ran on none of the later commits read: what was seen, as they may run rarely. */
+const notRun = (store: Store, checks = 1): string => `not run on the commits read after ${checks === 1 ? "its last failure" : "their last failures"}, at least ${store.failedChecks.onBranch.goneAfterCommits}`;
 
 /** How a failure ended as the end of a phrase: the later pass of its check, or on a base branch that it no longer runs; nothing when neither is read. */
 const endedSince = (store: Store, { nextPass, noPass, ranOn }: FailedCheck): string =>
-  nextPass !== null ? `, passed since on commit ${quoted(nextPass.commit)}` : ranOn === "base_branch" && noPass ? `, ${notRun(store)} since` : "";
+  nextPass !== null ? `, passed since on commit ${quoted(nextPass.commit)}` : ranOn === "base_branch" && noPass ? `, ${notRun(store)}` : "";
 
 /** That a red stretch looks flaky, as the end of a phrase; nothing for one that does not. */
 const looksFlaky = (stretch: JudgedStretch | undefined): string =>
@@ -747,7 +747,7 @@ function endsLine(store: Store, events: readonly StoredEvent[]): string {
   const [first] = checks as [FailedCheck];
   const ends = checks.map((check) => endedBy(store, check));
   const isOne = checks.length === 1;
-  const [how, read] = [isGone(events[0]!) ? `${isOne ? "has" : "have"} ${notRun(store)}, and no pass was seen` : `${isOne ? "passes" : "pass"} again on commit ${quoted(events[0]!.data.next_pass_commit)}`, `read by tmb's syncer at ${events.at(-1)!.at}`];
+  const [how, read] = [isGone(events[0]!) ? `${isOne ? "has" : "have"} ${notRun(store, checks.length)}, and no pass was seen` : `${isOne ? "passes" : "pass"} again on commit ${quoted(events[0]!.data.next_pass_commit)}`, `read by tmb's syncer at ${events.at(-1)!.at}`];
   if (isOne) {
     const { ended, others } = ends[0]!;
     const also = others === 0 ? "" : `, and ${others} other ${others === 1 ? "failure" : "failures"} of it since the last pass`;

@@ -193,7 +193,7 @@ class ThreadReader {
     const branch = repo === null ? check.branch! : `${check.branch} of ${repo}`;
     if (check.ranOn === "base_branch") {
       const changed: CheckedBranch = { kind: "base_branch", title: branch, url: isPass || isGone ? null : check.url };
-      if (isGone) return { changed, text: goneCheckSentence(check.name, this.store.failedChecks.onBranch.commitsRead) };
+      if (isGone) return { changed, text: goneCheckSentence(check.name, this.store.failedChecks.onBranch.goneAfterCommits) };
       return { changed, text: branchCheckSentence(check.name, { ranOn: check.ranOn, branch, hasPullRequests: false }, isPass) };
     }
     const tied = this.store.failedChecks.pullRequestsTiedTo(check.id);
