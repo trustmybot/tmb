@@ -1,13 +1,13 @@
 // One filter by a wheel picker, or two a reader narrows together, behind one button that names each and says what is
-// chosen in words. It opens a popover with a wheel picker per filter. Two are dependent filters: turning one leaves the
-// other only the values that occur with it, at once. While the popover is open the choice is held in it: a click outside,
-// Enter, its own button or the focus leaving it applies the choice in one change, and Escape drops it. The popover stands
-// under the button's left edge, or under its right edge when the window has no room for that; it is placed as it opens
-// and as the window is resized.
+// chosen in words. It opens a popover with a wheel picker per filter, which loops past both ends. Two are dependent
+// filters: turning one leaves the other only the values that occur with it, at once. While the popover is open the
+// choice is held in it: a click outside, Enter, its own button or the focus leaving it applies the choice in one
+// change, and Escape drops it. The popover stands under the button's left edge, or under its right edge when the window
+// has no room for that; it is placed as it opens and as the window is resized.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { type CSSProperties, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
-import { useLeaving, useOpened, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
+import { loopRows, useLeaving, useOpened, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
 import { ANY_VALUE, anyName, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
 import { chosenLook, FILTER_TRIGGER, filterName, Mark, markOf } from './FilterMenu.tsx';
 import { IconTrigger } from './IconMenu.tsx';
@@ -71,14 +71,16 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
     setOpen(true);
   };
 
-  const wheel = (field: FilterField, takesFocus: boolean) => {
+  const wheelOf = (field: FilterField) => {
     const options = occurringOptions(rows, narrowing, drafted, field);
     const chosen = valuesOf(field, drafted);
     const at = chosen.length === 1 ? 1 + options.findIndex(({ value }) => value === chosen[0]) : 0;
     const markFor = (value: string | null) => field.mark && <Mark>{markOf(field, value)}</Mark>;
     const items = [{ key: ANY_VALUE, label: anyName(field), mark: markFor(null), after: false }, ...options.map(({ value, name }) => ({ key: value, label: name, title: name, mark: markFor(value), after: false }))];
-    return <WheelPicker key={field.key} label={field.label} takesFocus={takesFocus} items={items} at={at} onTurn={(to) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value })} />;
+    return { field, items, at, onTurn: (to: number) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value }) };
   };
+  const wheels = open ? fields.map(wheelOf) : [];
+  const rowsShown = loopRows(wheels.map(({ items }) => items.length));
 
   const TriggerIcon = first.icon;
   const dialogName = second ? `Filter by ${wheelsName(fields).toLowerCase()}` : filterName(first);
@@ -118,6 +120,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
       {open && (
         <WheelPickerWindow
           name={dialogName}
+          rows={rowsShown}
           staysOnPress
           onEnter={() => {
             keep();
@@ -133,7 +136,9 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
               {label}
             </span>
           ))}
-          {fields.map((field) => wheel(field, field === first))}
+          {wheels.map(({ field, ...wheel }) => (
+            <WheelPicker key={field.key} label={field.label} rows={rowsShown} takesFocus={field === first} {...wheel} />
+          ))}
           <div className="tmb-filter-pair-foot">
             <p role="status" data-filter-pair-chosen="" className="flex min-w-0 items-center gap-1.5">
               <CheckIcon size={12} aria-hidden="true" className="shrink-0" />

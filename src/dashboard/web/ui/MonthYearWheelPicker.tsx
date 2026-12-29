@@ -1,52 +1,109 @@
 // The calendar's small wheel picker windows: a month or a quarter beside a year, or one list of ranges. Each wheel
 // picker is scrolled by mouse wheel, trackpad, touch or the arrow keys and holds the item in its middle band. The
 // calendar follows a month once its wheel picker rests or closes; a range or a quarter is picked by a click on it or Enter.
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+// The filters' menus use the same wheel picker and window, looping past both ends.
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf } from './days.ts';
 
 /** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
 const SETTLE_MS = 250;
 
+/** How many rows a menu of looping wheel pickers shows, and how many when one of its wheel pickers has fewer options than that. */
+const LOOP_ROWS = 5;
+const LOOP_ROWS_FEW = 3;
+
+/** How many rows a looping wheel picker repeats above and below its options: enough for one turn, since the scroll place moves back to the options only as it rests or nears an end. */
+const REPEATED_ROWS = 30;
+
+/** The rows a menu of looping wheel pickers shows, from how many options each has, so that none is seen twice at once. */
+export const loopRows = (optionCounts: readonly number[]) => (optionCounts.every((count) => count >= LOOP_ROWS) ? LOOP_ROWS : LOOP_ROWS_FEW);
+
+const wrapped = (index: number, count: number) => ((index % count) + count) % count;
+
 /** `key` tells apart two items of one label; `title` is the whole label of an item its wheel picker may cut short; `mark` is drawn before the label, which says it in words. */
 export type WheelPickerItem = { label: string; after: boolean; key?: string; title?: string; mark?: ReactNode };
 
-/** `onTurn` hears each item that reaches the band; `onPick`, when given, takes a click in its place. */
-export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPick = onTurn }: { label: string; items: readonly WheelPickerItem[]; at: number; takesFocus?: boolean; onTurn: (index: number) => void; onPick?: (index: number) => void }) {
+/**
+ * `onTurn` hears each item that reaches the band; `onPick`, when given, takes a click in its place. With `rows`, the
+ * number its window shows, it loops when it has as many items: rows for the eye only repeat the items past both ends.
+ */
+export function WheelPicker({ label, items, at, rows, takesFocus = false, onTurn, onPick = onTurn }: { label: string; items: readonly WheelPickerItem[]; at: number; rows?: number; takesFocus?: boolean; onTurn: (index: number) => void; onPick?: (index: number) => void }) {
   const wheelPicker = useRef<HTMLDivElement>(null);
   const id = useId();
+  const loops = rows !== undefined && items.length >= rows;
+  const rowsAbove = loops ? REPEATED_ROWS : 0;
   const itemHeight = () => wheelPicker.current?.querySelector('[role="option"]')?.getBoundingClientRect().height ?? 0;
+  const rowInBand = () => Math.round(wheelPicker.current!.scrollTop / itemHeight());
   const inBand = () => {
-    const height = itemHeight();
-    return height === 0 ? at : Math.min(items.length - 1, Math.max(0, Math.round(wheelPicker.current!.scrollTop / height)));
+    if (itemHeight() === 0) return at;
+    return loops ? wrapped(rowInBand() - rowsAbove, items.length) : Math.min(items.length - 1, Math.max(0, rowInBand()));
   };
+  const place = () => {
+    wheelPicker.current!.scrollTop = (rowsAbove + at) * itemHeight();
+  };
+  useLayoutEffect(place, [loops, items.length]);
   useLayoutEffect(() => {
-    if (inBand() !== at) wheelPicker.current!.scrollTop = at * itemHeight();
+    if (inBand() !== at) place();
   }, [at]);
   useLayoutEffect(() => {
     if (takesFocus) wheelPicker.current?.focus({ preventScroll: true });
   }, [takesFocus]);
+
+  /** Moves the scroll place from a repeated row to the item it repeats, which looks the same. */
+  const leaveRepeatedRows = () => {
+    if (!loops || itemHeight() === 0) return;
+    const offset = rowsAbove + inBand() - rowInBand();
+    if (offset !== 0) wheelPicker.current!.scrollTop += offset * itemHeight();
+  };
+  const onScroll = () => {
+    const turnedTo = inBand();
+    if (turnedTo !== at) onTurn(turnedTo);
+    if (!loops) return;
+    const row = rowInBand();
+    if (row < rows || row >= 2 * REPEATED_ROWS + items.length - rows) leaveRepeatedRows();
+  };
   const onKeyDown = (e: ReactKeyboardEvent) => {
     const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: items.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    if (items[to]) onTurn(to);
+    const turnedTo = loops ? wrapped(to, items.length) : to;
+    if (items[turnedTo]) onTurn(turnedTo);
   };
+
+  const content = ({ label: name, mark }: WheelPickerItem) => (
+    <>
+      {mark}
+      {mark ? <span className="min-w-0 truncate">{name}</span> : name}
+    </>
+  );
+  const repeated = (firstIndex: number) =>
+    loops &&
+    Array.from({ length: REPEATED_ROWS }, (_, row) => {
+      const i = wrapped(firstIndex + row, items.length);
+      const item = items[i]!;
+      return (
+        <div key={`repeated ${firstIndex + row}`} aria-hidden="true" data-repeats-selected={i === at ? '' : undefined} title={item.title} data-marked={item.mark ? '' : undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
+          {content(item)}
+        </div>
+      );
+    });
   return (
-    <div ref={wheelPicker} role="listbox" aria-label={label} tabIndex={0} aria-activedescendant={`${id}-${at}`} className="tmb-wheel-picker" onScroll={() => inBand() !== at && onTurn(inBand())} onKeyDown={onKeyDown}>
+    <div ref={wheelPicker} role="listbox" aria-label={label} tabIndex={0} aria-activedescendant={`${id}-${at}`} className="tmb-wheel-picker" onScroll={onScroll} onScrollEnd={leaveRepeatedRows} onKeyDown={onKeyDown}>
+      {repeated(-REPEATED_ROWS)}
       {items.map((item, i) => (
         <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} title={item.title} data-marked={item.mark ? '' : undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
-          {item.mark}
-          {item.mark ? <span className="min-w-0 truncate">{item.label}</span> : item.label}
+          {content(item)}
         </div>
       ))}
+      {repeated(items.length)}
     </div>
   );
 }
 
 type Close = (returnFocus: boolean) => void;
 
-/** With `staysOnPress` a press outside leaves it open, for an opener that closes it by a rule of its own. */
-export function WheelPickerWindow({ name, onEnter, onClose, staysOnPress = false, children }: { name: string; onEnter: () => void; onClose: Close; staysOnPress?: boolean; children: ReactNode }) {
+/** With `staysOnPress` a press outside leaves it open, for an opener that closes it by a rule of its own; `rows` is how many rows its looping wheel pickers show. */
+export function WheelPickerWindow({ name, rows, onEnter, onClose, staysOnPress = false, children }: { name: string; rows?: number; onEnter: () => void; onClose: Close; staysOnPress?: boolean; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -67,7 +124,7 @@ export function WheelPickerWindow({ name, onEnter, onClose, staysOnPress = false
   };
 
   return (
-    <div ref={frame} role="dialog" aria-label={name} className="tmb-wheel-picker-window" onKeyDown={onKeyDown}>
+    <div ref={frame} role="dialog" aria-label={name} className="tmb-wheel-picker-window" style={rows === undefined ? undefined : ({ '--tmb-wheel-picker-rows': rows } as CSSProperties)} onKeyDown={onKeyDown}>
       {children}
     </div>
   );

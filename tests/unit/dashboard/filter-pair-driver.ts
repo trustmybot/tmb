@@ -11,7 +11,9 @@ export type PairEl = {
   click(): void;
 };
 
-export type WheelView = { label: string; items: string[]; /** Each item's tooltip, null where it has none. */ titles: Array<string | null>; /** Each item's mark as drawn, "" for a slot kept empty and null for no slot. */ marks: Array<string | null>; selected: string[]; tabIndex: string | null; focused: boolean };
+type ScrolledEl = PairEl & { scrollTop: number; children: ArrayLike<PairEl> };
+
+export type WheelView = { label: string; items: string[]; /** Each item's tooltip, null where it has none. */ titles: Array<string | null>; /** Each item's mark as drawn, "" for a slot kept empty and null for no slot. */ marks: Array<string | null>; selected: string[]; tabIndex: string | null; focused: boolean; /** The option the listbox names as active. */ active: string | null; /** The rows in the window from top to bottom, "" for an empty one; null until a step gives the rows a height. */ inWindow: string[] | null };
 
 export type PairView = {
   /** The button's words: both filters' names, then what is chosen. */
@@ -41,8 +43,11 @@ export type PairView = {
 /** A layout the DOM under test has none of: where the pair's button stands, and how wide its popover and the window are. */
 export type PairLayout = { buttonLeft: number; buttonWidth: number; popoverWidth: number; windowWidth: number };
 
-/** One step on the pair named as its two keys, "type+label", or a single wheel's one key. `layout` gives the page a layout and tells it the window was resized; `press` sends a key to the wheel named. */
-export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { layout: PairLayout } | { close: Leaving });
+/** The height a `rowHeight` step gave every row, null while the DOM under test has no layout. */
+let rowHeight: number | null = null;
+
+/** One step on the pair named as its two keys, "type+label", or a single wheel's one key. `layout` gives the page a layout and tells it the window was resized; `rowHeight` gives every row of a wheel that height; `scroll` moves the wheel named by that many rows, coming to rest unless it is `moving`; `press` sends a key to the wheel named. */
+export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { rowHeight: number } | { scroll: string; by: number; moving?: true } | { layout: PairLayout } | { close: Leaving });
 
 /** What leaves an open menu: a click beside it, its own button, or the keyboard taking the focus past it. */
 export type Leaving = "outside" | "trigger" | "focus";
@@ -68,6 +73,14 @@ function shownOn(trigger: PairEl): PairView["shown"] {
   return shown;
 }
 const wheelOf = (el: PairEl, label: string) => el.querySelector(`[role=listbox][aria-label="${label}"]`);
+
+/** The rows the window shows around its band, by how far the wheel is scrolled. */
+function rowsInWindow(wheel: ScrolledEl, dialog: PairEl): string[] | null {
+  if (rowHeight === null) return null;
+  const shown = Number(/--tmb-wheel-picker-rows:\s*(\d+)/.exec(dialog.getAttribute("style") ?? "")?.[1]);
+  const first = Math.round(wheel.scrollTop / rowHeight) - (shown - 1) / 2;
+  return Array.from({ length: shown }, (_, row) => (wheel.children[first + row] ? optionName(wheel.children[first + row]!) : ""));
+}
 
 export const pairViews = (root: PairEl, activeElement: () => unknown): Record<string, PairView> =>
   Object.fromEntries(
@@ -95,6 +108,8 @@ export const pairViews = (root: PairEl, activeElement: () => unknown): Record<st
             selected: all(wheel, "[role=option][aria-selected=true]").map(optionName),
             tabIndex: wheel.getAttribute("tabindex"),
             focused: activeElement() === wheel,
+            active: all(wheel, "[role=option]").filter((o) => o.getAttribute("id") === wheel.getAttribute("aria-activedescendant")).map(optionName)[0] ?? null,
+            inWindow: rowsInWindow(wheel as ScrolledEl, dialog!),
           })),
           chosen: el.querySelector("[data-filter-pair-chosen]")?.textContent ?? null,
           chosenMarked: el.querySelector("[data-filter-pair-chosen] svg") !== null,
@@ -117,12 +132,30 @@ function layOut(trigger: PairEl, { buttonLeft, buttonWidth, popoverWidth, window
   view.dispatchEvent(new Event("resize"));
 }
 
+function giveRowsHeight(height: number): void {
+  rowHeight = height;
+  const { prototype } = (globalThis as unknown as { HTMLElement: { prototype: { getBoundingClientRect(): object } } }).HTMLElement;
+  const unmeasured = prototype.getBoundingClientRect;
+  prototype.getBoundingClientRect = function (this: PairEl) {
+    return this.getAttribute("role") === "option" ? { left: 0, right: 0, width: 0, top: 0, bottom: height, height } : unmeasured.call(this);
+  };
+}
+
+function scrollBy(wheel: ScrolledEl, rows: number, comesToRest: boolean): void {
+  if (rowHeight === null) throw new Error("a wheel scrolls only after a rowHeight step");
+  wheel.scrollTop += rows * rowHeight;
+  wheel.dispatchEvent(new Event("scroll"));
+  if (comesToRest) wheel.dispatchEvent(new Event("scrollend"));
+}
+
 export function takePairStep(root: PairEl, body: PairEl, step: PairStep): void {
   const el = found(pairOf(root, step.pair), `the pair ${step.pair}`);
   const trigger = el.querySelector("button")!;
   if ("open" in step) trigger.click();
   else if ("turn" in step) found(all(found(wheelOf(el, step.turn), `the ${step.turn} wheel picker`), "[role=option]").find((o) => optionName(o) === step.to), `${step.turn}: ${step.to}`).click();
   else if ("press" in step) found(wheelOf(el, step.on), `the ${step.on} wheel picker`).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
+  else if ("rowHeight" in step) giveRowsHeight(step.rowHeight);
+  else if ("scroll" in step) scrollBy(found(wheelOf(el, step.scroll), `the ${step.scroll} wheel picker`) as ScrolledEl, step.by, !step.moving);
   else if ("layout" in step) layOut(trigger, step.layout);
   else leave(trigger, body, step.close);
 }

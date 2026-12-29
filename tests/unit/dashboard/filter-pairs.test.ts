@@ -1,7 +1,7 @@
 // The filters a reader narrows together share one button in the filter bar, which opens a popover with a wheel
 // picker per filter: which filters pair on each page, which are wheels and which lists on the Issues page, the
 // wheels as dependent filters, the choice held in an open menu and applied in one change of the address as it
-// closes, and the keyboard.
+// closes, the keyboard, and the wheels' looping past both ends.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -336,6 +336,82 @@ describe("a pair's wheel pickers by keyboard", () => {
   test("Enter closes the popover and applies the choice", () => {
     expect([steps[8]!.hash, steps[8]!.hashChanges, titles(steps[8]!)]).toEqual(["#/issues?type=bug", 1, ["Alpha", "Bravo"]]);
     expect(steps[8]!.pairs[PAIR]!.dialog).toBeNull();
+  });
+});
+
+describe("a filter's wheel pickers loop past both ends", () => {
+  const range = (name: string, count: number) => Array.from({ length: count }, (_, i) => `${name}${i + 1}`);
+  /** Issues whose Type wheel has `types` options and whose Label wheel has `labels`, any included, each value occurring with every other. */
+  const offering = (types: number, labels: number) => range("type", types - 1).map((type) => issue(type, { type, labels: range("label", labels - 1) }));
+  const turned = async (types: number, labels: number, steps: ListStep[] = []) =>
+    (await paired("#/issues", [{ pair: PAIR, rowHeight: 30 }, { pair: PAIR, open: true }, ...steps], offering(types, labels))).slice(2);
+  const press = (key: string): ListStep => ({ pair: PAIR, press: key, on: "Type" });
+  const scroll = (by: number, moving?: true): ListStep => ({ pair: PAIR, scroll: "Type", by, ...(moving && { moving }) });
+  const CLOSE: ListStep = { pair: PAIR, close: "outside" };
+
+  test("two options leave one row empty, and three fill the same three rows beside them", async () => {
+    const [opened, down] = await turned(3, 2, [{ pair: PAIR, press: "ArrowDown", on: "Label" }]);
+    expect(wheel(opened!, "Type").inWindow).toEqual(["type2", "Any type", "type1"]);
+    expect(wheel(opened!, "Label").inWindow).toEqual(["", "Any label", "label1"]);
+    expect(wheel(down!, "Label").inWindow).toEqual(["Any label", "label1", ""]);
+  });
+
+  test("nine options fill five rows, and three rows beside a wheel of four", async () => {
+    const [five] = await turned(9, 5);
+    expect(wheel(five!, "Type").inWindow).toEqual(["type7", "type8", "Any type", "type1", "type2"]);
+    expect(wheel(five!, "Label").inWindow).toEqual(["label3", "label4", "Any label", "label1", "label2"]);
+    const [three] = await turned(9, 4);
+    expect(wheel(three!, "Type").inWindow).toEqual(["type8", "Any type", "type1"]);
+  });
+
+  test.each([3, 4, 5, 9])("whichever of %i options is chosen, every row holds an option and none twice", async (count) => {
+    const steps = await turned(count, 9, Array.from({ length: count }, () => press("ArrowDown")));
+    expect(steps.map((step) => wheel(step, "Type").selected[0])).toEqual(["Any type", ...range("type", count - 1), "Any type"]);
+    for (const step of steps) {
+      const { inWindow, selected } = wheel(step, "Type");
+      expect(inWindow).not.toContain("");
+      expect(new Set(inWindow).size).toBe(inWindow!.length);
+      expect(inWindow![(inWindow!.length - 1) / 2]).toBe(selected[0]!);
+    }
+  });
+
+  test("the arrow keys go on past each end, and Home and End go to the first and the last option", async () => {
+    const steps = await turned(9, 9, ["ArrowUp", "ArrowDown", "ArrowDown", "End", "ArrowDown", "End", "Home"].map(press));
+    expect(steps.map((step) => wheel(step, "Type").selected)).toEqual([["Any type"], ["type8"], ["Any type"], ["type1"], ["type8"], ["Any type"], ["type8"], ["Any type"]]);
+  });
+
+  test("a wheel of two options stops at its ends", async () => {
+    const steps = await turned(2, 9, ["ArrowUp", "ArrowDown", "ArrowDown"].map(press));
+    expect(steps.map((step) => wheel(step, "Type").selected)).toEqual([["Any type"], ["Any type"], ["type1"], ["type1"]]);
+  });
+
+  test("scrolling goes on past each end, at rest or in one long turn, and the choice is applied once as the popover closes", async () => {
+    const steps = await turned(9, 9, [scroll(-1), scroll(2), scroll(-29, true), scroll(-29, true), scroll(-29, true), CLOSE]);
+    expect(steps.slice(0, 6).map((step) => [wheel(step, "Type").selected, wheel(step, "Type").inWindow])).toEqual([
+      [["Any type"], ["type7", "type8", "Any type", "type1", "type2"]],
+      [["type8"], ["type6", "type7", "type8", "Any type", "type1"]],
+      [["type1"], ["type8", "Any type", "type1", "type2", "type3"]],
+      [["type8"], ["type6", "type7", "type8", "Any type", "type1"]],
+      [["type6"], ["type4", "type5", "type6", "type7", "type8"]],
+      [["type4"], ["type2", "type3", "type4", "type5", "type6"]],
+    ]);
+    for (const step of steps.slice(0, 6)) expect(step.hashChanges).toBe(0);
+    expect([steps[6]!.hash, steps[6]!.hashChanges]).toEqual(["#/issues?type=type4", 1]);
+  });
+
+  test("the listbox counts each option once and names the one in the band", async () => {
+    const steps = await turned(9, 9, [scroll(-1), press("ArrowDown"), scroll(20)]);
+    for (const step of steps) {
+      const { items, selected, active } = wheel(step, "Type");
+      expect(items).toEqual(["Any type", ...range("type", 8)]);
+      expect([active]).toEqual(selected);
+    }
+  });
+
+  test("opening on a choice puts it in the band and tells no turn", async () => {
+    const [opened, closed] = (await paired("#/issues?type=type8", [{ pair: PAIR, rowHeight: 30 }, { pair: PAIR, open: true }, scroll(0), CLOSE], offering(9, 9))).slice(3);
+    expect(wheel(opened!, "Type").inWindow).toEqual(["type6", "type7", "type8", "Any type", "type1"]);
+    expect([closed!.hash, closed!.hashChanges]).toEqual(["#/issues?type=type8", 0]);
   });
 });
 
