@@ -10,7 +10,7 @@ import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, heari
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { lastActive } from "./stalled-runs.ts";
-import { requestAbout } from "./workflow-groups.ts";
+import { WorkflowGroups } from "./workflow-groups.ts";
 
 /** The newest of these works; undefined for none. */
 const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
@@ -71,6 +71,7 @@ class Router {
     private readonly signs: SessionSigns,
     settings: Settings,
     private readonly logins: LoginsByRepo,
+    private readonly groups: WorkflowGroups,
   ) {
     ({ open: this.open, closed: this.closed, lastEventAt: this.lastEventAt } = plannerSessionsNow(store, asking, signs));
     this.countedLabels = labelReader(store, settings);
@@ -92,7 +93,7 @@ class Router {
   pick(change: Change): NewDelivery[] {
     const { event } = change;
     if (isBasePass(this.store, event)) {
-      const hearing = hearingPass(this.store, event);
+      const hearing = hearingPass(this.store, event, this.groups);
       return this.pickFor(change, null).filter(({ sessionId }) => hearing.has(this.store.sessions.newestOf(sessionId)));
     }
     const items = itemsOf(this.store, event, change.data);
@@ -188,24 +189,25 @@ class Router {
  */
 export function routeOutsideChanges(store: Store, asking: string | null, signs: SessionSigns = {}): void {
   if (asking === null) return;
+  const groups = new WorkflowGroups(store);
   const routed = store.routedThrough();
   const isRouted = routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed;
-  if (isRouted && store.deliveries.toldToNone().length === 0 && unheardFailures(store, asking).length === 0) return;
+  if (isRouted && store.deliveries.toldToNone().length === 0 && unheardFailures(store, asking, groups).length === 0) return;
   if (!store.sessions.isPlannerSession(asking)) return;
-  if (!isRouted) routeNew(store, asking, signs);
-  offerOn(store, asking, signs);
-  giveUnheard(store, asking, signs);
+  if (!isRouted) routeNew(store, asking, signs, groups);
+  offerOn(store, asking, signs, groups);
+  giveUnheard(store, asking, signs, groups);
 }
 
 /** Gives a session the failure that began each red stretch other sessions were told of, by the rule that holds for it now; most asks find none and take no write lock. */
-function giveUnheard(store: Store, asking: string, signs: SessionSigns): void {
-  if (unheardFailures(store, asking).length === 0) return;
+function giveUnheard(store: Store, asking: string, signs: SessionSigns, groups: WorkflowGroups): void {
+  if (unheardFailures(store, asking, groups).length === 0) return;
   store.transaction(() => {
     // Read again inside the transaction: the same session may have asked twice at once.
-    const unheard = unheardFailures(store, asking);
+    const unheard = unheardFailures(store, asking, groups);
     if (unheard.length === 0) return;
     const settings = readSettings(store);
-    const router = new Router(store, asking, signs, settings, loginsByRepo(store, settings));
+    const router = new Router(store, asking, signs, settings, loginsByRepo(store, settings), groups);
     for (const change of unheard) store.deliveries.add(change.event.id, router.pick(change).filter(({ sessionId }) => sessionId === asking));
   });
 }
@@ -216,10 +218,10 @@ function giveUnheard(store: Store, asking: string, signs: SessionSigns): void {
  */
 export function routeUnasked(store: Store, signs: SessionSigns): void {
   const routed = store.routedThrough();
-  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) > routed) routeNew(store, null, signs);
+  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) > routed) routeNew(store, null, signs, new WorkflowGroups(store));
 }
 
-function routeNew(store: Store, asking: string | null, signs: SessionSigns): void {
+function routeNew(store: Store, asking: string | null, signs: SessionSigns, groups: WorkflowGroups): void {
   store.transaction(() => {
     const newest = store.newestEventId() ?? BEFORE_ANY_EVENT;
     // Read again inside the transaction: another session may have routed since.
@@ -230,7 +232,7 @@ function routeNew(store: Store, asking: string | null, signs: SessionSigns): voi
     if (asking === null && changes.length + old.length === 0) return;
     if (changes.length + old.length > 0) {
       // Which sessions are open is read only here, as it is the slow part.
-      const router = new Router(store, asking, signs, settings, logins);
+      const router = new Router(store, asking, signs, settings, logins, groups);
       if (router.open.length === 0) return;
       for (const change of changes) store.deliveries.add(change.event.id, router.pick(change));
       const counted = old.length === 0 ? [] : router.counted();
@@ -247,11 +249,11 @@ export const offerTo = (store: Store, sessionId: string, eventId: string): void 
 export const OFFER_ON_AFTER_MS = DAY_MS;
 
 /** Offers each stranded change to the open sessions that have no delivery of it; most asks find none and take no write lock. A pass follows the failure it ends, so the changes are read again until none is left. */
-function offerOn(store: Store, asking: string, signs: SessionSigns): void {
-  while (stranded(store, asking, signs).length > 0) {
+function offerOn(store: Store, asking: string, signs: SessionSigns, groups: WorkflowGroups): void {
+  while (stranded(store, asking, signs, groups).length > 0) {
     store.transaction(() => {
       // Read again inside the transaction: another session may have offered them since.
-      for (const { eventId, to } of stranded(store, asking, signs)) store.deliveries.add(eventId, to.map((sessionId) => ({ sessionId, rule: "waits_for_other" })));
+      for (const { eventId, to } of stranded(store, asking, signs, groups)) store.deliveries.add(eventId, to.map((sessionId) => ({ sessionId, rule: "waits_for_other" })));
     });
   }
 }
@@ -260,12 +262,16 @@ function offerOn(store: Store, asking: string, signs: SessionSigns): void {
  * The changes that no request holds, one about another check of their group included, and that every session given them, picked or offered, leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
  * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them; a pass on a base branch is only for those it ends a failure for.
  */
-function stranded(store: Store, asking: string, signs: SessionSigns): { eventId: string; to: string[] }[] {
+function stranded(store: Store, asking: string, signs: SessionSigns, groups: WorkflowGroups): { eventId: string; to: string[] }[] {
   const waiting = Map.groupBy(store.deliveries.toldToNone(), ({ eventId }) => eventId);
+  for (const [eventId, given] of waiting) if (given.some(({ sessionId }) => sessionId === asking)) waiting.delete(eventId);
+  if (waiting.size === 0) return [];
+  const events = store.eventsById([...waiting.keys()]);
+  for (const event of events) if (groups.requestAbout(event) !== null) waiting.delete(event.id);
   // Which sessions are open is read last, as it is the slow part, and not for a pass that the one asking has no use for.
-  const hearings = new Map(store.eventsById([...waiting.keys()]).filter((event) => isBasePass(store, event)).map((event) => [event.id, hearingPass(store, event)]));
+  const hearings = new Map(events.filter((event) => waiting.has(event.id) && isBasePass(store, event)).map((event) => [event.id, hearingPass(store, event, groups)]));
   const hears = (eventId: string, id: string): boolean => hearings.get(eventId)?.has(store.sessions.newestOf(id)) ?? true;
-  for (const [eventId, given] of waiting) if (given.some(({ sessionId }) => sessionId === asking) || !hears(eventId, asking) || requestAbout(store, eventId) !== null) waiting.delete(eventId);
+  for (const eventId of waiting.keys()) if (!hears(eventId, asking)) waiting.delete(eventId);
   if (waiting.size === 0) return [];
   const { open } = plannerSessionsNow(store, asking, signs);
   const hearing = new Set(open.filter(({ id, host }) => id === asking || hearsAtTurns(host)).map(({ id }) => id));

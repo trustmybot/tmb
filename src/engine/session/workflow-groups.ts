@@ -1,66 +1,123 @@
 // The news of one workflow's checks that is told in one line, and so claimed as one change: the failures on one commit at one place, or the
 // passes on one commit of a base branch, whoever each was given to (docs/architecture/COMMUNICATION.md, section 4).
-// A claim names one event. Which others it covers is read from the record, by the deliveries made before the claim, so each session finds
-// the same holder whichever of the events its own line named, and a failure read after the claim is claimed by itself.
+// A claim names one event. Which failures it holds is read from the record, by the deliveries and the pull requests from before the claim, so
+// each session finds the same holder whichever of the events its own line named. It holds every event of each, also those read after it.
 import type { Message, StoredEvent, Store } from "../record/index.ts";
 
 /** Whether an event says that a check passed after a failure. */
 export const isPass = ({ data }: StoredEvent): boolean => "next_pass_commit" in data;
 
-/** The events of the checks of one workflow, commit and place with this one's, itself included, oldest first; itself alone for a check with no workflow and for any other change. */
-export function eventsOfWorkflow(store: Store, event: StoredEvent): string[] {
-  if (event.recordKind !== "failed_check") return [event.id];
-  const events = store.failedChecks.eventsOfWorkflow(event.recordId, isPass(event) ? String(event.data.next_pass_commit) : null);
-  if (store.getFailedCheck(event.recordId)?.ranOn !== "merge_queue") return events.length === 0 ? [event.id] : events.map(({ id }) => id);
-  const pullRequestsOf = (id: string): string => store.failedChecks.pullRequestsTiedTo(id).join(" ");
-  const own = pullRequestsOf(event.recordId);
-  const alike = new Map([...new Set(events.map(({ checkId }) => checkId))].map((id) => [id, pullRequestsOf(id) === own]));
-  return events.length === 0 ? [event.id] : events.filter(({ checkId }) => alike.get(checkId)).map(({ id }) => id);
-}
+const passCommitOf = (event: StoredEvent): string | null => (isPass(event) ? String(event.data.next_pass_commit) : null);
 
+type GroupEvent = { id: string; checkId: string };
 /** A request about an event of a group, the events it covers, and the event that ended it without the work, as then the change can be claimed again. */
 type Claimed = { request: Message; covers: string[]; endedBy: string | null };
+/** The events whose claims are read together, oldest first: those of one workflow, commit and place, in a merge queue whatever their pull requests. */
+type Group = { events: readonly GroupEvent[]; hasWorkflow: boolean; claims: readonly Claimed[] };
 const ENDED_UNDONE: readonly unknown[] = ["canceled", "rejected", "failed"];
 
-/** The requests ever made about events of `group`, oldest first. Each covers the events given to any session before it was made, but for those another request stood for then. */
-function claimsOf(store: Store, group: readonly string[]): Claimed[] {
-  const claims: Claimed[] = [];
-  const requests = store.failedChecks.requestsAbout(group).map((id) => store.messages.get(id)!);
-  const deliveries = requests.length === 0 ? [] : store.deliveries.ofEvents(group).filter(({ rule }) => rule !== null);
+/** The pull requests of each check of a group as they were when `eventId` was made, to compare; the same for all where none are tied. */
+function pullRequestsBefore(events: readonly StoredEvent[], eventId: string): (checkId: string) => string | undefined {
+  const tied = new Map(events.filter(({ id, data }) => id < eventId && "pull_requests" in data).map(({ recordId, data }) => [recordId, JSON.stringify(data.pull_requests)]));
+  return (checkId) => tied.get(checkId);
+}
+
+/** The requests ever made about events of a group, oldest first. Each covers the checks given to any session before it was made, but for those another request held then. */
+function claimsOf(store: Store, group: readonly GroupEvent[], isInQueue: boolean): Claimed[] {
+  const requests = store.failedChecks.requestsAbout(group.map(({ id }) => id)).map((id) => store.messages.get(id)!);
+  if (requests.length === 0) return [];
+  const claims: (Claimed & { checks: ReadonlySet<string> })[] = [];
+  const checkOf = new Map(group.map(({ id, checkId }) => [id, checkId]));
+  const deliveries = store.deliveries.ofEvents([...checkOf.keys()]).filter(({ rule }) => rule !== null);
+  const events = isInQueue ? store.eventsById([...checkOf.keys()]) : [];
   for (const request of requests) {
     const about = request.aboutEvent!;
+    const own = checkOf.get(about)!;
     const history = store.history(request.id);
     const madeBy = history[0]!.id;
+    const pullRequestsOf = pullRequestsBefore(events, madeBy);
     // Only a change that was given is claimed, but its claimer may have lost its delivery of it since.
-    const given = new Set([...deliveries.filter(({ eventId, createdAt }) => eventId < madeBy && createdAt <= request.createdAt).map(({ eventId }) => eventId), ...claims.map((claim) => claim.request.aboutEvent!)]);
-    const held = new Set(claims.filter(({ endedBy }) => endedBy === null || endedBy > madeBy).flatMap(({ covers }) => covers));
+    const given = [...deliveries.filter(({ eventId, createdAt }) => eventId < madeBy && createdAt <= request.createdAt).map(({ eventId }) => eventId), ...claims.map((claim) => claim.request.aboutEvent!), about];
+    const held = new Set(claims.filter(({ endedBy }) => endedBy === null || endedBy > madeBy).flatMap(({ checks }) => [...checks]));
+    const checks = new Set(given.map((id) => checkOf.get(id)!).filter((id) => !held.has(id) && pullRequestsOf(id) === pullRequestsOf(own)));
     claims.push({
       request,
-      covers: group.filter((id) => id === about || (given.has(id) && !held.has(id))),
+      checks,
+      covers: group.filter(({ id, checkId }) => id === about || checks.has(checkId)).map(({ id }) => id),
       endedBy: history.find(({ data }) => ENDED_UNDONE.includes(data.state))?.id ?? null,
     });
   }
   return claims;
 }
 
-/** The request that stands for each event of a group; none for one that can be claimed. */
-export function requestsOfGroup(store: Store, group: readonly string[]): ReadonlyMap<string, Message> {
-  if (group.length > 1) return new Map(claimsOf(store, group).filter(({ endedBy }) => endedBy === null).flatMap(({ request, covers }) => covers.map((id) => [id, request] as const)));
-  const request = store.messages.ofChange(group[0]!);
-  return new Map(request === null ? [] : [[group[0]!, request]]);
+/** Reads the groups of outside changes and who claimed them, each group once however many of its events are asked for, until the record has a newer event. */
+export class WorkflowGroups {
+  private readonly groups = new Map<string, Group>();
+  private readThrough: string | null = null;
+
+  constructor(private readonly store: Store) {}
+
+  private groupOf(event: StoredEvent): Group {
+    const newest = this.store.newestEventId();
+    if (newest !== this.readThrough) this.groups.clear();
+    this.readThrough = newest;
+    const known = this.groups.get(event.id);
+    if (known !== undefined) return known;
+    const group = this.read(event);
+    for (const { id } of group.events) this.groups.set(id, group);
+    return group;
+  }
+
+  private read(event: StoredEvent): Group {
+    const { store } = this;
+    const { id, recordId, recordKind } = event;
+    if (recordKind !== "failed_check") {
+      const events = [{ id, checkId: recordId }];
+      return { events, hasWorkflow: false, claims: claimsOf(store, events, false) };
+    }
+    const passCommit = passCommitOf(event);
+    const ofWorkflow = store.failedChecks.eventsOfWorkflow(recordId, passCommit);
+    const hasWorkflow = ofWorkflow.length > 0;
+    const events = hasWorkflow ? ofWorkflow : store.history(recordId).filter((each) => passCommitOf(each) === passCommit).map((each) => ({ id: each.id, checkId: recordId }));
+    return { events, hasWorkflow, claims: claimsOf(store, events, this.isInQueue(event)) };
+  }
+
+  private isInQueue({ recordId }: StoredEvent): boolean {
+    return this.store.getFailedCheck(recordId)?.ranOn === "merge_queue";
+  }
+
+  /** What the changes that one line can tell have in common: the workflow, commit and place, in a merge queue with the same pull requests now. A check with no workflow and any other change share it with none. */
+  lineKey(event: StoredEvent): string {
+    const { events, hasWorkflow } = this.groupOf(event);
+    if (!hasWorkflow) return event.id;
+    return [events[0]!.id, ...(this.isInQueue(event) ? this.store.failedChecks.pullRequestsTiedTo(event.recordId) : [])].join(" ");
+  }
+
+  /** The request that stands for an outside change, also one that names another event of its group; null when the change can be claimed. */
+  requestAbout(event: StoredEvent): Message | null {
+    return this.groupOf(event).claims.findLast(({ covers, endedBy }) => endedBy === null && covers.includes(event.id))?.request ?? null;
+  }
+
+  /** The requests that ever covered an outside change, those that ended included, oldest first. */
+  requestsEver(event: StoredEvent): Message[] {
+    return this.groupOf(event).claims.filter(({ covers }) => covers.includes(event.id)).map(({ request }) => request);
+  }
+
+  /** The events a request about this outside change covers, oldest first. */
+  coveredBy(request: Message, about: StoredEvent): string[] {
+    return this.groupOf(about).claims.find(({ request: { id } }) => id === request.id)!.covers;
+  }
 }
 
-const groupOf = (store: Store, eventId: string): string[] => {
+/** `WorkflowGroups.requestAbout` for one change, by its event's id; null for one the record lacks. */
+export function requestAbout(store: Store, eventId: string): Message | null {
   const [event] = store.eventsById([eventId]);
-  return event === undefined ? [eventId] : eventsOfWorkflow(store, event);
-};
-
-/** The request that stands for an outside change, also one that names another event of its group; null when the change can be claimed. */
-export const requestAbout = (store: Store, eventId: string): Message | null => requestsOfGroup(store, groupOf(store, eventId)).get(eventId) ?? null;
+  return event === undefined ? null : new WorkflowGroups(store).requestAbout(event);
+}
 
 /** The events a request about an outside change covers, oldest first; none for a request with a text of its own. */
 export function eventsCovered(store: Store, request: Message): string[] {
   if (request.aboutEvent === null) return [];
-  const group = groupOf(store, request.aboutEvent);
-  return group.length === 1 ? group : claimsOf(store, group).find(({ request: { id } }) => id === request.id)!.covers;
+  const [about] = store.eventsById([request.aboutEvent]);
+  return about === undefined ? [request.aboutEvent] : new WorkflowGroups(store).coveredBy(request, about);
 }

@@ -13,7 +13,7 @@ import { DAY_MS } from "../platform/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
 import { sessionsNow } from "./message-reads.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
-import { eventsCovered, eventsOfWorkflow, isPass, requestsOfGroup } from "./workflow-groups.ts";
+import { eventsCovered, isPass, WorkflowGroups } from "./workflow-groups.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** What a planner may do with a post a line quotes, by who wrote it. */
@@ -496,8 +496,8 @@ function givenAmong(store: Store, events: readonly StoredEvent[]): StoredEvent[]
 }
 
 /** The sessions that know of an event of a failed check, by the newest that carries each on: those it was given to, and those that a request covering it went to or came from. */
-function knowingOf(store: Store, event: StoredEvent): Set<string> {
-  const requests = store.failedChecks.requestsAbout(eventsOfWorkflow(store, event)).map((id) => store.messages.get(id)!).filter((request) => eventsCovered(store, request).includes(event.id));
+function knowingOf(store: Store, event: StoredEvent, groups: WorkflowGroups): Set<string> {
+  const requests = groups.requestsEver(event);
   const told = [...store.deliveries.ofEvents([event.id]), ...requests.flatMap(({ id }) => store.deliveries.ofMessage(id))];
   const ids = [...told.map(({ sessionId }) => sessionId), ...requests.flatMap(({ fromSession, toSession, heldBy }) => [fromSession, toSession, heldBy])];
   return new Set(ids.filter((id) => id !== null).map((id) => store.sessions.newestOf(id)));
@@ -562,7 +562,7 @@ function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { 
 }
 
 /** The sessions, by the newest that carries each on, that a pass on a base branch is news to: of all that each knows of the check, the last before that pass is a failure, and nothing after it is one. */
-export function hearingPass(store: Store, event: StoredEvent): Set<string> {
+export function hearingPass(store: Store, event: StoredEvent, groups: WorkflowGroups): Set<string> {
   const at = passPosition(event);
   const failures = store.failedChecks.tellableStretches(event.recordId).flatMap((each) => each.failures);
   const events = failures.flatMap((failure) => store.history(failure.id).map((each) => ({ event: each, isPass: isPass(each), position: isPass(each) ? passPosition(each) : positionOf(failure) })));
@@ -570,7 +570,7 @@ export function hearingPass(store: Store, event: StoredEvent): Set<string> {
   const known = new Map<string, { isRed: boolean; isLater: boolean }>();
   for (const each of events.filter((each) => given.has(each.event.id) && each.event.id !== event.id).toSorted((a, b) => compareOnBranch(a.position, b.position))) {
     const isLater = compareOnBranch(each.position, at) > 0;
-    for (const session of knowingOf(store, each.event)) {
+    for (const session of knowingOf(store, each.event, groups)) {
       const held = known.get(session) ?? { isRed: false, isLater: false };
       known.set(session, isLater ? { ...held, isLater: held.isLater || !each.isPass } : { ...held, isRed: !each.isPass });
     }
@@ -582,7 +582,7 @@ export function hearingPass(store: Store, event: StoredEvent): Set<string> {
 export const isBasePass = (store: Store, event: StoredEvent): boolean => event.recordKind === "failed_check" && isPass(event) && store.getFailedCheck(event.recordId)?.ranOn === "base_branch";
 
 /** The failures that began what was told of each red stretch that still stands and that the session knows nothing of. */
-export function unheardFailures(store: Store, session: string): Change[] {
+export function unheardFailures(store: Store, session: string, groups: WorkflowGroups): Change[] {
   const standing = store.failedChecks.redNotGivenTo(session).flatMap((id) => {
     const last = store.failedChecks.tellableStretches(id).at(-1);
     return last === undefined || last.pass !== null ? [] : [last.failures];
@@ -590,7 +590,7 @@ export function unheardFailures(store: Store, session: string): Change[] {
   return [...new Map(standing.map((failures) => [failures[0]!.id, failures])).values()].flatMap((failures) => {
     const given = givenAmong(store, failureEvents(store, failures)).toSorted((a, b) => (a.id < b.id ? -1 : 1));
     const own = store.sessions.newestOf(session);
-    return given.length === 0 || given.some((event) => knowingOf(store, event).has(own)) ? [] : [{ event: given[0]!, data: given[0]!.data, words: [] }];
+    return given.length === 0 || given.some((event) => knowingOf(store, event, groups).has(own)) ? [] : [{ event: given[0]!, data: given[0]!.data, words: [] }];
   });
 }
 
@@ -643,12 +643,12 @@ function checkWords(store: Store, attempts: readonly FailedCheck[], withheld: bo
 const attemptsByName = (checks: readonly FailedCheck[]): FailedCheck[][] =>
   [...Map.groupBy(new Map(checks.map((check) => [check.id, check])).values(), ({ name }) => name).values()].map((attempts) => attempts.toSorted((a, b) => compareOnBranch(positionOf(a), positionOf(b)) || (a.id < b.id ? -1 : 1)));
 
-/** Where a failure ran as its line starts, and for a merge queue's commit that a stranger's pull request is in, that no name is given: the stranger may have chosen the check's and its tests'. */
-function placeOf(store: Store, check: FailedCheck, logins: LoginsByRepo): { on: string; withheld: string } {
+/** Where these failures of one place ran as their line starts, in a merge queue with the pull requests of each, as one claim can hold checks whose pull requests differ since, and for a merge queue's commit that a stranger's pull request is in, that no name is given: the stranger may have chosen the check's and its tests'. */
+function placeOf(store: Store, checks: readonly [FailedCheck, ...FailedCheck[]], logins: LoginsByRepo): { on: string; withheld: string } {
+  const [check] = checks;
   if (check.ranOn === "base_branch") return { on: baseBranchNamed(store, check), withheld: "" };
   if (check.ranOn === "pull_request") return { on: pullRequestNamed(store, check.pullRequestId!), withheld: "" };
-  const concerned = pullRequestsConcerned(store, check);
-  const all = [...concerned, ...store.failedChecks.pullRequestsTiedTo(check.id).filter((id) => !concerned.includes(id))];
+  const all = [...new Set([...checks.flatMap((each) => pullRequestsConcerned(store, each)), ...checks.flatMap(({ id }) => store.failedChecks.pullRequestsTiedTo(id))])];
   const more = all.length - PULL_REQUESTS_MAX;
   const on = `${all.slice(0, PULL_REQUESTS_MAX).map((id) => pullRequestNamed(store, id)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
   const stranger = all.filter((id) => store.mirror.rowOf("pull_request", id)?.link_source !== "tmb").map((id) => strangerOf(store, "pull_request", id, logins)).find((writer) => writer !== null);
@@ -664,10 +664,10 @@ function sharedLink(store: Store, checks: readonly FailedCheck[]): string {
 /** The new failures of one check, or of several of one workflow on one commit at one place, as a line, `late` those that still fail and were given to the reader after others: where, each check or the first of them and how many, however many attempts of one failed, the commit and link, on a base branch what they may come from, and when the last was read. */
 function failuresLine(store: Store, events: readonly StoredEvent[], logins: LoginsByRepo, late: ReadonlySet<string>): string {
   const byName = attemptsByName(events.map(({ recordId }) => store.getFailedCheck(recordId)!));
-  const checks = byName.map((attempts) => attempts.at(-1)!);
+  const checks = byName.map((attempts) => attempts.at(-1)!) as [FailedCheck, ...FailedCheck[]];
   const lateChecks = new Set(events.filter(({ id }) => late.has(id)).map(({ recordId }) => recordId));
-  const [first] = checks as [FailedCheck];
-  const { on, withheld } = placeOf(store, first, logins);
+  const [first] = checks;
+  const { on, withheld } = placeOf(store, checks, logins);
   const commit = `on ${first.ranOn === "merge_queue" ? "the merge queue's " : ""}commit ${quoted(first.headCommit)}`;
   const end = `${first.ranOn === "base_branch" ? `; ${causesOf(store, checks)};` : ","} read by tmb's syncer at ${events.at(-1)!.at}`;
   const words = byName.slice(0, GROUP_CHECKS_MAX).map((attempts) => checkWords(store, attempts, withheld !== "", attempts.some(({ id }) => lateChecks.has(id))));
@@ -1011,19 +1011,13 @@ type Unit = { changes: Told; shared: string };
 /** The changes line by line, each line where its first change stood: those of one workflow's checks on one commit at one place are one, when the same request, or none, holds them and the line's ending is true for all of them. */
 function unitsOf(store: Store, changes: readonly Change[], own: ReadonlyMap<string, Delivery>): Unit[] {
   const deliveries = Map.groupBy(store.deliveries.ofEvents(changes.map(({ event }) => event.id)), ({ eventId }) => eventId);
-  const groups = new Map<string, { group: string; requests: ReadonlyMap<string, Message> }>();
+  const groups = new WorkflowGroups(store);
   const ended = changes.map((change) => {
     const { event } = change;
-    if (!groups.has(event.id)) {
-      const ids = eventsOfWorkflow(store, event);
-      const held = { group: ids[0]!, requests: requestsOfGroup(store, ids) };
-      for (const id of [event.id, ...ids]) groups.set(id, held);
-    }
-    const { group, requests } = groups.get(event.id)!;
-    const request = requests.get(event.id) ?? null;
+    const request = groups.requestAbout(event);
     const mine = own.get(event.id)!;
     const all = deliveries.get(event.id) ?? [];
-    return { change, mine, all, request, key: JSON.stringify([group, request?.id ?? null, endingOf(mine, all)]) };
+    return { change, mine, all, request, key: JSON.stringify([groups.lineKey(event), request?.id ?? null, endingOf(mine, all)]) };
   });
   return [...Map.groupBy(ended, ({ key }) => key).values()].map((alike) => {
     const [first, ...others] = alike;
