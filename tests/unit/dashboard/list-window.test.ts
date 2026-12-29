@@ -87,6 +87,7 @@ describe("the rows to draw", () => {
   test("wait while the page only passes them, and not after a jump or at a pace a reader can follow", () => {
     const from = { y: 0, at: 1000 };
     expect(rowsInView.isPassing(from, { y: 900, at: 1016 }, WINDOW_PX)).toBe(true);
+    expect(rowsInView.isPassing(from, { y: 9000, at: 1250 }, WINDOW_PX)).toBe(true);
     expect(rowsInView.isPassing(from, { y: 100, at: 1016 }, WINDOW_PX)).toBe(false);
     expect(rowsInView.isPassing(from, { y: 50_000, at: 2000 }, WINDOW_PX)).toBe(false);
   });
@@ -108,7 +109,7 @@ describe("a list on the page", () => {
   const topOf = (item: El) => items().slice(0, items().indexOf(item)).reduce((sum, other) => sum + heightOfItem(other), 0) - dom.scrollY;
   const pageHeight = () => items().reduce((sum, item) => sum + heightOfItem(item), 0);
 
-  const rest = () => react.act(() => new Promise<void>((resolve) => setTimeout(resolve, 80)));
+  const rest = () => react.act(() => new Promise<void>((resolve) => setTimeout(resolve, 130)));
   const scrollTo = async (y: number) => {
     dom.scrollY = y;
     await react.act(async () => void dom.dispatchEvent(new dom.Event("scroll")));

@@ -15,7 +15,9 @@ const REACH = 0.5;
 /** A page scrolled by more windows a second than this passes a row before it can be drawn, let alone read: it is left out until the page slows down. */
 const PASSING_WINDOWS_PER_SECOND = 10;
 /** How long after the last scroll event the page has come to rest. */
-const REST_MS = 60;
+const REST_MS = 100;
+/** The longest wait between two scroll events of one movement: a busy browser sends them late. */
+const MOVEMENT_MS = 300;
 /** The height of a row before any is measured. */
 const FIRST_GUESS_PX = 64;
 
@@ -104,7 +106,7 @@ function measure(list: HTMLElement, ids: readonly string[]): void {
 /** Whether a page at `to` that was at `from` before is only passing its rows, rather than having jumped to them. */
 export function isPassing(from: { y: number; at: number }, to: { y: number; at: number }, windowHeight: number): boolean {
   const ms = to.at - from.at;
-  return ms <= REST_MS && Math.abs(to.y - from.y) / windowHeight > (PASSING_WINDOWS_PER_SECOND * ms) / 1000;
+  return ms <= MOVEMENT_MS && Math.abs(to.y - from.y) / windowHeight > (PASSING_WINDOWS_PER_SECOND * ms) / 1000;
 }
 
 interface InView {
