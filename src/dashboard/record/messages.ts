@@ -2,7 +2,7 @@
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
 import { type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
-import { branchCheckSentence, changeSentence, inOneLine } from "./change-sentences.ts";
+import { branchCheckSentence, changeSentence, goneCheckSentence, inOneLine } from "./change-sentences.ts";
 import { type NamedSession, NamedSessions } from "./named-sessions.ts";
 
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
@@ -185,13 +185,15 @@ class ThreadReader {
     return postRow(login, role, this.logins(row.repo_id), null) === 4;
   }
 
-  /** A failed check on a base branch or in a merge queue, or the pass that ended it. */
+  /** A failed check on a base branch or in a merge queue, or what ended it. */
   private branchCheck({ event }: ChangeFacts, check: FailedCheck): { changed: CheckedBranch; text: string } {
     const isPass = "next_pass_commit" in event.data;
+    const isGone = check.ranOn === "base_branch" && event.data.no_pass === 1;
     const repo = this.store.repoNameById(check.repoId);
     const branch = repo === null ? check.branch! : `${check.branch} of ${repo}`;
     if (check.ranOn === "base_branch") {
-      const changed: CheckedBranch = { kind: "base_branch", title: branch, url: isPass ? null : check.url };
+      const changed: CheckedBranch = { kind: "base_branch", title: branch, url: isPass || isGone ? null : check.url };
+      if (isGone) return { changed, text: goneCheckSentence(check.name, this.store.failedChecks.onBranch.commitsRead) };
       return { changed, text: branchCheckSentence(check.name, { ranOn: check.ranOn, branch, hasPullRequests: false }, isPass) };
     }
     const tied = this.store.failedChecks.pullRequestsTiedTo(check.id);

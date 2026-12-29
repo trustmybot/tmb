@@ -322,7 +322,32 @@ describe("failed checks of a base branch and of a merge queue", () => {
     const base = { ranOn: "base_branch", headCommit: "aaa", lastPass: null } as const;
     expect(endingOf({ ...base, nextPass: pass("aaa", 2), noPass: false }, ["merged"])).toBe("rerun");
     expect(endingOf({ ...base, nextPass: pass("bbb", 2), noPass: false }, ["merged"])).toBe("fixed");
-    for (const states of [[], ["merged"], ["closed"]]) for (const noPass of [false, true]) expect(endingOf({ ...base, nextPass: null, noPass }, states)).toBe("open");
+    for (const states of [[], ["merged"], ["closed"]]) for (const [noPass, ending] of [[false, "open"], [true, "closed"]] as const) expect(endingOf({ ...base, nextPass: null, noPass }, states)).toBe(ending);
+  });
+
+  test("a base branch's failures whose check no longer runs end with no pass, and a later failure of it begins a stretch of its own", () => {
+    const s = (store = openTestStore());
+    s.mirror.remoteOf(SYNCER, DEV.remote);
+    const fail = (n: number): void => void s.failedChecks.recordBaseFailures(SYNCER, DEV, [{ ...of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${n}`, workflow: "CI", failures: ["one"] }), commitPlace: n }]);
+    const stretchOf = (n: number): string[] => s.failedChecks.failuresOfStretch(held(s, `CR${n}`).id).map(({ remoteId }) => remoteId);
+    const end = (...numbers: number[]): void => s.failedChecks.endWithoutPass(SYNCER, numbers.map((n) => held(s, `CR${n}`).id));
+    fail(3);
+    fail(4);
+    end(3, 4);
+    expect(held(s, "CR3")).toMatchObject({ nextPass: null, noPass: true, nextPassPlace: 4 });
+    expect(s.failedChecks.unendedBaseFailures(DEV)).toEqual([]);
+    expect(stretchOf(3)).toEqual(["CR3", "CR4"]);
+    fail(8);
+    expect([stretchOf(4), stretchOf(8)]).toEqual([["CR3", "CR4"], ["CR8"]]);
+    expect(s.failedChecks.redStretchOf(held(s, "CR8").id)).toEqual({ isFirst: true, newFailures: ["one"] });
+    expect(s.failedChecks.tellableStretches(held(s, "CR8").id).map(({ pass, end }) => [pass, end?.place ?? null])).toEqual([[null, 4], [null, null]]);
+    end(8);
+    expect([stretchOf(4), stretchOf(8)]).toEqual([["CR3", "CR4"], ["CR8"]]);
+    fail(9);
+    s.failedChecks.recordPasses(SYNCER, held(s, "CR9").id, { nextPass: { ...pass("c10", 10), place: 10 }, lastPass: null, noPass: false });
+    expect([stretchOf(4), stretchOf(8), stretchOf(9)]).toEqual([["CR3", "CR4"], ["CR8"], ["CR9"]]);
+    expect(s.failedChecks.tellableStretches(held(s, "CR9").id).map(({ pass }) => pass?.commit ?? null)).toEqual([null, null, "c10"]);
+    expectRebuildEqual(s);
   });
 
   test("a merge queue's ends by the pass on the commit that merged, else by what became of its pull requests", () => {

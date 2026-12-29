@@ -6,7 +6,7 @@ import { DAY_MS } from "../platform/index.ts";
 import { hearsAtTurns, type LoginsByRepo, loginsByRepo, readSettings, type Settings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
-import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, hearingPass, isBasePass, mayName, namesTyped, outsideNews, pullRequestsConcerned, unheardFailures } from "./outside-changes.ts";
+import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, hearingEnd, isBaseEnd, mayName, namesTyped, outsideNews, pullRequestsConcerned, unheardFailures } from "./outside-changes.ts";
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { lastActive } from "./stalled-runs.ts";
@@ -89,11 +89,11 @@ class Router {
     return [{ sessionId: this.open.reduce((held, session) => (at.get(session)! >= at.get(held)! ? session : held)).id, rule: "counted" }];
   }
 
-  /** The deliveries of one change. A pass on a base branch goes only to the sessions it ends a failure for. A failure on a merge queue's commit goes to the sessions of each of its pull requests, but for those that heard of that commit and check already. */
+  /** The deliveries of one change. The end of a failure on a base branch goes only to the sessions that know of the failure. A failure on a merge queue's commit goes to the sessions of each of its pull requests, but for those that heard of that commit and check already. */
   pick(change: Change): NewDelivery[] {
     const { event } = change;
-    if (isBasePass(this.store, event)) {
-      const hearing = hearingPass(this.store, event, this.groups);
+    if (isBaseEnd(this.store, event)) {
+      const hearing = hearingEnd(this.store, event, this.groups);
       return this.pickFor(change, null).filter(({ sessionId }) => hearing.has(this.store.sessions.newestOf(sessionId)));
     }
     const items = itemsOf(this.store, event, change.data);
@@ -260,7 +260,7 @@ function offerOn(store: Store, asking: string, signs: SessionSigns, groups: Work
 
 /**
  * The changes that no request holds, one about another check of their group included, and that every session given them, picked or offered, leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
- * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them; a pass on a base branch is only for those it ends a failure for.
+ * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them; the end of a failure on a base branch is only for those that know of the failure.
  */
 function stranded(store: Store, asking: string, signs: SessionSigns, groups: WorkflowGroups): { eventId: string; to: string[] }[] {
   const waiting = Map.groupBy(store.deliveries.toldToNone(), ({ eventId }) => eventId);
@@ -268,8 +268,8 @@ function stranded(store: Store, asking: string, signs: SessionSigns, groups: Wor
   if (waiting.size === 0) return [];
   const events = store.eventsById([...waiting.keys()]);
   for (const event of events) if (groups.requestAbout(event) !== null) waiting.delete(event.id);
-  // Which sessions are open is read last, as it is the slow part, and not for a pass that the one asking has no use for.
-  const hearings = new Map(events.filter((event) => waiting.has(event.id) && isBasePass(store, event)).map((event) => [event.id, hearingPass(store, event, groups)]));
+  // Which sessions are open is read last, as it is the slow part, and not for the end of a failure that the one asking has no use for.
+  const hearings = new Map(events.filter((event) => waiting.has(event.id) && isBaseEnd(store, event)).map((event) => [event.id, hearingEnd(store, event, groups)]));
   const hears = (eventId: string, id: string): boolean => hearings.get(eventId)?.has(store.sessions.newestOf(id)) ?? true;
   for (const eventId of waiting.keys()) if (!hears(eventId, asking)) waiting.delete(eventId);
   if (waiting.size === 0) return [];

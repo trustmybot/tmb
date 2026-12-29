@@ -157,7 +157,7 @@ export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remo
       commit_url: c.commit_url,
       may_come_from: c.may_come_from,
       ending: c.ending,
-      status: endingStatus(c.ending),
+      status: endingStatus(c.ending, c.ran_on),
       started_at: c.ended_at,
     })),
   ];

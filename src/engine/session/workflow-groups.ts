@@ -1,11 +1,15 @@
 // The news of one workflow's checks that is told in one line, and so claimed as one change: the failures on one commit at one place, or the
-// passes on one commit of a base branch, whoever each was given to (docs/architecture/COMMUNICATION.md, section 4).
+// passes on one commit of a base branch, or the ends of failures on one commit there whose checks no longer run, whoever each was given to (docs/architecture/COMMUNICATION.md, section 4).
 // A claim names one event. Which failures it holds is read from the record, by the deliveries and the pull requests from before the claim, so
-// each session finds the same holder whichever of the events its own line named. It holds every event of each, also those read after it.
+// each session finds the same holder whichever of the events its own line named. It holds every event of each, also those read after it, but not
+// the one that ends the failure.
 import type { Message, StoredEvent, Store } from "../record/index.ts";
 
 /** Whether an event says that a check passed after a failure. */
 export const isPass = ({ data }: StoredEvent): boolean => "next_pass_commit" in data;
+
+/** Whether an event of a failure on a base branch says that its check no longer runs there. */
+export const isGone = ({ data }: StoredEvent): boolean => data.no_pass === 1;
 
 const passCommitOf = (event: StoredEvent): string | null => (isPass(event) ? String(event.data.next_pass_commit) : null);
 
@@ -76,9 +80,11 @@ export class WorkflowGroups {
       return { events, hasWorkflow: false, claims: claimsOf(store, events, false) };
     }
     const passCommit = passCommitOf(event);
-    const ofWorkflow = store.failedChecks.eventsOfWorkflow(recordId, passCommit);
+    const endsWithoutPass = (each: StoredEvent): boolean => isGone(each) && store.getFailedCheck(recordId)?.ranOn === "base_branch";
+    const isEndWithoutPass = endsWithoutPass(event);
+    const ofWorkflow = store.failedChecks.eventsOfWorkflow(recordId, passCommit, isEndWithoutPass);
     const hasWorkflow = ofWorkflow.length > 0;
-    const events = hasWorkflow ? ofWorkflow : store.history(recordId).filter((each) => passCommitOf(each) === passCommit).map((each) => ({ id: each.id, checkId: recordId }));
+    const events = hasWorkflow ? ofWorkflow : store.history(recordId).filter((each) => passCommitOf(each) === passCommit && endsWithoutPass(each) === isEndWithoutPass).map((each) => ({ id: each.id, checkId: recordId }));
     return { events, hasWorkflow, claims: claimsOf(store, events, this.isInQueue(event)) };
   }
 

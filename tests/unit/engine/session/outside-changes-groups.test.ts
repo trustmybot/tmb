@@ -199,6 +199,19 @@ describe("the passes of one workflow on one commit of a base branch", () => {
   });
 });
 
+describe("the checks of one workflow that no longer run on a base branch", () => {
+  test("are one line, apart from the failures on that commit", () => {
+    failOnDev(["unit", "lint", "types"], 3);
+    told();
+    for (const job of ["unit", "lint"]) store.failedChecks.endWithoutPass(SYNCER, [idOf(job, 3)]);
+    failOnDev(["docs"], 3);
+    expect(told()).toEqual([
+      expect.stringContaining(`base branch "dev": 2 checks of the workflow "CI" have not run on the branch's newest 50 commits, and no pass was seen; 2 other checks of that workflow still fail there; that ends failed checks ${idOf("unit", 3)} "unit", ${idOf("lint", 3)} "lint", "${RUN}"; read by`),
+      expect.stringContaining(`failed check ${idOf("docs", 3)} "docs"`),
+    ]);
+  });
+});
+
 describe("what a cut text marks told", () => {
   test("past the most lines, the count names the tool for what it counts, and the failures it counts are told next, once", () => {
     const issue = store.createIssue(PLANNER, { title: "Busy" });
@@ -644,6 +657,22 @@ describe("a line told to several sessions", () => {
     const [pass] = ask(b);
     expect(pass).toContain("passes again");
     expect(acts(b).claim({ change: changeIn(pass!) })).toMatchObject({ held_by: "beta" });
+  });
+
+  test.each(["CI", null])("that the check of a claimed failure no longer runs is news of its own, which another session can claim, in the workflow %p", (workflow) => {
+    failOnDev(["unit"], 3, { workflow });
+    acts(a).claim({ change: changeIn(ask(a)[0]!) });
+    for (const id of [b, c]) ask(id);
+    store.failedChecks.endWithoutPass(SYNCER, [idOf("unit", 3)]);
+    const [end, ...others] = ask(b);
+    expect(others).toEqual([]);
+    expect(end).toMatch(/has not run on the branch's newest 50 commits.*; claim it before you act on it/);
+    expect(acts(b).claim({ change: changeIn(end!) })).toMatchObject({ held_by: "beta", change: { line: expect.stringContaining("has not run") } });
+    refusesAll([b, c], [eventOf("unit", 3)], "alpha");
+    refusesAll([a, c], [changeIn(end!)], "beta");
+    expect(acts(a).list().requests.find(({ held_by }) => held_by === "alpha")!.change!.line).toContain("failed check");
+    // A session that opens now hears of neither.
+    expect(ask(openLate("d", "Delta"))).toEqual([]);
   });
 
   test("a group handed to a session that closed is passed on by one told only of a check the request does not name", () => {

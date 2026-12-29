@@ -946,6 +946,49 @@ describe("checks that fail after a merge", () => {
     expect(told()).toEqual([expect.stringContaining(`failed check ${next} "test": "failure" on commit "c6"`)]);
   });
 
+  test("a check that no longer runs ends its failures once, by what was seen and never as a pass, and runs again as a new one", () => {
+    const [first, second] = [failsOnDev(3), failsOnDev(4)];
+    expect(told()).toHaveLength(1);
+    store.failedChecks.endWithoutPass(SYNCER, [first, second]);
+    const [line, ...others] = told();
+    expect(others).toEqual([]);
+    expect(line).toMatch(new RegExp(`^- github\\.com/o/r, base branch "dev": the check "test" has not run on the branch's newest 50 commits, and no pass was seen; that ends failed check ${first}, "https://ci\\.example/3", and 1 other failure of it since the last pass; read by`));
+    expect(line).not.toContain("passes");
+    expect(told()).toEqual([]);
+    const next = failsOnDev(10);
+    expect(told()).toEqual([expect.stringContaining(`failed check ${next} "test": "failure" on commit "c10"`)]);
+    passes(next, { next: 12 });
+    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c12"; that ends failed check ${next}, "https://ci.example/10"; read by`)]);
+  });
+
+  test("a check that no longer runs is no news when its failure was past, nor while a newer failure stands", () => {
+    store.failedChecks.endWithoutPass(SYNCER, [failsOnDev(1, [], { past: true })]);
+    expect(told()).toEqual([]);
+    const gone = failsOnDev(3);
+    told();
+    store.failedChecks.endWithoutPass(SYNCER, [gone]);
+    const next = failsOnDev(9);
+    expect(told()).toEqual([expect.stringContaining(`failed check ${next} `)]);
+    passes(next, { next: 11 });
+    expect(told()).toEqual([expect.stringContaining(`passes again on commit "c11"`)]);
+  });
+
+  test.each([
+    ["has not run on", (ids: string[]) => store.failedChecks.endWithoutPass(SYNCER, ids)],
+    ["passes again on", (ids: string[]) => ids.forEach((id) => passes(id, { next: 5 }))],
+  ])("the end of a failure that a past one stood before is told for the one that was told: it %s", (how, end) => {
+    const [past, first] = [failsOnDev(2, [], { past: true }), failsOnDev(3)];
+    told();
+    end([past, first]);
+    expect(told()).toEqual([expect.stringMatching(new RegExp(`${how} .*; that ends failed check ${first}, "https://ci\\.example/3"`))]);
+  });
+
+  test("a failure read together with its end says that the check has not run since", () => {
+    const id = failsOnDev(3);
+    store.failedChecks.endWithoutPass(SYNCER, [id]);
+    expect(told()).toEqual([expect.stringMatching(new RegExp(`failed check ${id} .*, not run on the branch's newest 50 commits since`)), expect.stringContaining("has not run on the branch's newest 50 commits")]);
+  });
+
   test("a rerun that passes on an older commit is no pass of the branch while a later failure stands", () => {
     const [first, second] = [failsOnDev(3), failsOnDev(4)];
     told();
