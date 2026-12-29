@@ -247,7 +247,7 @@ describe("the head's controls while selecting", () => {
 
   test("no checkbox holds a check mark: checked is filled, unchecked is hollow, and some selected is a dash in a hollow box", () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-    const rules = [...css.matchAll(/((?:\.tmb-select-box[^,{]*,?\s*)+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors!.split(",").map((selector) => selector.trim()), body: body! }));
+    const rules = [...css.matchAll(/(\.tmb-select-box[^{}]*)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors!.split(",").map((selector) => selector.trim()), body: body! }));
     const drawn = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map(({ body }) => body).join("");
     expect(drawn(".tmb-select-box")).toContain("background: transparent;");
     expect(drawn(".tmb-select-box:checked")).toContain("background: var(--tmb-teal);");
