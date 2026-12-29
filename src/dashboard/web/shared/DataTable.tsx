@@ -1,5 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
@@ -19,7 +20,9 @@ import {
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
 import { ARIA_SORT, Blankslate, Box, ColourMark, ExpandingSearch, MoreCues, SortIcon, useOverflow } from '../ui/index.ts';
+import { useListParams } from './list/index.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
+import { ShowMore } from './ShowMore.tsx';
 
 export interface TableSort {
   key: string;
@@ -112,6 +115,26 @@ const cellWidth = (col: Column, mainWidth: string) => {
 
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
 
+/** A table draws this many rows at first, and as many more each time it is asked for more. */
+export const ROWS_AT_A_TIME = 50;
+
+/** How many of a table's `total` rows are drawn: a part at a time, from the first part again in another `view`, and every row on paper. */
+function useDrawnRows(total: number, view: string) {
+  const [drawn, setDrawn] = useState({ view, count: ROWS_AT_A_TIME });
+  if (drawn.view !== view) setDrawn({ view, count: ROWS_AT_A_TIME });
+  const [isPrinting, setPrinting] = useState(false);
+  useEffect(() => {
+    const stopping = new AbortController();
+    const heard = { signal: stopping.signal };
+    // Drawn at once, as the browser prints the page as it stands when the event ends.
+    window.addEventListener('beforeprint', () => flushSync(() => setPrinting(true)), heard);
+    window.addEventListener('afterprint', () => setPrinting(false), heard);
+    return () => stopping.abort();
+  }, []);
+  const count = isPrinting ? total : Math.min(drawn.count, total);
+  return { count, showMore: count < total ? () => setDrawn({ view, count: drawn.count + ROWS_AT_A_TIME }) : undefined };
+}
+
 export function DataTable({
   rows,
   columns,
@@ -155,7 +178,19 @@ export function DataTable({
     enableSortingRemoval: !controlled,
     onGlobalFilterChange: setGlobalFilter,
   });
-  const visible = table.getRowModel().rows;
+  const matching = table.getRowModel().rows;
+  const { count, showMore } = useDrawnRows(matching.length, JSON.stringify([sorting, globalFilter, useListParams().toString()]));
+  const visible = matching.slice(0, count);
+  const body = useRef<HTMLTableSectionElement>(null);
+  /** The first row the last press adds, when the button goes with that press. */
+  const firstNew = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const row = firstNew.current === null ? undefined : body.current?.children[firstNew.current];
+    firstNew.current = null;
+    if (!(row instanceof HTMLElement)) return;
+    row.tabIndex = -1;
+    row.focus();
+  }, [count]);
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
 
@@ -229,7 +264,7 @@ export function DataTable({
               </tr>
             ))}
           </thead>
-          <tbody>
+          <tbody ref={body}>
             {visible.map((r) => renderRow(r.original, r.id))}
             {visible.length === 0 && (
               <tr>
@@ -249,6 +284,14 @@ export function DataTable({
       </Box>
       <MoreCues overflow={overflow} />
       </div>
+      {showMore && (
+        <ShowMore
+          onMore={() => {
+            if (count + ROWS_AT_A_TIME >= matching.length) firstNew.current = count;
+            showMore();
+          }}
+        />
+      )}
     </div>
   );
 }

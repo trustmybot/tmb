@@ -34,6 +34,7 @@ import {
   repoRead,
   SessionName,
   sessionText,
+  ShowMore,
   type SortChoice,
   Subhead,
   type TabField,
@@ -54,7 +55,7 @@ import {
   useRepoFilter,
   useRepoRead,
 } from '../../shared/index.ts';
-import { browserTzOffset, Button } from '../../ui/index.ts';
+import { browserTzOffset } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { endingMark, hostMark, roleMark, statusMark } from './filterMarks.tsx';
 import { isAgentRun, isRemoteCheck, listedRow, type RunKind, runRow } from './runRow.tsx';
@@ -273,13 +274,7 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
       <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
         Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
       </p>
-      {onMore && (
-        <div className="flex justify-center">
-          <Button data-show-more="" onClick={onMore} disabled={loadingMore}>
-            Show more
-          </Button>
-        </div>
-      )}
+      {onMore && <ShowMore onMore={onMore} isLoading={loadingMore} />}
     </div>
   );
 }

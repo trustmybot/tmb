@@ -14,6 +14,7 @@ export { deliveryWords, shareLine, taskCount } from './taskWords.ts';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
 export { clockTime, dayAndClock } from './dayAndClock.ts';
 export { SessionName } from './SessionName.tsx';
+export { ShowMore } from './ShowMore.tsx';
 export { addressName, isAppInWords, sessionText, sessionWords, YOU } from './sessionNames.ts';
 export { TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
