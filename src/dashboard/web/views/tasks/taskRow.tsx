@@ -3,7 +3,7 @@ import { ChecklistIcon, CodeIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, t
 import { Coins, Hash } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
-import { Badge, capitalized, type Column, ENTITY_LINK, hasRuns, hrefFor, Named, ONLY_BELOW_MD, PlannerTile, pullRequestStatus, type RowParts, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
+import { Badge, capitalized, type Column, ENTITY_LINK, hasRuns, hrefFor, Named, PlannerTile, pullRequestStatus, type RowParts, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 import { AMOUNT_COLUMN, TOKENS_COLUMN } from './taskColumns.ts';
 
@@ -83,29 +83,28 @@ function Facts({ task }: { task: Row }) {
 }
 
 /** A figure behind its icon, which says on hover what the figure counts. */
-const Figure = ({ of: { header, title }, icon: FigureIcon, className, children, ...data }: { of: Column; icon: typeof Hash; className: string; children: ReactNode; 'data-tour'?: string }) => (
-  <span {...data} data-task-figure={header} className="inline-flex items-start gap-1">
+const Figure = ({ of: { header, title }, icon: FigureIcon, stacked, children, ...data }: { of: Column; icon: typeof Hash; stacked: boolean; children: ReactNode; 'data-tour'?: string }) => (
+  <span {...data} data-task-figure={header} className={`inline-flex items-start gap-1 ${stacked ? 'min-w-24 justify-end' : ''}`}>
     <span title={title} className="inline-flex h-4 shrink-0 items-center text-fg-muted">
       <FigureIcon size={14} aria-hidden="true" />
     </span>
     <span className="sr-only">{header}: </span>
-    <span className={className}>{children}</span>
+    <span className={stacked ? 'flex flex-col items-end' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>{children}</span>
   </span>
 );
 
 /** What a task used. A row whose read says nothing of a figure leaves it out. */
 function Figures({ task, stacked }: { task: Row; stacked: boolean }) {
   const { tokens, amount } = task;
-  const shape = stacked ? 'flex min-w-20 flex-col items-end' : 'inline-flex flex-wrap items-baseline gap-x-1.5';
   return (
     <>
       {tokens !== undefined && (
-        <Figure of={TOKENS_COLUMN} icon={Hash} className={shape} data-tour="task-tokens">
+        <Figure of={TOKENS_COLUMN} icon={Hash} stacked={stacked} data-tour="task-tokens">
           {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
         </Figure>
       )}
       {(tokens !== undefined || amount !== undefined) && (
-        <Figure of={AMOUNT_COLUMN} icon={Coins} className={shape}>
+        <Figure of={AMOUNT_COLUMN} icon={Coins} stacked={stacked}>
           <TaskAmountOrNone amount={amount as TaskAmountTotal | null | undefined} />
         </Figure>
       )}
@@ -131,7 +130,7 @@ export function taskRow(task: Row): RowParts {
     facts: (
       <>
         <Facts task={task} />
-        <span data-task-figures="below" className={`flex basis-full flex-wrap gap-x-3 gap-y-1 ${ONLY_BELOW_MD}`}>
+        <span data-task-figures="below" className="flex basis-full flex-wrap gap-x-3 gap-y-1 @min-[48rem]:hidden">
           <Figures task={task} stacked={false} />
         </span>
       </>

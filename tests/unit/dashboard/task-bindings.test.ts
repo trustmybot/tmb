@@ -2,12 +2,18 @@
 // binding: by the commits a pull request holds where the record has them, else by when the task closed.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
 import { type BindableTask, parseRunFilters, parseRunSort, pullRequestOfTask, RecordQueries, type WorkDelivery } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+// Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
+const { taskRow } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "tasks", "taskRow.tsx"));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -158,6 +164,16 @@ describe("a feature branch with two pull requests", () => {
     const open = pullRequest(23, { feature_id: feature, remote_created_at: now() });
     expect(tasksOf(open)).toEqual([running, after]);
     expect(tasksOf(first)).toEqual([]);
+  });
+
+  test("the task's row on the list links the one pull request it is bound to, or says it is in none yet", () => {
+    const task = doneTask("First", "c1");
+    const factsOf = (id: string) => renderToStaticMarkup(taskRow(queries.tasks().find((row) => row.id === id)!).facts);
+    expect(textOf(factsOf(task))).toContain("Not in a pull request yet");
+    const id = merged(1);
+    expect(factsOf(task)).toContain(`href="#/pulls/${id}"`);
+    expect(textOf(factsOf(task))).toMatch(/#1.*merged/i);
+    expect(textOf(factsOf(openTask("Later")))).toContain("Not in a pull request yet");
   });
 
   test("a task with no feature branch shows under its own pull request", () => {

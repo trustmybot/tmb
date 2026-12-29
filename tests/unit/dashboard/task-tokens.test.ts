@@ -19,6 +19,7 @@ type Row = Record<string, unknown>;
 // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
 const { TaskPage } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "tasks", "TaskPage.tsx"));
 
+const { taskRow } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "tasks", "taskRow.tsx"));
 const { RunList } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "runs", "RunsView.tsx"));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
@@ -153,6 +154,16 @@ describe("a task's total", () => {
     expect(listed(some)).toEqual({ total: 10, runs: 2, notMeasured: 1 });
     expect(listed(none)).toEqual({ total: null, runs: 3, notMeasured: 3 });
     expect(listed(idle)).toEqual({ total: null, runs: 0, notMeasured: 0 });
+  });
+
+  test("stands at the right of its row on the list, short with the exact figure on hover, the runs left out beside it", () => {
+    const id = task();
+    for (const cost of [[used(48_000, 563)], [used(1)], null]) work(id, cost);
+    const side = renderToStaticMarkup(taskRow(queries.tasks().find((row) => row.id === id)!).side);
+    expect(side).toContain('title="48,564 tokens, 1 of 3 runs not measured"');
+    expect(side).toMatch(/>49k<.*1 of 3 runs not measured/s);
+    const unstarted = task();
+    expect(renderToStaticMarkup(taskRow(queries.tasks().find((row) => row.id === unstarted)!).side)).toContain("not measured");
   });
 
   test("is the same on the task's page and on its pinned row", () => {

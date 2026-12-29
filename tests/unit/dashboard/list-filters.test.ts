@@ -416,6 +416,7 @@ describe("pressing a chip's × while its field's menu holds a new tick", () => {
     const { hash: address, chips } = views.at(-1)!;
     return [address, chips.map((words) => words.split("|")[0])];
   };
+
   test("keeps the tick and drops the chip's value on Insights", async () => {
     expect(await pressed(INSIGHT_FILTERS, "ServedInsightFilters", { billings: ["API", "Local"] }, "#/insights?billing=API", "billing", "Local", "Billing: API")).toEqual(["#/insights?billing=Local", ["Billing: Local"]]);
   });
