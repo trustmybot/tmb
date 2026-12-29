@@ -1,12 +1,7 @@
 // The equally tall rows of a chart, of which a long one draws only those near the window. The picture keeps its full
 // height and every row its place, so nothing stands in for the rows left out.
 import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { drawnSpans, joinedSpans, REACH, type Span, spanWithin, useRowWatch, wholeBlocks } from '../rowsNear.ts';
-
-/** With at most this many rows, every one is drawn. */
-export const DRAWN_WHOLE = 60;
-/** How many rows a longer chart draws before the page is looked at. */
-export const DRAWN_FIRST = 20;
+import { DRAWN_FIRST, DRAWN_WHOLE, drawnSpans, joinedSpans, REACH, type Span, spanWithin, useRowWatch, wholeBlocks } from '../rowsNear.ts';
 
 interface EvenRows {
   /** The rows' keys; a drawn row carries its own as `data-item`. */

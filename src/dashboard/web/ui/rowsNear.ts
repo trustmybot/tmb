@@ -3,6 +3,10 @@
 import { type RefObject, useEffect, useEffectEvent } from 'react';
 import { flushSync } from 'react-dom';
 
+/** With at most this many rows, every one is drawn. */
+export const DRAWN_WHOLE = 60;
+/** How many rows of a longer run are drawn before the page is looked at. */
+export const DRAWN_FIRST = 20;
 /** The rows in view change by this many at a time: few enough that a step of a fast scroll is short. */
 const BLOCK = 5;
 /** How far above and below the window rows are drawn, in window heights. The browser collects its garbage once the page holds about four times what lives, so each row drawn costs its memory several times over. */

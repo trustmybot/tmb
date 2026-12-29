@@ -39,7 +39,7 @@ const { EscapesToCi, RemoteFailureFigures, RemoteFailureRates } = await import(p
 const { ChangeCell, columnsOf, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
-const { ChartTip } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
+const { ChartTip, ShownTip } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
 const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeCards.tsx"));
 const { RefusalList, StoppedRunList } = await import(path.join(INSIGHTS, "QualityCards.tsx"));
 const { WaitingList } = await import(path.join(INSIGHTS, "FlowCards.tsx"));
@@ -1732,7 +1732,9 @@ describe("compare periods", () => {
     expect(series.map((s: Parameters<typeof seriesLook>[0]) => seriesLook(s).colour)).toEqual(picking.PERIOD_COLOURS.slice(0, 2));
     const chart = renderToStaticMarkup(createElement(ui.ColumnChart, { label: "Output tokens", series, categories: [{ key: "1", label: "Day 1", values: { period1: 3, period2: 4 } }], grouped: true }));
     expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period 2[^>]*--series:${RegExp.escape(second)}|--series:${RegExp.escape(second)}[^>]*aria-label="Day 1, Period 2`));
-    expect(renderToStaticMarkup(createElement(ChartTip, { tip: { x: 0, y: 0, text: "Day 1, Period 2: 4", colour: second } }))).toContain(`background:${second}`);
+    const tip = new ShownTip();
+    tip.show({ x: 0, y: 0, text: "Day 1, Period 2: 4", colour: second });
+    expect(renderToStaticMarkup(createElement(ChartTip, { tip }))).toContain(`background:${second}`);
     expect(renderToStaticMarkup(createElement(ui.Legend, { entries: compare.periodLegend(both) })).split("data-series=")[2]).toContain(second);
 
     const read = { ...both, overlaps: [], thresholds: { percent: 5, points: 1 } };

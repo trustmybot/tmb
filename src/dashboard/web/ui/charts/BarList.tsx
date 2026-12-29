@@ -3,7 +3,8 @@
 // tall, and a long list draws only the rows near the window.
 import { scaleLinear } from '@visx/scale';
 import { type ComponentType, memo, type ReactNode, useId, useMemo } from 'react';
-import { DRAWN_FIRST, useEvenRows } from './evenRows.ts';
+import { DRAWN_FIRST } from '../rowsNear.ts';
+import { useEvenRows } from './evenRows.ts';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, type RowGrowth, SeriesPatterns, textWidth, type Tip, useGrowsAt, useRowGrowth, useTip } from './parts.tsx';
 import type { ChartLink } from './csv.ts';
 import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, type SeriesLook, svgId, AXIS_HEIGHT } from './series.ts';
