@@ -1,9 +1,10 @@
-// The reader of a Codex rollout: model, effort, token total and tool calls, from fixture files in a temp folder.
+// The reader of a Codex rollout: model, effort, token total, tool calls and open question cards, from fixture files in a temp folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readRollout, totalBefore, watchThread } from "../../../../src/adapters/codex/rollout.ts";
+import { openCardsOf, readRollout, totalBefore, watchThread } from "../../../../src/adapters/codex/rollout.ts";
+import { ASK_WAIT_MS, holdReason } from "../../../../src/adapters/codex/host.ts";
 import type { UsagePart } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 
@@ -307,5 +308,84 @@ describe("watchThread", () => {
     expect(await look()).toBe("unchanged");
     write(fileOn("27"), "another");
     expect(await look()).toEqual({ provider: "another", cost: null });
+  });
+});
+
+describe("the open question cards of a turn", () => {
+  const TURN = "turn-2";
+  const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, second)).toISOString();
+  const line = (second: number, type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: at(second), type, payload });
+  const started = (turn_id: string, second = 0) => line(second, "event_msg", { type: "task_started", turn_id });
+  const ask = (second: number, call_id: string, count: number) =>
+    line(second, "response_item", { type: "function_call", name: "request_user_input_async", call_id, arguments: JSON.stringify({ questions: Array.from({ length: count }, (_, i) => ({ title: `Question ${i}?`, options: ["Yes", "No"] })) }) });
+  const output = (second: number, call_id: string, value: unknown = '{"accepted":true}') => line(second, "response_item", { type: "function_call_output", call_id, output: value });
+  const message = (second: number, texts: string[], kinds?: string[]) =>
+    line(second, "response_item", {
+      type: "message",
+      role: "user",
+      content: texts.map((text) => ({ type: "input_text", text })),
+      ...(kinds === undefined ? {} : { internal_chat_message_metadata_passthrough: { content_item_kinds: kinds } }),
+    });
+  const replyText = (call: string, ...indexes: number[]) =>
+    `<send_user_message_question_reply>\n${JSON.stringify(indexes.map((index) => ({ answer: "Yes", question: `Question ${index}?`, questionItemId: JSON.stringify(["request_user_input_async", call, index]) })))}\n</send_user_message_question_reply>`;
+  const reply = (second: number, call: string, ...indexes: number[]) => message(second, [replyText(call, ...indexes)], ["user.text"]);
+  const hookPrompt = (second: number, text: string) => message(second, [`<hook_prompt hook_run_id="stop:0:hooks.json">${text}</hook_prompt>`], ["unknown"]);
+  const cardsIn = (...lines: string[]) => openCardsOf(rollout(started(TURN), ...lines), TURN, false);
+  const since = (second: number, holds = 0) => ({ waitingSince: Date.parse(at(second)), holds });
+  const asked = [ask(1, "c1", 3), output(2, "c1")];
+
+  test("hold an accepted card from its ask, and one with no output yet or a refusal not at all", () => {
+    expect(cardsIn(...asked)).toEqual([since(1)]);
+    expect(cardsIn(ask(1, "c1", 1))).toEqual([]);
+    for (const refused of ["questions must not be empty", '{"accepted":false}', "", null, [{ type: "input_text", text: "no" }]]) expect(cardsIn(ask(1, "c1", 1), output(2, "c1", refused))).toEqual([]);
+  });
+
+  test("wait from the last reply while one question is open, each answer a message of its own, and close with the last", () => {
+    expect(cardsIn(...asked, reply(10, "c1", 0))).toEqual([since(10)]);
+    expect(cardsIn(...asked, reply(10, "c1", 0), reply(20, "c1", 2))).toEqual([since(20)]);
+    expect(cardsIn(...asked, reply(10, "c1", 0), reply(20, "c1", 2), reply(30, "c1", 1))).toEqual([]);
+    expect(cardsIn(...asked, reply(10, "c1", 0, 1, 2))).toEqual([]);
+  });
+
+  test("are read apart, each from its own replies, and a reply behind the editor's context counts", () => {
+    expect(cardsIn(...asked, ask(5, "c2", 1), output(6, "c2"), reply(10, "c1", 0))).toEqual([since(10), since(5)]);
+    expect(cardsIn(...asked, message(10, [`# Context from my IDE setup:\nfile.ts\n## My request for Codex:\n${replyText("c1", 0, 1, 2)}`]))).toEqual([]);
+  });
+
+  test("end when the user types instead, or sends a reply of a shape tmb does not know", () => {
+    expect(cardsIn(...asked, message(10, ["Never mind"], ["user.text"]))).toEqual([]);
+    expect(cardsIn(...asked, message(10, ["Never mind"]))).toEqual([]);
+    expect(cardsIn(...asked, message(10, ["<send_user_message_question_reply>{</send_user_message_question_reply>"]))).toEqual([]);
+    expect(cardsIn(...asked, message(10, ['<send_user_message_question_reply>[{"questionItemId":"c1"}]</send_user_message_question_reply>']))).toEqual([]);
+    expect(cardsIn(...asked, message(10, ["Never mind"]), ask(11, "c2", 1), output(12, "c2"))).toEqual([since(11)]);
+  });
+
+  test("stay open past what Codex itself writes as a user message", () => {
+    expect(cardsIn(...asked, message(10, ["<environment_context></environment_context>"], ["environments.environment_context"]))).toEqual([since(1)]);
+  });
+
+  test("count the holds of tmb after the ask, and no other hook's prompt", () => {
+    const hold = (second: number) => hookPrompt(second, holdReason(ASK_WAIT_MS));
+    expect(cardsIn(hold(0), ...asked, hold(3), hookPrompt(4, "Run the tests first."), hold(5))).toEqual([since(1, 2)]);
+  });
+
+  test("are none for a turn a hook held whose prompt the rollout does not show", () => {
+    expect(openCardsOf(rollout(started(TURN), ...asked), TURN, true)).toEqual([]);
+    expect(openCardsOf(rollout(started(TURN), ...asked, hookPrompt(3, holdReason(1))), TURN, true)).toEqual([since(1, 1)]);
+  });
+
+  test("leave out a card of an earlier turn", () => {
+    expect(openCardsOf(rollout(started("turn-1"), ...asked, started(TURN, 5)), TURN, false)).toEqual([]);
+  });
+
+  test("are none with no file, no turn, an unknown turn or lines of another shape", () => {
+    const file = rollout(started(TURN), ...asked);
+    expect(openCardsOf(undefined, TURN, false)).toEqual([]);
+    expect(openCardsOf(path.join(folder, "none.jsonl"), TURN, false)).toEqual([]);
+    expect(openCardsOf(file, undefined, false)).toEqual([]);
+    expect(openCardsOf(file, "turn-9", false)).toEqual([]);
+    const call = (fields: Record<string, unknown>) => line(1, "response_item", { type: "function_call", name: "request_user_input_async", call_id: "c1", ...fields });
+    for (const other of [call({ arguments: "{" }), call({ arguments: '{"questions":"one"}' }), call({ arguments: '{"questions":[]}' }), call({ call_id: 7 }), "not json", "null"]) expect(cardsIn(other, output(2, "c1"))).toEqual([]);
+    expect(cardsIn(...asked, line(3, "response_item", { type: "message", role: "user", content: 7 }))).toEqual([]);
   });
 });

@@ -1,12 +1,12 @@
 // What a Codex rollout file holds that tmb records: the model and effort of the last turn_context, the provider, how it is billed,
-// the session's token total from the last token_count with a total, and the model's tool calls. A rollout
+// the session's token total from the last token_count with a total, the model's tool calls and its open question cards. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import type { Billing, ModelUsage, SessionReading } from "../../engine/index.ts";
 import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
 import { rolloutOf } from "./activity.ts";
-import { API_RUN } from "./host.ts";
+import { API_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
 
 /** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
 export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; billing: Billing | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
@@ -285,4 +285,103 @@ export function spawnOfRollout(file: string | undefined): { agentPath: string | 
     }
   } catch {}
   return missing;
+}
+
+/** A question card with a question no reply names: when the wait for the user began, the later of the ask and the last reply to the card, and how often tmb held its turn. */
+export type OpenCard = { waitingSince: number; holds: number };
+type AskedCard = OpenCard & { accepted: boolean; unanswered: Set<number> };
+type NamedQuestion = { callId: string; index: number };
+
+const HOOK_PROMPT = new RegExp(`^\\s*<${HOOK_PROMPT_TAG}\\s[^>]*>.*</${HOOK_PROMPT_TAG}>\\s*$`, "su");
+const REPLY = new RegExp(`<${REPLY_TAG}>(.*)</${REPLY_TAG}>\\s*$`, "su");
+
+/** When the line was written, in milliseconds; NaN, which no wait is measured from, when it does not say. */
+const writtenAt = ({ timestamp: at }: RolloutLine): number => (typeof at === "string" ? Date.parse(at) : NaN);
+
+function jsonOf(value: unknown): unknown {
+  try {
+    return JSON.parse(text(value) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** The question a reply's `questionItemId` names, JSON text of the tool, the call and the question's place in it; null for any other shape. */
+function namedQuestion(reply: unknown): NamedQuestion | null {
+  const id = isObject(reply) ? jsonOf(reply.questionItemId) : null;
+  if (!Array.isArray(id)) return null;
+  const [tool, callId, index] = id as unknown[];
+  return tool === ASK_TOOL.name && typeof callId === "string" && typeof index === "number" ? { callId, index } : null;
+}
+
+/** The questions a user message answers on a card; null when it is no such reply, or one of a shape tmb does not know. */
+function answeredIn(texts: readonly string[]): NamedQuestion[] | null {
+  const replies = texts.map((each) => jsonOf(REPLY.exec(each)?.[1]));
+  if (replies.length === 0 || !replies.every(Array.isArray)) return null;
+  const named = replies.flat().map(namedQuestion);
+  return named.length > 0 && named.every((each) => each !== null) ? named : null;
+}
+
+/** Whether Codex itself wrote the user message, such as the session's environment: each of its parts names a kind that is no user's. */
+function writtenByCodex(payload: JsonObject): boolean {
+  const passed = payload.internal_chat_message_metadata_passthrough;
+  const kinds = isObject(passed) ? passed.content_item_kinds : undefined;
+  return Array.isArray(kinds) && kinds.length > 0 && kinds.every((kind) => text(kind) !== null && kind !== "unknown" && !String(kind).startsWith("user."));
+}
+
+/** The lines of the turn `turnId` from its start on; none when the rollout names no such turn. */
+function linesOfTurn(lines: readonly RolloutLine[], turnId: string): readonly RolloutLine[] {
+  const start = lines.findLastIndex(({ type, payload }) => type === "event_msg" && payload.type === "task_started" && payload.turn_id === turnId);
+  return start === -1 ? [] : lines.slice(start);
+}
+
+/**
+ * The cards of one turn that still wait for the user, from its lines in order. A refused call opens none, and a message the user
+ * typed instead closes every card before it. `heldBefore` says that a Stop hook held this turn: with no hook's prompt in the
+ * lines, holds cannot be counted, so no card is given.
+ */
+function openCardsIn(lines: readonly RolloutLine[], heldBefore: boolean): OpenCard[] {
+  const cards = new Map<string, AskedCard>();
+  let hookPromptSeen = false;
+  for (const line of lines) {
+    const { type, payload } = line;
+    if (type !== "response_item") continue;
+    const callId = text(payload.call_id);
+    if (payload.type === "function_call" && payload.name === ASK_TOOL.name && callId !== null) {
+      const { questions } = argumentsOf(payload);
+      if (Array.isArray(questions)) cards.set(callId, { waitingSince: writtenAt(line), holds: 0, accepted: false, unanswered: new Set(questions.keys()) });
+    } else if (payload.type === "function_call_output" && callId !== null) {
+      const card = cards.get(callId);
+      const output = jsonOf(payload.output);
+      if (card !== undefined) card.accepted = isObject(output) && output.accepted === true;
+    } else if (payload.type === "message" && payload.role === "user") {
+      const texts = (Array.isArray(payload.content) ? payload.content : []).map((part) => (isObject(part) ? text(part.text) : null) ?? "");
+      if (texts.length > 0 && texts.every((each) => HOOK_PROMPT.test(each))) {
+        hookPromptSeen = true;
+        if (texts.some((each) => each.includes(HOLD_OPENING))) for (const card of cards.values()) card.holds += 1;
+        continue;
+      }
+      if (writtenByCodex(payload)) continue;
+      const answered = answeredIn(texts);
+      if (answered === null) cards.clear();
+      for (const { callId: answeredCall, index } of answered ?? []) {
+        const card = cards.get(answeredCall);
+        if (card === undefined) continue;
+        card.unanswered.delete(index);
+        card.waitingSince = writtenAt(line);
+      }
+    }
+  }
+  if (heldBefore && !hookPromptSeen) return [];
+  return [...cards.values()].filter(({ accepted, unanswered }) => accepted && unanswered.size > 0).map(({ waitingSince, holds }) => ({ waitingSince, holds }));
+}
+
+/** The question cards of the turn `turnId` in the rollout at `file` that still wait for the user; none when it cannot be read. */
+export function openCardsOf(file: string | undefined, turnId: string | undefined, heldBefore: boolean): OpenCard[] {
+  if (file === undefined || turnId === undefined) return [];
+  try {
+    return openCardsIn(linesOfTurn(linesOf(readFileSync(file, "utf8")), turnId), heldBefore);
+  } catch {
+    return [];
+  }
 }

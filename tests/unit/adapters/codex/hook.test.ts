@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { ASK_USER_NOTE, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { ASK_USER_NOTE, ASK_WAIT_MS, HOLD_LIMIT, holdReason, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
@@ -1261,5 +1261,110 @@ describe("a local planner session on Codex", () => {
     expect(row.amountSource).toBeNull();
     expect(row.cost).toEqual([expect.objectContaining({ model: "qwen3:8b", inputTokens: 160, cacheReadTokens: 40, outputTokens: 50, cacheWriteTokens: 0 })]);
     expect(row.amount).toEqual({ lines: [], missing: [{ model: "qwen3:8b", day: "2026-12-25", why: "no_price" }] });
+  });
+});
+
+describe("the end of a turn with a question card open", () => {
+  const TURN = "01a2902c-82ac-70e0-9875-26c1341939a6";
+  const CALL = "call_invented_1";
+  const SECOND = 1000;
+  let now: number;
+  beforeEach(() => {
+    now = Date.now();
+  });
+
+  const line = (agoMs: number, type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: new Date(now - agoMs).toISOString(), ordinal: 0, type, payload });
+  const started = (agoMs: number, turn_id = TURN) => line(agoMs, "event_msg", { type: "task_started", turn_id, collaboration_mode_kind: "default" });
+  const QUESTIONS = ["Which shop?", "Who may order?", "What comes first?"].map((title) => ({ title, options: ["The old one", "A new one"] }));
+  const ask = (agoMs: number) => line(agoMs, "response_item", { type: "function_call", status: "completed", name: "request_user_input_async", arguments: JSON.stringify({ questions: QUESTIONS }), call_id: CALL });
+  const output = (agoMs: number, value = '{"accepted":true}') => line(agoMs, "response_item", { type: "function_call_output", call_id: CALL, output: value });
+  const said = (agoMs: number, text: string) => line(agoMs, "response_item", { type: "message", role: "assistant", content: [{ type: "output_text", text }], phase: "final_answer" });
+  const user = (agoMs: number, text: string) => line(agoMs, "response_item", { type: "message", role: "user", content: [{ type: "input_text", text }], internal_chat_message_metadata_passthrough: { turn_id: TURN, content_item_kinds: ["user.text"] } });
+  const reply = (agoMs: number, index: number) =>
+    user(agoMs, `<send_user_message_question_reply>\n${JSON.stringify([{ answer: "A new one", question: QUESTIONS[index]!.title, questionItemId: JSON.stringify(["request_user_input_async", CALL, index]) }])}\n</send_user_message_question_reply>`);
+  const held = (agoMs: number) => line(agoMs, "response_item", { type: "message", role: "user", content: [{ type: "input_text", text: `<hook_prompt hook_run_id="stop:0:/home/.codex/hooks.json">${holdReason(SECOND)}</hook_prompt>` }] });
+  const FAILED_SESSION = () => [started(9 * SECOND), user(6 * SECOND, "Ask me first"), ask(3 * SECOND), output(2 * SECOND), said(0, "I'll wait for your answers before planning.")];
+
+  const stopInput = (lines: string[], extra: Record<string, unknown> = {}) => {
+    const file = path.join(project, "rollout.jsonl");
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    return JSON.stringify({ session_id: SESSION, turn_id: TURN, transcript_path: file, cwd: project, hook_event_name: "Stop", model: "gpt-6-luna", permission_mode: "default", stop_hook_active: false, last_assistant_message: null, ...extra });
+  };
+  const stop = (lines: string[], extra: Record<string, unknown> = {}, run: Parameters<typeof adapter.answerHook>[2] = RUN) => adapter.answerHook("stop", stopInput(lines, extra), run);
+  const waitNamed = (answer: ReturnType<typeof stop>): number => {
+    expect(answer).toMatchObject({ stdout: "", exitCode: 2 });
+    return Number(/clock\.sleep once for (\d+) ms/u.exec((answer as { stderr: string }).stderr)?.[1]);
+  };
+  const expectWait = (answer: ReturnType<typeof stop>, sinceMs: number) => {
+    const wait = waitNamed(answer);
+    expect(wait).toBeLessThanOrEqual(ASK_WAIT_MS - sinceMs);
+    expect(wait).toBeGreaterThan(ASK_WAIT_MS - sinceMs - 20 * SECOND);
+  };
+
+  test("is refused three seconds after the ask, as in the session that lost its card, naming the wait that remains and the text to fall back on", () => {
+    const answer = stop(FAILED_SESSION());
+    expectWait(answer, 3 * SECOND);
+    const { stderr } = answer as { stderr: string };
+    for (const part of ["still open", "closes when this turn ends", "Use the answers that come", `again for ${ASK_WAIT_MS} ms`, "numbered text with their options", "without saying that a card was shown"]) expect(stderr).toContain(part);
+  });
+
+  test("is refused after a partial reply, for the wait since it, and allowed once each question has its own answer", () => {
+    const asked = [started(500 * SECOND), ask(400 * SECOND), output(400 * SECOND)];
+    expectWait(stop([...asked, reply(200 * SECOND, 0), reply(60 * SECOND, 2)]), 60 * SECOND);
+    expect(stop([...asked, reply(200 * SECOND, 0), reply(60 * SECOND, 2), reply(SECOND, 1)])).toBe("");
+  });
+
+  test("is allowed when the wait is over, from the ask and from the last reply", () => {
+    const over = ASK_WAIT_MS + SECOND;
+    expect(stop([started(over), ask(over), output(over)])).toBe("");
+    expect(stop([started(2 * over), ask(2 * over), output(2 * over), reply(over, 0)])).toBe("");
+  });
+
+  test("is allowed when the call was refused, the user typed instead, or the card is of an earlier turn", () => {
+    expect(stop([started(9 * SECOND), ask(3 * SECOND), output(2 * SECOND, "unsupported call")])).toBe("");
+    expect(stop([...FAILED_SESSION(), user(0, "Forget the questions")])).toBe("");
+    expect(stop([started(9 * SECOND, "earlier"), ask(8 * SECOND), output(8 * SECOND), started(2 * SECOND), said(0, "Done.")])).toBe("");
+  });
+
+  test("is refused no more often for one card than the hold limit", () => {
+    const heldTimes = (times: number) => stop([...FAILED_SESSION(), ...Array.from({ length: times }, () => held(0))], { stop_hook_active: true });
+    expectWait(heldTimes(HOLD_LIMIT - 1), 3 * SECOND);
+    expect(heldTimes(HOLD_LIMIT)).toBe("");
+  });
+
+  test("is allowed when the rollout is missing, unreadable, shows no hold of a turn that was held, or its times are no times", () => {
+    expect(stop(FAILED_SESSION(), { transcript_path: "/none/rollout.jsonl" })).toBe("");
+    expect(stop(FAILED_SESSION(), { transcript_path: project })).toBe("");
+    expect(stop(FAILED_SESSION(), { transcript_path: undefined })).toBe("");
+    expect(stop(FAILED_SESSION(), { turn_id: undefined })).toBe("");
+    expect(stop(["{", "[]", "7"])).toBe("");
+    expect(stop(FAILED_SESSION(), { stop_hook_active: true })).toBe("");
+    expect(stop(FAILED_SESSION().map((each) => each.replace(/"timestamp":"[^"]*"/u, '"timestamp":"soon"')))).toBe("");
+    expect(stop([started(0), ask(-60 * SECOND), output(-60 * SECOND)])).toBe("");
+  });
+
+  test("is never refused in an unattended run, a run tmb started for a role, a subagent or a session of the app's own", () => {
+    expect(stop(FAILED_SESSION(), {}, { unattended: true })).toBe("");
+    expect(stop(FAILED_SESSION(), {}, { ...RUN, start: { line: `task_id=${TASK}`, id: "start-1" } })).toBe("");
+    expect(stop(FAILED_SESSION(), inSubagent("worker"))).toBe("");
+    expect(stop(FAILED_SESSION(), { transcript_path: null })).toBe("");
+  });
+
+  describe("in a task's worktree", () => {
+    // The record is found from the worktree, a climb the test flag turns off.
+    useParentClimb();
+
+    test("ends the run its session claimed only when it is allowed", () => {
+      const task = openTask();
+      const cwd = withStore((store) => store.getTask(task)!.worktree!);
+      adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd }), RUN);
+      adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), cwd, prompt: `task_id=${task}` }), RUN);
+      const openRuns = () => withStore((store) => store.listTaskRuns(task).filter((run) => run.endedAt === null).length);
+      expect(openRuns()).toBe(1);
+      expectWait(stop(FAILED_SESSION(), { cwd }), 3 * SECOND);
+      expect(openRuns()).toBe(1);
+      expect(stop([...FAILED_SESSION(), user(0, "Forget the questions")], { cwd })).toBe("");
+      expect(openRuns()).toBe(0);
+    });
   });
 });
