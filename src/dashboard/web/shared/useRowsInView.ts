@@ -1,24 +1,10 @@
 // The rows of a long list or table, of which only those near the window are drawn. The others stand as empty elements as
 // high as their rows were when last drawn, or as the rows are on average, so the page is as long as with every row.
-import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
-import { drawnInPart } from '../ui/index.ts';
+import { type ReactNode, type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { drawnInPart, drawnSpans, REACH, type Span, spanWithin, useRowWatch, wholeBlocks } from '../ui/index.ts';
 
-/** The rows in view change by this many at a time: few enough that a step of a fast scroll is short. */
-const BLOCK = 5;
-/** How far above and below the window rows are drawn, in window heights. The browser collects its garbage once the page holds about four times what lives, so each row drawn costs its memory several times over. */
-const REACH = 0.5;
-/** A page scrolled by more windows a second than this passes a row before it can be drawn, let alone read: it is left out until the page slows down. */
-const PASSING_WINDOWS_PER_SECOND = 10;
-/** How long after the last scroll event the page has come to rest. */
-const REST_MS = 100;
-/** The longest wait between two scroll events of one movement: a busy browser sends them late. */
-const MOVEMENT_MS = 300;
 /** The height of a row before any is measured. */
 const FIRST_GUESS_PX = 64;
-
-/** Rows from `from` up to and without `to`. */
-export type Span = readonly [from: number, to: number];
 
 /** The rows' heights by id at one width of the list. */
 export interface Measured {
@@ -63,25 +49,8 @@ export function spanBetween(tops: Float64Array, from: number, to: number): Span 
   const count = tops.length - 1;
   const first = tops.findIndex((_, i) => i === count || tops[i + 1]! > from);
   const after = tops.findIndex((top, i) => i === count || top >= to);
-  const start = Math.min(Math.floor(first / BLOCK) * BLOCK, Math.max(0, count - BLOCK));
-  return [start, Math.min(count, Math.max(start + BLOCK, Math.ceil(after / BLOCK) * BLOCK))];
+  return wholeBlocks(first, after, count);
 }
-
-/** The rows to draw, in order: those in view, the row with the focus with the two beside it, so that Tab goes on from it, and the list's first and last, which Tab comes to from outside. */
-export function drawnSpans(count: number, inView: Span, focused: number): Span[] {
-  const spans: Span[] = [[0, 1], inView, [count - 1, count]];
-  if (focused !== -1) spans.push([Math.max(0, focused - 1), Math.min(count, focused + 2)]);
-  const joined: Span[] = [];
-  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
-    const last = joined.at(-1);
-    if (last && from <= last[1]) joined[joined.length - 1] = [last[0], Math.max(last[1], to)];
-    else joined.push([from, to]);
-  }
-  return joined;
-}
-
-/** The span held within a list that may have become shorter since it was looked at. */
-const spanWithin = ([from, to]: Span, count: number): Span => (from >= count ? [Math.max(0, count - BLOCK), count] : [from, Math.min(to, count)]);
 
 /** Set on the empty element that stands for rows not drawn, to how many they are. */
 export const ROWS_NOT_DRAWN = 'data-rows-not-drawn';
@@ -112,12 +81,6 @@ function measure(list: HTMLElement, ids: readonly string[], measured: Measured):
     measured.heights.set(id, height);
     measured.changes++;
   }
-}
-
-/** Whether a page at `to` that was at `from` before is only passing its rows, rather than having jumped to them. */
-export function isPassing(from: { y: number; at: number }, to: { y: number; at: number }, windowHeight: number): boolean {
-  const ms = to.at - from.at;
-  return ms <= MOVEMENT_MS && Math.abs(to.y - from.y) / windowHeight > (PASSING_WINDOWS_PER_SECOND * ms) / 1000;
 }
 
 interface InView {
@@ -154,7 +117,7 @@ export function useRowsInView<T, E extends HTMLElement>({ rows, idOf, renderRow,
   const { ids } = heldTops.current;
   const held = useRef<{ row: Element; top: number } | null>(null);
 
-  const look = useEffectEvent(() => {
+  const look = () => {
     const el = list.current;
     if (!el || isShort) return;
     measure(el, ids, measured);
@@ -171,15 +134,15 @@ export function useRowsInView<T, E extends HTMLElement>({ rows, idOf, renderRow,
       held.current = row ? { row, top: row.getBoundingClientRect().top } : null;
     }
     setInView((now) => (now.span[0] === span[0] && now.span[1] === span[1] && now.focused === focused ? now : { ...now, span, focused }));
-  });
-  const drawWhole = useEffectEvent((isWhole: boolean) => flushSync(() => setInView((now) => ({ ...now, isWhole }))));
+  };
+  const lookNow = useEffectEvent(look);
   const topOf = useEffectEvent((row: number) => {
     const el = list.current!;
     const drawn = drawnRows(el).find(({ index }) => index === row);
     return drawn ? drawn.row.getBoundingClientRect().top : el.getBoundingClientRect().top + currentTops(heldTops.current!, measured)[row]!;
   });
 
-  useLayoutEffect(() => look(), [rows]);
+  useLayoutEffect(() => lookNow(), [rows]);
   useLayoutEffect(() => {
     if (held.current?.row.isConnected) {
       const moved = held.current.row.getBoundingClientRect().top - held.current.top;
@@ -191,36 +154,7 @@ export function useRowsInView<T, E extends HTMLElement>({ rows, idOf, renderRow,
     if (isShort) drawnInPart.delete(list.current!);
     else drawnInPart.set(list.current!, { count, topOf: (row) => topOf(row) });
   }, [count, isShort]);
-  useEffect(() => {
-    const stopping = new AbortController();
-    const heard = { passive: true, signal: stopping.signal };
-    // Drawn at once, before the page can scroll further, so that the row held still is held where it was read.
-    const again = () => flushSync(() => look());
-    let last = { y: window.scrollY, at: 0 };
-    let resting: ReturnType<typeof setTimeout> | undefined;
-    const scrolled = () => {
-      const now = { y: window.scrollY, at: performance.now() };
-      const passes = isPassing(last, now, window.innerHeight);
-      last = now;
-      clearTimeout(resting);
-      if (passes) resting = setTimeout(again, REST_MS);
-      else again();
-    };
-    window.addEventListener('scroll', scrolled, heard);
-    window.addEventListener('resize', again, heard);
-    list.current!.addEventListener('focusin', () => look(), heard);
-    window.addEventListener('beforeprint', () => drawWhole(true), heard);
-    window.addEventListener('afterprint', () => drawWhole(false), heard);
-    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(again);
-    sizes?.observe(list.current!);
-    // What stands above the rows can move them into the window without a scroll.
-    sizes?.observe(document.body);
-    return () => {
-      stopping.abort();
-      clearTimeout(resting);
-      sizes?.disconnect();
-    };
-  }, []);
+  useRowWatch(list, look, (isWhole) => setInView((now) => ({ ...now, isWhole })), isShort);
 
   const spans = isShort || inView.isWhole ? [[0, count] as const] : drawnSpans(count, spanWithin(inView.span, count), inView.focused === null ? -1 : ids.indexOf(inView.focused));
   const tops = currentTops(heldTops.current, measured);

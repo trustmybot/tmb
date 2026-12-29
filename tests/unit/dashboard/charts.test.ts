@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CardReport, MotionReport } from "./charts-render.ts";
+import type { CardReport, MotionReport, RowsReport, ScatterReport } from "./charts-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -31,6 +31,14 @@ const MODELS: Series[] = [
 ];
 const status = (key: string, slot = 0): Series => ({ key, kind: "status", slot, ...statusLook(key) });
 const named = (count: number, noun: string): Series[] => Array.from({ length: count }, (_, slot) => ({ key: `s${slot}`, label: `${noun} ${slot}`, slot }));
+
+/** What charts-render.ts saw of the charts in a page, in one of its modes. */
+async function rendered<T>(mode: string): Promise<T> {
+  const proc = Bun.spawn(["bun", RENDER, mode], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`charts-render.ts ${mode} exited ${code}: ${err}`);
+  return JSON.parse(out) as T;
+}
 
 describe("each building block draws from its props alone, every value and label in words", () => {
   test("ColumnChart, plain: one labelled column per day, a missing value as 0 and a day not measured without a column", () => {
@@ -426,14 +434,16 @@ describe("ScatterPlot", () => {
   const point = (key: string, x: number, y: number, group = "ok") => ({ key, label: `Task ${key}`, x, y, group, href: `#/tasks/${key}`, words: `${x} runs, ${y} output tokens` });
   const chart = (points: unknown[]) => html(createElement(ScatterPlot, { label: "Runs and tokens", points, groups, xLabel: "runs per task", yLabel: "output tokens" }));
   const shapes = (markup: string) => [...markup.matchAll(/data-shape-name="(\w+)"/g)].map((m) => m[1]);
-  const placeOf = (markup: string, key: string) => new RegExp(`data-scatter-point="${key}".*?<rect x="([\\d.]+)" y="([\\d.]+)"`).exec(markup)!.slice(1).map(Number) as [number, number];
+  const placeOf = (markup: string, key: string) => new RegExp(`data-scatter-point="${key}"[^>]*? d="M([\\d.]+)[ ,]([\\d.]+)`).exec(markup)!.slice(1).map(Number) as [number, number];
 
-  test("each point links to its page with its values in words, and its group is a shape keyed in words", () => {
+  test("each point is one path, whose shape says its group, keyed in words, and the one link names its point with its values", () => {
     const markup = chart([point("a", 1, 100), point("b", 5, 5000, "bad"), point("c", 1, 900, "none")]);
     expect(shapes(markup)).toEqual(["circle", "diamond", "triangle"]);
-    expect(markup).toContain('href="#/tasks/b"');
+    expect(markup.match(/<path data-scatter-point/g)).toHaveLength(3);
+    expect(markup.match(/<a /g)).toHaveLength(1);
+    expect(markup).toContain('href="#/tasks/a"');
     const text = words(markup.replace(/<!-- -->/g, ""));
-    for (const part of ["Task b: 5 runs, 5000 output tokens", "circle: passed first time, 1", "diamond: reworked, 1", "triangle: no check result, 1", "runs per task", "output tokens"]) expect(text).toContain(part);
+    for (const part of ["Task a: 1 runs, 100 output tokens", "circle: passed first time, 1", "diamond: reworked, 1", "triangle: no check result, 1", "runs per task", "output tokens"]) expect(text).toContain(part);
   });
 
   test("a group keeps its shape whichever groups the points hold", () => {
@@ -451,7 +461,74 @@ describe("ScatterPlot", () => {
     const markup = chart(Array.from({ length: 5 }, (_, i) => point(String(i), 1, 100)));
     expect(new Set(Array.from({ length: 5 }, (_, i) => placeOf(markup, String(i))[0])).size).toBe(5);
     expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
-    expect(markup.match(/tabindex="-1"/g)).toHaveLength(4);
+    expect(markup).not.toContain('tabindex="-1"');
+  });
+
+  describe("on the page", () => {
+    let report: ScatterReport;
+    beforeAll(async () => void (report = await rendered<ScatterReport>("scatter")));
+    const leadsTo = (key: string) => ({ href: `#/tasks/${key}`, label: expect.stringContaining(`Task ${key}: `), links: 1 });
+
+    test("the one link lies over the point whose hit area holds the pointer, with its tooltip, and goes back when none does", () => {
+      expect(report.rest).toMatchObject({ ...leadsTo("a"), tip: null });
+      expect(report.hovered).toMatchObject({ ...leadsTo("d"), tip: "Task d: 1000 runs" });
+      expect(report.left).toMatchObject({ ...leadsTo("a"), tip: null });
+    });
+
+    test("of two points whose hit areas overlap, the later one is linked", () => {
+      expect(report.overlap).toMatchObject(leadsTo("c"));
+    });
+
+    test("a press gives the point the focus, and the arrow keys, Home and End move the link, its tooltip and the focus", () => {
+      expect(report.pressed).toMatchObject({ ...leadsTo("d"), hasFocus: true });
+      for (const [key, point] of Object.entries({ Home: "a", ArrowRight: "b", ArrowDown: "c", ArrowLeft: "b", End: "d" })) {
+        expect(report.keys[key]).toMatchObject({ ...leadsTo(point), tip: expect.stringContaining(`Task ${point}: `), hasFocus: true });
+      }
+    });
+
+    test("moving over the chart draws no point again and asks once where the picture stands", () => {
+      expect([report.pointsRedrawn, report.boxReads]).toEqual([0, 1]);
+    });
+  });
+});
+
+describe("a long BarList draws the rows near the window alone", () => {
+  let report: RowsReport;
+  beforeAll(async () => void (report = await rendered<RowsReport>("rows")));
+  const rowKeys = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `r${from + i}`);
+
+  test("a short list is drawn whole", () => {
+    expect(report.short).toEqual(rowKeys(0, 60));
+  });
+
+  test("the rows in the window are drawn at their places, with the first and the last, on a picture as tall as with every row", () => {
+    const { top, middle, diverging } = report;
+    expect(top.keys).toEqual(expect.arrayContaining([...rowKeys(0, 27), "r999"]));
+    expect(middle.keys).toEqual(expect.arrayContaining(["r0", ...rowKeys(500, 527), "r999"]));
+    for (const drawn of [top, middle, diverging]) expect(drawn.keys.length).toBeLessThan(65);
+    expect([top.height, middle.height]).toEqual(["34000", "34000"]);
+    expect(diverging.height).toBe(String(1000 * 48 + 18));
+    expect(report.places).toEqual({ r0: "11", r100: "3411", r500: "17011", r999: String(999 * 34 + 11) });
+  });
+
+  test("the row with the focus keeps it wherever the page is, with its neighbours", () => {
+    expect(report.focusKept).toBe(true);
+    expect(report.focused.keys.slice(-4)).toEqual(["r499", "r500", "r501", "r999"]);
+  });
+
+  test("where the rows beside the focus or at the end hold nothing to stop at, the nearest that do are drawn", () => {
+    expect(report.noStops).toEqual(expect.arrayContaining(["r299", "r300", "r301", "r400", "r700", "r999"]));
+  });
+
+  test("a bar grows when first seen, in its turn among those drawn with it, and never again", () => {
+    expect(report.middle.bars["r519"]).toBe("scaleX(0)");
+    expect(report.middle.bars["r500"]).not.toBe("scaleX(0)");
+    expect(new Set(rowKeys(500, 527).map((key) => report.back.bars[key]))).toEqual(new Set(["none"]));
+  });
+
+  test("every row is drawn for paper, its bar at full size, and only those near the window after it", () => {
+    expect([report.printing, report.ungrown]).toEqual([1000, 0]);
+    expect(report.printed).toBeLessThan(65);
   });
 });
 
@@ -610,12 +687,7 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
 
 describe("the rows as a table and as CSV", () => {
   let report: CardReport;
-  beforeAll(async () => {
-    const proc = Bun.spawn(["bun", RENDER, "card"], { stdout: "pipe", stderr: "pipe" });
-    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    if (code !== 0) throw new Error(`charts-render.ts card exited ${code}: ${err}`);
-    report = JSON.parse(out) as CardReport;
-  });
+  beforeAll(async () => void (report = await rendered<CardReport>("card")));
 
   test("View as table swaps the chart for a table whose caption takes focus and which holds every row", () => {
     expect(report.before).toEqual({ table: false, svg: true });
@@ -678,13 +750,7 @@ describe("bars grow once on first show", () => {
   let motion: MotionReport;
   let calm: MotionReport;
   beforeAll(async () => {
-    const run = async (mode: string) => {
-      const proc = Bun.spawn(["bun", RENDER, mode], { stdout: "pipe", stderr: "pipe" });
-      const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      if (code !== 0) throw new Error(`charts-render.ts ${mode} exited ${code}: ${err}`);
-      return JSON.parse(out) as MotionReport;
-    };
-    [motion, calm] = await Promise.all([run("motion"), run("calm")]);
+    [motion, calm] = await Promise.all([rendered<MotionReport>("motion"), rendered<MotionReport>("calm")]);
   });
 
   const atFull = (transform: string) => transform === "none" || transform === "scaleY(1)";

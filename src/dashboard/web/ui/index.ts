@@ -83,5 +83,6 @@ export { Sparkline, type SparklineProps, type SparkPoint } from './charts/Sparkl
 export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
 export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';
+export { drawnSpans, isPassing, REACH, type Span, spanWithin, useRowWatch, wholeBlocks } from './rowsNear.ts';
 export { SWALLOWED_CLICK, useLeaving, useOpened } from './useLeaving.ts';
 export { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS, TICK_MS } from './time.ts';

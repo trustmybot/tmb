@@ -4,7 +4,8 @@ import type { Row } from '../../api/index.ts';
 import { HOLDS_STILL, nothingMeasured, ROWS_NOT_DRAWN, useRowsInView } from '../useRowsInView.ts';
 import { rowId } from './selection.ts';
 
-export { drawnSpans, isPassing, spanBetween } from '../useRowsInView.ts';
+export { drawnSpans, isPassing } from '../../ui/index.ts';
+export { spanBetween } from '../useRowsInView.ts';
 
 /** A list of at most this many rows is drawn whole. */
 export const DRAWN_WHOLE = 60;

@@ -98,8 +98,8 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'change-impact': ChangeImpactCard,
 };
 
-/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once. An address change can reach `card` a render before the section that holds it opens. */
-function useScrollToCard(card: InsightCardKey | null, open: InsightSection) {
+/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once. An address change can reach `card` a render before the section that holds it opens. Apart from the view, as the fetches it follows include the poll every two seconds, which would draw every card again. */
+function ScrollToCard({ card, open }: { card: InsightCardKey | null; open: InsightSection }) {
   const client = useQueryClient();
   const fetching = useIsFetching();
   const landed = useRef<InsightCardKey | null>(null);
@@ -108,16 +108,17 @@ function useScrollToCard(card: InsightCardKey | null, open: InsightSection) {
     if (card !== null) scrollToCard(card);
     if (client.isFetching() === 0) landed.current = card;
   }, [card, open, client, fetching]);
+  return null;
 }
 
 export function InsightsView({ section }: { section?: string }) {
   const scope = useInsightScope();
   const card = linkedCard(useHashParam(SECTION_PARAM));
   const open = openSection(section, card);
-  useScrollToCard(card, open);
   const period = periodWords(scope.period, scope.today);
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-6">
+      <ScrollToCard card={card} open={open} />
       <div className="space-y-3">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           <PeriodMenu scope={scope} />
