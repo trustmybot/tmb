@@ -69,7 +69,7 @@ describe("the read", () => {
     run(WORKER, early, at("2026-11-25"), used(100), 4);
     run(REVIEWER, early, at("2026-12-02", 9), used(20), 1);
     run(WORKER, late, at("2026-12-08"), used(7));
-    const read = queries.insightTaskTokens(december);
+    const read = queries.insights.insightTaskTokens(december);
     expect(read.periods).toHaveLength(1);
     expect(read.periods[0]).toMatchObject({ from: "2026-12-01", to: "2026-12-10", ended: 2 });
     expect(read.periods[0]!.tasks).toEqual([
@@ -82,7 +82,7 @@ describe("the read", () => {
     const bare = task("No runs", at("2026-12-03"));
     const unmeasured = task("Not measured", at("2026-12-04"));
     run(WORKER, unmeasured, at("2026-12-04", 8), null);
-    const tasks = queries.insightTaskTokens(december).periods[0]!.tasks;
+    const tasks = queries.insights.insightTaskTokens(december).periods[0]!.tasks;
     expect(tasks.map(({ id, runs, notMeasured, tokens }) => ({ id, runs, notMeasured, tokens }))).toEqual([
       { id: bare, runs: 0, notMeasured: 0, tokens: null },
       { id: unmeasured, runs: 1, notMeasured: 1, tokens: null },
@@ -95,14 +95,14 @@ describe("the read", () => {
     run(WORKER, both, at("2026-12-03", 8), used(100));
     run(REVIEWER, both, at("2026-12-03", 9), used(20));
     run(WORKER, worked, at("2026-12-04", 8), used(50));
-    const tasks = queries.insightTaskTokens({ ...december, filters: { ...NO_FILTERS, role: ["reviewer"] } }).periods[0]!.tasks;
+    const tasks = queries.insights.insightTaskTokens({ ...december, filters: { ...NO_FILTERS, role: ["reviewer"] } }).periods[0]!.tasks;
     expect(tasks.map(({ id, runs, tokens }) => [id, runs, tokens?.output])).toEqual([[both, 1, 20]]);
   });
 
   test("a period holds at most the limit, the last to end, and says how many ended", () => {
     expect(TASK_STRIP_LIMIT).toBe(200);
     const ids = Array.from({ length: TASK_STRIP_LIMIT + 3 }, (_, i) => task(`Task ${i}`, new Date(Date.parse(at("2026-12-01", 0)) + i * 60_000).toISOString()));
-    const read = queries.insightTaskTokens(december);
+    const read = queries.insights.insightTaskTokens(december);
     expect(read.limit).toBe(TASK_STRIP_LIMIT);
     expect(read.periods[0]!.ended).toBe(TASK_STRIP_LIMIT + 3);
     expect(read.periods[0]!.tasks.map(({ id }) => id)).toEqual(ids.slice(3));
@@ -112,7 +112,7 @@ describe("the read", () => {
     const second = task("In Period 2", at("2026-12-05"));
     const first = task("In Period 1", at("2026-11-20"));
     const third = task("In Period 3", at("2026-10-05"));
-    const read = queries.insightTaskTokens(december, { baseline: { from: "2026-11-15", to: "2026-11-30" }, later: [{ from: "2026-10-01", to: "2026-10-10" }] });
+    const read = queries.insights.insightTaskTokens(december, { baseline: { from: "2026-11-15", to: "2026-11-30" }, later: [{ from: "2026-10-01", to: "2026-10-10" }] });
     expect(read.periods.map(({ from, to, tasks }) => [from, to, tasks.map(({ id }) => id)])).toEqual([
       ["2026-11-15", "2026-11-30", [first]],
       ["2026-12-01", "2026-12-10", [second]],

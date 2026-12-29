@@ -57,7 +57,7 @@ const idsOf = (checks: unknown) => (checks as { id: string }[]).map((check) => c
 
 const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "h" };
 const review = (featureId: string, commitSha: string, verdict: string, at: string) => store.backdated(at, () => store.appendReview(REVIEWER, { featureId, commitSha, verdict }));
-const quality = (from: string, to: string, repo?: string) => queries.insightQuality({ period: { from, to }, filters: NO_FILTERS, tzOffset: 0, repo } satisfies InsightScope);
+const quality = (from: string, to: string, repo?: string) => queries.insights.insightQuality({ period: { from, to }, filters: NO_FILTERS, tzOffset: 0, repo } satisfies InsightScope);
 
 describe("the dashboard's failed remote checks", () => {
   test("are empty on every page of a record that holds none", () => {

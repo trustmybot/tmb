@@ -3,16 +3,10 @@ export type { ConnectionReader, Connections } from "../../engine/index.ts";
 export { BILLED_AS, billedName, billedOf, type BillingSource, type SubscriptionVendors } from "./ran-on.ts";
 export { type MessageFilters, parseMessageFilters } from "./messages.ts";
 export { PullRequestRefresher } from "./pull-requests.ts";
-export {
-  clampLimit,
-  DECISION_WAITS,
-  LIVE_ACTIVITY_ROWS,
-  NEEDS_HUMAN_LABEL,
-  RecordQueries,
-  TIP_CACHE_MS,
-  TRIAGE_LABEL,
-  TZ_OFFSET_MAX,
-} from "./queries.ts";
+export { clampLimit, PAGE_PIN_LISTS, RecordQueries } from "./queries.ts";
+export { DECISION_WAITS, LIVE_ACTIVITY_ROWS, NEEDS_HUMAN_LABEL } from "./attention-queries.ts";
+export { TRIAGE_LABEL } from "./insight-queries.ts";
+export { TIP_CACHE_MS, TZ_OFFSET_MAX } from "./record-reader.ts";
 export {
   ALL_TIME,
   DEFAULT_INSIGHT_RANGE,
@@ -39,6 +33,5 @@ export {
 } from "./insights.ts";
 export { parsePivot, parsePivotMeasure, PIVOT_AGGREGATES, PIVOT_DIMENSIONS, PIVOT_MEASURES } from "./explore.ts";
 export { parseRunFilters, parseRunSort, type RunFilters } from "./run-filters.ts";
-export { PAGE_PIN_LISTS } from "./queries.ts";
 export { type BindableTask, pullRequestOfTask } from "./pull-request-reads.ts";
 export { parseDeliveries } from "./deliveries.ts";

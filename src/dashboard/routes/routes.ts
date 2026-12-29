@@ -144,7 +144,7 @@ export class DashboardRoutes {
       // The open page asks this again and again: it starts a poll that is due and never waits for
       // it, and the page reads its data again once the poll has changed the record.
       "/api/version": this.read((): RecordVersion => ({ data_version: q.dataVersion() }), "start"),
-      "/api/summary": this.read((req) => q.summary(this.repoOf(req))),
+      "/api/summary": this.read((req) => q.attention.summary(this.repoOf(req))),
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
       "/api/issues/new": {
@@ -190,11 +190,11 @@ export class DashboardRoutes {
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
-      "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
-      "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
+      "/api/needs-attention": this.read((req) => q.attention.needsAttention(this.context.projectDir, this.repoOf(req))),
+      "/api/live-activity": this.read((req) => q.attention.liveActivity(this.repoOf(req))),
       "/api/live": this.read((req) => {
         const { projectDir, activity } = this.context;
-        return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
+        return q.attention.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
       }),
       // What planner sessions and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
@@ -207,40 +207,40 @@ export class DashboardRoutes {
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
-      "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
-      "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
-      "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
-      "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
-      "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
+      "/api/insights/tokens": this.read((req) => q.insights.insightTokens(this.insightScopeOf(req))),
+      "/api/insights/time": this.read((req) => q.insights.insightTime(this.insightScopeOf(req))),
+      "/api/insights/quality": this.read((req) => q.insights.insightQuality(this.insightScopeOf(req))),
+      "/api/insights/flow": this.read((req) => refreshed(() => q.insights.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
+      "/api/insights/throughput": this.read((req) => q.insights.insightThroughput(this.insightScopeOf(req))),
       "/api/insights/task-tokens": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
+        return q.insights.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
       }),
-      "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
-      "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
-      "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),
-      "/api/insights/work-mix": this.read((req) => q.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
+      "/api/insights/tools": this.read((req) => q.insights.insightTools(this.insightScopeOf(req))),
+      "/api/insights/outcomes": this.read((req) => q.insights.insightOutcomes(this.insightScopeOf(req))),
+      "/api/insights/checks": this.read((req) => q.insights.insightChecks(this.insightScopeOf(req))),
+      "/api/insights/work-mix": this.read((req) => q.insights.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
       "/api/insights/models": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
+        return q.insights.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
       }),
       "/api/insights/explore": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
+        return q.insights.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
       }),
-      "/api/insights/change-impact": this.read((req) => q.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
-      "/api/insights/hosts": this.read((req) => q.insightHosts(this.insightScopeOf(req))),
-      "/api/insights/cost": this.read((req) => q.insightCost(this.insightScopeOf(req))),
+      "/api/insights/change-impact": this.read((req) => q.insights.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
+      "/api/insights/hosts": this.read((req) => q.insights.insightHosts(this.insightScopeOf(req))),
+      "/api/insights/cost": this.read((req) => q.insights.insightCost(this.insightScopeOf(req))),
       "/api/insights/summary": this.read((req) => {
         const scope = this.insightScopeOf(req);
         const compared = this.namedComparedWith(req, scope.tzOffset);
-        return refreshed(() => q.insightSummary(this.context.projectDir, scope, compared));
+        return refreshed(() => q.insights.insightSummary(this.context.projectDir, scope, compared));
       }),
-      "/api/insights/prompts": this.read((req) => q.insightPrompts(this.insightScopeOf(req))),
-      "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
+      "/api/insights/prompts": this.read((req) => q.insights.insightPrompts(this.insightScopeOf(req))),
+      "/api/insights/filters": this.read((req) => q.insights.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightCompare(scope, this.comparedWith(req, scope.tzOffset));
+        return q.insights.insightCompare(scope, this.comparedWith(req, scope.tzOffset));
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),
@@ -309,7 +309,7 @@ export class DashboardRoutes {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
     return refusingPeriods(() => {
-      const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
+      const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.insights.today(tzOffset));
       const granularity = parseGranularity(params.get("by"));
       checkGranularity(granularity, [period]);
       return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity };
@@ -344,7 +344,7 @@ export class DashboardRoutes {
   /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
   private comparedWith(req: Request, tzOffset: number): ComparedWith {
     return this.chosenOf(req, (params) => {
-      const compared = parseComparedWith(params, this.queries.today(tzOffset));
+      const compared = parseComparedWith(params, this.queries.insights.today(tzOffset));
       checkGranularity(parseGranularity(params.get("by")), [compared.baseline, ...compared.later]);
       return compared;
     });

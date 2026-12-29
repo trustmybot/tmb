@@ -139,13 +139,13 @@ test("the vendor is who served each run, whoever made its model, and choosing it
     }
     const queries = new RecordQueries(db, undefined, undefined, SUBSCRIPTION_VENDORS);
     const scopeOf = (vendor: Array<string | null>) => ({ period: { from: null, to: hoursAgo(0).slice(0, 10) }, tzOffset: 0, filters: { ...NO_FILTERS, vendor } });
-    const vendorsOf = (vendor: Array<string | null>) => queries.insightModels(scopeOf(vendor)).vendors.map(({ name, runs }) => [name, runs]);
+    const vendorsOf = (vendor: Array<string | null>) => queries.insights.insightModels(scopeOf(vendor)).vendors.map(({ name, runs }) => [name, runs]);
     expect(vendorsOf([])).toEqual([["OpenRouter", 4], ["Local", 3], ["Anthropic", 2], [null, 1]]);
     expect(vendorsOf(["Anthropic"])).toEqual([["Anthropic", 2]]);
     expect(vendorsOf([null])).toEqual([[null, 1]]);
-    const slots = (vendor: Array<string | null>) => queries.insightModels(scopeOf(vendor)).vendors.map(({ slot }) => slot);
+    const slots = (vendor: Array<string | null>) => queries.insights.insightModels(scopeOf(vendor)).vendors.map(({ slot }) => slot);
     expect(slots(["OpenRouter"])).toEqual([slots([])[0]!]);
-    expect(queries.insightFilterOptions(scopeOf(["OpenRouter"])).model_id).toEqual([{ value: OPUS, runs: 4, sessions: 0 }]);
+    expect(queries.insights.insightFilterOptions(scopeOf(["OpenRouter"])).model_id).toEqual([{ value: OPUS, runs: 4, sessions: 0 }]);
   } finally {
     db.close();
     record.close();
@@ -165,18 +165,18 @@ test("family and model are what the models table says of a run's ID, whatever it
     const counted = new Proxy(db, { get: (target, key) => (key !== "query" ? Reflect.get(target, key) : (sql: string) => ((lookups += Number(sql.includes("FROM models"))), target.query(sql))) });
     const queries = new RecordQueries(counted);
     const scopeOf = (filters: Partial<typeof NO_FILTERS> = {}) => ({ period: { from: null, to: hoursAgo(0).slice(0, 10) }, tzOffset: 0, filters: { ...NO_FILTERS, ...filters } });
-    const mix = queries.insightModels(scopeOf());
+    const mix = queries.insights.insightModels(scopeOf());
     expect(lookups).toBe(1);
     const named = (groups: ReadonlyArray<{ name: string | null; runs: number }>) => groups.map(({ name, runs }) => [name, runs]);
     const [families, models] = [[["GPT", 3], ["Gemini", 4], ["unknown", 2], [null, 1]], [["Pro", 4], ["unknown", 5], [null, 1]]];
     const byName = (rows: unknown[][]) => rows.toSorted(([a], [b]) => String(a).localeCompare(String(b)));
     expect([mix.families, mix.shares[0]!.families].map((groups) => byName(named(groups)))).toEqual([byName(families), byName(families)]);
     expect([mix.models, mix.shares[0]!.models].map((groups) => byName(named(groups)))).toEqual([byName(models), byName(models)]);
-    const offered = queries.insightFilterOptions(scopeOf({ family: ["Gemini"], model_id: ["claude-opus-5-6", "gpt-6.2-sol"] }));
+    const offered = queries.insights.insightFilterOptions(scopeOf({ family: ["Gemini"], model_id: ["claude-opus-5-6", "gpt-6.2-sol"] }));
     expect(offered.model.map(({ value }) => value)).toEqual(["Pro"]);
     expect(offered.model_id).toEqual([{ value: "claude-opus-5-6", runs: 4, sessions: 0 }]);
-    expect(queries.insightModels(scopeOf({ family: ["Claude"] })).runs).toBe(0);
-    expect(queries.insightModels(scopeOf({ model: ["unknown"] })).modelIds.map(({ name }) => name).sort()).toEqual(["claude-sonnet-5", "gpt-6.2-sol"]);
+    expect(queries.insights.insightModels(scopeOf({ family: ["Claude"] })).runs).toBe(0);
+    expect(queries.insights.insightModels(scopeOf({ model: ["unknown"] })).modelIds.map(({ name }) => name).sort()).toEqual(["claude-sonnet-5", "gpt-6.2-sol"]);
   } finally {
     db.close();
     record.close();

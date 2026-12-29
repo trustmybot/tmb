@@ -20,7 +20,7 @@ let store: Store;
 let db: Database;
 let clock: number;
 
-const live = (repo?: string, source?: ActivitySource, connections?: Connections | null) => new RecordQueries(db, undefined, () => clock).liveWork("shop", repo, source, connections);
+const live = (repo?: string, source?: ActivitySource, connections?: Connections | null) => new RecordQueries(db, undefined, () => clock).attention.liveWork("shop", repo, source, connections);
 /** What the leases say when the servers of `namingHosts` name their sessions and those of `named` hosts run, each naming its host's first session. */
 const leases = (named: readonly string[], extra: Partial<Connections> = {}): Connections => ({ sessions: named.map((host) => ({ host, hostSessionId: `${host}-1` })), unnamed: false, namingHosts: ["claude-code"], ...extra });
 
