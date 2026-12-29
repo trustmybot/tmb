@@ -6,6 +6,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 type Cutout = { left: string; top: string; width: string; height: string };
 export type TourMoment = { title: string; text: string; strong: string[]; position: string; buttons: string[]; focus: string | null; modal: string | null; cutout: Cutout; docksOut: string[] };
@@ -225,7 +226,7 @@ async function main(): Promise<void> {
   const page = { onIssues, afterFilter: await goTo("#/issues?state=closed"), afterPageChange: await goTo("#/tasks") };
 
   const report: TourReport = { moments, focusAfter, docksOutAfterEscape, scrolledTo: scrolled, tabbed, focusAfterFocusElsewhere, page, termOpen, wordOpen };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

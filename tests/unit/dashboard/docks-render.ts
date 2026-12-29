@@ -4,6 +4,7 @@
 // Usage: bun docks-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type DocksStep = { step: string; pageAway: boolean; sideAway: boolean; handles: { name: string | null; expanded: string | null }[]; links: number; focus: string };
 export type DocksReport = { steps: DocksStep[] };
@@ -153,7 +154,7 @@ async function main(): Promise<void> {
     narrow = true;
     for (const listener of [...mediaListeners]) listener();
   });
-  process.stdout.write(JSON.stringify({ steps } satisfies DocksReport));
+  await printReport({ steps } satisfies DocksReport);
 }
 
 main().then(

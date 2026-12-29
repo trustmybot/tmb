@@ -11,6 +11,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { inlineScript } from "../../unit/dashboard/html-text.ts";
+import { printReport } from "../../lib/print-report.ts";
 
 export type ThemeAction = { pick: string; choice: string } | { account: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true } | { restart: string } | { wrongToken: true };
 export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null; /** What the Live control's popover says of the account and the machine, each after its label; nothing when the control opens none. */ identity: string[]; /** The popover's menu of accounts, when it shows one: what its control says, each choice it lists with whether it is checked, and the address. */ accounts: { selected: string; listed: Array<[login: string, checked: string | null]>; hash: string } | null };
@@ -112,7 +113,7 @@ async function main(): Promise<void> {
     await settled();
     views.push(view());
   }
-  process.stdout.write(JSON.stringify(views));
+  await printReport(views);
 }
 
 main().then(

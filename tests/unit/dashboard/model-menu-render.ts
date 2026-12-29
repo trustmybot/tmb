@@ -4,6 +4,7 @@
 // Usage: bun model-menu-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type ModelMenuStep = { step: string; button: string; open: string | null; expanded: string[]; choices: string[]; focus: string; filters: Record<string, string[]>; /** How many times the page was told of a choice. */ applied: number; menuLeft: string };
 
@@ -145,7 +146,7 @@ async function main(): Promise<void> {
   await run("Escape drops it", press("Escape"));
   await run("open and close", () => button().click());
   await run("its own button closes it", () => button().click());
-  process.stdout.write(JSON.stringify(steps));
+  await printReport(steps);
 }
 
 main().then(

@@ -4,6 +4,7 @@
 // Usage: bun starry-night-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type BackdropView = { background: string | null; image: string | null; anchor: string | null; scene: string | null; phases: number[] };
 export type StarryNightReport = Record<"night" | "nightCalm" | "nightNoWebGl" | "nightAurora" | "day" | "dayNoWebGl" | "nightThenDay", BackdropView>;
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
     dayNoWebGl: await show("light", "stars", { webGl: false }),
     nightThenDay: await show("dark", "stars", { then: "light" }),
   };
-  console.log(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

@@ -5,6 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { settledPage } from "../../integration/dashboard/settled.ts";
+import { printReport } from "../../lib/print-report.ts";
 import { NO_QUERIES } from "./drawn-page.ts";
 
 export type Shown = { background: string | null; font: string | null; stored: string | null; failure: string | null };
@@ -104,7 +105,7 @@ async function main(): Promise<void> {
   void connectTheme(project);
   await next("read", (r) => r.answer({ ...DEFAULTS, background: "stars" }));
   report["the project's value where storage takes none"] = shown();
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
 }
 
 main().then(

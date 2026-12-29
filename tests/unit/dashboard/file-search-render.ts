@@ -4,6 +4,7 @@
 // Usage: bun file-search-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 type Shown = { said: string[]; options: string[] };
 export type FileSearchReport = Record<"loading" | "loaded" | "failed", Shown>;
@@ -65,7 +66,7 @@ async function main(): Promise<void> {
   const loaded = await shown("option");
   const shownOnFailure = await typeCart(async () => Response.json({ message: "the graph is locked" }, { status: 500 }));
   const failed = await shownOnFailure("alert");
-  process.stdout.write(JSON.stringify({ loading, loaded, failed } satisfies FileSearchReport));
+  await printReport({ loading, loaded, failed } satisfies FileSearchReport);
   process.exit(0);
 }
 

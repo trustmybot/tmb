@@ -4,6 +4,7 @@
 // Usage: bun repo-filter-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type MenuView = {
   shown: boolean;
@@ -147,7 +148,7 @@ async function main(): Promise<void> {
     choosingAll: shared.hrefChoosing(null),
   };
 
-  process.stdout.write(JSON.stringify({ steps, dockHrefs, links } satisfies RepoFilterReport));
+  await printReport({ steps, dockHrefs, links } satisfies RepoFilterReport);
   process.exit(0);
 }
 

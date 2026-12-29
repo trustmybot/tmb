@@ -5,6 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { settledPage } from "../../integration/dashboard/settled.ts";
+import { printReport } from "../../lib/print-report.ts";
 
 export type ListState = {
   isOpen: boolean;
@@ -256,7 +257,7 @@ async function main(): Promise<void> {
   await type("zzzzz");
   report.afterClearingAndEscape = state();
 
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

@@ -6,6 +6,7 @@
 // a list, of labels or of what is sent, as another open page would.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { contentOf } from "./manage-card.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
@@ -90,7 +91,7 @@ async function main(): Promise<void> {
       selects: all("select").length,
     });
   }
-  process.stdout.write(JSON.stringify(views));
+  await printReport(views);
 }
 
 main().then(

@@ -4,6 +4,7 @@
 // Usage: bun range-calendar-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type CalendarStep = {
   step: string;
@@ -313,7 +314,7 @@ async function main(): Promise<void> {
   await run("open Quarter for the second", click(group("Quarter")));
   await run("choose this quarter", press("Enter"));
   await run("save the presets", click("[data-calendar-save]"), 60);
-  process.stdout.write(JSON.stringify(steps));
+  await printReport(steps);
 }
 
 main().then(

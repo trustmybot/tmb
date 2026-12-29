@@ -4,6 +4,7 @@
 // Usage: bun update-button-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type Shown = {
   /** The buttons of the top line, in their order; the search's stand from the start. */
@@ -153,7 +154,7 @@ async function main(): Promise<void> {
   await poll();
   report.failed = state();
 
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

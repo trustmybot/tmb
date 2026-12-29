@@ -5,6 +5,7 @@
 // Usage: bun scrollspy-nav-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type Tick = { name: string | null; current: string | null; label: string; href: string | null };
 export type ScrollspyView = { nav: string | null; ticks: Tick[]; rootMarked: boolean; progress: string | null };
@@ -195,7 +196,7 @@ async function main(): Promise<void> {
   await flat.unmount();
 
   const report: ScrollspyReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll, list, itemList, listJump };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

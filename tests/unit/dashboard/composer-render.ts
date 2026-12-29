@@ -5,6 +5,7 @@
 // Usage: bun composer-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { drawnPage } from "./drawn-page.ts";
 
 export type ComposerView = {
@@ -110,7 +111,7 @@ async function main(): Promise<void> {
   await settle();
   view("note clicked");
   await save("third");
-  process.stdout.write(JSON.stringify({ views, sent } satisfies ComposerRun));
+  await printReport({ views, sent } satisfies ComposerRun);
 }
 
 main().then(

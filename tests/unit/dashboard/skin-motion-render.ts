@@ -9,6 +9,7 @@
 // card's row, moves inside it frame by frame, scrolls, goes to the next row and leaves, as the keyboard focuses a row, and all again under reduced motion.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type SearchStep = {
   step: string;
@@ -115,7 +116,7 @@ async function calm(): Promise<void> {
     steadyElapsed: document.querySelector("[data-steady-time] [aria-hidden]")?.textContent ?? null,
     renders,
   };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 
@@ -140,7 +141,7 @@ async function hoverHighlight(): Promise<void> {
     return item && { tone: highlightTone(card, item) as string, item: item.id };
   };
   const report: HoverHighlightReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e"), "card head": at("card", "head"), "card gap": at("card", "card"), "outer f": at("outer", "f") };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 
@@ -291,7 +292,7 @@ async function lit(): Promise<void> {
   steps.calmEntered = step();
   await point("pointerleave", ".tmb-card");
   steps.calmLeft = step();
-  process.stdout.write(JSON.stringify({ listeners, inside, framesAfterLeaving, steps } satisfies LitReport));
+  await printReport({ listeners, inside, framesAfterLeaving, steps } satisfies LitReport);
   process.exit(0);
 }
 
@@ -365,7 +366,7 @@ async function buttons(): Promise<void> {
   await point("button", "#alone");
   await act(async () => root.render(page(true)));
   lit["button disabled while lit"] = litNow();
-  process.stdout.write(JSON.stringify({ highlights, lit } satisfies ButtonsReport));
+  await printReport({ highlights, lit } satisfies ButtonsReport);
   process.exit(0);
 }
 
@@ -448,7 +449,7 @@ async function main(): Promise<void> {
   await act0(outside);
   record(restored, "restored after outside click");
 
-  process.stdout.write(JSON.stringify({ steps } satisfies SkinMotionReport));
+  await printReport({ steps } satisfies SkinMotionReport);
   process.exit(0);
 }
 

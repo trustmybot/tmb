@@ -5,6 +5,7 @@
 // Usage: bun header-and-table-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type SortCell = { thClass: string; button: { tag: string; className: string; text: string }; arrowClass: string | null; ariaSort: string | null };
 export type HeaderReport = {
@@ -93,7 +94,7 @@ async function main(): Promise<void> {
   const before = cell();
   await act(async () => root.querySelector("th button")!.click());
   const report: HeaderReport = { controls, help, home, focusable: dom.document.activeElement === link, sort: { before, after: cell() } };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 
