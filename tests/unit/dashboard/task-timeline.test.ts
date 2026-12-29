@@ -196,7 +196,7 @@ describe("the Runs & Gates container", () => {
       const [, tile, svg, icon] = /<li[^>]*><div[^>]*><span[^>]*class="([^"]*)"[^>]*>(<svg[^>]*>)(.*?)<\/svg>/.exec(markup)!;
       const sizes = (classes: string) => classes.split(" ").filter((c) => /^(size|h|w|text-(xs|sm)|p[xy]?|gap|rounded)\b/.test(c)).sort();
       return {
-        size: { tile: sizes(tile!), icon: [/ width="(\d+)"/.exec(svg!)![1], / height="(\d+)"/.exec(svg!)![1]], row: /<summary class="([^"]*)"/.exec(markup)![1] },
+        size: { tile: sizes(tile!), icon: [/ width="(\d+)"/.exec(svg!)![1], / height="(\d+)"/.exec(svg!)![1]], row: /<summary\b[^>]*? class="([^"]*)"/.exec(markup)![1] },
         icon,
         words: markup,
       };

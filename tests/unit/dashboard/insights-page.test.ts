@@ -1498,7 +1498,7 @@ describe("a card's states", () => {
   test("an error shows its message and a Retry button", () => {
     const markup = card({ error: new Error("insights/tools: HTTP 500") });
     expect(textOf(markup)).toContain("insights/tools: HTTP 500");
-    expect(markup).toMatch(/<button[^>]*>.*Retry<\/button>/);
+    expect(markup.match(/<button\b[^>]*>.*?<\/button>/g)!.map((button) => textOf(button, ""))).toContain("Retry");
     expect(textOf(markup)).not.toContain("the chart");
   });
 
