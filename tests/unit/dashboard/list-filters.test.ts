@@ -744,6 +744,15 @@ describe("the Runs & Gates page", () => {
       expect(whole!.more).toBe(false);
     });
 
+    test("says so above the list, since its next rows load before its end is reached", () => {
+      const [page] = answers({ checks }, new URLSearchParams());
+      const html = renderToStaticMarkup(createElement(RunList, { pages: [page] }));
+      const [count, card, row] = ["data-list-count", 'class="tmb-card', "data-hover-highlight-row"].map((part) => html.indexOf(part));
+      expect(count).toBeGreaterThan(-1);
+      expect(count).toBeLessThan(card!);
+      expect(card).toBeLessThan(row!);
+    });
+
     test("a filter finds a row older than the first page", async () => {
       const [failed] = await show("#/runs?outcome=failed", [], { checks });
       expect(titles(failed!)).toEqual(["Task 1"]);

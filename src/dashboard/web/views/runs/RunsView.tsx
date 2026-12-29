@@ -259,6 +259,9 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
   const selecting = usePinSelecting({ changing, pins, canPin: isLocal, noun: 'run', places, rowOf: runRow });
   return (
     <div className="space-y-4">
+      <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
+        Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
+      </p>
       <ListRows
         header={
           <>
@@ -282,9 +285,6 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
         selection={selecting.selection}
         empty={<FilteredEmpty list={query} noun={tab === ALL_KINDS ? 'runs' : KIND_PLURAL[tab as RunKind]} />}
       />
-      <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
-        Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
-      </p>
       {onMore && <LoadMoreOnScroll onMore={onMore} isLoading={loadingMore} />}
     </div>
   );
