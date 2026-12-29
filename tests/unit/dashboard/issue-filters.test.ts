@@ -281,7 +281,7 @@ describe("the status circle", () => {
     const svg = drawing(circle(open({ status })));
     expect(svg).toContain('viewBox="0 0 16 16" width="16" height="16"');
     expect(svg).toContain(`<path fill="currentColor" d="${RING}"></path>`);
-    expect(svg).toContain(`<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="${arc}"></path>`);
+    expect(svg).toContain(`<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="${arc}"></path>`);
   });
 
   test("of a status the map does not know follows its category, or else its state", () => {

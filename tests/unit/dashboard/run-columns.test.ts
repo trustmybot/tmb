@@ -60,7 +60,7 @@ describe("a run's row", () => {
     const same = factsOf({ runner: "worker", started_at: hoursAgo(8.8), ended_at: hoursAgo(8.2) });
     expect(textOf(same)).not.toContain("Runner");
     expect(hovers(same)).toEqual([expect.stringMatching(/^Started 8 hours ago, .+; ended .+/)]);
-    expect(same.match(/<span aria-hidden="true">8 hours ago<\/span>/g)).toHaveLength(1);
+    expect(same.match(/>8 hours ago<\/time>/g)).toHaveLength(1);
 
     const apart = factsOf({ started_at: hoursAgo(8.5), ended_at: hoursAgo(3.5) });
     expect(textOf(apart)).toContain("Runner: tmux");
