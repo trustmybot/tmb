@@ -4,6 +4,7 @@ import { DownloadIcon, GraphIcon, KebabHorizontalIcon, TableIcon } from '@primer
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Box, BoxHeader } from '../Box.tsx';
 import { buttonClass } from '../Button.tsx';
+import { HoverHighlight } from '../HoverHighlight.tsx';
 import { MoreCues, useOverflow } from '../MoreCue.tsx';
 import { type ChartLink, type ChartTable, csvFileName, downloadCsv, linkWords } from './csv.ts';
 import { ARIA_SORT, SortIcon } from '../SortIcon.tsx';
@@ -13,7 +14,7 @@ import { ColourMark, Legend, type LegendEntry } from './parts.tsx';
 const HEADING_BUTTON =
   'group flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left font-semibold hover:text-fg focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 const MENU_ITEM =
-  'flex w-full cursor-pointer items-center gap-2 rounded-inner px-2 py-1.5 text-left text-sm text-fg hover:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+  'flex w-full cursor-pointer items-center gap-2 rounded-inner px-2 py-1.5 text-left text-sm text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export type ChartView = 'chart' | 'table';
 
@@ -39,18 +40,20 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
   };
   return (
     <div ref={root} className="relative">
-      <button type="button" className={buttonClass('invisible', 'small')} aria-label={`${title} options`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <button type="button" data-hover-highlight-host="" className={buttonClass('invisible', 'small')} aria-label={`${title} options`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
         <KebabHorizontalIcon size={16} aria-hidden="true" />
+        <HoverHighlight />
       </button>
-      <div id={id} role="menu" aria-label={`${title} options`} hidden={!open} className="absolute right-0 z-20 mt-1 w-48 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--tmb-shadow)">
-        <button type="button" role="menuitem" data-action="toggle-view" className={MENU_ITEM} onClick={choose(onToggle)}>
+      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={`${title} options`} hidden={!open} className="absolute right-0 z-20 mt-1 w-48 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--tmb-shadow)">
+        <button type="button" role="menuitem" data-hover-highlight-row="" data-action="toggle-view" className={MENU_ITEM} onClick={choose(onToggle)}>
           {view === 'table' ? <GraphIcon size={16} aria-hidden="true" /> : <TableIcon size={16} aria-hidden="true" />}
           {view === 'table' ? 'View as chart' : 'View as table'}
         </button>
-        <button type="button" role="menuitem" data-action="download-csv" className={MENU_ITEM} onClick={choose(onDownload)}>
+        <button type="button" role="menuitem" data-hover-highlight-row="" data-action="download-csv" className={MENU_ITEM} onClick={choose(onDownload)}>
           <DownloadIcon size={16} aria-hidden="true" />
           Download CSV
         </button>
+        {open && <HoverHighlight />}
       </div>
     </div>
   );
@@ -69,7 +72,7 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
   const [sort, setSort] = useState<ColumnSort | null>(null);
   return (
     <div className="relative">
-      <div ref={scroller} className="overflow-x-auto">
+      <div ref={scroller} data-hover-highlight-host="rows" className="overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
           <caption ref={captionRef} tabIndex={-1} className="pb-2 text-left text-xs text-fg-muted focus-visible:outline-2 focus-visible:outline-(--tmb-teal)">
             {caption}
@@ -80,7 +83,7 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
                 const direction = sort?.column === c && sort.direction;
                 return (
                   <th key={c} scope="col" aria-sort={direction ? ARIA_SORT[direction] : 'none'} className="p-0 font-semibold">
-                    <button type="button" data-sort-target="" onClick={() => setSort(nextSort(sort, c))} className={`${HEADING_BUTTON}${direction ? ' text-fg' : ''}`}>
+                    <button type="button" data-sort-target="" data-hover-highlight-row="" onClick={() => setSort(nextSort(sort, c))} className={`${HEADING_BUTTON}${direction ? ' text-fg' : ''}`}>
                       <span className="flex items-baseline">
                         {table.columnColours?.[i] && <ColourMark colour={table.columnColours[i]} />}
                         {c}
@@ -104,6 +107,7 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
             ))}
           </tbody>
         </table>
+        <HoverHighlight />
       </div>
       <MoreCues overflow={overflow} />
     </div>

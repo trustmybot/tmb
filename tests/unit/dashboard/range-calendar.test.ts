@@ -350,6 +350,9 @@ describe("the calendar's text over the page behind its glass", () => {
     return SKIN.slice(at, SKIN.indexOf("}", at));
   };
 
+  /** The strongest square of the highlight over a pointed button. */
+  const darkest = (mode: Mode) => Number(read(/--tmb-hover-highlight-dark: light-dark\(rgb\(from var\(--tone\) r g b \/ (\d+)%\), rgb\(from var\(--tone\) r g b \/ (\d+)%\)\);/)[mode === "day" ? 0 : 1]) / 100;
+
   function surfaces(mode: Mode) {
     const popover = colour("--tmb-popover", mode);
     const teal = colour("--tmb-teal", mode);
@@ -375,10 +378,10 @@ describe("the calendar's text over the page behind its glass", () => {
       ["a period's number on its first day", plain, popover],
       ["a faded period's number on its first day", muted, popover],
       ["a button", plain, field(glass)],
-      ["a pointed button", plain, white("--tmb-surface-hover", mode)(glass)],
+      ["a pointed button", plain, over(teal, darkest(mode), field(glass))],
       ["the pressed group", plain, over(teal, band, glass)],
       ["a button in the aurora", plain, field(lit)],
-      ["a pointed button in the aurora", plain, white("--tmb-surface-hover", mode)(lit)],
+      ["a pointed button in the aurora", plain, over(teal, darkest(mode), field(lit))],
       ["the pressed group in the aurora", plain, over(teal, band, lit)],
       ["a pointed Save", plain, over(teal, primary, field(glass))],
       ["the wheel picker's months", muted, popover],
@@ -429,7 +432,7 @@ describe("the calendar's text over the page behind its glass", () => {
     expect(rule(".tmb-calendar-period[data-faded] .tmb-period-swatch")).toContain("background: transparent;");
     for (const selector of [".tmb-calendar-weekday", ".tmb-day:disabled", ".tmb-day[data-faded] .tmb-day-period", ".tmb-period-count", ".tmb-calendar-note", ".tmb-wheel-picker-item"]) expect(rule(selector)).toContain("color: var(--fgColor-muted);");
     expect(SKIN).toMatch(/\n\.tmb-calendar \[aria-disabled="true"\][^{]*\{[^}]*background: transparent;[^}]*color: var\(--fgColor-muted\);/);
-    expect(BUTTON).toMatch(/default: '[^']*bg-\(--tmb-field\)[^']*hover:bg-\(--tmb-surface-hover\)/);
+    expect(BUTTON).toMatch(/default: '[^']*bg-\(--tmb-field\)/);
   });
 
   test("the panel's aurora is one teal glow in its top-left corner, gone before the first muted text under it", () => {

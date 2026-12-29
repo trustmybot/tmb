@@ -38,7 +38,7 @@ export function pinButtons({ rows, isPinned, isBusy, choose }: PinButtonsProps):
       disabled,
       onPress,
       render: () => (
-        <button key={name} type="button" data-header-button={name} className={BAR_BUTTON} aria-label={name} title={name} disabled={disabled} onClick={onPress}>
+        <button key={name} type="button" data-hover-highlight-row="" data-header-button={name} className={BAR_BUTTON} aria-label={name} title={name} disabled={disabled} onClick={onPress}>
           <PinLook size={BAR_ICON_SIZE} aria-hidden="true" />
         </button>
       ),

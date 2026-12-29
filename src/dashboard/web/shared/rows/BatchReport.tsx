@@ -1,6 +1,7 @@
 // The line under a list's head that says for how many rows the changes worked, and names each it failed for with the reason.
 import { XIcon } from '@primer/octicons-react';
 import type { AnyChange, BatchResult, Row } from '../../api/index.ts';
+import { HoverHighlight } from '../../ui/index.ts';
 import { ENTITY_LINK } from '../columns.tsx';
 import { FOCUS_RING } from '../DataTable.tsx';
 import { resultWords, sentence } from './batchWords.ts';
@@ -41,8 +42,9 @@ export function BatchReport({ result, noun, rowOf, onDismiss }: BatchReportProps
               </ul>
             )}
           </div>
-          <button type="button" aria-label="Dismiss" title="Dismiss" className={`inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-chip text-fg-muted hover:text-fg ${FOCUS_RING}`} onClick={onDismiss}>
+          <button type="button" data-hover-highlight-host="" aria-label="Dismiss" title="Dismiss" className={`inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-chip text-fg-muted hover:text-fg ${FOCUS_RING}`} onClick={onDismiss}>
             <XIcon size={14} aria-hidden="true" />
+            <HoverHighlight />
           </button>
         </div>
       )}

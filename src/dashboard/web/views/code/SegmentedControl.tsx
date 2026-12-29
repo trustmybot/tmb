@@ -1,7 +1,7 @@
 // The folder view's List / Treemap switch, ported from the TMB plugin's dashboard (plugin/dashboard/web/ui/SegmentedControl.tsx).
 // Forked from Primer React SegmentedControl (github.com/primer/react, MIT), rebuilt as a radiogroup on tmb's glass control without @primer/react.
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
-import { useOverflow } from '../../ui/index.ts';
+import { HoverHighlight, useOverflow } from '../../ui/index.ts';
 
 export interface Segment<T extends string> {
   value: T;
@@ -67,7 +67,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div role="radiogroup" aria-label={label} data-tour={tour} className={GROUP}>
       <div ref={scroller} className="tmb-segments" data-more-before={overflow.before ? '' : undefined} data-more-after={overflow.after ? '' : undefined}>
-        <div className="flex w-max gap-0.5 p-0.5">
+        <div data-hover-highlight-host="rows" className="flex w-max gap-0.5 p-0.5">
           {segments.map((segment, i) => {
             const checked = segment.value === value;
             return (
@@ -78,6 +78,7 @@ export function SegmentedControl<T extends string>({
                 }}
                 type="button"
                 role="radio"
+                data-hover-highlight-row=""
                 aria-checked={checked}
                 tabIndex={checked ? 0 : -1}
                 onClick={() => onChange(segment.value)}
@@ -88,6 +89,7 @@ export function SegmentedControl<T extends string>({
               </button>
             );
           })}
+          <HoverHighlight />
         </div>
       </div>
     </div>

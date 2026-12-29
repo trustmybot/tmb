@@ -691,7 +691,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-dock-item:hover {
     color: var(--fgColor-default);
-    background-color: rgb(from var(--fgColor-default) r g b / 7%);
     border-color: var(--tmb-line);
   }
   .tmb-dock-item[aria-current="page"] {
@@ -1200,7 +1199,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-settings-menu-item:hover {
     color: var(--fgColor-default);
-    background-color: rgb(from var(--fgColor-default) r g b / 7%);
   }
   .tmb-settings-menu-item[aria-pressed="true"] {
     color: var(--fgColor-default);
@@ -1219,7 +1217,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
     background: var(--tmb-popover);
   }
 
-  [data-hover-highlight-host] {
+  /* Weightless, so that a host that is placed by a class of its own, as a menu's tile is, stays there. */
+  :where([data-hover-highlight-host]) {
     position: relative;
     isolation: isolate;
   }
@@ -1227,6 +1226,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-hover-highlight-cell: 11px;
     --tmb-hover-highlight-gap: 3px;
     --tmb-hover-highlight-radius: 2px;
+    /* An item this low, as a button or a menu's item, takes smaller squares, which then still read as a mosaic. */
+    --tmb-hover-highlight-small-item: 36px;
+    --tmb-hover-highlight-small-cell: 6px;
+    --tmb-hover-highlight-small-gap: 2px;
+    --tmb-hover-highlight-small-radius: 1.5px;
     --tmb-hover-highlight-wave: 0.9s;
     --tmb-hover-highlight-rise: 0.36s;
     --tmb-hover-highlight-crest: 1;
@@ -1373,7 +1377,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-search button:hover {
     color: var(--fgColor-default);
-    background-color: rgb(from var(--fgColor-default) r g b / 7%);
   }
   .tmb-search button:focus-visible {
     outline: 2px solid var(--tmb-teal);
@@ -1650,6 +1653,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-calendar-month-button:is(:hover, [aria-expanded="true"]),
   .tmb-calendar-step:not([aria-disabled]):hover {
     border-color: var(--tmb-line-strong);
+  }
+  .tmb-calendar-month-button[aria-expanded="true"] {
     background: var(--control-transparent-bgColor-hover);
   }
   .tmb-calendar-week {

@@ -7,7 +7,7 @@ import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
 import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu, usePopoverLeft } from './useMenu.ts';
-import { MENU_ITEM, useOpened } from '../../ui/index.ts';
+import { HoverHighlight, MENU_ITEM, useOpened } from '../../ui/index.ts';
 
 export const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
@@ -84,7 +84,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
     <>
       {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
       {entries.map((e) => (
-        <button key={e.key} type="button" role={role} aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+        <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
           <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
           {isMarked && <Mark>{markOf(field, e.value)}</Mark>}
           <span className="min-w-0 flex-1 truncate">{e.name}</span>
@@ -106,6 +106,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
           <button
             ref={trigger}
             type="button"
+            data-hover-highlight-host=""
             className={FILTER_TRIGGER}
             aria-haspopup="menu"
             aria-expanded={open}
@@ -118,9 +119,11 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
             {summary?.mark}
             {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
             <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+            <HoverHighlight />
           </button>
-          <div ref={menu} id={id} role="menu" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>
+          <div ref={menu} id={id} role="menu" data-hover-highlight-host="rows" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>
             {choices}
+            {open && <HoverHighlight />}
           </div>
         </>
       )}

@@ -8,6 +8,7 @@ import { motion } from 'motion/react';
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Flash } from './Flash.tsx';
+import { HoverHighlight } from './HoverHighlight.tsx';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 import { useLeaving, useOpened } from './useLeaving.ts';
 
@@ -91,7 +92,7 @@ function onWindowResize(place: () => void) {
 
 function Choice({ pressed, label, title, icon: ChoiceIcon, fontFamily, count, onClick }: { pressed: boolean; label: string; title?: string; icon?: Icon; fontFamily?: string; count?: number; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <button type="button" aria-pressed={pressed} title={title} className="tmb-settings-menu-item" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
+    <button type="button" data-hover-highlight-row="" aria-pressed={pressed} title={title} className="tmb-settings-menu-item" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
       <span className="tmb-settings-menu-item-indicator">{pressed && <CheckIcon size={14} aria-hidden="true" />}</span>
       {ChoiceIcon && <ChoiceIcon size={14} aria-hidden="true" className="shrink-0" />}
       <span className="tmb-settings-menu-item-name" title={title ?? label}>
@@ -105,10 +106,11 @@ function Choice({ pressed, label, title, icon: ChoiceIcon, fontFamily, count, on
 /** One setting's choices, the current one marked by a check, aria-pressed, a border and a heavier name. */
 export function ChoiceGroup<T extends string>({ label, choices, value, onPick }: { label: string; choices: readonly SettingChoice<T>[]; value: T | undefined; onPick: (value: T, event: ReactMouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <div role="group" aria-label={label} className="tmb-settings-menu-group">
+    <div role="group" data-hover-highlight-host="rows" aria-label={label} className="tmb-settings-menu-group">
       {choices.map(({ value: v, ...shown }) => (
         <Choice key={v} {...shown} pressed={v === value} onClick={(e) => onPick(v, e)} />
       ))}
+      <HoverHighlight />
     </div>
   );
 }
@@ -116,12 +118,13 @@ export function ChoiceGroup<T extends string>({ label, choices, value, onPick }:
 /** One setting's choices when several can hold at once, each chosen one marked as in ChoiceGroup; `allLabel` clears them. */
 export function ChoicesGroup({ label, allLabel, choices, chosen, onChange }: { label: string; allLabel: string; choices: readonly { value: string; label: string; count: number; title?: string }[]; chosen: readonly string[]; onChange: (values: string[]) => void }) {
   return (
-    <div role="group" aria-label={label} className="tmb-settings-menu-group">
+    <div role="group" data-hover-highlight-host="rows" aria-label={label} className="tmb-settings-menu-group">
       <Choice pressed={chosen.length === 0} label={allLabel} onClick={() => onChange([])} />
       {choices.map(({ value, label: text, count, title }) => {
         const pressed = chosen.includes(value);
         return <Choice key={value} pressed={pressed} label={text} title={title} count={count} onClick={() => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value])} />;
       })}
+      <HoverHighlight />
     </div>
   );
 }
@@ -184,6 +187,7 @@ function SettingRow({
       <motion.button
         type="button"
         className="tmb-settings-menu-sub-trigger tmb-control tmb-glass"
+        data-hover-highlight-host=""
         aria-label={`${row.label}: ${row.current}`}
         aria-expanded={expanded}
         aria-controls={expanded ? faceId : undefined}
@@ -194,6 +198,7 @@ function SettingRow({
         onClick={() => onExpand(row.key)}
       >
         <RowIcon size={16} aria-hidden="true" />
+        {open && <HoverHighlight />}
       </motion.button>
       {expanded && (
         <div className="tmb-settings-menu-positioner" data-side={side} data-wide={row.holdsDraft || undefined} style={stretchStyle}>
@@ -512,6 +517,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
           ref={button}
           type="button"
           className="tmb-settings-menu-trigger tmb-control"
+          data-hover-highlight-host=""
           data-summary={summary === undefined ? undefined : ''}
           data-tour={`menu-${name}`}
           aria-label={summary === undefined ? `${name} settings` : undefined}
@@ -536,6 +542,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
               {summaryContent}
             </span>
           )}
+          <HoverHighlight />
         </button>
       )}
       {geometry &&

@@ -8,7 +8,7 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ISSUE_STATUSES } from "./engine-values.ts";
 import { escapeRegExp, textOf } from "./html-text.ts";
-import type { CalmReport, HoverHighlightReport, LitReport, SkinMotionReport } from "./skin-motion-render.ts";
+import type { ButtonsReport, CalmReport, HoverHighlightReport, LitReport, SkinMotionReport } from "./skin-motion-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -104,6 +104,31 @@ describe("the hover highlight", () => {
     const at = JSON.parse(await render("hover-highlight")) as HoverHighlightReport;
     expect([at["card head"], at["card gap"]]).toEqual([null, null]);
     expect(at["outer f"]).toEqual({ tone: "ok", item: "outer" });
+  });
+
+  test("lights a button alone, and in a tab group or a menu only the item under the mouse or the focus; a disabled button lights nothing", async () => {
+    const { highlights, lit } = JSON.parse(await render("buttons")) as ButtonsReport;
+    expect(lit).toEqual({
+      disabled: [],
+      "aria-disabled": [],
+      tab: ["Closed"],
+      "between tabs": [],
+      "menu item": ["shop"],
+      "menu's edge": [],
+      "focused tab": ["Open"],
+      button: ["alone"],
+      "button disabled while lit": [],
+    });
+    // Three buttons, the tab group and the menu's own button; a closed menu mounts none.
+    expect(highlights).toBe(5);
+  });
+
+  test("gives a low item, such as a button, smaller squares, at least three rows of them", () => {
+    const layer = highlightCss()(".tmb-hover-highlight");
+    const size = (name: string) => Number(layer.match(new RegExp(`--tmb-hover-highlight-${name}:\\s*([\\d.]+)px`))?.[1]);
+    expect(size("small-cell")).toBeLessThan(size("cell"));
+    expect(26 / (size("small-cell") + size("small-gap"))).toBeGreaterThan(3);
+    expect(size("small-radius")).toBeLessThan(size("small-cell") / 2);
   });
 
   const highlightCss = () => {
@@ -269,7 +294,7 @@ describe("the hover highlight", () => {
     );
     for (const html of [chart, loading]) {
       expect(html).toContain("data-chart-card");
-      expect(html).not.toContain("tmb-hover-highlight");
+      expect(html.replace(/<button.*?<\/button>/gs, "")).not.toContain("tmb-hover-highlight");
       expect(html).not.toContain("data-hover-highlight-host");
     }
   });

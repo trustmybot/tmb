@@ -95,7 +95,7 @@ export function ChangeMenu({ buttonKey, name, icon, choices, problem, disabled, 
           const HeldIcon = held === 'some' ? DashIcon : CheckIcon;
           return (
             // A checkbox also where one value is picked, as a radio cannot say that only some rows hold it.
-            <button key={choice.value} type="button" role="menuitemcheckbox" aria-checked={CHECKED[held]} title={choice.hint} tabIndex={-1} className={`${MENU_ITEM} ${held === 'all' ? 'font-semibold' : ''}`} onClick={press(choice)}>
+            <button key={choice.value} type="button" role="menuitemcheckbox" data-hover-highlight-row="" aria-checked={CHECKED[held]} title={choice.hint} tabIndex={-1} className={`${MENU_ITEM} ${held === 'all' ? 'font-semibold' : ''}`} onClick={press(choice)}>
               <HeldIcon size={14} aria-hidden="true" className={`shrink-0 ${held === 'none' ? 'invisible' : ''}`} />
               {isMarked && <Mark>{choice.mark}</Mark>}
               <span className="min-w-0 flex-1 truncate">{choice.name}</span>

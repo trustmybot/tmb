@@ -37,7 +37,7 @@ export function SortMenu({ choices, sort, columns, onSort }: SortMenuProps) {
     <div ref={state.root} className="relative shrink-0" data-sort-menu="">
       <IconMenu state={state} icon={SortDescIcon} name={`Sort: ${uncapitalized(name)}`} menuName="Sort" value={inForce === choices[0] ? null : { text: name }}>
         {choices.map((choice) => (
-          <button key={choice.name} type="button" role="menuitemradio" aria-checked={choice === inForce} tabIndex={-1} className={`${MENU_ITEM} ${choice === inForce ? 'font-semibold' : ''}`} onClick={pick(choice.sort)}>
+          <button key={choice.name} type="button" role="menuitemradio" data-hover-highlight-row="" aria-checked={choice === inForce} tabIndex={-1} className={`${MENU_ITEM} ${choice === inForce ? 'font-semibold' : ''}`} onClick={pick(choice.sort)}>
             <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${choice === inForce ? '' : 'invisible'}`} />
             <span className="min-w-0 flex-1 truncate">{choice.name}</span>
           </button>

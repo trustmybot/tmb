@@ -2,9 +2,10 @@
 // a list where each chosen value is marked by a check and aria-checked, never by colour alone.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { HoverHighlight } from './HoverHighlight.tsx';
 
 const ITEM =
-  'flex w-full items-start gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] text-fg hover:bg-(--tmb-surface-hover) focus-visible:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+  'flex w-full items-start gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export interface Choice {
   value: string;
@@ -92,6 +93,7 @@ export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false
       <button
         ref={trigger}
         type="button"
+        data-hover-highlight-host=""
         className="tmb-control flex h-(--tmb-ctl-h) w-full items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -102,11 +104,13 @@ export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false
         <span className="sr-only">{label}: </span>
         <span className={`min-w-0 flex-1 truncate text-left ${prompt === undefined && chosen.length === 0 ? 'text-fg-muted' : ''}`}>{prompt ?? (chosen.length === 0 ? none : chosen.map(nameOf).join(', '))}</span>
         <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+        <HoverHighlight />
       </button>
       <div
         ref={menu}
         id={id}
         role="menu"
+        data-hover-highlight-host="rows"
         aria-label={label}
         hidden={!open}
         onKeyDown={onMenuKey}
@@ -114,7 +118,7 @@ export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false
       >
         {entries.length === 0 && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
         {entries.map((e) => (
-          <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+          <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
             <CheckIcon size={14} aria-hidden="true" className={`mt-0.5 shrink-0 ${e.checked ? '' : 'invisible'}`} />
             <span className="min-w-0 flex-1 break-words">
               {e.look ?? e.name}
@@ -122,6 +126,7 @@ export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false
             </span>
           </button>
         ))}
+        {open && <HoverHighlight />}
       </div>
     </div>
   );

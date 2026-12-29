@@ -3,12 +3,13 @@
 // aria-checked, never by colour alone.
 import { CheckIcon, ChevronDownIcon, RepoIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { HoverHighlight } from './HoverHighlight.tsx';
 
 export const ALL_REPOS = 'All repos';
 
 /** A row of a menu that picks one of its choices. */
 export const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg hover:bg-(--tmb-surface-hover) focus-visible:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+  'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]; chosen: string | null; onChoose: (repo: string | null) => void }) {
   const [open, setOpen] = useState(false);
@@ -59,6 +60,7 @@ export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]
       <button
         ref={trigger}
         type="button"
+        data-hover-highlight-host=""
         className="tmb-control flex h-(--tmb-ctl-h) max-w-[14rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -70,10 +72,12 @@ export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]
         <span className="sr-only">Repo: </span>
         <span className="min-w-0 truncate" data-repo-chosen="">{chosen ?? ALL_REPOS}</span>
         <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+        <HoverHighlight />
       </button>
       <div
         id={id}
         role="menu"
+        data-hover-highlight-host="rows"
         aria-label="Repo"
         hidden={!open}
         onKeyDown={onMenuKey}
@@ -82,12 +86,13 @@ export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]
         {entries.map(([key, name, repo]) => {
           const checked = repo === chosen;
           return (
-            <button key={key} type="button" role="menuitemradio" aria-checked={checked} tabIndex={-1} className={`${MENU_ITEM} ${checked ? 'font-semibold' : ''}`} onClick={choose(repo)}>
+            <button key={key} type="button" role="menuitemradio" data-hover-highlight-row="" aria-checked={checked} tabIndex={-1} className={`${MENU_ITEM} ${checked ? 'font-semibold' : ''}`} onClick={choose(repo)}>
               <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${checked ? '' : 'invisible'}`} />
               <span>{name}</span>
             </button>
           );
         })}
+        {open && <HoverHighlight />}
       </div>
     </div>
   );

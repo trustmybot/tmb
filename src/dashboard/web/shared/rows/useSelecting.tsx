@@ -2,6 +2,7 @@
 import { CheckIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import type { AnyChange, Batch, Row, RowChanges } from '../../api/index.ts';
+import { HoverHighlight } from '../../ui/index.ts';
 import { BAR_BUTTON, BAR_GAP, BAR_GROUP, BAR_ICON_SIZE, type HeaderButton, type HeaderSelecting } from '../filters/index.ts';
 import { BatchReport } from './BatchReport.tsx';
 import { applyName, selectedWords } from './batchWords.ts';
@@ -93,13 +94,14 @@ export function SelectRows<Change extends AnyChange>({ noun, showing, box, ...ch
         <SelectBox name={isOn ? `Select all ${noun}s shown` : `Select ${noun}s`} held={held} disabled={isBusy} onPress={press} />
       </label>
       {isOn && (
-        <div className={BAR_GROUP}>
-          <button type="button" className={`${BAR_BUTTON} ${cannotApply ? '' : 'text-fg!'}`} aria-label={name} title={name} aria-disabled={cannotApply || undefined} onClick={() => !cannotApply && void apply()}>
+        <div data-hover-highlight-host="rows" className={BAR_GROUP}>
+          <button type="button" data-hover-highlight-row="" className={`${BAR_BUTTON} ${cannotApply ? '' : 'text-fg!'}`} aria-label={name} title={name} aria-disabled={cannotApply || undefined} onClick={() => !cannotApply && void apply()}>
             <CheckIcon size={BAR_ICON_SIZE} aria-hidden="true" />
           </button>
-          <button type="button" className={BAR_BUTTON} aria-label="Cancel" title="Cancel" disabled={isBusy} onClick={() => leaveSelecting(changing)}>
+          <button type="button" data-hover-highlight-row="" className={BAR_BUTTON} aria-label="Cancel" title="Cancel" disabled={isBusy} onClick={() => leaveSelecting(changing)}>
             <XIcon size={BAR_ICON_SIZE} aria-hidden="true" />
           </button>
+          <HoverHighlight />
         </div>
       )}
     </div>

@@ -7,7 +7,7 @@
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { type CSSProperties, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
-import { loopRows, useLeaving, useOpened, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
+import { HoverHighlight, loopRows, useLeaving, useOpened, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
 import { ANY_VALUE, anyName, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
 import { chosenLook, FILTER_TRIGGER, filterName, Mark, markOf } from './FilterMenu.tsx';
 import { IconTrigger } from './IconMenu.tsx';
@@ -106,6 +106,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
         <button
           ref={trigger}
           type="button"
+          data-hover-highlight-host=""
           className={FILTER_TRIGGER}
           data-tour={second && `filter-${second.key}`}
           aria-haspopup="dialog"
@@ -117,6 +118,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
           <span className={`shrink-0 whitespace-nowrap ${isChosen ? 'text-fg-muted' : ''}`}>{names}</span>
           {isChosen && <span className="min-w-0 truncate font-semibold">{fields.map((field) => chosenName(field, valuesOf(field, choice))).join(' · ')}</span>}
           <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+          <HoverHighlight />
         </button>
       )}
       {open && (

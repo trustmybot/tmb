@@ -1,7 +1,7 @@
 // Forked from Primer's clipboard-copy button (github.com/primer/view_components ClipboardCopy, MIT), rebuilt on tmb's invisible button without Primer.
 import { CheckIcon, CopyIcon } from '@primer/octicons-react';
 import { useEffect, useState } from 'react';
-import { buttonClass } from './Button.tsx';
+import { Button } from './Button.tsx';
 
 const COPIED_MS = 2000;
 
@@ -25,17 +25,18 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
   const { copied, copy } = useCopied();
   const Glyph = copied ? CheckIcon : CopyIcon;
   return (
-    <button
-      type="button"
+    <Button
+      variant="invisible"
+      size="small"
       aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : label}
       onClick={(e) => {
         e.stopPropagation();
         void copy(value);
       }}
-      className={`${buttonClass('invisible', 'small')} shrink-0 px-1`}
+      className="shrink-0 px-1"
     >
       <Glyph size={16} className={copied ? 'tmb-tone-ok text-(--tone-text)' : 'text-fg-muted'} aria-hidden="true" />
-    </button>
+    </Button>
   );
 }

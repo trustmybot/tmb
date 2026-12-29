@@ -51,10 +51,11 @@ describe("the Back button", () => {
   test("is a control of the header buttons' fill, height and radius, in the default text colour with no underline", async () => {
     const classes = classesOf(markup({ page: "issues" }), "a");
     expect(classes).toEqual(expect.arrayContaining(["tmb-control", "h-(--tmb-ctl-h)", "text-fg", "no-underline"]));
+    expect(markup({ page: "issues" })).toContain('data-hover-highlight-host=""');
     expect(classes).not.toContain("tmb-glass");
     expect(classes).not.toContain("tmb-link");
     expect(classes.filter((name) => /^rounded/.test(name))).toEqual([]);
-    expect(classes).toEqual(expect.arrayContaining(["hover:border-(--tmb-line-strong)", "hover:bg-(--tmb-surface-hover)", "active:translate-y-px", "focus-visible:outline-2", "focus-visible:outline-(--tmb-teal)"]));
+    expect(classes).toEqual(expect.arrayContaining(["hover:border-(--tmb-line-strong)", "active:translate-y-px", "focus-visible:outline-2", "focus-visible:outline-(--tmb-teal)"]));
     // The header's Theme button is the same control class, at the same height.
     const menu = readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8");
     expect(menu).toMatch(/className="tmb-settings-menu-trigger tmb-control\b/);

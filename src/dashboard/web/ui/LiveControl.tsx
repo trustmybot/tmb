@@ -4,12 +4,13 @@
 import { type Icon, PulseIcon } from '@primer/octicons-react';
 import { useReducedMotion } from 'motion/react';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { HoverHighlight } from './HoverHighlight.tsx';
 import { SlidingNumber } from './SlidingNumber.tsx';
 import { TICK_MS } from './time.ts';
 
 const CONTROL = 'tmb-control flex h-(--tmb-ctl-h) items-center gap-2 px-3 text-[0.8125rem] whitespace-nowrap text-fg-muted';
 const PRESSABLE =
-  'cursor-pointer transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) aria-expanded:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
+  'cursor-pointer transition-colors hover:border-(--tmb-line-strong) aria-expanded:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 /** The accessible name of the Live control when it opens the popover. */
 export const LIVE_CONTROL_NAME = 'Live, account and machine';
@@ -74,8 +75,9 @@ function LivePopover({ details }: { details: readonly LiveDetail[] }) {
   };
   return (
     <div ref={root} data-live="" className="relative" onKeyDown={onKeyDown}>
-      <button ref={trigger} type="button" className={`${CONTROL} ${PRESSABLE}`} aria-label={LIVE_CONTROL_NAME} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+      <button ref={trigger} type="button" data-hover-highlight-host="" className={`${CONTROL} ${PRESSABLE}`} aria-label={LIVE_CONTROL_NAME} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
         <Indicator />
+        <HoverHighlight />
       </button>
       {open && (
         <div id={id} role="dialog" aria-label="Account and machine" className="absolute top-full right-0 z-50 mt-1.5 w-64 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-3 shadow-(--shadow-floating-small)">

@@ -1,6 +1,6 @@
 import { FilterIcon, XIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
+import { Blankslate, ExpandingSearch, HoverHighlight } from '../../ui/index.ts';
 import { facetOptions, type FilterField, type FilterPair, isNumberField, pairedFields, valueName } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu } from './FilterPairMenu.tsx';
@@ -8,8 +8,10 @@ import { queryHref, removeChosen } from './hashQuery.ts';
 import type { ListQuery } from './useListQuery.ts';
 
 export const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) py-0.5 pr-1 pl-2 text-xs text-fg';
-export const CHIP_CLEAR =
-  'inline-flex shrink-0 rounded-inner p-0.5 text-fg-muted hover:bg-(--tmb-surface-hover) hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+const CHIP_CLEAR_SHAPE =
+  'inline-flex shrink-0 rounded-inner p-0.5 text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+/** The same button where no highlight lights it. */
+export const CHIP_CLEAR = `${CHIP_CLEAR_SHAPE} hover:bg-(--tmb-surface-hover)`;
 export const CLEAR_ALL =
   'tmb-plain-link inline-flex items-center gap-1 rounded-inner px-1.5 py-0.5 text-xs text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
@@ -48,7 +50,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, pairs = 
         )}
       </div>
       {list.active && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-hover-highlight-host="rows" className="flex flex-wrap items-center gap-2">
           {chips.length > 0 && (
             <ul role="list" aria-label="Filters in force" className="flex flex-wrap items-center gap-2">
               {chips.map(({ field, value, words }) => (
@@ -56,8 +58,9 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, pairs = 
                   <span className="min-w-0 truncate">{words}</span>
                   <button
                     type="button"
+                    data-hover-highlight-row=""
                     aria-label={`Remove filter ${words}`}
-                    className={CHIP_CLEAR}
+                    className={CHIP_CLEAR_SHAPE}
                     onClick={() => removeChosen(field, value)}
                   >
                     <XIcon size={12} aria-hidden="true" />
@@ -70,6 +73,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, pairs = 
             <XIcon size={12} aria-hidden="true" />
             Clear filters
           </a>
+          <HoverHighlight />
         </div>
       )}
     </div>
@@ -86,9 +90,10 @@ export function FilteredEmpty({ list, noun }: { list: ListQuery; noun: string })
       description={named.length > 0 ? `Filters in force: ${named.join(', ')}.` : undefined}
       action={
         named.length > 0 && (
-          <a href={queryHref(list.clearChanges)} className="tmb-control inline-flex h-(--tmb-ctl-h) items-center gap-2 px-3 text-[0.8125rem] text-fg hover:border-(--tmb-line-strong)">
+          <a data-hover-highlight-host="" href={queryHref(list.clearChanges)} className="tmb-control inline-flex h-(--tmb-ctl-h) items-center gap-2 px-3 text-[0.8125rem] text-fg hover:border-(--tmb-line-strong)">
             <XIcon size={14} aria-hidden="true" />
             Clear filters
+            <HoverHighlight />
           </a>
         )
       }

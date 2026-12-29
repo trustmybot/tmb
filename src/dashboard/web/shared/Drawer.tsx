@@ -3,6 +3,7 @@ import { XIcon } from '@primer/octicons-react';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import { type CSSProperties, type ReactNode, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { HoverHighlight } from '../ui/index.ts';
 import { useModalFocus } from './modalFocus.ts';
 import { ICON_BUTTON } from './PageHelp.tsx';
 
@@ -70,8 +71,9 @@ function DrawerSurface({ label, onClose, returnFocus, children }: SurfaceProps) 
           <h2 id={id} className="text-xl font-normal text-fg">
             {label}
           </h2>
-          <button type="button" className={ICON_BUTTON} aria-label={`Close ${label}`} title={`Close ${label}`} onClick={onClose}>
+          <button type="button" data-hover-highlight-host="" className={ICON_BUTTON} aria-label={`Close ${label}`} title={`Close ${label}`} onClick={onClose}>
             <XIcon size={16} aria-hidden="true" />
+            <HoverHighlight />
           </button>
         </div>
         <div className="min-h-0 flex-1">{children}</div>

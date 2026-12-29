@@ -5,7 +5,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../../api/index.ts';
 import { Loading } from '../../shared/index.ts';
-import { ExpandingSearch } from '../../ui/index.ts';
+import { ExpandingSearch, HoverHighlight } from '../../ui/index.ts';
 import { ArrowMarkers, EdgeLegend, edgeWidth } from './edges.tsx';
 import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE, CGAP, CHEAD, COLUMN_HEADER, CPAD, GAP, NH, TOP } from './graphStyle.ts';
 import { GraphLegend, GRAPHS } from './knowledge.tsx';
@@ -660,11 +660,12 @@ function Graph({ data, focusPath, onOpen }: { data: FileGraph; focusPath: string
           </datalist>
         </ExpandingSearch>
         <span className={`text-xs ${MUTED}`}>Depth</span>
-        <div className={SEG} role="group" aria-label="Depth">
+        <div className={SEG} data-hover-highlight-host="rows" role="group" aria-label="Depth">
           {[1, 2].map((d) => (
             <button
               key={d}
               type="button"
+              data-hover-highlight-row=""
               aria-pressed={depth === d}
               className={`${SEG_BTN} px-[11px] py-1.5`}
               onClick={() => {
@@ -675,6 +676,7 @@ function Graph({ data, focusPath, onOpen }: { data: FileGraph; focusPath: string
               {d === 1 ? '1 hop' : '2 hops'}
             </button>
           ))}
+          <HoverHighlight />
         </div>
         <EdgeLegend entries={LEGEND} />
         <ul className={`m-0 flex basis-full list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0 text-xs ${MUTED}`} aria-label="Languages">
@@ -894,27 +896,29 @@ function Panel({
   const ub = usedBy(m, focus);
   const us = uses(m, focus);
   const seg = (k: 'in' | 'out') => (
-    <div className={SEG}>
+    <div className={SEG} data-hover-highlight-host="rows">
       {(['w', 'n'] as const).map((s) => (
-        <button key={s} type="button" aria-pressed={sort[k] === s} className={`${SEG_BTN} px-2 py-[3px] text-[11px]`} onClick={() => onSort(k, s)}>
+        <button key={s} type="button" data-hover-highlight-row="" aria-pressed={sort[k] === s} className={`${SEG_BTN} px-2 py-[3px] text-[11px]`} onClick={() => onSort(k, s)}>
           {s === 'w' ? 'Weight' : 'Name'}
         </button>
       ))}
+      <HoverHighlight />
     </div>
   );
   const list = (arr: Link[], k: 'in' | 'out', label: string) => {
     if (arr.length === 0) return <div className={`shrink-0 px-1 py-1.5 text-xs ${FAINT}`}>None</div>;
     const sorted = [...arr].sort((a, b) => (sort[k] === 'w' ? b.w - a.w : m.files[a.id]!.name.localeCompare(m.files[b.id]!.name)));
     return (
-      <ul aria-label={label} data-list={k} className="m-0 max-h-fit min-h-0 flex-[1_1_0] list-none overflow-y-auto overscroll-y-contain p-0">
+      <ul aria-label={label} data-list={k} data-hover-highlight-host="rows" className="m-0 max-h-fit min-h-0 flex-[1_1_0] list-none overflow-y-auto overscroll-y-contain p-0">
         {sorted.map((e) => (
           <li key={e.id}>
             <button
               type="button"
+              data-hover-highlight-row=""
               onClick={() => onFocusFile(e.id)}
               onMouseEnter={() => onRowEnter(e.id)}
               onMouseLeave={onRowLeave}
-              className={`flex w-full cursor-pointer items-center gap-2 border-0 border-b bg-transparent px-1 py-1.5 text-left font-mono text-xs hover:bg-(--control-transparent-bgColor-hover) ${BORDER}`}
+              className={`flex w-full cursor-pointer items-center gap-2 border-0 border-b bg-transparent px-1 py-1.5 text-left font-mono text-xs ${BORDER}`}
             >
               <span data-name className="min-w-0 flex-1 truncate" title={m.files[e.id]!.path}>
                 {m.files[e.id]!.name} <span className={`text-[11px] ${FAINT}`}>{m.files[e.id]!.dirPath}</span>
@@ -924,6 +928,7 @@ function Panel({
             </button>
           </li>
         ))}
+        <HoverHighlight />
       </ul>
     );
   };

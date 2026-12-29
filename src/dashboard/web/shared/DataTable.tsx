@@ -209,6 +209,7 @@ export function DataTable({
                       <button
                         type="button"
                         data-sort-target=""
+                        data-hover-highlight-row=""
                         className={cx(
                           `group flex h-(--tmb-table-head-h) w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
                           density.padding,

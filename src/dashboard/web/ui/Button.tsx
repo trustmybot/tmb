@@ -1,6 +1,7 @@
 // Forked from Primer React Button (github.com/primer/react, MIT), rebuilt as tmb glass controls on Primer sizes without @primer/react.
 import type { Icon } from '@primer/octicons-react';
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from 'react';
+import { HoverHighlight } from './HoverHighlight.tsx';
 
 export type ButtonVariant = 'default' | 'primary' | 'danger' | 'invisible';
 export type ButtonSize = 'small' | 'medium';
@@ -14,10 +15,10 @@ const SIZE: Record<ButtonSize, string> = {
 };
 
 const VARIANT: Record<ButtonVariant, string> = {
-  default: 'border-(--tmb-line) bg-(--tmb-field) shadow-(--tmb-hl) backdrop-blur-md not-disabled:hover:border-(--tmb-line-strong) not-disabled:hover:bg-(--tmb-surface-hover)',
+  default: 'border-(--tmb-line) bg-(--tmb-field) shadow-(--tmb-hl) backdrop-blur-md not-disabled:hover:border-(--tmb-line-strong)',
   primary: 'tmb-button-primary font-semibold shadow-(--tmb-hl) backdrop-blur-md',
   danger: 'tmb-tone-bad tmb-tinted shadow-(--tmb-hl) not-disabled:hover:border-(--tone)',
-  invisible: 'border-transparent bg-transparent text-fg-muted not-disabled:hover:bg-(--tmb-surface-hover) not-disabled:hover:text-fg',
+  invisible: 'border-transparent bg-transparent text-fg-muted not-disabled:hover:text-fg',
 };
 
 const ICON: Record<ButtonVariant, string> = {
@@ -36,21 +37,23 @@ type NativeButtonProps = Common & ButtonHTMLAttributes<HTMLButtonElement> & { hr
 export function Button(props: AnchorProps | NativeButtonProps) {
   const { variant = 'default', size = 'medium', leadingVisual: Visual, children, className, ...rest } = props;
   const classes = className ? `${buttonClass(variant, size)} ${className}` : buttonClass(variant, size);
+  const highlight = { 'data-hover-highlight-host': '', 'data-hover-highlight-tone': variant === 'danger' ? 'bad' : undefined };
   const content = (
     <>
       {Visual && <Visual size={16} className={ICON[variant]} aria-hidden="true" />}
       {children}
+      <HoverHighlight />
     </>
   );
   if (rest.href !== undefined) {
     return (
-      <a {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)} className={classes}>
+      <a {...highlight} {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)} className={classes}>
         {content}
       </a>
     );
   }
   return (
-    <button type="button" {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)} className={classes}>
+    <button type="button" {...highlight} {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)} className={classes}>
       {content}
     </button>
   );

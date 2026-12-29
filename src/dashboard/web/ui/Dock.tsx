@@ -1,6 +1,7 @@
 // Forked from Motion Primitives Dock (github.com/ibelick/motion-primitives, MIT), adapted to rounded-rectangle link tiles whose label scales with the tile.
 import { motion, type MotionValue, type SpringOptions, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { createContext, type ReactNode, useContext, useRef } from 'react';
+import { HoverHighlight } from './HoverHighlight.tsx';
 
 type DockContextValue = { mouseX: MotionValue<number>; spring: SpringOptions; magnification: number; distance: number; baseSize: number };
 
@@ -47,12 +48,14 @@ export function Dock({
     <nav
       aria-label={label}
       data-tour="page-dock"
+      data-hover-highlight-host="rows"
       className={className}
       style={{ height: panelHeight }}
       onMouseMove={(e) => mouseX.set(e.clientX)}
       onMouseLeave={() => mouseX.set(Infinity)}
     >
       <DockContext.Provider value={{ mouseX, spring, distance, magnification, baseSize }}>{children}</DockContext.Provider>
+      <HoverHighlight />
     </nav>
   );
 }
@@ -66,7 +69,7 @@ export function DockItem({ href, current, className, children }: { href: string;
   });
   const width = useSpring(useTransform(mouseDistance, [-distance, 0, distance], [baseSize, magnification, baseSize]), spring);
   return (
-    <motion.a ref={ref} href={href} aria-current={current ? 'page' : undefined} style={{ width }} className={className}>
+    <motion.a ref={ref} data-hover-highlight-row="" href={href} aria-current={current ? 'page' : undefined} style={{ width }} className={className}>
       <TileWidth.Provider value={width}>{children}</TileWidth.Provider>
     </motion.a>
   );

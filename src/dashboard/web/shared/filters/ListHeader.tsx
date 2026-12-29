@@ -6,7 +6,7 @@ import { CpuIcon, KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
-import { Button, ExpandingSearch, MENU_ITEM, SWALLOWED_CLICK } from '../../ui/index.ts';
+import { Button, ExpandingSearch, HOVER_HIGHLIGHT_ROW, HoverHighlight, MENU_ITEM, SWALLOWED_CLICK } from '../../ui/index.ts';
 import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, isNumberField, type ListField, type NumberField, type SharedMark, valueName, type WheelFields } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
@@ -89,7 +89,7 @@ function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[];
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
       <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
         {buttons.map((button) => (
-          <button key={button.key} type="button" role="menuitem" tabIndex={-1} title={button.disabledReason} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
+          <button key={button.key} type="button" role="menuitem" data-hover-highlight-row="" tabIndex={-1} title={button.disabledReason} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
             <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>
@@ -226,6 +226,8 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
   const latest = useRef(fit);
   latest.current = fit;
   useLayoutEffect(fit);
+  // The page draws its own actions, so the bar marks each as a row of the group's highlight.
+  useLayoutEffect(() => actionsBox.current?.querySelectorAll('button, a').forEach((action) => action.setAttribute(HOVER_HIGHLIGHT_ROW, '')));
   useEffect(() => {
     if (!row.current || typeof ResizeObserver === 'undefined') return;
     // Drawn at once, so that no frame shows the buttons wrapped.
@@ -253,7 +255,7 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
               {selecting.words}
             </div>
           )}
-          <div ref={group} className={BAR_GROUP} data-button-group="">
+          <div ref={group} className={BAR_GROUP} data-hover-highlight-host="rows" data-button-group="">
             {offered.filter((button) => !folded.includes(button)).map((button) => button.render({ startsOpen: button.key === inUse, onOpen: () => setInUse(button.key) }))}
             {folded.length > 0 && <More buttons={folded} menuName={selecting ? 'More changes' : 'More filters'} onPick={setInUse} />}
             {!selecting && (
@@ -261,6 +263,7 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
                 <SortMenu {...sort} onSort={list.setSort} />
               </div>
             )}
+            <HoverHighlight />
           </div>
           {!selecting && list.active && (
             <Button href={queryHref(list.clearChanges)} size="small" leadingVisual={XIcon} className="h-(--tmb-bar-control) min-w-(--tmb-bar-control) shrink-0 no-underline" title="Clear filters" data-beside-group="">
@@ -269,7 +272,8 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
           )}
         </div>
         {!selecting && actions && (
-          <div ref={actionsBox} className={`${BAR_GROUP} shrink-0 ${layout.stacked ? 'order-2' : ''}`} data-header-actions="">
+          <div ref={actionsBox} className={`${BAR_GROUP} shrink-0 ${layout.stacked ? 'order-2' : ''}`} data-hover-highlight-host="rows" data-header-actions="">
+            <HoverHighlight />
             {actions}
           </div>
         )}

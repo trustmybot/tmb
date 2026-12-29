@@ -1,5 +1,6 @@
 // A button that is an icon alone, named by its tooltip and to a screen reader, with a value in words beside it while there is one to say, and the menu it opens.
 import { Fragment, type KeyboardEvent, type ReactNode, type RefObject, useId } from 'react';
+import { HoverHighlight } from '../../ui/index.ts';
 import type { FieldIcon } from './facets.ts';
 import { type useMenu, usePopoverLeft } from './useMenu.ts';
 
@@ -9,13 +10,13 @@ export const BAR_ICON_SIZE = 16;
 /** The space between the parts of a list's header bar. */
 export const BAR_GAP = 'gap-x-1.5';
 
-/** A group of buttons on a list's header bar, on one piece of glass as high as the bar's other controls. */
-export const BAR_GROUP = 'tmb-control flex min-h-(--tmb-bar-control) max-w-full flex-wrap items-center gap-0.5 p-0.5';
+/** A group of buttons on a list's header bar, on one piece of glass as high as the bar's other controls. It is a highlight's host, whose stacking context would leave an open popover under what follows the group, so it rises then. */
+export const BAR_GROUP = 'tmb-control flex min-h-(--tmb-bar-control) max-w-full flex-wrap items-center gap-0.5 p-0.5 has-[[aria-expanded=true]]:z-10';
 
 const BAR_BUTTON_SHAPE =
-  'flex h-(--tmb-bar-button) min-w-(--tmb-bar-button) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-inner border text-[0.8125rem] transition-colors hover:bg-(--control-transparent-bgColor-hover) hover:text-fg focus-visible:bg-(--control-transparent-bgColor-hover) focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:bg-(--control-transparent-bgColor-hover) aria-expanded:text-fg disabled:cursor-not-allowed disabled:bg-transparent disabled:text-fg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'flex h-(--tmb-bar-button) min-w-(--tmb-bar-button) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-inner border text-[0.8125rem] transition-colors hover:text-fg focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:bg-(--control-transparent-bgColor-hover) aria-expanded:text-fg disabled:cursor-not-allowed disabled:bg-transparent disabled:text-fg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
-/** A button in a BAR_GROUP: the group's glass alone at rest, on a soft surface under the pointer, with the focus and while what it opens is open. */
+/** A button in a BAR_GROUP: the group's glass alone at rest, lit by the group's highlight under the pointer and with the focus, and on a soft surface while what it opens is open. */
 export const BAR_BUTTON = `${BAR_BUTTON_SHAPE} border-transparent text-fg-muted`;
 
 /** The same button while it holds a value in force, which stands beside its icon. */
@@ -64,6 +65,7 @@ export function IconTrigger({ ref, icon: TriggerIcon, name, values, sharedMark, 
     <button
       ref={ref}
       type="button"
+      data-hover-highlight-row=""
       className={values.length > 0 ? BAR_BUTTON_IN_FORCE : BAR_BUTTON}
       aria-label={name}
       title={disabledReason ?? name}
@@ -111,8 +113,9 @@ export function IconMenu({ state: { open, toggle, trigger, menu, onTriggerKey, o
   return (
     <>
       <IconTrigger ref={trigger} icon={icon} name={name} values={value ? [value] : []} opens={opens} open={open} controls={id} disabled={disabled} onClick={toggle} onKeyDown={onTriggerKey} />
-      <div ref={menu} id={id} role={opens} aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max ${widthCap}`}>
+      <div ref={menu} id={id} role={opens} data-hover-highlight-host="rows" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max ${widthCap}`}>
         {children}
+        {open && <HoverHighlight />}
       </div>
     </>
   );

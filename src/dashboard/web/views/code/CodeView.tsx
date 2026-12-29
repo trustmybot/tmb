@@ -2,6 +2,7 @@ import { DatabaseIcon, FileDirectoryIcon, GitBranchIcon, type Icon } from '@prim
 import { type ComponentType, type ReactNode, useEffect } from 'react';
 import { useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { freshHref, hrefWith, Loading, REPO_PARAM, Subhead, useHashParam, useListParams } from '../../shared/index.ts';
+import { HoverHighlight } from '../../ui/index.ts';
 import { FILTER_PARAM, graphAddress } from './address.ts';
 import { DATABASES_PATH, DatabasesView } from './DatabasesView.tsx';
 import { FilesView } from './FilesView.tsx';
@@ -73,17 +74,18 @@ const partHref = (path: string, repo: string | null) => freshHref(path, { [REPO_
 /** The links between the page's parts, in the repo the address names. */
 function PartNav({ current: open, repo }: { current: Part; repo: string | null }) {
   return (
-    <nav aria-label="Code page" className="flex flex-wrap gap-1 text-sm">
+    <nav aria-label="Code page" data-hover-highlight-host="rows" className="flex flex-wrap gap-1 text-sm">
       {PARTS.map((part) => {
         const { label, icon: PartIcon, path } = part;
         return (
           <a
             key={label}
+            data-hover-highlight-row=""
             data-tour={`part-${label}`}
             href={partHref(path, repo)}
             aria-current={part === open ? 'page' : undefined}
             className={`flex items-center gap-1.5 rounded-control border px-3 py-1 focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
-              part === open ? 'tmb-selected font-semibold text-fg' : 'border-transparent text-fg-muted hover:bg-(--control-transparent-bgColor-hover)'
+              part === open ? 'tmb-selected font-semibold text-fg' : 'border-transparent text-fg-muted hover:text-fg'
             }`}
           >
             <PartIcon size={16} aria-hidden="true" />
@@ -91,6 +93,7 @@ function PartNav({ current: open, repo }: { current: Part; repo: string | null }
           </a>
         );
       })}
+      <HoverHighlight />
     </nav>
   );
 }
