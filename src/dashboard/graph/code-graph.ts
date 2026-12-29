@@ -6,11 +6,9 @@ import type { Database } from "bun:sqlite";
 import {
   areasOf,
   CALL_EDGES,
-  type CallCounts,
   type CallState,
   countsOf,
   databaseDiagram,
-  type DatabaseOverview,
   databaseOverview,
   diagramMermaid,
   FUNCTION_KINDS,
@@ -30,7 +28,7 @@ import {
 import { topicWords } from "../../topic-search.ts";
 import { HttpError } from "../http/index.ts";
 import { AreaLinks, type FileEdge, weighed } from "./area-links.ts";
-import type { AreaMapResult, AreaResult, AreasResult, ConceptResult, ConceptsResult, DiagramResult, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, Found, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchResult, TreeArea, TreeChild, TreeResult } from "./code-graph-types.ts";
+import type { AreaMapResult, AreaResult, AreasResult, CallCounts, ConceptEntry, ConceptResult, DatabasesResult, DiagramResult, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, Found, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchResult, TreeArea, TreeChild, TreeResult } from "../answers/index.ts";
 import { codeWord, type DeclaredCode, generalWord, SYMBOL_LANGUAGE, UNKNOWN_CODE } from "./code-words.ts";
 import { conceptLinks } from "./concept-links.ts";
 
@@ -521,7 +519,7 @@ export class CodeGraphView {
   }
 
   /** The project's flows and rules, each with its steps in the order stored and the main areas they touch, and whether the graph holds its design page. */
-  concepts(): ConceptsResult {
+  concepts(): { concepts: ConceptEntry[] } {
     const concepts = listConcepts(this.db);
     const areasByPath = areasOf(this.db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
     const pages = this.held("files", concepts.flatMap(({ designPage }) => (designPage === null ? [] : [designPage.split("#", 1)[0]!])));
@@ -542,7 +540,7 @@ export class CodeGraphView {
   }
 
   /** The project's named databases with their table counts, and how many tables are in no named database. */
-  databases(): DatabaseOverview {
+  databases(): DatabasesResult {
     return databaseOverview(this.db, this.layer);
   }
 

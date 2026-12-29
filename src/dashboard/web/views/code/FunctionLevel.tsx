@@ -2,23 +2,23 @@
 // grouped by file with the lines of the calls, around the function's own card. Clicking a caller or a
 // callee opens it and adds the function to the path.
 import { useMemo } from 'react';
+import type { FunctionResult, NodeRef, PassingConcept } from '../../api/index.ts';
 import { MUTED } from './graphStyle.ts';
 import { codeKind } from './knowledge.tsx';
 import { FocusTitle, LevelGraph, refNodes, StatTiles } from './LevelGraph.tsx';
 import { callsText, currentAddress, followed, type GraphAddress, hasCalls, LINK, lines, pathHref, pathOf, placeHref, plural } from './navigation.tsx';
 import { AreaLabels, ConceptList } from './PassingConcepts.tsx';
-import type { FunctionData, NodeRef, PassingConcept } from './types.ts';
 
 /** Whether two places have the same concepts at the same steps. */
 const sameConcepts = (a: PassingConcept[], b: PassingConcept[]) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The path to a function; an unnamed one has no lasting address, so its path ends at its file. */
-export function functionPath(data: FunctionData, at: GraphAddress) {
+export function functionPath(data: FunctionResult, at: GraphAddress) {
   const { path: file, qualifiedName } = data.card.symbol;
   return pathOf(at, data.unnamed ? { file } : { file, fn: qualifiedName }, data.card.areas?.[0] ?? null);
 }
 
-export function FunctionLevel({ data, at = currentAddress() }: { data: FunctionData; at?: GraphAddress }) {
+export function FunctionLevel({ data, at = currentAddress() }: { data: FunctionResult; at?: GraphAddress }) {
   const s = data.card.symbol;
   const callers = useMemo(() => dedupe(data.callers), [data]);
   const callees = useMemo(() => dedupe(data.callees), [data]);

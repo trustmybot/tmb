@@ -1,7 +1,7 @@
 // The steps of a concept by what physically holds them: the file of a function, a method, a type or a
 // variable, and the folder of a step that is a whole file.
+import type { ConceptStep } from '../../api/index.ts';
 import { folderOf, TOP } from './folders.ts';
-import type { ConceptStep } from './types.ts';
 
 /** `place` is the step's in the whole concept, from 1. */
 export type HeldStep = { step: ConceptStep; place: number };

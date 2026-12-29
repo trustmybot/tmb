@@ -5,30 +5,13 @@
 // or running joins it. Their state lives in this process only.
 import { stripVTControlCharacters } from "node:util";
 import { baseBranchOf, baseCommit, baseLayerState, HandlerError, isCompiledEntry, type Repo, resolveRepo, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import type { ActiveBuild, BuildAnswer, BuildAnswers, GraphBuild } from "../answers/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 
 /** The key a repo's build and status are kept under: its name, or "." for the project folder. */
 export const repoKey = (repo: Repo) => repo.name ?? ".";
 
-/**
- * One repo's build as GET /api/graph/builds answers it: `idle` when the dashboard started none,
- * `queued` behind another, `running` since when and to which commit (null when it cannot be read), `succeeded` or `failed` when it ended, a failure
- * with the build's last output lines as its reason. `repo` is null in a project of one repo.
- */
-export type GraphBuild =
-  | { repo: string | null; state: "idle" }
-  | { repo: string | null; state: "queued"; since: string; rebuild: boolean }
-  | { repo: string | null; state: "running"; since: string; rebuild: boolean; target: string | null }
-  | { repo: string | null; state: "succeeded"; endedAt: string }
-  | { repo: string | null; state: "failed"; endedAt: string; reason: string };
-
-/** A build queued or running, which a second request for its repo joins. */
-export type ActiveBuild = Extract<GraphBuild, { state: "queued" | "running" }>;
-
 const isActive = (build: GraphBuild | undefined): build is ActiveBuild => build?.state === "queued" || build?.state === "running";
-
-/** What POST /api/graph/build answers for each repo it names: the build it started, or why it started none. */
-export type BuildAnswer = { repo: string | null; started: boolean; state: GraphBuild["state"]; message: string };
 
 /** How a build runs a command: in the project folder, with its exit code and its output. */
 export type BuildRunner = (command: readonly string[], cwd: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
@@ -158,7 +141,7 @@ export class GraphBuilds {
    * or `{ all: true }` for every repo; `rebuild` reparses every file. A repo whose build is queued or
    * running joins it and says so; a repo with no commit cannot be built, refused alone, skipped in `all`.
    */
-  start(body: Json): { builds: BuildAnswer[] } {
+  start(body: Json): BuildAnswers {
     const rebuild = body.rebuild === undefined ? false : body.rebuild;
     if (typeof rebuild !== "boolean") throw new HttpError(400, "invalid_input", "rebuild must be true or false");
     if (body.all !== undefined && typeof body.all !== "boolean") throw new HttpError(400, "invalid_input", "all must be true or false");

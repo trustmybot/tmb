@@ -11,7 +11,7 @@ import { SEED } from "./record.ts";
 import { WEB, api, type ApiFailure, base, type GraphRead, ids, onceBuilt, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
 import { takeMessages } from "../../lib/record.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
-import type { FileResult } from "../../../src/dashboard/graph/code-graph-types.ts";
+import type { FileResult } from "../../../src/dashboard/answers/index.ts";
 import type { IssueDetail, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
 
 setDefaultTimeout(30_000);

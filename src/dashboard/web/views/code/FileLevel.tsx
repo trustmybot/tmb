@@ -1,14 +1,13 @@
 // The file level of the Code Graph: the files around the file, then a table of its functions and
 // types, one readable row each, with the unnamed callbacks inside a function folded into its row.
 import { useMemo } from 'react';
-import type { Row } from '../../api/index.ts';
+import type { FileResult, FileSymbol, Row } from '../../api/index.ts';
 import { type Column, DataTable, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { DepGraph } from './DepGraph.tsx';
 import { folderOf } from './folders.ts';
 import { AreaLink, ConceptsInText } from './PassingConcepts.tsx';
 import { SearchInArea } from './knowledge.tsx';
 import { currentAddress, followed, type GraphAddress, LINK, lines, pathHref, pathOf, placeHref, plural } from './navigation.tsx';
-import type { FileData, FileSymbol } from './types.ts';
 
 /** One row of the table: a named function or type, with the unnamed callbacks folded into it. */
 export type SymbolRow = { symbol: FileSymbol | null; callbacks: number; callsOut: number; unresolved: number };
@@ -68,9 +67,9 @@ const COLUMNS: Column[] = [
   { key: 'unresolved', header: 'Unresolved', title: 'Calls that could not be proven to mean one definition, its callbacks included' },
 ];
 
-export const filePath = (data: FileData, at: GraphAddress) => pathOf(at, { file: data.path }, data.areas[0] ?? null);
+export const filePath = (data: FileResult, at: GraphAddress) => pathOf(at, { file: data.path }, data.areas[0] ?? null);
 
-export function FileLevel({ data, at = currentAddress() }: { data: FileData; at?: GraphAddress }) {
+export function FileLevel({ data, at = currentAddress() }: { data: FileResult; at?: GraphAddress }) {
   const repo = useHashParam(REPO_PARAM);
   const path = filePath(data, at);
   const rows: Row[] = useMemo(() => symbolRows(data.symbols), [data.symbols]).map((row) => ({

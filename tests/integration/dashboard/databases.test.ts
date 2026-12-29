@@ -14,7 +14,7 @@ import { upsertDatabase } from "../../../src/engine/graph/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type ApiFailure, type GraphRead, onceBuilt } from "./server.ts";
-import type { DiagramResult } from "../../../src/dashboard/graph/code-graph-types.ts";
+import type { DiagramResult } from "../../../src/dashboard/answers/index.ts";
 import type { DatabaseOverview } from "../../../src/engine/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { renderSteps } from "./api-fixtures.ts";

@@ -9,7 +9,7 @@ import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import { functionAddress, followed, functionRead, graphAddress, type GraphPath, nextTrail, pathOf, pathParams, placeParams, refStep, type Step } from "../../../src/dashboard/web/views/code/address.ts";
 import { FOCUS_ANCHOR, layoutColumn } from "../../../src/dashboard/web/views/code/graphStyle.ts";
-import type { NodeRef } from "../../../src/dashboard/web/views/code/types.ts";
+import type { NodeRef } from "../../../src/dashboard/answers/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";

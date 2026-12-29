@@ -1,22 +1,22 @@
 // What is inside an area, in columns from left to right: the first holds the area's smaller areas and the
 // concepts in none of them, and each box open in it has a column of its own to its right.
+import type { AreaResult, ConceptKind, ConceptResult } from '../../api/index.ts';
 import { rankByTopic } from '../../../../topic-search.ts';
 import type { OpenBox } from './address.ts';
-import type { AreaData, ConceptData, ConceptKind } from './types.ts';
 
 /** One box of a column. `text` is what a filter searches beside its name, the words a concept is also asked as included, and is not drawn. `files` are those it has code in, as places in the `files` of the area whose column it is in. */
 export type InsideBox = { name: string; text: string; files: number[] } & ({ kind: 'area'; concepts: number } | { kind: 'concept'; concept: ConceptKind });
 
 /** What the read of an open box answered so far: an area's or a concept's, as the box is one. */
-export type InsideRead = { data: AreaData | ConceptData | undefined; error: Error | null };
+export type InsideRead = { data: AreaResult | ConceptResult | undefined; error: Error | null };
 
 /** A column: what `open` opens, the last of it this column's own box, none for the area shown. */
 export type InsideColumn = { open: OpenBox[]; name: string; title: string } & (
   | { state: 'loading' }
   | { state: 'failed'; message: string }
   | { state: 'gone' }
-  | { state: 'area'; data: AreaData; boxes: InsideBox[]; openKey: string | null }
-  | { state: 'concept'; data: ConceptData }
+  | { state: 'area'; data: AreaResult; boxes: InsideBox[]; openKey: string | null }
+  | { state: 'concept'; data: ConceptResult }
 );
 export type AreaColumn = Extract<InsideColumn, { state: 'area' }>;
 
@@ -33,7 +33,7 @@ export function commonFolder(paths: readonly string[]): string {
 const KINDS: readonly ConceptKind[] = ['flow', 'rule'];
 
 /** An area's smaller areas, then the concepts in none of them, flows before rules, each by name. */
-function boxesOf({ files, areas, concepts }: AreaData): InsideBox[] {
+function boxesOf({ files, areas, concepts }: AreaResult): InsideBox[] {
   const placed = concepts.map((concept) => ({ ...concept, areas: new Set(concept.files.flatMap((file) => files[file]!.areas)) }));
   const smaller = [...areas]
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -48,7 +48,7 @@ function boxesOf({ files, areas, concepts }: AreaData): InsideBox[] {
 const titleOf = (name: string, kind: ConceptKind | null) => (kind === null ? `Inside ${name}` : `${kind === 'flow' ? 'Steps' : 'Places'} of ${name}`);
 
 /** The columns of an area with the boxes `open` in it, each with its read of `reads`, up to the first one that is being read, or that is no longer there. */
-export function insideColumns(area: AreaData, open: readonly OpenBox[], reads: readonly InsideRead[]): InsideColumn[] {
+export function insideColumns(area: AreaResult, open: readonly OpenBox[], reads: readonly InsideRead[]): InsideColumn[] {
   const columns: InsideColumn[] = [];
   let data = area;
   for (let depth = 0; ; depth++) {
@@ -61,8 +61,8 @@ export function insideColumns(area: AreaData, open: readonly OpenBox[], reads: r
     if (box === undefined) return [...columns, { ...column, state: 'gone' }];
     const { data: held, error } = reads[depth]!;
     if (held === undefined) return [...columns, error === null ? { ...column, state: 'loading' } : { ...column, state: 'failed', message: error.message }];
-    if (box.kind === 'concept') return [...columns, { ...column, state: 'concept', data: held as ConceptData }];
-    data = held as AreaData;
+    if (box.kind === 'concept') return [...columns, { ...column, state: 'concept', data: held as ConceptResult }];
+    data = held as AreaResult;
   }
 }
 

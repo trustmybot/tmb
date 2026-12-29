@@ -3,7 +3,7 @@
 // repo's file graph is one read and is laid out here. Clicking a file opens it, and the page's path
 // keeps the files focused before.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useApi } from '../../api/index.ts';
+import { type FileEdgeKind, type FileGraphResult, type GraphRead, type PassingConcept, useApi } from '../../api/index.ts';
 import { Loading } from '../../shared/index.ts';
 import { ExpandingSearch, HoverHighlight } from '../../ui/index.ts';
 import { ArrowMarkers, EdgeLegend, edgeWidth } from './edges.tsx';
@@ -11,7 +11,7 @@ import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity
 import { GraphLegend, GRAPHS } from './knowledge.tsx';
 import { graphQuery } from './navigation.tsx';
 import { AreaLink, cardLineCount, ConceptCardLines, ConceptList, ConceptTipLines } from './PassingConcepts.tsx';
-import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph, type PassingConcept } from './types.ts';
+import { FILE_EDGE_KINDS } from './types.ts';
 
 const MAXSHOW = 4;
 const DUR = 520;
@@ -109,7 +109,7 @@ type Anim = Box & { a: number };
  * The graph as the drawing reads it. The server answers one edge per kind between two files; the
  * drawing keeps one link per pair, weighed by them all and named by its heaviest kind.
  */
-function buildModel(g: FileGraph): Model {
+function buildModel(g: FileGraphResult): Model {
   const files = g.files.map((f, i) => {
     const cut = f.path.lastIndexOf('/');
     const name = f.path.slice(cut + 1);
@@ -326,7 +326,7 @@ function edgePath(A: Anim, B: Anim): string {
 
 /** The graph around `focus`, a file's path, in the repo the address names; around the file with the most edges when the graph does not hold it. */
 export function DepGraph({ focus, repo, onOpen }: { focus: string; repo: string | null; onOpen: (path: string) => void }) {
-  const q = useApi<FileGraph>(`graph/files?${graphQuery({}, repo)}`);
+  const q = useApi<GraphRead<FileGraphResult>>(`graph/files?${graphQuery({}, repo)}`);
   return (
     <Loading q={q}>
       {(data) => (data.files.length === 0 ? <p className="text-sm text-fg-muted">This repo's graph holds no files.</p> : <Graph data={data} focusPath={focus} onOpen={onOpen} />)}
@@ -340,7 +340,7 @@ function sideOrigin(lay: Layout, side: Side): { x: number; y: number } {
   return { x: side < 0 ? 0 : lay.split.right, y: LANE_HEAD };
 }
 
-function Graph({ data, focusPath, onOpen }: { data: FileGraph; focusPath: string; onOpen: (path: string) => void }) {
+function Graph({ data, focusPath, onOpen }: { data: FileGraphResult; focusPath: string; onOpen: (path: string) => void }) {
   const m = useMemo(() => buildModel(data), [data]);
   const [depth, setDepth] = useState(1);
   const [shownFocus, setShownFocus] = useState(focusPath);

@@ -1,6 +1,6 @@
 import { DatabaseIcon, FileDirectoryIcon, GitBranchIcon, type Icon } from '@primer/octicons-react';
 import { type ComponentType, type ReactNode, useEffect } from 'react';
-import { useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
+import { type RepoList, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { freshHref, hrefWith, Loading, REPO_PARAM, Subhead, useHashParam, useListParams } from '../../shared/index.ts';
 import { HoverHighlight } from '../../ui/index.ts';
 import { FILTER_PARAM, graphAddress } from './address.ts';
@@ -43,7 +43,7 @@ function partOf(name: string | undefined, params: URLSearchParams): { part: Part
 export function CodeView({ part: partName }: { part?: string }) {
   const { part, movesTo } = partOf(partName, useListParams());
   const repo = useHashParam(REPO_PARAM);
-  const repos = useApi<{ repos: string[] }>('graph/repos');
+  const repos = useApi<RepoList>('graph/repos');
   useEffect(() => {
     if (movesTo !== null) window.location.replace(movesTo);
   }, [movesTo]);

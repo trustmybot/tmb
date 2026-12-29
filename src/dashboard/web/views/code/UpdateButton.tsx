@@ -3,7 +3,7 @@
 // the outdated entries.
 import { AlertIcon, CheckCircleIcon, CheckIcon, CopyIcon, type Icon, SquareFillIcon, XCircleIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useId, useRef, useState } from 'react';
-import { type GraphUpdate, type UpdateOutcome, useApi, useGraphUpdateStart, useGraphUpdateStop } from '../../api/index.ts';
+import { type GraphUpdate, type RepoList, type UpdateOutcome, useApi, useGraphUpdateStart, useGraphUpdateStop } from '../../api/index.ts';
 import { Badge, Dialog, FIELD } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { BORDER2, POPOVER } from './graphStyle.ts';
@@ -58,7 +58,7 @@ function StartButton({ words, repo }: { words: string; repo: string | null }) {
 function CopyRequest({ stale, repo }: { stale: Stale; repo: string | null }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [isShown, setIsShown] = useState(false);
-  const repos = useApi<{ repos: string[] }>('graph/repos').data?.repos;
+  const repos = useApi<RepoList>('graph/repos').data?.repos;
   const request = updateRequest(stale, repo ?? repos?.[0] ?? null);
   const isCopied = copied === request;
   const copy = async () => {

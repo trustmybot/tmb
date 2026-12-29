@@ -1,11 +1,11 @@
 // The folder pages' treemap of a folder's subfolders and files, sized by their functions, after
 // the TMB plugin's Project Map. A click opens a cell's folder or file.
 import { useId, useState, type KeyboardEvent } from 'react';
+import type { TreeChild, TreeResult } from '../../api/index.ts';
 import { Box, BoxHeader, BoxRow, squarify, CHIP_RADIUS } from '../../ui/index.ts';
 import { rootName, TOP } from './folders.ts';
 import { GRAPH_PALETTE } from './graphStyle.ts';
 import { open, plural } from './navigation.tsx';
-import type { TreeChild, TreeData } from './types.ts';
 
 const WIDTH = 960;
 const HEIGHT = 400;
@@ -23,7 +23,7 @@ export const CELL_LOOK = {
 
 export const cellDetail = (c: TreeChild) => [c.path, plural(c.functions, 'function'), ...(c.kind === 'dir' ? [plural(c.files, 'file')] : [])].join('\n');
 
-export function FolderTreemap({ data, repo }: { data: TreeData; repo: string | null }) {
+export function FolderTreemap({ data, repo }: { data: TreeResult; repo: string | null }) {
   const [hovered, setHovered] = useState<TreeChild | null>(null);
   const clip = `treemap-${useId().replace(/[^\w-]/g, '')}`;
   const title = data.path === TOP ? rootName(repo) : data.path;

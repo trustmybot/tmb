@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AmountTotal, Intent, NamedSession, RanOn, TaskAmountTotal } from '../../answers/index.ts';
+import type { ActiveBuild, AmountTotal, GraphBuild, GraphBuildList, GraphStatus, GraphUpdate, GraphUpdateList, Intent, NamedSession, RanOn, TaskAmountTotal } from '../../answers/index.ts';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, type ListChoice, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
 import { readQueue } from './readQueue.ts';
@@ -622,12 +622,6 @@ export const liveRefreshes = (key: readonly unknown[]) => key[0] !== '__version'
 export const graphRefreshes = (key: readonly unknown[]) => isGraphRead(key) && !String(key[0]).startsWith(GRAPH_STATUS);
 
 /**
- * What GET /api/graph/status answers: the commit the graph is at, whether a build of it runs, to
- * `target`, since when (`since`, null when none runs), and whether the next read asks for one (`due`).
- */
-export type GraphStatus = { commit: string | null; rebuilding: boolean; since: string | null; target: string | null; due: boolean };
-
-/**
  * Whether the graph moved between two status answers: it reached another commit, or the base
  * branch moved, so the next read brings it forward, or a rebuild that was due is done, as after a
  * change of resolution strategy, checker or packages at the same commit.
@@ -673,18 +667,8 @@ export function useGraphStatus(query: string): GraphStatus | undefined {
   return data;
 }
 
-/** What GET /api/graph/builds answers for one repo: its last build here, whoever asked for it, `idle` when none; `repo` null in a project of one repo. */
-export type GraphBuild =
-  | { repo: string | null; state: 'idle' }
-  | { repo: string | null; state: 'queued'; since: string; rebuild: boolean }
-  | { repo: string | null; state: 'running'; since: string; rebuild: boolean; target: string | null }
-  | { repo: string | null; state: 'succeeded'; endedAt: string }
-  | { repo: string | null; state: 'failed'; endedAt: string; reason: string };
-
 const GRAPH_BUILDS = 'graph/builds';
 
-/** A build under way: queued behind another, or running. */
-export type ActiveBuild = Extract<GraphBuild, { state: 'queued' | 'running' }>;
 export const buildActive = (build: GraphBuild | undefined): build is ActiveBuild => build?.state === 'queued' || build?.state === 'running';
 
 const endOf = (build: GraphBuild | undefined) => (build?.state === 'succeeded' || build?.state === 'failed' ? build.endedAt : null);
@@ -707,7 +691,7 @@ export const endedBuilds = (seen: readonly GraphBuild[] | null, now: readonly Gr
 export function useGraphBuilds(): GraphBuild[] | undefined {
   const client = useQueryClient();
   const seen = useRef<GraphBuild[] | null>(null);
-  const { data } = useQuery({ queryKey: [GRAPH_BUILDS], queryFn: () => getJson<{ builds: GraphBuild[] }>(GRAPH_BUILDS), refetchInterval: POLL_MS });
+  const { data } = useQuery({ queryKey: [GRAPH_BUILDS], queryFn: () => getJson<GraphBuildList>(GRAPH_BUILDS), refetchInterval: POLL_MS });
   useEffect(() => {
     if (!data) return;
     if (endedBuilds(seen.current, data.builds).length > 0) void client.invalidateQueries({ predicate: (q) => isGraphRead(q.queryKey) });
@@ -725,27 +709,6 @@ export function useGraphBuild() {
   });
 }
 
-type OutdatedEntry = { name: string; reason: string; files: string[] };
-
-/** How an update ended, as `tmb index` tells it. An update compares no commits, so `outdatedBefore` counts every entry the graph marks; `reason` says why it failed. */
-export type UpdateOutcome = {
-  state: 'done' | 'failed' | 'stopped';
-  compared: { from: string | null; to: string } | null;
-  areas: OutdatedEntry[];
-  concepts: OutdatedEntry[];
-  inOtherAreas: number;
-  outdatedBefore: number;
-  newFiles: string[];
-  newFilesInOtherAreas: number;
-  reason: string | null;
-};
-
-/** What GET /api/graph/updates answers for one repo: its last update here, `idle` when none; `repo` null in a project of one repo. */
-export type GraphUpdate =
-  | { repo: string | null; state: 'idle' }
-  | { repo: string | null; state: 'running'; since: string; stopping: boolean }
-  | { repo: string | null; state: 'ended'; endedAt: string; outcome: UpdateOutcome };
-
 const GRAPH_UPDATES = 'graph/updates';
 
 /** When the update of `repo` last ended; null while it runs or when none was. */
@@ -758,7 +721,7 @@ const updateEnd = (updates: readonly GraphUpdate[], repo: string | null) => {
 export function useGraphUpdates(): GraphUpdate[] | undefined {
   const client = useQueryClient();
   const seen = useRef<GraphUpdate[] | null>(null);
-  const { data } = useQuery({ queryKey: [GRAPH_UPDATES], queryFn: () => getJson<{ updates: GraphUpdate[] }>(GRAPH_UPDATES), refetchInterval: POLL_MS });
+  const { data } = useQuery({ queryKey: [GRAPH_UPDATES], queryFn: () => getJson<GraphUpdateList>(GRAPH_UPDATES), refetchInterval: POLL_MS });
   useEffect(() => {
     if (!data) return;
     const before = seen.current;

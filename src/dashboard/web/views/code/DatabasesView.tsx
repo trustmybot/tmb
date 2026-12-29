@@ -3,13 +3,12 @@
 // named, the one diagram of every table shows directly. The page only reads: naming a database is
 // the planner's tool call.
 import { DatabaseIcon, TableIcon } from '@primer/octicons-react';
-import { useApi } from '../../api/index.ts';
+import { type DatabasesResult, type DatabaseSummary, type DiagramResult, type GraphRead, useApi } from '../../api/index.ts';
 import { hrefWith, useHashParam } from '../../shared/index.ts';
 import { Blankslate, CodeBlock, Label } from '../../ui/index.ts';
 import { DiagramCanvas } from './DiagramCanvas.tsx';
 import { GraphLoading } from './GraphBuild.tsx';
 import { GraphFooter, graphQuery, LINK, plural } from './navigation.tsx';
-import type { DatabasesData, DatabaseSummary, DiagramData } from './types.ts';
 
 /** The address of the Databases part: the list, one database's diagram, or that of the tables in no named database. */
 export const DATABASES_PATH = 'code/databases';
@@ -18,7 +17,7 @@ export const databaseHref = (name: string | null) => hrefWith(name === null ? { 
 export function DatabasesView({ repo }: { repo: string | null }) {
   const chosen = useHashParam('db');
   const inNone = useHashParam('nodb') !== null;
-  const q = useApi<DatabasesData>(`graph/databases?${graphQuery({}, repo)}`);
+  const q = useApi<GraphRead<DatabasesResult>>(`graph/databases?${graphQuery({}, repo)}`);
   return (
     <GraphLoading q={q}>
       {(data) => (
@@ -55,7 +54,7 @@ export function DatabasesView({ repo }: { repo: string | null }) {
   );
 }
 
-function DatabaseList({ data, chosen, inNone }: { data: DatabasesData; chosen: string | null; inNone: boolean }) {
+function DatabaseList({ data, chosen, inNone }: { data: DatabasesResult; chosen: string | null; inNone: boolean }) {
   return (
     <ul aria-label="Databases" className="tmb-card divide-y divide-(--tmb-line) overflow-hidden text-sm">
       {data.databases.map((d) => (
@@ -93,7 +92,7 @@ function DatabaseRow({ database: d, current }: { database: DatabaseSummary; curr
 
 /** One diagram: the drawing, its foreign keys as text, and its Mermaid erDiagram text to copy. */
 function DiagramPage({ name, repo }: { name: string | null; repo: string | null }) {
-  const q = useApi<DiagramData>(`graph/database?${graphQuery(name === null ? {} : { name }, repo)}`);
+  const q = useApi<GraphRead<DiagramResult>>(`graph/database?${graphQuery(name === null ? {} : { name }, repo)}`);
   const title = name === null ? 'the tables in no named database' : `the database ${name}`;
   return (
     <GraphLoading q={q}>

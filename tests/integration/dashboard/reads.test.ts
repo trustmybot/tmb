@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { onRecordAt, SEED } from "./record.ts";
 import { api, type ApiFailure, base, type GraphRead, ids, onceBuilt, projectDir, realFetch, startServer, stopServer, WEB } from "./server.ts";
-import type { DiagramResult, FileResult, FunctionResult, SearchHit, TreeResult } from "../../../src/dashboard/graph/code-graph-types.ts";
+import type { DiagramResult, FileResult, FunctionResult, SearchHit, TreeResult } from "../../../src/dashboard/answers/index.ts";
 import type { Actor, DatabaseOverview } from "../../../src/engine/index.ts";
 import { writeGateDecision } from "../../lib/record-rows.ts";
 import type { IssueDetail, Row, Summary, TaskDetail } from "../../../src/dashboard/web/api/index.ts";

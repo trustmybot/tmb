@@ -6,11 +6,10 @@ import {
 } from '@primer/octicons-react';
 import { Fragment } from 'react';
 import { searchedWordsNote } from '../../../../topic-search.ts';
-import { ApiError } from '../../api/index.ts';
+import { ApiError, type ConceptKind, type ConceptStep } from '../../api/index.ts';
 import { AREA_MEANING, CONCEPT_MEANING, freshHref, hashPath, HelpToggletip, hrefWith } from '../../shared/index.ts';
 import { isWholeFile } from './holders.ts';
 import { GRAPH_PATH, LINK, plural } from './navigation.tsx';
-import type { ConceptKind, ConceptStep } from './types.ts';
 
 export const areaHref = (name: string) => freshHref(GRAPH_PATH, { area: name });
 export const conceptHref = (name: string) => freshHref(GRAPH_PATH, { concept: name });

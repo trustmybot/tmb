@@ -1,6 +1,7 @@
 // The side panel of the area level: what is told of the box opened last in the area, or of the area itself.
 // What a box holds is listed in the graph alone.
 import { ArrowSwitchIcon } from '@primer/octicons-react';
+import type { AreaResult } from '../../api/index.ts';
 import { splitAskedAs } from '../../../../topic-search.ts';
 import { Badge } from '../../shared/index.ts';
 import { ConceptPanel } from './ConceptLevel.tsx';
@@ -9,7 +10,6 @@ import type { InsideColumn } from './inside.ts';
 import { SearchInArea } from './knowledge.tsx';
 import { StatTiles } from './LevelGraph.tsx';
 import { AT_MAP, type GraphPath, LINK, pathHref } from './navigation.tsx';
-import type { AreaData } from './types.ts';
 
 /** The panel of the last of the columns that is there, `path` being the area's with the boxes open in it. */
 export function InsidePanel({ columns, path }: { columns: readonly InsideColumn[]; path: GraphPath }) {
@@ -36,7 +36,7 @@ export function ConnectionsLink({ concept, path }: { concept: string; path: Grap
   );
 }
 
-function AreaPanel({ data: { name, purpose, parent, status, statusReason, concepts, areas, files } }: { data: AreaData }) {
+function AreaPanel({ data: { name, purpose, parent, status, statusReason, concepts, areas, files } }: { data: AreaResult }) {
   return (
     <>
       <h2 className="m-0 mb-1 text-sm font-semibold wrap-anywhere">{name}</h2>

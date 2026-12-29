@@ -2,9 +2,10 @@
 // with its columns as a table element, so a screen reader reads it as text, and each foreign key a
 // labelled line between its two entities. The drawing scrolls, and zooms by its buttons.
 import { useMemo, useRef, useState } from 'react';
+import type { Diagram, DiagramTable } from '../../api/index.ts';
 import { Button, Label } from '../../ui/index.ts';
 import { type Entity, HEADER_H, layoutDiagram, MARK_H, MARK_TEXT, MAX_CHARS, PAD, ROW_H, foreignKeyColumns, UNTYPED } from './diagramLayout.ts';
-import { DIAGRAM_MARKS, type Diagram, type DiagramTable } from './types.ts';
+import { DIAGRAM_MARKS } from './types.ts';
 
 const ZOOMS = [0.25, 0.4, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
 const ARROW = 'er-diagram-arrow';

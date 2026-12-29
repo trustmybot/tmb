@@ -12,7 +12,6 @@ import {
   baseLayerState,
   graphDbPath,
   graphProblem,
-  type LanguageCount,
   languageCounts,
   layerRow,
   openGraphDbReadOnly,
@@ -23,39 +22,11 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../../engine/index.ts";
+import type { GraphBuild, GraphBuildList, GraphProblem, GraphReadAt, GraphStatus, GraphUpdateList, RepoGraphCard, RepoGraphCards } from "../answers/index.ts";
 import { CodeGraphView } from "./code-graph.ts";
-import { type GraphBuild, GraphBuilds, repoKey } from "./graph-builds.ts";
+import { GraphBuilds, repoKey } from "./graph-builds.ts";
 import { GraphUpdates } from "./graph-updates.ts";
-import { fail, failure, HttpError, type Json, json, param, type RouteRequest, type RequestGuard } from "../http/index.ts";
-
-/**
- * What GET /api/graph/status answers: the base branch commit the graph is at (null before its first
- * build), whether a build of it runs now and since when (null when none runs), the commit the next or
- * running build is headed to, and whether the next read asks for a build: the base branch moved,
- * or the graph was built by another reader, resolution strategy, checker or packages.
- */
-export type GraphStatus = { commit: string | null; rebuilding: boolean; since: string | null; target: string | null; due: boolean };
-
-/**
- * One working repo of a workspace as its graph was last indexed, for its card on the Code Graph's
- * first screen: `indexed` with the base layer's commit, build time, counts and files per language;
- * `not_indexed` before its graph's first build; `old_place` when it has none but an earlier tmb's graph
- * is at `file`, in the project's own folder, which no read answers from; `no_commit` when its base branch has no commit yet,
- * so there is nothing to build; `unreadable` with the reason when its graph file cannot be read.
- */
-export type RepoGraphCard =
-  | { repo: string; state: "indexed"; commit: string; indexedAt: string; files: number; symbols: number; languages: LanguageCount[] }
-  | { repo: string; state: "not_indexed" }
-  | { repo: string; state: "old_place"; file: string }
-  | { repo: string; state: "no_commit" }
-  | { repo: string; state: "unreadable"; reason: string };
-
-/**
- * Why a graph read of a repo has no graph to answer from, as its failed answer's `error` names it:
- * its graph is not built and its last build failed, its base branch has no commit, its graph file
- * cannot be read, or its build is queued or running, which the answer's `build` holds.
- */
-export type GraphProblem = "not_indexed" | "no_commit" | "unreadable" | "building";
+import { fail, failure, HttpError, json, param, type RouteRequest, type RequestGuard } from "../http/index.ts";
 
 /** How long one status answer serves every Code tab that polls it, so they share one run of git and one open of the graph file. */
 export const STATUS_CACHE_MS = 1500;
@@ -79,7 +50,7 @@ export class GraphReads {
    * branch it was read at. A graph behind the base branch still answers, and its build is asked for,
    * unless `asksForBuild` is false: such a read starts none, also of a repo with no graph.
    */
-  route(handler: (graph: CodeGraphView, req: RouteRequest) => unknown, { asksForBuild = true }: { asksForBuild?: boolean } = {}): (req: RouteRequest) => Response {
+  route(handler: (graph: CodeGraphView, req: RouteRequest) => object | null, { asksForBuild = true }: { asksForBuild?: boolean } = {}): (req: RouteRequest) => Response {
     return (req) => {
       try {
         this.guard.checkHost(req);
@@ -95,7 +66,9 @@ export class GraphReads {
           if (asksForBuild && baseLayerState(this.projectDir, this.store, repo, target)?.current !== true) this.builds.forRead(repo, target, true);
           return db.transaction(() => {
             const body = handler(new CodeGraphView(db, BASE_LAYER), req);
-            return body === null ? fail(404, "not_found", "no such path or function in the code graph") : json({ ...(body as Json), commit: layerRow(db, BASE_LAYER)!.commit_sha, baseBranch });
+            if (body === null) return fail(404, "not_found", "no such path or function in the code graph");
+            const readAt: GraphReadAt = { commit: layerRow(db, BASE_LAYER)!.commit_sha, baseBranch };
+            return json({ ...body, ...readAt });
           }).deferred();
         } finally {
           db.close();
@@ -171,7 +144,7 @@ export class GraphReads {
     return this.listed(req, () => ({ updates: this.updates.list() }));
   }
 
-  private listed(req: RouteRequest, list: () => Json): Response {
+  private listed(req: RouteRequest, list: () => GraphBuildList | GraphUpdateList): Response {
     try {
       this.guard.checkHost(req);
       return json(list());
@@ -191,7 +164,8 @@ export class GraphReads {
       const repos = workspaceRepos(this.store);
       const names = repos === null ? [] : workingRepos(repos);
       const cards = names.map((name) => this.repoCard(name));
-      return json({ repos: cards.some((card) => card.state === "not_indexed") ? this.withOldPlaces(cards, names) : cards });
+      const answer: RepoGraphCards = { repos: cards.some((card) => card.state === "not_indexed") ? this.withOldPlaces(cards, names) : cards };
+      return json(answer);
     } catch (error) {
       return failure(error);
     }

@@ -1,11 +1,10 @@
 // The folder pages' tree of the repo's folders, after the TMB plugin's Project Map: a folder's
 // subfolders are read when it is opened, and the folder the page shows is the current one.
 import { FileDirectoryFillIcon, FileDirectoryOpenFillIcon } from '@primer/octicons-react';
-import { useApi } from '../../api/index.ts';
+import { type GraphRead, type TreeResult, useApi } from '../../api/index.ts';
 import { rootName, TOP } from './folders.ts';
 import { graphQuery, open } from './navigation.tsx';
 import { TreeView, TreeViewItem } from './TreeView.tsx';
-import type { TreeData } from './types.ts';
 
 type TreeState = {
   repo: string | null;
@@ -43,7 +42,7 @@ function FolderNode({ path, name, level, ...state }: TreeState & { path: string;
 }
 
 function Subfolders({ path, level, ...state }: TreeState & { path: string; level: number }) {
-  const q = useApi<TreeData>(`graph/tree?${graphQuery({ path }, state.repo)}`);
+  const q = useApi<GraphRead<TreeResult>>(`graph/tree?${graphQuery({ path }, state.repo)}`);
   const note = (text: string) => (
     <li role="none" className="py-1 text-xs text-fg-muted" style={{ paddingLeft: `${level * 16 + 4}px` }}>
       {text}

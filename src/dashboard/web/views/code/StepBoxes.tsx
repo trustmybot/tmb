@@ -1,17 +1,17 @@
 // The steps of a concept as the graph draws them, in an area's column and at the concept's own level: a dotted
 // box for each file or folder that holds some, and in it the steps by number, icon and name.
+import type { ConceptResult } from '../../api/index.ts';
 import { Badge } from '../../shared/index.ts';
 import { TOP } from './folders.ts';
 import { CGAP, CHEAD, CPAD, GAP, GROUP_BOX, GROUP_LABEL, groupHeight, MUTED, NH, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
 import { type HeldStep, type Holder, holdersOf, isWholeFile } from './holders.ts';
 import { HOLDER_KINDS, type Kind, stepKind } from './knowledge.tsx';
 import { baseName, followed, type GraphPath, pathHref } from './navigation.tsx';
-import type { ConceptData } from './types.ts';
 
 /** The kinds the boxes of these steps draw, for the legend. */
-export const stepBoxKinds = (steps: ConceptData['steps']): Kind[] => holdersOf(steps).flatMap(({ kind, steps: held }) => [HOLDER_KINDS[kind], ...held.map(({ step }) => stepKind(step))]);
+export const stepBoxKinds = (steps: ConceptResult['steps']): Kind[] => holdersOf(steps).flatMap(({ kind, steps: held }) => [HOLDER_KINDS[kind], ...held.map(({ step }) => stepKind(step))]);
 
-export function StepBoxes({ label, data: { kind, steps }, path }: { label: string; data: ConceptData; path: GraphPath }) {
+export function StepBoxes({ label, data: { kind, steps }, path }: { label: string; data: ConceptResult; path: GraphPath }) {
   return (
     <ul aria-label={label} className="m-0 flex list-none flex-col p-0" style={{ gap: CGAP }}>
       {holdersOf(steps).map((holder) => <li key={`${holder.kind}:${holder.path}`}><HolderBox holder={holder} isNumbered={kind === 'flow'} path={path} /></li>)}

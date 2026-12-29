@@ -2,7 +2,7 @@
 // product functions outside it that call them or that they call.
 import type { Database } from "bun:sqlite";
 import { CALL_EDGES, FUNCTION_KINDS, NODE_LABELS } from "../../engine/index.ts";
-import type { CodeAnchor, ConceptLinks, NodeRef } from "./code-graph-types.ts";
+import type { CodeAnchor, ConceptLinks, NodeRef } from "../answers/index.ts";
 import { codeWord, type DeclaredCode, SYMBOL_LANGUAGE } from "./code-words.ts";
 
 /** The most functions listed on each side, and the most lines of each, as symbolCard caps a function's callers. */

@@ -3,10 +3,10 @@
 // sits level with the first groups, not centred on the tallest column, so it stays in the first screen
 // however many entries there are.
 import type { ReactNode } from 'react';
+import type { NodeRef } from '../../api/index.ts';
 import { BORDER, COLUMN_HEADER, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GRAPH_CARD, GRAPH_HEADER, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
 import { codeKind, type GraphKind, GraphLegend, GRAPHS, type Kind } from './knowledge.tsx';
 import { type GraphPath, refStep, followed, pathHref } from './navigation.tsx';
-import type { NodeRef } from './types.ts';
 
 const COL_W = 280;
 const SPAN = 110;

@@ -7,6 +7,7 @@ import { upsertArea, upsertConcept } from "@trustmybot/code-graph";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { PassingConcept } from "../../../src/dashboard/answers/index.ts";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { literalStart } from "../../../src/dashboard/graph/code-graph.ts";
 import { commitFiles, gitRepo } from "../../lib/project.ts";
@@ -200,13 +201,13 @@ describe("the reads of the areas, the concepts and the search", () => {
 });
 
 describe("the concepts that pass through a file or a function", () => {
-  const CHECKOUT = { name: "Checkout", kind: "flow", status: "verified", of: 3 };
-  const ONE_TOTAL = { name: "One total", kind: "rule", status: "verified", of: 2 };
+  const CHECKOUT: Omit<PassingConcept, "steps"> = { name: "Checkout", kind: "flow", status: "verified", of: 3 };
+  const ONE_TOTAL: Omit<PassingConcept, "steps"> = { name: "One total", kind: "rule", status: "verified", of: 2 };
 
   test("are those with an anchor on the file or in it, each once with its steps, in every read of the file", () => {
     seed();
     concept("Round trip", "flow", [["src/shop/cart.ts", "Cart.total"], ["src/api/routes.ts", "checkout"], ["src/shop/cart.ts", "Cart"]]);
-    const cart = [{ ...CHECKOUT, steps: [2] }, { ...ONE_TOTAL, steps: [1] }, { name: "Round trip", kind: "flow", status: "verified", steps: [1, 3], of: 3 }];
+    const cart: PassingConcept[] = [{ ...CHECKOUT, steps: [2] }, { ...ONE_TOTAL, steps: [1] }, { name: "Round trip", kind: "flow", status: "verified", steps: [1, 3], of: 3 }];
     expect(read().file("src/shop/cart.ts")!.concepts).toEqual(cart);
     expect(read().files().files.find((f) => f.path === "src/shop/cart.ts")!.concepts).toEqual(cart);
     expect(read().tree("src/shop")!.children.find((c) => c.path === "src/shop/cart.ts")).toMatchObject({ concepts: cart });

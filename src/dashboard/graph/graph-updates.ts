@@ -4,26 +4,12 @@
 // one update runs at a time too: a request for the repo it is of joins it, and one for another repo is
 // refused. The state lives in this process only.
 import { stripVTControlCharacters } from "node:util";
-import { HandlerError, type IndexLine, type IndexOutcome, resolveRepo, type Store } from "../../engine/index.ts";
+import { HandlerError, type IndexLine, resolveRepo, type Store } from "../../engine/index.ts";
+import type { GraphUpdate, StopAnswer, UpdateAnswer, UpdateOutcome } from "../answers/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import { graphRepos, lastLines, nameOf, ownCommand, repoKey } from "./graph-builds.ts";
 
-export type UpdateOutcome = Omit<IndexOutcome, "event">;
-
-/**
- * One repo's update as GET /api/graph/updates answers it: `idle` when this dashboard started none, `running`
- * with whether it was told to stop, or `ended` with the command's outcome.
- * `repo` is null in a project of one repo.
- */
-export type GraphUpdate =
-  | { repo: string | null; state: "idle" }
-  | { repo: string | null; state: "running"; since: string; stopping: boolean }
-  | { repo: string | null; state: "ended"; endedAt: string; outcome: UpdateOutcome };
-
 type RunningUpdate = Extract<GraphUpdate, { state: "running" }>;
-
-export type UpdateAnswer = { repo: string | null; started: boolean; state: "running"; message: string };
-export type StopAnswer = { repo: string | null; stopping: true; message: string };
 
 /** A command under way: `stop` sends it SIGTERM, and `ended` resolves once it is gone and its last line was told. */
 export type RunningCommand = { stop(): void; ended: Promise<{ exitCode: number; stderr: string }> };
