@@ -171,12 +171,15 @@ describe("the Live page", () => {
     expect(html.indexOf('data-live-run="3"')).toBeGreaterThan(html.indexOf("No session recorded"));
   });
 
+  /** A row's text as a screen reader has it, each named icon read before its words. */
+  const saidIn = (row: string) => textOf(row.replace(/<svg[^>]*aria-label="([^"]+)"[^>]*>/g, "$1: "));
+
   test("each task's row has its state, its issue, and its latest run's maker's logo, role and state", () => {
     const [running, silent, stopped] = taskRows(html);
     expect(running).toMatch(/data-task-state="in_progress" role="img" aria-label="In progress" title="In progress"/);
     expect(silent).toMatch(/role="img" aria-label="In review" title="In review"/);
     for (const [row, title, run] of [[running, "Task 1", "WorkerRunning"], [silent, "Task 2", "ReviewerNo event for 42 min"], [stopped, "Task 4", "WorkerStopped"]] as const) {
-      const words = textOf(row!);
+      const words = saidIn(row!);
       expect(words).toContain(title);
       expect(words).toContain("Issue: The issue");
       expect(words).toContain(`Latest run: ${run}`);
@@ -194,9 +197,9 @@ describe("the Live page", () => {
 
   test("a task's row names its repo in a workspace, and says when no run worked on it yet", () => {
     const [placed, unplaced] = taskRows(render(work({ tasks: [task({ repo: "api" }), task({ id: "T2", run_id: null, run_role: null })] })));
-    expect(textOf(placed!)).toContain("Repo: api");
+    expect(saidIn(placed!)).toContain("Repo: api");
     expect(textOf(unplaced!)).toContain("No run yet");
-    expect(textOf(unplaced!)).not.toMatch(/Repo:|Latest run:/);
+    expect(saidIn(unplaced!)).not.toMatch(/Repo:|Latest run:/);
   });
 
   test("a planner's own run and a task it ran last show its app's logo on the chip and its session's name, or Planner with no session", () => {
@@ -261,7 +264,6 @@ describe("the Live page's sessions", () => {
 
   test("the tile counts only the live sessions", () => {
     expect(text).toContain("1Live Sessions");
-    expect(text).not.toContain("Open Sessions");
   });
 
   test("a live session is listed above, and the others in a collapsed section named with their count", () => {

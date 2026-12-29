@@ -192,7 +192,7 @@ export function facetOptions(rows: readonly Row[], fields: readonly ListField[],
 export const occurringOptions = (rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] =>
   facetOptions(rows, fields, choice, field).filter((o) => (o.count ?? 0) > 0 || (choice[field.key] ?? []).includes(o.value) || field.offered?.includes(o.value));
 
-/** Two filters a reader narrows together, by their keys: they share one button in the filter bar, which opens a wheel picker for each. */
+/** Two filters a reader narrows together, by their keys: they share one button in a list's header, which opens a wheel picker for each. */
 export type FilterPair = readonly [string, string];
 
 export type PairedFields = readonly [FilterField, FilterField];
@@ -207,12 +207,5 @@ export interface SharedMark {
 
 /** A list header's filters by wheel picker: one, or a pair with the one icon its button shows. */
 export type FilterWheels = { keys: readonly [string] } | ({ keys: FilterPair; icon: FieldIcon } & SharedMark);
-
-/** The declared pairs whose two filters are both among `offered`. */
-export const pairedFields = (offered: readonly ListField[], pairs: readonly FilterPair[]): readonly PairedFields[] =>
-  pairs.flatMap((keys) => {
-    const [first, second] = keys.map((key) => offered.find((f): f is FilterField => f.key === key && !isNumberField(f)));
-    return first && second ? [[first, second] as const] : [];
-  });
 
 export type ChoiceChange = readonly [field: ListField, values: string[]];

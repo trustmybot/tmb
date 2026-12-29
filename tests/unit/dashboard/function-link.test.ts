@@ -7,7 +7,7 @@ import path from "node:path";
 import { CodeGraphView, GraphBuilds, GraphReads } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
-import { functionAddress, followed, functionPlace, functionRead, graphAddress, type GraphPath, nextTrail, pathOf, pathParams, placeParams, refStep, type Step } from "../../../src/dashboard/web/views/code/address.ts";
+import { functionAddress, followed, functionRead, graphAddress, type GraphPath, nextTrail, pathOf, pathParams, placeParams, refStep, type Step } from "../../../src/dashboard/web/views/code/address.ts";
 import { FOCUS_ANCHOR, layoutColumn } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 import type { NodeRef } from "../../../src/dashboard/web/views/code/types.ts";
 import { gitRepo } from "../../lib/project.ts";
@@ -100,7 +100,7 @@ describe("a function found by its file and qualified name", () => {
 
 describe("a function's address", () => {
   test("a named function's link carries its file and qualified name, and reads back to them", () => {
-    const params = placeParams(functionPlace({ id: 41, path: "src/cart.ts", qualifiedName: "Cart.total", unnamed: false }));
+    const params = placeParams({ file: "src/cart.ts", fn: "Cart.total" });
     expect(params).toEqual({ dir: null, file: "src/cart.ts", fn: "Cart.total" });
     const address = functionAddress(params.file, params.fn);
     expect(address).toEqual({ by: "name", path: "src/cart.ts", name: "Cart.total" });
@@ -113,7 +113,7 @@ describe("a function's address", () => {
   });
 
   test("an unnamed function has no stable name, so it keeps its numeric id", () => {
-    const params = placeParams(functionPlace({ id: 7, path: "src/cart.ts", qualifiedName: "callback of `map`", unnamed: true }));
+    const params = placeParams({ fn: 7 });
     expect(params).toEqual({ dir: null, file: null, fn: "7" });
     expect(functionAddress(params.file, params.fn)).toEqual({ by: "id", id: "7" });
   });

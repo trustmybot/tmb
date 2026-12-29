@@ -1,9 +1,8 @@
 import { FilterIcon, XIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { Blankslate, ExpandingSearch, HoverHighlight } from '../../ui/index.ts';
-import { facetOptions, type FilterField, type FilterPair, isNumberField, pairedFields, valueName } from './facets.ts';
+import { facetOptions, type FilterField, isNumberField, valueName } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
-import { FilterPairMenu } from './FilterPairMenu.tsx';
 import { queryHref, removeChosen } from './hashQuery.ts';
 import type { ListQuery } from './useListQuery.ts';
 
@@ -21,13 +20,10 @@ export const chosenWords = (list: ListQuery): string[] =>
 
 /**
  * The list's search, one menu per field and a removable chip per value chosen, with one Clear filters control.
- * `rows` are the rows the search leaves, which the menus count. `pairs` are the page's declared pairs: each
- * draws its two fields as one button, in the place of whichever comes first in the bar.
+ * `rows` are the rows the search leaves, which the menus count.
  */
-export function FilterBar({ list, rows, searchLabel, searchPlaceholder, pairs = [] }: { list: ListQuery; rows: readonly Row[]; searchLabel: string; searchPlaceholder: string; pairs?: readonly FilterPair[] }) {
+export function FilterBar({ list, rows, searchLabel, searchPlaceholder }: { list: ListQuery; rows: readonly Row[]; searchLabel: string; searchPlaceholder: string }) {
   const offered = list.fields.filter((f): f is FilterField => !isNumberField(f));
-  const paired = pairedFields(offered, pairs);
-  const pairOf = (field: FilterField) => paired.find((fields) => fields.some((f) => f === field));
   const chips = list.fields.flatMap((f) =>
     (list.choice[f.key] ?? []).map((v) => ({ field: f, value: v, words: `${f.label}: ${valueName(f, v)}` })),
   );
@@ -35,19 +31,15 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, pairs = 
     <div className="space-y-2" data-filter-bar="">
       <div className="flex flex-wrap items-center gap-2">
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className="min-w-0" />
-        {offered.map((f) =>
-          pairOf(f) ? (
-            f === offered.find((other) => pairOf(other) === pairOf(f)) && <FilterPairMenu key={f.key} fields={pairOf(f)!} rows={rows} narrowing={list.narrowing} choice={list.choice} onApply={list.setChoices} />
-          ) : (
-            <FilterMenu
-              key={f.key}
-              field={f}
-              options={facetOptions(rows, list.narrowing, list.choice, f)}
-              chosen={list.choice[f.key] ?? []}
-              onChange={(values) => list.setValues(f, values)}
-            />
-          ),
-        )}
+        {offered.map((f) => (
+          <FilterMenu
+            key={f.key}
+            field={f}
+            options={facetOptions(rows, list.narrowing, list.choice, f)}
+            chosen={list.choice[f.key] ?? []}
+            onChange={(values) => list.setValues(f, values)}
+          />
+        ))}
       </div>
       {list.active && (
         <div data-hover-highlight-host="rows" className="flex flex-wrap items-center gap-2">

@@ -296,7 +296,7 @@ describe("the Insights page", () => {
 
   test("a range with no rows says so instead of drawing an empty chart", () => {
     expect(flow.text).toContain("No data in the last 30 days");
-    expect(flow.text).not.toContain("Slowest check commands: median");
+    expect(flow.labels.filter((label) => label.startsWith("Check command times."))).toEqual([]);
   });
 
   test("the period is kept in the address and every read takes it; 90 days reach the old check run", () => {

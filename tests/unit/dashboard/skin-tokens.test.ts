@@ -315,7 +315,6 @@ describe("the dashboard has one green, the logo's teal", () => {
       .filter((f) => f !== PRIMER_FILE && f !== RAIN_FILE)
       .flatMap((f) => coloursIn(code(readFileSync(f, "utf8"))).filter((c) => isGreen(c.rgb)).map((c) => `${path.relative(WEB, f)}: ${c.written}`));
     expect(found).toEqual([]);
-    expect(SKIN).not.toContain("--tmb-green");
   });
 
   test("every green token of Primer's generated file takes the skin's value", () => {

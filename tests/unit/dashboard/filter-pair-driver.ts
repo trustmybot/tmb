@@ -46,7 +46,7 @@ export type PairLayout = { buttonLeft: number; buttonWidth: number; popoverWidth
 /** The height a `rowHeight` step gave every row, null while the DOM under test has no layout. */
 let rowHeight: number | null = null;
 
-/** One step on the pair named as its two keys, "type+label", or a single wheel's one key. `layout` gives the page a layout and tells it the window was resized; `rowHeight` gives every row of a wheel that height; `scroll` moves the wheel named by that many rows, coming to rest unless it is `moving`; `press` sends a key to the wheel named. */
+/** One step on the pair named as its two keys, "milestone+type", or a single wheel's one key. `layout` gives the page a layout and tells it the window was resized; `rowHeight` gives every row of a wheel that height; `scroll` moves the wheel named by that many rows, coming to rest unless it is `moving`; `press` sends a key to the wheel named. */
 export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { rowHeight: number } | { scroll: string; by: number; moving?: true } | { layout: PairLayout } | { close: Leaving });
 
 /** What leaves an open menu: a click beside it, its own button, or the keyboard taking the focus past it. */

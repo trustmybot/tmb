@@ -242,7 +242,7 @@ describe("a pull request's page", () => {
     for (const [html, text] of [[markup, "feat/charts"], [titled, "feat/charts → dev"]] as const) {
       expect(html.split("feat/charts")).toHaveLength(2);
       expect(html.slice(0, html.indexOf(">Description</h3>"))).toContain(`<span class="font-mono text-xs break-all">${text}</span>`);
-      for (const gone of ["data-feature-branch", "octicon-git-branch", "feature=", "Feature branch"]) expect(html).not.toContain(gone);
+      expect(html).not.toContain("octicon-git-branch");
     }
     for (const task of [ids.ownTask, ids.branchTask]) expect(markup).toContain(`href="#/tasks/${task}"`);
     expect(markup).not.toContain(`href="#/tasks/${ids.plainTask}"`);

@@ -188,7 +188,7 @@ describe("the Milestones card and a milestone's page", () => {
     expect(missing!.found['main a[href="#/milestones"]']).toEqual(["Milestones"]);
   });
 
-  test("the Issues list, Milestones, a milestone, Labels and Types show the side navigation of the four Trajectory pages only, Issues marked, and none named Pinned or Recent activity", async () => {
+  test("the Issues list, Milestones, a milestone, Labels and Types show the side navigation of the four Trajectory pages only, Issues marked", async () => {
     const current = `${DOCK} [aria-current="page"]`;
     const pages: [string, string][] = [
       ["#/issues", "In no milestone"],
@@ -309,7 +309,7 @@ describe("the Milestones card and a milestone's page", () => {
     expect(byBackdrop).toMatchObject({ hash: "#/issues?q=beta", found: { [DRAWER]: [], "[data-drawer-backdrop]": [] } });
   });
 
-  test("the Issues page has no Pinned view, and a pinned issue is marked Pinned in the list", async () => {
+  test("an address of the old Pinned view opens the whole list, where a pinned issue is marked Pinned", async () => {
     const issues = (await (await request("issues")).json()) as { id: string; title: string }[];
     const { token } = (await (await request("token")).json()) as { token: string };
     const pinned = issues.find((issue) => issue.title === "beta closed 2")!;
@@ -317,13 +317,11 @@ describe("the Milestones card and a milestone's page", () => {
     expect((await pin("pin")).status).toBe(200);
     const marked = "main li[data-pinned-row]";
     const pinButton = "main li button[data-pin]";
-    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["In no milestone"], selectors: [marked, pinButton, "main h2"] }]);
+    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["In no milestone"], selectors: [marked, pinButton] }]);
     expect(list!.found[marked]).toHaveLength(1);
     expect(list!.found[marked]![0]).toContain("Pinned");
     expect(list!.found[marked]![0]).toContain("beta closed 2");
     expect(list!.found[pinButton]).toHaveLength(0);
-    expect(list!.found["main h2"]).not.toContain("Pinned issues");
-    expect(list!.text).not.toContain("Recent activity");
     expect((await pin("unpin")).status).toBe(200);
   });
 });

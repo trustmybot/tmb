@@ -9,7 +9,7 @@ import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu, usePopoverLeft } from './useMenu.ts';
 import { HoverHighlight, MENU_ITEM, useOpened } from '../../ui/index.ts';
 
-export const FILTER_TRIGGER =
+const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
 
 export interface FilterMenuProps {
