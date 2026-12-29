@@ -48,10 +48,10 @@ describe("which filters pair on each page", () => {
     { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_WHEELS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["failed_check", "linked_to"], ["intent"]], alone: ["author", "billing"] },
     { page: "Issues", file: "views/issues/IssueList.tsx", pairs: "ISSUE_FILTER_WHEELS", fields: (m) => m["ISSUE_FILTERS"] as Field[], expected: [["status", "priority"], ["milestone", "type"], ["author", "assignee"], ["intent"], ["sync"]], alone: ["label", "billing"] },
     { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_PAIRS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"]], alone: ["kind", "delivery", "issue", "intent", "billing", "agent_runs"] },
-    { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_PAIRS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"]], alone: ["kind", "outcome", "ended_as", "vendor", "family", "model", "effort", "billing", "intent"] },
+    { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_WHEELS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"], ["outcome", "ended_as"], ["intent"]], alone: ["vendor", "family", "model", "effort", "billing"] },
   ];
 
-  test.each(PAGES)("$page declares its pairs, and Issues and Pull Requests their single wheels too, in one list of filters the bar offers, and no filter twice", async ({ file, pairs, fields, expected, alone }) => {
+  test.each(PAGES)("$page declares its pairs, and all but Tasks their single wheels too, in one list of filters the bar offers, and no filter twice", async ({ file, pairs, fields, expected, alone }) => {
     const mod = (await import(path.join(WEB, file))) as Record<string, unknown>;
     const declared = (mod[pairs] as ReadonlyArray<Pair | { keys: Pair }>).map((each) => (Array.isArray(each) ? each : (each as { keys: Pair }).keys)) as readonly Pair[];
     expect(declared).toEqual(expected);

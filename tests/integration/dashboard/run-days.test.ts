@@ -127,9 +127,9 @@ describe("the page", () => {
     expect(mixed!.text).not.toContain(NONE);
   });
 
-  test("Per Day says that no agent runs match, naming the filters, when they or the kinds chosen leave none", () => {
+  test("Per Day says that no agent runs match, naming the filters, when they or the tab chosen leave none", () => {
     const [noKind, noHost] = render([
-      { hash: "#/runs?kind=check&kind=remote_check", texts: [NONE, "Filters in force: Kind: Check, Kind: Remote check."] },
+      { hash: "#/runs?kind=check", texts: [NONE, "Filters in force: Kind: Checks."] },
       { hash: "#/runs?role=reviewer&host=codex", texts: [NONE, "Filters in force: Role: reviewer, Host: codex."] },
     ]);
     expect(noKind!.text).not.toContain("2026-01-01");

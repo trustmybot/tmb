@@ -86,7 +86,7 @@ describe("the read", () => {
 });
 
 describe("the page", () => {
-  const LIST = "section:nth-of-type(1) tbody tr[data-hover-highlight-row]";
+  const LIST = "section:nth-of-type(1) li[data-hover-highlight-row]";
   const [COUNT, MORE] = ["[data-list-count]", "[data-show-more]"];
 
   test("Show more reaches the oldest check run, and the line counts what shows", () => {
@@ -103,11 +103,14 @@ describe("the page", () => {
     expect(whole!.found[MORE]).toEqual([]);
   });
 
-  test("the failed check runs listed are every one the record holds, and the Outcome menu counts them", () => {
-    const OUTCOMES = '[data-filter-menu="outcome"] [role=menu] button';
-    const [failed] = render([{ hash: "#/runs?kind=check&outcome=failed", texts: ["matching"], selectors: [LIST, COUNT, OUTCOMES] }]);
+  test("the failed check runs listed are every one the record holds, the Status wheel offers them, and the tab counts them", () => {
+    const STATUS_BUTTON = '[data-filter-pair="outcome+ended_as"] > button';
+    const OUTCOMES = '[data-filter-pair="outcome+ended_as"] [role=listbox][aria-label="Status"] [role=option]';
+    const TABS = '[data-tour="run-tabs"] [role=radio]';
+    const [failed] = render([{ hash: "#/runs?kind=check&outcome=failed", texts: ["matching"], press: [STATUS_BUTTON], selectors: [LIST, COUNT, OUTCOMES, TABS] }]);
     expect(failed!.found[LIST]).toHaveLength(FAILED);
     expect(failed!.found[COUNT]).toEqual([`Showing ${FAILED} of ${FAILED} matching, ${2 * EACH} in all`]);
-    expect(failed!.found[OUTCOMES]!.map((text) => text.trim())).toContain(`Failed${FAILED}`);
+    expect(failed!.found[OUTCOMES]!.map((text) => text.trim())).toContain("Failed");
+    expect(failed!.found[TABS]).toContain(`Checks ${FAILED}`);
   });
 });

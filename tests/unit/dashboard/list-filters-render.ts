@@ -10,7 +10,7 @@ import { pairViews, pickInPair, type PairStep, type PairView, leave, type Leavin
 /** `clickOn` presses the element a selector finds as a pointer does, with each event a browser sends. */
 /** One act on a drop-down list: its button, a tick of a value, a key where the focus is in it, or what leaves it. */
 export type ListMenuStep = { list: string } & ({ open: true } | { tick: string } | { press: string } | { close: Leaving });
-export type ListStep = { menu: string; item: string } | ListMenuStep | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string } | { clickOn: string } | { inModel: string; tick: string } | { pickInMore: string };
+export type ListStep = { menu: string; item: string } | ListMenuStep | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { selectBox: true } | { openAmount: number } | { key: string } | { clickOn: string } | { inModel: string; tick: string } | { pickInMore: string };
 
 export type ListView = {
   step: string;
@@ -20,6 +20,12 @@ export type ListView = {
   rows: string[][];
   /** The rows without their screen-reader-only text. */
   visibleRows: string[][];
+  /** Each row of a list of two-line rows, without its screen-reader-only text: what its icon and its second line's parts say, and what stands at its right. */
+  lines: Array<{ mark: string | null; title: string; facts: string[]; side: string; pinned: boolean; buttons: number }>;
+  /** A list head's tabs, as "name count", the open one in brackets. */
+  tabs: string[];
+  /** The Sort menu of a list's head: its button's name and its choices, the one in force in brackets. */
+  sort: { name: string | null; choices: string[] } | null;
   chips: string[];
   selects: number;
   sortWords: boolean;
@@ -61,6 +67,7 @@ export type ListView = {
 type El = {
   matches(selector: string): boolean;
   children: ArrayLike<El>;
+  childNodes: ArrayLike<{ textContent: string | null }>;
   textContent: string | null;
   innerHTML: string;
   value?: string;
@@ -115,6 +122,10 @@ async function main(): Promise<void> {
     return copy.textContent ?? "";
   };
   const modelMenuOf = (button: El | null) => button && { text: button.textContent ?? "", disabled: button.getAttribute("aria-disabled"), tooltip: button.getAttribute("title"), open: button.getAttribute("aria-expanded") };
+  const sortMenuOf = (menu: El | null) =>
+    menu && { name: menu.querySelector("button")!.getAttribute("aria-label"), choices: all(menu, "[role=menuitemradio]").map((item) => (item.getAttribute("aria-checked") === "true" ? `[${item.textContent}]` : (item.textContent ?? ""))) };
+  /** The Model menu's button, in a filter bar or in a list's head. */
+  const modelTrigger = () => root.querySelector('[data-filter-bar] .tmb-settings-menu-trigger, [data-list-header] [data-filter-menu="model"] > button, [data-list-header] [data-filter-menu="model"] [aria-haspopup="dialog"]');
   const amountPanelOf = (panel: El | null) => panel && all(panel, "tr").map((tr) => all(tr, "th, td").map((each) => each.textContent ?? ""));
   const moreButton = () => all(root, "button").find((button) => button.textContent === "Show more");
   const view = (step: string): ListView => ({
@@ -123,6 +134,19 @@ async function main(): Promise<void> {
     hashChanges,
     rows: all(root, ROWS).map((row) => all(row, CELLS).map((cell) => cell.textContent ?? "")),
     visibleRows: all(root, ROWS).map((row) => all(row, CELLS).map(visibleText)),
+    lines: all(root, "li[data-hover-highlight-row]").map((row) => ({
+      mark: row.querySelector("[data-run-status]")?.getAttribute("title") ?? null,
+      title: visibleText(row.querySelector("[data-row-title]")!),
+      facts: Array.from(row.querySelector("[data-row-facts]")!.children).map(visibleText),
+      side: row.querySelector("[data-row-side]") ? visibleText(row.querySelector("[data-row-side]")!) : "",
+      pinned: row.getAttribute("data-pinned-row") !== null,
+      buttons: all(row, "button:not([data-amount-open])").length,
+    })),
+    tabs: all(root, "[data-list-header] [role=radio]").map((tab) => {
+      const words = Array.from(tab.childNodes).map((part) => part.textContent ?? "").join(" ").replace(/\s+/g, " ").trim();
+      return tab.getAttribute("aria-checked") === "true" ? `[${words}]` : words;
+    }),
+    sort: sortMenuOf(root.querySelector("[data-sort-menu]")),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
@@ -150,7 +174,7 @@ async function main(): Promise<void> {
       ]),
     ),
     pairs: pairViews(root, () => dom.document.activeElement),
-    modelMenu: modelMenuOf(root.querySelector("[data-filter-bar] .tmb-settings-menu-trigger")),
+    modelMenu: modelMenuOf(modelTrigger()),
     numbers: Object.fromEntries(
       all(root, "[data-number-filter]").map((n) => {
         const input = n.querySelector("input")!;
@@ -221,7 +245,7 @@ async function main(): Promise<void> {
       await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
       out.push(view(`header ${step.header}`));
     } else if ("modelMenu" in step) {
-      await click(root.querySelector("[data-filter-bar] .tmb-settings-menu-trigger"), "the Model menu");
+      await click(modelTrigger(), "the Model menu");
       out.push(view("press Model"));
     } else if ("type" in step) {
       const input = root.querySelector(`[data-number-filter="${step.type}"] input`);
@@ -261,6 +285,9 @@ async function main(): Promise<void> {
     } else if ("more" in step) {
       await click(moreButton(), "Show more");
       out.push(view("show more"));
+    } else if ("selectBox" in step) {
+      await click(root.querySelector("[data-list-header] [data-tour^=select-] input"), "the head's checkbox");
+      out.push(view("the head's checkbox"));
     } else if ("clear" in step) {
       const link = all(bar(), "a").find((a) => a.textContent === "Clear filters");
       if (!link) throw new Error("no Clear filters link");

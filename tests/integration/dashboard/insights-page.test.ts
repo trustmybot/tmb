@@ -376,7 +376,7 @@ describe("the Insights page", () => {
     const picked = `${hash}&vendor=Anthropic`;
     const [opened, chosen, reloaded] = render([
       { hash, texts: ["Output tokens", "All models"], press: [MODEL_BUTTON], selectors: [MODEL_BUTTON, "[data-filter-menu]", "[data-filter-count]"] },
-      { hash: `${hash}&days=30`, texts: ["Vendor: Anthropic", "1 filter"], press: [tile("vendor"), choice("vendor", 2)], selectors: [MODEL_BUTTON, MARKED, `${MARKED} svg`, "[data-filter-chip]"] },
+      { hash: `${hash}&days=30`, texts: ["Vendor: Anthropic", "1 filter"], press: [tile("vendor"), choice("vendor", 2), MODEL_BUTTON, MODEL_BUTTON, tile("vendor")], selectors: [MODEL_BUTTON, MARKED, `${MARKED} svg`, "[data-filter-chip]"] },
       { hash: picked, texts: ["Vendor: Anthropic"], press: [tile("family")], selectors: [MODEL_BUTTON, CHOICES] },
     ]);
     expect(opened!.found[MODEL_BUTTON]).toEqual(["Model: All models"]);

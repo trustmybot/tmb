@@ -72,9 +72,11 @@ export function durationText(ms: number): string {
 }
 
 /** A run's total over every kind of token, with each kind in the title, or "not measured". */
-export const runTokensCell = (r: Row) => {
-  return <TokenFigure total={runTokenTotal(r)} note={runUsage(r)?.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />;
-};
+export const RunTokens = ({ run, named }: { run: Row; named?: boolean }) => (
+  <TokenFigure total={runTokenTotal(run)} named={named} note={runUsage(run)?.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />
+);
+
+export const runTokensCell = (r: Row) => <RunTokens run={r} />;
 
 /** Tokens per model as one input + output total, with each model's split in the title, or "not measured". */
 export const modelTokensCell = (key: string) => (r: Row) => {

@@ -67,8 +67,9 @@ export function usePinChanging(list: PinList, { refOf }: PinnedShape): Changing<
 }
 
 interface PinSelectingOptions extends Pick<PinShape, 'canPin'> {
-  changing: Changing<PinChange>;
-  pins: PinnedRows;
+  /** Left out, no row can be selected. */
+  changing: Changing<PinChange> | undefined;
+  pins: PinnedRows | undefined;
   /** What the list calls one row, such as "task". */
   noun: string;
   places: Places;

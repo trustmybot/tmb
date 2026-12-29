@@ -54,6 +54,8 @@ export interface NumberField {
 /** One field a list's tabs choose by: always exactly one of `order`, whose first is the tab an address that names none opens. */
 export interface TabField extends FilterField {
   order: readonly [string, ...string[]];
+  /** The tab that holds the rows of all the others, which an address that names several of them opens. */
+  all?: string;
 }
 
 export type ListField = FilterField | NumberField;
@@ -116,8 +118,9 @@ export function chosenValues(params: URLSearchParams, field: ListField): string[
 
 /** The tab the address opens: the first one when it names none of them. */
 export function chosenTab(params: URLSearchParams, tabs: TabField): string {
-  const named = params.getAll(tabs.key);
-  return tabs.order.find((v) => named.includes(v)) ?? tabs.order[0];
+  const inAddress = params.getAll(tabs.key);
+  const named = tabs.order.filter((v) => inAddress.includes(v));
+  return (named.length > 1 ? tabs.all : undefined) ?? named[0] ?? tabs.order[0];
 }
 
 /** Each tab with how many rows it holds under every filter in force. */

@@ -155,7 +155,8 @@ describe("the three reads", () => {
 });
 
 describe("the page", () => {
-  const [LIST, SESSIONS, DAYS] = [1, 2, 3].map((nth) => `section:nth-of-type(${nth}) tbody tr[data-hover-highlight-row]`) as [string, string, string];
+  const LIST = "section:nth-of-type(1) li[data-hover-highlight-row]";
+  const [SESSIONS, DAYS] = [2, 3].map((nth) => `section:nth-of-type(${nth}) tbody tr[data-hover-highlight-row]`) as [string, string];
   const [SESSION_RUNS, DAY_RUNS] = [`${SESSIONS} td:nth-child(4)`, `${DAYS} td:nth-child(2)`];
   const selectors = [LIST, SESSION_RUNS, DAY_RUNS];
   const counts = (step: RenderedStep) => [step.found[LIST]!.length, ...[SESSION_RUNS, DAY_RUNS].map((column) => step.found[column]!.reduce((sum, text) => sum + Number(text), 0))];
@@ -179,7 +180,7 @@ describe("the page", () => {
     const ROLE_AND_HOST = '[data-filter-pair="role+host"]';
     const ROLES = `${ROLE_AND_HOST} [role=listbox][aria-label="Role"] [role=option]`;
     const [typed, chosen] = render([
-      { hash: "#/runs", texts: ["Per Day"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-filter-bar] input', value: "Checkout" }], selectors },
+      { hash: "#/runs", texts: ["Per Day"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-list-header] [role=search] input', value: "Checkout" }], selectors },
       { hash: "#/runs?role=worker&outcome=finished", texts: ["Per Day"], press: [`${ROLE_AND_HOST} > button`], selectors: [...selectors, ROLES] },
     ]);
     expect(typed!.hash).toBe("#/runs?q=Checkout");
@@ -188,15 +189,15 @@ describe("the page", () => {
     expect(chosen!.found[ROLES]).toContain("reviewer");
   });
 
-  test("the days a run started in and its stop cause have a chip in words that removes each, and no menu", () => {
+  test("the days a run started in and its stop cause each have a button in words, only while in force", () => {
     const [both, hour] = render([
-      { hash: "#/runs?started=2026-01-01..2026-01-02&stop_cause=max_turns", texts: ["Per Day"], selectors: ["[data-filter-menu]", ...selectors] },
+      { hash: "#/runs?started=2026-01-01..2026-01-02&stop_cause=max_turns", texts: ["Per Day"], selectors },
       { hash: "#/runs?started=2026-01-01T12", texts: ["Per Day"], selectors },
     ]);
-    for (const chip of ["Remove filter Started: 1 Jan to 2 Jan 2026", "Remove filter Stop cause: Max turns"]) expect(both!.labels).toContain(chip);
-    expect(both!.found["[data-filter-menu]"]!.join(" ")).not.toMatch(/Started|Stop cause/);
+    for (const button of ["Filter by started: 1 Jan to 2 Jan 2026", "Filter by stop cause: Max turns"]) expect(both!.labels).toContain(button);
+    expect(hour!.labels.filter((label) => label.startsWith("Filter by stop cause"))).toEqual([]);
     expect(counts(both!)).toEqual([1, 1, 1]);
-    expect(hour!.labels).toContain("Remove filter Started: 1 Jan 2026, 12:00 to 13:00");
+    expect(hour!.labels).toContain("Filter by started: 1 Jan 2026, 12:00 to 13:00");
     expect(counts(hour!)).toEqual([2, 2, 2]);
   });
 

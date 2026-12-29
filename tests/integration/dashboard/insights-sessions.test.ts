@@ -278,12 +278,12 @@ describe("Runs & Gates under the same filters", () => {
 
   test("the page offers the values Insights' read answers, filters both tables from the address, and drops a value a higher choice excludes", () => {
     const [opened, old, excluded] = render([
-      { hash: "#/runs", texts: ["Per Session", "All models"], press: [".tmb-settings-menu-trigger[data-summary]", '[data-setting="model"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model"] .tmb-settings-menu-item'] },
-      { hash: "#/runs?model=haiku", texts: ["No runs match these filters", "Model: haiku"], selectors: ["[data-filter-chip]"] },
+      { hash: "#/runs", texts: ["Per Session"], press: ['[data-filter-menu="model"] button', '[data-setting="model"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model"] .tmb-settings-menu-item'] },
+      { hash: "#/runs?model=haiku", texts: ["No runs match these filters", "Model: haiku"], selectors: ['[data-filter-menu="model"] button'] },
       { hash: "#/runs?vendor=OpenAI&model=haiku", texts: ["No sessions match these filters"] },
     ]);
     expect(opened!.found['[data-setting="model"] .tmb-settings-menu-item']).toEqual(["All models", "haiku 1", "opus 6"]);
-    expect(old!.found["[data-filter-chip]"]).toEqual(["Model: haiku"]);
+    expect(old!.found['[data-filter-menu="model"] button']).toEqual(["haiku"]);
     for (const route of ["run-list?sort=started_at&order=desc&model=haiku", "run-measures/sessions?limit=1000&model=haiku"]) expect(old!.reads.some((read) => read.includes(route))).toBe(true);
     expect(excluded!.hash).toBe("#/runs?vendor=OpenAI");
   });

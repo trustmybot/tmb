@@ -1,0 +1,240 @@
+// A run, a check run or a failed remote check as a row of a list: its task first, and its other facts quieter below.
+import { ChecklistIcon, CloudIcon, CpuIcon, type Icon, PlayIcon, StopIcon, StopwatchIcon } from '@primer/octicons-react';
+import type { ReactNode } from 'react';
+import type { Actor, FailedRemoteCheck, LinkedTask, Row, RunListPage, WorkDelivery } from '../../api/index.ts';
+import {
+  amountColumn,
+  AppName,
+  type Author,
+  AuthorCell,
+  authorName,
+  capitalized,
+  durationText,
+  endingStatus,
+  ENTITY_LINK,
+  hrefFor,
+  MayComeFrom,
+  Named,
+  namedAuthor,
+  plannerColumn,
+  plannersOf,
+  RanOn,
+  recorderOf,
+  RemoteLink,
+  ReviewedDelivery,
+  type RowParts,
+  runAmountCell,
+  runAuthor,
+  runModelText,
+  RunTokens,
+  statusLook,
+  statusText,
+  taskState,
+} from '../../shared/index.ts';
+import { RelativeTime } from '../../ui/index.ts';
+
+export type RunKind = 'run' | 'check' | 'remote_check';
+
+const KIND: Record<RunKind, { name: string; icon: Icon }> = {
+  run: { name: 'Agent run', icon: PlayIcon },
+  check: { name: 'Check', icon: ChecklistIcon },
+  remote_check: { name: 'Remote check', icon: CloudIcon },
+};
+
+const actorOf = (r: Row) => (r['created_by'] ?? null) as Actor | null;
+const roleOf = (actor: Actor | null) => (actor === null ? null : actor.kind === 'agent' ? actor.role : actor.kind);
+const hostOf = (actor: Actor | null) => (actor?.kind === 'agent' ? actor.host : null);
+const statusOf = (r: Row, resultKey: string) => (r['ended_at'] ? (r[resultKey] ?? 'ended') : 'running');
+const kindOf = (r: Row) => r['kind'] as RunKind;
+export const isAgentRun = (r: Row) => kindOf(r) === 'run';
+export const isRemoteCheck = (r: Row) => kindOf(r) === 'remote_check';
+
+/**
+ * Agent runs, check runs and failed remote checks as one list, each with its kind, role, host and status under the same
+ * keys. A remote check is placed by its end, the one time the remote gives, and holds nothing of a run.
+ */
+export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remoteChecks: readonly FailedRemoteCheck[] = []): Row[] {
+  return [
+    ...runs.map((r) => ({ ...r, id: `run:${String(r['id'])}`, kind: 'run', role: r['role'] ?? roleOf(actorOf(r)), host: r['host'] ?? hostOf(actorOf(r)), status: statusOf(r, 'outcome') })),
+    ...checks.map((c) => ({ ...c, id: `check:${String(c['id'])}`, kind: 'check', role: roleOf(actorOf(c)), host: hostOf(actorOf(c)), model: null, status: statusOf(c, 'result') })),
+    ...remoteChecks.map((c) => ({
+      id: `remote_check:${c.id}`,
+      kind: 'remote_check',
+      task_title: c.name,
+      url: c.url,
+      pull_request_id: c.pull_request_id,
+      pull_request_url: c.pull_request_url,
+      ran_on: c.ran_on,
+      branch: c.branch,
+      head_commit: c.head_commit,
+      commit_url: c.commit_url,
+      may_come_from: c.may_come_from,
+      ending: c.ending,
+      status: endingStatus(c.ending),
+      started_at: c.ended_at,
+    })),
+  ];
+}
+
+/** A row the list's or the pins' read answers, in the list's own shape. */
+export const listedRow = (entry: RunListPage['rows'][number]): Row =>
+  (entry.kind === 'remote_check' ? runsAndChecks([], [], [entry.row]) : entry.kind === 'run' ? runsAndChecks([entry.row], []) : runsAndChecks([], [entry.row]))[0]!;
+
+/** A status's icon in its colour; what stands beside it, or names it, says its word. */
+export function StatusShape({ status }: { status: unknown }) {
+  const { icon: StatusIcon, className } = taskState(status);
+  return <StatusIcon size={16} aria-hidden="true" className={className} />;
+}
+
+/** Who ran the row; null when it names no one. A check's maker is who recorded it. */
+function whoRan(r: Row): Author | null {
+  if (isRemoteCheck(r) || !r['role']) return null;
+  if (isAgentRun(r)) return runAuthor(r);
+  return hostOf(actorOf(r)) === null ? namedAuthor(String(r['role'])) : recorderOf(r);
+}
+
+function durationOf(r: Row): string | null {
+  const ms = Date.parse(String(r['ended_at'] ?? '')) - Date.parse(String(r['started_at'] ?? ''));
+  return Number.isNaN(ms) ? null : durationText(ms);
+}
+
+function failedCommands(r: Row): string | null {
+  const commands = Array.isArray(r['commands']) ? (r['commands'] as Row[]) : [];
+  const failed = commands.filter((command) => command['status'] === 'failed').length;
+  return failed === 0 ? null : `${failed} of ${commands.length} commands failed`;
+}
+
+const STRONG_LINK = `${ENTITY_LINK} font-semibold text-fg`;
+
+function Title({ run }: { run: Row }) {
+  if (isRemoteCheck(run)) {
+    return (
+      <>
+        <span className="font-semibold">
+          <RemoteLink href={run['url'] as string | null}>{String(run['task_title'])}</RemoteLink>
+        </span>
+        <span className="text-fg-muted">
+          {' on '}
+          <RanOn check={run as unknown as FailedRemoteCheck} />
+        </span>
+      </>
+    );
+  }
+  if (run['delivery']) return <ReviewedDelivery delivery={run['delivery'] as WorkDelivery} />;
+  if (!run['task_id']) return <span className="text-fg-muted">No task</span>;
+  return (
+    <a href={hrefFor('task', run['task_id'])} className={STRONG_LINK} onClick={(e) => e.stopPropagation()}>
+      {String(run['task_title'] || run['task_id'])}
+    </a>
+  );
+}
+
+/** A fact whose words do not say what it is: its icon does, named on hover and to a screen reader. */
+const Fact = ({ name, icon: FactIcon, children }: { name: string; icon: Icon; children: ReactNode }) => (
+  <span title={name} className="inline-flex min-w-0 items-center gap-1">
+    <FactIcon size={14} aria-hidden="true" className="shrink-0" />
+    <span className="sr-only">{name}: </span>
+    <span className="min-w-0 wrap-anywhere">{children}</span>
+  </span>
+);
+
+const AMOUNT = amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: runAmountCell });
+
+/** What an agent run used. A press on its amount opens the prices, and never selects the row. */
+const Usage = ({ run }: { run: Row }) => (
+  <>
+    <RunTokens run={run} named />
+    <span title={AMOUNT.title} onClick={(e) => e.stopPropagation()}>
+      {AMOUNT.cell!(run)}
+    </span>
+  </>
+);
+
+function Facts({ run }: { run: Row }) {
+  const { name, icon: KindIcon } = KIND[kindOf(run)];
+  const author = whoRan(run);
+  const model = isAgentRun(run) ? runModelText(run) : null;
+  const failed = failedCommands(run);
+  const duration = durationOf(run);
+  const candidates = (run['may_come_from'] ?? []) as LinkedTask[];
+  return (
+    <>
+      <span className="inline-flex items-center gap-1">
+        <KindIcon size={14} aria-hidden="true" className="shrink-0" />
+        {name}
+      </span>
+      {author !== null && <AuthorCell author={author} />}
+      {run['stop_cause'] ? (
+        <Fact name="Why it stopped" icon={StopIcon}>
+          {statusText(run['stop_cause'])}
+        </Fact>
+      ) : null}
+      {failed !== null && <span>{failed}</span>}
+      {model !== null && (
+        <Fact name="Model" icon={CpuIcon}>
+          {model}
+        </Fact>
+      )}
+      {run['host'] ? (
+        <span title="Host">
+          <AppName host={String(run['host'])} />
+        </span>
+      ) : null}
+      {duration !== null && (
+        <Fact name="Duration" icon={StopwatchIcon}>
+          {duration}
+        </Fact>
+      )}
+      {run['started_at'] ? <RelativeTime value={run['started_at']} event={isRemoteCheck(run) ? 'Ended' : 'Started'} /> : null}
+      {isAgentRun(run) && (
+        <span data-run-usage="below" className="flex basis-full flex-wrap items-baseline gap-x-3 gap-y-1 text-fg @min-[40rem]:hidden">
+          <Usage run={run} />
+        </span>
+      )}
+      {candidates.length > 0 && (
+        <div className="min-w-0 basis-full">
+          <MayComeFrom tasks={candidates} />
+        </div>
+      )}
+    </>
+  );
+}
+
+const PLANNER = plannerColumn(undefined);
+
+/** On a narrow card the planner is its logo alone, its name cut away for the eye, and what the run used stands under the facts. */
+const PLANNER_ROOM = 'w-6.5 overflow-x-clip @min-[40rem]:w-auto @min-[40rem]:overflow-x-visible';
+
+function sideOf(run: Row): ReactNode {
+  const isPlanned = plannersOf(run).length > 0;
+  if (!isAgentRun(run) && !isPlanned) return null;
+  return (
+    <>
+      {isAgentRun(run) && (
+        <span data-run-usage="beside" className="hidden items-baseline gap-3 @min-[40rem]:mr-2 @min-[40rem]:flex">
+          <Usage run={run} />
+        </span>
+      )}
+      {isPlanned && <div className={PLANNER_ROOM}>{PLANNER.cell!(run)}</div>}
+    </>
+  );
+}
+
+const nameOf = (r: Row) => `${KIND[kindOf(r)].name} of ${String(r['task_title'] || authorName(String(r['role'] ?? '')) || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`;
+
+/** The list's row for a run, a check run or a remote check, as listedRow shapes it. It opens no page: its links do. */
+export const runRow = (run: Row): RowParts => {
+  const { tone, word } = statusLook(run['status']);
+  return {
+    mark: (
+      <Named name={capitalized(word)} data-run-status={String(run['status'])}>
+        <StatusShape status={run['status']} />
+      </Named>
+    ),
+    title: <Title run={run} />,
+    facts: <Facts run={run} />,
+    side: sideOf(run),
+    tone,
+    name: nameOf(run),
+  };
+};
