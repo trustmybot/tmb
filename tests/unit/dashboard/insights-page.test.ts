@@ -476,7 +476,7 @@ describe("tokens over time", () => {
       { title: "Cache read tokens", value: "10k" },
       { title: "Cache write tokens", value: "2" },
     ]);
-    expect(m.table.columns).toEqual(["Day", "Source", "Model", "Runs", "Main sessions", "Output tokens", "Input tokens", "Cache read tokens", "Cache write tokens", "Total tokens", "Amount", "Amount covers"]);
+    expect(m.table.columns).toEqual(["Day", "Source", "Model ID", "Runs", "Main sessions", "Output tokens", "Input tokens", "Cache read tokens", "Cache write tokens", "Total tokens", "Amount", "Amount covers"]);
     expect(m.table.rows[0]).toEqual(["2026-12-20", "Runs", "opus", 2, 0, 50, 100, 5000, 1, 5151, "no amount", "0 of 2 runs priced"]);
   });
 
@@ -530,7 +530,7 @@ describe("tokens over time", () => {
       const m: Column & Card = map.tokensChart(flipped, { preset: "30" }, measure);
       expect(m.series.map((x) => x.label)).toEqual(["Runs · opus", "Runs · haiku"]);
       expect(Object.values(m.categories[0]!.values).sort()).toEqual([...values].sort());
-      expect(m.table.columns).toEqual(["Day", "Source", "Model", "Runs", "Main sessions", title, "Amount", "Amount covers"]);
+      expect(m.table.columns).toEqual(["Day", "Source", "Model ID", "Runs", "Main sessions", title, "Amount", "Amount covers"]);
     }
   });
 
@@ -2053,6 +2053,13 @@ describe("the shares by model, family and vendor", () => {
   });
 });
 
+describe("the spread per run by model ID", () => {
+  test.each(["outputTokens", "amount", "durationMs"])("the table of %s heads its full IDs Model ID", (measure) => {
+    const read = { minSample: 10, runs: 0, notMeasured: 0, notEnded: 0, amount: unpriced(0), modelIds: [] };
+    expect(models.modelBoxes(read, measure).table.columns.slice(0, 3)).toEqual(["Role", "Host", "Model ID"]);
+  });
+});
+
 describe("changes by model", () => {
   const held = (value: number | null, basis: number) => ({ value, basis, interval: null });
   const amount = { before: { ...held(null, 0), tally: unpriced(20) }, after: { ...held(null, 0), tally: unpriced(20) }, change: { kind: "too_few", before: 0, after: 0 } };
@@ -2065,6 +2072,7 @@ describe("changes by model", () => {
     const two = models.modelChanges(read([second!]));
     expect(two.sections[0].rows.map(({ label, series }: { label: string; series?: object }) => [label, series])).toEqual([["opus", undefined], ["haiku", undefined]]);
     expect(two.table.columns).toContain("Change");
+    expect(two.table.columns.slice(0, 3)).toEqual(["Role", "Host", "Model ID"]);
     const three = models.modelChanges(read([second!, third!]));
     expect(three.sections[0].rows.map(({ label, value }: { label: string; value: number }) => [label, value])).toEqual([["Period 2, opus", 50], ["Period 3, opus", -60], ["Period 2, haiku", -10], ["Period 3, haiku", 80]]);
     expect(three.legend.map(({ series }: { series: { label: string } }) => series.label)).toEqual(["Period 2, 1 Sept to 28 Sept 2026", "Period 3, 1 Oct to 28 Oct 2026"].map((label, i) => (i === 0 ? expect.stringMatching(/^Period 2, 1 Sept? to 28 Sept? 2026$/) : label)));

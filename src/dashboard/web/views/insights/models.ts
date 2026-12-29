@@ -226,7 +226,7 @@ export function modelBoxes(read: InsightModels, measure: RunMeasure): BoxModel {
     emptyText: nothingMeasured(read, missing),
     label: top === undefined ? `No model has enough runs to compare its ${words}.` : `${sectionTitle(top)}: ${modelName(top.name)} has the highest median ${words} per run, ${format(top.perRun[measure].median!)}, over ${plural(top.perRun[measure].count, 'run')}${coveredBy(top.perRun, measure)}.`,
     table: {
-      columns: ['Role', 'Host', 'Model', ...sampleColumns(measure), ...FIGURE_NAMES, ...(tokens ? ['Median total tokens', 'Average total tokens'] : []), ...otherUsageColumns(measure)],
+      columns: ['Role', 'Host', 'Model ID', ...sampleColumns(measure), ...FIGURE_NAMES, ...(tokens ? ['Median total tokens', 'Average total tokens'] : []), ...otherUsageColumns(measure)],
       rows: read.modelIds.map((group) => {
         const summary = group.perRun[measure];
         const total = group.perRun.totalTokens;
@@ -407,7 +407,7 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
     ...(several ? { legend: after.map((span, i) => ({ series: seriesOfPeriod(span, i + 1) })) } : {}),
     table: withPeriodColours({
       columns: [
-        'Role', 'Host', 'Model',
+        'Role', 'Host', 'Model ID',
         ...titles.flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), ...changeTitles('Change'),
         ...titles.flatMap((period) => [`${period} median amount`, `${period} amount 95% interval`, `${period} amount covers`]), ...changeTitles('Change in amount'),
       ],

@@ -106,6 +106,12 @@ const readOf = (runs: readonly CostRun[], roles = ROLES): InsightCost => ({
 const cards = (read: InsightCost) => [cost.costPerMillion(read), cost.taskTokensAmount(read), ...["type", "area", "model"].map((by) => cost.amountPerTask(read, by)), cost.amountPerPullRequest(read), cost.reworkAmount(read), cost.roleAmount(read)];
 
 describe("the cards", () => {
+  test("a table of full model IDs heads them Model ID, and the other groupings of the amount per task keep their names", () => {
+    const read = readOf(TASK_RUNS);
+    expect(cost.costPerMillion(read).table.columns[0]).toBe("Model ID");
+    expect(["type", "area", "model"].map((by) => cost.amountPerTask(read, by).table.columns[0])).toEqual(["Type", "Area", "Model ID"]);
+  });
+
   test("each says how many runs it covers", () => {
     const coverage = cards(readOf(TASK_RUNS)).map((card) => card.coverage);
     expect(coverage).toEqual(["4 of 5 runs priced, too few to compare", "4 of 5 runs priced, too few to compare", ...Array(3).fill("4 of 5 runs priced, too few to compare"), "2 of 2 runs priced, too few to compare", "4 of 5 runs priced, too few to compare", "2 of 2 runs and 1 of 2 main sessions priced, too few to compare"]);

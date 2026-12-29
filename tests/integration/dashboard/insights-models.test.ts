@@ -212,8 +212,9 @@ test("the tab: shares with a bar list, spreads with points for few runs, and ave
   const SHARE_OF = '[aria-label="Share of"] [aria-checked="true"]';
   const SECTIONS = '[data-insights-card="model-tokens"] [data-model-section]';
   const CHANGE = '[data-insights-card="model-changes"]';
+  const AVERAGES_HEADING = '[data-insights-card="model-averages"] thead tr:first-child th:first-child';
   const [byModel, compared, tokens] = render([
-    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SHARE_OF, SECTIONS, CHANGE] },
+    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SHARE_OF, SECTIONS, CHANGE, AVERAGES_HEADING] },
     { hash: `#/insights/models?compare=1&${BASELINE}&share_by=vendor`, texts: ["Change in tokens per run by model", "400% more", "no clear difference", "worker: 23 runs"], selectors: [CHOSEN, CHANGE] },
     { hash: "#/insights/models?share_by=vendor&share_of=tokens", texts: ["Share of output tokens by vendor", "measured runs"], selectors: [CHOSEN, SHARE_OF] },
   ]);
@@ -223,6 +224,7 @@ test("the tab: shares with a bar list, spreads with points for few runs, and ave
   expect(tokens!.found[SHARE_OF]).toEqual(["Output tokens"]);
   expect(tokens!.labels.join("\n")).toMatch(/Anthropic used \d+% of the output tokens of the worker role, on \d+ measured runs/);
   expect(byModel!.found[SECTIONS]).toHaveLength(2);
+  expect(new Set(byModel!.found[AVERAGES_HEADING])).toEqual(new Set(["Model ID"]));
   expect(byModel!.found[CHANGE] ?? []).toEqual([]);
   const labels = byModel!.labels.join("\n");
   for (const words of ["Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: too few to compare, each a point: 300, on 1 run"]) expect(labels).toContain(words);
