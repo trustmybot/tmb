@@ -1106,7 +1106,7 @@ export interface ModelMeasures {
   amount: WithTally<MeasureSummary>;
 }
 
-/** The runs of one role on one host by one model, family or vendor, null for runs that name no model; `withoutTask` of them have no task. */
+/** The runs of one role on one host by one model, family or vendor, null for runs that name no model or no vendor; `withoutTask` of them have no task. */
 export interface ModelGroup {
   host: string | null;
   role: string;
@@ -1120,9 +1120,9 @@ export interface ModelGroup {
   perTask: ModelMeasures;
 }
 
-/** A vendor's or a family's part of one role's runs, and of their output tokens, null when none was measured, with the hosts they ran on. */
+/** A vendor's or a family's part of one role's runs, and of their output tokens, null when none was measured, with the hosts they ran on; the name is null for runs whose vendor is not recorded. */
 export interface RunShare {
-  name: string;
+  name: string | null;
   slot: number;
   runs: number;
   share: number;
@@ -1197,7 +1197,7 @@ export interface PeriodAmount {
   amount: UsageAmount;
 }
 
-/** GET /api/insights/models: the runs by model, family and vendor, each role and host apart, and the main sessions apart from them; `baseline`, and `compared` for Period 2 and on with each model's change from it, only when asked for, every period's changes in one order of models. */
+/** GET /api/insights/models: the runs by model, by its family and by the vendor that served them, each role and host apart, and the main sessions apart from them; `baseline`, and `compared` for Period 2 and on with each model's change from it, only when asked for, every period's changes in one order of models. */
 export interface InsightModels extends Sampled, WithSessions {
   /** Every run's amount. */
   amount: UsageAmount;
@@ -1205,7 +1205,7 @@ export interface InsightModels extends Sampled, WithSessions {
   notMeasured: number;
   notEnded: number;
   shares: Array<{ role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[] }>;
-  models: Array<ModelGroup & { vendor: string; family: string }>;
+  models: Array<ModelGroup & { family: string }>;
   families: ModelGroup[];
   vendors: ModelGroup[];
   sessions: SessionGroup[];

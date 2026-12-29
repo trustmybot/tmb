@@ -7,7 +7,7 @@ import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours }
 import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW } from './format.ts';
 import { type CardModel, pullRequestName } from './mappings.ts';
 import { amountState, grouped } from './measure.ts';
-import { hostName, modelName } from './models.ts';
+import { hostName, modelName, vendorName } from './models.ts';
 import { dayWords, localToday } from './period.ts';
 import { markName, typeName } from './workMix.ts';
 
@@ -112,6 +112,8 @@ export function dimensionValueName(dimension: PivotDimension, value: string | nu
   switch (dimension) {
     case 'model':
       return modelName(value);
+    case 'vendor':
+      return vendorName(value);
     case 'host':
       return hostName(value);
     case 'type':

@@ -54,6 +54,7 @@ beforeAll(async () => {
   const db = new Database(projectDbPath(scratch));
   try {
     db.query("UPDATE runs SET host = NULL WHERE id = ?").run(ids[2]!);
+    db.run("UPDATE runs SET billing = 'subscription'");
   } finally {
     db.close();
   }

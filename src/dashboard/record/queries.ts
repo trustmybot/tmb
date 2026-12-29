@@ -176,7 +176,7 @@ import {
 import type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
 import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
 import { type NamedSession, NamedSessions, type WorkPlanner } from "./named-sessions.ts";
-import { billedName, billedOf, type BillingSource, NOT_RECORDED, ranAnotherModel, type RanOn, ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
+import { billedName, billedOf, type BillingSource, NOT_RECORDED, ranAnotherModel, type RanOn, ranOn, type RanOnRow, runRanOn, servedBy, type VendorSource } from "./ran-on.ts";
 import { workBillings } from "./work-billings.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, type OpenerReader, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
@@ -951,20 +951,22 @@ function placeIn(window: InsightWindow, instant: string): string | null {
 
 const isInWindow = (window: InsightWindow, instant: string): boolean => placeIn(window, instant) !== null;
 
-/** The columns that give a row its run's role, model, effort and billing, from the run aliased `alias`. */
-const dimensionColumns = (alias: string) => [...RUN_DIMENSIONS, "billing", "provider"].map((d) => `${alias}.${d} AS run_${d}`).join(", ");
+/** The columns that give a row its run's role, model, effort, billing and vendor, from the run aliased `alias`; the host is its own, else its creator's. */
+const dimensionColumns = (alias: string) =>
+  [...[...RUN_DIMENSIONS, "billing", "provider"].map((d) => `${alias}.${d} AS run_${d}`), `NULLIF(COALESCE(${alias}.host, json_extract(${alias}.created_by, '$.host')), '') AS run_host`].join(", ");
 /** The billing of a row's run, null for a row that names no run. */
 const runBilling = (row: Row): string | null => (row.run_role === null ? null : billedName(billedOf({ billing: row.run_billing, provider: row.run_provider } as BillingSource)));
+/** Who served a row's run, null for a row that names no run. */
+const runVendor = (row: Row): string | null => (row.run_role === null ? null : servedBy({ billing: row.run_billing, provider: row.run_provider, host: row.run_host } as VendorSource));
 const dimensionValues = (row: Row): DimensionValues => {
   const valueOf = (d: RunDimension) => (row[`run_${d}`] === null || row[`run_${d}`] === undefined || row[`run_${d}`] === "" ? null : String(row[`run_${d}`]));
-  return dimensionValuesOf({ role: valueOf("role"), model: valueOf("model"), effort: valueOf("effort"), billing: runBilling(row) });
+  return dimensionValuesOf({ role: valueOf("role"), vendor: runVendor(row), model: valueOf("model"), effort: valueOf("effort"), billing: runBilling(row) });
 };
 
 /** The values of a JSON list given as a parameter. */
 const LISTED = "(SELECT value FROM json_each(?))";
 const RUN_FILTER_SQL = `
-SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, r.billing, t.title AS task_title, r.session_id, ${RUN_TASK_MAKER}, ${INTENT_ISSUE},
-  NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), '') AS host${RUN_FROM}`;
+SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, r.billing, t.title AS task_title, r.session_id, ${RUN_TASK_MAKER}, ${INTENT_ISSUE}${RUN_FROM}`;
 /** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind. */
 const listedRunOf = (run: Row, intents: WorkIntents, names: NamedSessions): ListedRun => ({
   kind: "run",
@@ -973,7 +975,7 @@ const listedRunOf = (run: Row, intents: WorkIntents, names: NamedSessions): List
   dimensions: dimensionValues(run),
   outcome: run.ended_at ? String(run.outcome ?? "ended") : "running",
   ending: null,
-  host: run.host as string | null,
+  host: run.run_host as string | null,
   stopCause: run.stop_cause as string | null,
   startedAt: run.started_at as string,
   planner: () => plannerNameIn(plannersOfRun(names, run.session_id, run.task_created_by)),
@@ -981,7 +983,7 @@ const listedRunOf = (run: Row, intents: WorkIntents, names: NamedSessions): List
   durationMs: durationMs(run.started_at, run.ended_at),
   tokens: () => usageOf(run)?.total ?? null,
   amount: () => runAmount(run).totals,
-  texts: [`run:${String(run.id)}`, run.task_title, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
+  texts: [`run:${String(run.id)}`, run.task_title, run.run_model, run.requested_model, run.run_role, run.run_host, run.runner, run.stop_cause],
 });
 
 const NO_MODEL = { vendor: null, family: null, model: null, effort: null, billing: null };
@@ -1902,16 +1904,16 @@ export class RecordQueries {
     const { filters } = window;
     if (repo !== undefined || filters.effort.length > 0) return [];
     const rows = this.all(SESSION_USAGE_SQL, window.since, window.until);
-    const recorded = new Map<string, { host: string; role: string; billing: string; startedAt: string; cost: ModelUsage[] | null; amount: BilledAmount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
+    const recorded = new Map<string, { host: string; role: string; vendor: string | null; billing: string; startedAt: string; cost: ModelUsage[] | null; amount: BilledAmount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
     for (const row of rows) {
       const id = String(row.id);
       let session = recorded.get(id);
-      if (session === undefined) recorded.set(id, (session = { host: String(row.host), role: String(row.role), billing: billedName(billedOf(row as BillingSource)), startedAt: String(row.started_at), cost: measuredCost(row), amount: storedAmount(row), readings: [] }));
+      if (session === undefined) recorded.set(id, (session = { host: String(row.host), role: String(row.role), vendor: servedBy(row as VendorSource), billing: billedName(billedOf(row as BillingSource)), startedAt: String(row.started_at), cost: measuredCost(row), amount: storedAmount(row), readings: [] }));
       const added = measuredCost({ cost: row.delta });
       if (added !== null && typeof row.at === "string") session.readings.push({ at: row.at, cost: added });
     }
-    return [...recorded.values()].flatMap(({ host, role, billing, startedAt, cost, amount, readings }): SessionUsage[] => {
-      const keeps = (...models: string[]) => sessionPassesFilters({ role, billing, models }, filters);
+    return [...recorded.values()].flatMap(({ host, role, vendor, billing, startedAt, cost, amount, readings }): SessionUsage[] => {
+      const keeps = (...models: string[]) => sessionPassesFilters({ role, vendor, billing, models }, filters);
       const chosen = (usage: ModelUsage) => keeps(usage.model);
       const keepsUnnamed = keeps();
       const used: SessionUsage["used"] = [];
@@ -1925,14 +1927,14 @@ export class RecordQueries {
       const unused = startDay !== null && usedNone && keepsUnnamed;
       if (unused && cost !== null) used.push({ day: startDay, cost: [] });
       if (used.length === 0 && !unused) return [];
-      return [{ host, role, billing, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used, amount: amountOnDays(amount, used, window.tzOffset) }];
+      return [{ host, role, vendor, billing, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used, amount: amountOnDays(amount, used, window.tzOffset) }];
     });
   }
 
   /**
    * The values each filter offers: those the period's runs in the repo and its main sessions hold,
    * with how many of each hold them under the other filters, and every chosen value even when none
-   * holds it. A session that used no tokens has a role, a billing and no model. A choice of vendor, family or model narrows what the filters after it offer, and a
+   * holds it. A session that used no tokens has a role, a vendor, a billing and no model. A choice of vendor, family or model narrows what the filters after it offer, and a
    * chosen value it excludes is not offered: an effort only when the period's runs under that choice
    * hold others instead, as none at all exclude nothing. A session has no effort, so it offers none.
    */
@@ -1963,7 +1965,7 @@ export class RecordQueries {
       for (const { values, kept } of runs) if (offered(values)) optionOf(values[dimension]).runs += kept && passesFilters(values, scope.filters, dimension) ? 1 : 0;
       if (dimension !== "effort") {
         for (const { session, held } of sessions) {
-          if (dimension !== "role" && dimension !== "billing" && session.models.length === 0) continue;
+          if ((dimension === "family" || dimension === "model") && session.models.length === 0) continue;
           const values = new Set(held.filter(offered).map((of) => of[dimension]));
           for (const value of values) {
             const models = held.filter((of) => of[dimension] === value).flatMap((of) => of.model ?? []);
@@ -3153,10 +3155,11 @@ export class RecordQueries {
       return tokens.rows().map((row): ModelSession => ({ host, role, model: row.model, outputTokens: row.output, totalTokens: allTokens(row), amount: heldAmountOf(amount, (part) => part.model === row.model) }));
     });
     const always = this.insightWindow({ period: { from: null, to: this.today(scope.tzOffset) }, filters: NO_FILTERS, tzOffset: scope.tzOffset, repo: scope.repo });
-    const recorded = [
-      ...this.runsInWindow(always, scope.repo, "r.id").flatMap((run) => dimensionValues(run).model ?? []),
-      ...this.sessionsInWindow(always, scope.repo).flatMap((session) => session.models),
-    ];
+    const recordedRuns = this.runsInWindow(always, scope.repo, "r.id").map(dimensionValues);
+    const recorded = {
+      models: [...recordedRuns.flatMap(({ model }) => model ?? []), ...this.sessionsInWindow(always, scope.repo).flatMap((session) => session.models)],
+      vendors: recordedRuns.flatMap(({ vendor }) => vendor ?? []),
+    };
     const runs = this.modelRuns(window, scope.repo);
     const mix = modelsMixOf(runs, used, recorded);
     const runsIn = ({ buckets }: InsightWindow, held: ModelRun[]) => ({ runs: held, span: { from: buckets[0]!.from, to: buckets.at(-1)!.to, amount: usageAmountOf(held.map((run) => useOfRun(run.amount))) } });
@@ -3167,7 +3170,7 @@ export class RecordQueries {
     const changesOver = ({ baseline, later }: ComparedWith) => {
       const before = runsOver(baseline);
       const after = [runsIn(window, runs), ...later.map(runsOver)];
-      const changes = modelChangesOf(before.runs, after.map((held) => held.runs), recorded);
+      const changes = modelChangesOf(before.runs, after.map((held) => held.runs), recorded.models);
       return { baseline: before.span, compared: after.map(({ span }, i) => ({ ...span, changes: changes[i]! })) };
     };
     return {
@@ -3258,10 +3261,11 @@ export class RecordQueries {
   private modelRuns(window: InsightWindow, repo: string | undefined): ModelRun[] {
     return this.runsInWindow(window, repo, `r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`).map((run) => {
       const tokens = tokensOf(measuredCost(run));
-      const { role, model } = dimensionValues(run);
+      const { role, vendor, model } = dimensionValues(run);
       return {
         host: (run.host as string | null) || null,
         role: role!,
+        vendor,
         model,
         taskId: run.task_id as string | null,
         issueKey: issueKeyOf(run),

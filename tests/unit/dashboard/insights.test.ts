@@ -257,46 +257,50 @@ describe("the filters", () => {
 
   test("a run passes when its value is among those chosen in every dimension but the one left out", () => {
     const filters = chosen({ role: ["worker"], effort: [null] });
-    const run = (role: string, effort: string | null) => dimensionValuesOf({ role, model: "a", effort, billing: "Subscription" });
+    const run = (role: string, effort: string | null) => dimensionValuesOf({ role, vendor: null, model: "a", effort, billing: "Subscription" });
     expect(passesFilters(run("worker", null), filters)).toBe(true);
     expect(passesFilters(run("reviewer", null), filters)).toBe(false);
     expect(passesFilters(run("worker", "high"), filters)).toBe(false);
     expect(passesFilters(run("reviewer", null), filters, "role")).toBe(true);
   });
 
-  test("vendor and family are the model's own: any one of a setting's values keeps a run, every setting must", () => {
-    const opus = dimensionValuesOf({ role: "worker", model: "claude-opus-5-5", effort: null, billing: null });
-    expect(opus).toMatchObject({ vendor: "Anthropic", family: "Claude Opus" });
-    expect(passesFilters(opus, chosen({ vendor: ["OpenAI", "Anthropic"] }))).toBe(true);
-    expect(passesFilters(opus, chosen({ vendor: ["Anthropic"], family: ["Claude Haiku"] }))).toBe(false);
-    expect(passesFilters(dimensionValuesOf({ role: "worker", model: null, effort: null, billing: null }), chosen({ vendor: ["unknown"] }))).toBe(true);
+  test("the vendor is who served the run and the family is its model's: any one of a setting's values keeps a run, every setting must", () => {
+    const servedBy = (vendor: string | null, model: string | null = "claude-opus-5-5") => dimensionValuesOf({ role: "worker", vendor, model, effort: null, billing: null });
+    const opus = servedBy("OpenRouter");
+    expect(opus).toMatchObject({ vendor: "OpenRouter", family: "Claude Opus" });
+    expect(passesFilters(opus, chosen({ vendor: ["OpenAI", "OpenRouter"], family: ["Claude Opus"] }))).toBe(true);
+    expect(passesFilters(opus, chosen({ vendor: ["Anthropic"] }))).toBe(false);
+    expect(passesFilters(servedBy("Anthropic"), chosen({ vendor: ["Anthropic"] }))).toBe(true);
+    expect(passesFilters(opus, chosen({ vendor: ["OpenRouter"], family: ["Claude Haiku"] }))).toBe(false);
+    expect(passesFilters(servedBy(null, null), chosen({ vendor: [null], family: ["unknown"] }))).toBe(true);
   });
 
-  test("a session passes by its role and any of its models, one that used no tokens under no choice of model, and never under an effort filter", () => {
-    const session = { role: "planner", billing: "Subscription", models: ["a", "b"] };
+  test("a session passes by its role and any of its models, one that used no tokens under no choice of family or model, and never under an effort filter", () => {
+    const session = { role: "planner", vendor: "Anthropic", billing: "Subscription", models: ["a", "b"] };
+    const unused = { ...session, models: [] };
     expect(sessionPassesFilters(session, chosen({}))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["planner"], model: ["b", "c"] }))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["worker"] }))).toBe(false);
     expect(sessionPassesFilters(session, chosen({ role: ["worker"] }), "role")).toBe(true);
     expect(sessionPassesFilters(session, chosen({ model: [null] }))).toBe(false);
-    expect(sessionPassesFilters({ role: "planner", billing: "Subscription", models: [] }, chosen({ role: ["planner"] }))).toBe(true);
-    for (const none of [{ model: [null] }, { vendor: ["unknown"] }, { family: ["unknown"] }]) expect(sessionPassesFilters({ role: "planner", billing: "Subscription", models: [] }, chosen(none))).toBe(false);
+    expect(sessionPassesFilters(unused, chosen({ role: ["planner"], vendor: ["Anthropic"] }))).toBe(true);
+    for (const none of [{ model: [null] }, { vendor: ["OpenAI"] }, { vendor: ["Anthropic"], family: ["unknown"] }]) expect(sessionPassesFilters(unused, chosen(none))).toBe(false);
     for (const effort of [["high"], [null]]) expect(sessionPassesFilters(session, chosen({ effort }))).toBe(false);
   });
 
-  test("a session passes only when one and the same model satisfies vendor, family and model", () => {
-    const session = { role: "planner", billing: "Subscription", models: ["claude-opus-5-5", "gpt-6"] };
-    expect(sessionPassesFilters(session, chosen({ vendor: ["OpenAI"], family: ["GPT"] }))).toBe(true);
-    expect(sessionPassesFilters(session, chosen({ vendor: ["OpenAI"], model: ["claude-opus-5-5"] }))).toBe(false);
+  test("a session has one vendor whichever models it used, and passes only when one and the same model satisfies family and model", () => {
+    const session = { role: "planner", vendor: "OpenRouter", billing: "API", models: ["claude-opus-5-5", "gpt-6"] };
+    for (const family of ["Claude Opus", "GPT"]) expect(sessionPassesFilters(session, chosen({ vendor: ["OpenRouter"], family: [family] }))).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ vendor: ["OpenAI", "Anthropic"] }))).toBe(false);
+    expect(sessionPassesFilters(session, chosen({ family: ["GPT"], model: ["claude-opus-5-5"] }))).toBe(false);
   });
 
-  test("a chosen value nothing holds stands unless its own vendor or family is excluded above it", () => {
+  test("a chosen value nothing holds stands under any vendor, a model unless its own family is excluded above it", () => {
     const openAi = chosen({ vendor: ["OpenAI"] });
-    expect(canStandUnder("claude-opus-5-5", "model", openAi)).toBe(false);
-    expect(canStandUnder("gpt-7", "model", openAi)).toBe(true);
-    expect(canStandUnder("Claude Opus", "family", openAi)).toBe(false);
-    expect(canStandUnder("GPT", "family", openAi)).toBe(true);
-    for (const vendor of ["Anthropic", "unknown"]) expect(canStandUnder("unknown", "family", chosen({ vendor: [vendor] }))).toBe(true);
+    for (const model of ["claude-opus-5-5", "gpt-7", null]) expect(canStandUnder(model, "model", openAi)).toBe(true);
+    for (const family of ["Claude Opus", "GPT", "unknown"]) expect(canStandUnder(family, "family", openAi)).toBe(true);
+    expect(canStandUnder("claude-opus-5-5", "model", chosen({ family: ["GPT"] }))).toBe(false);
+    expect(canStandUnder("gpt-7", "model", chosen({ family: ["GPT"] }))).toBe(true);
     expect(canStandUnder("Claude Opus", "family", chosen({ model: ["gpt-6"] }))).toBe(true);
     expect(canStandUnder("high", "effort", openAi)).toBe(true);
   });
@@ -543,7 +547,7 @@ test("tokens by role count a run each time and a main session once, however many
 });
 
 describe("models", () => {
-  const run = (model: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", model, taskId: null, issueKey: crypto.randomUUID(), outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, amount: null, ...of });
+  const run = (model: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", vendor: "Anthropic", model, taskId: null, issueKey: crypto.randomUUID(), outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, amount: null, ...of });
   const runs = (count: number, model: string, output: number, of: Partial<ModelRun> = {}) => Array.from({ length: count }, () => run(model, output, of));
 
   test("quartiles only from the sample floor, below it each value; the 10th and 90th percentiles only from twenty", () => {
@@ -555,37 +559,45 @@ describe("models", () => {
   });
 
   test("roles and hosts are never pooled, and shares are of one role's runs", () => {
-    const mix = modelsMixOf([...runs(3, "claude-opus-5-5", 10), run("claude-opus-5-5", 10, { role: "reviewer" }), run("gpt-6", 10, { host: "codex" })], [], ["claude-opus-5-5", "gpt-6"]);
+    const mix = modelsMixOf([...runs(3, "claude-opus-5-5", 10), run("claude-opus-5-5", 10, { role: "reviewer" }), run("gpt-6", 10, { host: "codex", vendor: "OpenAI" })], [], { models: ["claude-opus-5-5", "gpt-6"], vendors: ["Anthropic", "OpenAI"] });
     expect(mix.models.map(({ role, host, name, runs: held, few }) => [role, host, name, held, few])).toEqual([["reviewer", "claude-code", "claude-opus-5-5", 1, true], ["worker", "claude-code", "claude-opus-5-5", 3, true], ["worker", "codex", "gpt-6", 1, true]]);
     expect(mix.shares.map(({ role, vendors }) => [role, vendors.map(({ name, share }) => [name, share])])).toEqual([["reviewer", [["Anthropic", 1]]], ["worker", [["Anthropic", 0.75], ["OpenAI", 0.25]]]]);
   });
 
   test("shares are of the output tokens too, over the measured runs alone, and null where none was measured", () => {
-    const mix = modelsMixOf([...runs(3, "opus", 10), run("opus", null), run("gpt-6", 90), run("mystery-1", null), run("opus", null, { role: "reviewer" })], [], ["opus", "gpt-6", "mystery-1"]);
+    const mix = modelsMixOf([...runs(3, "opus", 10), run("opus", null), run("gpt-6", 90, { vendor: "OpenAI" }), run("mystery-1", null, { vendor: null }), run("opus", null, { role: "reviewer" })], [], { models: ["opus", "gpt-6", "mystery-1"], vendors: ["Anthropic", "OpenAI"] });
     const [reviewer, worker] = mix.shares;
     expect(worker).toMatchObject({ runs: 6, measured: 4, outputTokens: 120 });
-    expect(worker!.vendors.map(({ name, runs: held, outputTokens, tokenShare }) => [name, held, outputTokens, tokenShare])).toEqual([["Anthropic", 4, 30, 0.25], ["OpenAI", 1, 90, 0.75], ["unknown", 1, null, null]]);
+    expect(worker!.vendors.map(({ name, runs: held, outputTokens, tokenShare }) => [name, held, outputTokens, tokenShare])).toEqual([["Anthropic", 4, 30, 0.25], ["OpenAI", 1, 90, 0.75], [null, 1, null, null]]);
     expect(worker!.families.map(({ name, tokenShare }) => [name, tokenShare])).toEqual([["Claude Opus", 0.25], ["GPT", 0.75], ["unknown", null]]);
     expect(reviewer).toMatchObject({ measured: 0, outputTokens: null, vendors: [{ tokenShare: null }] });
   });
 
   test("a run not measured is counted so, never as zero, and leaves its task out of the tokens per task", () => {
-    const mix = modelsMixOf([run("opus", 10, { taskId: "a" }), run("opus", null, { taskId: "a" }), run("opus", 30, { taskId: "b" }), run("opus", 50, { taskId: "b" }), run("opus", 5)], [], ["opus"]);
+    const mix = modelsMixOf([run("opus", 10, { taskId: "a" }), run("opus", null, { taskId: "a" }), run("opus", 30, { taskId: "b" }), run("opus", 50, { taskId: "b" }), run("opus", 5)], [], { models: ["opus"], vendors: ["Anthropic"] });
     expect(mix).toMatchObject({ runs: 5, notMeasured: 1 });
     expect(mix.models[0]).toMatchObject({ tasks: 2, withoutTask: 1, perRun: { outputTokens: { count: 4, notMeasured: 1, mean: 23.75 } }, perTask: { outputTokens: { count: 1, notMeasured: 1, median: 80 }, durationMs: { count: 2, median: 2000 } } });
   });
 
   test("a main session is counted apart, in no share", () => {
-    const mix = modelsMixOf([run("opus", 10)], [{ host: "claude-code", role: "planner", model: "opus", outputTokens: 900, totalTokens: 9000, amount: null }], ["opus"]);
+    const mix = modelsMixOf([run("opus", 10)], [{ host: "claude-code", role: "planner", model: "opus", outputTokens: 900, totalTokens: 9000, amount: null }], { models: ["opus"], vendors: ["Anthropic"] });
     expect(mix.sessions).toMatchObject([{ role: "planner", name: "opus", sessions: 1, outputTokens: { median: 900 } }]);
     expect(mix.shares.map(({ role }) => role)).toEqual(["worker"]);
     expect(mix.models[0]!.perRun.outputTokens.median).toBe(10);
   });
 
-  test("slots come from every recorded model, whichever runs the period keeps", () => {
-    const recorded = ["claude-opus-5-5", "gpt-6", "gemini-3"];
-    const all = modelsMixOf(recorded.map((name) => run(name, 1)), [], recorded);
-    const one = modelsMixOf([run("gpt-6", 1)], [], recorded);
+  test("one model served by two vendors is one model and one family, with a share under each vendor", () => {
+    const mix = modelsMixOf([...runs(3, "claude-opus-5-5", 10), run("claude-opus-5-5", 90, { vendor: "OpenRouter" })], [], { models: ["claude-opus-5-5"], vendors: ["Anthropic", "OpenRouter"] });
+    expect(mix.shares[0]!.vendors.map(({ name, share, tokenShare }) => [name, share, tokenShare])).toEqual([["Anthropic", 0.75, 0.25], ["OpenRouter", 0.25, 0.75]]);
+    expect(mix.vendors.map(({ name, runs: held }) => [name, held])).toEqual([["Anthropic", 3], ["OpenRouter", 1]]);
+    for (const level of ["models", "families"] as const) expect(mix[level]).toMatchObject([{ runs: 4 }]);
+  });
+
+  test("slots come from every recorded model and vendor, whichever runs the period keeps", () => {
+    const recorded = { models: ["claude-opus-5-5", "gpt-6", "gemini-3"], vendors: ["Anthropic", "OpenAI", "Google"] };
+    const all = modelsMixOf(recorded.models.map((name, i) => run(name, 1, { vendor: recorded.vendors[i]! })), [], recorded);
+    const one = modelsMixOf([run("gpt-6", 1, { vendor: "OpenAI" })], [], recorded);
+    expect(modelsMixOf([run("gpt-6", 1, { vendor: null })], [], recorded).vendors[0]!.slot).toBe(recorded.vendors.length);
     for (const level of ["models", "families", "vendors"] as const) expect(one[level][0]!.slot).toBe(all[level].find(({ name }) => name === one[level][0]!.name)!.slot);
   });
 

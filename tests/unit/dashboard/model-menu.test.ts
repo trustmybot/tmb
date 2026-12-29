@@ -26,19 +26,19 @@ describe("the Model menu by keyboard", () => {
   test("Enter opens it, and Tab reaches Vendor, then its choices", () => {
     expect(step("focus the button")).toMatchObject({ open: "false", button: "Model: All models" });
     expect(step("Enter opens")).toMatchObject({ open: "true", expanded: [], focus: "Model settings" });
-    expect(step("Tab to Vendor")).toMatchObject({ focus: "Vendor: All vendors", expanded: ["vendor"], choices: ["[check] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Unknown 1"] });
+    expect(step("Tab to Vendor")).toMatchObject({ focus: "Vendor: All vendors", expanded: ["vendor"], choices: ["[check] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Not recorded 1"] });
     expect(step("Tab to Anthropic").focus).toBe("Anthropic 7");
   });
 
   test("Space ticks several values, each marked by a check, held in the menu with the focus on the choice", () => {
-    expect(step("Space ticks Anthropic")).toMatchObject({ open: "true", focus: "Anthropic 7", button: "Model: All models", applied: 0, choices: ["All vendors", "[check] Anthropic 7 (pressed)", "OpenAI 4", "Unknown 1"] });
+    expect(step("Space ticks Anthropic")).toMatchObject({ open: "true", focus: "Anthropic 7", button: "Model: All models", applied: 0, choices: ["All vendors", "[check] Anthropic 7 (pressed)", "OpenAI 4", "Not recorded 1"] });
     expect(step("Space ticks OpenAI too")).toMatchObject({ focus: "OpenAI 4", button: "Model: All models", applied: 0, filters: { vendor: [] } });
   });
 
   test("the arrow keys move through the open setting's choices, and between them and their tile", () => {
-    expect(step("ArrowDown to Unknown").focus).toBe("Unknown 1");
+    expect(step("ArrowDown to Not recorded").focus).toBe("Not recorded 1");
     expect(step("ArrowDown wraps to All vendors").focus).toBe("All vendors");
-    expect(step("ArrowUp wraps to Unknown")).toMatchObject({ focus: "Unknown 1", expanded: ["vendor"] });
+    expect(step("ArrowUp wraps to Not recorded")).toMatchObject({ focus: "Not recorded 1", expanded: ["vendor"] });
     expect(step("ArrowLeft back to Vendor")).toMatchObject({ focus: "Vendor: 2 vendors", expanded: ["vendor"] });
     expect(step("ArrowRight enters at the first chosen").focus).toBe("Anthropic 7");
   });
@@ -68,7 +68,7 @@ describe("the Model menu's held choice", () => {
   });
 
   test("a setting's All choice clears it, and Escape drops that and returns the focus to the button", () => {
-    expect(step("All vendors clears them")).toMatchObject({ choices: ["[check] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Unknown 1"], button: "Model: OpenAI" });
+    expect(step("All vendors clears them")).toMatchObject({ choices: ["[check] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Not recorded 1"], button: "Model: OpenAI" });
     expect(step("Escape drops it")).toMatchObject({ open: "false", expanded: [], applied: 2, filters: { vendor: ["OpenAI"] }, focus: "Model: OpenAI" });
   });
 

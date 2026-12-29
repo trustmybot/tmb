@@ -69,6 +69,7 @@ beforeAll(async () => {
   // tmb records its own version on each run, so these are written past it.
   const db = new Database(projectDbPath(scratch));
   for (const [i, { version }] of runs.entries()) db.run("UPDATE runs SET tmb_version = ? WHERE id = ?", [version, ids[i]!]);
+  db.run("UPDATE runs SET provider = iif(model = 'gpt-6', 'openai', 'openrouter')");
   db.close();
   dashboard = await spawnDashboard(scratch);
 }, 60_000);
@@ -140,6 +141,7 @@ describe("the pivot read", () => {
 
   test("the filters narrow it, and each period is counted apart, Period 1 first", async () => {
     expect((await pivot("pivot_group=model&role=worker&vendor=OpenAI")).cells).toMatchObject([{ group: "gpt-6", runs: 14 }]);
+    expect((await pivot("pivot_measure=runs&pivot_group=vendor&role=worker")).bars.map(({ group, value }) => [group, value]).toSorted()).toEqual([["OpenAI", 14], ["OpenRouter", 12]]);
     const { periods, cells, bars } = await pivot(`from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_measure=runs&pivot_group=role&pivot_split=model`);
     expect(periods).toEqual([{ from: dayBack(13), to: dayBack(7) }, { from: dayBack(6), to: dayBack(0) }]);
     expect(cells).toHaveLength(8);

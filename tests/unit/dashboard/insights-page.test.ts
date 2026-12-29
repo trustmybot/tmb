@@ -409,7 +409,7 @@ describe("the filters", () => {
   test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {
     const given: Record<string, (string | null)[]> = {
       role: ["worker", null, "Reviewer", "planner"],
-      vendor: ["unknown", "OpenAI", "Anthropic"],
+      vendor: [null, "OpenAI", "Anthropic"],
       family: ["GPT", "Claude Opus"],
       model: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
       effort: ["medium", "high", null, "low"],
@@ -420,7 +420,7 @@ describe("the filters", () => {
     const names = filters.FILTER_FIELDS.map((field: { key: string }) => filters.optionsOf(field, read).map((o: { name: string }) => o.name));
     expect(names).toEqual([
       ["planner", "Reviewer", "worker", "No role"],
-      ["Anthropic", "OpenAI", "Unknown"],
+      ["Anthropic", "OpenAI", "Not recorded"],
       ["Claude Opus", "GPT"],
       ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.10-sol", "Haiku", "opus", "zeta", "No model recorded"],
       ["high", "low", "medium", "No effort"],
@@ -434,7 +434,7 @@ describe("the filters", () => {
     expect(words({ role: ["worker"] })).toBe("All models");
     expect(words({ vendor: ["Anthropic"], family: ["Claude Opus"], effort: ["medium"] })).toBe("Anthropic · Claude Opus · medium");
     expect(words({ family: ["Claude Opus", "Claude Haiku"], effort: ["~none"] })).toBe("2 families · No effort");
-    expect(words({ vendor: ["unknown"], family: ["unknown"] })).toBe("Unknown vendor · Unknown family");
+    expect(words({ vendor: ["~none"], family: ["unknown"] })).toBe("Not recorded · Unknown family");
   });
 
   test("a chosen value the read no longer offers is dropped, the others kept, and nothing changes when all are offered", () => {

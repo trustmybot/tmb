@@ -3,12 +3,13 @@
 // sections behind the section dock with the values the reads return, the old section links, the period, picked on its calendar, and the role, model and effort filters in
 // the address and on every read, the not-measured notes, the no-data text,
 // and a failing read beside cards that keep working.
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
+import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
@@ -116,6 +117,9 @@ beforeAll(async () => {
   } finally {
     store.close();
   }
+  const db = new Database(projectDbPath(scratch));
+  db.run("UPDATE runs SET provider = 'firstParty' WHERE model IS NOT NULL");
+  db.close();
   dashboard = await spawnDashboard(scratch);
 }, 60_000);
 

@@ -7,7 +7,7 @@ export { FilterMenu } from './FilterMenu.tsx';
 export { BAR_BUTTON, BAR_GAP, BAR_GROUP, BAR_ICON_SIZE } from './IconMenu.tsx';
 export { intentField, intentName, intentsIn, NO_INTENT } from './intents.ts';
 export { type HeaderButton, type HeaderSelecting, ListHeader } from './ListHeader.tsx';
-export { fieldParams, MODEL_FIELDS, type ModelOptionsRead, optionsOf, useDropExcluded } from './modelFilters.ts';
+export { fieldParams, MODEL_FIELDS, type ModelOptionsRead, optionsOf, useDropExcluded, VENDOR_NOT_RECORDED } from './modelFilters.ts';
 export { ModelMenu } from './ModelMenu.tsx';
 export { goChoices, goQuery, queryHref, readSort, removeChosen, sortChanges } from './hashQuery.ts';
 export { timeRangeField } from './timeRange.ts';

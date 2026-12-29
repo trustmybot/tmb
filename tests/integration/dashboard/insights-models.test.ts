@@ -1,14 +1,17 @@
 // The Models tab over `tmb dashboard`: GET /api/insights/models follows the period and every filter,
 // keeps roles, hosts and main sessions apart, and compares with a baseline only when asked; and the
 // tab draws the shares, the spreads, the averages and, in Compare Periods, each model's change.
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type InsightModels } from "../../../src/dashboard/record/index.ts";
+import { type InsightModels, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
 import { RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
-import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
+import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { renderSteps } from "./api-fixtures.ts";
@@ -54,6 +57,10 @@ beforeAll(async () => {
   } finally {
     store.close();
   }
+  // Runs from before a host's provider was recorded: their subscription alone tells who served them.
+  const db = new Database(projectDbPath(scratch));
+  db.run("UPDATE runs SET billing = 'subscription' WHERE model IS NOT NULL");
+  db.close();
   dashboard = await spawnDashboard(scratch);
 }, 60_000);
 
@@ -75,7 +82,6 @@ describe("the read", () => {
     const mix = await read();
     expect(countsOf(mix)).toEqual([["reviewer", "codex", "gpt-6", 1], ["worker", "claude-code", OPUS, 20], ["worker", "claude-code", "claude-haiku-5-5", 2], ["worker", "claude-code", null, 1]]);
     expect(mix.models[1]).toMatchObject({
-      vendor: "Anthropic",
       family: "Claude Opus",
       few: false,
       tasks: 19,
@@ -84,7 +90,7 @@ describe("the read", () => {
     });
     expect(mix.models[2]).toMatchObject({ few: true, perRun: { outputTokens: { count: 1, notMeasured: 1, values: [70], q1: null } } });
     expect(mix).toMatchObject({ runs: 24, notMeasured: 1, sessions: [{ role: "planner", name: OPUS, sessions: 1, outputTokens: { median: 90_000 } }], sessionsMeasured: 1, baseline: null });
-    expect(mix.shares.find(({ role }) => role === "worker")!.vendors.map(({ name, runs }) => [name, runs])).toEqual([["Anthropic", 22], ["unknown", 1]]);
+    expect(mix.shares.find(({ role }) => role === "worker")!.vendors.map(({ name, runs }) => [name, runs])).toEqual([["Anthropic", 22], [null, 1]]);
   });
 
   test("the period and the role, model and effort filters each narrow it, the slots staying", async () => {
@@ -119,6 +125,29 @@ describe("the read", () => {
     expect(same.change).toEqual({ kind: "no_clear_difference" });
     expect([three.compared[1]!.from, three.compared[1]!.to]).toEqual([three.baseline!.from, three.baseline!.to]);
   });
+});
+
+test("the vendor is who served each run, whoever made its model, and choosing it still offers the model's family", () => {
+  const SERVED: ReadonlyArray<[provider: string | null, billing: string | null, runs: number]> = [["openrouter", "api", 4], ["local", null, 3], [null, "subscription", 2], [null, null, 1]];
+  const record = openRecord();
+  const db = new Database(record.path);
+  try {
+    for (const [provider, billing, runs] of SERVED) {
+      for (let i = 0; i < runs; i++) db.query("UPDATE runs SET provider = ?, billing = ?, model = ? WHERE id = ?").run(provider, billing, OPUS, record.store.appendRun(PLANNER, { role: "worker", startedAt: hoursAgo(1) }));
+    }
+    const queries = new RecordQueries(db);
+    const scopeOf = (vendor: Array<string | null>) => ({ period: { from: null, to: hoursAgo(0).slice(0, 10) }, tzOffset: 0, filters: { ...NO_FILTERS, vendor } });
+    const vendorsOf = (vendor: Array<string | null>) => queries.insightModels(scopeOf(vendor)).vendors.map(({ name, runs }) => [name, runs]);
+    expect(vendorsOf([])).toEqual([["OpenRouter", 4], ["Local", 3], ["Anthropic", 2], [null, 1]]);
+    expect(vendorsOf(["Anthropic"])).toEqual([["Anthropic", 2]]);
+    expect(vendorsOf([null])).toEqual([[null, 1]]);
+    const slots = (vendor: Array<string | null>) => queries.insightModels(scopeOf(vendor)).vendors.map(({ slot }) => slot);
+    expect(slots(["OpenRouter"])).toEqual([slots([])[0]!]);
+    expect(queries.insightFilterOptions(scopeOf(["OpenRouter"])).family).toEqual([{ value: "Claude Opus", runs: 4, sessions: 0 }]);
+  } finally {
+    db.close();
+    record.close();
+  }
 });
 
 function render(steps: RenderStep[]): RenderedStep[] {
@@ -158,7 +187,7 @@ describe("the runs behind a mark", () => {
     const CASES: [hash: string, card: string, words: string, runs: number][] = [
       ["#/insights/models", "model-share", "Claude Opus: 20 of 23 runs", 20],
       ["#/insights/models?days=90", "model-share", "Claude Opus: 60 of 63 runs", 60],
-      ["#/insights/models?share_by=vendor", "model-share", "unknown: 1 of 23 runs", 1],
+      ["#/insights/models?share_by=vendor", "model-share", "Not recorded: 1 of 23 runs", 1],
       ["#/insights/models?share_by=vendor&effort=low", "model-share", "Anthropic: 2 of 2 runs", 2],
       ["#/insights/models", "model-averages", "claude-haiku-5-5. Opens", 2],
       ["#/insights/hosts", "host-share", "codex: 1 of 1 run", 1],

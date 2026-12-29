@@ -265,3 +265,36 @@ test("a billing keeps the agent runs billed so, every API under API, a custom en
     record.close();
   }
 });
+
+test("a vendor keeps the agent runs it served, whoever made the model, in the list, Per Session and Per Day", () => {
+  const SERVED: ReadonlyArray<[name: string, host: string, billing: string | null, provider: string | null, vendor: string]> = [
+    ["openrouter", "claude-code", "api", "openrouter", "OpenRouter"],
+    ["local", "claude-code", "subscription", "local", "Local"],
+    ["old claude", "claude-code", "subscription", null, "Anthropic"],
+    ["old codex", "codex", "subscription", null, "OpenAI"],
+    ["not recorded", "claude-code", null, null, "~none"],
+  ];
+  const record = openRecord();
+  const db = new Database(record.path);
+  try {
+    const { store } = record;
+    const taskId = store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "Shop" }), title: "Checkout", state: "in_progress" });
+    const named = new Map(SERVED.map(([name, host, billing, provider]) => {
+      const id = store.appendRun({ kind: "agent", role: "worker", host }, { role: "worker", taskId, startedAt: "2026-01-01T12:00:00.000Z" });
+      db.query("UPDATE runs SET billing = ?, provider = ?, model = 'claude-opus-5-5', host = NULL WHERE id = ?").run(billing, provider, id);
+      return [id, name] as const;
+    }));
+    store.appendCheckRun(PLANNER, { taskId, commitSha: COMMIT, startedAt: "2026-01-01T12:00:00.000Z" });
+    const queries = new RecordQueries(db);
+    for (const [name, , , , vendor] of SERVED) {
+      const params = new URLSearchParams({ vendor, family: "Claude Opus" });
+      const filters = parseRunFilters(params);
+      const { rows } = queries.runList({ filters, sort: parseRunSort(params), offset: 0 });
+      expect([vendor, rows.map(({ row }) => named.get(String(row.id)))]).toEqual([vendor, [name]]);
+      expect(queries.runTotals(0, undefined, filters)).toMatchObject({ runs: 1, days: 1 });
+    }
+  } finally {
+    db.close();
+    record.close();
+  }
+});

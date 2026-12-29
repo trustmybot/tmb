@@ -2,6 +2,7 @@
 // or family, tokens and time per run by model, their averages per run and per task, and each model's change from the
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureChange, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
+import { VENDOR_NOT_RECORDED } from '../../shared/index.ts';
 import { type BarListItem, type BoxPlotRow, changeWords, type ChartLink, type DonutSlice, groupValuesIntoOther, MAX_SLICES } from '../../ui/index.ts';
 import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod, withPeriodColours } from './compare.ts';
 import { type DrillScope, runsLink } from './drill.ts';
@@ -39,6 +40,7 @@ export const SHARE_OF_WORDS: Record<ShareOf, string> = { runs: 'runs', tokens: '
 
 export const hostName = (host: string | null) => host ?? 'a host not recorded';
 export const modelName = (name: string | null) => name ?? 'model not recorded';
+export const vendorName = (name: string | null) => name ?? VENDOR_NOT_RECORDED;
 
 interface InRole {
   role: string;
@@ -117,9 +119,9 @@ type RoleOfShares = InsightModels['shares'][number];
 function sharedBy({ role, runs, measured, outputTokens, vendors, families }: RoleOfShares, by: ShareBy, of: ShareOf, minSample: number, scope?: DrillScope): RoleShareModel[] {
   const groups = by === 'vendor' ? vendors : families;
   const otherDetail = (count: number) => plural(count, by, by === 'vendor' ? 'vendors' : 'families');
-  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, value: part.runs, detail: hostsWords(part.hosts), ...(scope && { link: runsLink(scope, part.runs, { values: { role, [by]: part.name } }) }) })), sampleWords(runs, RUNS, minSample), otherDetail)];
+  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, name: vendorName(part.name), value: part.runs, detail: hostsWords(part.hosts), ...(scope && { link: runsLink(scope, part.runs, { values: { role, [by]: part.name } }) }) })), sampleWords(runs, RUNS, minSample), otherDetail)];
   if (!outputTokens) return [];
-  const parts = groups.flatMap((part) => (part.outputTokens ? [{ ...part, value: part.outputTokens, share: part.tokenShare!, detail: hostsWords(part.hosts) }] : []));
+  const parts = groups.flatMap((part) => (part.outputTokens ? [{ ...part, name: vendorName(part.name), value: part.outputTokens, share: part.tokenShare!, detail: hostsWords(part.hosts) }] : []));
   return [roleShare(role, of, outputTokens, parts.sort((a, b) => b.value - a.value || a.slot - b.slot), sampleWords(measured, MEASURED_RUNS, minSample), otherDetail)];
 }
 
@@ -138,7 +140,7 @@ export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf, scope
       rows: read.shares.flatMap(({ role, vendors, families }) =>
         (by === 'vendor' ? vendors : families).map((part) => [
           role,
-          part.name,
+          vendorName(part.name),
           part.runs,
           percentWords(part.share),
           part.outputTokens ?? NOT_MEASURED,
@@ -151,7 +153,7 @@ export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf, scope
     basis: tokens ? sampleWords(read.runs - read.notMeasured, MEASURED_RUNS, read.minSample) : sampleWords(read.runs, RUNS, read.minSample),
     note: tokens ? notMeasuredNote(read.notMeasured) : undefined,
     remarks: [
-      'Vendor and family are read from how a model’s name begins; a name that tells neither is unknown.',
+      'The vendor is who served the run; a subscription run with none recorded takes its app’s vendor. The family is read from the model’s name; a name that tells none is unknown.',
       ...(sessions > 0 ? [`${plural(sessions, 'main session')} in the period ${sessions === 1 ? 'is' : 'are'} counted apart, in none of these shares.`] : []),
     ],
   };
@@ -297,9 +299,9 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
     ];
   };
   const levels = [
-    { level: 'Model', field: 'model', groups: read.models as ModelGroup[] },
-    { level: 'Family', field: 'family', groups: read.families },
-    { level: 'Vendor', field: 'vendor', groups: read.vendors },
+    { level: 'Model', field: 'model', groups: read.models as ModelGroup[], nameOf: modelName },
+    { level: 'Family', field: 'family', groups: read.families, nameOf: modelName },
+    { level: 'Vendor', field: 'vendor', groups: read.vendors, nameOf: vendorName },
   ] as const;
   const hostsNamed = everyHostNamed(read.models);
   const linkOf = (group: ModelGroup, field: (typeof levels)[number]['field']) => (scope && hostsNamed ? runsLink(scope, group.runs, { values: { role: group.role, host: group.host, [field]: group.name } }) : undefined);
@@ -311,10 +313,10 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
     label: `Average and median ${inTokens ? 'output tokens' : 'amount'} and time by model, per run and per task`,
     table: {
       columns: ['Level', 'Name', 'Role', 'Host', 'Runs', 'Tasks', ...(['run', 'task'] as const).flatMap((per) => TABLE_MEASURES.flatMap(({ name }) => [`Average ${name} per ${per}`, `Median ${name} per ${per}`, `${per === 'run' ? 'Runs' : 'Tasks'} behind ${name} per ${per}`]).concat([`Average amount per ${per}`, `Median amount per ${per}`, `${per === 'run' ? 'Runs' : 'Tasks'} behind amount per ${per}`, `Amount per ${per} covers`]))],
-      rows: levels.flatMap(({ level, groups }) =>
+      rows: levels.flatMap(({ level, groups, nameOf }) =>
         groups.map((group) => [
           level,
-          modelName(group.name),
+          nameOf(group.name),
           group.role,
           hostName(group.host),
           group.runs,

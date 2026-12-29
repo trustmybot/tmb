@@ -1,6 +1,7 @@
-// The one rule of how a run or a planner's session was billed: each line of its order, and the words that name each billing.
+// The one rule of how a run or a planner's session was billed, and the one of who served it: each line of their order, and the words that name each answer.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { BILLED_AS, billedName, billedOf, type BillingSource } from "../../../src/dashboard/record/index.ts";
+import { servedBy } from "../../../src/dashboard/record/ran-on.ts";
 
 setDefaultTimeout(30_000);
 
@@ -37,4 +38,21 @@ test("each kind has a name of its own", () => {
 
 test("every API has the one name, a custom endpoint and an API with no vendor known included", () => {
   for (const provider of ["firstParty", "openrouter", "customEndpoint", null]) expect(billedName(of("api", provider))).toBe("API");
+});
+
+const HOSTS = ["claude-code", "codex", "antigravity", null] as const;
+const eachVendor = (provider: string | null, billings: readonly BillingSource["billing"][] = BILLINGS) => new Set(billings.flatMap((billing) => HOSTS.map((host) => servedBy({ provider, billing, host }))));
+
+test("a provider alone says who served the run, whatever its billing and its host", () => {
+  const SERVED = { local: "Local", customEndpoint: "Custom endpoint", openrouter: "OpenRouter", firstParty: "Anthropic", gemini: "Google", "some-cloud": "some-cloud" };
+  for (const [provider, vendor] of Object.entries(SERVED)) expect(eachVendor(provider)).toEqual(new Set([vendor]));
+});
+
+test("a subscription with no provider recorded was served by the vendor its host signs in with", () => {
+  expect(HOSTS.map((host) => servedBy({ provider: null, billing: "subscription", host }))).toEqual(["Anthropic", "OpenAI", "Google", null]);
+  expect(servedBy({ provider: null, billing: "subscription", host: "another-host" })).toBeNull();
+});
+
+test("any other run with no provider has no vendor recorded", () => {
+  expect(eachVendor(null, ["api", null])).toEqual(new Set([null]));
 });

@@ -1,4 +1,4 @@
-// The filters on a run's model, which Insights and Runs & Gates share: vendor, family, model and
+// The filters on a run's model, which Insights and Runs & Gates share: the vendor that served it, family, model and
 // effort, what each offers from the record's read, and the words for what is chosen.
 import { CpuIcon, type Icon, OrganizationIcon, StackIcon, ZapIcon } from '@primer/octicons-react';
 import { useEffect, useRef } from 'react';
@@ -8,9 +8,12 @@ import { queryHref } from './hashQuery.ts';
 
 const noValues = () => [];
 
-/** The read's value for a vendor or family a model's name does not tell. */
+/** The read's value for a family a model's name does not tell. */
 const UNKNOWN_GROUP = 'unknown';
-const groupName = (value: string) => (value === UNKNOWN_GROUP ? 'Unknown' : value);
+const familyName = (value: string) => (value === UNKNOWN_GROUP ? 'Unknown' : value);
+
+/** Names the runs and main sessions whose record does not tell who served them. */
+export const VENDOR_NOT_RECORDED = 'Not recorded';
 
 export interface ModelField extends FilterField {
   icon: Icon;
@@ -20,8 +23,8 @@ export interface ModelField extends FilterField {
 
 /** The Model menu's settings, highest first: a choice in one narrows what the read offers for those after it. */
 export const MODEL_FIELDS: readonly ModelField[] = [
-  { key: 'vendor', label: 'Vendor', plural: 'vendors', icon: OrganizationIcon, values: noValues, multi: true, name: groupName },
-  { key: 'family', label: 'Family', plural: 'families', icon: StackIcon, values: noValues, multi: true, name: groupName },
+  { key: 'vendor', label: 'Vendor', plural: 'vendors', icon: OrganizationIcon, values: noValues, multi: true, noneLabel: VENDOR_NOT_RECORDED },
+  { key: 'family', label: 'Family', plural: 'families', icon: StackIcon, values: noValues, multi: true, name: familyName },
   { key: 'model', label: 'Model', plural: 'models', icon: CpuIcon, values: noValues, multi: true, noneLabel: 'No model recorded' },
   { key: 'effort', label: 'Effort', plural: 'efforts', icon: ZapIcon, values: noValues, multi: true, noneLabel: 'No effort' },
 ];

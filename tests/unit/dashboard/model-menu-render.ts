@@ -31,7 +31,7 @@ const held = (value: string | null, runs: number) => ({ value, runs, sessions: 0
 const OPTIONS = {
   granularity: "week",
   role: [],
-  vendor: [held("OpenAI", 4), { value: "Anthropic", runs: 5, sessions: 2 }, held("unknown", 1)],
+  vendor: [held("OpenAI", 4), { value: "Anthropic", runs: 5, sessions: 2 }, held(null, 1)],
   family: [held("Claude Opus", 7)],
   model: [held("claude-opus-5-5", 7)],
   effort: [held(null, 12), held("high", 2)],
@@ -114,9 +114,9 @@ async function main(): Promise<void> {
   await run("Space ticks Anthropic", press(" "));
   await run("Tab to OpenAI", press("Tab"));
   await run("Space ticks OpenAI too", press(" "));
-  await run("ArrowDown to Unknown", press("ArrowDown"));
+  await run("ArrowDown to Not recorded", press("ArrowDown"));
   await run("ArrowDown wraps to All vendors", press("ArrowDown"));
-  await run("ArrowUp wraps to Unknown", press("ArrowUp"));
+  await run("ArrowUp wraps to Not recorded", press("ArrowUp"));
   await run("ArrowLeft back to Vendor", press("ArrowLeft"));
   await run("ArrowRight enters at the first chosen", press("ArrowRight"));
   await run("ArrowLeft back to Vendor again", press("ArrowLeft"));

@@ -116,6 +116,7 @@ beforeAll(async () => {
   try {
     const newest = (db.query("SELECT max(id) AS id FROM events").get() as { id: string }).id;
     db.query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, at) VALUES (?, 'task', ?, 'updated', ?, 'human', ?)").run(newId(newest), made.oldClose, JSON.stringify({ state: "closed" }), OLD_CLOSE);
+    db.run("UPDATE runs SET provider = 'firstParty' WHERE model IS NOT NULL");
   } finally {
     db.close();
   }
@@ -496,7 +497,7 @@ describe("the filters", () => {
       ],
       vendor: [
         { value: "Anthropic", runs: 3, sessions: 0 },
-        { value: "unknown", runs: 2, sessions: 0 },
+        { value: null, runs: 2, sessions: 0 },
       ],
       family: [
         { value: "Claude Opus", runs: 2, sessions: 0 },
@@ -532,10 +533,10 @@ describe("the filters", () => {
   /** A read without how long each thing has waited by now, which differs between two reads. */
   const untimed = (answer: object) => JSON.parse(JSON.stringify(answer), (key, value) => (key === "waitedMs" ? undefined : value));
 
-  test("a vendor or a family narrows every read over runs to its models, with AND across settings and OR within one", async () => {
+  test("a vendor narrows every read over runs to those it served, a family to its models, with AND across settings and OR within one", async () => {
     const runsOf = async (query: string) => (await read<InsightTime>(`time?${query}`)).roles.map((r) => [r.role, r.runs]);
     expect(await runsOf("vendor=Anthropic")).toEqual([["reviewer", 1], ["worker", 2]]);
-    expect(await runsOf("vendor=unknown")).toEqual([["planner", 1], ["worker", 1]]);
+    expect(await runsOf("vendor=~none")).toEqual([["planner", 1], ["worker", 1]]);
     expect(await runsOf("family=Claude+Sonnet")).toEqual([["worker", 1]]);
     expect(await runsOf("family=Claude+Sonnet&family=Claude+Opus&role=worker")).toEqual([["worker", 2]]);
     expect(await runsOf("vendor=OpenAI&model=opus")).toEqual([]);
@@ -550,11 +551,11 @@ describe("the filters", () => {
       const options = await read<Options>(`filters?${query}`);
       return Object.fromEntries((["vendor", "family", "model", "effort"] as const).map((d) => [d, options[d].map((o) => o.value).sort()]));
     };
-    expect(await offered("vendor=unknown")).toEqual({ vendor: ["Anthropic", "unknown"], family: ["unknown"], model: [null], effort: [null] });
-    expect(await offered("family=Claude+Sonnet")).toMatchObject({ vendor: ["Anthropic", "unknown"], family: ["Claude Opus", "Claude Sonnet", "unknown"], model: ["sonnet"], effort: [null] });
-    expect(await offered("vendor=unknown&family=Claude+Opus&model=opus&model=mystery&effort=high")).toMatchObject({ family: ["unknown"], model: ["mystery", null], effort: ["high"] });
-    expect(await offered("vendor=unknown&effort=high")).toMatchObject({ effort: [null] });
-    expect(await offered("vendor=OpenAI&family=GPT&family=Claude+Haiku&model=gpt-6&effort=max")).toMatchObject({ vendor: ["Anthropic", "OpenAI", "unknown"], family: ["GPT"], model: ["gpt-6"], effort: ["max"] });
+    expect(await offered("vendor=~none")).toEqual({ vendor: ["Anthropic", null], family: ["unknown"], model: [null], effort: [null] });
+    expect(await offered("family=Claude+Sonnet")).toMatchObject({ vendor: ["Anthropic", null], family: ["Claude Opus", "Claude Sonnet", "unknown"], model: ["sonnet"], effort: [null] });
+    expect(await offered("vendor=~none&family=Claude+Opus&model=opus&model=mystery&effort=high")).toMatchObject({ family: ["unknown"], model: ["mystery", null], effort: ["high"] });
+    expect(await offered("vendor=~none&effort=high")).toMatchObject({ effort: [null] });
+    expect(await offered("vendor=OpenAI&family=GPT&family=Claude+Haiku&model=gpt-6&effort=max")).toMatchObject({ vendor: ["Anthropic", "OpenAI", null], family: ["Claude Haiku", "GPT"], model: ["gpt-6"], effort: ["max"] });
   });
 });
 
@@ -792,7 +793,7 @@ describe("main session attribution", () => {
         session = store.backdated(at(40, "10:00"), open);
         const legacy = new Database(projectDbPath(folder));
         try {
-          legacy.query("UPDATE sessions SET cost = ?, started_at = ? WHERE id = ?").run(JSON.stringify([opus(10, 2, 3, 4)]), at(40, "10:00"), session);
+          legacy.query("UPDATE sessions SET cost = ?, started_at = ?, provider = 'firstParty' WHERE id = ?").run(JSON.stringify([opus(10, 2, 3, 4)]), at(40, "10:00"), session);
         } finally {
           legacy.close();
         }
