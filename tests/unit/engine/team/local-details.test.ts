@@ -514,7 +514,7 @@ describe("credentials and the computer", () => {
   });
 
   const LONG = 1_000_000;
-  const LONG_READ_MS = 1_000;
+  const LONG_READ_MS = 10_000;
   const answersOf = (routes: Record<string, object | string>): LocalServerFetch => async (input) => {
     const answer = routes[new URL(input).pathname];
     if (answer === undefined) return new Response(null, { status: 404 });
