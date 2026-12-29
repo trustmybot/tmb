@@ -1,6 +1,6 @@
 // The checks of one workflow on one commit are told in one line: what the line says at each place, which events a cut text marks told,
 // and whom a claim of the line holds it for (docs/architecture/COMMUNICATION.md, section 4).
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -43,8 +43,8 @@ const lines = (text: string): string[] => text.split("\n").filter((line) => line
 const told = (max?: number): string[] => lines(takeOutsideChanges(store, max));
 const hour = (n: number): string => `2026-12-26T${String(n).padStart(2, "0")}:00:00Z`;
 const urlOf = (number: number): string => `https://${REMOTE}/pull/${number}`;
-function pullRequest(number: number, { feature, ...fields }: { feature?: string } & Record<string, unknown> = {}): string {
-  const link = feature === undefined ? {} : { feature_id: store.createFeature(PLANNER, { name: feature, baseBranch: "dev", baseCommit: "abc1234" }), link_source: "tmb" };
+function pullRequest(number: number, { feature, startedBy, ...fields }: { feature?: string; startedBy?: string } & Record<string, unknown> = {}): string {
+  const link = feature === undefined ? {} : { feature_id: store.createFeature(startedBy === undefined ? PLANNER : { ...PLANNER, session: startedBy }, { name: feature, baseBranch: "dev", baseCommit: "abc1234" }), link_source: "tmb" };
   return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: urlOf(number), state: "open", remote: REMOTE, remote_id: `P${number}`, ...link, ...fields });
 }
 
@@ -93,6 +93,26 @@ describe("the failures of one workflow on one commit", () => {
       ),
     ]);
     expect(told()).toEqual([]);
+  });
+
+  test("on a base branch say once for how many of them no failed test could be read, counting those the line does not name", () => {
+    const said = (which: string): string => `; tmb could not read which tests failed, if any, for ${which} checks, so a later failure may go untold while this branch stays red; `;
+    failOnDev(["unit"], 3, { failures: ["one"] });
+    failOnDev(["lint"], 3);
+    failOnDev(["types", "e2e", "docs"], 3, { failures: [] });
+    failOnDev(["unit", "lint"], 4, { workflow: "Nightly", failures: [] });
+    const [some, all, ...others] = told();
+    expect(others).toEqual([]);
+    expect(some).toContain(`; and 2 more${said("3 of these 5")}`);
+    expect(all).toContain(said("any of these"));
+    for (const line of [some, all]) expect(line!.split("could not read")).toHaveLength(2);
+  });
+
+  test("on a pull request with no names read say nothing of it", () => {
+    const id = pullRequest(7, { feature: "feat/a" });
+    takeOutsideChanges(store);
+    failOnPull(id, ["unit", "lint"], 3, { failures: [] });
+    expect(told()).toEqual([expect.not.stringContaining("could not read")]);
   });
 
   test("on a base branch with differing last passes say so, and give those of the check that passed last", () => {
@@ -176,6 +196,19 @@ describe("the passes of one workflow on one commit of a base branch", () => {
     const [rest] = told();
     expect(rest).toContain(`2 checks of the workflow "CI" pass again on commit "c6"; that ends failed checks`);
     expect(told()).toEqual([]);
+  });
+});
+
+describe("the checks of one workflow that no longer run on a base branch", () => {
+  test("are one line, apart from the failures on that commit", () => {
+    failOnDev(["unit", "lint", "types"], 3);
+    told();
+    for (const job of ["unit", "lint"]) store.failedChecks.endWithoutPass(SYNCER, [idOf(job, 3)]);
+    failOnDev(["docs"], 3);
+    expect(told()).toEqual([
+      expect.stringContaining(`base branch "dev": 2 checks of the workflow "CI" have not run on the commits read after their last failures, at least 10, and no pass was seen; 2 other checks of that workflow still fail there; that ends failed checks ${idOf("unit", 3)} "unit", ${idOf("lint", 3)} "lint", "${RUN}"; read by`),
+      expect.stringContaining(`failed check ${idOf("docs", 3)} "docs"`),
+    ]);
   });
 });
 
@@ -429,24 +462,25 @@ describe("a line told to several sessions", () => {
     expect(ask(d)).toEqual([expect.stringMatching(/4 failed checks .*; session alpha claimed it; also told to 3 other sessions$/)]);
   });
 
-  test.each(Array.from({ length: 40 }, (_, seed) => seed + 1))("seed %i: whoever opens, claims, hands over or ends, and whatever fails late, no check has two holders", (seed) => {
+  test.each(Array.from({ length: 80 }, (_, seed) => seed + 1))("seed %i: whoever opens, claims, hands over or ends, and whatever fails late or is tied to more pull requests in a merge queue, no check has two holders", (seed) => {
     const random = randomFrom(seed);
+    const isInQueue = seed > 40;
     const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!;
     const nameOf = new Map([[a, "alpha"], [b, "beta"], [c, "gamma"]]);
     const later = ["Delta", "Epsilon", "Zeta"];
-    /** Each failure by its record id: its event, and its group by workflow and commit. */
-    const failures = new Map<string, { event: string; group: string; job: string }>();
+    const pulls = isInQueue ? [a, b, c].map((startedBy, at) => pullRequest(7 + at, { feature: `feat/${at}`, startedBy })) : [];
+    /** Each failure by its record id: its group by workflow and commit, and the pull requests tied to it now. */
+    const failures = new Map<string, { group: string; job: string; pulls: string[] }>();
+    /** The failures each session was told of, by the events it was given of them. */
     const known = new Map<string, string[]>();
     let claims: { request: string; holder: string; covers: string[] }[] = [];
-    const claimOf = (event: string) => claims.find(({ covers }) => covers.includes(event));
-    const failuresIn = (line: string): { event: string; group: string }[] => [...line.matchAll(/failed check (\w{26}) /g)].map((found) => failures.get(found[1]!)!);
-    const eventsIn = (line: string): string[] => failuresIn(line).map(({ event }) => event).sort();
-    /** What a claim of this event is to hold: all of its group that any session was given by now and no other request holds. */
-    const heldWith = (event: string): string[] => {
-      const { group } = [...failures.values()].find((each) => each.event === event)!;
-      const given = new Set(store.deliveries.ofEvents([...failures.values()].map((each) => each.event)).map(({ eventId }) => eventId));
-      return [...failures.values()].filter((each) => each.group === group && given.has(each.event) && claimOf(each.event) === undefined).map((each) => each.event).sort();
-    };
+    const claimOf = (id: string) => claims.find(({ covers }) => covers.includes(id));
+    const failuresIn = (line: string): string[] => [...line.matchAll(/failed check (\w{26}) /g)].map((found) => found[1]!).sort();
+    const failureOf = (event: string): string => store.eventsById([event])[0]!.recordId;
+    const isGiven = (id: string): boolean => store.deliveries.ofEvents(store.history(id).map((event) => event.id)).some(({ rule }) => rule !== null);
+    const groupOf = (id: string): string => JSON.stringify([failures.get(id)!.group, failures.get(id)!.pulls]);
+    /** What a claim of this failure is to hold: all of its group that any session was given by now and no other request holds. */
+    const heldWith = (id: string): string[] => [...failures.keys()].filter((each) => each === id || (groupOf(each) === groupOf(id) && isGiven(each) && claimOf(each) === undefined)).sort();
     const sleep = (): void => Bun.sleepSync(2);
 
     for (let step = 0; step < 45; step += 1) {
@@ -458,46 +492,53 @@ describe("a line told to several sessions", () => {
         const group = `${workflow} c${commit}`;
         if (![...failures.values()].some((each) => each.group === group && each.job === job)) {
           const held = new Set(failures.keys());
-          failOnDev([job], commit, { workflow, failures: [`${group} ${job}`], url: `https://${REMOTE}/actions/runs/${workflow === "CI" ? 9 : 10}/job/1` });
+          const tied = pulls.slice(0, 1 + Math.floor(random() * 2));
+          const options = { workflow, failures: [`${group} ${job}`], pulls: tied, url: `https://${REMOTE}/actions/runs/${workflow === "CI" ? 9 : 10}/job/1` };
+          if (isInQueue) failInQueue([job], commit, options);
+          else failOnDev([job], commit, options);
           const id = store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks.find((each) => !held.has(each.id))!.id;
-          failures.set(id, { event: store.history(id)[0]!.id, group, job });
+          failures.set(id, { group, job, pulls: tied });
+        } else if (isInQueue) {
+          const [id, held] = pick([...failures]);
+          held.pulls = pulls.slice(0, Math.min(3, held.pulls.length + 1));
+          store.failedChecks.setPullRequests(SYNCER, id, held.pulls);
         }
       } else if (kind < 0.35 && failures.size > 0) {
-        store.failedChecks.recordPasses(SYNCER, pick([...failures.keys()]), { lastPass: null, nextPass: { commit: "c9", at: hour(9), place: 9 }, noPass: false });
+        store.failedChecks.recordPasses(SYNCER, pick([...failures.keys()]), { lastPass: null, nextPass: { commit: "c9", at: hour(9), ...(isInQueue ? {} : { place: 9 }) }, noPass: false });
       } else if (kind < 0.42 && later.length > 0) {
         const name = later.shift()!;
         nameOf.set(openLate(name, name), name.toLowerCase());
       } else if (kind < 0.7) {
         const told = ask(me).filter((line) => /failed check \w{26} "\w+": /.test(line));
         const seen = told.map((line) => {
-          const claim = claimOf(eventsIn(line)[0]!);
-          for (const event of eventsIn(line)) expect(claimOf(event)).toBe(claim);
+          const claim = claimOf(failuresIn(line)[0]!);
+          for (const id of failuresIn(line)) expect(claimOf(id)).toBe(claim);
           if (claim !== undefined) expect(line).toMatch(new RegExp(claim.holder === me ? "(; you claimed it|; handed to you)" : `(; |; handed to )session ${nameOf.get(claim.holder)}\\b`));
-          else if (line.includes("claim with change")) expect(eventsIn(line)).toContain(changeIn(line));
-          return `${failuresIn(line)[0]!.group} ${claim?.request}`;
+          else if (line.includes("claim with change")) expect(failuresIn(line)).toContain(failureOf(changeIn(line)));
+          return `${groupOf(failuresIn(line)[0]!)} ${claim?.request}`;
         });
         expect(new Set(seen).size).toBe(seen.length);
-        known.set(me, [...(known.get(me) ?? []), ...told.flatMap(eventsIn)]);
+        known.set(me, [...(known.get(me) ?? []), ...store.deliveries.ofEvents(told.flatMap(failuresIn).flatMap((id) => store.history(id)).filter(({ data }) => !("next_pass_commit" in data)).map(({ id }) => id)).filter((each) => each.sessionId === me && each.toldAt !== null).map(({ eventId }) => eventId)]);
       } else if (change !== "" && kind < 0.88) {
-        const held = claimOf(change);
+        const held = claimOf(failureOf(change));
         sleep();
         if (held !== undefined && held.holder !== me) expect(() => acts(me).claim({ change })).toThrow(nameOf.get(held.holder)!);
         else {
-          const covers = held?.covers ?? heldWith(change);
+          const covers = held?.covers ?? heldWith(failureOf(change));
           const answer = acts(me).claim({ change });
-          expect(eventsIn(answer.change!.line)).toEqual(covers);
+          expect(failuresIn(answer.change!.line)).toEqual(covers);
           if (held === undefined) claims.push({ request: answer.id, holder: me, covers });
         }
         sleep();
       } else if (change !== "" && kind < 0.95) {
-        const held = claimOf(change);
+        const held = claimOf(failureOf(change));
         const target = pick([...nameOf.keys()].filter((id) => id !== me));
         sleep();
         if (held !== undefined && held.holder !== me) expect(() => acts(me).handOver({ change }, target)).toThrow();
         else {
-          const covers = held?.covers ?? heldWith(change);
+          const covers = held?.covers ?? heldWith(failureOf(change));
           const answer = acts(me).handOver({ change }, target);
-          expect(eventsIn(answer.change!.line)).toEqual(covers);
+          expect(failuresIn(answer.change!.line)).toEqual(covers);
           if (held === undefined) claims.push({ request: answer.id, holder: target, covers });
           else held.holder = target;
         }
@@ -509,11 +550,190 @@ describe("a line told to several sessions", () => {
           claims = claims.filter((each) => each !== own);
         }
       }
-      const requests = new Map([...nameOf.keys()].flatMap((id) => acts(id).list().requests).map((request) => [request.id, eventsIn(request.change!.line)]));
+      const requests = new Map([...nameOf.keys()].flatMap((id) => acts(id).list().requests).map((request) => [request.id, failuresIn(request.change!.line)]));
       expect({ step, requests: [...requests].sort() }).toEqual({ step, requests: claims.map(({ request, covers }) => [request, covers] as [string, string[]]).sort() });
       const events = [...requests.values()].flat();
       expect(new Set(events).size).toBe(events.length);
     }
+  });
+
+  describe("a failure in a merge queue that is tied to one more pull request after it was claimed", () => {
+    let pulls: string[];
+    const tie = (job: string, tied: readonly string[]): string => {
+      store.failedChecks.setPullRequests(SYNCER, idOf(job, 3), tied);
+      return store.history(idOf(job, 3)).at(-1)!.id;
+    };
+
+    beforeEach(() => {
+      pulls = [a, b, c].map((startedBy, at) => pullRequest(7 + at, { feature: `feat/${at}`, startedBy }));
+      ask(a);
+    });
+
+    test("is still the claimer's: the session of that pull request reads who holds it and its claim is refused, and another failure is claimed by itself", () => {
+      failInQueue(["unit", "lint"], 3, { pulls: pulls.slice(0, 1) });
+      ask(a);
+      const claimed = acts(a).claim({ change: eventOf("lint", 3) });
+      const change = tie("unit", pulls.slice(0, 2));
+      expect(ask(b)).toEqual([expect.stringMatching(/pull request #8 .*"unit": "failure".*; session alpha claimed it/)]);
+      refusesAll([b, c], [change, eventOf("unit", 3), eventOf("lint", 3)], "alpha");
+      expect(acts(a).list().requests).toMatchObject([{ id: claimed.id, held_by: "alpha", change: { line: expect.stringMatching(/pull request #8 .*pull request #7 .*2 failed checks/) } }]);
+
+      failInQueue(["types"], 3, { pulls: pulls.slice(0, 2) });
+      expect(ask(b)).toEqual([expect.stringMatching(/"types": "failure".*; claim it before you act on it/)]);
+      expect(acts(b).claim({ change: eventOf("types", 3) })).toMatchObject({ held_by: "beta", change: { line: expect.not.stringContaining(`"unit"`) } });
+    });
+
+    test("stays apart from a failure that had that pull request when the claim was made", () => {
+      failInQueue(["unit"], 3, { pulls: pulls.slice(0, 1) });
+      failInQueue(["lint"], 3, { pulls: pulls.slice(0, 2) });
+      ask(b);
+      expect(acts(a).claim({ change: eventOf("unit", 3) }).change!.line).not.toContain(`"lint"`);
+      tie("unit", pulls.slice(0, 2));
+      expect(acts(b).claim({ change: eventOf("lint", 3) })).toMatchObject({ held_by: "beta", change: { line: expect.not.stringContaining(`"unit"`) } });
+    });
+
+    test("is told to a holder that was handed it before it was told of it", () => {
+      failInQueue(["unit"], 3, { pulls: pulls.slice(0, 1) });
+      ask(a);
+      acts(a).handOver({ change: eventOf("unit", 3) }, "beta");
+      expect(messages(b)).toHaveLength(1);
+      tie("unit", pulls.slice(0, 2));
+      expect(ask(b)).toEqual([expect.stringMatching(/pull request #8 .*; handed to you/)]);
+    });
+
+    test.each(["created", "tied"])("can be claimed by its %s event once the claim ended undone, and the claim holds both", (by) => {
+      failInQueue(["unit"], 3, { pulls: pulls.slice(0, 1) });
+      ask(a);
+      const claimed = acts(a).claim({ change: eventOf("unit", 3) });
+      const change = tie("unit", pulls.slice(0, 2));
+      ask(b);
+      acts(a).end(claimed.id, "Not mine");
+      expect(messages(b)).toEqual([expect.stringContaining(claimed.id)]);
+      expect(acts(b).claim({ change: by === "tied" ? change : eventOf("unit", 3) })).toMatchObject({ held_by: "beta" });
+      refusesAll([a, c], [change, eventOf("unit", 3)], "beta");
+    });
+
+    test("goes along when the claim is handed over", () => {
+      failInQueue(["unit"], 3, { pulls: pulls.slice(0, 1) });
+      ask(a);
+      const { id } = acts(a).claim({ change: eventOf("unit", 3) });
+      const change = tie("unit", pulls.slice(0, 2));
+      ask(b);
+      expect(acts(a).handOver({ change }, "gamma")).toMatchObject({ id, held_by: "gamma" });
+      refusesAll([a, b], [change, eventOf("unit", 3)], "gamma");
+      expect(messages(b)).toEqual([expect.stringContaining(id)]);
+    });
+
+    test("with no workflow is the claimer's too", () => {
+      failInQueue(["unit"], 3, { pulls: pulls.slice(0, 1), workflow: null });
+      ask(a);
+      acts(a).claim({ change: eventOf("unit", 3) });
+      const change = tie("unit", pulls.slice(0, 2));
+      expect(ask(b)).toEqual([expect.stringContaining("; session alpha claimed it")]);
+      refusesAll([b, c], [change], "alpha");
+    });
+
+    test("withholds every name in the claim's line when that pull request is a stranger's, whichever check has it", () => {
+      failInQueue(["unit", "lint"], 3, { pulls: pulls.slice(0, 1) });
+      ask(a);
+      acts(a).claim({ change: eventOf("unit", 3) });
+      tie("lint", [pulls[0]!, pullRequest(12, { author: "eve", author_association: "NONE" })]);
+      const { line } = acts(a).list().requests[0]!.change!;
+      expect(line).toContain("names withheld");
+      for (const name of ["unit", "lint", "CI"]) expect(line).not.toContain(`"${name}"`);
+    });
+  });
+
+  test("the names and the last pass of a claimed failure on a base branch, read later, are the claimer's, and the pass that ends it is news of its own", () => {
+    failOnDev(["unit"], 3);
+    acts(a).claim({ change: changeIn(ask(a)[0]!) });
+    ask(b);
+    store.failedChecks.recordFailures(SYNCER, idOf("unit", 3), ["one"]);
+    const names = store.history(idOf("unit", 3)).at(-1)!.id;
+    passes("unit", 3, { last: 1 });
+    expect(acts(a).list().requests[0]!.change!.line).toMatch(/"failure" in "one" .*last passed on commit "c1"/);
+    refusesAll([b, c], [names, store.history(idOf("unit", 3)).at(-1)!.id, eventOf("unit", 3)], "alpha");
+    passes("unit", 3, { last: 1, next: 4 });
+    const [pass] = ask(b);
+    expect(pass).toContain("passes again");
+    expect(acts(b).claim({ change: changeIn(pass!) })).toMatchObject({ held_by: "beta" });
+  });
+
+  test.each(["CI", null])("that the check of a claimed failure no longer runs is news of its own, which another session can claim, in the workflow %p", (workflow) => {
+    failOnDev(["unit"], 3, { workflow });
+    acts(a).claim({ change: changeIn(ask(a)[0]!) });
+    for (const id of [b, c]) ask(id);
+    store.failedChecks.endWithoutPass(SYNCER, [idOf("unit", 3)]);
+    const [end, ...others] = ask(b);
+    expect(others).toEqual([]);
+    expect(end).toMatch(/has not run on the commits read after its last failure, at least 10, and no pass was seen.*; claim it before you act on it/);
+    expect(acts(b).claim({ change: changeIn(end!) })).toMatchObject({ held_by: "beta", change: { line: expect.stringContaining("has not run") } });
+    refusesAll([b, c], [eventOf("unit", 3)], "alpha");
+    refusesAll([a, c], [changeIn(end!)], "beta");
+    expect(acts(a).list().requests.find(({ held_by }) => held_by === "alpha")!.change!.line).toContain("failed check");
+    // A session that opens now hears of neither.
+    expect(ask(openLate("d", "Delta"))).toEqual([]);
+  });
+
+  test("a group handed to a session that closed is passed on by one told only of a check the request does not name", () => {
+    failOnDev(["unit", "lint"], 3);
+    ask(a);
+    passes("unit", 3, { next: 4 });
+    const d = openLate("d", "Delta");
+    expect(ask(d)).toEqual([expect.stringContaining(`"lint"`)]);
+    const { id } = acts(a).handOver({ change: eventOf("unit", 3) }, "gamma");
+    connected = connected.filter((name) => name !== "c");
+    expect(acts(d).handOver({ message: id }, "beta")).toMatchObject({ id, to: "beta" });
+  });
+
+  test("a check that only a closed session was given is not offered on once a claim on another check holds it", () => {
+    const id = pullRequest(7, { feature: "feat/a" });
+    ask(a);
+    connected = ["c"];
+    failOnPull(id, ["unit"], 3);
+    routeOutsideChanges(store, c, signs);
+    connected = ["a", "c"];
+    failOnPull(id, ["lint"], 3);
+    ask(a);
+    acts(a).claim({ change: eventOf("lint", 3) });
+    connected = ["a", "b"];
+    expect(ask(b)).toEqual([]);
+    expect(store.deliveries.ofEvents([eventOf("unit", 3)]).map(({ sessionId }) => sessionId)).toEqual([c]);
+  });
+
+  describe("one routing", () => {
+    const MANY = Array.from({ length: 40 }, (_, at) => `job-${at}`);
+    /** The groups a routing of this session reads, by their commit and the commit of the pass, each as often as it is read. */
+    const readsOf = (id: string): string[] => {
+      const read = spyOn(store.failedChecks, "eventsOfWorkflow");
+      try {
+        routeOutsideChanges(store, id, signs);
+        return read.mock.calls.map(([check, pass]) => `${store.getFailedCheck(check)!.headCommit} ${pass}`);
+      } finally {
+        read.mockRestore();
+      }
+    };
+
+    test("reads the group of 40 waiting checks once, also when it offers them on, and no group when none waits", () => {
+      const id = pullRequest(7, { feature: "feat/a", startedBy: c });
+      expect(readsOf(a)).toEqual([]);
+      failOnPull(id, MANY, 3);
+      expect(readsOf(a)).toEqual(["c3 null"]);
+      connected = ["a", "b"];
+      expect(readsOf(a)).toEqual(["c3 null"]);
+      ask(a);
+      expect(readsOf(b)).toEqual([]);
+    });
+
+    test("reads the groups of 40 waiting passes, and of the failures they end, once each", () => {
+      connected = ["c"];
+      failOnDev(MANY, 3);
+      ask(c);
+      for (const { id } of store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks) store.failedChecks.recordPasses(SYNCER, id, { lastPass: null, nextPass: { commit: "c5", at: hour(5), place: 5 }, noPass: false });
+      expect(readsOf(c).toSorted()).toEqual(["c3 null"]);
+      connected = ["a", "b"];
+      expect(readsOf(a).toSorted()).toEqual(["c3 c5", "c3 null"]);
+    });
   });
 
   test("a claimed failure is not told with those nobody claimed", () => {

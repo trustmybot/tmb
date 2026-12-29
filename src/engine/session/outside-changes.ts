@@ -13,7 +13,7 @@ import { DAY_MS } from "../platform/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
 import { sessionsNow } from "./message-reads.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
-import { eventsCovered, eventsOfWorkflow, isPass, requestsOfGroup } from "./workflow-groups.ts";
+import { eventsCovered, isGone, isPass, WorkflowGroups } from "./workflow-groups.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** What a planner may do with a post a line quotes, by who wrote it. */
@@ -496,22 +496,28 @@ function givenAmong(store: Store, events: readonly StoredEvent[]): StoredEvent[]
 }
 
 /** The sessions that know of an event of a failed check, by the newest that carries each on: those it was given to, and those that a request covering it went to or came from. */
-function knowingOf(store: Store, event: StoredEvent): Set<string> {
-  const requests = store.failedChecks.requestsAbout(eventsOfWorkflow(store, event)).map((id) => store.messages.get(id)!).filter((request) => eventsCovered(store, request).includes(event.id));
+function knowingOf(store: Store, event: StoredEvent, groups: WorkflowGroups): Set<string> {
+  const requests = groups.requestsEver(event);
   const told = [...store.deliveries.ofEvents([event.id]), ...requests.flatMap(({ id }) => store.deliveries.ofMessage(id))];
   const ids = [...told.map(({ sessionId }) => sessionId), ...requests.flatMap(({ fromSession, toSession, heldBy }) => [fromSession, toSession, heldBy])];
   return new Set(ids.filter((id) => id !== null).map((id) => store.sessions.newestOf(id)));
 }
 
-/** Where the pass that such an event tells of stands on the base branch. */
-const passPosition = ({ data }: StoredEvent): BranchPosition => ({ place: typeof data.next_pass_place === "number" ? data.next_pass_place : null, at: String(data.next_pass_at) });
+/** Whether an event of a failure on a base branch tells of its end: a pass, or that its check no longer runs. */
+const isEnd = (event: StoredEvent): boolean => isPass(event) || isGone(event);
 
-/** Whether an event may bring the first word of what failed inside a check: a new failure, or the names of one read later, but not once the check passed again. */
+/** Where the end that such an event tells of stands on the base branch. */
+function endPosition(store: Store, event: StoredEvent): BranchPosition {
+  const place = typeof event.data.next_pass_place === "number" ? event.data.next_pass_place : null;
+  return isPass(event) ? { place, at: String(event.data.next_pass_at) } : store.failedChecks.onBranch.endWithoutPassAt(place);
+}
+
+/** Whether an event may bring the first word of what failed inside a check: a new failure, or the names of one read later, but not once the failure ended. */
 const bringsNames = (store: Store, event: StoredEvent): boolean =>
-  event.type === "created" || ("failures" in event.data && !store.history(event.recordId).some((each) => isPass(each) && each.id < event.id));
+  event.type === "created" || ("failures" in event.data && !store.history(event.recordId).some((each) => isEnd(each) && each.id < event.id));
 
-/** The events of a base branch's failures that tell of a failure, not of a pass. */
-const failureEvents = (store: Store, failures: readonly FailedCheck[]): StoredEvent[] => failures.flatMap(({ id }) => store.history(id)).filter((event) => !isPass(event));
+/** The events of a base branch's failures that tell of a failure, not of its end. */
+const failureEvents = (store: Store, failures: readonly FailedCheck[]): StoredEvent[] => failures.flatMap(({ id }) => store.history(id)).filter((event) => !isEnd(event));
 
 /**
  * The events that an event of a failure on a base branch makes news, by what was told of its check, past failures left out, in the order of the
@@ -519,7 +525,7 @@ const failureEvents = (store: Store, failures: readonly FailedCheck[]): StoredEv
  * the one that still stands any event. A later failure is news for a failed test that nothing told in the stretch had named. A stretch that is kept
  * quiet counts as none, but one that was told stays told, whatever is read since. A pass is the one after the last stretch that counts, when the planner still
  * holds the check for red: a failure was told, and no pass after it. When that pass was read while a later stretch still counted, the pass of the later one is told.
- * What comes before a pass that was told is over. An event given to a session once is news to each it was given to, whatever the record holds since.
+ * A pass is told of no stretch while one that counts stands, as it may be newer than that pass where their order is not known. That the check no longer runs ends a stretch as a pass does. What comes before an end that was told is over. An event given to a session once is news to each it was given to, whatever the record holds since.
  */
 function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { read, routed }: FailureTelling): StoredEvent[] {
   if (givenAmong(store, [event]).length > 0) return [event];
@@ -529,16 +535,18 @@ function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { 
   const events = failures.flatMap(({ id }) => store.history(id));
   const given = givenAmong(store, events);
   const told = [...given, ...events.filter(({ id }) => routed.has(id))];
-  const isOver = (failure: FailedCheck): boolean => told.some((each) => isPass(each) && compareOnBranch(passPosition(each), positionOf(failure)) > 0);
-  const isTold = (failure: FailedCheck): boolean => !isOver(failure) && told.some((each) => !isPass(each) && each.recordId === failure.id);
+  const isOver = (failure: FailedCheck): boolean => told.some((each) => isEnd(each) && compareOnBranch(endPosition(store, each), positionOf(failure)) > 0);
+  const isTold = (failure: FailedCheck): boolean => !isOver(failure) && told.some((each) => !isEnd(each) && each.recordId === failure.id);
   const counts = ({ failures, isQuiet }: (typeof stretches)[number]): boolean => !isQuiet || failures.some(isTold);
 
   const news: StoredEvent[] = [];
   const own = stretches.find((each) => each.failures.some(({ id }) => id === check.id));
-  const shown = own !== undefined && !isPass(event) && (event.type === "created" || ("last_pass_commit" in event.data && own.pass === null)) ? [own] : [];
-  for (const stretch of new Set([...shown, ...stretches.slice(-1).filter(({ pass }) => pass === null)])) {
+  const shown = own !== undefined && !isEnd(event) && (event.type === "created" || ("last_pass_commit" in event.data && own.end === null)) ? [own] : [];
+  for (const stretch of new Set([...shown, ...stretches.slice(-1).filter(({ end }) => end === null)])) {
     const first = stretch.failures.find((failure) => !isOver(failure));
     if (first === undefined || !counts(stretch) || stretch.failures.some(isTold)) continue;
+    // An older failure that was told and ends later, as its order to this stretch's pass is not known, already holds the check for red.
+    if (stretches.slice(stretches.indexOf(stretch) + 1).some((later) => later.failures.some((failure) => isTold(failure) && compareOnBranch(positionOf(failure), positionOf(first)) < 0))) continue;
     // A planner that holds the check for red already hears of a stretch parted from the told one only with its first failure, but of one that was quiet always.
     const isBegun = stretch === own && shown.length > 0 && first.id === check.id;
     const wasQuiet = (stretch.flaky?.times ?? 0) >= FLAKY_QUIET_FROM;
@@ -547,10 +555,11 @@ function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { 
     news.push(began);
     told.push(began);
   }
-  if (isPass(event)) {
+  if (isEnd(event)) {
     const last = stretches.findLastIndex(counts);
-    const ends = last === -1 || stretches[last]!.pass === null ? [] : stretches.slice(last).flatMap(({ pass }) => pass ?? []);
-    return !isOver(check) && failures.some(isTold) && ends.some((pass) => compareOnBranch(passPosition(event), pass) === 0) ? [...news, event] : news;
+    const ends = last === -1 || stretches[last]!.end === null ? [] : stretches.slice(last).flatMap(({ end }) => end ?? []);
+    // A past failure is told of nowhere, and one that was told has the same end.
+    return own !== undefined && !isOver(check) && failures.some(isTold) && ends.some((end) => compareOnBranch(endPosition(store, event), end) === 0) ? [...news, event] : news;
   }
   if (own === undefined || !bringsNames(store, event) || isOver(check) || isTold(check) || !own.failures.some(isTold)) return news;
   // Names are read in any order, so a later failure may have been told with a name before this one's were read.
@@ -561,36 +570,36 @@ function baseBranchNews(store: Store, event: StoredEvent, check: FailedCheck, { 
   return (newFailures ?? []).some((name) => !toldNames.has(name)) ? [...news, event] : news;
 }
 
-/** The sessions, by the newest that carries each on, that a pass on a base branch is news to: of all that each knows of the check, the last before that pass is a failure, and nothing after it is one. */
-export function hearingPass(store: Store, event: StoredEvent): Set<string> {
-  const at = passPosition(event);
+/** The sessions, by the newest that carries each on, that the end of a failure on a base branch is news to: of all that each knows of the check, the last before that end is a failure, and nothing after it is one. */
+export function hearingEnd(store: Store, event: StoredEvent, groups: WorkflowGroups): Set<string> {
+  const at = endPosition(store, event);
   const failures = store.failedChecks.tellableStretches(event.recordId).flatMap((each) => each.failures);
-  const events = failures.flatMap((failure) => store.history(failure.id).map((each) => ({ event: each, isPass: isPass(each), position: isPass(each) ? passPosition(each) : positionOf(failure) })));
+  const events = failures.flatMap((failure) => store.history(failure.id).map((each) => ({ event: each, isEnd: isEnd(each), position: isEnd(each) ? endPosition(store, each) : positionOf(failure) })));
   const given = new Set(givenAmong(store, events.map((each) => each.event)).map(({ id }) => id));
   const known = new Map<string, { isRed: boolean; isLater: boolean }>();
   for (const each of events.filter((each) => given.has(each.event.id) && each.event.id !== event.id).toSorted((a, b) => compareOnBranch(a.position, b.position))) {
     const isLater = compareOnBranch(each.position, at) > 0;
-    for (const session of knowingOf(store, each.event)) {
+    for (const session of knowingOf(store, each.event, groups)) {
       const held = known.get(session) ?? { isRed: false, isLater: false };
-      known.set(session, isLater ? { ...held, isLater: held.isLater || !each.isPass } : { ...held, isRed: !each.isPass });
+      known.set(session, isLater ? { ...held, isLater: held.isLater || !each.isEnd } : { ...held, isRed: !each.isEnd });
     }
   }
   return new Set([...known].filter(([, { isRed, isLater }]) => isRed && !isLater).map(([session]) => session));
 }
 
-/** Whether an event tells that a check passes again on a base branch. */
-export const isBasePass = (store: Store, event: StoredEvent): boolean => event.recordKind === "failed_check" && isPass(event) && store.getFailedCheck(event.recordId)?.ranOn === "base_branch";
+/** Whether an event tells of the end of a failure on a base branch. */
+export const isBaseEnd = (store: Store, event: StoredEvent): boolean => event.recordKind === "failed_check" && isEnd(event) && store.getFailedCheck(event.recordId)?.ranOn === "base_branch";
 
 /** The failures that began what was told of each red stretch that still stands and that the session knows nothing of. */
-export function unheardFailures(store: Store, session: string): Change[] {
+export function unheardFailures(store: Store, session: string, groups: WorkflowGroups): Change[] {
   const standing = store.failedChecks.redNotGivenTo(session).flatMap((id) => {
     const last = store.failedChecks.tellableStretches(id).at(-1);
-    return last === undefined || last.pass !== null ? [] : [last.failures];
+    return last === undefined || last.end !== null ? [] : [last.failures];
   });
   return [...new Map(standing.map((failures) => [failures[0]!.id, failures])).values()].flatMap((failures) => {
     const given = givenAmong(store, failureEvents(store, failures)).toSorted((a, b) => (a.id < b.id ? -1 : 1));
     const own = store.sessions.newestOf(session);
-    return given.length === 0 || given.some((event) => knowingOf(store, event).has(own)) ? [] : [{ event: given[0]!, data: given[0]!.data, words: [] }];
+    return given.length === 0 || given.some((event) => knowingOf(store, event, groups).has(own)) ? [] : [{ event: given[0]!, data: given[0]!.data, words: [] }];
   });
 }
 
@@ -614,8 +623,12 @@ function failedCheckNamed({ id, name, conclusion, failures }: FailedCheck): stri
 /** A failed check's page in a line. */
 const checkLink = ({ url }: FailedCheck): string => (url === null ? "no link" : quoted(url, LINK_MAX));
 
-/** The later pass of a failed check as the end of a phrase; nothing when none is read. */
-const passedSince = ({ nextPass }: FailedCheck): string => (nextPass === null ? "" : `, passed since on commit ${quoted(nextPass.commit)}`);
+/** That checks which failed on a base branch ran on none of the later commits read: what was seen, as they may run rarely. */
+const notRun = (store: Store, checks = 1): string => `not run on the commits read after ${checks === 1 ? "its last failure" : "their last failures"}, at least ${store.failedChecks.onBranch.goneAfterCommits}`;
+
+/** How a failure ended as the end of a phrase: the later pass of its check, or on a base branch that it no longer runs; nothing when neither is read. */
+const endedSince = (store: Store, { nextPass, noPass, ranOn }: FailedCheck): string =>
+  nextPass !== null ? `, passed since on commit ${quoted(nextPass.commit)}` : ranOn === "base_branch" && noPass ? `, ${notRun(store)}` : "";
 
 /** That a red stretch looks flaky, as the end of a phrase; nothing for one that does not. */
 const looksFlaky = (stretch: JudgedStretch | undefined): string =>
@@ -628,8 +641,8 @@ const looksFlaky = (stretch: JudgedStretch | undefined): string =>
 function checkWords(store: Store, attempts: readonly FailedCheck[], withheld: boolean, isLate: boolean): { what: string; since: string } {
   const check = attempts.at(-1)!;
   const stretch = check.ranOn === "base_branch" ? store.failedChecks.tellableStretches(check.id).find(({ failures }) => failures.some(({ id }) => id === check.id)) : undefined;
-  const stillFails = isLate && stretch?.pass === null ? ", still fails" : "";
-  const since = `${passedSince(check)}${stillFails}${check.ranOn === "base_branch" ? looksFlaky(stretch) : cameBack(store, check)}`;
+  const stillFails = isLate && stretch?.end === null ? ", still fails" : "";
+  const since = `${endedSince(store, check)}${stillFails}${check.ranOn === "base_branch" ? looksFlaky(stretch) : cameBack(store, check)}`;
   if (withheld) return { what: `failed check ${check.id}: ${quoted(check.conclusion)}`, since };
   const told = new Set(givenAmong(store, failureEvents(store, stretch?.failures ?? [])).map(({ recordId }) => recordId));
   const states = attempts.map(({ id }) => store.failedChecks.redStretchOf(id, told) ?? { isFirst: true, newFailures: null });
@@ -639,16 +652,24 @@ function checkWords(store: Store, attempts: readonly FailedCheck[], withheld: bo
   return { what: isLater ? `${failedCheckNamed({ ...check, failures: null })} again, now also in ${failuresNamed(newFailures)}` : failedCheckNamed({ ...check, failures }), since };
 }
 
+/** That the names of what failed were read for some of a base branch's failed checks and there are none, whatever each check is, so that a later failure cannot be told apart; nothing when there is no such check. */
+function withoutNames(byName: readonly (readonly FailedCheck[])[]): string {
+  const count = byName.filter((attempts) => attempts.every(({ ranOn, failures }) => ranOn === "base_branch" && failures?.length === 0)).length;
+  if (count === 0) return "";
+  const which = byName.length === 1 ? "" : count === byName.length ? " for any of these checks," : ` for ${count} of these ${byName.length} checks,`;
+  return `; tmb could not read which tests failed, if any,${which} so a later failure may go untold while this branch stays red`;
+}
+
 /** The attempts of each of these checks of one workflow, by its name, the newest last. */
 const attemptsByName = (checks: readonly FailedCheck[]): FailedCheck[][] =>
   [...Map.groupBy(new Map(checks.map((check) => [check.id, check])).values(), ({ name }) => name).values()].map((attempts) => attempts.toSorted((a, b) => compareOnBranch(positionOf(a), positionOf(b)) || (a.id < b.id ? -1 : 1)));
 
-/** Where a failure ran as its line starts, and for a merge queue's commit that a stranger's pull request is in, that no name is given: the stranger may have chosen the check's and its tests'. */
-function placeOf(store: Store, check: FailedCheck, logins: LoginsByRepo): { on: string; withheld: string } {
+/** Where these failures of one place ran as their line starts, in a merge queue with the pull requests of each, as one claim can hold checks whose pull requests differ since, and for a merge queue's commit that a stranger's pull request is in, that no name is given: the stranger may have chosen the check's and its tests'. */
+function placeOf(store: Store, checks: readonly [FailedCheck, ...FailedCheck[]], logins: LoginsByRepo): { on: string; withheld: string } {
+  const [check] = checks;
   if (check.ranOn === "base_branch") return { on: baseBranchNamed(store, check), withheld: "" };
   if (check.ranOn === "pull_request") return { on: pullRequestNamed(store, check.pullRequestId!), withheld: "" };
-  const concerned = pullRequestsConcerned(store, check);
-  const all = [...concerned, ...store.failedChecks.pullRequestsTiedTo(check.id).filter((id) => !concerned.includes(id))];
+  const all = [...new Set([...checks.flatMap((each) => pullRequestsConcerned(store, each)), ...checks.flatMap(({ id }) => store.failedChecks.pullRequestsTiedTo(id))])];
   const more = all.length - PULL_REQUESTS_MAX;
   const on = `${all.slice(0, PULL_REQUESTS_MAX).map((id) => pullRequestNamed(store, id)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
   const stranger = all.filter((id) => store.mirror.rowOf("pull_request", id)?.link_source !== "tmb").map((id) => strangerOf(store, "pull_request", id, logins)).find((writer) => writer !== null);
@@ -661,15 +682,15 @@ function sharedLink(store: Store, checks: readonly FailedCheck[]): string {
   return run === null ? checkLink(checks[0]!) : quoted(run, LINK_MAX);
 }
 
-/** The new failures of one check, or of several of one workflow on one commit at one place, as a line, `late` those that still fail and were given to the reader after others: where, each check or the first of them and how many, however many attempts of one failed, the commit and link, on a base branch what they may come from, and when the last was read. */
+/** The new failures of one check, or of several of one workflow on one commit at one place, as a line, `late` those that still fail and were given to the reader after others: where, each check or the first of them and how many, however many attempts of one failed, the commit and link, on a base branch for how many no failed test could be read and what they may come from, and when the last was read. */
 function failuresLine(store: Store, events: readonly StoredEvent[], logins: LoginsByRepo, late: ReadonlySet<string>): string {
   const byName = attemptsByName(events.map(({ recordId }) => store.getFailedCheck(recordId)!));
-  const checks = byName.map((attempts) => attempts.at(-1)!);
+  const checks = byName.map((attempts) => attempts.at(-1)!) as [FailedCheck, ...FailedCheck[]];
   const lateChecks = new Set(events.filter(({ id }) => late.has(id)).map(({ recordId }) => recordId));
-  const [first] = checks as [FailedCheck];
-  const { on, withheld } = placeOf(store, first, logins);
+  const [first] = checks;
+  const { on, withheld } = placeOf(store, checks, logins);
   const commit = `on ${first.ranOn === "merge_queue" ? "the merge queue's " : ""}commit ${quoted(first.headCommit)}`;
-  const end = `${first.ranOn === "base_branch" ? `; ${causesOf(store, checks)};` : ","} read by tmb's syncer at ${events.at(-1)!.at}`;
+  const end = `${withoutNames(byName)}${first.ranOn === "base_branch" ? `; ${causesOf(store, checks)};` : ","} read by tmb's syncer at ${events.at(-1)!.at}`;
   const words = byName.slice(0, GROUP_CHECKS_MAX).map((attempts) => checkWords(store, attempts, withheld !== "", attempts.some(({ id }) => lateChecks.has(id))));
   if (checks.length === 1) return `- ${on}: ${words[0]!.what}${withheld} ${commit}, ${checkLink(first)}${words[0]!.since}${end}`;
   const more = checks.length - words.length;
@@ -700,17 +721,17 @@ function causesOf(store: Store, checks: readonly FailedCheck[]): string {
   return `${whose}${passWords}; ${causes}`;
 }
 
-/** What the pass of one check ends: the failure told first of its red stretch, or when that was kept quiet of the last one told before it, and how many others of that stretch passed since; one that holds no pass itself is not counted. */
+/** What the pass of one check, or that it no longer runs, ends: the failure told first of its red stretch, or when that was kept quiet of the last one told before it, and how many others of that stretch ended with it; one that holds no end itself is not counted. */
 function endedBy(store: Store, check: FailedCheck): { ended: FailedCheck; others: number } {
-  const hasPassed = ({ nextPass }: FailedCheck): boolean => nextPass !== null;
+  const hasEnded = ({ nextPass, noPass }: FailedCheck): boolean => nextPass !== null || noPass;
   const isTold = (failure: FailedCheck): boolean => givenAmong(store, failureEvents(store, [failure])).length > 0;
   const stretches = store.failedChecks.tellableStretches(check.id);
   const at = stretches.findIndex(({ failures }) => failures.some(({ id }) => id === check.id));
   const own = stretches[at]!;
   const { failures } = own.isQuiet ? (stretches.slice(0, at + 1).findLast((stretch) => stretch.failures.some(isTold)) ?? own) : own;
-  const passed = failures.filter(hasPassed);
+  const passed = failures.filter(hasEnded);
   const ended = passed.find(isTold) ?? failures.find(isTold) ?? passed[0]!;
-  return { ended, others: store.failedChecks.failuresOfStretch(ended.id).filter((each) => hasPassed(each) && each.id !== ended.id).length };
+  return { ended, others: store.failedChecks.failuresOfStretch(ended.id).filter((each) => hasEnded(each) && each.id !== ended.id).length };
 }
 
 /** How many other checks of these checks' workflow, by name, still fail on their base branch, those that only a past failure holds red included. */
@@ -718,26 +739,27 @@ function stillFailing(store: Store, checks: readonly FailedCheck[]): number {
   const { id, branch, workflow } = checks[0]!;
   const names = new Set(checks.map(({ name }) => name));
   const others = store.failedChecks.unendedBaseFailures({ remote: store.failedChecks.remoteOf(id)!, branch: branch! }).filter((each) => each.workflow === workflow && !names.has(each.name));
-  return [...new Map(others.map((each) => [each.name, each.id])).values()].filter((each) => (store.failedChecks.tellableStretches(each).at(-1)?.pass ?? null) === null).length;
+  return [...new Map(others.map((each) => [each.name, each.id])).values()].filter((each) => (store.failedChecks.tellableStretches(each).at(-1)?.end ?? null) === null).length;
 }
 
-/** The passes that end the red stretches of one check, or of several of one workflow on one commit, as a line: the base branch, the check or how many, the commit of the pass, the failures ended with a link, how many of the workflow's still fail, and when the last was read. */
-function passesLine(store: Store, events: readonly StoredEvent[]): string {
-  const newest = events.toSorted((a, b) => compareOnBranch(passPosition(a), passPosition(b))).map(({ recordId }) => store.getFailedCheck(recordId)!);
+/** The passes that end the red stretches of one check, or of several of one workflow on one commit, or that these checks no longer run, as a line: the base branch, the check or how many, the commit of the pass or what was seen, the failures ended with a link, how many of the workflow's still fail, and when the last was read. */
+function endsLine(store: Store, events: readonly StoredEvent[]): string {
+  const newest = events.toSorted((a, b) => compareOnBranch(endPosition(store, a), endPosition(store, b))).map(({ recordId }) => store.getFailedCheck(recordId)!);
   const checks = [...new Map(newest.map((check) => [check.name, check])).values()];
   const [first] = checks as [FailedCheck];
   const ends = checks.map((check) => endedBy(store, check));
-  const [commit, read] = [quoted(events[0]!.data.next_pass_commit), `read by tmb's syncer at ${events.at(-1)!.at}`];
-  if (checks.length === 1) {
+  const isOne = checks.length === 1;
+  const [how, read] = [isGone(events[0]!) ? `${isOne ? "has" : "have"} ${notRun(store, checks.length)}, and no pass was seen` : `${isOne ? "passes" : "pass"} again on commit ${quoted(events[0]!.data.next_pass_commit)}`, `read by tmb's syncer at ${events.at(-1)!.at}`];
+  if (isOne) {
     const { ended, others } = ends[0]!;
     const also = others === 0 ? "" : `, and ${others} other ${others === 1 ? "failure" : "failures"} of it since the last pass`;
-    return `- ${baseBranchNamed(store, first)}: the check ${quoted(first.name)} passes again on commit ${commit}; that ends failed check ${ended.id}, ${checkLink(ended)}${also}; ${read}`;
+    return `- ${baseBranchNamed(store, first)}: the check ${quoted(first.name)} ${how}; that ends failed check ${ended.id}, ${checkLink(ended)}${also}; ${read}`;
   }
   const named = ends.slice(0, GROUP_CHECKS_MAX).map(({ ended }) => `${ended.id} ${quoted(ended.name)}`);
   const more = ends.reduce((sum, { others }) => sum + 1 + others, 0) - named.length;
   const failing = stillFailing(store, checks);
   const red = failing === 0 ? "" : `; ${failing} other ${failing === 1 ? "check" : "checks"} of that workflow still ${failing === 1 ? "fails" : "fail"} there`;
-  return `- ${baseBranchNamed(store, first)}: ${checks.length} checks of the workflow ${quoted(first.workflow)} pass again on commit ${commit}${red}; that ends failed checks ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}, ${sharedLink(store, ends.map(({ ended }) => ended))}; ${read}`;
+  return `- ${baseBranchNamed(store, first)}: ${checks.length} checks of the workflow ${quoted(first.workflow)} ${how}${red}; that ends failed checks ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}, ${sharedLink(store, ends.map(({ ended }) => ended))}; ${read}`;
 }
 
 /** The failed checks the record holds on the event's head commit, which its line names or counts. */
@@ -782,7 +804,7 @@ type Told = readonly [Change, ...Change[]];
 function lineOf(store: Store, changes: Told, logins: LoginsByRepo, late: ReadonlySet<string> = new Set()): string {
   const events = changes.map(({ event }) => event);
   if (events[0]!.recordKind !== "failed_check") return changeLine(store, changes[0], logins);
-  return isPass(events[0]!) ? passesLine(store, events) : failuresLine(store, events, logins, late);
+  return isEnd(events[0]!) ? endsLine(store, events) : failuresLine(store, events, logins, late);
 }
 
 /**
@@ -1011,19 +1033,13 @@ type Unit = { changes: Told; shared: string };
 /** The changes line by line, each line where its first change stood: those of one workflow's checks on one commit at one place are one, when the same request, or none, holds them and the line's ending is true for all of them. */
 function unitsOf(store: Store, changes: readonly Change[], own: ReadonlyMap<string, Delivery>): Unit[] {
   const deliveries = Map.groupBy(store.deliveries.ofEvents(changes.map(({ event }) => event.id)), ({ eventId }) => eventId);
-  const groups = new Map<string, { group: string; requests: ReadonlyMap<string, Message> }>();
+  const groups = new WorkflowGroups(store);
   const ended = changes.map((change) => {
     const { event } = change;
-    if (!groups.has(event.id)) {
-      const ids = eventsOfWorkflow(store, event);
-      const held = { group: ids[0]!, requests: requestsOfGroup(store, ids) };
-      for (const id of [event.id, ...ids]) groups.set(id, held);
-    }
-    const { group, requests } = groups.get(event.id)!;
-    const request = requests.get(event.id) ?? null;
+    const request = groups.requestAbout(event);
     const mine = own.get(event.id)!;
     const all = deliveries.get(event.id) ?? [];
-    return { change, mine, all, request, key: JSON.stringify([group, request?.id ?? null, endingOf(mine, all)]) };
+    return { change, mine, all, request, key: JSON.stringify([groups.lineKey(event), request?.id ?? null, endingOf(mine, all)]) };
   });
   return [...Map.groupBy(ended, ({ key }) => key).values()].map((alike) => {
     const [first, ...others] = alike;

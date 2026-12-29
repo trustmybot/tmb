@@ -595,6 +595,13 @@ describe("the Runs & Gates page", () => {
     });
   });
 
+  test("Ended as offers a check that no longer runs on its base branch apart from one closed while failing", () => {
+    const all = runsAndChecks([], [], [remoteCheck("c4", "lint", "closed", null), { ...remoteCheck("c5", "lint", "closed", null), ran_on: "base_branch", branch: "dev", pull_request_id: null, pull_request_url: null }]);
+    expect(facets.facetOptions(all, fields, {}, fields.find((f) => f.key === "ended_as")!).map((o) => [o.name, o.count])).toEqual([["Closed while failing", 1], ["No longer runs", 1]]);
+    expect(ids(facets.applyFilters(all, fields, { ended_as: ["gone"] }))).toEqual(["remote_check:c5"]);
+    expect(ids(facets.applyFilters(all, fields, { ended_as: ["closed"] }))).toEqual(["remote_check:c4"]);
+  });
+
   test("Ended as offers each ending in words and keeps only remote checks, which the run filters never count", () => {
     const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
     const options = (key: string) => facets.facetOptions(all, fields, {}, fields.find((f) => f.key === key)!).map((o) => [o.name, o.count]);

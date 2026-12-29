@@ -334,7 +334,7 @@ test("each way a failed check ended, and one not known yet, has its own words an
   const shared = path.join(REPO_ROOT, "src", "dashboard", "web", "shared");
   const { endingStatus } = await import(path.join(shared, "remoteChecks.tsx"));
   const { STATUS } = await import(path.join(shared, "status.ts"));
-  const words: Record<FailedCheckEnding, string> = { fixed: "fixed", rerun: "passed on a rerun", merged_red: "merged while failing", closed: "closed while failing", open: "still failing" };
+  const words: Record<FailedCheckEnding | "gone", string> = { fixed: "fixed", rerun: "passed on a rerun", merged_red: "merged while failing", closed: "closed while failing", open: "still failing", gone: "no longer runs" };
   const looks = [...Object.keys(words), null].map((ending) => STATUS[endingStatus(ending)]);
   expect(looks.map((look) => look?.word)).toEqual([...Object.values(words), "not known yet"]);
   expect(new Set(looks.map((look) => look.icon)).size).toBe(looks.length);
@@ -355,6 +355,25 @@ describe("a failure on a base branch or in a merge queue", () => {
     const [queue, base] = queries.failedChecks(300);
     return { ...made, queue: queue!, base: base! };
   };
+
+  test("whose check no longer runs on the base branch is kept and counted apart from one closed unmerged", () => {
+    const { pullRequest } = branch(2, ["bbb"]);
+    const closed = fail(pullRequest, "lint", "bbb", ended(3));
+    store.mirror.updateMirrored(SYNCER, "pull_request", pullRequest, { remote_id: "R2", state: "closed" });
+    store.failedChecks.recordPasses(SYNCER, closed, { nextPass: null, lastPass: null, noPass: true });
+    failures();
+    const base = queries.failedChecks(300).find(({ ran_on: ranOn }) => ranOn === "base_branch")!;
+    store.failedChecks.endWithoutPass(SYNCER, [base.id]);
+    const listed = (endedAs: string) => {
+      const params = new URLSearchParams(`ended_as=${endedAs}`);
+      return queries.runList({ filters: parseRunFilters(params), sort: parseRunSort(params), offset: 0 }).rows.map(({ row }) => row.id);
+    };
+    expect([listed("gone"), listed("closed")]).toEqual([[base.id], [closed]]);
+    const params = new URLSearchParams("kind=remote_check");
+    const { offered } = queries.runList({ filters: parseRunFilters(params), sort: parseRunSort(params), offset: 0 });
+    expect(offered.flatMap(({ ending, status }) => (ending === "gone" || ending === "closed" ? [[ending, status]] : [])).sort()).toEqual([["closed", "check_closed"], ["gone", "check_gone"]]);
+    expect(quality("2099-01-01", "2099-01-01").remoteFailures.endings).toEqual(expect.arrayContaining([{ ending: "closed", failed: 1, passedReview: 0 }, { ending: "gone", failed: 1, passedReview: 1 }]));
+  });
 
   test("is on the lists and its tasks' pages with where it ran, its pull requests and its commit's page", () => {
     const { tasks, pullRequest, queue, base } = failures();

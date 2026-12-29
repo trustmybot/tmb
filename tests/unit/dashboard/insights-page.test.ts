@@ -969,6 +969,13 @@ describe("failed remote checks", () => {
     expect(m.remarks[1]).toContain("gives no failure rate");
   });
 
+  test("a check that no longer runs is drawn and listed apart from one closed while failing, and changes no other ending's look", () => {
+    const withGone = remoteFailures({ ...quality, remoteFailures: { ...quality.remoteFailures, endings: [...quality.remoteFailures.endings, { ending: "gone", failed: 2, passedReview: 1 }] } });
+    expect(ended(withGone.endings.all)).toEqual([["fixed", 9], ["still failing", 1], ["closed while failing", 1], ["not known yet", 1], ["no longer runs", 2]]);
+    expect(withGone.table.rows.at(-1)).toEqual(["Failed remote checks that our review had passed: no longer runs", 1, 2, "50%", "none"]);
+    expect(withGone.endings.all.segments.slice(0, -1)).toEqual(remoteFailures(quality).endings.all.segments);
+  });
+
   test("the card's control shows all failures or only those our review had passed, an ending keeping its look", () => {
     const m = remoteFailures(quality);
     expect(ended(m.endings.passed_review)).toEqual([["fixed", 6], ["closed while failing", 1]]);

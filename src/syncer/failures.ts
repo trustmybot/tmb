@@ -2,7 +2,7 @@
 // job's log, or a code scan's alert titles, from the check run's annotations. Asked for after the failed checks,
 // one at a time, each kept as soon as it is read. A failure that gives no answer stays unread and goes behind the
 // others, so it costs them nothing. A log is read and let go, never stored.
-import { type FailedCheck, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, type Store } from "../engine/index.ts";
+import { type FailedCheck, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, OUTSIDE_ANY_TEST, type Store } from "../engine/index.ts";
 import { keepPending, pendingOf } from "./failed-checks.ts";
 import { syncerActor } from "./fold.ts";
 import { ANNOTATIONS_QUERY, GRAPHQL_PATH, jobLogPath, type Repo, remoteName } from "./github.ts";
@@ -23,8 +23,9 @@ const COLOUR_CODES = /\u001B\[[0-9;:?]*[ -/]*[@-~]/g;
 const BUN_FAILED = /^\(fail\) (.+?)(?: \[[\d.]+ ?[a-zµ]+\])?$/;
 /** Rust's line for a failed test. */
 const RUST_FAILED = /^test (.+) \.\.\. FAILED$/;
-/** What Bun prints for a failure outside any test, such as a hook at the top of a file: it names nothing. */
+/** What Bun prints for a failure outside any test: in place of a name when a hook at the top of a file fails, and as a line of its own for an error such as one while a file loads. */
 const BUN_UNNAMED = "(unnamed)";
+const BUN_BETWEEN_TESTS = "# Unhandled error between tests";
 
 /** The names as the record keeps them: on one line, cut to length, each once, in their order. */
 function namesKept(names: readonly string[]): string[] {
@@ -32,15 +33,17 @@ function namesKept(names: readonly string[]): string[] {
   return [...new Set(kept.filter((name) => name !== ""))].slice(0, FAILURE_NAMES_MAX);
 }
 
-/** The names of the failed tests a job's log gives, in Bun's or Rust's words; empty when it gives none. */
+/** The names of the failed tests a job's log gives, in Bun's or Rust's words, after OUTSIDE_ANY_TEST when something failed outside them, so that no cut loses it; empty when it gives neither. */
 export function failedTestsIn(log: string): string[] {
   const names: string[] = [];
+  let isOutside = false;
   for (const raw of log.split("\n")) {
     const line = raw.replace(LOG_TIME, "").replace(COLOUR_CODES, "").trimEnd();
     const name = (BUN_FAILED.exec(line) ?? RUST_FAILED.exec(line))?.[1];
-    if (name !== undefined && name !== BUN_UNNAMED) names.push(name);
+    if (line === BUN_BETWEEN_TESTS || name === BUN_UNNAMED) isOutside = true;
+    else if (name !== undefined) names.push(name);
   }
-  return namesKept(names);
+  return namesKept(isOutside ? [OUTSIDE_ANY_TEST, ...names] : names);
 }
 
 /** What one ask gave: the names, empty when they can no longer be read, or why there was no answer. */

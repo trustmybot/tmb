@@ -10,6 +10,11 @@ import type { FailedCheckEnding, FailedCheckPlace } from "./values.ts";
 export const FAILURE_NAME_CHARS_MAX = 300;
 /** The most names one failed check keeps, the first in its log: a check with this many may have failed in more. */
 export const FAILURE_NAMES_MAX = 100;
+/**
+ * Stands first among those names when something failed outside any test, such as an error while a test file loads. It says nothing of what failed,
+ * so it counts as never seen before: a red stretch with it neither looks flaky nor makes a later one look so, and two failures never share it.
+ */
+export const OUTSIDE_ANY_TEST = "(outside any test)";
 
 /** One failed attempt of a check, as the remote gives it. */
 export type NewFailedCheck = {
@@ -31,6 +36,12 @@ export type NewFailedCheck = {
   /** Set when what failed inside it is known without an ask, as for a commit status, which names nothing; else it is read later. */
   failures?: readonly string[];
 };
+
+/**
+ * On how many commits after its newest failure a check of a base branch must be seen not to have run before it counts as gone: enough that one a path
+ * filter skips on a few commits does not, and few enough to be reached where merge commits bring the commits of their pull requests into the history read.
+ */
+const GONE_AFTER_COMMITS = 10;
 
 /** A base branch of a repository on a remote, named by the remote's text, host/owner/name. */
 export type RemoteBranch = { remote: string; branch: string };
@@ -56,6 +67,10 @@ export type BranchPass = CheckPass & { place: number | null };
 export const compareOnBranch = (a: BranchPosition, b: BranchPosition): number => (a.place ?? 0) - (b.place ?? 0) || Date.parse(a.at ?? EARLIEST) - Date.parse(b.at ?? EARLIEST);
 const EARLIEST = new Date(0).toISOString();
 
+/** Where a red stretch ends that no pass ended, as its check no longer runs: right after its last failure, on the commit at this place. */
+const endWithoutPassAt = (place: number | null): BranchPosition => ({ place, at: LATEST });
+const LATEST = new Date(8.64e15).toISOString();
+
 /** The passes of these next to a result on a base branch: the first after it, and the last before it. */
 export function passesAroundOnBranch<Pass extends BranchPosition>(result: BranchPosition, passes: readonly Pass[]): { nextPass: Pass | null; lastPass: Pass | null } {
   let nextPass: Pass | null = null;
@@ -68,7 +83,7 @@ export function passesAroundOnBranch<Pass extends BranchPosition>(result: Branch
   return { nextPass, lastPass };
 }
 
-/** The passes of the same check around a failure, on the same pull request or base branch; the next one after a merge queue's is on the commit that merged. `noPass`: the pull request, or each of a merge queue's, had ended when they were read, and none came after the failure. */
+/** The passes of the same check around a failure, on the same pull request or base branch; the next one after a merge queue's is on the commit that merged. `noPass`: the pull request, or each of a merge queue's, had ended when they were read, and none came after the failure; on a base branch, that the check did not run on the newest commits read since. */
 export type PassesAround = { nextPass: CheckPass | null; lastPass: CheckPass | null; noPass: boolean };
 
 export type FailedCheck = Omit<NewFailedCheck, "past" | "failures" | "workflow"> &
@@ -81,7 +96,7 @@ export type FailedCheck = Omit<NewFailedCheck, "past" | "failures" | "workflow">
     pullRequestId: string | null;
     /** The base branch it ran on, or that its merge queue merges into; null for one on a pull request. */
     branch: string | null;
-    /** The places on the base branch (BranchPosition) of its commit and of those of its next and last pass; null where not known, and for one that ran elsewhere. */
+    /** The places on the base branch (BranchPosition) of its commit and of those of its next and last pass; null where not known, and for one that ran elsewhere. With `noPass` on a base branch the next one's is that of the last failure of its red stretch. With no next pass and no `noPass` it is that of the newest commit whose order to this failure is not known (recordUnordered). */
     commitPlace: number | null;
     nextPassPlace: number | null;
     lastPassPlace: number | null;
@@ -94,18 +109,19 @@ export type FailedCheck = Omit<NewFailedCheck, "past" | "failures" | "workflow">
 /**
  * Another pull request, or a red stretch of a base branch, on which the same check failed the same way (repeatsOf); its newest such failure.
  * One of them is null: `branch` for a pull request, `pullRequestUrl` for a base branch. `ending` is
- * null when that pull request merged and its last read is still to come. `sharedFailures` are the names both hold.
+ * null when that pull request merged and its last read is still to come. `sharedFailures` are the names both hold, never OUTSIDE_ANY_TEST.
  */
 export type RepeatedFailure = { id: string; pullRequestUrl: string | null; branch: string | null; ending: FailedCheckEnding | null; endedAt: string | null; sharedFailures: string[] };
 
 /**
  * How a failed check ended, from its passes and the states of its pull requests: the one it ran on, or those a merge queue dropped with its
- * commit. A base branch does not end, so a failure there is open until the check passes. Null when the pull requests ended and the last read is
+ * commit. A base branch does not end, so a failure there is open until the check passes, or is found to run no more: that is `closed`. Null when the pull requests ended and the last read is
  * still to come; a merge queue's that all closed unmerged has none to come, as no commit of them merged.
  */
 export function endingOf(check: PassesAround & Pick<FailedCheck, "headCommit" | "ranOn">, pullRequestStates: readonly unknown[]): FailedCheckEnding | null {
   if (check.nextPass !== null) return check.nextPass.commit === check.headCommit ? "rerun" : "fixed";
-  if (check.ranOn === "base_branch" || pullRequestStates.includes("open")) return "open";
+  if (check.ranOn === "base_branch") return check.noPass ? "closed" : "open";
+  if (pullRequestStates.includes("open")) return "open";
   if (pullRequestStates.includes("merged")) return check.noPass ? "merged_red" : null;
   return pullRequestStates.length > 0 && (check.noPass || check.ranOn === "merge_queue") ? "closed" : null;
 }
@@ -117,8 +133,8 @@ export function endingOf(check: PassesAround & Pick<FailedCheck, "headCommit" | 
  */
 export type RedStretch = { isFirst: boolean; newFailures: string[] | null };
 
-/** A red stretch's failures in the order of their branch, and the first known pass after them, null while there is none. */
-export type RedStretchFailures = { failures: FailedCheck[]; pass: BranchPass | null };
+/** A red stretch's failures in the order of their branch, and the first known pass after them, null when there is none. `end` is where it ends, at that pass or as its check no longer runs; null while it stands. */
+export type RedStretchFailures = { failures: FailedCheck[]; pass: BranchPass | null; end: BranchPosition | null };
 
 /** How long before a red stretch began an earlier one may have ended to make it look flaky. */
 export const FLAKY_WITHIN_MS = 14 * DAY_MS;
@@ -141,25 +157,38 @@ export const passesHeldBy = ({ nextPass, nextPassPlace, lastPass, lastPassPlace 
   ...(lastPass === null ? [] : [{ ...lastPass, place: lastPassPlace }]),
 ];
 
-/** The red stretches of these failures on base branches, those of one check in the order of its branch: failures with the same first pass after them, of all the passes its failures hold, have none between them. */
+/**
+ * The first pass after a failure on a base branch: the one it holds, else the nearest of these, but for those on commits whose order to it is not known
+ * (recordUnordered).
+ */
+function firstPassAfter(failure: FailedCheck, passes: readonly BranchPass[]): BranchPass | null {
+  if (failure.nextPass !== null) return { ...failure.nextPass, place: failure.nextPassPlace };
+  const own = positionOf(failure);
+  const from = endWithoutPassAt(failure.nextPassPlace);
+  return passesAroundOnBranch(failure.nextPassPlace !== null && compareOnBranch(from, own) > 0 ? from : own, passes).nextPass;
+}
+
+/** The red stretches of these failures on base branches, those of one check in the order of their ends, the one that stands last: failures with the same first pass after them have none between them. Those that ended as their check no longer ran are one with none but each other. */
 function redStretches(failures: readonly FailedCheck[]): RedStretchFailures[] {
   return [...Map.groupBy(failures, ({ repoId, branch, workflow, name }) => JSON.stringify([repoId, branch, workflow, name])).values()].flatMap((held) => {
     const passes = held.flatMap(passesHeldBy);
-    const stretches: RedStretchFailures[] = [];
+    const stretches = new Map<string, RedStretchFailures>();
     for (const failure of held.toSorted((a, b) => compareOnBranch(positionOf(a), positionOf(b)) || (a.id < b.id ? -1 : 1))) {
-      const { nextPass: pass } = passesAroundOnBranch(positionOf(failure), passes);
-      const last = stretches.at(-1);
-      if (last !== undefined && (last.pass === null || pass === null ? last.pass === pass : compareOnBranch(last.pass, pass) === 0)) last.failures.push(failure);
-      else stretches.push({ failures: [failure], pass });
+      const pass = failure.noPass ? null : firstPassAfter(failure, passes);
+      const end = failure.noPass ? endWithoutPassAt(failure.nextPassPlace) : pass;
+      const key = end === null ? "" : `${end.place ?? 0} ${Date.parse(end.at!)}`;
+      const stretch = stretches.get(key);
+      if (stretch === undefined) stretches.set(key, { failures: [failure], pass, end });
+      else stretch.failures.push(failure);
     }
-    return stretches;
+    return [...stretches.values()].sort((a, b) => (a.end === null || b.end === null ? Number(a.end === null) - Number(b.end === null) : compareOnBranch(a.end, b.end)));
   });
 }
 
 /**
  * These stretches of one check, in the order of its branch, each judged by the ones before it. One looks flaky when the names of what failed are read
  * for each of its failures, none of which holds so many that more may be missing, and at least one earlier stretch that ended up to FLAKY_WITHIN_MS before it began names them all. One with no known pass
- * before it is no such earlier stretch, as nothing says when its failure came. Past failures count like any other.
+ * before it is no such earlier stretch, as nothing says when its failure came. One with OUTSIDE_ANY_TEST neither looks flaky nor is such an earlier stretch. Past failures count like any other.
  */
 function judged(stretches: readonly RedStretchFailures[]): JudgedStretch[] {
   const [opening] = stretches;
@@ -173,9 +202,9 @@ function judged(stretches: readonly RedStretchFailures[]): JudgedStretch[] {
   return stretches.map((stretch, at) => {
     const { failures } = stretch;
     const began = failures[0]!.endedAt;
-    const isNamed = failures.every((failure) => failure.failures !== null && failure.failures.length > 0 && failure.failures.length < FAILURE_NAMES_MAX);
+    const isNamed = !known[at]!.names.has(OUTSIDE_ANY_TEST) && failures.every((failure) => failure.failures !== null && failure.failures.length > 0 && failure.failures.length < FAILURE_NAMES_MAX);
     const isAlike = (earlier: (typeof known)[number]): boolean => {
-      if (began === null || earlier.began === null || earlier.ended === null) return false;
+      if (began === null || earlier.began === null || earlier.ended === null || earlier.names.has(OUTSIDE_ANY_TEST)) return false;
       const gap = Date.parse(began) - Date.parse(earlier.ended);
       return gap >= 0 && gap <= FLAKY_WITHIN_MS && [...known[at]!.names].every((name) => earlier.names.has(name));
     };
@@ -263,8 +292,8 @@ export function copiedFrom(db: Database, table: "failed_checks" | "passed_checks
 }
 
 export class FailedCheckRepository {
-  /** The one order of a check's results on a base branch, for the syncer, which finds the passes by it. */
-  readonly onBranch = { compare: compareOnBranch, passesAround: passesAroundOnBranch, passesHeldBy };
+  /** The one order of a check's results on a base branch, for the syncer, which finds the passes by it, and what planners are told of a check that no longer runs there. */
+  readonly onBranch = { compare: compareOnBranch, passesAround: passesAroundOnBranch, passesHeldBy, endWithoutPassAt, goneAfterCommits: GONE_AFTER_COMMITS };
 
   constructor(private readonly log: EventLog) {}
 
@@ -417,9 +446,24 @@ export class FailedCheckRepository {
     return rows.map(toFailedCheck);
   }
 
-  /** The failures on a base branch with no later pass known. */
+  /** The failures on a base branch with no later pass known, but for those whose check no longer runs. */
   unendedBaseFailures(on: RemoteBranch): FailedCheck[] {
-    return this.baseFailures(on).filter(({ nextPass }) => nextPass === null);
+    return this.baseFailures(on).filter(({ nextPass, noPass }) => nextPass === null && !noPass);
+  }
+
+  /** Ends failures of one check on a base branch, all those that stand, as the check no longer runs there: no pass of it is known. */
+  endWithoutPass(actor: Actor, ids: readonly string[]): void {
+    this.log.transaction(() => {
+      const places = ids.map((id) => this.getFailedCheck(id)!).map(({ commitPlace, nextPassPlace }) => Math.max(commitPlace ?? 0, nextPassPlace ?? 0));
+      for (const id of ids) this.log.update(actor, "failed_check", id, { no_pass: 1, next_pass_place: Math.max(...places) });
+    });
+  }
+
+  /** Keeps that the order of a standing failure on a base branch to the commits up to the one at `place` is not known: no pass on those ends it. */
+  recordUnordered(actor: Actor, id: string, place: number): void {
+    this.log.transaction(() => {
+      if (this.getFailedCheck(id)!.nextPassPlace !== place) this.log.update(actor, "failed_check", id, { next_pass_place: place });
+    });
   }
 
   /** The failures on one remote's merge queues whose passes are still to be read: no later pass is known, and one of its pull requests is open, or merged and was not read since. */
@@ -475,12 +519,12 @@ export class FailedCheckRepository {
     return { isFirst: at === 0, newFailures: stretch[at]!.failures?.filter((name) => !named.has(name)) ?? null };
   }
 
-  /** The failures on base branches with no later pass read for them that some session was given and this one was not, oldest first. A turn with nothing new asks this, so it starts from the few failures that ran on no pull request. */
+  /** The failures on base branches that no later pass ended, nor that their check no longer runs, that some session was given and this one was not, oldest first. A turn with nothing new asks this, so it starts from the few failures that ran on no pull request. */
   redNotGivenTo(sessionId: string): string[] {
     const given = "SELECT 1 FROM events JOIN deliveries ON deliveries.event_id = events.id WHERE events.record_id = failed_checks.id";
     const rows = this.log.db
       .query(
-        `SELECT id FROM failed_checks WHERE pull_request_id IS NULL AND ran_on = 'base_branch' AND next_pass_commit IS NULL
+        `SELECT id FROM failed_checks WHERE pull_request_id IS NULL AND ran_on = 'base_branch' AND next_pass_commit IS NULL AND no_pass = 0
            AND EXISTS (${given}) AND NOT EXISTS (${given} AND deliveries.session_id = ?) ORDER BY id`,
       )
       .all(sessionId) as { id: string }[];
@@ -502,9 +546,10 @@ export class FailedCheckRepository {
   /**
    * The events of the failed checks of one workflow at one place, by the check they are of, oldest first. The place is that of the failed check
    * `id`: its pull request, or its branch and whether the merge queue ran it. With `passCommit` they are those that tell of a pass on that
-   * commit, else all others of the failures on the commit of `id`. None for a check with no workflow.
+   * commit, else all others of the failures on the commit of `id`: on a base branch those that tell that a check no longer runs there with
+   * `isGone`, or all but those. None for a check with no workflow.
    */
-  eventsOfWorkflow(id: string, passCommit: string | null): { id: string; checkId: string }[] {
+  eventsOfWorkflow(id: string, passCommit: string | null, isGone = false): { id: string; checkId: string }[] {
     return this.log.db
       .query(
         `SELECT events.id, other.id AS checkId FROM failed_checks held
@@ -512,9 +557,10 @@ export class FailedCheckRepository {
            AND other.pull_request_id IS held.pull_request_id AND other.remote IS held.remote AND other.branch IS held.branch
            AND ($passCommit IS NOT NULL OR other.head_commit = held.head_commit)
          JOIN events ON events.record_id = other.id AND json_extract(events.data, '$.next_pass_commit') IS $passCommit
+           AND (held.ran_on <> 'base_branch' OR coalesce(json_extract(events.data, '$.no_pass'), 0) = $isGone)
          WHERE held.id = $id ORDER BY events.id`,
       )
-      .all({ $id: id, $passCommit: passCommit }) as { id: string; checkId: string }[];
+      .all({ $id: id, $passCommit: passCommit, $isGone: Number(isGone) }) as { id: string; checkId: string }[];
   }
 
   /** The ids of the requests ever made about these events of failed checks, those that ended included, oldest first. */
@@ -569,7 +615,7 @@ export class FailedCheckRepository {
   /**
    * The other pull requests of the same repo on which the same check failed the same way, on their own commits or in a merge queue, and the red
    * stretches of its base branches that did: the newest failure first, one failure each. A failure's own pull requests, or its own stretch, are none.
-   * When both failures name what failed inside them, they must share a name, and it counts
+   * When both failures name what failed inside them, they must share a name, for which OUTSIDE_ANY_TEST does not count, and it counts
    * however it ended, fixed included. Else it counts when it was merged red or is still red. A pull request closed unmerged is none, nor is an open one with no
    * feature branch or task: what is red there is its author's own work.
    */
@@ -600,7 +646,7 @@ export class FailedCheckRepository {
       if (places.length === 0) continue;
       const other = toFailedCheck(held[0]!);
       const ending = endingOf(other, held.map((row) => row.on_state));
-      const sharedFailures = (other.failures ?? []).filter((name) => names.has(name));
+      const sharedFailures = (other.failures ?? []).filter((name) => name !== OUTSIDE_ANY_TEST && names.has(name));
       const bothNamed = names.size > 0 && other.failures !== null && other.failures.length > 0;
       if (bothNamed ? sharedFailures.length === 0 : ending !== "merged_red" && ending !== "open") continue;
       for (const { key, ...place } of places) newest.set(key, { id: other.id, ...place, ending, endedAt: other.endedAt, sharedFailures });

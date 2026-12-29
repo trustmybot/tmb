@@ -122,6 +122,9 @@ const PENDING_POST_FIELDS = ["state", "why", "sending_until", "sent"] as const;
 /** What an event may set of an edit on the remote; `editors` is JSON text. */
 const REMOTE_EDIT_FIELDS = ["theirs", ...ATTRIBUTION_COLUMNS, "editors", "sure", "token", "state", "why", "refused", "sending_until", "remote_updated_at"] as const;
 
+/** The columns of `local_runs` beside its run, as the keys of a run event's `local_run` name them. */
+const LOCAL_RUN_COLUMNS = ["build_id", "server", "server_version", "server_engine", "server_address", "context_window", "sampling", "gpu_share", "chip", "memory_bytes", "os", "read_tokens_per_second", "write_tokens_per_second", "load_ms", "server_answer"] as const;
+
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
     table: "issues",
@@ -182,6 +185,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // The billing at the start is the user's answer or tmb's own start's; what the host then says of it replaces it, and the provider is set once the host names one (trustmybot/tmb#838).
     // The host's own report is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
     updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report", "provider", "billing"],
+    // What is known of a run a local server served, in `local_runs`.
+    ownTable: ["local_run"],
     hasUpdatedAt: false,
     searchable: false,
     // A run its host resumes loses the cause its stop had.
@@ -445,7 +450,7 @@ export const RETIRED_RECORD_KINDS: readonly string[] = ["audit"];
 
 /** The names the record's schema defines: every record kind, its table and the columns its events fill or change. */
 export function recordSchemaNames(): Set<string> {
-  return new Set([...RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]), "pull_request_commits", "position", "pull_request_tasks", "failed_check_pull_requests", "failed_check_id"]);
+  return new Set([...RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]), "pull_request_commits", "position", "pull_request_tasks", "failed_check_pull_requests", "failed_check_id", "local_run", "local_runs", ...LOCAL_RUN_COLUMNS]);
 }
 
 export function tableOf(kind: RecordKind): ProjectionTable {
@@ -548,6 +553,17 @@ function replaceTiedPullRequests(db: Database, event: StoredEvent): void {
   for (const pullRequestId of tied as string[]) insert.run(event.recordId, pullRequestId);
 }
 
+/** Writes the values a run's event knows in `local_run` over those held, and leaves the others; an event without it changes none. */
+function mergeLocalRun(db: Database, event: StoredEvent): void {
+  const details = event.data.local_run as Record<string, unknown> | undefined;
+  if (details === undefined) return;
+  const kept = LOCAL_RUN_COLUMNS.map((column) => `${column} = coalesce(excluded.${column}, ${column})`);
+  db.query(`INSERT INTO local_runs (run_id, ${LOCAL_RUN_COLUMNS.join(", ")}) VALUES (?, ${LOCAL_RUN_COLUMNS.map(() => "?").join(", ")}) ON CONFLICT (run_id) DO UPDATE SET ${kept.join(", ")}`).run(
+    event.recordId,
+    ...LOCAL_RUN_COLUMNS.map((column) => toColumnValue(details[column])),
+  );
+}
+
 /** A failed check's event that names its pull request, with the place and the repo that follow from it: one written before version 75 holds neither, and none since repeats them. */
 function withPlace(db: Database, event: StoredEvent): StoredEvent {
   const { pull_request_id: pullRequestId } = event.data;
@@ -644,6 +660,7 @@ export function applyEvent(db: Database, event: StoredEvent): void {
     replaceCommits(db, event);
     replaceLinkedTasks(db, event);
   }
+  if (event.recordKind === "run") mergeLocalRun(db, event);
   if (event.recordKind === "failed_check") replaceTiedPullRequests(db, event);
   if (shape.searchable) syncSearch(db, event);
 }

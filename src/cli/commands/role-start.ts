@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface, type Interface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { type ApiKeyRule, type ApiKeys, type HostAdapter, withoutApiKey } from "../../adapters/index.ts";
-import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
+import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import { type Output, STOP_SIGNALS } from "../program/index.ts";
 import { type NeededPrices, noPriceRefusal, PaidRun, type PaidStop, WATCH_EVERY_MS } from "./paid-run.ts";
@@ -127,6 +127,8 @@ export class RoleStarter {
       }
       return { exitCode: ended.exitCode, answer: null };
     }
+    const details = plan.local === undefined ? undefined : new LocalServerDetails(plan.local.server, plan.local.model, { fetch: this.ports.fetch });
+    await details?.askBefore();
     if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, request, localSession)) return notStarted();
     const reader = adapter.runReader(plan.resumes !== undefined);
     const pair = plan.local ?? plan.asked;
@@ -196,6 +198,7 @@ export class RoleStarter {
         asks = waitingQuestionText(projectDir, run);
         // The host's own hooks may have run before its report named the provider, or not at all.
         if (this.prices?.copiesPrices) startPriceCopy(projectDir, { command: this.prices.ownCommand(), spawn: this.prices.spawn });
+        if (details !== undefined) await this.recordLocalDetails(projectDir, run, details);
       }
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
@@ -205,6 +208,16 @@ export class RoleStarter {
     if (asks !== null) return { exitCode: 0, answer: asks };
     if (stop !== undefined) return notStarted();
     return { exitCode: ended.exitCode, answer: reading.answer?.trimEnd() ?? null };
+  }
+
+  /** Asks the local server how it served the run and stores its details; a failure costs the run nothing but them. */
+  private async recordLocalDetails(projectDir: string, runId: string, details: LocalServerDetails): Promise<void> {
+    await details.askAfter();
+    try {
+      this.onRecord(projectDir, (store) => details.record(store, runId));
+    } catch (error) {
+      this.error(`the local server's details were not stored: ${messageOf(error)}`);
+    }
   }
 
   /** The user's API key for a start on `adapter`'s host; null, with a line that says why, when the environment held none. */
