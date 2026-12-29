@@ -597,6 +597,17 @@ describe("the Runs & Gates page", () => {
     expect(ids(facets.applyFilters(all, fields, { ended_as: ["closed"] }))).toEqual(["remote_check:c4"]);
   });
 
+  test("a check that no longer runs on its base branch is offered, counted, kept and named apart from one closed while failing", async () => {
+    const remoteChecks = [remoteCheck("c4", "closed one", "closed", "2026-01-02T00:00:00Z"), { ...remoteCheck("c5", "gone one", "closed", "2026-01-01T00:00:00Z"), ran_on: "base_branch", branch: "dev", pull_request_id: null, pull_request_url: null, pull_requests: [] }];
+    const marked = (view: ListView) => view.lines.map(({ mark, title }) => [mark, title]);
+    const [, open] = await show("#/runs", [{ pair: "outcome+ended_as", open: true }], { remoteChecks });
+    expect(open!.pairs["outcome+ended_as"]!.wheels.find(({ label }) => label === "Ended as")!.items).toEqual(["Any ending", "Closed while failing", "No longer runs"]);
+    expect(marked(open!)).toEqual([["Closed while failing", "closed one on #12"], ["No longer runs", expect.stringContaining("gone one on dev")]]);
+    const [[gone], [closed]] = await Promise.all([show("#/runs?ended_as=gone", [], { remoteChecks }), show("#/runs?ended_as=closed", [], { remoteChecks })]);
+    expect([marked(gone!), gone!.tabs]).toEqual([[marked(open!)[1]!], ["[All 1]", "Agent runs 0", "Checks 0", "Remote checks 1"]]);
+    expect(marked(closed!)).toEqual([marked(open!)[0]!]);
+  });
+
   test("Ended as offers each ending in words and keeps only remote checks, which the run filters never count", () => {
     const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
     const options = (key: string) => facets.facetOptions(all, fields, {}, fields.find((f) => f.key === key)!).map((o) => [o.name, o.count]);

@@ -2,6 +2,7 @@
 // searched, sorted and cut by the record's own pageOfRuns, so a step that changes the address shows what the
 // page would. `onMore` reads the next page.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { shownEnding } from "../../../src/dashboard/record/failed-checks.ts";
 import { billedName, billedOf } from "../../../src/dashboard/record/index.ts";
 import path from "node:path";
 import { createElement, useState } from "react";
@@ -41,18 +42,21 @@ function listed(kind: "run" | "check", row: Row): ListedRun {
   };
 }
 
-const listedRemote = (row: Row): ListedRun => ({
-  ...listed("check", { ...row, created_by: {} }),
-  kind: "remote_check",
-  title: String(row.name),
-  dimensions: { role: null, vendor: null, family: null, model: null, effort: null, billing: null },
-  outcome: `check_${textOrNull(row.ending) ?? "not_known"}`,
-  ending: textOrNull(row.ending),
-  host: null,
-  startedAt: textOrNull(row.ended_at),
-  durationMs: null,
-  texts: [`remote_check:${String(row.id)}`, row.name, row.branch, ...(row.pull_requests as { url: string }[]).map((held) => held.url)],
-});
+const listedRemote = (row: Row): ListedRun => {
+  const ending = shownEnding(row as Parameters<typeof shownEnding>[0]);
+  return {
+    ...listed("check", { ...row, created_by: {} }),
+    kind: "remote_check",
+    title: String(row.name),
+    dimensions: { role: null, vendor: null, family: null, model: null, effort: null, billing: null },
+    outcome: `check_${ending ?? "not_known"}`,
+    ending,
+    host: null,
+    startedAt: textOrNull(row.ended_at),
+    durationMs: null,
+    texts: [`remote_check:${String(row.id)}`, row.name, row.branch, ...(row.pull_requests as { url: string }[]).map((held) => held.url)],
+  };
+};
 
 /** The answers of the first `pages` reads of the list at an address. */
 export function answers({ runs = [], checks = [], remoteChecks = [] }: HarnessProps, params: URLSearchParams, pages = 1) {
