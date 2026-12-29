@@ -7,10 +7,8 @@ import { queryHref, removeChosen } from './hashQuery.ts';
 import type { ListQuery } from './useListQuery.ts';
 
 export const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) py-0.5 pr-1 pl-2 text-xs text-fg';
-const CHIP_CLEAR_SHAPE =
+export const CHIP_CLEAR =
   'inline-flex shrink-0 rounded-inner p-0.5 text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
-/** The same button where no highlight lights it. */
-export const CHIP_CLEAR = `${CHIP_CLEAR_SHAPE} hover:bg-(--tmb-surface-hover)`;
 export const CLEAR_ALL =
   'tmb-plain-link inline-flex items-center gap-1 rounded-inner px-1.5 py-0.5 text-xs text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
@@ -52,7 +50,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder }: { list
                     type="button"
                     data-hover-highlight-row=""
                     aria-label={`Remove filter ${words}`}
-                    className={CHIP_CLEAR_SHAPE}
+                    className={CHIP_CLEAR}
                     onClick={() => removeChosen(field, value)}
                   >
                     <XIcon size={12} aria-hidden="true" />

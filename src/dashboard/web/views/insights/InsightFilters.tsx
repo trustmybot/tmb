@@ -3,6 +3,7 @@
 // Clear filters. A chosen value that a higher choice excludes is dropped from the address.
 import { XIcon } from '@primer/octicons-react';
 import { BILLING_FIELD, type FilterChoice, type FilterField, FilterMenu, goChoices, ModelMenu, optionsOf, queryHref, removeChosen, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';
+import { HoverHighlight } from '../../ui/index.ts';
 import { activeFilterCount, clearFilterChanges, filterFields, ROLE_FIELD } from './filters.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
 
@@ -28,13 +29,14 @@ export function InsightFilters({ scope }: { scope: InsightScope }) {
         </span>
       </div>
       {count > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-hover-highlight-host="rows" className="flex flex-wrap items-center gap-2">
           <ul role="list" aria-label="Filters in force" className="flex flex-wrap items-center gap-2">
             {chips.map(({ field, value, words }) => (
               <li key={`${field.key}=${value}`} className={CHIP} data-filter-chip="">
                 <span className="min-w-0 truncate">{words}</span>
                 <button
                   type="button"
+                  data-hover-highlight-row=""
                   aria-label={`Remove filter ${words}`}
                   className={CHIP_CLEAR}
                   onClick={() => removeChosen(field, value)}
@@ -48,6 +50,7 @@ export function InsightFilters({ scope }: { scope: InsightScope }) {
             <XIcon size={12} aria-hidden="true" />
             Clear filters
           </a>
+          <HoverHighlight />
         </div>
       )}
     </div>

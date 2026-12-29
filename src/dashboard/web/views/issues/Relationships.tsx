@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { XIcon } from '@primer/octicons-react';
 import { useApi, useIssueLinkWrite, type IssueDetail, type IssueLinkKind, type LinkedIssue, type Row } from '../../api/index.ts';
 import { Badge, ENTITY_LINK, FIELD, hrefFor, matchesSearch, repoRead } from '../../shared/index.ts';
-import { Button, ChoiceMenu, ProgressBar } from '../../ui/index.ts';
+import { Button, ChoiceMenu, HoverHighlight, ProgressBar } from '../../ui/index.ts';
 import { Group, None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
 
@@ -38,11 +38,13 @@ function LinkRow({ link, relation, onRemove }: { link: LinkedIssue; relation: st
       {onRemove && (
         <button
           type="button"
+          data-hover-highlight-host=""
           aria-label={`Remove ${relation.toLowerCase()} ${link.title}`}
-          className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-chip text-fg-muted hover:bg-(--tmb-surface-hover) hover:text-fg focus-visible:outline-2 focus-visible:outline-(--tmb-teal)"
+          className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-chip text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-(--tmb-teal)"
           onClick={onRemove}
         >
           <XIcon size={12} aria-hidden="true" />
+          <HoverHighlight />
         </button>
       )}
     </li>
@@ -87,21 +89,25 @@ function AddLink({ issue, repo, onDone }: { issue: Row; repo: string | null; onD
           <p role="status" className="text-fg-muted">
             {matches.length === 0 ? 'No issue has that in its title' : matches.length > MATCHES_SHOWN ? `The first ${MATCHES_SHOWN} of ${matches.length} issues; type more to narrow them` : 'Pick an issue to link it'}
           </p>
-          <ul aria-label="Issues found" className="space-y-1">
-            {matches.slice(0, MATCHES_SHOWN).map((i) => (
-              <li key={String(i['id'])}>
-                <button
-                  type="button"
-                  disabled={write.isPending}
-                  className="flex w-full cursor-pointer items-start gap-2 rounded-inner px-2 py-1.5 text-left text-fg hover:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed disabled:opacity-50"
-                  onClick={() => add(i)}
-                >
-                  <span className="min-w-0 flex-1 break-words">{String(i['title'])}</span>
-                  <Badge value={i['state']} />
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div data-hover-highlight-host="rows">
+            <ul aria-label="Issues found" className="space-y-1">
+              {matches.slice(0, MATCHES_SHOWN).map((i) => (
+                <li key={String(i['id'])}>
+                  <button
+                    type="button"
+                    data-hover-highlight-row=""
+                    disabled={write.isPending}
+                    className="flex w-full cursor-pointer items-start gap-2 rounded-inner px-2 py-1.5 text-left text-fg focus-visible:outline-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => add(i)}
+                  >
+                    <span className="min-w-0 flex-1 break-words">{String(i['title'])}</span>
+                    <Badge value={i['state']} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <HoverHighlight />
+          </div>
         </>
       )}
       {issues.isLoading && <p className="text-fg-muted">Loading…</p>}

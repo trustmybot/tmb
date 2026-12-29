@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { IssueClosedIcon, IssueReopenedIcon } from '@primer/octicons-react';
 import { type PendingChange, type Row, useIssueWrite } from '../../api/index.ts';
-import { Markdown, Button } from '../../ui/index.ts';
+import { Markdown, Button, HoverHighlight } from '../../ui/index.ts';
 import { FIELD } from '../../shared/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { KeptEdit } from './WaitingChanges.tsx';
@@ -22,6 +22,7 @@ function ComposerTab({ tab, current, onSelect }: { tab: Tab; current: Tab; onSel
     <button
       type="button"
       role="tab"
+      data-hover-highlight-row=""
       aria-selected={selected}
       onClick={() => onSelect(tab)}
       className={`rounded-inner border px-3 py-1 text-sm focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
@@ -59,9 +60,10 @@ export function Composer({ id, open, issue, kept, onRefused }: ComposerProps) {
         if (text.trim()) comment.mutate({ change: { body: text, kind } }, { onSuccess: () => (setText(''), setTab('write'), setKind('note')) });
       }}
     >
-      <div role="tablist" aria-label="Comment" className="flex gap-1 border-b border-(--tmb-line) p-2">
+      <div role="tablist" data-hover-highlight-host="rows" aria-label="Comment" className="flex gap-1 border-b border-(--tmb-line) p-2">
         <ComposerTab tab="write" current={tab} onSelect={setTab} />
         <ComposerTab tab="preview" current={tab} onSelect={setTab} />
+        <HoverHighlight />
       </div>
       <div className="space-y-2 p-2">
         {tab === 'write' ? (
