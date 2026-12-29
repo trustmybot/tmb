@@ -1,9 +1,9 @@
 // A list of work as one card: its head, the pinned rows, then a two-line row for each of the others.
-import { PencilIcon } from '@primer/octicons-react';
+import { PencilIcon, PinFillIcon } from '@primer/octicons-react';
 import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useId } from 'react';
 import type { Row } from '../../api/index.ts';
 import { Box } from '../../ui/index.ts';
-import { FOCUS_RING, opensOnRow, PINNED_LABEL } from '../DataTable.tsx';
+import { FOCUS_RING } from '../DataTable.tsx';
 import type { Tone } from '../status.ts';
 import type { Places } from './keptPlaces.ts';
 import { SelectBox } from './SelectBox.tsx';
@@ -60,6 +60,24 @@ const NotSaved = ({ changes }: { changes: readonly string[] }) => (
         </Fragment>
       ))}
     </span>
+  </span>
+);
+
+/** What makes a whole row open its page, by a click or by Enter or Space while the row itself has the focus. */
+const opensOnRow = (open: () => void) => ({
+  tabIndex: 0,
+  onClick: open,
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    open();
+  },
+});
+
+const PINNED_LABEL = (
+  <span className="inline-flex items-center gap-1.5">
+    <PinFillIcon size={12} aria-hidden="true" />
+    Pinned
   </span>
 );
 

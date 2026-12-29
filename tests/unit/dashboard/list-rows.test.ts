@@ -30,6 +30,10 @@ describe("a list that only pins and unpins", () => {
     expect(view.rows.map((row) => row.checkbox)).toEqual([null, null, null, null, null]);
   });
 
+  test("a pinned row stands above the others and is not repeated among them", async () => {
+    expect((await last(["d", "b"])).rows.map(({ title, pinned }) => [title, pinned])).toEqual([["D", true], ["B", true], ["A", false], ["Remote", false], ["C", false]]);
+  });
+
   test("several rows are pinned and unpinned: the changes wait on their rows in their places, and Apply sends them together, unpins first", async () => {
     const views = await steps(["d"], { box: true }, { row: "D" }, { press: "Unpin" }, { row: "D" }, { row: "A" }, { row: "B" }, { press: "Pin" }, { press: "Apply changes to 3 runs" });
     const [off, on, one] = views;

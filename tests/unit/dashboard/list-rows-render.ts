@@ -1,5 +1,5 @@
 // Renders a list of runs built on the shared rows, whose rows can only be pinned and unpinned, in a DOM of its own process
-// as data-table-pins-render.ts does. Its pins are kept by a stand-in for the server, which holds CAP of them. It takes the
+// as data-table-render.ts does. Its pins are kept by a stand-in for the server, which holds CAP of them. It takes the
 // steps given and prints what a user would see after each as JSON.
 //
 // Usage: bun list-rows-render.ts '<rows as JSON>' '<ids of the pinned rows, newest first, as JSON>' '<steps as JSON>'

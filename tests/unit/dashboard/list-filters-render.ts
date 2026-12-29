@@ -151,7 +151,7 @@ async function main(): Promise<void> {
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
-    compact: all(root, "tbody tr[data-hover-highlight-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
+    compact: all(root, "tbody tr[data-hover-highlight-row] td").every((td) => td.classList.contains("px-2.5")),
     listCount: root.querySelector("[data-list-count]")?.textContent ?? null,
     more: moreButton() !== undefined,
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
