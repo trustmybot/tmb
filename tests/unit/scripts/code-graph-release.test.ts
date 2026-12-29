@@ -18,7 +18,7 @@ import {
   releaseUrls,
   verify,
 } from "../../../scripts/code-graph-release.ts";
-import { CODE_GRAPH_RANGE } from "../../../src/engine/index.ts";
+import { programOf, takesCodeGraph } from "../../../src/engine/index.ts";
 import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -172,9 +172,9 @@ describe("verify", () => {
     expect(pinned).toContain("@trustmybot/code-graph-linux-x64-musl");
   });
 
-  test("the release package.json names lies in the range tmb-rc and tmb take, so tmb is developed against a code-graph its users can get", () => {
+  test("the release package.json names is one tmb-rc and tmb take, so tmb is developed against a code-graph its users can get", () => {
     const version = pinnedVersion(JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")));
-    expect(Bun.semver.satisfies(version, CODE_GRAPH_RANGE)).toBe(true);
+    for (const name of ["tmb-rc", "tmb"]) expect(takesCodeGraph(programOf(name, "1.2.3"), version)).toBe(true);
   });
 
   test("fails, naming the file, when a tarball's SHA-256 differs from SHA256SUMS", async () => {

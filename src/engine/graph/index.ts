@@ -21,7 +21,7 @@ import { readsInNewNames } from "./former-field-names.ts";
 import { type RuntimeOptions, withBuiltinRuntime } from "./typescript-runtime.ts";
 
 export { checkCodeGraph, makeCodeGraphSample } from "./check-copy.ts";
-export { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, forgetLoadFailure, loadedCodeGraph, putCodeGraphInUse, whyNotLoaded } from "./copy.ts";
+export { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, forgetLoadFailure, loadedCodeGraph, putCodeGraphInUse, takesCodeGraph, whyNotLoaded } from "./copy.ts";
 export { hasJsRuntime } from "./typescript-runtime.ts";
 export type * from "@trustmybot/code-graph";
 export type { JsonValue, Tool, ToolGroup, ToolName } from "@trustmybot/code-graph/mcp";

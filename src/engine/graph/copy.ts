@@ -20,6 +20,15 @@ export function codeGraphRangeOf(program: Program): string | null {
   return program.channel === "dev" || program.name === programName("local") ? null : CODE_GRAPH_RANGE;
 }
 
+/** A prerelease with the identifier `dev`, first or after a candidate's, as in `0.1.0-rc.2.dev.60.gh217`. */
+const DEVELOPMENT_BUILD = /^[^-+]*-(?:[^+]*\.)?dev(?:[.+]|$)/;
+
+/** Whether `program` takes the code-graph `version`: with a range, only one inside it that is no development build. */
+export function takesCodeGraph(program: Program, version: string): boolean {
+  const range = codeGraphRangeOf(program);
+  return range === null || (Bun.semver.satisfies(version, range) && !DEVELOPMENT_BUILD.test(version));
+}
+
 /** The folder in a program's state folder that holds its code-graph, one folder per version. Absolute, since a link and a process in another folder name it. */
 export function codeGraphDir(stateDir: string): string {
   return path.resolve(stateDir, "code-graph");

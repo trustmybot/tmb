@@ -61,7 +61,7 @@ describe("the version", () => {
 
   test.each(["tmb-rc", "tmb"])("%s takes no older release than the range, though it has no other", async (name) => {
     releases.versions = ["0.1.0-dev.100.gh2", "0.1.0-rc.1"];
-    await expect(placeCodeGraph(install(name), ports())).rejects.toThrow("no code-graph release in >=0.1.0-rc.2 <0.2.0 with files for this machine");
+    await expect(placeCodeGraph(install(name), ports())).rejects.toThrow("no code-graph release in >=0.1.0-rc.2 <0.2.0 (development builds left out) with files for this machine");
     expect(releases.downloaded).toEqual([]);
   });
 
@@ -77,6 +77,38 @@ describe("the version", () => {
     expect(codeGraphState(tmb, ports())).toMatchObject({ state: "unusable", version: outside });
     await placeCodeGraph(tmb, ports());
     expect(inUse()).toBe(inside);
+  });
+
+  describe("with a development build numbered after the candidate", () => {
+    const CANDIDATE = "0.1.0-rc.2";
+    const BUILD = "0.1.0-rc.2.dev.60.gh217";
+    beforeEach(() => {
+      releases.versions = [CANDIDATE, BUILD];
+    });
+
+    test.each([["tmb-dev", BUILD], ["tmb", CANDIDATE]])("%s takes %s", async (name, expected) => {
+      await placeCodeGraph(install(name), ports());
+      expect(inUse(name)).toBe(expected);
+      expect(await newerCodeGraph(install(name), ports())).toBeNull();
+    });
+
+    test("tmb replaces the build in use, and says why", async () => {
+      await placeCodeGraph(install("tmb-dev"), ports());
+      const tmb: Install = { ...install("tmb-dev"), program: { name: "tmb", channel: "stable" } };
+      expect(codeGraphStanding(tmb, ports()).flaw).toBe("it is not among the versions tmb takes: >=0.1.0-rc.2 <0.2.0 (development builds left out)");
+      await placeCodeGraph(tmb, ports());
+      expect(inUse()).toBe(CANDIDATE);
+    });
+
+    test("tmb keeps the build when it was chosen by name, until a later candidate", async () => {
+      const tmb = install("tmb");
+      await installCodeGraph(tmb, ports(), BUILD);
+      await placeCodeGraph(tmb, ports(), { newest: true });
+      expect(codeGraphStanding(tmb, ports())).toMatchObject({ inUse: BUILD, flaw: null });
+      releases.versions.push("0.1.0-rc.3");
+      await placeCodeGraph(tmb, ports(), { newest: true });
+      expect(inUse("tmb")).toBe("0.1.0-rc.3");
+    });
   });
 
   test("a tag whose files are not there yet is passed over for the next older one", async () => {

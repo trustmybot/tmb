@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphRangeOf, codeGraphTarget } from "../../../../src/engine/graph/copy.ts";
+import { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphRangeOf, codeGraphTarget, takesCodeGraph } from "../../../../src/engine/graph/copy.ts";
 import { CODE_GRAPH_MCP_NAMES, CODE_GRAPH_NAMES } from "../../../../src/engine/graph/names.ts";
 import { programOf } from "../../../../src/engine/platform/index.ts";
 
@@ -54,5 +54,25 @@ describe("the range", () => {
     ["0.2.0", false],
   ])("holds %s: %s", (version, inside) => {
     expect(Bun.semver.satisfies(version, CODE_GRAPH_RANGE)).toBe(inside);
+  });
+});
+
+describe("the versions a program takes", () => {
+  const RELEASES = ["0.1.0-rc.2", "0.1.0-rc.3", "0.1.0"];
+  const DEVELOPMENT_BUILDS = ["0.1.0-rc.2.dev.60.gh217", "0.1.0-dev.60.gh217", "0.1.0-rc.2.dev"];
+  const taken = (name: string, versions: string[]) => versions.filter((version) => takesCodeGraph(programOf(name, "1.2.3"), version));
+
+  test.each(["tmb-rc", "tmb", "tmb-1.2.3"])("%s takes candidates and stable releases in its range, and no development build", (name) => {
+    expect(taken(name, [...RELEASES, ...DEVELOPMENT_BUILDS, "0.2.0"])).toEqual(RELEASES);
+  });
+
+  test("only `dev` as a whole part of the prerelease makes a development build", () => {
+    const others = ["0.1.0-rc.2.devel.1", "0.1.0-rc.2.x-dev.1", "0.1.0+build.dev"];
+    expect(taken("tmb", others)).toEqual(others);
+  });
+
+  test.each(["tmb-dev", "tmb-local"])("%s takes any version", (name) => {
+    const any = [...RELEASES, ...DEVELOPMENT_BUILDS, "0.2.0"];
+    expect(taken(name, any)).toEqual(any);
   });
 });
