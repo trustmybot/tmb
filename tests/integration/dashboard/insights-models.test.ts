@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type InsightModels, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import type { InsightModels } from "../../../src/dashboard/answers/index.ts";
+import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
 import { RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";

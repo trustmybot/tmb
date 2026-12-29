@@ -2,8 +2,9 @@
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
 import { type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
+import type { NamedSession } from "../answers/index.ts";
 import { branchCheckSentence, changeSentence, goneCheckSentence, inOneLine } from "./change-sentences.ts";
-import { type NamedSession, NamedSessions } from "./named-sessions.ts";
+import { NamedSessions } from "./named-sessions.ts";
 
 /** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
 export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);

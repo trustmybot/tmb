@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { canStandUnder, checkGranularity, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { canStandUnder, checkGranularity, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type LabelledIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
 import { unpriced } from "./usage-amounts.ts";
 
@@ -497,7 +497,7 @@ describe("the backlog", () => {
 });
 
 describe("the work mix", () => {
-  const issue = (id: string, type: string | null, ...labels: string[]): WorkIssue => ({ id, title: `Issue ${id}`, type, labels });
+  const issue = (id: string, type: string | null, ...labels: string[]): LabelledIssue => ({ id, title: `Issue ${id}`, type, labels });
   const run = (issueId: string | null, outputTokens: number | null, durationMs: number | null = 1000, amount: HeldAmount | null = null): WorkRun => ({ issueId, amount, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs });
   const ISSUES = [issue("a", "feature", "area/dashboard", "theme/debt"), issue("b", "bug", "area/dashboard", "area/docs"), issue("c", null, "ui"), issue("d", "task", "area/unused")];
   const NONE = { withoutIssue: [], pullRequestReviews: [], reviewedIssues: 0, notInPullRequest: 0 };

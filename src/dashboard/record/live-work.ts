@@ -1,8 +1,8 @@
 // The shapes of the Live page's read. The engine judges which run may have stalled and which session is live.
 import type { LiveSignal, RunSigns } from "../../engine/index.ts";
-import type { NamedSession } from "./named-sessions.ts";
+import type { NamedSession, RanOn } from "../answers/index.ts";
 import type { BoundPullRequest } from "./pull-request-reads.ts";
-import type { RanOn, RunRanOn } from "./ran-on.ts";
+import type { RunRanOn } from "./ran-on.ts";
 
 /** A run with no end in the record; `session_id` is null when the record names no session for it. */
 export type LiveRun = RunSigns & RunRanOn & {

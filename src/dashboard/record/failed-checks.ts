@@ -1,6 +1,7 @@
 // The failed remote checks the pages show. The engine's read works out how each ended, the tasks it may
 // come from and the tasks that fix it (failed-check-work.ts); this only shapes its answer and links nothing itself.
 import { type FailedCheckEnding, type FailedCheckPlace, failedChecksOfTask, type FailedCheckWork, pageFailedCheckWork, type Store } from "../../engine/index.ts";
+import type { ShownEnding } from "../answers/index.ts";
 
 export type LinkedTask = { id: string; title: string; state: string };
 
@@ -40,8 +41,6 @@ export type FailedRemoteCheck = {
   fixed_by: LinkedTask[];
 };
 
-/** An ending as the filters and the counts tell it apart: on a base branch, which never closes, `closed` says that the check no longer runs there, here `gone`. */
-export type ShownEnding = FailedCheckEnding | "gone" | null;
 export const shownEnding = ({ ending, ran_on }: Pick<FailedRemoteCheck, "ending" | "ran_on">): ShownEnding => (ran_on === "base_branch" && ending === "closed" ? "gone" : ending);
 
 /** Which failed checks a page shows, all when empty: those of one repo, or those of some pull requests and of some places. */

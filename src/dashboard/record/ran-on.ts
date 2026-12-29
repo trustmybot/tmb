@@ -1,16 +1,12 @@
 // What an agent's run ran on, as the pages show it: who made its model, who served it, how it was billed, and whether it is the model requested.
 import { type Billing, isClearlyAnotherModel, LOCAL_PROVIDER, makerOf, vendorOf } from "../../engine/index.ts";
+import type { Billed, BilledAs, RanOn } from "../answers/index.ts";
 
 /** How a run or a planner's session was billed: a model on a local server is a kind of its own. */
-export const BILLED_AS = ["subscription", "api", "local", "not_recorded"] as const;
-export type BilledAs = (typeof BILLED_AS)[number];
-/** `api` names the API, such as "OpenRouter API", and is null for every other kind. */
-export type Billed = { billed_as: BilledAs; api: string | null };
+export const BILLED_AS = ["subscription", "api", "local", "not_recorded"] as const satisfies readonly BilledAs[];
 /** What a billing is read from, on a run and on a session. */
 export type BillingSource = { billing: Billing | null; provider: string | null };
 
-/** `maker` is the vendor of the model, whoever served it: `unknown` when the model's name tells none, null when the record names no model. */
-export type RanOn = { maker: string | null } & Billed;
 type RunModels = { model: string | null; requested_model: string | null };
 /** The columns of a run it is read from. */
 export type RanOnRow = RunModels & BillingSource;

@@ -303,7 +303,7 @@
       "to": {
         "path": "^src/dashboard/[^/]+/",
         "pathNot": [
-          "^src/dashboard/(http|record|graph|routes)/index\\.ts$",
+          "^src/dashboard/(answers|http|record|graph|routes)/index\\.ts$",
           "^src/dashboard/web/index\\.html$"
         ]
       }
@@ -444,14 +444,28 @@
     },
     {
       "name": "dashboard-web-not-server",
-      "comment": "The web is the browser's code: no file under src/dashboard/web/ imports a dashboard server file (src/dashboard/ outside web/).",
+      "comment": "The web is the browser's code: no file under src/dashboard/web/ imports a dashboard server file (src/dashboard/ outside web/). The one file it may import is answers/index.ts, the types of what the server answers.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/web/"
       },
       "to": {
         "path": "^src/dashboard/",
-        "pathNot": "^src/dashboard/web/"
+        "pathNot": [
+          "^src/dashboard/web/",
+          "^src/dashboard/answers/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "dashboard-answers-import-nothing-outside",
+      "comment": "src/dashboard/answers/ holds the types of what the server answers, which the page loads too: it imports only its own files, no package, engine, server or page file.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/answers/"
+      },
+      "to": {
+        "pathNot": "^src/dashboard/answers/"
       }
     },
     {

@@ -1,7 +1,8 @@
 // The statistics of the Insights page's Cost section: what tokens, tasks, merged pull requests, rework and
 // roles cost. An amount rests on the runs that have one, as usageAmountOf counts them, and is never estimated.
-import { type AmountSum, type HeldAmount, taskAmountOf } from "./amounts.ts";
-import { amountShareOf, amountSummary, type AmountUse, byNameNoneLast, DEFAULT_LABEL_GROUP, inOneCurrency, isPriced, labelGroupOf, type RoleUse, type Summary, summaryOf, sumOf, usageAmountOf, type UsageAmount, useOfRun, type WithTally, type WorkIssue } from "./insights.ts";
+import type { AmountSum, CostShare, ModelCost, PullRequestCosts, ReworkCosts, RoleCost, RoleCosts, TaskCostGroup, TaskCostGrouping, TaskCosts, UsageAmount } from "../answers/index.ts";
+import { type HeldAmount, taskAmountOf } from "./amounts.ts";
+import { amountShareOf, amountSummary, type AmountUse, byNameNoneLast, DEFAULT_LABEL_GROUP, inOneCurrency, isPriced, labelGroupOf, type RoleUse, summaryOf, sumOf, usageAmountOf, useOfRun, type LabelledIssue } from "./insights.ts";
 
 /** How many tokens the cost of a model is given for. */
 export const COST_TOKENS = 1_000_000;
@@ -25,9 +26,6 @@ const isWhollyPriced = (amount: HeldAmount) => isPriced(amount) && !amount.parti
 /** The one total of runs that are each wholly priced, null when any is not. */
 const wholeAmount = (runs: readonly CostRun[]): AmountSum | null => (runs.length > 0 && runs.every((run) => isWhollyPriced(run.amount)) ? taskAmountOf(runs.map((run) => run.amount)) : null);
 
-/** What a million tokens of one model cost over its wholly priced runs, `pricedTokens` of all kinds in them; null with none, or in several currencies. `partly` priced runs are left out of the figure. */
-export type ModelCost = { model: string | null; perMillion: number | null; pricedTokens: number; amount: UsageAmount; partly: number };
-
 export function modelCostsOf(runs: readonly CostRun[]): ModelCost[] {
   const uses = runs.flatMap((run): Array<{ model: string | null; tokens: number; amount: HeldAmount }> => {
     if (run.usage === null || run.usage.length === 0) return [{ model: run.model, tokens: 0, amount: run.amount }];
@@ -50,33 +48,18 @@ export function modelCostsOf(runs: readonly CostRun[]): ModelCost[] {
 }
 
 /** How the amount per task is grouped. */
-export const TASK_COST_GROUPINGS = ["type", "area", "model"] as const;
-export type TaskCostGrouping = (typeof TASK_COST_GROUPINGS)[number];
+export const TASK_COST_GROUPINGS = ["type", "area", "model"] as const satisfies readonly TaskCostGrouping[];
 
 export type CostTask = { id: string; title: string; issueId: string };
-/** A task whose own runs are all wholly priced. */
-export type TaskCost = { id: string; title: string; runs: number; totalTokens: number; amount: UsageAmount };
-/** The amounts of a group's tasks, `notMeasured` of them with a run not wholly priced; `name` is null for tasks with no such type, label or model. */
-export type TaskCostGroup = { name: string | null; tokens: Summary; amount: WithTally<Summary> };
-export type TaskCosts = {
-  /** Every own run of the tasks, whichever are drawn. */
-  amount: UsageAmount;
-  /** The wholly priced tasks, most tokens first, and how many others there are. */
-  tasks: TaskCost[];
-  notPriced: number;
-  groups: Record<TaskCostGrouping, TaskCostGroup[]>;
-  /** The wholly priced tasks that count under more than one group. */
-  several: Record<TaskCostGrouping, number>;
-};
 
 /** What tasks cost, `runs` being every own run of each. By model, a task's amount is its runs' by that model. */
-export function taskCostsOf(tasks: readonly CostTask[], runs: ReadonlyMap<string, readonly CostRun[]>, issues: ReadonlyMap<string, WorkIssue>): TaskCosts {
+export function taskCostsOf(tasks: readonly CostTask[], runs: ReadonlyMap<string, readonly CostRun[]>, issues: ReadonlyMap<string, LabelledIssue>): TaskCosts {
   const held = tasks.map((task) => {
     const own = runs.get(task.id) ?? [];
     return { task, issue: issues.get(task.issueId), runs: own, whole: wholeAmount(own) !== null };
   });
   type Held = (typeof held)[number];
-  const areasOf = (issue: WorkIssue | undefined) => [...new Set((issue?.labels ?? []).filter((label) => labelGroupOf(label) === DEFAULT_LABEL_GROUP))];
+  const areasOf = (issue: LabelledIssue | undefined) => [...new Set((issue?.labels ?? []).filter((label) => labelGroupOf(label) === DEFAULT_LABEL_GROUP))];
   const orNone = (names: readonly string[]): Array<string | null> => (names.length === 0 ? [null] : [...names]);
   const partsOf: Record<TaskCostGrouping, (of: Held) => Array<{ name: string | null; runs: readonly CostRun[] }>> = {
     type: ({ issue, runs }) => [{ name: issue?.type ?? null, runs }],
@@ -104,17 +87,6 @@ export function taskCostsOf(tasks: readonly CostTask[], runs: ReadonlyMap<string
 
 /** A pull request merged on `mergedOn`, and the tasks that belong to it; `name` is its title, its url until that is read. */
 export type MergedPullRequest = { id: string; url: string; name: string; mergedOn: string; taskIds: readonly string[] };
-export type PullRequestCost = Omit<MergedPullRequest, "taskIds"> & { tasks: number; amount: UsageAmount };
-export type PullRequestCosts = {
-  /** The spread over the pull requests whose runs are all wholly priced, `notMeasured` the others, and what every run of them covers. */
-  amount: WithTally<Summary>;
-  /** The pull requests in that spread, newest merge first. */
-  pullRequests: PullRequestCost[];
-  /** Merged pull requests that hold no recorded task, or none with a run. */
-  withoutRuns: number;
-  /** Tasks with a run in the period that belong to no pull request yet. */
-  notInPullRequest: number;
-};
 
 export function pullRequestCostsOf(merged: readonly MergedPullRequest[], runs: ReadonlyMap<string, readonly CostRun[]>, notInPullRequest: number): PullRequestCosts {
   const held = merged.map(({ taskIds, ...pull }) => ({ pull, tasks: taskIds.length, runs: taskIds.flatMap((id) => runs.get(id) ?? []) }));
@@ -130,12 +102,8 @@ export function pullRequestCostsOf(merged: readonly MergedPullRequest[], runs: R
   };
 }
 
-/** A part of the amount of `whole`, null when it has none. */
-export type CostShare = { amount: UsageAmount; share: number | null; totalTokens: number | null };
 /** When a task first went back to work after a close, and first failed a review, each null when it never did. */
 export type TaskTurns = { reopenedAt: string | null; failedAt: string | null };
-/** The runs of tasks, those that started after their task first went back to work or failed a review apart as rework; `withoutTask` runs are of no one task and in neither. */
-export type ReworkCosts = { amount: UsageAmount; firstAttempt: CostShare; rework: CostShare; withoutTask: number };
 
 const costShareOf = (runs: readonly CostRun[], whole: UsageAmount): CostShare => {
   const amount = usageAmountOf(usesOf(runs));
@@ -156,10 +124,6 @@ export function reworkCostsOf(runs: readonly CostRun[], turns: ReadonlyMap<strin
     withoutTask: runs.length - ofTasks.length,
   };
 }
-
-/** One role's amount and its part of every role's; `mainSessions` is what its main sessions make of it, null with none. */
-export type RoleCost = { role: string; outputTokens: number; amount: UsageAmount; share: number | null; mainSessions: UsageAmount | null };
-export type RoleCosts = { amount: UsageAmount; roles: RoleCost[] };
 
 /** The amount of each role, by name; every main session counts under MAIN_SESSION_ROLE. */
 export function roleCostsOf(uses: readonly RoleUse[]): RoleCosts {

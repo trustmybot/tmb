@@ -4,9 +4,9 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { NamedSession } from "../../../src/dashboard/record/index.ts";
 import type { ModelVendor } from "../../../src/engine/record/model-names.ts";
 import { textOf } from "./html-text.ts";
+import type { NamedSession } from "../../../src/dashboard/answers/index.ts";
 
 setDefaultTimeout(30_000);
 

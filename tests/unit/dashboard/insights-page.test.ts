@@ -1613,7 +1613,7 @@ describe("compare periods", () => {
     unit: "tokens",
     better: "none",
     basis: { one: "measured run", many: "measured runs", few: "too few to compare" },
-    periods: [{ value: 1000, basis: 4, change: null }, { value: 800, basis: 1, change }],
+    periods: [{ value: 1000, basis: 4, interval: null, change: null }, { value: 800, basis: 1, interval: null, change }],
   });
 
   test("each change shows an arrow icon, the signed number and the word, never colour alone", () => {
@@ -1770,7 +1770,7 @@ describe("compare periods", () => {
   });
 
   test("the rows sort by each column's value", () => {
-    const read: InsightCompare = { ...byDay, sessionsLeftOut: [], periods: [period1, period2], overlaps: [], thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" }), key: "x" }] };
+    const read: InsightCompare = { ...byDay, sessionsLeftOut: [], periods: [period1, period2], overlaps: [], thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" }), key: "x" as string as ComparedMeasure["key"] }] };
     expect(compare.compareRows(read).map((r: Record<string, unknown>) => [r.key, r.period1, r.period2, r.change])).toEqual([
       ["tokensPerRun", 1000, 800, null],
       ["x", 1000, 800, -20],

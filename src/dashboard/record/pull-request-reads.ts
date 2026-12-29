@@ -2,11 +2,10 @@
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
 import type { Database } from "bun:sqlite";
 import { type Actor, remoteEditsOfPullRequest, type ShownRemoteEdit, type Store } from "../../engine/index.ts";
-import type { TaskAmountTotal } from "./amounts.ts";
+import type { NamedSession, RanOn, TaskAmountTotal } from "../answers/index.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
 import { NUMBERED_ISSUES_SQL } from "./intents.ts";
-import type { NamedSession } from "./named-sessions.ts";
-import type { RanOn, RunRanOn } from "./ran-on.ts";
+import type { RunRanOn } from "./ran-on.ts";
 
 /**
  * With sync off, a merge tmb finds itself is written on the feature branch alone, so its newest pull

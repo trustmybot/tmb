@@ -2,8 +2,8 @@
 // failed remote checks its address keeps, as its list, Per Session and Per Day reads take them, and
 // the page of them the list shows. The page's own menus (web/views/runs) name the same fields.
 import { isInTimeRange, parseTimeRange, type TimeRange } from "../../local-times.ts";
-import type { AmountTotal } from "./amounts.ts";
-import { type Intent, keepsIntents } from "./intents.ts";
+import type { AmountTotal, Intent } from "../answers/index.ts";
+import { keepsIntents } from "./intents.ts";
 import { type DimensionValues, hasFilters, type InsightFilters, MODEL_DIMENSIONS, NO_FILTERS, parseChosen, parseFilters, passesFilters, PeriodError } from "./insights.ts";
 
 /** The values chosen per field, null for "names none"; an empty list, or an empty search, keeps every run. */

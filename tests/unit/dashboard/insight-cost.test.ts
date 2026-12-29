@@ -4,9 +4,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { InsightCost } from "../../../src/dashboard/answers/index.ts";
 import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
 import { type CostRun, modelCostsOf, pullRequestCostsOf, reworkCostsOf, roleCostsOf, taskCostsOf } from "../../../src/dashboard/record/cost.ts";
-import type { InsightCost } from "../../../src/dashboard/record/index.ts";
 import { usageAmountOf, useOfRun } from "../../../src/dashboard/record/insights.ts";
 import { pricedAt, unpriced } from "./usage-amounts.ts";
 

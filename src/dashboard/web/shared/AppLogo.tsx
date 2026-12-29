@@ -1,6 +1,7 @@
 // The logo of the app a session runs in.
 import type { ReactNode } from 'react';
-import { AVATAR_SIZE, AvatarTile, type AvatarSize, type BilledAs, chipName, isMarked } from './Avatar.tsx';
+import { AVATAR_SIZE, AvatarTile, type AvatarSize, chipName, isMarked } from './Avatar.tsx';
+import type { BilledAs } from '../api/index.ts';
 import { hostWords } from './hosts.ts';
 import { type Logo, LogoDrawing, logoIn, LOGOS } from './logos.tsx';
 

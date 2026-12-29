@@ -37,7 +37,6 @@ import {
   RENAMED_STATES,
   runCostOf,
   STOP_CAUSES,
-  type StopCause,
   STOPPED,
   Store,
   tasksOfBranchReviews,
@@ -61,38 +60,31 @@ import {
   shownPending,
   ticksToConfirm,
 } from "../../engine/index.ts";
-import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type PriceReader, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
-import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
-import { type ChangeImpact, changeImpactOf, type ExploredRun, type Pivot, type PivotMeasure, pivotOf, type PivotResult } from "./explore.ts";
-import { type Intent, intentFilter, keepsIntents, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
-import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, type LinkedTask, type ShownEnding, shownEnding } from "./failed-checks.ts";
+import type { AmountValue, BurnUp, ComparedBucket, ComparedPeriod, CompareMeasure, CompareMeasureKey, EscapedPullRequest, ExpensiveTask, ExpensiveTasks, FailingChecks, FirstChecks, GateRefusal, GateRefusals, Granularity, InsightChangeImpact, InsightChecks, InsightCompare, InsightCost, InsightExplore, InsightFilterOption, InsightFilterOptions, InsightFlow, InsightHosts, InsightModels, InsightOutcomes, InsightPrompts, InsightQuality, InsightSummary, InsightTaskTokens, InsightThroughput, InsightTime, InsightTokens, InsightTools, InsightWorkMix, Intent, IntervalValue, IssueTokens, LeadTimes, MeasureChange, MedianTime, MilestoneBacklog, MilestoneChoice, ModelTokens, NamedSession, Pivot, PivotMeasure, PullRequestLeadTime, PullRequestReviewsPassed, RecordedRate, RemoteFailures, RerunTasks, ReviewedThing, ReviewFailures, ReviewQuality, Rework, ReworkCause, ReworkRate, StatusToday, StopCause, StoppedRuns, SummaryAmount, SummaryMeasureKey, SummaryPoint, SummaryValue, TaskAmountTotal, TaskOutcome, TaskRuns, TasksPastReview, TaskTokens, TimeBucket, TimedRun, Tokens, TokenSpread, UsageAmount, WaitingGroup, WaitingItem, WaitingOnHuman, WaitingPullRequest, WaitingWork, WithTally } from "../answers/index.ts";
+import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type PriceReader, type ShownAmount, shownAmountOf, taskAmountOf } from "./amounts.ts";
+import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, modelCostsOf, pullRequestCostsOf, reworkCostsOf, roleCostsOf, taskCostsOf, type TaskTurns } from "./cost.ts";
+import { changeImpactOf, type ExploredRun, pivotOf } from "./explore.ts";
+import { intentFilter, keepsIntents, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
+import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, type LinkedTask, shownEnding } from "./failed-checks.ts";
 import {
   addDays,
   amountChange,
   amountIssueValues,
   type AmountUse,
-  type AmountValue,
   amountValues,
-  type BacklogBucket,
   backlogOf,
-  type BurnUpBucket,
   burnUpOf,
   CHANGE_THRESHOLDS,
   canStandUnder,
   clearChange,
   COMPARE_MEASURES,
-  type CompareMeasure,
-  type CompareMeasureKey,
   type ComparedWith,
   dayOfPlace,
   daysBetween,
   DEFAULT_LABEL_GROUP,
   defaultGranularity,
   type DimensionValues,
-  type DurationSpread,
   durationSpreadOf,
-  type Granularity,
-  type HistogramBucket,
   type FilterName,
   type InsightDimension,
   type InsightFilters,
@@ -103,41 +95,29 @@ import {
   type IssueTimeline,
   labelGroupOf,
   listed,
-  type MeasureChange,
   MIN_SAMPLE,
-  type ModelChange,
   modelChangesOf,
   type ModelLevel,
   type ModelLevels,
   type ModelRun,
   type ModelSession,
-  type ModelsMix,
   modelsMixOf,
   ModelList,
   isModelLevel,
   NO_MODEL_LEVELS,
-  type ClosesPerDay,
   closesPerDayOf,
   rowsPerBucket,
-  type RunHours,
-  type RoleTokens,
   roleTokensOf,
   type RoleUse,
   runHoursOf,
-  type Interval,
-  type IntervalValue,
   type IssueValue,
   meanValue,
   medianValue,
   rateValue,
   SUMMARY_MEASURES,
-  type SummaryMeasure,
-  type SummaryMeasureKey,
   totalValue,
-  type PromptRole,
   type PromptRun,
   promptVersionsOf,
-  type UsageAmount,
   usageAmountOf,
   useOfRun,
   wilsonInterval,
@@ -146,7 +126,6 @@ import {
   hasFilters,
   passesFilters,
   highPercentile,
-  type HostsMix,
   hostsMixOf,
   type HostTask,
   percentile,
@@ -158,29 +137,23 @@ import {
   type RunDimension,
   sessionDimensionValues,
   sessionPassesFilters,
-  type SessionsLeftOut,
   sessionsLeftOut,
   type SessionValues,
-  type Spread,
   spreadOf,
-  type TimeBucket,
   timeBuckets,
-  type TimedRun,
   NEWEST_REFUSALS,
   TASK_STRIP_LIMIT,
   TOP_RERUN_TASKS,
   TOP_TOOLS,
   topWithOther,
-  type WithTally,
-  type WorkIssue,
-  type WorkMix,
+  type LabelledIssue,
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
 import type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
 import { type HearingReader, type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
-import { type NamedSession, NamedSessions, type WorkPlanner } from "./named-sessions.ts";
-import { billedName, billedOf, type BillingSource, NOT_RECORDED, ranAnotherModel, type RanOn, ranOn, type RanOnRow, runRanOn, servedBy, type SubscriptionVendors, type VendorSource } from "./ran-on.ts";
+import { NamedSessions, type WorkPlanner } from "./named-sessions.ts";
+import { billedName, billedOf, type BillingSource, NOT_RECORDED, ranAnotherModel, ranOn, type RanOnRow, runRanOn, servedBy, type SubscriptionVendors, type VendorSource } from "./ran-on.ts";
 import { workBillings } from "./work-billings.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, type OpenerReader, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
@@ -475,11 +448,6 @@ ORDER BY v.id`;
 /** The branch reviews that covered each task, each with how many tasks it covered. */
 type BranchReviewsOfTasks = Map<string, { id: string; runId: string | null; sharedWith: number }[]>;
 
-/** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
-type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
-/** One model's tokens in a session or a day. */
-type ModelTokens = Tokens & { model: string };
-
 const allTokens = (tokens: Tokens) => tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
 
 const noTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
@@ -685,181 +653,10 @@ const taskRow = (names: NamedSessions) => (r: Row): Row => {
   return out;
 };
 
-/** What every read of counted rows says of its figures: below this many rows, a figure is one of few. */
-type Sampled = { minSample: number };
-/** What a read over time says of its columns. */
-type Timed = Sampled & { granularity: Granularity };
-
-/** What token figures rest on: the runs measured and not, and the main sessions measured and not, never summed together. */
-type TokenCounts = { runs: number; notMeasured: number; sessions: number; sessionsNotMeasured: number };
-/** What a read with token figures says of main sessions: why they are left out, empty when they are counted. */
-type WithSessions = { sessionsLeftOut: SessionsLeftOut[] };
-/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its series' slot; its output tokens per role over both; each with its amount; and how many of its runs and sessions were measured and not. */
-export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }>; roles: RoleTokens[]; toolUses: ToolUses };
-/** The tool calls of a bucket's runs, over those whose calls were counted; a main session's are never recorded. */
-export type ToolUses = { calls: number; runs: number; notMeasured: number };
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in; `roles` are each role's output tokens over the whole period. */
-export type InsightTokens = Timed & WithSessions & TokenCounts & { amount: UsageAmount; buckets: TokenBucket[]; roles: RoleTokens[] };
-/** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
-export type TokenSpread = Spread & { sessions: number; sessionsNotMeasured: number };
-/** One role's runs and main sessions in the period, each measure's spread over the rows that have it; only the token measures count sessions. */
-export type RoleSpreads = { role: string; runs: number; sessions: number; durationMs: DurationSpread; toolCalls: Spread; outputTokens: TokenSpread; amount: WithTally<TokenSpread>; cacheHitShare: TokenSpread };
-/** GET /api/insights/time: per role, by name; notMeasured counts the runs that lack any of the four measures. */
-export type InsightTime = Sampled & WithSessions & { amount: UsageAmount; roles: RoleSpreads[]; notMeasured: number };
-/** A pull request or task the period's reviews judged: reviews until its first pass, all of them when none passed. `url` is a pull request's. */
-export type ReviewedThing = { kind: "pull_request" | "task"; id: string; name: string; url: string | null; attempts: number; passed: boolean };
-/** The first `rows` of a ranked list, and how many are past it. */
-export type Listed<T> = { rows: T[]; more: number };
-/** The period's tasks by how their first check run ended: passed, failed on the work, or failed on the worktree's setup. */
-export type FirstChecks = { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number };
-/** The check commands that ran, most failures first, `failRate` of each one's runs failed; `notRun` were skipped or could not start. */
-export type FailingChecks = { commands: Listed<{ command: string; runs: number; failed: number; failRate: number }>; runs: number; failed: number; notRun: number };
-export type ExpensiveTask = { id: string; title: string; outputTokens: number; runs: number; notMeasured: number; amount: UsageAmount };
-/** The tasks whose measured runs wrote the most output tokens, and those whose priced runs cost the most; a task with no measured run is in none, and its runs are among `notMeasured`. */
-export type ExpensiveTasks = { amount: UsageAmount; tasks: Listed<ExpensiveTask>; byAmount: Listed<ExpensiveTask>; measuredTasks: number; notMeasured: number; withoutTask: number };
-/** One stopped run; its duration is null when it has no end, its cause when none was recorded. */
-export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; ranAnotherModel: boolean; startedAt: string; durationMs: number | null; stopCause: string | null };
-/** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
-export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
-/** One refused gate decision; `reason` is its reason's first line, `by_host` the app of the agent it stopped, `by_session` a stopped planner's session, `by_ran_on` what any other stopped agent ran on, and `task` the task of the run it stopped, null when it names none. */
-export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; by_host: string | null; by_session: NamedSession | null; by_ran_on: RanOn | null; task: Pick<LinkedTask, "id" | "title"> | null; at: string };
-/** The gate's refusals, newest first, over its answered decisions; `withoutRepo` counts the refusals a read of one repo leaves out as they name none. */
-export type GateRefusals = { refusals: Listed<GateRefusal>; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
-
-/** GET /api/insights/quality: the review and check rates, and where work fails. */
-export type InsightQuality = ReviewQuality & {
-  firstChecks: FirstChecks;
-  failingChecks: FailingChecks;
-  expensiveTasks: ExpensiveTasks;
-  stoppedRuns: StoppedRuns;
-  gateRefusals: GateRefusals;
-  /** The 95% intervals of the rates above. */
-  intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
-  rework: Rework;
-  remoteFailures: RemoteFailures;
-  taskRuns: TaskRuns;
-  rerunTasks: RerunTasks;
-  reviewFailures: ReviewFailures;
-};
-/** How many of `total` tasks, pull requests, reviews or failed checks, and the Wilson interval of that share, null of none. */
-export type ReworkRate = { count: number; total: number; interval: Interval | null };
-/** `count` is null when the record holds nothing of the kind it counts, so none was measured. */
-export type RecordedRate = Omit<ReworkRate, "count"> & { count: number | null };
-export type ReworkRates = { passedFirst: ReworkRate; reopened: RecordedRate };
-/**
- * How work held up after it first ended, over its whole life: tasks by the period of their first
- * check run, and pull requests by that of their first review, one being reopened when a task of it
- * went back to work. `notInPullRequest` reviews of the period judged work in no pull request yet.
- * `causes` are why tasks went back to work in the period, most first, in `tasksReopened` tasks.
- */
-export type Rework = { tasks: ReworkRates; pullRequests: ReworkRates; notInPullRequest: number; causes: Array<{ cause: ReworkCause; count: number }>; tasksReopened: number };
-/**
- * The remote checks that failed in the period, `passedReview` of them after our own review had passed
- * the commit, by how they ended, null while that is not known. The record holds failures alone, never
- * how many checks ran. A rate of `pullRequestReviews` or `tasks` is not measured when no check failed in the period and no pull
- * request of the work it counts has a check result. `pullRequestReviews` and `tasks` count the reviews and the tasks beside the checks. `escapes` are the pull requests of
- * the checks our review had passed first, the newest failure first.
- */
-export type RemoteFailures = { pullRequestReviews: PullRequestReviewsPassed; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: ShownEnding; failed: number; passedReview: number }>; tasks: TasksPastReview };
-/**
- * `failed` are, of the reviews of a pull request that passed in the period, those with a failed remote check, at any time,
- * on the commit they reviewed. The reviews are of `pullRequests` pull requests, and the failed ones of
- * `pullRequestsFailed`. `failedAfter` and `pullRequestsFailedAfter` count only a check that failed after the
- * review, while the latest verdict on the commit was a pass. A review a rebase carried is its first review again, so it is in none of these,
- * nor are the `notInPullRequest` passed reviews of work in no pull request yet.
- */
-export type PullRequestReviewsPassed = { failed: RecordedRate; pullRequests: number; pullRequestsFailed: number; failedAfter: RecordedRate; pullRequestsFailedAfter: number; notInPullRequest: number };
-/** A pull request our own review had passed when a remote check failed on it: `name` is its title, its url until that is read, and `reviewedAt` its newest such pass. */
-export type EscapedPullRequest = { id: string; url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
-/**
- * `failedAfter` are, of the tasks a review that passed in the period covers (its own task, or tasksOfBranchReviews), those that then had a failed
- * remote check that may come from them, or went back to work to fix one, at any time since, their latest verdict before
- * it being a pass. Of the tasks it is out of, `reviewedAlone` passed a review of their own in the period and
- * `reviewedTogether` only one of the whole change they are part of. `withoutReview` are the tasks finished in the period that no
- * passing review ever covered, in none of these.
- */
-export type TasksPastReview = { failedAfter: RecordedRate; reviewedAlone: number; reviewedTogether: number; withoutReview: number };
-/** How a task's work went: passed its first check run and was never reopened, did not, or has no check result. */
-export type TaskOutcome = "passed_first" | "reworked" | "not_checked";
-/** Each task's runs in the period, the output tokens they wrote and their amount; `notMeasured` tasks have a run whose tokens were not measured. */
-export type TaskRuns = { amount: UsageAmount; tasks: Array<{ id: string; title: string; runs: number; outputTokens: number; outcome: TaskOutcome; amount: UsageAmount }>; notMeasured: number };
-/** The tasks with more than one worker run in the period, most runs first; `rerun` of the `withRuns` tasks with any. */
-export type RerunTasks = { tasks: Listed<{ id: string; title: string; runs: number }>; rerun: number; withRuns: number };
-/**
- * The blocking findings of the period's failed reviews of a pull request, `failed` of `reviews`, by the area labels of the issues
- * of its tasks, most first, null for one with none: a finding is stored with no category of its
- * own. A review of a pull request in several areas counts under each. `withoutBlocking` failed reviews name no blocking finding,
- * and the `notInPullRequest` reviews of work in no pull request yet are in no other count.
- */
-export type ReviewFailures = { notInPullRequest: number; reviews: number; failed: number; findings: number; areas: Array<{ area: string | null; findings: number; reviews: number }>; severalAreas: number; withoutBlocking: number };
-/** GET /api/insights/prompts: each role's runs by the tmb version they ran on, which stands for its prompts and skills; `historyFrom` is the day of the first run in the scope's repo, null with none, and `notInPullRequest` the period's reviews of work in no pull request yet, which are in no version's. */
-export type InsightPrompts = Sampled & { notInPullRequest: number; amount: UsageAmount; runs: number; historyFrom: string | null; hosts: number; models: number; roles: PromptRole[] };
-/** The review and check rates of a period. A rate is null when nothing was there to rate. `attempts` leave out the `notInPullRequest` reviews of work in no pull request yet. */
-export type ReviewQuality = Sampled & {
-  notInPullRequest: number;
-  firstPassRate: number | null;
-  reviewed: number;
-  passedFirst: number;
-  checkPassRate: number | null;
-  checkRuns: number;
-  checksPassed: number;
-  verdicts: { pass: number; fail: number };
-  attempts: ReviewedThing[];
-  notMeasured: number;
-};
-/**
- * One pull request: from the start of its first task to its opening, and from there to its merge.
- * Null for a time the record does not hold; `merged` is true for a merge the record holds, timed or not.
- */
-export type PullRequestLeadTime = { id: string; name: string; url: string; leadMs: number | null; mergeMs: number | null; merged: boolean };
 /** A pull request's lead time and the day that places it in the period. */
 type PullRequestLead = PullRequestLeadTime & { day: string };
-/** A median and how many values it rests on, null on none. */
-/** A median time, the interval around it, resampled by pull request, and how many of them it rests on. */
-export type Median = { medianMs: number | null; measured: number; interval: Interval | null };
-/** The period's pull requests, longest lead time first; `notMeasured` have no lead time, `mergeNotRecorded` were merged at a time the record does not hold, and `notInPullRequest` tasks started in the period are in none yet. */
-export type LeadTimes = { notInPullRequest: number; pullRequests: Listed<PullRequestLeadTime>; count: number; lead: Median; merge: Median; notMeasured: number; mergeNotRecorded: number };
-/** What waits on the user and since when; `atLeast` when the record learned of the wait after it began. */
-export type WaitingItem = { kind: "work" | "task" | "issue" | "pull_request"; id: string; name: string; since: string; waitedMs: number; atLeast: boolean };
-export type WaitingGroup<T = WaitingItem> = Listed<T> & { count: number };
-/** An open pull request; `reviewed` when its head commit passed review, which its wait then counts from. */
-export type WaitingPullRequest = WaitingItem & { url: string; reviewed: boolean };
-/** Work that passed review and is in no pull request yet, by the issues its tasks serve. */
-export type WaitingWork = WaitingItem & Pick<WorkDelivery, "issues">;
-/** What waits on the user now, oldest first, every open pull request listed; `notMeasured` pieces of work and issues have a commit or a mark time the record or git does not hold. */
-export type WaitingOnHuman = { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; work: WaitingGroup<WaitingWork>; issues: WaitingGroup; notMeasured: number };
-/** Issues opened and closed over the period; `notMeasured` closed issues have no recorded closing, and are in no count. */
 type ClosedIssue = { id: string; day: string; runs: number; notMeasured: number; outputTokens: number; amounts: HeldAmount[] };
 const tokensMeasured = (issue: ClosedIssue) => issue.runs > issue.notMeasured;
-
-export type Backlog = { buckets: BacklogBucket[]; milestones: MilestoneBacklog[]; issues: number; notMeasured: number };
-/** The issues a milestone holds today: how many were opened and closed in each bucket and open at its end, null in one before the record held issues; `id` and `title` are null for the issues of no milestone. `slot` is the milestone's place among all, in the order the record first held them. */
-export type MilestoneBacklog = { id: string | null; title: string | null; repo: string | null; slot: number; opened: Array<number | null>; closed: Array<number | null>; open: Array<number | null>; issues: number; notMeasured: number };
-/** Output tokens of the runs of each issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none, and `runsNotMeasured` runs are missing from the issues counted. */
-export type IssueTokens = Omit<Spread, "buckets"> & { buckets: Array<HistogramBucket & { amount: UsageAmount }>; withoutRuns: number; runsNotMeasured: number; amount: IssueAmounts };
-/** The amount of the priced runs of each closed issue; `notMeasured` issues have runs and none priced, and `runsNotPriced` runs are missing from the issues counted. A bucket's `outputTokens` are those its issues' runs wrote. */
-export type IssueAmounts = WithTally<Omit<Spread, "buckets"> & { buckets: Array<HistogramBucket & { outputTokens: number; amount: UsageAmount }>; runsNotPriced: number }>;
-/** GET /api/insights/flow: how work moves from its first task to a closed issue, and what waits on the user now. */
-/** The issues in the record now: the open ones by status, null for none, each at its slot in the order work moves, or, from a record that holds no statuses, every issue as open or closed. */
-export type StatusToday = { held: true; statuses: Array<{ status: string | null; slot: number; count: number }> } | { held: false; open: number; closed: number };
-
-export type MilestoneChoice = { id: string; title: string; repo: string | null; state: string; open: number; closed: number };
-
-/** The chosen milestone's scope and closed issues over the period, of the issues it holds today, and every milestone there is to choose. */
-export type BurnUp = { milestones: MilestoneChoice[]; chosen: string | null; buckets: BurnUpBucket[]; notMeasured: number };
-
-export type InsightFlow = Timed & { leadTime: LeadTimes; waiting: WaitingOnHuman; backlog: Backlog; issueTokens: IssueTokens; statusToday: StatusToday; burnUp: BurnUp; closes: ClosesPerDay; hours: RunHours };
-
-/** A measure in one bucket of the period; its value null where nothing was there to measure. */
-export type SummaryPoint = TimeBucket & { value: number | null; basis: number };
-
-/** A token measure as an amount: its value over the period, over time and against the baseline, as for the tokens; `notMeasured` rows have no price. */
-export type SummaryAmount = { period: AmountValue; series: Array<WithTally<SummaryPoint>>; notMeasured: number; baseline: AmountValue | null; change: MeasureChange | null; later: Array<AmountValue & Changed> };
-
-/** A later period's change from Period 1. */
-type Changed = { change: MeasureChange };
-/** One headline measure over the period; `amount` is the same of a token measure in money, null for any other; `series` is null for one the record holds only as of now, and `baseline` and `change` are null when no baseline was asked for; `later` is its value in Periods 3 and on, each with its change from the baseline. */
-export type SummaryValue = SummaryMeasure & { period: IntervalValue; series: SummaryPoint[] | null; notMeasured: number; baseline: IntervalValue | null; change: MeasureChange | null; later: Array<IntervalValue & Changed>; amount: SummaryAmount | null };
 
 /** One measure's rows in a window, each on the day it counts on, and the value any of them give. */
 type Headline = { rows: Array<IssueValue & { day: string }>; valueOf: (rows: readonly IssueValue[]) => IntervalValue; notMeasured: number; amount?: HeadlineAmount };
@@ -872,62 +669,7 @@ const headlineAmount = (rows: HeadlineAmount): AmountValue => ({
   tally: usageAmountOf(rows.flatMap(({ amounts }) => amounts.map(useOfRun))),
 });
 
-type DaySpan = { from: string; to: string };
-/** GET /api/insights/summary: the headline measures, and the days of the baseline and of Periods 3 and on when they were asked for. */
-export type InsightSummary = Timed & { measures: SummaryValue[]; baseline: DaySpan | null; later: DaySpan[] };
-/** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first. */
-export type InsightThroughput = Timed & { buckets: Array<TimeBucket & { closed: number }>; notMeasured: number };
-/** A task that ended in a period: when, and over its runs the filters keep, the tokens of each kind and the tool calls; `tokens` is null when none of them was measured, `toolCalls` when none was counted. */
-export type TaskTokens = { id: string; title: string; endedAt: string; runs: number; notMeasured: number; tokens: Tokens | null; toolCalls: number | null };
-/** One period's tasks by when each ended, oldest first: the last `tasks` of the `ended` ones. */
-export type TaskTokensPeriod = { from: string; to: string; ended: number; tasks: TaskTokens[] };
-/** GET /api/insights/task-tokens: the tasks that ended in the period, or in each period compared, Period 1 first, at most `limit` of each; `notMeasured` done tasks have no event that tells when they ended. */
-export type InsightTaskTokens = Sampled & { limit: number; periods: TaskTokensPeriod[]; notMeasured: number };
-/** GET /api/insights/tools: the most called tools, then the rest as one row, over the runs with tool counts. */
-export type InsightTools = Sampled & { runs: number; tools: Array<{ tool: string; calls: number }>; other: { tools: number; calls: number }; notMeasured: number };
-/** One day's or week's runs by outcome, and the stopped ones by cause. */
-export type OutcomeBucket = TimeBucket & { finished: number; stopped: number; stopCauses: Record<StopCause, number> };
-/**
- * GET /api/insights/outcomes. notMeasured counts the runs with neither outcome (still running, or an
- * older outcome); stopCauseNotMeasured the stopped runs that name no cause.
- */
-export type InsightOutcomes = Timed & { causes: ReadonlyArray<{ cause: StopCause; slot: number }>; buckets: OutcomeBucket[]; notMeasured: number; stopCauseNotMeasured: number };
-/** GET /api/insights/work-mix: where the period's run tokens and time went, by one label group, by issue type, by area and type, and by issue. */
-export type InsightWorkMix = Sampled & WorkMix;
-/** GET /api/insights/models: what the period's runs, each role and host apart, ran on and used, and the main sessions apart from them; with a baseline period, each model's change in median output tokens per run from it to this period and to Periods 3 and on, in `compared`. */
-export type InsightModels = Sampled & WithSessions & ModelsMix & { sessionsMeasured: number; sessionsNotMeasured: number; baseline: PeriodAmount | null; compared: Array<PeriodAmount & { changes: ModelChange[] }> };
-/** A compared period's days and what its runs' amounts add up to. */
-type PeriodAmount = DaySpan & { amount: UsageAmount };
-/**
- * GET /api/insights/cost: what the period's work cost, over the runs the filters keep. `models`, `rework` and
- * `roles` count the period's runs; `tasks` every kept own run, whenever it ran, of the tasks with one in the
- * period; `pullRequests` those of the tasks each pull request merged in the period holds.
- */
-export type InsightCost = Sampled & WithSessions & { perTokens: number; amount: UsageAmount; models: ModelCost[]; tasks: TaskCosts; pullRequests: PullRequestCosts; rework: ReworkCosts; roles: RoleCosts };
-/** GET /api/insights/hosts: the period's runs, each role apart, by the host they ran on, and the first check runs of tasks by the host of the worker run they judged; notChecked tasks have a first check run with no result, and withoutWorker ones no worker run before it. */
-export type InsightHosts = Sampled & HostsMix & { notChecked: number; withoutWorker: number };
-/** GET /api/insights/explore: the pivot over the agent runs of each period, main sessions left out, and each period's days. */
-export type InsightExplore = PivotResult & { periods: Array<{ from: string; to: string }> };
-/** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
-export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
-
-/** One day's or week's output tokens in a compared period, null when none of its runs and main sessions was measured, and the runs and sessions behind them. */
-export type ComparedBucket = TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount };
-/** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, its runs and sessions measured and not, and its reviews of work in no pull request yet, which the first-pass rate leaves out. */
-export type ComparedPeriod = TokenCounts & { notInPullRequest: number; amount: UsageAmount; from: string; to: string; hasData: boolean; buckets: ComparedBucket[] };
-/** One row of GET /api/insights/compare: the measure, its value in each period, in order, and its change from Period 1, null for Period 1 itself. */
-export type ComparedMeasure = CompareMeasure & { periods: Array<ComparedFigure & { change: MeasureChange | null }> };
-/** A measure's value in one period, and for an amount what it covers. */
-export type ComparedFigure = IntervalValue & { tally?: UsageAmount };
-/** GET /api/insights/compare: two periods or more under one repo and one set of filters, measure by measure, and the days each two of them share, by their numbers. */
-export type InsightCompare = Timed & WithSessions & {
-  periods: ComparedPeriod[];
-  overlaps: Array<DaySpan & { periods: [number, number] }>;
-  thresholds: typeof CHANGE_THRESHOLDS;
-  measures: ComparedMeasure[];
-};
-
-const figureChange = (measure: CompareMeasure, before: ComparedFigure, after: ComparedFigure): MeasureChange =>
+const figureChange = (measure: CompareMeasure, before: IntervalValue, after: IntervalValue): MeasureChange =>
   before.tally && after.tally ? amountChange({ ...before, tally: before.tally }, { ...after, tally: after.tally }) : clearChange(measure, before, after);
 
 /** A task being worked on, as the record names its state. */
@@ -1038,13 +780,8 @@ const listedRemoteCheckOf = (check: FailedRemoteCheck, intents: WorkIntents): Li
   texts: [`remote_check:${check.id}`, check.name, check.branch, ...check.pull_requests.map(({ url }) => url)],
 });
 
-const mostHeldFirst = (options: Iterable<FilterOption>): FilterOption[] =>
+const mostHeldFirst = (options: Iterable<InsightFilterOption>): InsightFilterOption[] =>
   [...options].sort((a, b) => b.runs + b.sessions - a.runs - a.sessions || (a.value === null ? 1 : b.value === null ? -1 : a.value.localeCompare(b.value)));
-
-/** One value a filter offers, null for "names none", and how many of the period's runs and main sessions hold it under the other filters. */
-export type FilterOption = { value: string | null; runs: number; sessions: number };
-/** GET /api/insights/filters: per filter, the values the period's runs and main sessions hold, most held first, and every intent of the repo's issues; `intents` are all the record's; and the granularity the period's charts over time have when none is chosen. */
-export type InsightFilterOptions = Record<FilterName, FilterOption[]> & { intents: Intent[]; granularity: Granularity };
 
 const promptTokens = (tokens: Tokens) => tokens.input + tokens.cacheRead + tokens.cacheWrite;
 
@@ -1066,8 +803,7 @@ const GATE_DENIED = "deny";
 const GATE_PENDING = "pending";
 
 /** Why a task that had ended, or was in review, went back to work. */
-const REWORK_CAUSES = ["reopened", "failed_check", "review_comment", "human_feedback", "pull_request_fix", "review_failed", "rebase_conflict", "rebase_checks_failed"] as const;
-export type ReworkCause = (typeof REWORK_CAUSES)[number];
+const REWORK_CAUSES = ["reopened", "failed_check", "review_comment", "human_feedback", "pull_request_fix", "review_failed", "rebase_conflict", "rebase_checks_failed"] as const satisfies readonly ReworkCause[];
 
 const rateOf = (count: number, total: number): ReworkRate => ({ count, total, interval: wilsonInterval(count, total) });
 /** `recorded` says whether the record holds anything of the kind it counts: without it, a zero was never measured. */
@@ -1968,8 +1704,8 @@ export class RecordQueries {
     const sessions = this.sessionsInWindow(unfiltered, scope.repo).map((session) => ({ session, held: sessionDimensionValues(session) }));
     /** The filters with each value a choice above it excludes left out, filled from the highest down. */
     const standing: InsightFilters = { ...scope.filters };
-    const optionsOf = (dimension: InsightDimension): FilterOption[] => {
-      const options = new Map<string | null, FilterOption>();
+    const optionsOf = (dimension: InsightDimension): InsightFilterOption[] => {
+      const options = new Map<string | null, InsightFilterOption>();
       const optionOf = (value: string | null) => {
         let option = options.get(value);
         if (option === undefined) options.set(value, (option = { value, runs: 0, sessions: 0 }));
@@ -1997,7 +1733,7 @@ export class RecordQueries {
       return mostHeldFirst(options.values());
     };
     /** Every intent of the repo's issues, as it narrows the cards of issues and feature branches too. */
-    const intentOptions = (): FilterOption[] => {
+    const intentOptions = (): InsightFilterOption[] => {
       const idsOf = (held: readonly Intent[]) => (held.length === 0 ? [null] : held.map(({ id }) => id));
       const ofIssues = this.allIn(scope.repo, "SELECT i.id FROM issues i", ISSUE_IN_REPO, [], "").flatMap((issue) => idsOf(intents.of({ issue: issue.id })));
       const ofRuns = runs.filter((run) => passesFilters(run.values, scope.filters)).flatMap((run) => idsOf(run.intents));
@@ -2733,7 +2469,7 @@ export class RecordQueries {
   private leadTimes(window: InsightWindow, repo: string | undefined): LeadTimes {
     const { leads, notInPullRequest } = this.pullRequestLeads(window, repo, this.workBindings());
     const pullRequests = leads.map(({ day: _, ...lead }) => lead);
-    const medianOf = (stretch: "leadMs" | "mergeMs"): Median => {
+    const medianOf = (stretch: "leadMs" | "mergeMs"): MedianTime => {
       const { value, basis, interval } = medianValue(pullRequests.flatMap((p) => (p[stretch] === null ? [] : [{ issueKey: p.id, value: p[stretch] }])));
       return { medianMs: value, measured: basis, interval };
     };
@@ -3071,7 +2807,7 @@ export class RecordQueries {
     return { minSample: MIN_SAMPLE, ...workMixOf(workOf("task"), apart, issues, labelGroup) };
   }
 
-  private workIssues(repo: string | undefined): WorkIssue[] {
+  private workIssues(repo: string | undefined): LabelledIssue[] {
     return this.allIn(repo, "SELECT i.id, i.title, i.type, i.labels FROM issues i", ISSUE_OR_ITS_TASK_IN_REPO, [], "ORDER BY i.id").map((issue) => {
       const labels = parseJson(issue.labels, []);
       return { id: String(issue.id), title: String(issue.title), type: (issue.type as string | null) || null, labels: Array.isArray(labels) ? labels.map(String) : [] };
@@ -3214,17 +2950,17 @@ export class RecordQueries {
   }
 
   /** How the median of `measure` over the runs the filters keep moved at each tmb version's first run in the period. */
-  insightChangeImpact(scope: InsightScope, measure: PivotMeasure): ChangeImpact {
+  insightChangeImpact(scope: InsightScope, measure: PivotMeasure): InsightChangeImpact {
     const window = this.insightWindow({ ...scope, filters: NO_FILTERS, granularity: "day" });
     return changeImpactOf(this.db, this.exploredRuns(window, scope.repo, this.issuesById(), workIntents(this.db), this.workBindings()), measure, (run) => passesFilters(run.dimensions, scope.filters) && keepsIntents(run.intent === null ? [] : [run.intent], scope.filters.intent));
   }
 
   /** Every issue, whichever repo it is in, as a run may be for an issue of another repo. */
-  private issuesById(): ReadonlyMap<string, WorkIssue> {
+  private issuesById(): ReadonlyMap<string, LabelledIssue> {
     return new Map(this.workIssues(undefined).map((issue) => [issue.id, issue]));
   }
 
-  private exploredRuns(window: InsightWindow, repo: string | undefined, issues: ReadonlyMap<string, WorkIssue>, intents: WorkIntents, works: WorkBindings): ExploredRun[] {
+  private exploredRuns(window: InsightWindow, repo: string | undefined, issues: ReadonlyMap<string, LabelledIssue>, intents: WorkIntents, works: WorkBindings): ExploredRun[] {
     const columns = `r.task_id, r.host, r.tmb_version, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, r.billing, ${RUN_WORK} AS bound_work, vt.id AS reviewed_task_id,
       (SELECT path FROM repos WHERE id = COALESCE(t.repo_id, vt.repo_id, f.repo_id)) AS repo_path`;
     return this.runsInWindow(window, repo, columns).map((run): ExploredRun => {
@@ -3348,7 +3084,7 @@ export class RecordQueries {
       thresholds: CHANGE_THRESHOLDS,
       measures: COMPARE_MEASURES.map((measure) => {
         const before = first.values[measure.key];
-        const changeTo = (after: ComparedFigure): MeasureChange => (held ? figureChange(measure, before, after) : { kind: "no_baseline" });
+        const changeTo = (after: IntervalValue): MeasureChange => (held ? figureChange(measure, before, after) : { kind: "no_baseline" });
         return { ...measure, periods: compared.map(({ values }, i) => ({ ...values[measure.key], change: i === 0 ? null : changeTo(values[measure.key]) })) };
       }),
     };
@@ -3463,7 +3199,7 @@ export class RecordQueries {
   }
 
   /** One period of a comparison: its days, its output tokens over time, and each measure's value. */
-  private comparedPeriod(scope: InsightScope, works: WorkBindings): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedFigure> } {
+  private comparedPeriod(scope: InsightScope, works: WorkBindings): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, IntervalValue> } {
     const tokens = this.insightTokens(scope);
     const quality = this.reviewQuality(scope, works);
     const window = this.insightWindow(scope);
@@ -3496,7 +3232,7 @@ export class RecordQueries {
       const noneMeasured = bucket.runs + bucket.sessions === 0 && bucket.notMeasured + bucket.sessionsNotMeasured > 0;
       return { ...bucket, outputTokens: noneMeasured ? null : output };
     });
-    const values: Record<CompareMeasureKey, ComparedFigure> = {
+    const values: Record<CompareMeasureKey, IntervalValue> = {
       outputTokens: tokenTotal((tokens) => tokens.output),
       inputTokens: tokenTotal((tokens) => tokens.input),
       cacheReadTokens: tokenTotal((tokens) => tokens.cacheRead),
