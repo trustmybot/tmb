@@ -1,6 +1,6 @@
 // A task as a row of a list: its title first, its other facts quieter below, and what it used and its planner at the right.
 import { ChecklistIcon, CodeIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, type Icon, IssueOpenedIcon, PackageIcon, PlayIcon } from '@primer/octicons-react';
-import { Coins, Hash } from 'lucide-react';
+import { CircleDollarSign, Coins, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
 import { Badge, capitalized, type Column, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, PlannerTile, pullRequestStatus, type RowParts, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
@@ -83,7 +83,7 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
 }
 
 /** A figure behind its icon, which says on hover what the figure counts. */
-const Figure = ({ of: { header, title }, icon: FigureIcon, stacked, children, ...data }: { of: Column; icon: typeof Hash; stacked: boolean; children: ReactNode; 'data-tour'?: string }) => (
+const Figure = ({ of: { header, title }, icon: FigureIcon, stacked, children, ...data }: { of: Column; icon: LucideIcon; stacked: boolean; children: ReactNode; 'data-tour'?: string }) => (
   <span {...data} data-task-figure={header} className={`inline-flex items-start gap-1 ${stacked ? 'min-w-24 justify-end' : ''}`}>
     <span title={title} className="inline-flex h-4 shrink-0 items-center text-fg-muted">
       <FigureIcon size={14} aria-hidden="true" />
@@ -99,12 +99,12 @@ function Figures({ task, stacked }: { task: Row; stacked: boolean }) {
   return (
     <>
       {tokens !== undefined && (
-        <Figure of={TOKENS_COLUMN} icon={Hash} stacked={stacked} data-tour="task-tokens">
+        <Figure of={TOKENS_COLUMN} icon={Coins} stacked={stacked} data-tour="task-tokens">
           {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
         </Figure>
       )}
       {(tokens !== undefined || amount !== undefined) && (
-        <Figure of={AMOUNT_COLUMN} icon={Coins} stacked={stacked}>
+        <Figure of={AMOUNT_COLUMN} icon={CircleDollarSign} stacked={stacked}>
           <TaskAmountOrNone amount={amount as TaskAmountTotal | null | undefined} />
         </Figure>
       )}

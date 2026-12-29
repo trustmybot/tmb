@@ -166,6 +166,14 @@ describe("a task's total", () => {
     expect(renderToStaticMarkup(taskRow(queries.tasks().find((row) => row.id === unstarted)!).side)).toContain("not measured");
   });
 
+  test("stands behind the coins icon on its row, and its amount behind the circled dollar sign", () => {
+    const id = task();
+    work(id, [used(1)]);
+    const side = renderToStaticMarkup(taskRow(queries.tasks().find((row) => row.id === id)!).side);
+    const icons = [...side.matchAll(/data-task-figure="(\w+)".*?<svg[^>]*class="[^"]*?lucide-([\w-]+)/gs)].map(([, figure, icon]) => [figure, icon]);
+    expect(icons).toEqual([["Tokens", "coins"], ["Amount", "circle-dollar-sign"]]);
+  });
+
   test("is the same on the task's page and on its pinned row", () => {
     const branch = feature("feat/one");
     const id = folded(branch);

@@ -1,7 +1,7 @@
 // The measure Insights draws its usage in, tokens or an amount of money, and how a figure says both:
 // the drawn one as its value, the other in its tooltip and its table, and what the amount covers in
 // words. The reads decide which runs an amount covers; these only write it.
-import { Coins, Hash } from 'lucide-react';
+import { CircleDollarSign, Coins } from 'lucide-react';
 import type { MeasureSummary, UsageAmount, WithTally } from '../../api/index.ts';
 import { amountWords, ESTIMATE_MARK, estimatesIn, exactAmountWords, moneyFormat, sumSourceWords } from '../../shared/index.ts';
 import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
@@ -11,8 +11,8 @@ export type UsageMeasure = 'tokens' | 'amount';
 /** The address's name for the measure drawn. */
 export const MEASURE_PARAM = 'measure';
 export const MEASURE_CHOICES = [
-  { value: 'tokens', label: 'Tokens', icon: Hash },
-  { value: 'amount', label: 'Amount', icon: Coins },
+  { value: 'tokens', label: 'Tokens', icon: Coins },
+  { value: 'amount', label: 'Amount', icon: CircleDollarSign },
 ] as const satisfies readonly { value: UsageMeasure; label: string; icon: unknown }[];
 export const DEFAULT_MEASURE: UsageMeasure = 'tokens';
 

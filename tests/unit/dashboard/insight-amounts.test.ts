@@ -2,6 +2,7 @@
 // over, and how a chart drawn in either measure titles itself and says the other one.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { CircleDollarSign, Coins } from "lucide-react";
 import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
 import { amountChange, amountValues, usageAmountOf } from "../../../src/dashboard/record/insights.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -44,12 +45,16 @@ describe("what an amount covers", () => {
 
 describe("how the page says it", async () => {
   // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
-  const { amountCells, amountState, amountTip, coverageWords, measureChange, measureOf, usageView } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "insights", "measure.ts"));
+  const { amountCells, amountState, amountTip, coverageWords, MEASURE_CHOICES, measureChange, measureOf, usageView } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "insights", "measure.ts"));
   const used = { outputTokens: 1200, amount: pricedAt(4.5, 2, 3) };
 
   test("the measure is read from the address, Tokens by default and left out of it", () => {
     expect(["", "measure=amount", "measure=euros"].map((query) => measureOf(new URLSearchParams(query)))).toEqual(["tokens", "amount", "tokens"]);
     expect([measureChange("amount"), measureChange("tokens")]).toEqual([{ measure: "amount" }, { measure: null }]);
+  });
+
+  test("tokens have the coins icon and money the circled dollar sign", () => {
+    expect(MEASURE_CHOICES.map(({ value, icon }: { value: string; icon: unknown }) => [value, icon])).toEqual([["tokens", Coins], ["amount", CircleDollarSign]]);
   });
 
   test("whichever measure is drawn, the tooltip adds the other one and what the amount covers", () => {
