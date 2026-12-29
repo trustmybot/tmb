@@ -27,12 +27,6 @@ export function stepParts(step: string): StepPart[] {
     .map((part) => (part.startsWith('[') ? { text: part.slice(1, -1), control: true } : { text: part, control: false }));
 }
 
-const pinStep = (what: string): HelpStep => ({
-  target: 'pin',
-  title: `Pin ${what}`,
-  text: `Press this pin icon to keep ${what} under [Pinned], above the list. You can pin up to three in each repo, and everyone who opens this dashboard sees them.`,
-});
-
 /** The Trajectory pages' names, in the order the side navigation lists them. */
 export const TRAJECTORY_PAGE_NAME = { issues: 'Issues', pulls: 'Pull Requests', tasks: 'Tasks', runs: 'Runs & Gates' } as const;
 export type TrajectoryPage = keyof typeof TRAJECTORY_PAGE_NAME;

@@ -195,7 +195,7 @@ describe("the Tasks page", () => {
   describe("the sorts", () => {
     test("offer every order the table's columns gave, the most recently updated first by default", async () => {
       const [loaded] = await list("#/tasks");
-      expect([loaded!.sorts, titles(loaded!)]).toEqual([sorts.map(({ name }) => name), ["Delta task", "Alpha task", "Charlie task", "Bravo task"]]);
+      expect([loaded!.sort!.choices, titles(loaded!)]).toEqual([sorts.map(({ name }, at) => (at === 0 ? `[${name}]` : name)), ["Delta task", "Alpha task", "Charlie task", "Bravo task"]]);
       expect([...new Set(sorts.map(({ sort }) => sort.key))].toSorted()).toEqual(columns.map(({ key }) => key).toSorted());
       expect(columns.map(({ key }) => key)).toEqual(["state", "title", "planner", "pull_request", "kind", "issue_title", "branch", "last_check", "agent_runs", "tokens", "amount", "updated_at"]);
     });
@@ -288,11 +288,13 @@ describe("the Tasks page", () => {
     const pinned: ListStep = { clickOn: "[data-pinned-rows] > li" };
     const views = await render(TASK_LIST, "ServedTasks", { rows: TASKS, pinned: ["t2"] }, "#/tasks", [box, row(1), press("Pin"), press("Cancel"), box, row(1), row(2), press("Pin"), row(1), row(2), pinned, press("Unpin"), press("Apply changes to 3 tasks")]);
     const [loaded, , , , cancelled] = views;
+    const pinnedIn = ({ lines }: ListView) => lines.filter((line) => line.pinned).map(({ title }) => title);
+    const buttonsIn = ({ lines }: ListView) => lines.map(({ buttons }) => buttons);
     const writes = (view: ListView) => view.reads.filter((route) => route.startsWith("pins/"));
-    expect([loaded!.pinned, titles(loaded!), loaded!.rowButtons]).toEqual([["Bravo task"], ["Bravo task", "Delta task", "Alpha task", "Charlie task"], 0]);
-    expect([cancelled!.pinned, writes(cancelled!)]).toEqual([["Bravo task"], []]);
+    expect([pinnedIn(loaded!), titles(loaded!), buttonsIn(loaded!)]).toEqual([["Bravo task"], ["Bravo task", "Delta task", "Alpha task", "Charlie task"], [0, 0, 0, 0]]);
+    expect([pinnedIn(cancelled!), writes(cancelled!)]).toEqual([["Bravo task"], []]);
     const applied = views.at(-1)!;
-    expect([applied.pinned.toSorted(), writes(applied)[0], writes(applied).slice(1).toSorted(), applied.rowButtons]).toEqual([["Alpha task", "Delta task"], "pins/tasks/unpin t2", ["pins/tasks/pin t1", "pins/tasks/pin t4"], 0]);
+    expect([pinnedIn(applied).toSorted(), writes(applied)[0], writes(applied).slice(1).toSorted(), buttonsIn(applied)]).toEqual([["Alpha task", "Delta task"], "pins/tasks/unpin t2", ["pins/tasks/pin t1", "pins/tasks/pin t4"], [0, 0, 0, 0]]);
   });
 });
 

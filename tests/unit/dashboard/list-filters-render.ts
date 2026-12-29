@@ -27,14 +27,6 @@ export type ListView = {
   /** The Sort menu of a list's head: its button's name and its choices, the one in force in brackets. */
   sort: { name: string | null; choices: string[] } | null;
   chips: string[];
-  /** The tabs with their counts, the open one in brackets. */
-  tabs: string[];
-  /** The Sort menu's choices. */
-  sorts: string[];
-  /** The titles of the pinned rows. */
-  pinned: string[];
-  /** How many buttons the rows of a list drawn as two lines hold. */
-  rowButtons: number;
   selects: number;
   sortWords: boolean;
   headers: Array<{ text: string; hiddenBelow: string | null; ariaSort: string | null; button: boolean }>;
@@ -156,10 +148,6 @@ async function main(): Promise<void> {
     }),
     sort: sortMenuOf(root.querySelector("[data-sort-menu]")),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
-    tabs: all(root, "[data-list-header] [role=radio]").map((tab) => (tab.getAttribute("aria-checked") === "true" ? `[${tab.textContent}]` : (tab.textContent ?? ""))),
-    sorts: all(root, "[data-sort-menu] [role=menuitemradio]").map((choice) => choice.textContent ?? ""),
-    pinned: all(root, "[data-pinned-rows] [data-row-title]").map((title) => title.textContent ?? ""),
-    rowButtons: all(root, "ul > li[data-hover-highlight-row] button").length,
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
