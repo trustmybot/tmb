@@ -1,8 +1,6 @@
 // Why an answer to an edit somebody else made on GitHub did nothing, said to the user.
 import type { AnsweredRemoteEdit } from '../../api/index.ts';
-
-/** The engine's reason as a sentence of its own. */
-export const sentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
+import { sentence } from '../../shared/index.ts';
 
 const metByChange = (name: string) => `A change of your own to this ${name} waits on this same text, so nothing was done. Answer both at once with that change, on the issue's page.`;
 

@@ -1,6 +1,6 @@
 import { BeakerIcon, BookIcon, BugIcon, CheckboxIcon, DiamondIcon, type Icon, RocketIcon, TelescopeIcon, ToolsIcon, ZapIcon } from '@primer/octicons-react';
 import { capitalized } from './issueWords.ts';
-import { Named } from './NamedIcon.tsx';
+import { Named } from '../../shared/index.ts';
 
 const TYPE_ICONS: Readonly<Record<string, Icon>> = {
   bug: BugIcon,

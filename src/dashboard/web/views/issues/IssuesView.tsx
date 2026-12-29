@@ -1,13 +1,11 @@
 import { PlusIcon } from '@primer/octicons-react';
 import { useRef } from 'react';
-import { type Row, useIssueBatch } from '../../api/index.ts';
-import { BAR_BUTTON, goQuery, Loading, OnceReposRead, useHashParam, usePinnedRows, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
-import { useCollected } from './collected.ts';
+import { type BatchChange, type Row, useIssueBatch } from '../../api/index.ts';
+import { BAR_BUTTON, goQuery, Loading, OnceReposRead, useCollected, useHashParam, usePinnedRows, useRepoRead, useSelectedAccount, useSelection } from '../../shared/index.ts';
 import { EditedTitles } from './EditedTitles.tsx';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
 import { ManageButton } from './ManageMenu.tsx';
 import { NewIssue } from './NewIssue.tsx';
-import { useSelection } from './selection.ts';
 
 /** Set in the address while the New issue form is open, so a link to the list leaves the form. */
 const NEW_PARAM = 'new';
@@ -21,7 +19,7 @@ export function IssuesView({ managing = false }: { managing?: boolean }) {
   const identity = useSelectedAccount();
   const pins = usePinnedRows('issues', ISSUE_PINS);
   const selection = useSelection();
-  const collected = useCollected();
+  const collected = useCollected<BatchChange>();
   const batch = useIssueBatch();
   const list = useRef<HTMLDivElement>(null);
   if (creating) {

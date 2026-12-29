@@ -2,7 +2,7 @@
 import { type Icon, IssueClosedIcon, IssueDraftIcon, IssueOpenedIcon, SkipIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
-import { Named } from './NamedIcon.tsx';
+import { Named } from '../../shared/index.ts';
 import { PRIORITIES, shownStatus, STARTED_CATEGORY, words } from './issueWords.ts';
 
 const PRIMER_RING = 'M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z';

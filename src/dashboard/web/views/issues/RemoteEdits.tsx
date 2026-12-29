@@ -3,11 +3,11 @@
 import { AlertIcon, PencilIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { type RemoteEditAnswer, type ShownRemoteEdit, type TextEditor, useRemoteEditAnswers } from '../../api/index.ts';
-import { Dialog } from '../../shared/index.ts';
+import { Dialog, sentence } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
 import { EditorsLine } from './EditorsLine.tsx';
 import { diffLines } from './lineDiff.ts';
-import { refusedWords, sentence } from './refusedWords.ts';
+import { refusedWords } from './refusedWords.ts';
 import { ONLY_ON_GITHUB, type Side, SideBySide, type SideWords, TextLines } from './SideBySide.tsx';
 
 const LIST = new Intl.ListFormat('en-GB');

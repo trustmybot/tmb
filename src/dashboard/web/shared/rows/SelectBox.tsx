@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import type { ChangeHeld } from '../../shared/index.ts';
+import type { ChangeHeld } from '../filters/index.ts';
 
 interface SelectBoxProps {
   name: string;

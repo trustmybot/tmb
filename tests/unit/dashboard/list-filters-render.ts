@@ -71,7 +71,7 @@ type Dom = { document: { body: El & { appendChild(child: El): void }; createElem
 
 /** A row of a table, or of the Issues page's list, and its parts: a table row's cells, or an issue's title, labels and facts. */
 const ROWS = "tbody tr[data-hover-highlight-row], ul > li[data-hover-highlight-row]";
-const CELLS = "td, [data-issue-title] > a, [data-issue-label], [data-issue-facts]";
+const CELLS = "td, [data-row-title] > a, [data-issue-label], [data-row-facts]";
 
 async function main(): Promise<void> {
   const [file, exportName, propsJson, hash, stepsJson] = process.argv.slice(2);

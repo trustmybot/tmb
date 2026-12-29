@@ -63,9 +63,14 @@ export function useListPins(list: PinList, shape: PinShape): TablePins {
   );
 }
 
+/** Tells whether a row is pinned. */
+export function pinnedIn(pins: PinnedRows | undefined): (row: Row) => boolean {
+  const keys = new Set(pins?.rows.map(pins.keyOf));
+  return (row) => pins !== undefined && keys.has(pins.keyOf(row));
+}
+
 /** The rows of `rows` that are not pinned, which a list counts as its results. */
 export function unpinned(rows: readonly Row[], pins: PinnedRows | undefined): Row[] {
-  if (pins === undefined) return [...rows];
-  const keys = new Set(pins.rows.map(pins.keyOf));
-  return rows.filter((row) => !keys.has(pins.keyOf(row)));
+  const isPinned = pinnedIn(pins);
+  return rows.filter((row) => !isPinned(row));
 }

@@ -1,10 +1,11 @@
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
-import type { Row } from '../../api/index.ts';
+import type { BatchChange, Row } from '../../api/index.ts';
 import {
   applyFilters,
   authorName,
   BILLING_FIELD,
+  type Changing,
   FilteredEmpty,
   type FilterField,
   type FilterWheels,
@@ -12,36 +13,36 @@ import {
   intentField,
   intentsIn,
   ListHeader,
+  ListRows,
   listValues,
   loginAsSpelled,
   matchesSearch,
   paramValues,
+  rowId,
   type SortChoice,
-  statusLook,
   type TabField,
   tabCounts,
   type TableSort,
-  type Tone,
   textValues,
   unpinned,
   type PinnedRows,
   type PinnedShape,
   useChosenRepo,
+  useKeptPlaces,
   useListQuery,
   useOrderedRows,
+  useSelecting,
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { BatchReport } from './BatchReport.tsx';
+import { batchButtons } from './batchButtons.tsx';
+import { changeWords, withChanges } from './collected.ts';
 import { assigneeMark, authorMark, billingMark, milestoneMark, priorityMark, statusAndPriorityMark, statusMark, syncMark, typeMark } from './filterMarks.tsx';
 import { ISSUE_LIST_COLUMNS } from './issueColumns.tsx';
-import { IssueRows } from './IssueRows.tsx';
+import { issueRow } from './issueRow.tsx';
 import { PriorityIcon, StatusAndPriorityIcon } from './IssueStatusCircle.tsx';
 import { capitalized, ISSUE_STATUS_ORDER, NEWEST_FIRST, PRIORITIES, STARTED_CATEGORY, words } from './issueWords.ts';
 import { SYNC_STATUS_ORDER, syncStatus, syncStatusName } from './remote.tsx';
-import { useKeptPlaces } from './keptPlaces.ts';
-import { selectingHeader, SelectIssues, useSelecting } from './SelectingHeader.tsx';
-import type { Changing } from './selection.ts';
 import { OTHER_TYPE_ICON } from './TypeIcon.tsx';
 
 /** The tabs an issue is under. Active issues are open ones too. */
@@ -79,12 +80,6 @@ const issueFilterWheels = (rows: readonly Row[]): readonly FilterWheels[] => [
 
 export const ISSUE_FILTER_WHEELS = issueFilterWheels([]);
 
-/** The tone of each of the engine's status categories; none of them means failed. */
-const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
-
-/** A row's hover highlight tone, by its status category, or by its state when it has none. */
-export const issueTone = (r: Row): Tone => CATEGORY_TONE[String(r['status_category'] ?? '')] ?? statusLook(r['state']).tone;
-
 /** The Sort menu's choices, the default first. Priorities are ranked from the most urgent, so the highest stand first in ascending order. */
 export const ISSUE_SORTS: readonly [SortChoice, ...SortChoice[]] = [
   { name: 'Newest first', sort: NEWEST_FIRST },
@@ -105,7 +100,7 @@ const matches = (issue: Row, needle: string) =>
 export const ISSUE_PINS: PinnedShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }) };
 
 /** `account` is the selected account, whose issues the Assignee filter starts on until the address names an assignee. Without `changing` no issue can be selected. */
-export function IssueList({ rows, pins, actions, account = null, changing }: { rows: Row[]; pins?: PinnedRows; actions?: ReactNode; account?: string | null; changing?: Changing }) {
+export function IssueList({ rows, pins, actions, account = null, changing }: { rows: Row[]; pins?: PinnedRows; actions?: ReactNode; account?: string | null; changing?: Changing<BatchChange> }) {
   const fields = useMemo(() => issueFilters(rows, account), [rows, account]);
   const wheels = useMemo(() => issueFilterWheels(rows), [rows]);
   const query = useListQuery(fields, NEWEST_FIRST, ISSUE_TABS);
@@ -118,16 +113,14 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
   const chosenRepo = useChosenRepo();
   const places = useKeptPlaces({ pinned: pins?.rows ?? [], listed: ordered }, rows, JSON.stringify([query.choice, query.needle, sort, chosenRepo]), (changing?.collected.changes.size ?? 0) > 0);
   const counted = places.listed.length;
-  const box = useRef<HTMLDivElement>(null);
-  const words = useRef<HTMLSpanElement>(null);
-  const showing = [...places.pinned, ...places.listed];
-  const isSelecting = useSelecting(changing, showing, box);
+  const rowOf = (issue: Row) => issueRow(withChanges(issue, changing?.collected.changes.get(rowId(issue))), sort);
+  const selecting = useSelecting({ changing, noun: 'issue', places, rowOf, wordsOf: changeWords, buttons: (selected) => batchButtons(pins, selected) });
   return (
     <div className="space-y-4" {...scrollspyStops('Issue')}>
       <p className="sr-only" aria-live="polite">
         {counted} {tab} {counted === 1 ? 'issue' : 'issues'}
       </p>
-      <IssueRows
+      <ListRows
         header={
           <>
             <ListHeader
@@ -140,17 +133,14 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
               tabs={<SegmentedControl data-tour="issue-tabs" look="plain" label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />}
               sort={{ choices: ISSUE_SORTS, sort, columns: ISSUE_LIST_COLUMNS }}
               actions={actions}
-              select={changing && <SelectIssues {...changing} showing={showing} box={box} />}
-              selecting={changing && isSelecting ? selectingHeader({ ...changing, showing, pins, words }) : null}
+              {...selecting.header}
             />
-            {changing && <BatchReport result={changing.batch.progress === null ? changing.batch.result : null} onDismiss={changing.batch.dismiss} />}
+            {selecting.report}
           </>
         }
         {...places}
-        sort={sort}
-        changes={changing?.collected.changes}
-        selection={changing && isSelecting ? { ids: changing.selection.ids, isBusy: changing.batch.progress !== null, press: changing.selection.press } : null}
-        rowTone={issueTone}
+        rowOf={rowOf}
+        selection={selecting.selection}
         empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}
       />
     </div>

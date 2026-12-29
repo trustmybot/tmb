@@ -2,7 +2,7 @@
 export { IssuesView } from './IssuesView.tsx';
 export { MANAGE_BUTTON_ID, MANAGE_LABEL, MANAGED_PAGES, type ManagedPage, manageCloseHref, managedPageOf, MILESTONE_STATE_PARAM, type MilestoneTab, milestoneTabParams, movedMilestonesHref } from './ManageMenu.tsx';
 export { ISSUE_COLUMNS } from './issueColumns.tsx';
-export { issueTone } from './IssueList.tsx';
+export { issueTone } from './issueRow.tsx';
 export { CAPTION } from './FormFields.tsx';
 export { Labelled } from './NewIssue.tsx';
 export { remoteName } from './remote.tsx';

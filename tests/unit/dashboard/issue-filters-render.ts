@@ -128,8 +128,8 @@ function layOut(dom: Dom, headerWidth: number): void {
 const OPTIONS = { milestones: [{ title: "v1", state: "open", on_remote: true }, { title: "v2", state: "open", on_remote: true }], types: ["Bug", "Docs"], assignees: ["kim", "lee"], label_groups: [{ name: "area", at_most: null, labels: ["ui", "api"].map((name) => ({ name, description: name })) }] };
 
 async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first: Array<Record<string, unknown>>, steps: SelectStep[], IssueList: unknown, createRoot: (el: El) => { render(node: unknown): void }): Promise<SelectView[]> {
-  const issues = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues");
-  const [{ useSelection }, { useCollected }, react, { QueryClient, QueryClientProvider }] = await Promise.all([import(path.join(issues, "selection.ts")), import(path.join(issues, "collected.ts")), import("react"), import("@tanstack/react-query")]);
+  const rows = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "rows", "index.ts");
+  const [{ useCollected, useSelection }, react, { QueryClient, QueryClientProvider }] = await Promise.all([import(rows), import("react"), import("@tanstack/react-query")]);
   const reads: string[] = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
     const read = String(input).replace(/^.*\/api\//, "");
@@ -139,7 +139,7 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
   const sent: SelectView["sent"] = [];
   let refused: string[] = [];
   let reread: (rows: Array<Record<string, unknown>>) => void = () => {};
-  type Changes = { issue: Record<string, unknown>; chosen: Array<{ change: unknown }> };
+  type Changes = { row: Record<string, unknown>; chosen: Array<{ change: unknown }> };
   function Harness() {
     const [rows, setRows] = react.useState(first);
     const [result, setResult] = react.useState<unknown>(null);
@@ -149,8 +149,8 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
       result,
       dismiss: () => setResult(null),
       apply: async (all: Changes[]) => {
-        sent.push(all.map(({ issue, chosen }) => ({ title: issue["title"], changes: chosen.map(({ change }) => change) })));
-        const failed = all.filter(({ issue }) => refused.includes(String(issue["title"]))).map((each) => ({ ...each, reasons: ["not now"] }));
+        sent.push(all.map(({ row, chosen }) => ({ title: row["title"], changes: chosen.map(({ change }) => change) })));
+        const failed = all.filter(({ row }) => refused.includes(String(row["title"]))).map((each) => ({ ...each, reasons: ["not now"] }));
         const answer = { changed: all.length - failed.length, waiting: 0, failed };
         setResult(answer);
         return answer;
@@ -175,7 +175,7 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
   const views: SelectView[] = [];
   for (const step of steps) {
     if ("box" in step) await press(() => all('[data-tour="select-issues"] input')[0], "the checkbox");
-    else if ("row" in step) await press(() => all("li[data-hover-highlight-row]").find((row) => text(row.querySelector("[data-issue-title] > a")) === step.row), step.row);
+    else if ("row" in step) await press(() => all("li[data-hover-highlight-row]").find((row) => text(row.querySelector("[data-row-title] > a")) === step.row), step.row);
     else if ("press" in step) await press(button(step.press), step.press);
     else if ("menu" in step) {
       await press(button(step.menu), step.menu);
@@ -193,13 +193,13 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
       lead: all("[data-list-header] input, [data-list-header] button").slice(0, 4).map(named),
       apply: apply ? { name: apply.getAttribute("title"), words: text(apply), dimmed: apply.getAttribute("aria-disabled") === "true", primary: apply.classList.contains("tmb-button-primary") } : null,
       rows: all("li[data-hover-highlight-row]").map((row) => ({
-        title: text(row.querySelector("[data-issue-title] > a")),
+        title: text(row.querySelector("[data-row-title] > a")),
         selected: (row.querySelector("input") as (El & { checked: boolean }) | null)?.checked ?? null,
         status: row.querySelector("[data-issue-status]")!.getAttribute("data-issue-status"),
         circle: row.querySelector("[data-issue-status]")!.getAttribute("aria-label"),
         labels: all("[data-issue-label]", row).map(text),
-        changes: all("[data-issue-change]", row).map(text),
-        unsaved: text(row.querySelector("[data-issue-changes]")) || null,
+        changes: all("[data-row-change]", row).map(text),
+        unsaved: text(row.querySelector("[data-row-changes]")) || null,
       })),
       menu: all('[role="menu"]:not([hidden]) [role="menuitemcheckbox"]').map((el) => [choiceName(el), el.getAttribute("aria-checked")]),
       report: text(root.querySelector("[data-batch-report] p")) || null,
@@ -237,11 +237,11 @@ async function main(): Promise<void> {
   const named = (el: El) => el.getAttribute("aria-label") ?? Array.from(el.children, (child) => child.getAttribute("aria-label")).find((name) => name !== null) ?? "";
   const seenIn = (el: El): string => (el.classList.contains("sr-only") ? "" : el.children.length === 0 ? (el.textContent ?? "") : Array.from((el as unknown as { childNodes: ArrayLike<El & { nodeType: number }> }).childNodes, (node) => (node.nodeType === 1 ? seenIn(node) : (node.textContent ?? ""))).join(""));
   const rowView = (row: El): IssueRowView => {
-    const link = row.querySelector("[data-issue-title] > a")!;
+    const link = row.querySelector("[data-row-title] > a")!;
     const circle = row.querySelector("[data-issue-status]")!;
     const sync = row.querySelector("[data-sync-status]")!;
-    const remote = all(row, "[data-issue-facts] a")[0];
-    const age = row.querySelector("[data-issue-facts] time");
+    const remote = all(row, "[data-row-facts] a")[0];
+    const age = row.querySelector("[data-row-facts] time");
     return {
       pinned: row.hasAttribute("data-pinned-row"),
       tone: row.getAttribute("data-hover-highlight-tone"),
@@ -249,14 +249,14 @@ async function main(): Promise<void> {
       href: link.getAttribute("href"),
       labels: all(row, "[data-issue-label]").map((label) => label.textContent ?? ""),
       circle: { status: circle.getAttribute("data-issue-status"), name: circle.getAttribute("aria-label") },
-      facts: Array.from(row.querySelector("[data-issue-facts]")!.children, (fact) => [named(fact), seenIn(fact)].filter(Boolean).join(" ")),
-      seen: Array.from(row.querySelector("[data-issue-facts]")!.children, seenIn),
+      facts: Array.from(row.querySelector("[data-row-facts]")!.children, (fact) => [named(fact), seenIn(fact)].filter(Boolean).join(" ")),
+      seen: Array.from(row.querySelector("[data-row-facts]")!.children, seenIn),
       age: age ? { tooltip: age.getAttribute("title"), said: age.querySelector(".sr-only")?.textContent ?? null } : null,
       sync: { status: sync.getAttribute("data-sync-status"), words: sync.getAttribute("aria-label") ?? sync.textContent ?? "", icons: all(sync, "svg[aria-hidden=true]").length },
       remote: remote
         ? { text: remote.textContent ?? "", href: remote.getAttribute("href"), tooltip: remote.getAttribute("title"), target: remote.getAttribute("target"), leaves: remote.querySelector("svg")?.getAttribute("aria-label") ?? null }
         : null,
-      people: Array.from(row.querySelector("[data-issue-people]")?.children ?? [], (person) => named(person) || (person.textContent ?? "")),
+      people: Array.from(row.querySelector("[data-row-side]")?.children ?? [], (person) => named(person) || (person.textContent ?? "")),
     };
   };
   const siblingsBefore = (el: El): El[] => (el.previousElementSibling ? [...siblingsBefore(el.previousElementSibling), el.previousElementSibling] : []);
@@ -423,8 +423,8 @@ async function main(): Promise<void> {
       ["Enter", () => press(row(), "Enter")],
       ["Space", () => press(row(), " ")],
       ["another key", () => press(row(), "a")],
-      ["Enter on the title", () => press(row().querySelector("[data-issue-title] > a")!, "Enter")],
-      ["click on the remote link", () => click(row().querySelector("[data-issue-facts] a"), "remote link")],
+      ["Enter on the title", () => press(row().querySelector("[data-row-title] > a")!, "Enter")],
+      ["click on the remote link", () => click(row().querySelector("[data-row-facts] a"), "remote link")],
       ["click on the pinned row", () => click(root.querySelector("li[data-pinned-row]"), "pinned row")],
     ];
     const led: OpenedView["led"] = {};

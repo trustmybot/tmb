@@ -249,7 +249,7 @@ describe("a click outside what the Issues list's head has open only closes it", 
   const issues = (steps: ListStep[]) => render("views/issues/IssueList.tsx", "IssueList", "#/issues", steps);
   const LIST_OPEN: ListStep[] = [{ list: "label", open: true }, { list: "label", tick: "area/adapters" }];
   const WHEEL_OPEN: ListStep[] = [{ pair: "milestone+type", open: true }, { pair: "milestone+type", turn: "Type", to: "bug" }];
-  const TARGETS = [["a row", ROW], ["a row's link", `${ROW} [data-issue-title] > a`], ["Sort", SORT], ["another filter", '[data-filter-pair="status+priority"] > button']] as const;
+  const TARGETS = [["a row", ROW], ["a row's link", `${ROW} [data-row-title] > a`], ["Sort", SORT], ["another filter", '[data-filter-pair="status+priority"] > button']] as const;
 
   test.each(TARGETS)("on %s: a list and a wheel apply their choice, once", async (_, clickOn) => {
     for (const [open, applied] of [[LIST_OPEN, "#/issues?label=area%2Fadapters"], [WHEEL_OPEN, "#/issues?type=bug"]] as const) {

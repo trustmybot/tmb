@@ -1,0 +1,98 @@
+// An issue as a row of the Issues page's list: its title and labels first and its other facts quieter below.
+import { MilestoneIcon } from '@primer/octicons-react';
+import type { Row } from '../../api/index.ts';
+import { authorCell, authorOf, Avatar, ENTITY_LINK, hrefFor, listValues, Named, plannerColumn, plannersOf, type RowParts, statusLook, type TableSort, type Tone } from '../../shared/index.ts';
+import { Label, RelativeTime } from '../../ui/index.ts';
+import { SubIssues, TaskCount } from './issueColumns.tsx';
+import { IssueStatusCircle } from './IssueStatusCircle.tsx';
+import { STARTED_CATEGORY } from './issueWords.ts';
+import { RemoteIssue, SyncMark } from './remote.tsx';
+import { TypeIcon } from './TypeIcon.tsx';
+
+/** Room for the logo's tile alone: the name after it is cut away for the eye, and stays on hover and for a screen reader. */
+const TILE_ONLY = 'w-6.5 overflow-x-clip';
+const PLANNER = plannerColumn(undefined);
+
+/** Lets a label longer than a narrow row wrap inside its chip. */
+const WHOLE_LABEL = 'inline-flex max-w-full align-middle *:h-auto *:min-h-5 *:whitespace-normal *:wrap-anywhere';
+
+const present = (value: unknown) => value !== null && value !== undefined && value !== '';
+
+function Title({ issue }: { issue: Row }) {
+  return (
+    <>
+      <a href={hrefFor('issue', issue['id'])} className={`${ENTITY_LINK} font-semibold text-fg`} onClick={(e) => e.stopPropagation()}>
+        {String(issue['title'] ?? '')}
+      </a>
+      {listValues('labels')(issue).map((label) => (
+        <span key={label}>
+          {' '}
+          <span data-issue-label="" className={WHOLE_LABEL}>
+            <Label>{label}</Label>
+          </span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+function Facts({ issue, ageBy }: { issue: Row; ageBy: 'opened_at' | 'updated_at' }) {
+  const taskCount = Number(issue['task_count'] ?? 0);
+  return (
+    <>
+      {present(issue['type']) && <TypeIcon type={String(issue['type'])} />}
+      <span className="inline-flex min-w-0 items-center gap-1 tabular-nums">
+        <SyncMark row={issue} />
+        <RemoteIssue row={issue} />
+      </span>
+      {authorOf(issue) !== null && authorCell(issue)}
+      {present(issue[ageBy]) && <RelativeTime value={issue[ageBy]} event={ageBy === 'updated_at' ? 'Updated' : 'Opened'} />}
+      {present(issue['milestone']) && (
+        <span className="inline-flex min-w-0 items-center gap-1" title="Milestone">
+          <MilestoneIcon size={14} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 wrap-anywhere">{String(issue['milestone'])}</span>
+        </span>
+      )}
+      {taskCount > 0 && (
+        <Named name={`${Number(issue['tasks_done'] ?? 0)} of ${taskCount} tasks closed`} data-issue-tasks="">
+          <TaskCount issue={issue} />
+        </Named>
+      )}
+      <SubIssues issue={issue} />
+    </>
+  );
+}
+
+/** The planner and the assignees, or null with neither. */
+function peopleOf(issue: Row) {
+  const assignees = listValues('assignees')(issue);
+  const planned = plannersOf(issue).length > 0;
+  if (!planned && assignees.length === 0) return null;
+  return (
+    <>
+      {planned && <div className={TILE_ONLY}>{PLANNER.cell!(issue)}</div>}
+      {assignees.map((login) => (
+        <Named key={login} name={`Assigned to ${login}`} data-issue-assignee={login}>
+          <Avatar author={login} size="small" />
+        </Named>
+      ))}
+    </>
+  );
+}
+
+/** The tone of each of the engine's status categories; none of them means failed. */
+const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
+
+/** A row's hover highlight tone, by its status category, or by its state when it has none. */
+export const issueTone = (r: Row): Tone => CATEGORY_TONE[String(r['status_category'] ?? '')] ?? statusLook(r['state']).tone;
+
+/** The list's row for an issue; its age is the one `sort` orders by. */
+export const issueRow = (issue: Row, sort: TableSort): RowParts => ({
+  mark: <IssueStatusCircle issue={issue} />,
+  title: <Title issue={issue} />,
+  facts: <Facts issue={issue} ageBy={sort.key === 'updated_at' ? 'updated_at' : 'opened_at'} />,
+  side: peopleOf(issue),
+  tone: issueTone(issue),
+  name: String(issue['title'] || issue['id']),
+  href: hrefFor('issue', issue['id']),
+});

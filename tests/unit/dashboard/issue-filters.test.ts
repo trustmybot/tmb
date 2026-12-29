@@ -369,9 +369,10 @@ describe("an issue's row", () => {
   });
 
   test("draws an icon of its own for each type, and one other for any type it does not know", async () => {
-    const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
+    const { ListRows } = await import(path.join(WEB, "shared", "rows", "index.ts"));
+    const { issueRow } = await import(path.join(WEB, "views", "issues", "issueRow.tsx"));
     const iconOf = (type: string) => {
-      const html = renderToStaticMarkup(createElement(IssueRows, { pinned: [], listed: [{ ...BARE, type }], sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+      const html = renderToStaticMarkup(createElement(ListRows, { pinned: [], listed: [{ ...BARE, type }], rowOf: (row: Row) => issueRow(row, { key: "opened_at", desc: true }), empty: null }));
       const [, name, icon] = /data-issue-type="[^"]*" role="img" aria-label="([^"]*)" title="\1"[^>]*><svg[^>]*class="octicon (octicon-[\w-]+)"/.exec(html)!;
       return { name, icon };
     };
@@ -417,8 +418,9 @@ describe("opening an issue from its row, and the pinned rows", () => {
   });
 
   test("the pinned rows are a list named Pinned", async () => {
-    const { IssueRows } = await import(path.join(WEB, "views", "issues", "IssueRows.tsx"));
-    const html = renderToStaticMarkup(createElement(IssueRows, { pinned: rows.slice(2), listed: rows.slice(0, 2), sort: { key: "opened_at", desc: true }, rowTone: () => "ok", empty: null }));
+    const { ListRows } = await import(path.join(WEB, "shared", "rows", "index.ts"));
+    const { issueRow } = await import(path.join(WEB, "views", "issues", "issueRow.tsx"));
+    const html = renderToStaticMarkup(createElement(ListRows, { pinned: rows.slice(2), listed: rows.slice(0, 2), rowOf: (row: Row) => issueRow(row, { key: "opened_at", desc: true }), empty: null }));
     const [, id] = /<p id="([^"]+)" class="tmb-pinned-label">.*?Pinned/.exec(html)!;
     expect(html).toContain(`<ul role="list" aria-labelledby="${id}" data-pinned-rows=""`);
   });
@@ -440,7 +442,7 @@ describe("the Issues page in a browser", () => {
   test("each row's hover highlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
     expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(step("loaded").rows.map((r) => r.tone)).toEqual(["ok", "ok", "run"]);
-    const { issueTone } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
+    const { issueTone } = await import(path.join(WEB, "views", "issues", "index.ts"));
     // The state is one no issue has, so a category without a tone of its own would show.
     const tones = ISSUE_STATUS_CATEGORIES.map((category: string) => [category, issueTone({ status: "Any name", status_category: category, state: "failed" })]);
     expect(Object.fromEntries(tones)).toEqual({ backlog: "neutral", planned: "neutral", started: "run", completed: "ok", not_planned: "neutral", duplicate: "neutral" });
