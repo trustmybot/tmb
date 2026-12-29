@@ -165,7 +165,9 @@ describe("the hover highlight", () => {
   test("repeats the pointer's wave from named tokens, never stronger than the squares' own colours, and stops it once the item is left", () => {
     const rule = highlightCss();
     const token = (name: string) => Number.parseFloat(rule(".tmb-hover-highlight").match(new RegExp(`--tmb-hover-highlight-${name}:\\s*([\\d.]+)`))?.[1] ?? "NaN");
-    for (const name of ["period", "speed", "strength", "ring"]) expect(token(name), name).toBeGreaterThan(0);
+    for (const name of ["speed", "strength", "ring"]) expect(token(name), name).toBeGreaterThan(0);
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    expect(Number.parseFloat(css.match(/:root \{[^}]*--tmb-hover-highlight-period:\s*([\d.]+)/)?.[1] ?? "NaN"), "period").toBeGreaterThan(0);
     expect(token("lit") + token("strength")).toBeLessThanOrEqual(1);
     expect(rule(".tmb-hover-highlight")).toContain("--tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period))");
     expect(rule(".tmb-hover-highlight-ring")).toMatch(/animation: tmb-hover-highlight-spread calc\(var\(--tmb-hover-highlight-period\) \* 1s\) linear .* infinite;/);

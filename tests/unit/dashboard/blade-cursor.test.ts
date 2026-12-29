@@ -12,8 +12,39 @@ const ROOT = path.join(import.meta.dir, "..", "..", "..");
 const WEB = path.join(ROOT, "src", "dashboard", "web");
 const HIDING = ':root[data-blade-cursor="drawn"] :not([data-blade-cursor-read])';
 
-type BladeModule = typeof import("../../../src/dashboard/web/ui/BladeCursor.tsx");
+type Style = { setProperty(name: string, value: string): void; getPropertyValue(name: string): string; getPropertyPriority(name: string): string; transform: string };
+type El = {
+  style: Style;
+  animate: unknown;
+  closest(selector: string): El | null;
+  querySelector(selector: string): El | null;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  hasAttribute(name: string): boolean;
+  dispatchEvent(event: unknown): boolean;
+  remove(): void;
+};
+type Dom = {
+  document: {
+    documentElement: El;
+    body: El & { innerHTML: string };
+    createElement(tag: string): El;
+    getElementById(id: string): El | null;
+    querySelectorAll(selector: string): Iterable<El>;
+    elementFromPoint(x: number, y: number): El | null;
+  };
+  PointerEvent: new (type: string, init?: { bubbles?: boolean; clientX?: number; clientY?: number; pointerType?: string }) => unknown;
+  Event: new (type: string) => unknown;
+  getComputedStyle: unknown;
+  matchMedia: unknown;
+};
+type BladeModule = { BLADE_PATH: string; readCursorTokens(rules: unknown[]): void; followWithBlade(blade: El): () => void };
+const dom = globalThis as unknown as Dom;
 let blade: BladeModule;
+
+const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+const token = (name: string) => new RegExp(`${name}: ([^;]+);`).exec(skin)?.[1] ?? "";
+const COLOURS = token("--tmb-blade-colours").split(" ");
 
 const logo = readFileSync(path.join(WEB, "assets", "trustmybot-mark-dark.svg"), "utf8");
 const logoBlades = [...logo.matchAll(/<path d="([^"]+)" fill="(#[0-9a-f]{6})"/g)].map(([, d, fill]) => ({ d: d!, fill: fill! }));
@@ -32,7 +63,7 @@ describe("the blade's drawing", () => {
   });
 
   test("runs through the logo's six colours in the order of its blades", () => {
-    expect([...blade.BLADE_COLOURS]).toEqual(logoBlades.map((b) => b.fill) as never);
+    expect(COLOURS).toEqual(logoBlades.map((b) => b.fill));
   });
 });
 
@@ -48,7 +79,6 @@ describe("the skin's cursor rules", () => {
     expect(order).not.toBeNull();
     const layersBefore = [...css.slice(0, order!.index).matchAll(/@layer ([\w-]+)/g)].map(([, name]) => name);
     expect(layersBefore).toEqual(["properties"]);
-    const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     const layer = skin.slice(skin.indexOf("@layer theme {"), skin.indexOf("@layer base {", skin.indexOf("@layer theme {")));
     expect(layer).toContain(HIDING);
     expect(layer).toMatch(/::after \{\s*cursor: none !important;/);
@@ -56,7 +86,6 @@ describe("the skin's cursor rules", () => {
   });
 
   test("the attribute that hides the system's cursor is the one that shows the drawn blade, never under forced colours", () => {
-    const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     const guarded = skin.slice(skin.indexOf("@media not (forced-colors: active) {"), skin.indexOf("@layer base {", skin.indexOf("@media not (forced-colors: active) {")));
     expect(guarded).toMatch(/:root\[data-blade-cursor="drawn"\] \.tmb-blade-cursor \{\s*display: block;/);
     expect(guarded).toContain(HIDING);
@@ -69,60 +98,60 @@ describe("the skin's cursor rules", () => {
 
   test("a rule that sets a redrawn cursor reads its token, nested ones too, and others stay", () => {
     const rule = (cursor: string, cssRules: unknown[] = []) => {
-      const style = document.createElement("i").style;
+      const style = dom.document.createElement("i").style;
       style.setProperty("cursor", cursor);
       return { style, cssRules };
     };
     const [hand, busy, inner] = [rule("pointer"), rule("progress"), rule("not-allowed")];
-    blade.readCursorTokens([hand, { cssRules: [busy, inner] }] as never);
+    blade.readCursorTokens([hand, { cssRules: [busy, inner] }]);
     expect([hand, busy, inner].map((r) => r.style.getPropertyValue("cursor"))).toEqual(["var(--tmb-cursor-pointer, pointer)", "progress", "var(--tmb-cursor-not-allowed, not-allowed)"]);
   });
 });
 
 describe("following the mouse", () => {
-  type Run = { frames: { fill: string[] }; timing: KeyframeAnimationOptions; isCancelled: boolean };
+  type Run = { frames: { fill: string[] }; timing: { duration: number; direction: string; iterations: number }; isCancelled: boolean };
   let runs: Run[];
   let media: string[];
   let stop: () => void;
-  let drawn: HTMLElement;
-  let under: Element | null;
-  const real = { getComputedStyle: globalThis.getComputedStyle, matchMedia: globalThis.matchMedia };
-  const root = () => document.documentElement;
+  let drawn: El;
+  let under: El | null;
+  const real = { getComputedStyle: dom.getComputedStyle, matchMedia: dom.matchMedia };
+  const root = () => dom.document.documentElement;
   const state = () => root().getAttribute("data-blade-cursor");
-  const el = (id: string) => document.getElementById(id)!;
+  const el = (id: string) => dom.document.getElementById(id)!;
 
   /** A cursor as the browser computes it under the skin: inherited from the nearest element that sets one, none while the blade is drawn. */
-  const cursorOf = (of: Element) => {
+  const cursorOf = (of: El) => {
     if (state() === "drawn" && !of.hasAttribute("data-blade-cursor-read")) return "none";
     return of.closest("[data-sets]")?.getAttribute("data-sets") ?? 'url("blade") 4 4, auto';
   };
-  const mouse = (type: string, target: Element, x = 0, y = 0, pointerType = "mouse") => target.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType }));
+  const mouse = (type: string, target: El, x = 0, y = 0, pointerType = "mouse") => target.dispatchEvent(new dom.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType }));
 
   beforeEach(() => {
     runs = [];
     media = [];
     under = null;
-    globalThis.matchMedia = ((query: string) => ({ matches: media.some((m) => query.includes(m)) })) as never;
-    globalThis.getComputedStyle = ((of: Element) => ({ cursor: cursorOf(of), userSelect: "none", getPropertyValue: (name: string) => (name === "--tmb-hover-highlight-period" ? "1.6" : "") })) as never;
-    document.elementFromPoint = () => under;
-    document.body.innerHTML = `
+    dom.matchMedia = (query: string) => ({ matches: media.some((m) => query.includes(m)) });
+    dom.getComputedStyle = (of: El) => ({ cursor: cursorOf(of), userSelect: "none", getPropertyValue: (name: string) => token(name) });
+    dom.document.elementFromPoint = () => under;
+    dom.document.body.innerHTML = `
       <p id="plain">plain</p>
       <div id="row" data-sets='url("blade") 4 4, pointer'><span id="name">name</span><button id="inner" data-sets="pointer">inner</button></div>
       <button id="other" data-sets="pointer">other</button>
       <button id="off" data-sets="pointer" aria-disabled="true"><b id="offText">off</b></button>
-      <div id="blade" aria-hidden="true"><svg><path/><path/></svg></div>`;
+      <div id="blade" aria-hidden="true"></div>`;
     drawn = el("blade");
-    drawn.querySelector("path:last-of-type")!.animate = ((frames: Run["frames"], timing: KeyframeAnimationOptions) => {
+    stop = blade.followWithBlade(drawn);
+    drawn.querySelector("path:last-of-type")!.animate = (frames: Run["frames"], timing: Run["timing"]) => {
       const run = { frames, timing, isCancelled: false };
       runs.push(run);
       return { cancel: () => (run.isCancelled = true) };
-    }) as never;
-    stop = blade.followWithBlade(drawn);
+    };
   });
   afterEach(() => {
     stop();
-    globalThis.getComputedStyle = real.getComputedStyle;
-    globalThis.matchMedia = real.matchMedia;
+    dom.getComputedStyle = real.getComputedStyle;
+    dom.matchMedia = real.matchMedia;
   });
 
   const frame = () => new Promise((resolve) => setTimeout(resolve, 60));
@@ -134,14 +163,14 @@ describe("following the mouse", () => {
     expect([state(), drawn.style.transform]).toEqual(["drawn", "translate3d(46px, 56px, 0)"]);
     mouse("pointermove", el("name"), 70, 80);
     expect(drawn.style.transform).toBe("translate3d(66px, 76px, 0)");
-    expect(document.querySelectorAll("[data-blade-cursor-read]")).toHaveLength(0);
+    expect([...dom.document.querySelectorAll("[data-blade-cursor-read]")]).toHaveLength(0);
     mouse("pointerover", el("plain"), 5, 5);
     expect([state(), runs[0]!.isCancelled]).toEqual(["still", true]);
   });
 
   test("runs its colour from the brightest and back, one highlight period each way", () => {
     mouse("pointerover", el("name"));
-    expect(runs[0]).toMatchObject({ frames: { fill: [...blade.BLADE_COLOURS] }, timing: { duration: 1600, direction: "alternate", iterations: Infinity } });
+    expect(runs[0]).toMatchObject({ frames: { fill: COLOURS }, timing: { duration: 1600, direction: "alternate", iterations: Infinity } });
   });
 
   test("keeps the colour running inside one item, a clickable inside it too, and starts it again on the next", () => {
@@ -153,6 +182,12 @@ describe("following the mouse", () => {
     expect([state(), runs.length, runs[0]!.isCancelled, runs[1]!.isCancelled]).toEqual(["drawn", 2, true, false]);
   });
 
+  test("takes the priority from an important inline cursor, which would outrank the hiding rule", () => {
+    el("name").setAttribute("style", "cursor: pointer !important");
+    mouse("pointerover", el("name"));
+    expect([el("name").style.getPropertyValue("cursor"), el("name").style.getPropertyPriority("cursor")]).toEqual(["pointer", ""]);
+  });
+
   test("stays still over a disabled control", () => {
     mouse("pointerover", el("offText"));
     expect([state(), runs.length]).toEqual(["still", 0]);
@@ -160,7 +195,7 @@ describe("following the mouse", () => {
 
   test("goes when the mouse leaves the window, and gives the system its cursors back when stopped", () => {
     mouse("pointerover", el("name"));
-    root().dispatchEvent(new PointerEvent("pointerleave"));
+    root().dispatchEvent(new dom.PointerEvent("pointerleave"));
     expect([state(), runs[0]!.isCancelled]).toEqual(["still", true]);
     mouse("pointerover", el("name"));
     stop();
@@ -190,7 +225,7 @@ describe("following the mouse", () => {
   test("follows what comes under a still mouse by a scroll or a change of the page", async () => {
     mouse("pointerover", el("plain"), 5, 5);
     under = el("other");
-    document.body.dispatchEvent(new Event("scroll"));
+    dom.document.body.dispatchEvent(new dom.Event("scroll"));
     await frame();
     expect(state()).toBe("drawn");
     under = el("plain");

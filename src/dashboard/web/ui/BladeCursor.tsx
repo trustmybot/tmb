@@ -4,16 +4,22 @@
 // can happen alone. The skin's block "The blade cursor" holds the rules; without the script every cursor is the system's.
 import { useLayoutEffect, useRef } from 'react';
 
-/** The logo's top blade with its long tip at 0,0, and the logo's colours in the order of its blades, brightest first. */
+/** The logo's top blade with its long tip at 0,0. */
 export const BLADE_PATH = 'M0 0 3.91 17.65 0 24.5-3.91 17.65z';
-export const BLADE_COLOURS = ['#2dd4bf', '#2bc0ae', '#29ac9d', '#27988d', '#25847c', '#24716b'] as const;
 /** Where the tip stands in the image, from its left and its top. */
 export const BLADE_TIP = 4;
 
 const SIZE = 32;
 const TURN = -35;
-const OUTLINE = 'fill="none" stroke-linejoin="round"';
-const BLADE = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}"><g transform="translate(${BLADE_TIP} ${BLADE_TIP}) rotate(${TURN})"><path d="${BLADE_PATH}" ${OUTLINE} stroke="#0b1512" stroke-width="3.6"/><path d="${BLADE_PATH}" ${OUTLINE} stroke="#fff" stroke-width="1.4"/><path d="${BLADE_PATH}" fill="${BLADE_COLOURS[0]}"/></g></svg>`;
+const OUTLINE_WIDTH = 3.6;
+const EDGE_WIDTH = 1.4;
+
+/** The skin's tokens the script reads: the logo's colours in the order of its blades, brightest first, then the blade's outline and edge, and the seconds its colour runs one way. */
+const COLOURS_TOKEN = '--tmb-blade-colours';
+const OUTLINE_TOKEN = '--tmb-blade-outline';
+const EDGE_TOKEN = '--tmb-blade-edge';
+const PERIOD_TOKEN = '--tmb-hover-highlight-period';
+const IMAGE_TOKEN = '--tmb-blade-cursor-image';
 
 /** On the root: `still` while the cursor is the image, `drawn` while the drawn blade stands in for it; absent, the system's cursors show. */
 export const BLADE_CURSOR = 'data-blade-cursor';
@@ -21,8 +27,6 @@ export const BLADE_CURSOR = 'data-blade-cursor';
 export const BLADE_TEXT = 'data-blade-cursor-text';
 /** On an element while its own cursor is read, which the hiding rule leaves out. */
 export const BLADE_READ = 'data-blade-cursor-read';
-const IMAGE_TOKEN = '--tmb-blade-cursor-image';
-const PERIOD_TOKEN = '--tmb-hover-highlight-period';
 
 /** The cursor keywords the skin draws as the blade, each through its token --tmb-cursor-<keyword>. */
 const REDRAWN = ['pointer', 'default', 'not-allowed'];
@@ -34,6 +38,13 @@ type Rules = { cssRules?: CSSRuleList; style?: CSSStyleDeclaration };
 
 const matches = (query: string) => window.matchMedia?.(query).matches ?? false;
 const endsWith = (cursor: string, keyword: string) => cursor === keyword || cursor.endsWith(` ${keyword}`);
+
+const rootToken = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function bladeSvg(fill: string): string {
+  const stroke = (token: string, width: number) => `<path d="${BLADE_PATH}" fill="none" stroke="${rootToken(token)}" stroke-width="${width}" stroke-linejoin="round"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}"><g transform="translate(${BLADE_TIP} ${BLADE_TIP}) rotate(${TURN})">${stroke(OUTLINE_TOKEN, OUTLINE_WIDTH)}${stroke(EDGE_TOKEN, EDGE_WIDTH)}<path d="${BLADE_PATH}" fill="${fill}"/></g></svg>`;
+}
 
 /** Makes each rule that sets a redrawn cursor read its token first, whatever sheet it is in, so that no hand shows in the frame before the script hears of the mouse. */
 export function readCursorTokens(rules: Iterable<Rules>): void {
@@ -69,9 +80,13 @@ function isOnText(target: Element, at: Point): boolean {
   return Array.from(around.getClientRects()).some((r) => at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom);
 }
 
-/** Runs the cursor of the page with this drawn blade, and returns what stops it. */
+/** Draws the blade in this element, runs the page's cursor with it, and returns what stops it. Without the skin's colours the system's cursors stay. */
 export function followWithBlade(blade: HTMLElement): () => void {
   const root = document.documentElement;
+  const colours = rootToken(COLOURS_TOKEN).split(/\s+/).filter(Boolean);
+  if (!colours.length) return () => {};
+  const svg = bladeSvg(colours[0]!);
+  blade.innerHTML = svg;
   const fill = blade.querySelector('path:last-of-type')!;
   let at: Point | null = null;
   let over: Element | null = null;
@@ -91,10 +106,15 @@ export function followWithBlade(blade: HTMLElement): () => void {
   };
 
   const read = (target: Element) => {
+    // Up to the root, whose own cursor is known, `auto`: to mark it would restyle the whole page.
     const path: Element[] = [];
-    for (let el: Element | null = target; el; el = el.parentElement) path.push(el);
+    for (let el: Element | null = target; el && el !== root; el = el.parentElement) path.push(el);
+    // An important inline cursor is the one thing that outranks the hiding rule, so it keeps its value without the priority.
+    const inline = (target as HTMLElement).style;
+    if (inline?.getPropertyPriority('cursor')) inline.setProperty('cursor', inline.getPropertyValue('cursor'));
     const isHidden = root.getAttribute(BLADE_CURSOR) === 'drawn';
     if (isHidden) for (const el of path) el.setAttribute(BLADE_READ, '');
+    const isInherited = (cursor: string) => endsWith(cursor, 'auto') || (isHidden && cursor === 'none');
     const isPointer = (el: Element) => endsWith(getComputedStyle(el).cursor, 'pointer');
     let outermost: Element | null = null;
     if (!target.closest(DISABLED)) {
@@ -103,7 +123,7 @@ export function followWithBlade(blade: HTMLElement): () => void {
         outermost = el;
       }
     }
-    const found = { item: outermost, isAuto: endsWith(getComputedStyle(target).cursor, 'auto') };
+    const found = { item: outermost, isAuto: isInherited(getComputedStyle(target).cursor) };
     if (isHidden) for (const el of path) el.removeAttribute(BLADE_READ);
     return found;
   };
@@ -130,8 +150,8 @@ export function followWithBlade(blade: HTMLElement): () => void {
     blade.hidePopover?.();
     blade.showPopover?.();
     run?.cancel();
-    const seconds = parseFloat(getComputedStyle(root).getPropertyValue(PERIOD_TOKEN));
-    run = matches('(prefers-reduced-motion: reduce)') || !(seconds > 0) ? undefined : fill.animate?.({ fill: [...BLADE_COLOURS] }, { duration: seconds * 1000, iterations: Infinity, direction: 'alternate' });
+    const seconds = parseFloat(rootToken(PERIOD_TOKEN));
+    run = matches('(prefers-reduced-motion: reduce)') || !(seconds > 0) ? undefined : fill.animate?.({ fill: colours }, { duration: seconds * 1000, iterations: Infinity, direction: 'alternate' });
   };
 
   const look = (target: Element) => {
@@ -188,7 +208,7 @@ export function followWithBlade(blade: HTMLElement): () => void {
   const hide = () => document.hidden && leave();
 
   readCursorTokens(sheetsOf(document));
-  root.style.setProperty(IMAGE_TOKEN, `url("data:image/svg+xml,${encodeURIComponent(BLADE)}") ${BLADE_TIP} ${BLADE_TIP}`);
+  root.style.setProperty(IMAGE_TOKEN, `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${BLADE_TIP} ${BLADE_TIP}`);
   if (!matches('(hover: none)')) root.setAttribute(BLADE_CURSOR, 'still');
 
   const stopping = new AbortController();
@@ -210,10 +230,8 @@ export function followWithBlade(blade: HTMLElement): () => void {
   };
 }
 
-const DRAWN = { __html: BLADE };
-
 export function BladeCursor() {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => followWithBlade(ref.current!), []);
-  return <div ref={ref} popover="manual" aria-hidden="true" className="tmb-blade-cursor" dangerouslySetInnerHTML={DRAWN} />;
+  return <div ref={ref} popover="manual" aria-hidden="true" className="tmb-blade-cursor" />;
 }

@@ -2080,6 +2080,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
 :root {
   /* Seconds between the hover highlight's waves, and for the drawn blade's colour to run one way. */
   --tmb-hover-highlight-period: 1.6;
+  /* The colours of the logo's six blades in their order (assets/trustmybot-mark-dark.svg), and what sets the blade off from any ground. */
+  --tmb-blade-colours: #2dd4bf #2bc0ae #29ac9d #27988d #25847c #24716b;
+  --tmb-blade-outline: #0b1512;
+  --tmb-blade-edge: #ffffff;
 }
 @media not (forced-colors: active) {
   :root[data-blade-cursor] {
