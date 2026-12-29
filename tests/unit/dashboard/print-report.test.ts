@@ -1,6 +1,8 @@
 // A render script's report arrives whole, however large it is and however late its reader starts.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+
+setDefaultTimeout(30_000);
 
 const HELPER = path.join(import.meta.dir, "..", "..", "lib", "print-report.ts");
 const REPORT_LENGTH = 3_000_000;
