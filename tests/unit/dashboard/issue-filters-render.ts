@@ -11,6 +11,7 @@
 // With `narrow-pair` it opens Author and assignee from More at that width, leaves it unused, by a click on a row too, does the same with More, then chooses an author in it.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { drawnPage } from "./drawn-page.ts";
 import { type PairEl, pairViews, type PairView, pickInPair, takePairStep } from "./filter-pair-driver.ts";
 
@@ -230,7 +231,7 @@ async function main(): Promise<void> {
     rows: rows.slice(-1),
     keyOf: (r: Record<string, unknown>) => String(r["id"]),
   };
-  if (only === "select") return void process.stdout.write(JSON.stringify(await selecting(dom, root, settle, rows, JSON.parse(headerWidth!) as SelectStep[], IssueList, createRoot)));
+  if (only === "select") return await printReport(await selecting(dom, root, settle, rows, JSON.parse(headerWidth!) as SelectStep[], IssueList, createRoot));
   createRoot(root).render(react.createElement(IssueList, { rows, actions: react.createElement("button", { type: "button", "aria-label": "New issue" }), ...(only === "open" && { pins }) }));
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
@@ -341,11 +342,11 @@ async function main(): Promise<void> {
 
   await settle();
   const out: IssueListView[] = [view("loaded")];
-  if (only === "loaded") return void process.stdout.write(JSON.stringify(out));
+  if (only === "loaded") return await printReport(out);
   if (only === "sync") {
     await pick("sync", "Synced");
     out.push(view("sync Synced"));
-    return void process.stdout.write(JSON.stringify(out));
+    return await printReport(out);
   }
   const pairStep = async (step: Parameters<typeof takePairStep>[2]) => {
     takePairStep(root as unknown as PairEl, dom.document.body as unknown as PairEl, step);
@@ -357,7 +358,7 @@ async function main(): Promise<void> {
       out.push(view(pair));
       await pairStep({ pair, close: "outside" });
     }
-    return void process.stdout.write(JSON.stringify(out));
+    return await printReport(out);
   }
   if (only === "sort") {
     for (const { name } of view("choices").sort.items) {
@@ -365,7 +366,7 @@ async function main(): Promise<void> {
       await click(all(sortMenu(), "[role=menuitemradio]").find((b) => b.textContent === name), `${name} in Sort`);
       out.push(view(name));
     }
-    return void process.stdout.write(JSON.stringify(out));
+    return await printReport(out);
   }
   if (only === "narrow-pair") {
     const pair = "author+assignee";
@@ -392,7 +393,7 @@ async function main(): Promise<void> {
     await pairStep({ pair, close: "outside" });
     await click(dom.document.body, "beside the header");
     out.push(view("chosen"));
-    return void process.stdout.write(JSON.stringify(out));
+    return await printReport(out);
   }
   if (only === "narrow") {
     const focused = () => dom.document.activeElement!;
@@ -415,7 +416,7 @@ async function main(): Promise<void> {
       await press(focused(), "Enter");
       out.push(view("sync chosen"));
     }
-    return void process.stdout.write(JSON.stringify(out));
+    return await printReport(out);
   }
   if (only === "open") {
     const row = () => listed()[0]!;
@@ -436,7 +437,7 @@ async function main(): Promise<void> {
     }
     await goTo(hash);
     const report: OpenedView = { led, view: view("open"), pinButtons: all(root, "button[data-pin]").length, checkboxes: all(root, "input[type=checkbox]").length };
-    return void process.stdout.write(JSON.stringify(report));
+    return await printReport(report);
   }
   await goTo("#/issues?repo=shop&sort=state&order=asc");
   out.push(view("sorted by status"));
@@ -472,7 +473,7 @@ async function main(): Promise<void> {
   out.push(view("Active tab"));
   await click(tab("Open"), "Open tab");
   out.push(view("Open tab"));
-  process.stdout.write(JSON.stringify(out));
+  await printReport(out);
 }
 
 main().then(

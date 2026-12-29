@@ -5,6 +5,7 @@
 // A step presses the head's checkbox, a row (with Shift, or by Space), a button by its name, a menu's items, a key where the focus is, or beside everything, goes to another address, or changes an issue by its id as another page would.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
 export type BatchStep = { box: true } | { row: string; shift?: true; space?: true } | { press: string } | { menu: string; items: string[] } | { key: "Escape" | "Enter" | "Tab" } | { outside: true } | { goTo: string } | { elsewhere: string; change: Record<string, unknown> };
@@ -134,7 +135,7 @@ async function main(): Promise<void> {
       writes: [...writes],
     });
   }
-  process.stdout.write(JSON.stringify(views));
+  await printReport(views);
 }
 
 main().then(

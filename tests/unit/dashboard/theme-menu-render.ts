@@ -9,6 +9,7 @@
 // Each closing mode ends with a click on the page's help, to show whether it works again.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type PageHelpState = { inert: boolean; rootMarked: boolean; expanded: string | null };
 export type ScrimState = { present: boolean; takesPointer: boolean; underPanel: boolean };
@@ -227,7 +228,7 @@ async function main(): Promise<void> {
   await run("Escape in the tour", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
 
   const report: ThemeMenuReport = { settings, steps, scrimHole, buttonClickWhileOpen: { expandedChanges } };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
 }
 
 async function closing(variant: ClosingVariant): Promise<void> {
@@ -300,7 +301,7 @@ async function closing(variant: ClosingVariant): Promise<void> {
   const helpTrigger = document.querySelector(".tmb-page-help button")!;
   await act(async () => helpTrigger.click());
   const helpExpandedOnClick = helpTrigger.getAttribute("aria-expanded");
-  process.stdout.write(JSON.stringify({ opened, closing: closingSample, released, releasedAfterMs, deadlineMs: CLOSE_DEADLINE_MS as number, helpExpandedOnClick } satisfies ClosingReport));
+  await printReport({ opened, closing: closingSample, released, releasedAfterMs, deadlineMs: CLOSE_DEADLINE_MS as number, helpExpandedOnClick } satisfies ClosingReport);
 }
 
 const CLOSING_VARIANTS: readonly string[] = ["closing", "closing-calm", "closing-calm-midway", "closing-stalled"] satisfies ClosingVariant[];

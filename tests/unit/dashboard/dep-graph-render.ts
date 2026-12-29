@@ -8,6 +8,7 @@
 // Usage: bun dep-graph-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export const DEPENDENTS = 288;
 /** One file the focus uses per kind of edge. */
@@ -226,7 +227,7 @@ async function main(): Promise<void> {
         }
       : null,
   };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
 }
 
 if (import.meta.main) {

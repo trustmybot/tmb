@@ -13,6 +13,7 @@
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
 export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
@@ -104,7 +105,7 @@ async function main(): Promise<void> {
     const links = Array.from(page.querySelectorAll("a[href][aria-label]"), (e) => ({ name: e.getAttribute("aria-label") ?? "", href: e.getAttribute("href") ?? "" }));
     out.push({ text: page.textContent ?? "", found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? "") });
   }
-  process.stdout.write(JSON.stringify(out));
+  await printReport(out);
 }
 
 main().then(

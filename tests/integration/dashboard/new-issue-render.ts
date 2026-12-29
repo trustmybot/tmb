@@ -9,6 +9,7 @@
 // first on; each is followed by a view of the page.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { contentOf } from "./manage-card.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
@@ -150,7 +151,7 @@ async function main(): Promise<void> {
       links: Object.fromEntries(all("main a").map((el) => [text(el), el.getAttribute("href") ?? ""])),
     });
   }
-  process.stdout.write(JSON.stringify(views));
+  await printReport(views);
 }
 
 main().then(

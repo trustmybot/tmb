@@ -4,6 +4,7 @@
 // Usage: bun list-filters-render.ts '<file under src/dashboard/web>' '<export>' '<props as JSON>' '<hash>' '<steps as JSON>'
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { drawnPage } from "./drawn-page.ts";
 import { pairViews, pickInPair, type PairStep, type PairView, leave, type Leaving, takePairStep } from "./filter-pair-driver.ts";
 
@@ -324,7 +325,7 @@ async function main(): Promise<void> {
       out.push(view(`chip ${step.removeChip} removed`));
     }
   }
-  process.stdout.write(JSON.stringify(out));
+  await printReport(out);
 }
 
 main().then(

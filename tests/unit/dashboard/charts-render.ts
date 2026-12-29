@@ -6,6 +6,7 @@
 // calm: the same under reduced motion. card: a ChartCard's menu, table view, focus and CSV download.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type MotionReport = { firstShow: string[]; grown: string[]; afterNewData: string[][] };
 export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; byTokens: { sorts: (string | null)[]; arrow: string; first: (string | null)[] }[]; cues: { wide: string[]; scrolled: string[]; atEnd: string[]; fits: string[] }; csv: string | null; fileName: string | null };
@@ -139,6 +140,6 @@ async function card(): Promise<CardReport> {
 
 const report = mode === "card" ? await card() : await motion();
 await act(async () => app.unmount());
-process.stdout.write(JSON.stringify(report));
+await printReport(report);
 await GlobalRegistrator.unregister();
 process.exit(0);

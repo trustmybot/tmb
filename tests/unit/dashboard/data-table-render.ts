@@ -5,6 +5,7 @@
 // Usage: bun data-table-render.ts '<rows as JSON>' '<columns as JSON>' <header to click> [filter text]
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { drawnPage } from "./drawn-page.ts";
 
 export type TableStep = { rows: string[][]; ariaSort: string | null };
@@ -58,7 +59,7 @@ async function main(): Promise<void> {
     await settle();
     out.push(step());
   }
-  process.stdout.write(JSON.stringify(out));
+  await printReport(out);
 }
 
 main().then(

@@ -5,6 +5,7 @@
 // Usage: bun live-control-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type LiveState = { tag: string | null; name: string | null; expanded: string | null; popover: string | null; rows: string[]; focusOnControl: boolean; clock: boolean };
 export type LiveControlReport = { plain: LiveState; closed: LiveState; opened: LiveState; afterEscape: LiveState; afterPressOutside: LiveState; noAccount: LiveState };
@@ -72,7 +73,7 @@ async function main(): Promise<void> {
   const unset = await mount(identityDetails({ account: null, all: false, logins: [], machine: "build-box" }));
   await act(async () => unset.querySelector("[data-live] button")!.click());
   const report: LiveControlReport = { plain, closed, opened, afterEscape, afterPressOutside, noAccount: state(unset) };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

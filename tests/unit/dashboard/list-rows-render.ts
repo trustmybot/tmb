@@ -6,6 +6,7 @@
 // A step presses the head's checkbox, a row (with Shift, or by a key), a button by its name, or a key beside everything.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { drawnPage } from "./drawn-page.ts";
 
 export const CAP = 2;
@@ -144,7 +145,7 @@ async function main(): Promise<void> {
     await settle();
     views.push(view());
   }
-  process.stdout.write(JSON.stringify(views));
+  await printReport(views);
 }
 
 if (import.meta.main) {

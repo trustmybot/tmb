@@ -4,6 +4,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import type { MessageThreadDetail, MessageThreads } from "../../../src/dashboard/record/index.ts";
+import { printReport } from "../../lib/print-report.ts";
 
 type Shown = { threads: number; open: string | undefined; /** Whether the open thread is still the element first drawn, so its scroll stands. */ sameThread: boolean };
 export type RefreshReport = { before: Shown; after: Shown };
@@ -215,7 +216,7 @@ async function main(): Promise<void> {
       : lost !== undefined
         ? await throughLost(root, client, { details, lost }, posts)
         : await refresh(root, client, showNewer);
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

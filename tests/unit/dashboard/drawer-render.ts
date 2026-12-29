@@ -8,6 +8,7 @@
 // Usage: bun drawer-render.ts [calm] [animated]
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type DrawerState = { open: boolean; role: string | null; modal: string | null; name: string | null; width: string | null; motion: string | null; backdrop: boolean; focus: string };
 export type DrawerReport = {
@@ -126,7 +127,7 @@ async function main(): Promise<void> {
     const left = Date.now();
     while (dialog() !== null && Date.now() - left < 10_000) await act(async () => new Promise((done) => setTimeout(done, 10)));
     const leaving: LeavingReport = { exit: drawerSlide(calm).exit ?? null, atOnce, gone: state(), msToGo: Date.now() - left };
-    process.stdout.write(JSON.stringify(leaving));
+    await printReport(leaving);
     process.exit(0);
   }
   const opened = state();
@@ -158,7 +159,7 @@ async function main(): Promise<void> {
   const fromAddress = state();
   await key(dialog()!, "Escape");
   const report: DrawerReport = { closed, opened, closeName, tabFromLast, shiftTabFromFirst, tabInside, afterHandledEscape, afterEscape, afterCloseButton, afterBackdrop, fromAddress, fromAddressClosed: state() };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

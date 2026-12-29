@@ -8,6 +8,7 @@ import path from "node:path";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor } from "../../../src/engine/index.ts";
 import { openRecord } from "../../lib/record.ts";
+import { printReport } from "../../lib/print-report.ts";
 import { foldTask } from "./record-fixtures.ts";
 
 /** A container's button, if it shows one, and which of its entries that fold are open, in order. */
@@ -173,7 +174,7 @@ async function main(): Promise<void> {
     linked,
     linkedAbandoned,
   };
-  console.log(JSON.stringify(report));
+  await printReport(report);
   seeded.close();
   process.exit(0);
 }

@@ -4,6 +4,7 @@
 // Usage: bun repo-cards-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type RepoAddressReport = { cardCount: number; backText: string | null; backHref: string | null };
 
@@ -30,7 +31,7 @@ async function main(): Promise<void> {
   await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(CodeView, {}), createElement(Breadcrumb, { path: "src" }))));
   const back = page.querySelector('nav[aria-label="Path"] a');
   const report: RepoAddressReport = { cardCount: page.querySelectorAll("[data-repo-card]").length, backText: back?.textContent ?? null, backHref: back?.getAttribute("href") ?? null };
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

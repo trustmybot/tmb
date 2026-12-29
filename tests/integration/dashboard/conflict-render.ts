@@ -8,6 +8,7 @@
 // or edits the issue as another tab would; `unseen`, the page's poll for a changed record never answers again, so only what it asks for shows it that edit.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
 export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { answered: true } | { asksTest: string; beforeNextSend?: true } | { otherTabEdits: Record<string, unknown>; unseen?: true };
@@ -146,7 +147,7 @@ async function main(): Promise<void> {
     await act(step);
     views.push(view());
   }
-  process.stdout.write(JSON.stringify({ views, posts, copied } satisfies ConflictRun));
+  await printReport({ views, posts, copied } satisfies ConflictRun);
 }
 
 main().then(

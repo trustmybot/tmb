@@ -4,6 +4,7 @@
 // Usage: bun code-graph-walk-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 export type Shown = { hash: string; path: string[]; heading: string; callers: string[]; statuses: string[] };
 export type WalkReport = Record<"map" | "area" | "whileLoading" | "concept" | "dock" | "nav" | "app" | "reloaded" | "backOnce" | "byPath" | "dropped" | "fresh" | "unknown" | "oldArea" | "oldConcept" | "oldFolder", Shown> & {
@@ -260,7 +261,7 @@ async function main(): Promise<void> {
   await act(async () => (page!.querySelector('[data-column="0"] [aria-label="Close search"]') as unknown as { click(): void }).click());
   report.more.closed = names();
 
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
   process.exit(0);
 }
 

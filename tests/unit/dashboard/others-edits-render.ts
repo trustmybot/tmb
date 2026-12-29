@@ -10,6 +10,7 @@ import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor } from "../../../src/engine/index.ts";
 import { openRecord } from "../../lib/record.ts";
 import { DEADLINE_MS, settledPage } from "../../integration/dashboard/settled.ts";
+import { printReport } from "../../lib/print-report.ts";
 
 type Fields = Record<string, unknown>;
 export type Scenario = {
@@ -192,7 +193,7 @@ async function main(): Promise<void> {
 
   const runs: Record<string, Run> = {};
   for (const [name, scenario] of Object.entries(scenarios)) runs[name] = await run(scenario);
-  process.stdout.write(JSON.stringify({ ids, runs }));
+  await printReport({ ids, runs });
 }
 
 main().then(

@@ -4,6 +4,7 @@
 // Usage: bun color-mode-reveal-render.ts [reveal | reduced-motion | no-api]
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { printReport } from "../../lib/print-report.ts";
 
 const VARIANTS = ["reveal", "reduced-motion", "no-api"] as const;
 export type RevealVariant = (typeof VARIANTS)[number];
@@ -59,7 +60,7 @@ async function main(variant: RevealVariant): Promise<void> {
   await during("Night then Day again while the second runs", choose("dark", "light"));
   await during("the second reveal ends", end);
   await during("Day while it is Day", choose("light"));
-  process.stdout.write(JSON.stringify(report));
+  await printReport(report);
 }
 
 const variant = VARIANTS.find((name) => name === (process.argv[2] ?? "reveal"));
