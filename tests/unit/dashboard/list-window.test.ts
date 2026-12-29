@@ -54,12 +54,13 @@ let ListRows: never;
 let useSelection: () => { isOn: boolean; ids: ReadonlySet<string>; press: unknown; set(ids: Iterable<string>): void };
 
 beforeAll(async () => {
-  GlobalRegistrator.register({ url: "http://127.0.0.1/#/tasks" });
-  react = await import("react");
-  ({ createRoot } = (await import("react-dom/client")) as never);
+  // Before the window, which the motion library would remember for the test files after this one.
   rowsInView = (await import(path.join(SHARED, "RowsInView.tsx"))) as Rows;
   ({ ListRows } = (await import(path.join(SHARED, "ListRows.tsx"))) as { ListRows: never });
   ({ useSelection } = await import(path.join(SHARED, "selection.ts")));
+  GlobalRegistrator.register({ url: "http://127.0.0.1/#/tasks" });
+  react = await import("react");
+  ({ createRoot } = (await import("react-dom/client")) as never);
 });
 afterAll(() => GlobalRegistrator.unregister());
 
