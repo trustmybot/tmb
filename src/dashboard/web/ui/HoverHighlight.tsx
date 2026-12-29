@@ -27,7 +27,8 @@ export const HOVER_HIGHLIGHT_WAVE_GROUPS = 3;
 export const HOVER_HIGHLIGHT_TRAIL = 4;
 
 const REDUCE = '(prefers-reduced-motion: reduce)';
-const DISABLED = ':disabled, [aria-disabled="true"]';
+/** What takes no press. */
+export const DISABLED = ':disabled, [aria-disabled="true"]';
 const FADE_OUT = 'tmb-hover-highlight-out';
 const WAVE_SOURCE = 'tmb-hover-highlight-source';
 const WAVE_SQUARES = 'tmb-hover-highlight-squares';

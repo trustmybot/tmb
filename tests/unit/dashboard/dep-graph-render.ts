@@ -180,7 +180,7 @@ async function main(): Promise<void> {
   const named = (el: El): Named => ({
     text: el.textContent ?? "",
     links: Array.from(el.querySelectorAll("a"), (a) => ({ text: a.textContent ?? "", href: a.getAttribute("href") ?? "", title: a.getAttribute("title") ?? "" })),
-    icons: Array.from(el.querySelectorAll("svg"), (icon) => /octicon-[\w-]+/.exec(icon.getAttribute("class") ?? "")?.[0] ?? ""),
+    icons: Array.from(el.querySelectorAll("svg.octicon"), (icon) => /octicon-[\w-]+/.exec(icon.getAttribute("class") ?? "")?.[0] ?? ""),
   });
   const card = root.querySelector("[data-focus-card]")!;
   const cards: DepGraphReport["cards"] = [];

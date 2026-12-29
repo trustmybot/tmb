@@ -754,7 +754,9 @@ describe("the Runs & Gates page", () => {
     test("a row that two pages hold, as when a run starts between two reads, is listed once", () => {
       const [page] = answers({ checks: checks.slice(0, 2) }, new URLSearchParams());
       const html = renderToStaticMarkup(createElement(RunList, { pages: [page, page] }));
-      expect(html.match(/data-hover-highlight-row/g)).toHaveLength(2);
+      expect(html.match(/<(?:li|tr) [^>]*data-hover-highlight-row/g)).toHaveLength(2);
+      // The card, the search, the tabs and the group of filters: none for a row.
+      expect(html.match(/class="tmb-hover-highlight"/g)).toHaveLength(4);
     });
 
     test("a list its filters leave empty says that none match, by the kind its tab holds", async () => {

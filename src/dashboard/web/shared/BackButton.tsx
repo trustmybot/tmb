@@ -10,7 +10,7 @@ const BACK_BUTTON =
 export function BackButton({ page, params }: { page: HelpKey; params?: Record<string, string> }) {
   const name = PAGE_NAME[page];
   return (
-    <a data-hover-highlight-host="" href={pageHref(page, params)} aria-label={`Back to ${name}`} className={BACK_BUTTON}>
+    <a href={pageHref(page, params)} aria-label={`Back to ${name}`} data-hover-highlight-host="" className={BACK_BUTTON}>
       <ChevronLeftIcon size={16} className="text-fg-muted" aria-hidden="true" />
       {name}
       <HoverHighlight />

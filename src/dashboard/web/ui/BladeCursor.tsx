@@ -3,6 +3,7 @@
 // One attribute on the root, data-blade-cursor, both hides the system's cursor and shows the drawn blade, so neither
 // can happen alone. The skin's block "The blade cursor" holds the rules; without the script every cursor is the system's.
 import { useLayoutEffect, useRef } from 'react';
+import { DISABLED } from './HoverHighlight.tsx';
 
 /** The logo's top blade with its long tip at 0,0. */
 export const BLADE_PATH = 'M0 0 3.91 17.65 0 24.5-3.91 17.65z';
@@ -30,7 +31,6 @@ export const BLADE_READ = 'data-blade-cursor-read';
 
 /** The cursor keywords the skin draws as the blade, each through its token --tmb-cursor-<keyword>. */
 const REDRAWN = ['pointer', 'default', 'not-allowed'];
-const DISABLED = ':disabled, [aria-disabled="true"]';
 const CHANGES = { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'disabled', 'aria-disabled'] };
 
 type Point = { x: number; y: number };

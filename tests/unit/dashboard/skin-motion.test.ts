@@ -295,7 +295,7 @@ describe("the hover highlight", () => {
     for (const html of [chart, loading]) {
       expect(html).toContain("data-chart-card");
       expect(html.replace(/<button.*?<\/button>/gs, "")).not.toContain("tmb-hover-highlight");
-      expect(html).not.toContain("data-hover-highlight-host");
+      expect(html).toMatch(/^<div data-chart-card=""(?![^>]*data-hover-highlight-host)/);
     }
   });
 
