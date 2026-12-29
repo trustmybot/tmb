@@ -32,6 +32,8 @@ let query: typeof import("@tanstack/react-query");
 let realFetch: typeof fetch;
 let page: { root: ReturnType<typeof createRoot>; box: El };
 let reads: URL[] = [];
+/** Tells the page that the end of its rows came near, which happy-dom, laying nothing out, never does. */
+let comeToEnd = (): void => undefined;
 
 function answer({ pathname, searchParams }: URL): unknown {
   const route = pathname.replace(/^\/api\//, "");
@@ -53,6 +55,14 @@ beforeAll(async () => {
   realFetch = globalThis.fetch;
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/runs" });
   dom.IS_REACT_ACT_ENVIRONMENT = true;
+  class EndObserver {
+    constructor(seen: (entries: { isIntersecting: boolean }[]) => void) {
+      comeToEnd = () => seen([{ isIntersecting: true }]);
+    }
+    observe(): void {}
+    disconnect(): void {}
+  }
+  Object.assign(globalThis, { IntersectionObserver: EndObserver });
   react = await import("react");
   query = await import("@tanstack/react-query");
   ({ createRoot } = (await import("react-dom/client")) as never);
@@ -174,8 +184,11 @@ describe("the gate decisions", () => {
   test("are read page by page to the last one", async () => {
     await open("#/runs?list=gates", "tbody td");
     expect(texts("[data-list-count]")).toEqual(["101 gate decisions in all"]);
-    for (let presses = 0; page.box.querySelector("[data-show-more]") !== null && presses < 5; presses += 1) await press(page.box.querySelector("[data-show-more]")!);
-    expect(texts("tbody tr")).toHaveLength(GATES.length);
+    const rowCount = () => page.box.querySelector("table")!.getAttribute("aria-rowcount");
+    expect(rowCount()).toBe(String(GATE_PAGE + 1));
+    await react.act(async () => comeToEnd());
+    await until("the last page", () => page.box.querySelector("[data-load-more]") === null);
+    expect(rowCount()).toBe(String(GATES.length + 1));
     expect(lastRead("gate-decisions").get("offset")).toBe(String(GATE_PAGE));
   });
 

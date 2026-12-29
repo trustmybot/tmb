@@ -439,15 +439,10 @@ function GateDecisionsTab() {
                 onSort={(next) => setSort(next ?? GATES_NEWEST_FIRST)}
                 empty={needle ? <Blankslate icon={SearchIcon} heading="No gate decisions match this search" /> : undefined}
               />
-              {/* The table draws the rows already read before the next ones are asked for, so its own button hides this one. */}
-              {list.hasNextPage && (
-                <div className="[:has([data-show-more])+&]:hidden">
-                  <ShowMore onMore={() => void list.fetchNextPage()} isLoading={list.isFetchingNextPage || list.isPlaceholderData} />
-                </div>
-              )}
               <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
                 {pages.at(-1)!.matching.toLocaleString()} gate decisions {needle ? 'match' : 'in all'}
               </p>
+              {list.hasNextPage && <LoadMoreOnScroll onMore={() => void list.fetchNextPage()} isLoading={list.isFetchingNextPage || list.isPlaceholderData} />}
             </div>
           );
         }}
