@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, OUTSIDE_CHANGES_HEADING, plannerRole, writeSetting } from "../../../../src/engine/index.ts";
+import { handleEvent, OUTSIDE_ANY_TEST, OUTSIDE_CHANGES_HEADING, plannerRole, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, emptySyncRow, type Store } from "../../../../src/engine/record/index.ts";
 import { textSize, type TextUnit } from "../../../../src/engine/session/fit.ts";
 import { markOutsideChangesTold, readOutsideChanges } from "../../../../src/engine/session/outside-changes.ts";
@@ -737,6 +737,21 @@ describe("finished checks on tmb's pull requests", () => {
     for (const line of lines.slice(2)) expect(line).not.toContain("came back");
   });
 
+  test("two pull requests that both failed outside any test are not said to share a failure", () => {
+    const failOn = (id: string, remoteId: string, failures: string[]): void =>
+      void store.recordFailedChecks(SYNCER, id, [{ remoteId, name: "test", headCommit: `c${remoteId}`, conclusion: "failure", endedAt: null, url: null, failures }]);
+    failOn(featurePullRequest(51, "feat/a"), "CR1", [OUTSIDE_ANY_TEST, "one"]);
+    const id = featurePullRequest(52, "feat/b");
+    takeOutsideChanges(store);
+    failOn(id, "CR2", [OUTSIDE_ANY_TEST]);
+    failOn(id, "CR3", [OUTSIDE_ANY_TEST, "one"]);
+    const [outside, both] = listed(takeOutsideChanges(store));
+    expect(outside).toContain(`in "${OUTSIDE_ANY_TEST}" on commit`);
+    expect(outside).not.toContain("came back");
+    expect(both).toContain("came back: a failure of it was seen on 1 other pull request");
+    expect(store.failedChecks.repeatsOf(store.listFailedChecks(id, "cCR3")[0]!).map(({ sharedFailures }) => sharedFailures)).toEqual([["one"]]);
+  });
+
   test("a failure is not told when it is a past one, or when its pull request has ended, is not tmb's or is of an abandoned feature branch", () => {
     const [past, ended, given, foreign] = [featurePullRequest(41, "feat/past"), featurePullRequest(42, "feat/ended"), featurePullRequest(43, "feat/given"), pullRequest(44)];
     store.updateFeature(PLANNER, store.listFeatures().find((each) => each.name === "feat/given")!.id, { state: "abandoned" });
@@ -872,6 +887,22 @@ describe("checks that fail after a merge", () => {
     const [none] = told();
     expect(none).toContain(`base branch "main": failed check ${idOf(10)} "test": "failure" on commit "c10", "https://ci.example/10"; the commit it last passed on is not known; no pull request is known for the failing commit; read by`);
     for (const line of [some, none]) expect(line).not.toMatch(/since/);
+  });
+
+  test("a failure whose names were read and are none says that they could not be read; one not read yet, or with a name, does not", () => {
+    const said = "tmb could not read which tests failed";
+    const none = failsOnDev(3, [], { failures: [] });
+    expect(told()).toEqual([
+      expect.stringContaining(`failed check ${none} "test": "failure" on commit "c3", "https://ci.example/3"; ${said}, if any, so a later failure may go untold while this branch stays red; the commit it last passed on`),
+    ]);
+    passes(none, { next: 4 });
+    told();
+    const unread = failsOnDev(5);
+    expect(told()).toEqual([expect.not.stringContaining(said)]);
+    passes(unread, { next: 6 });
+    told();
+    failsOnDev(7, [], { failures: ["one"] });
+    expect(told()).toEqual([expect.not.stringContaining(said)]);
   });
 
   test("while the branch stays red a later failure is told only for a failed test new to the stretch, which the line names", () => {

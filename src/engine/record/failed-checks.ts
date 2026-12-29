@@ -10,6 +10,11 @@ import type { FailedCheckEnding, FailedCheckPlace } from "./values.ts";
 export const FAILURE_NAME_CHARS_MAX = 300;
 /** The most names one failed check keeps, the first in its log: a check with this many may have failed in more. */
 export const FAILURE_NAMES_MAX = 100;
+/**
+ * Stands first among those names when something failed outside any test, such as an error while a test file loads. It says nothing of what failed,
+ * so it counts as never seen before: a red stretch with it neither looks flaky nor makes a later one look so, and two failures never share it.
+ */
+export const OUTSIDE_ANY_TEST = "(outside any test)";
 
 /** One failed attempt of a check, as the remote gives it. */
 export type NewFailedCheck = {
@@ -94,7 +99,7 @@ export type FailedCheck = Omit<NewFailedCheck, "past" | "failures" | "workflow">
 /**
  * Another pull request, or a red stretch of a base branch, on which the same check failed the same way (repeatsOf); its newest such failure.
  * One of them is null: `branch` for a pull request, `pullRequestUrl` for a base branch. `ending` is
- * null when that pull request merged and its last read is still to come. `sharedFailures` are the names both hold.
+ * null when that pull request merged and its last read is still to come. `sharedFailures` are the names both hold, never OUTSIDE_ANY_TEST.
  */
 export type RepeatedFailure = { id: string; pullRequestUrl: string | null; branch: string | null; ending: FailedCheckEnding | null; endedAt: string | null; sharedFailures: string[] };
 
@@ -159,7 +164,7 @@ function redStretches(failures: readonly FailedCheck[]): RedStretchFailures[] {
 /**
  * These stretches of one check, in the order of its branch, each judged by the ones before it. One looks flaky when the names of what failed are read
  * for each of its failures, none of which holds so many that more may be missing, and at least one earlier stretch that ended up to FLAKY_WITHIN_MS before it began names them all. One with no known pass
- * before it is no such earlier stretch, as nothing says when its failure came. Past failures count like any other.
+ * before it is no such earlier stretch, as nothing says when its failure came. One with OUTSIDE_ANY_TEST neither looks flaky nor is such an earlier stretch. Past failures count like any other.
  */
 function judged(stretches: readonly RedStretchFailures[]): JudgedStretch[] {
   const [opening] = stretches;
@@ -173,9 +178,9 @@ function judged(stretches: readonly RedStretchFailures[]): JudgedStretch[] {
   return stretches.map((stretch, at) => {
     const { failures } = stretch;
     const began = failures[0]!.endedAt;
-    const isNamed = failures.every((failure) => failure.failures !== null && failure.failures.length > 0 && failure.failures.length < FAILURE_NAMES_MAX);
+    const isNamed = !known[at]!.names.has(OUTSIDE_ANY_TEST) && failures.every((failure) => failure.failures !== null && failure.failures.length > 0 && failure.failures.length < FAILURE_NAMES_MAX);
     const isAlike = (earlier: (typeof known)[number]): boolean => {
-      if (began === null || earlier.began === null || earlier.ended === null) return false;
+      if (began === null || earlier.began === null || earlier.ended === null || earlier.names.has(OUTSIDE_ANY_TEST)) return false;
       const gap = Date.parse(began) - Date.parse(earlier.ended);
       return gap >= 0 && gap <= FLAKY_WITHIN_MS && [...known[at]!.names].every((name) => earlier.names.has(name));
     };
@@ -569,7 +574,7 @@ export class FailedCheckRepository {
   /**
    * The other pull requests of the same repo on which the same check failed the same way, on their own commits or in a merge queue, and the red
    * stretches of its base branches that did: the newest failure first, one failure each. A failure's own pull requests, or its own stretch, are none.
-   * When both failures name what failed inside them, they must share a name, and it counts
+   * When both failures name what failed inside them, they must share a name, for which OUTSIDE_ANY_TEST does not count, and it counts
    * however it ended, fixed included. Else it counts when it was merged red or is still red. A pull request closed unmerged is none, nor is an open one with no
    * feature branch or task: what is red there is its author's own work.
    */
@@ -600,7 +605,7 @@ export class FailedCheckRepository {
       if (places.length === 0) continue;
       const other = toFailedCheck(held[0]!);
       const ending = endingOf(other, held.map((row) => row.on_state));
-      const sharedFailures = (other.failures ?? []).filter((name) => names.has(name));
+      const sharedFailures = (other.failures ?? []).filter((name) => name !== OUTSIDE_ANY_TEST && names.has(name));
       const bothNamed = names.size > 0 && other.failures !== null && other.failures.length > 0;
       if (bothNamed ? sharedFailures.length === 0 : ending !== "merged_red" && ending !== "open") continue;
       for (const { key, ...place } of places) newest.set(key, { id: other.id, ...place, ending, endedAt: other.endedAt, sharedFailures });

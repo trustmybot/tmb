@@ -639,6 +639,14 @@ function checkWords(store: Store, attempts: readonly FailedCheck[], withheld: bo
   return { what: isLater ? `${failedCheckNamed({ ...check, failures: null })} again, now also in ${failuresNamed(newFailures)}` : failedCheckNamed({ ...check, failures }), since };
 }
 
+/** That the names of what failed were read for some of a base branch's failed checks and there are none, whatever each check is, so that a later failure cannot be told apart; nothing when there is no such check. */
+function withoutNames(byName: readonly (readonly FailedCheck[])[]): string {
+  const count = byName.filter((attempts) => attempts.every(({ ranOn, failures }) => ranOn === "base_branch" && failures?.length === 0)).length;
+  if (count === 0) return "";
+  const which = byName.length === 1 ? "" : count === byName.length ? " for any of these checks," : ` for ${count} of these ${byName.length} checks,`;
+  return `; tmb could not read which tests failed, if any,${which} so a later failure may go untold while this branch stays red`;
+}
+
 /** The attempts of each of these checks of one workflow, by its name, the newest last. */
 const attemptsByName = (checks: readonly FailedCheck[]): FailedCheck[][] =>
   [...Map.groupBy(new Map(checks.map((check) => [check.id, check])).values(), ({ name }) => name).values()].map((attempts) => attempts.toSorted((a, b) => compareOnBranch(positionOf(a), positionOf(b)) || (a.id < b.id ? -1 : 1)));
@@ -661,7 +669,7 @@ function sharedLink(store: Store, checks: readonly FailedCheck[]): string {
   return run === null ? checkLink(checks[0]!) : quoted(run, LINK_MAX);
 }
 
-/** The new failures of one check, or of several of one workflow on one commit at one place, as a line, `late` those that still fail and were given to the reader after others: where, each check or the first of them and how many, however many attempts of one failed, the commit and link, on a base branch what they may come from, and when the last was read. */
+/** The new failures of one check, or of several of one workflow on one commit at one place, as a line, `late` those that still fail and were given to the reader after others: where, each check or the first of them and how many, however many attempts of one failed, the commit and link, on a base branch for how many no failed test could be read and what they may come from, and when the last was read. */
 function failuresLine(store: Store, events: readonly StoredEvent[], logins: LoginsByRepo, late: ReadonlySet<string>): string {
   const byName = attemptsByName(events.map(({ recordId }) => store.getFailedCheck(recordId)!));
   const checks = byName.map((attempts) => attempts.at(-1)!) as [FailedCheck, ...FailedCheck[]];
@@ -669,7 +677,7 @@ function failuresLine(store: Store, events: readonly StoredEvent[], logins: Logi
   const [first] = checks;
   const { on, withheld } = placeOf(store, checks, logins);
   const commit = `on ${first.ranOn === "merge_queue" ? "the merge queue's " : ""}commit ${quoted(first.headCommit)}`;
-  const end = `${first.ranOn === "base_branch" ? `; ${causesOf(store, checks)};` : ","} read by tmb's syncer at ${events.at(-1)!.at}`;
+  const end = `${withoutNames(byName)}${first.ranOn === "base_branch" ? `; ${causesOf(store, checks)};` : ","} read by tmb's syncer at ${events.at(-1)!.at}`;
   const words = byName.slice(0, GROUP_CHECKS_MAX).map((attempts) => checkWords(store, attempts, withheld !== "", attempts.some(({ id }) => lateChecks.has(id))));
   if (checks.length === 1) return `- ${on}: ${words[0]!.what}${withheld} ${commit}, ${checkLink(first)}${words[0]!.since}${end}`;
   const more = checks.length - words.length;

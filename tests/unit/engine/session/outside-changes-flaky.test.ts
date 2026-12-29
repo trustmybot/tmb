@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FAILURE_NAMES_MAX, openProjectStore } from "../../../../src/engine/index.ts";
+import { FAILURE_NAMES_MAX, openProjectStore, OUTSIDE_ANY_TEST } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { continueCleared, messageActs, routeOutsideChanges, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { randomFrom } from "../../../lib/random.ts";
@@ -272,6 +272,39 @@ describe("a check that looks flaky", () => {
     // An earlier full list still names what it holds.
     fails(11, { names: full.slice(1) });
     expect(ask(a)).toEqual([]);
+  });
+
+  test("and also failed outside any test is told on its first commit, once while the branch stays red, and again in each later stretch", () => {
+    for (const place of [2, 5]) cameAndPassed(place);
+    ask(a);
+    const id = fails(8, { names: [OUTSIDE_ANY_TEST, "a"] });
+    const [line, ...others] = ask(a);
+    expect(others).toEqual([]);
+    expect(line).toContain(`failed check ${id} "test": "failure" in "${OUTSIDE_ANY_TEST}", "a" on commit "c8"`);
+    expect(line).not.toContain("flaky");
+    fails(9, { names: [OUTSIDE_ANY_TEST, "a"] });
+    expect(ask(a)).toEqual([]);
+    passes(id, 10);
+    ask(a);
+    const again = fails(11, { names: [OUTSIDE_ANY_TEST, "a"] });
+    expect(ask(a)).toEqual([failed(again)]);
+  });
+
+  test("and fails outside any test only later in its red stretch is told of that as of a new failed test", () => {
+    const first = fails(3);
+    ask(a);
+    const later = fails(4, { names: [OUTSIDE_ANY_TEST, "a"] });
+    expect(ask(a)).toEqual([expect.stringContaining(`failed check ${later} "test": "failure" again, now also in "${OUTSIDE_ANY_TEST}" on commit "c4"`)]);
+    fails(5, { names: [OUTSIDE_ANY_TEST, "a"] });
+    expect(ask(a)).toEqual([]);
+    expect(store.failedChecks.tellableStretches(first)).toHaveLength(1);
+  });
+
+  test("is not called so by earlier stretches that also failed outside any test", () => {
+    for (const place of [2, 5]) cameAndPassed(place, { names: [OUTSIDE_ANY_TEST, "a"] });
+    ask(a);
+    fails(8);
+    expect(ask(a)).toEqual([expect.not.stringContaining("flaky")]);
   });
 
   test("is judged with names that come in a later event of the same telling", () => {

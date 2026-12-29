@@ -95,6 +95,26 @@ describe("the failures of one workflow on one commit", () => {
     expect(told()).toEqual([]);
   });
 
+  test("on a base branch say once for how many of them no failed test could be read, counting those the line does not name", () => {
+    const said = (which: string): string => `; tmb could not read which tests failed, if any, for ${which} checks, so a later failure may go untold while this branch stays red; `;
+    failOnDev(["unit"], 3, { failures: ["one"] });
+    failOnDev(["lint"], 3);
+    failOnDev(["types", "e2e", "docs"], 3, { failures: [] });
+    failOnDev(["unit", "lint"], 4, { workflow: "Nightly", failures: [] });
+    const [some, all, ...others] = told();
+    expect(others).toEqual([]);
+    expect(some).toContain(`; and 2 more${said("3 of these 5")}`);
+    expect(all).toContain(said("any of these"));
+    for (const line of [some, all]) expect(line!.split("could not read")).toHaveLength(2);
+  });
+
+  test("on a pull request with no names read say nothing of it", () => {
+    const id = pullRequest(7, { feature: "feat/a" });
+    takeOutsideChanges(store);
+    failOnPull(id, ["unit", "lint"], 3, { failures: [] });
+    expect(told()).toEqual([expect.not.stringContaining("could not read")]);
+  });
+
   test("on a base branch with differing last passes say so, and give those of the check that passed last", () => {
     const [older, newer] = [pullRequest(8, { state: "merged", remote_merged_at: hour(1) }), pullRequest(9, { state: "merged", remote_merged_at: hour(2) })];
     failOnDev(["unit"], 3, { pulls: [older, newer] });

@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type CheckPass, type NewBranchFailure, type NewFailedCheck, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { endingOf } from "../../../../src/engine/record/failed-checks.ts";
+import { endingOf, OUTSIDE_ANY_TEST } from "../../../../src/engine/record/failed-checks.ts";
 import { atV52, NO_COMMITS, NO_LABELS, EVENTS_SQL, HUMAN, dbPath, downgradeFailedCheckPlacesToV74, downgradeFailedChecksToV46, expectRebuildEqual, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -372,6 +372,20 @@ describe("failed checks of a base branch and of a merge queue", () => {
     expect(stretch("CR11")).toEqual({ isFirst: true, newFailures: ["a"] });
     s.recordFailedChecks(SYNCER, s.mirror.pullRequestAt("https://github.com/o/r/pull/1")!.id, [check("CR12")]);
     expect(stretch("CR12")).toBeNull();
+  });
+
+  test("a failure outside any test is new to a red stretch once, and is never what a failure shares with another pull request or stretch", () => {
+    const s = (store = openTestStore());
+    const [one, two] = [pullRequest(s, 1), pullRequest(s, 2)];
+    const fail = (n: number, failures: string[]) => {
+      s.failedChecks.recordBaseFailures(SYNCER, DEV, [of(`CR${n}`, [], { endedAt: hour(n), headCommit: `c${n}`, workflow: "CI", failures })]);
+      return s.failedChecks.redStretchOf(held(s, `CR${n}`).id)!.newFailures;
+    };
+    expect([fail(1, ["a"]), fail(2, [OUTSIDE_ANY_TEST, "a"]), fail(3, [OUTSIDE_ANY_TEST])]).toEqual([["a"], [OUTSIDE_ANY_TEST], []]);
+    s.recordFailedChecks(SYNCER, one, [check("CR11", { failures: [OUTSIDE_ANY_TEST] })]);
+    s.recordFailedChecks(SYNCER, two, [check("CR12", { headCommit: "bbb2222", failures: [OUTSIDE_ANY_TEST, "a"] })]);
+    expect(s.failedChecks.repeatsOf(held(s, "CR11"))).toEqual([]);
+    expect(s.failedChecks.repeatsOf(held(s, "CR12")).map(({ branch, sharedFailures }) => ({ branch, sharedFailures }))).toEqual([{ branch: "dev", sharedFailures: ["a"] }]);
   });
 
   test("a failure on an older commit that ends late neither ends the red stretch it falls in nor joins the one after a pass", () => {
