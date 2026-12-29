@@ -1,13 +1,16 @@
 // The failed checks of a repo's base branch, through a poll: which are recorded, with which passes and pull requests, and what the
 // reading costs. The remote is a small stand-in that answers in GitHub's GraphQL shape. No network.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { FailedCheck } from "../../../src/engine/index.ts";
 import { BASE_FAILURES_ROW } from "../../../src/syncer/base-failures.ts";
 import { BASE_REQUESTS_MAX } from "../../../src/syncer/base-reads.ts";
 import { CHECK_FIELDS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { COMMIT_CHECKS_BATCH } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { git } from "../../lib/git.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
@@ -570,6 +573,21 @@ describe("the first read", () => {
     await poll();
     expect(allFailedChecks()).toMatchObject([{ branch: "main", headCommit: "m2" }]);
     expect(held()).toMatchObject([{ past: false }]);
+  });
+
+  test("of the branch git names, when no setting does, sees that one change between two polls", async () => {
+    const config = join(dir, ".tmb", "config.toml");
+    writeFileSync(config, readFileSync(config, "utf8").replace(/^base_branch = .*$/m, ""));
+    expect(settings().base_branch).toBeNull();
+    git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev");
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/next");
+    await poll();
+    merge(3, [fail(16)]);
+    await poll();
+    expect(allFailedChecks().map(({ branch, headCommit }) => [branch, headCommit]).sort()).toEqual([["dev", "m2"], ["next", "m3"]]);
   });
 });
 
