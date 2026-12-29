@@ -5,9 +5,10 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
+import type { Dashboard } from "../../../src/dashboard/index.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { startDashboard } from "./start-dashboard.ts";
 
 setDefaultTimeout(30_000);
 

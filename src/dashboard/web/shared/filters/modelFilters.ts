@@ -19,11 +19,13 @@ export interface ModelField extends FilterField {
   icon: Icon;
   /** Several of its values, in words: "vendors". */
   plural: string;
+  /** What the button says when only runs with no value are chosen, where `noneLabel` does not say of what. */
+  noneChosen?: string;
 }
 
 /** The Model menu's settings, highest first: a choice in one narrows what the read offers for those after it. */
 export const MODEL_FIELDS: readonly ModelField[] = [
-  { key: 'vendor', label: 'Vendor', plural: 'vendors', icon: OrganizationIcon, values: noValues, multi: true, noneLabel: VENDOR_NOT_RECORDED },
+  { key: 'vendor', label: 'Vendor', plural: 'vendors', icon: OrganizationIcon, values: noValues, multi: true, noneLabel: VENDOR_NOT_RECORDED, noneChosen: 'Vendor not recorded' },
   { key: 'family', label: 'Family', plural: 'families', icon: StackIcon, values: noValues, multi: true, name: familyName },
   { key: 'model', label: 'Model', plural: 'models', icon: CpuIcon, values: noValues, multi: true, noneLabel: 'No model recorded' },
   { key: 'effort', label: 'Effort', plural: 'efforts', icon: ZapIcon, values: noValues, multi: true, noneLabel: 'No effort' },
@@ -33,6 +35,7 @@ export const MODEL_FIELDS: readonly ModelField[] = [
 function chosenWords(field: ModelField, chosen: readonly string[]): string | null {
   if (chosen.length === 0) return null;
   if (chosen.length > 1) return `${chosen.length} ${field.plural}`;
+  if (chosen[0] === NO_VALUE && field.noneChosen) return field.noneChosen;
   return chosen[0] === UNKNOWN_GROUP && field.name ? `Unknown ${field.label.toLowerCase()}` : valueName(field, chosen[0]!);
 }
 

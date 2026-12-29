@@ -13,6 +13,7 @@ import { openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { renderSteps } from "./api-fixtures.ts";
+import { SUBSCRIPTION_VENDORS } from "./start-dashboard.ts";
 
 setDefaultTimeout(30_000);
 
@@ -285,7 +286,7 @@ test("a vendor keeps the agent runs it served, whoever made the model, in the li
       return [id, name] as const;
     }));
     store.appendCheckRun(PLANNER, { taskId, commitSha: COMMIT, startedAt: "2026-01-01T12:00:00.000Z" });
-    const queries = new RecordQueries(db);
+    const queries = new RecordQueries(db, undefined, undefined, SUBSCRIPTION_VENDORS);
     for (const [name, , , , vendor] of SERVED) {
       const params = new URLSearchParams({ vendor, family: "Claude Opus" });
       const filters = parseRunFilters(params);

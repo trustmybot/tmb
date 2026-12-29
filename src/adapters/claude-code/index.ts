@@ -64,6 +64,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
   readonly modelFamily = MODEL_FAMILY;
+  readonly subscriptionVendor = "anthropic";
   readonly command = HOST_COMMAND;
   readonly startWays = START_WAYS;
   readonly restartHost = RESTART_HOST;

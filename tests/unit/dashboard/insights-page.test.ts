@@ -434,7 +434,7 @@ describe("the filters", () => {
     expect(words({ role: ["worker"] })).toBe("All models");
     expect(words({ vendor: ["Anthropic"], family: ["Claude Opus"], effort: ["medium"] })).toBe("Anthropic · Claude Opus · medium");
     expect(words({ family: ["Claude Opus", "Claude Haiku"], effort: ["~none"] })).toBe("2 families · No effort");
-    expect(words({ vendor: ["~none"], family: ["unknown"] })).toBe("Not recorded · Unknown family");
+    expect(words({ vendor: ["~none"], family: ["unknown"] })).toBe("Vendor not recorded · Unknown family");
   });
 
   test("a chosen value the read no longer offers is dropped, the others kept, and nothing changes when all are offered", () => {

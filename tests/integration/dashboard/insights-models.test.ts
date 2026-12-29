@@ -9,12 +9,14 @@ import path from "node:path";
 import { type InsightModels, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
 import { RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
+import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
-import { renderSteps } from "./api-fixtures.ts";
+import { readApi, renderSteps } from "./api-fixtures.ts";
+import { SUBSCRIPTION_VENDORS } from "./start-dashboard.ts";
 
 setDefaultTimeout(30_000);
 
@@ -135,7 +137,7 @@ test("the vendor is who served each run, whoever made its model, and choosing it
     for (const [provider, billing, runs] of SERVED) {
       for (let i = 0; i < runs; i++) db.query("UPDATE runs SET provider = ?, billing = ?, model = ? WHERE id = ?").run(provider, billing, OPUS, record.store.appendRun(PLANNER, { role: "worker", startedAt: hoursAgo(1) }));
     }
-    const queries = new RecordQueries(db);
+    const queries = new RecordQueries(db, undefined, undefined, SUBSCRIPTION_VENDORS);
     const scopeOf = (vendor: Array<string | null>) => ({ period: { from: null, to: hoursAgo(0).slice(0, 10) }, tzOffset: 0, filters: { ...NO_FILTERS, vendor } });
     const vendorsOf = (vendor: Array<string | null>) => queries.insightModels(scopeOf(vendor)).vendors.map(({ name, runs }) => [name, runs]);
     expect(vendorsOf([])).toEqual([["OpenRouter", 4], ["Local", 3], ["Anthropic", 2], [null, 1]]);
@@ -147,6 +149,27 @@ test("the vendor is who served each run, whoever made its model, and choosing it
   } finally {
     db.close();
     record.close();
+  }
+});
+
+test("`tmb dashboard` takes from every registered adapter the vendor of its host's subscription", async () => {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-vendors-")));
+  let served: RunningDashboard | undefined;
+  try {
+    gitRepo(folder, { "README.md": "vendors\n" });
+    const opened = openProjectStore(folder, { create: true });
+    if (!opened.ok) throw opened.error;
+    for (const { id: host } of HOST_ADAPTERS) opened.store.appendRun({ kind: "agent", role: "worker", host }, { role: "worker", startedAt: hoursAgo(1) });
+    opened.store.close();
+    const db = new Database(projectDbPath(folder));
+    db.run("UPDATE runs SET billing = 'subscription'");
+    db.close();
+    served = await spawnDashboard(folder);
+    const { vendors } = await readApi<InsightModels>(new URL("api/insights/models", served.url));
+    expect(Object.fromEntries(vendors.map(({ host, name }) => [host, name]))).toEqual({ "claude-code": "Anthropic", codex: "OpenAI", antigravity: "Google" });
+  } finally {
+    served?.process.kill("SIGTERM");
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 

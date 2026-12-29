@@ -144,6 +144,11 @@ async function main(): Promise<void> {
   left = 260;
   await run("clearing nothing, the button having moved", () => choice("All vendors").click());
   await run("Escape drops it", press("Escape"));
+  await run("open for no vendor", () => button().click());
+  await run("Vendor for no vendor", () => tile("vendor").click());
+  await run("untick OpenAI", () => choice("OpenAI 4").click());
+  await run("tick Not recorded", () => choice("Not recorded 1").click());
+  await run("Not recorded alone applies", beside);
   await run("open and close", () => button().click());
   await run("its own button closes it", () => button().click());
   await printReport(steps);

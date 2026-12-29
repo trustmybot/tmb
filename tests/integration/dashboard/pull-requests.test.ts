@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
+import type { Dashboard } from "../../../src/dashboard/index.ts";
 import { TOKEN_HEADER } from "../../../src/dashboard/http/constants.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
@@ -13,6 +13,7 @@ import { writeSetting } from "../../../src/engine/workspace/index.ts";
 import { git } from "../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
+import { startDashboard } from "./start-dashboard.ts";
 
 setDefaultTimeout(30_000);
 

@@ -73,7 +73,11 @@ describe("the Model menu's held choice", () => {
   });
 
   test("closing with nothing changed tells the page nothing", () => {
-    expect(step("its own button closes it")).toMatchObject({ open: "false", applied: 2 });
+    expect(step("its own button closes it")).toMatchObject({ open: "false", applied: 3 });
+  });
+
+  test("the button says that the vendor is what is not recorded, when only that is chosen", () => {
+    expect(step("Not recorded alone applies")).toMatchObject({ applied: 3, filters: { vendor: ["~none"] }, button: "Model: Vendor not recorded" });
   });
 
   test("the open menu follows its button when the button moves along the row", () => {

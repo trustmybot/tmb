@@ -275,6 +275,8 @@ export interface HostAdapter {
   readonly apiKey?: ApiKeyRule;
   /** The family of the host's own models, such as Claude: what an agent's entry in the record names when its model is not known. Absent when the host names none. */
   readonly modelFamily?: string;
+  /** The vendor whose subscription the host signs in with, by its name in the price list, such as `openai`: who served a subscription run that names no provider. Absent when the host has none of its own. */
+  readonly subscriptionVendor?: string;
   /**
    * The `task_name` a start of a worker or reviewer on the record `id` carries, for a host that
    * encrypts the start's message before tmb's hook reads it and so identifies the start by its name
