@@ -1,4 +1,4 @@
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { notifyManager, useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useRef } from 'react';
 import { queryHref, useHashParam } from '../../shared/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
@@ -117,7 +117,15 @@ function ScrollToCard({ card, open }: { card: InsightCardKey | null; open: Insig
   useEffect(() => {
     if (card === landed.current || (card !== null && sectionOfCard(card) !== open)) return;
     if (card !== null) scrollToCard(card);
-    if (client.isFetching() === 0) landed.current = card;
+    if (client.isFetching() > 0) return;
+    let isStale = false;
+    // A read that has just ended is drawn by a notification still on its way: the last scroll waits its turn behind it.
+    notifyManager.schedule(() => {
+      if (isStale || card === landed.current || client.isFetching() > 0) return;
+      if (card !== null) scrollToCard(card);
+      landed.current = card;
+    });
+    return () => void (isStale = true);
   }, [card, open, client, fetching]);
   return null;
 }
