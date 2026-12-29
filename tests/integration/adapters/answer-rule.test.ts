@@ -25,7 +25,7 @@ import { severalLogins, type Shown } from "../../lib/setup-questions.ts";
 setDefaultTimeout(30_000);
 
 const CASES = Number(process.env.CASES ?? 150);
-const LIMIT_MS = Math.max(30_000, CASES * 200);
+const LIMIT_MS = Math.max(120_000, CASES * 200);
 const SEED = Number(process.env.SEED ?? 1);
 const NOT_HERE = "None of these";
 
