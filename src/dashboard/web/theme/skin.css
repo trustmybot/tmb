@@ -179,12 +179,16 @@
   --tmb-painting-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-painting-scrim));
   --tmb-aurora-card-fill: 72%;
   --tmb-aurora-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-aurora-card-fill));
-  --tmb-card-veil: transparent;
+  /* A card does not blur the page behind it: over the painting, whose strokes would stand behind its text, its veil is denser. */
+  --tmb-painting-card-fill: 82%;
+  --tmb-painting-card-veil: rgb(from color-mix(in srgb, var(--tmb-bg) 88%, rgb(40 70 130)) r g b / var(--tmb-painting-card-fill));
+  --tmb-card-veil: light-dark(rgb(0 190 190 / 1%), rgb(10 40 90 / 5%));
+  /* A card in a card lies on that card's surface, so by night it needs more light to stand off it. */
+  --tmb-inner-card-veil: light-dark(transparent, rgb(200 215 255 / 4%));
   /* Muted text outside a card. Each background sets its own below: 4.5:1 or more on its darkest and lightest part. */
   --tmb-page-muted: light-dark(#525c67, #a3abb4);
   --tmb-card-muted: var(--fgColor-muted);
   --tmb-pane-fill: none;
-  --tmb-pane-filter: none;
   --tmb-pane-shadow: none;
   --tmb-chip-fill: 80%;
   --tmb-scrim: rgb(from var(--tmb-bg) r g b / 62%);
@@ -274,7 +278,7 @@
 }
 
 /* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky,
-   and a card over them dims it once more, over the painting by the same scrim, so its muted text stays readable. */
+   and a card over them dims it once more, so its muted text stays readable. */
 [data-color-mode="dark"] {
   --tmb-chart-wash: 0.24;
   --tmb-rain-opacity: 0.3;
@@ -286,11 +290,10 @@
 [data-color-mode="dark"][data-background="aurora"] {
   --tmb-card-veil: var(--tmb-aurora-veil);
   --tmb-pane-fill: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-aurora-veil);
-  --tmb-pane-filter: blur(14px) saturate(160%);
   --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
 }
 [data-color-mode="dark"][data-background="stars"] {
-  --tmb-card-veil: var(--tmb-painting-veil);
+  --tmb-card-veil: var(--tmb-painting-card-veil);
 }
 @media (prefers-color-scheme: dark) {
   [data-color-mode="auto"] {
@@ -304,11 +307,10 @@
   [data-color-mode="auto"][data-background="aurora"] {
     --tmb-card-veil: var(--tmb-aurora-veil);
     --tmb-pane-fill: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-aurora-veil);
-    --tmb-pane-filter: blur(14px) saturate(160%);
-    --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
+      --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
   }
   [data-color-mode="auto"][data-background="stars"] {
-    --tmb-card-veil: var(--tmb-painting-veil);
+    --tmb-card-veil: var(--tmb-painting-card-veil);
   }
 }
 
@@ -458,20 +460,27 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-glass-bar {
     border: 1px solid var(--tmb-bar-line);
     background: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.02)), var(--tmb-chrome);
+    box-shadow: var(--tmb-bar-shadow);
+  }
+  /* Only what floats over content that moves behind it blurs it. The browser blurs again on each change behind or in
+     such an element, over its whole area, so what lies on the page's own background, a card or the header, has a tint alone. */
+  .tmb-glass-bar:is(.tmb-dock, .tmb-tabbar, .tmb-dock-handle > *) {
     -webkit-backdrop-filter: blur(26px) saturate(180%);
     backdrop-filter: blur(26px) saturate(180%);
-    box-shadow: var(--tmb-bar-shadow);
   }
 
   .tmb-card {
     --fgColor-muted: var(--tmb-card-muted);
     border-radius: var(--radius-card);
+    position: relative;
+    isolation: isolate;
     background: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-card-veil);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-    backdrop-filter: blur(14px) saturate(160%);
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
   }
 
+  .tmb-card .tmb-card {
+    --tmb-card-veil: var(--tmb-inner-card-veil);
+  }
   :root[data-background="rain"] .tmb-card .tmb-card {
     --tmb-card-veil: transparent;
   }
@@ -489,8 +498,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     z-index: -1;
     border-radius: var(--radius-card);
     background: var(--tmb-pane-fill);
-    -webkit-backdrop-filter: var(--tmb-pane-filter);
-    backdrop-filter: var(--tmb-pane-filter);
     box-shadow: var(--tmb-pane-shadow);
     pointer-events: none;
   }
@@ -869,6 +876,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
 
   .tmb-glass {
     background: var(--tmb-chrome);
+  }
+  /* Hidden, it has nothing to blur. */
+  .tmb-glass:not(.tmb-scrollspy-label, [inert] *),
+  .tmb-scrollspy-tick:is(:hover, :focus-visible) .tmb-glass {
     -webkit-backdrop-filter: blur(18px) saturate(160%);
     backdrop-filter: blur(18px) saturate(160%);
   }
@@ -1353,8 +1364,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-hl);
     color: var(--fgColor-muted);
     font-size: 0.8125rem;
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
     transition: border-color 0.2s, box-shadow 0.2s;
   }
   .tmb-search:hover {

@@ -15,8 +15,8 @@ const SIZE: Record<ButtonSize, string> = {
 };
 
 const VARIANT: Record<ButtonVariant, string> = {
-  default: 'border-(--tmb-line) bg-(--tmb-field) shadow-(--tmb-hl) backdrop-blur-md not-disabled:hover:border-(--tmb-line-strong)',
-  primary: 'tmb-button-primary font-semibold shadow-(--tmb-hl) backdrop-blur-md',
+  default: 'border-(--tmb-line) bg-(--tmb-field) shadow-(--tmb-hl) not-disabled:hover:border-(--tmb-line-strong)',
+  primary: 'tmb-button-primary font-semibold shadow-(--tmb-hl)',
   danger: 'tmb-tone-bad tmb-tinted shadow-(--tmb-hl) not-disabled:hover:border-(--tone)',
   invisible: 'border-transparent bg-transparent text-fg-muted not-disabled:hover:text-fg',
 };
