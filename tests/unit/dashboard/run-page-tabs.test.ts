@@ -115,6 +115,7 @@ describe("the tabs", () => {
   ])("%s opens %s, and only its list is read and shown", async (hash, name, shown, route) => {
     await open(hash, shown);
     expect(texts(TABS)).toEqual(["Runs", "Sessions", "Days", "Gate Decisions"]);
+    expect(page.box.querySelectorAll(`${TABS} > svg:first-child`)).toHaveLength(4);
     expect(openTab()).toEqual([name]);
     expect(listsRead()).toEqual([route]);
     expect(page.box.querySelectorAll("table").length).toBe(name === "Runs" ? 0 : 1);

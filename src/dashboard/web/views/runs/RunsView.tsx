@@ -1,4 +1,4 @@
-import { CalendarIcon, IterationsIcon, PersonIcon, SearchIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
+import { CalendarIcon, IterationsIcon, PeopleIcon, PersonIcon, PlayIcon, SearchIcon, ServerIcon, ShieldCheckIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { type GateDecisionPage, type InsightFilterOptions, type Intent, type NamedSession, type PinChange, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
 import {
@@ -309,10 +309,10 @@ export function RunsView() {
 
 /** The page's lists, one shown at a time under its tab. */
 const LISTS = [
-  { value: 'runs', label: 'Runs' },
-  { value: 'sessions', label: 'Sessions' },
-  { value: 'days', label: 'Days' },
-  { value: 'gates', label: 'Gate Decisions' },
+  { value: 'runs', label: 'Runs', icon: PlayIcon },
+  { value: 'sessions', label: 'Sessions', icon: PeopleIcon },
+  { value: 'days', label: 'Days', icon: CalendarIcon },
+  { value: 'gates', label: 'Gate Decisions', icon: ShieldCheckIcon },
 ] as const;
 
 type RunsPageList = (typeof LISTS)[number]['value'];

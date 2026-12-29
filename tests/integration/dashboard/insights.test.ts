@@ -369,15 +369,14 @@ describe("checks", () => {
 
 describe("the runs and tasks behind a mark", () => {
   const DRILL = /\. Opens (?:these|this) (\d+) (runs?|tasks?) in (Runs & Gates|Tasks)$/;
-  const ROWS = "tbody tr[data-hover-highlight-row]";
+  const ROWS = "main li[data-hover-highlight-row]";
   const drawn = (steps: Parameters<typeof renderSteps>[1]) => renderSteps(dashboard.url, steps, [], { TZ: "UTC" });
   const marksOn = (hash: string, card: string) =>
     drawn([{ hash, texts: [card] }])[0]!.links.flatMap(({ name, href }) => {
       const count = DRILL.exec(name)?.[1];
       return count === undefined ? [] : [{ href, count: Number(count) }];
     });
-  const RUN_ROWS = `section:nth-of-type(1) ${ROWS}`;
-  const listed = (hrefs: string[]) => drawn(hrefs.map((hash) => ({ hash, texts: ["Per Day"], selectors: [RUN_ROWS] }))).map((step) => step.found[RUN_ROWS]!.length);
+  const listed = (hrefs: string[]) => drawn(hrefs.map((hash) => ({ hash, texts: ["matching"], selectors: [ROWS] }))).map((step) => step.found[ROWS]!.length);
 
   test("every column and segment of the outcomes and the stop causes opens as many runs as it counted, by week and by hour", () => {
     const byWeek = marksOn("#/insights/quality", "Stop causes");
@@ -404,12 +403,12 @@ describe("the runs and tasks behind a mark", () => {
     expect(listed([cause.href])).toEqual([1]);
   });
 
-  test("a column of closed tasks opens the tasks closed that day on Tasks, with a chip that says the day", () => {
+  test("a column of closed tasks opens the tasks closed that day on Tasks, with a button that says the day", () => {
     const marks = marksOn("#/insights/flow?days=7", "Closed tasks");
     expect(marks.map(({ href, count }) => [href, count])).toEqual([[`#/tasks?closed=${dayBack(3)}`, 1], [`#/tasks?closed=${dayBack(0)}`, 1]]);
     const [old] = drawn([{ hash: marks[0]!.href, texts: ["Closed under the old name"], selectors: [ROWS] }]);
     expect(old!.found[ROWS]).toHaveLength(1);
-    expect(old!.labels.join("\n")).toContain("Remove filter Closed: ");
+    expect(old!.labels.join("\n")).toContain("Filter by closed: ");
   });
 });
 

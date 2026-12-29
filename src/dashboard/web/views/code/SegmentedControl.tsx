@@ -1,11 +1,14 @@
 // The folder view's List / Treemap switch, ported from the TMB plugin's dashboard (plugin/dashboard/web/ui/SegmentedControl.tsx).
 // Forked from Primer React SegmentedControl (github.com/primer/react, MIT), rebuilt as a radiogroup on tmb's glass control without @primer/react.
+import type { Icon } from '@primer/octicons-react';
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { HoverHighlight, useOverflow } from '../../ui/index.ts';
 
 export interface Segment<T extends string> {
   value: T;
   label: string;
+  /** Stands before the label. */
+  icon?: Icon;
   /** How many it holds, after the label. */
   count?: number;
 }
@@ -70,6 +73,7 @@ export function SegmentedControl<T extends string>({
         <div data-hover-highlight-host="rows" className="flex w-max gap-0.5 p-0.5">
           {segments.map((segment, i) => {
             const checked = segment.value === value;
+            const SegmentIcon = segment.icon;
             return (
               <button
                 key={segment.value}
@@ -83,8 +87,9 @@ export function SegmentedControl<T extends string>({
                 tabIndex={checked ? 0 : -1}
                 onClick={() => onChange(segment.value)}
                 onKeyDown={onKeyDown(i)}
-                className={`${SEGMENT} ${checked ? CHECKED : UNCHECKED}`}
+                className={`${SEGMENT} ${checked ? CHECKED : UNCHECKED}${SegmentIcon ? ' inline-flex items-center gap-1.5' : ''}`}
               >
+                {SegmentIcon && <SegmentIcon size={16} aria-hidden="true" />}
                 {segment.count === undefined ? segment.label : `${segment.label} ${segment.count}`}
               </button>
             );
