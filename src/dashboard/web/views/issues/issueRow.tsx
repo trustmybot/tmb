@@ -18,13 +18,14 @@ const WHOLE_LABEL = 'inline-flex max-w-full align-middle *:h-auto *:min-h-5 *:wh
 
 const present = (value: unknown) => value !== null && value !== undefined && value !== '';
 
-function Title({ issue }: { issue: Row }) {
+/** A row's whole title, linking to its page here, then its labels as chips. */
+export function TitleWithLabels({ href, title, labels }: { href: string; title: string; labels: readonly string[] }) {
   return (
     <>
-      <a href={hrefFor('issue', issue['id'])} className={`${ENTITY_LINK} font-semibold text-fg`} onClick={(e) => e.stopPropagation()}>
-        {String(issue['title'] ?? '')}
+      <a href={href} className={`${ENTITY_LINK} font-semibold text-fg`} onClick={(e) => e.stopPropagation()}>
+        {title}
       </a>
-      {listValues('labels')(issue).map((label) => (
+      {labels.map((label) => (
         <span key={label}>
           {' '}
           <span data-issue-label="" className={WHOLE_LABEL}>
@@ -63,14 +64,17 @@ function Facts({ issue, ageBy }: { issue: Row; ageBy: 'opened_at' | 'updated_at'
   );
 }
 
+/** The planner behind a row as the logo alone, named; null with none. */
+export const plannerTile = (row: Row) => (plannersOf(row).length > 0 ? <div className={TILE_ONLY}>{PLANNER.cell!(row)}</div> : null);
+
 /** The planner and the assignees, or null with neither. */
 function peopleOf(issue: Row) {
   const assignees = listValues('assignees')(issue);
-  const planned = plannersOf(issue).length > 0;
-  if (!planned && assignees.length === 0) return null;
+  const planner = plannerTile(issue);
+  if (planner === null && assignees.length === 0) return null;
   return (
     <>
-      {planned && <div className={TILE_ONLY}>{PLANNER.cell!(issue)}</div>}
+      {planner}
       {assignees.map((login) => (
         <Named key={login} name={`Assigned to ${login}`} data-issue-assignee={login}>
           <Avatar author={login} size="small" />
@@ -89,7 +93,7 @@ export const issueTone = (r: Row): Tone => CATEGORY_TONE[String(r['status_catego
 /** The list's row for an issue; its age is the one `sort` orders by. */
 export const issueRow = (issue: Row, sort: TableSort): RowParts => ({
   mark: <IssueStatusCircle issue={issue} />,
-  title: <Title issue={issue} />,
+  title: <TitleWithLabels href={hrefFor('issue', issue['id'])} title={String(issue['title'] ?? '')} labels={listValues('labels')(issue)} />,
   facts: <Facts issue={issue} ageBy={sort.key === 'updated_at' ? 'updated_at' : 'opened_at'} />,
   side: peopleOf(issue),
   tone: issueTone(issue),

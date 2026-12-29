@@ -8,16 +8,19 @@ export const pullRequestName = (row: Row) => remoteName(String(row['url']));
 /** Its title, else its repo and number while the record holds none. */
 export const pullRequestTitle = (row: Row) => (row['title'] ? String(row['title']) : pullRequestName(row));
 
-/** A status as its icon and its word. */
-export function StatusWord({ value }: { value: string }) {
-  const { icon: StatusIcon, tone, word } = statusLook(value);
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <StatusIcon size={16} aria-hidden="true" className={`${toneClass(tone)} text-(--tone-text)`} />
-      {capitalized(word)}
-    </span>
-  );
+/** A status's icon alone, for beside its word. */
+export function StatusIcon({ value }: { value: string }) {
+  const { icon: Icon, tone } = statusLook(value);
+  return <Icon size={16} aria-hidden="true" className={`${toneClass(tone)} text-(--tone-text)`} />;
 }
+
+/** A status as its icon and its word. */
+export const StatusWord = ({ value }: { value: string }) => (
+  <span className="inline-flex items-center gap-1.5">
+    <StatusIcon value={value} />
+    {capitalized(statusLook(value).word)}
+  </span>
+);
 
 /**
  * How a pull request's checks stand as a whole, with how many failed ones the record holds: beside Failed as a
