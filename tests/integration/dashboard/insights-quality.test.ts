@@ -176,7 +176,7 @@ describe("the quality read", () => {
       { runId: ids.shopStopped, taskId: ids.dear, taskTitle: "Dear task", role: "worker", model: "opus", requestedModel: null, ranAnotherModel: false, startedAt: at(1), durationMs: 5 * MINUTE_MS, stopCause: "max_turns" },
       { runId: ids.lintStopped, taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: "sonnet", ranAnotherModel: false, startedAt: at(3), durationMs: MINUTE_MS, stopCause: null },
     ]);
-    expect((await quality("days=7&model=opus")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
+    expect((await quality("days=7&model_id=opus")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
     expect((await quality("days=7&repo=shop")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
   });
 

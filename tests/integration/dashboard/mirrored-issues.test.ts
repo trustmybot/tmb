@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
+import type { Dashboard } from "../../../src/dashboard/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter, runningName, sendPendingChanges, type Store, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 import { github } from "./github-issue.ts";
 import type { NewIssueView } from "./new-issue-render.ts";
+import { startDashboard } from "./start-dashboard.ts";
 
 setDefaultTimeout(30_000);
 

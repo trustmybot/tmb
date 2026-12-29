@@ -116,6 +116,7 @@ beforeAll(async () => {
   try {
     const newest = (db.query("SELECT max(id) AS id FROM events").get() as { id: string }).id;
     db.query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, at) VALUES (?, 'task', ?, 'updated', ?, 'human', ?)").run(newId(newest), made.oldClose, JSON.stringify({ state: "closed" }), OLD_CLOSE);
+    db.run("UPDATE runs SET provider = 'firstParty' WHERE model IS NOT NULL");
   } finally {
     db.close();
   }
@@ -171,7 +172,7 @@ describe("tokens over time, by model", () => {
 describe("a series' slot", () => {
   test("is the same whatever the period, the filters and the other series they leave", async () => {
     const slotsIn = async (query: string) => new Set((await read<InsightTokens>(`tokens?${query}`)).buckets.flatMap((b) => b.models.filter((m) => m.model === "opus").map((m) => m.slot)));
-    for (const query of ["days=30", "days=90", "days=all", "days=30&model=opus", "days=30&effort=high", `from=${dayBack(40)}&to=${dayBack(40)}`]) expect(await slotsIn(query)).toEqual(new Set([1]));
+    for (const query of ["days=30", "days=90", "days=all", "days=30&model_id=opus", "days=30&effort=high", `from=${dayBack(40)}&to=${dayBack(40)}`]) expect(await slotsIn(query)).toEqual(new Set([1]));
   });
 });
 
@@ -450,7 +451,7 @@ describe("the filters", () => {
     const tokens = await read<InsightTokens>("tokens?role=reviewer");
     expect(tokens.buckets.every((d) => d.models.length === 0)).toBe(true);
     expect(tokens.notMeasured).toBe(1);
-    expect((await read<InsightTime>("time?model=opus")).roles.map((r) => [r.role, r.runs])).toEqual([
+    expect((await read<InsightTime>("time?model_id=opus")).roles.map((r) => [r.role, r.runs])).toEqual([
       ["reviewer", 1],
       ["worker", 1],
     ]);
@@ -459,7 +460,7 @@ describe("the filters", () => {
       ["worker", 2],
     ]);
     expect((await read<InsightTime>("time?role=planner&role=reviewer")).roles.map((r) => r.role)).toEqual(["planner", "reviewer"]);
-    expect(await read<InsightTools>("tools?role=worker&model=sonnet")).toEqual({
+    expect(await read<InsightTools>("tools?role=worker&model_id=sonnet")).toEqual({
       minSample: 10,
       runs: 1,
       tools: [
@@ -475,17 +476,17 @@ describe("the filters", () => {
   });
 
   test("quality's reviews follow their reviewer run; its check runs, throughput and checks ignore the filters", async () => {
-    const quality = await read<InsightQuality>("quality?model=opus");
+    const quality = await read<InsightQuality>("quality?model_id=opus");
     expect(quality.verdicts).toEqual({ pass: 1, fail: 3 });
     expect(quality.attempts.map((t) => t.kind)).toEqual(["pull_request"]);
     expect(quality.checkRuns).toBe(2);
     expect((await read<InsightQuality>("quality?role=worker")).reviewed).toBe(0);
-    expect(await read<InsightThroughput>("throughput?role=planner&model=x")).toEqual(await read<InsightThroughput>("throughput"));
+    expect(await read<InsightThroughput>("throughput?role=planner&model_id=x")).toEqual(await read<InsightThroughput>("throughput"));
     expect(await read<InsightChecks>("checks?effort=high")).toEqual(await read<InsightChecks>("checks"));
   });
 
   test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
-    type Options = Record<"role" | "vendor" | "family" | "model" | "effort" | "billing", Array<{ value: string | null; runs: number; sessions: number }>>;
+    type Options = Record<"role" | "vendor" | "family" | "model" | "model_id" | "effort" | "billing", Array<{ value: string | null; runs: number; sessions: number }>>;
     expect(await read<Options & { intent: Options["role"]; intents: Intent[]; granularity: string }>("filters")).toEqual({
       granularity: "week",
       billing: [{ value: "Not recorded", runs: 5, sessions: 0 }],
@@ -496,14 +497,18 @@ describe("the filters", () => {
       ],
       vendor: [
         { value: "Anthropic", runs: 3, sessions: 0 },
-        { value: "unknown", runs: 2, sessions: 0 },
+        { value: null, runs: 2, sessions: 0 },
       ],
       family: [
-        { value: "Claude Opus", runs: 2, sessions: 0 },
-        { value: "unknown", runs: 2, sessions: 0 },
-        { value: "Claude Sonnet", runs: 1, sessions: 0 },
+        { value: "Claude", runs: 3, sessions: 0 },
+        { value: null, runs: 2, sessions: 0 },
       ],
       model: [
+        { value: "Opus", runs: 2, sessions: 0 },
+        { value: null, runs: 2, sessions: 0 },
+        { value: "Sonnet", runs: 1, sessions: 0 },
+      ],
+      model_id: [
         { value: "opus", runs: 2, sessions: 0 },
         { value: null, runs: 2, sessions: 0 },
         { value: "sonnet", runs: 1, sessions: 0 },
@@ -515,8 +520,8 @@ describe("the filters", () => {
       intent: [{ value: null, runs: 5, sessions: 0 }],
       intents: [],
     });
-    const narrowed = await read<Options>("filters?role=worker&model=gpt");
-    expect(narrowed.model).toEqual([
+    const narrowed = await read<Options>("filters?role=worker&model_id=gpt");
+    expect(narrowed.model_id).toEqual([
       { value: "opus", runs: 1, sessions: 0 },
       { value: "sonnet", runs: 1, sessions: 0 },
       { value: null, runs: 1, sessions: 0 },
@@ -532,29 +537,29 @@ describe("the filters", () => {
   /** A read without how long each thing has waited by now, which differs between two reads. */
   const untimed = (answer: object) => JSON.parse(JSON.stringify(answer), (key, value) => (key === "waitedMs" ? undefined : value));
 
-  test("a vendor or a family narrows every read over runs to its models, with AND across settings and OR within one", async () => {
+  test("a vendor narrows every read over runs to those it served, a family to its models, with AND across settings and OR within one", async () => {
     const runsOf = async (query: string) => (await read<InsightTime>(`time?${query}`)).roles.map((r) => [r.role, r.runs]);
     expect(await runsOf("vendor=Anthropic")).toEqual([["reviewer", 1], ["worker", 2]]);
-    expect(await runsOf("vendor=unknown")).toEqual([["planner", 1], ["worker", 1]]);
-    expect(await runsOf("family=Claude+Sonnet")).toEqual([["worker", 1]]);
-    expect(await runsOf("family=Claude+Sonnet&family=Claude+Opus&role=worker")).toEqual([["worker", 2]]);
-    expect(await runsOf("vendor=OpenAI&model=opus")).toEqual([]);
-    for (const [vendor, model] of [["family=Claude+Opus", "model=opus"], ["vendor=Anthropic", "model=opus&model=sonnet"]]) {
+    expect(await runsOf("vendor=~none")).toEqual([["planner", 1], ["worker", 1]]);
+    expect(await runsOf("family=Claude&model=Sonnet")).toEqual([["worker", 1]]);
+    expect(await runsOf("model=Sonnet&model=Opus&role=worker")).toEqual([["worker", 2]]);
+    expect(await runsOf("vendor=OpenAI&model_id=opus")).toEqual([]);
+    for (const [vendor, model] of [["model=Opus", "model_id=opus"], ["family=Claude", "model_id=opus&model_id=sonnet"], ["vendor=Anthropic", "model_id=opus&model_id=sonnet"]]) {
       for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "hosts", "prompts", "work-mix", "summary", "flow"]) expect(untimed(await read<object>(`${route}?${vendor}`))).toEqual(untimed(await read<object>(`${route}?${model}`)));
     }
   });
 
   test("a choice narrows what the settings after it offer, never those before it, and leaves out a chosen value it excludes", async () => {
-    type Options = Record<"role" | "vendor" | "family" | "model" | "effort", Array<{ value: string | null }>>;
+    type Options = Record<"role" | "vendor" | "family" | "model" | "model_id" | "effort", Array<{ value: string | null }>>;
     const offered = async (query: string) => {
       const options = await read<Options>(`filters?${query}`);
-      return Object.fromEntries((["vendor", "family", "model", "effort"] as const).map((d) => [d, options[d].map((o) => o.value).sort()]));
+      return Object.fromEntries((["vendor", "family", "model", "model_id", "effort"] as const).map((d) => [d, options[d].map((o) => o.value).sort()]));
     };
-    expect(await offered("vendor=unknown")).toEqual({ vendor: ["Anthropic", "unknown"], family: ["unknown"], model: [null], effort: [null] });
-    expect(await offered("family=Claude+Sonnet")).toMatchObject({ vendor: ["Anthropic", "unknown"], family: ["Claude Opus", "Claude Sonnet", "unknown"], model: ["sonnet"], effort: [null] });
-    expect(await offered("vendor=unknown&family=Claude+Opus&model=opus&model=mystery&effort=high")).toMatchObject({ family: ["unknown"], model: ["mystery", null], effort: ["high"] });
-    expect(await offered("vendor=unknown&effort=high")).toMatchObject({ effort: [null] });
-    expect(await offered("vendor=OpenAI&family=GPT&family=Claude+Haiku&model=gpt-6&effort=max")).toMatchObject({ vendor: ["Anthropic", "OpenAI", "unknown"], family: ["GPT"], model: ["gpt-6"], effort: ["max"] });
+    expect(await offered("vendor=~none")).toEqual({ vendor: ["Anthropic", null], family: [null], model: [null], model_id: [null], effort: [null] });
+    expect(await offered("model=Sonnet")).toMatchObject({ vendor: ["Anthropic", null], family: ["Claude", null], model: ["Opus", "Sonnet", null], model_id: ["sonnet"], effort: [null] });
+    expect(await offered("vendor=~none&family=Claude&model_id=opus&model_id=mystery&effort=high")).toMatchObject({ family: [null], model: [null], model_id: ["mystery", null], effort: ["high"] });
+    expect(await offered("vendor=~none&effort=high")).toMatchObject({ effort: [null] });
+    expect(await offered("vendor=OpenAI&family=GPT&family=unknown&model_id=gpt-6&effort=max")).toMatchObject({ vendor: ["Anthropic", "OpenAI", null], family: ["GPT", "unknown"], model: [], model_id: ["gpt-6"], effort: ["max"] });
   });
 });
 
@@ -792,7 +797,7 @@ describe("main session attribution", () => {
         session = store.backdated(at(40, "10:00"), open);
         const legacy = new Database(projectDbPath(folder));
         try {
-          legacy.query("UPDATE sessions SET cost = ?, started_at = ? WHERE id = ?").run(JSON.stringify([opus(10, 2, 3, 4)]), at(40, "10:00"), session);
+          legacy.query("UPDATE sessions SET cost = ?, started_at = ?, provider = 'firstParty' WHERE id = ?").run(JSON.stringify([opus(10, 2, 3, 4)]), at(40, "10:00"), session);
         } finally {
           legacy.close();
         }
@@ -812,12 +817,12 @@ describe("main session attribution", () => {
         expect(response.status).toBe(200);
         return await response.json() as T;
       };
-      const all = await get<InsightTokens>("tokens?days=all&by=day&role=planner&model=opus");
+      const all = await get<InsightTokens>("tokens?days=all&by=day&role=planner&model_id=opus");
       expect(all.buckets[0]!.from).toBe(dayBack(40));
       const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1, slot: 0, amount: unpriced(0, 1) });
       for (const day of [40, 2, 1]) expect(all.buckets.find((b) => b.from === dayBack(day))!.mainModels).toEqual([main(1)]);
       expect(all.sessions).toBe(1);
-      expect((await get<InsightTokens>("tokens?role=planner&model=other")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);
+      expect((await get<InsightTokens>("tokens?role=planner&model_id=other")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);
       const mixed = await get<InsightTokens>("tokens?days=all");
       expect(mixed.sessionsNotMeasured).toBe(1);
       const compare = await get<InsightCompare>("compare?days=all");
@@ -828,11 +833,11 @@ describe("main session attribution", () => {
       expect(measures.tokensPerRun!.periods[1]!).toMatchObject({ value: 5, basis: 1 });
       expect(measures.agentRuns!.periods[1]!.value).toBe(1);
       expect((await get<InsightTokens>("tokens?effort=high")).sessionsLeftOut).toEqual(["effort"]);
-      const facets = await get<{ role: Array<{ value: string; sessions: number }>; model: Array<{ value: string; sessions: number }> }>("filters?days=all");
+      const facets = await get<{ role: Array<{ value: string; sessions: number }>; model_id: Array<{ value: string; sessions: number }> }>("filters?days=all");
       expect(facets.role).toContainEqual(expect.objectContaining({ value: "planner", sessions: 1 }));
-      expect(facets.model).toContainEqual(expect.objectContaining({ value: "opus", sessions: 1 }));
-      const ofModel = (await get<InsightTokens>("tokens?days=all&by=day&role=planner&model=opus")).buckets;
-      expect((await get<InsightTokens>("tokens?days=all&by=day&role=planner&vendor=Anthropic&family=Claude+Opus")).buckets).toEqual(ofModel);
+      expect(facets.model_id).toContainEqual(expect.objectContaining({ value: "opus", sessions: 1 }));
+      const ofModel = (await get<InsightTokens>("tokens?days=all&by=day&role=planner&model_id=opus")).buckets;
+      expect((await get<InsightTokens>("tokens?days=all&by=day&role=planner&vendor=Anthropic&family=Claude&model=Opus")).buckets).toEqual(ofModel);
       expect((await get<InsightTokens>("tokens?role=planner&vendor=OpenAI")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);
     } finally {
       server?.process.kill("SIGTERM");

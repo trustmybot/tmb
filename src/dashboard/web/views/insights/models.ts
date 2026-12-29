@@ -1,7 +1,8 @@
-// The models read's answer as the props its cards draw: the share of runs or output tokens by vendor
-// or family, tokens and time per run by model, their averages per run and per task, and each model's change from the
+// The models read's answer as the props its cards draw: the share of runs or output tokens by vendor,
+// family or model, tokens and time per run by model ID, their averages per run and per task, and each model's change from the
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureChange, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
+import { modelValueName } from '../../shared/index.ts';
 import { type BarListItem, type BoxPlotRow, changeWords, type ChartLink, type DonutSlice, groupValuesIntoOther, MAX_SLICES } from '../../ui/index.ts';
 import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod, withPeriodColours } from './compare.ts';
 import { type DrillScope, runsLink } from './drill.ts';
@@ -13,14 +14,15 @@ import { spanWords } from './period.ts';
 
 export const MEASURED_RUNS: BasisWords = { one: 'measured run', many: 'measured runs', few: TOO_FEW };
 
-export type ShareBy = 'vendor' | 'family';
+export type ShareBy = 'vendor' | 'family' | 'model';
 /** The address's name for what the share of runs is split by. */
 export const SHARE_BY_PARAM = 'share_by';
 export const SHARE_BY_CHOICES: readonly { value: ShareBy; label: string }[] = [
+  { value: 'model', label: 'Model' },
   { value: 'family', label: 'Family' },
   { value: 'vendor', label: 'Vendor' },
 ];
-const DEFAULT_SHARE_BY: ShareBy = 'family';
+const DEFAULT_SHARE_BY: ShareBy = 'model';
 export const shareByOf = (params: URLSearchParams): ShareBy => SHARE_BY_CHOICES.find((choice) => choice.value === params.get(SHARE_BY_PARAM))?.value ?? DEFAULT_SHARE_BY;
 /** The address's change for a choice; the default one is left out of it. */
 export const shareByChange = (by: ShareBy): Record<string, string | null> => ({ [SHARE_BY_PARAM]: by === DEFAULT_SHARE_BY ? null : by });
@@ -38,7 +40,7 @@ export const shareOfChange = (of: ShareOf): Record<string, string | null> => ({ 
 export const SHARE_OF_WORDS: Record<ShareOf, string> = { runs: 'runs', tokens: 'output tokens' };
 
 export const hostName = (host: string | null) => host ?? 'a host not recorded';
-export const modelName = (name: string | null) => name ?? 'model not recorded';
+export const modelName = (id: string | null) => modelValueName('model_id', id);
 
 interface InRole {
   role: string;
@@ -113,13 +115,14 @@ export const everyHostNamed = (groups: readonly { host: string | null }[]) => gr
 const hostsWords = (hosts: RunShare['hosts']) => `on ${hosts.map(hostName).join(' and ')}`;
 
 type RoleOfShares = InsightModels['shares'][number];
+const SHARES_BY = { vendor: 'vendors', family: 'families', model: 'models' } as const satisfies Record<ShareBy, keyof RoleOfShares>;
 
-function sharedBy({ role, runs, measured, outputTokens, vendors, families }: RoleOfShares, by: ShareBy, of: ShareOf, minSample: number, scope?: DrillScope): RoleShareModel[] {
-  const groups = by === 'vendor' ? vendors : families;
-  const otherDetail = (count: number) => plural(count, by, by === 'vendor' ? 'vendors' : 'families');
-  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, value: part.runs, detail: hostsWords(part.hosts), ...(scope && { link: runsLink(scope, part.runs, { values: { role, [by]: part.name } }) }) })), sampleWords(runs, RUNS, minSample), otherDetail)];
+function sharedBy({ role, runs, measured, outputTokens, ...shares }: RoleOfShares, by: ShareBy, of: ShareOf, minSample: number, scope?: DrillScope): RoleShareModel[] {
+  const groups = shares[SHARES_BY[by]];
+  const otherDetail = (count: number) => plural(count, by, SHARES_BY[by]);
+  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, name: modelValueName(by, part.name), value: part.runs, detail: hostsWords(part.hosts), ...(scope && { link: runsLink(scope, part.runs, { values: { role, [by]: part.name } }) }) })), sampleWords(runs, RUNS, minSample), otherDetail)];
   if (!outputTokens) return [];
-  const parts = groups.flatMap((part) => (part.outputTokens ? [{ ...part, value: part.outputTokens, share: part.tokenShare!, detail: hostsWords(part.hosts) }] : []));
+  const parts = groups.flatMap((part) => (part.outputTokens ? [{ ...part, name: modelValueName(by, part.name), value: part.outputTokens, share: part.tokenShare!, detail: hostsWords(part.hosts) }] : []));
   return [roleShare(role, of, outputTokens, parts.sort((a, b) => b.value - a.value || a.slot - b.slot), sampleWords(measured, MEASURED_RUNS, minSample), otherDetail)];
 }
 
@@ -134,11 +137,11 @@ export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf, scope
     emptyText: tokens ? nothingMeasured(read, 'output tokens') : undefined,
     label: `Share of ${SHARE_OF_WORDS[of]} by ${by}, each role apart`,
     table: {
-      columns: ['Role', by === 'vendor' ? 'Vendor' : 'Family', 'Runs', 'Share of runs', 'Output tokens', 'Share of output tokens', 'Hosts'],
-      rows: read.shares.flatMap(({ role, vendors, families }) =>
-        (by === 'vendor' ? vendors : families).map((part) => [
+      columns: ['Role', SHARE_BY_CHOICES.find(({ value }) => value === by)!.label, 'Runs', 'Share of runs', 'Output tokens', 'Share of output tokens', 'Hosts'],
+      rows: read.shares.flatMap(({ role, ...shares }) =>
+        shares[SHARES_BY[by]].map((part) => [
           role,
-          part.name,
+          modelValueName(by, part.name),
           part.runs,
           percentWords(part.share),
           part.outputTokens ?? NOT_MEASURED,
@@ -146,12 +149,12 @@ export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf, scope
           part.hosts.map(hostName).join(', '),
         ]),
       ),
-      ...(scope && { rowLinks: read.shares.flatMap(({ role, vendors, families }) => (by === 'vendor' ? vendors : families).map((part) => runsLink(scope, part.runs, { values: { role, [by]: part.name } }))) }),
+      ...(scope && { rowLinks: read.shares.flatMap(({ role, ...shares }) => shares[SHARES_BY[by]].map((part) => runsLink(scope, part.runs, { values: { role, [by]: part.name } }))) }),
     },
     basis: tokens ? sampleWords(read.runs - read.notMeasured, MEASURED_RUNS, read.minSample) : sampleWords(read.runs, RUNS, read.minSample),
     note: tokens ? notMeasuredNote(read.notMeasured) : undefined,
     remarks: [
-      'Vendor and family are read from how a model’s name begins; a name that tells neither is unknown.',
+      'The vendor is who served the run; a subscription run with none recorded takes its app’s vendor. The family and the model are read from the record’s list of models; a part the list does not tell is Unknown.',
       ...(sessions > 0 ? [`${plural(sessions, 'main session')} in the period ${sessions === 1 ? 'is' : 'are'} counted apart, in none of these shares.`] : []),
     ],
   };
@@ -212,7 +215,7 @@ export const sampleColumns = (measure: RunMeasure) => (measure === 'amount' ? ['
 /** The spread of one measure per run, a row per model that has it, each role and host a chart of its own. */
 export function modelBoxes(read: InsightModels, measure: RunMeasure): BoxModel {
   const { words, missing, format, exact } = runMeasure(measure, read.amount);
-  const measured = read.models.filter((group) => group.perRun[measure].count > 0);
+  const measured = read.modelIds.filter((group) => group.perRun[measure].count > 0);
   const top = measured.filter((group) => group.perRun[measure].count >= read.minSample).sort((a, b) => b.perRun[measure].median! - a.perRun[measure].median!)[0];
   const tokens = measure === 'outputTokens';
   return {
@@ -223,8 +226,8 @@ export function modelBoxes(read: InsightModels, measure: RunMeasure): BoxModel {
     emptyText: nothingMeasured(read, missing),
     label: top === undefined ? `No model has enough runs to compare its ${words}.` : `${sectionTitle(top)}: ${modelName(top.name)} has the highest median ${words} per run, ${format(top.perRun[measure].median!)}, over ${plural(top.perRun[measure].count, 'run')}${coveredBy(top.perRun, measure)}.`,
     table: {
-      columns: ['Role', 'Host', 'Model', ...sampleColumns(measure), ...FIGURE_NAMES, ...(tokens ? ['Median total tokens', 'Average total tokens'] : []), ...otherUsageColumns(measure)],
-      rows: read.models.map((group) => {
+      columns: ['Role', 'Host', 'Model ID', ...sampleColumns(measure), ...FIGURE_NAMES, ...(tokens ? ['Median total tokens', 'Average total tokens'] : []), ...otherUsageColumns(measure)],
+      rows: read.modelIds.map((group) => {
         const summary = group.perRun[measure];
         const total = group.perRun.totalTokens;
         return [
@@ -297,24 +300,25 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
     ];
   };
   const levels = [
-    { level: 'Model', field: 'model', groups: read.models as ModelGroup[] },
+    { level: 'Model ID', field: 'model_id', groups: read.modelIds },
+    { level: 'Model', field: 'model', groups: read.models },
     { level: 'Family', field: 'family', groups: read.families },
     { level: 'Vendor', field: 'vendor', groups: read.vendors },
   ] as const;
-  const hostsNamed = everyHostNamed(read.models);
+  const hostsNamed = everyHostNamed(read.modelIds);
   const linkOf = (group: ModelGroup, field: (typeof levels)[number]['field']) => (scope && hostsNamed ? runsLink(scope, group.runs, { values: { role: group.role, host: group.host, [field]: group.name } }) : undefined);
-  const withoutTask = read.models.reduce((sum, group) => sum + group.withoutTask, 0);
-  const partTasks = read.models.reduce((sum, group) => sum + group.perTask[inTokens ? 'outputTokens' : 'amount'].notMeasured, 0);
+  const withoutTask = read.modelIds.reduce((sum, group) => sum + group.withoutTask, 0);
+  const partTasks = read.modelIds.reduce((sum, group) => sum + group.perTask[inTokens ? 'outputTokens' : 'amount'].notMeasured, 0);
   return {
-    sections: sectionsOf(read.models, (group) => ({ key: modelName(group.name), name: modelName(group.name), runs: group.runs, link: linkOf(group, 'model'), tasks: group.tasks, perRun: cells(group.perRun), perTask: cells(group.perTask) })),
+    sections: sectionsOf(read.modelIds, (group) => ({ key: modelName(group.name), name: modelName(group.name), runs: group.runs, link: linkOf(group, 'model_id'), tasks: group.tasks, perRun: cells(group.perRun), perTask: cells(group.perTask) })),
     empty: read.runs === 0 && read.sessions.length === 0,
     label: `Average and median ${inTokens ? 'output tokens' : 'amount'} and time by model, per run and per task`,
     table: {
       columns: ['Level', 'Name', 'Role', 'Host', 'Runs', 'Tasks', ...(['run', 'task'] as const).flatMap((per) => TABLE_MEASURES.flatMap(({ name }) => [`Average ${name} per ${per}`, `Median ${name} per ${per}`, `${per === 'run' ? 'Runs' : 'Tasks'} behind ${name} per ${per}`]).concat([`Average amount per ${per}`, `Median amount per ${per}`, `${per === 'run' ? 'Runs' : 'Tasks'} behind amount per ${per}`, `Amount per ${per} covers`]))],
-      rows: levels.flatMap(({ level, groups }) =>
+      rows: levels.flatMap(({ level, field, groups }) =>
         groups.map((group) => [
           level,
-          modelName(group.name),
+          modelValueName(field, group.name),
           group.role,
           hostName(group.host),
           group.runs,
@@ -403,7 +407,7 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
     ...(several ? { legend: after.map((span, i) => ({ series: seriesOfPeriod(span, i + 1) })) } : {}),
     table: withPeriodColours({
       columns: [
-        'Role', 'Host', 'Model',
+        'Role', 'Host', 'Model ID',
         ...titles.flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), ...changeTitles('Change'),
         ...titles.flatMap((period) => [`${period} median amount`, `${period} amount 95% interval`, `${period} amount covers`]), ...changeTitles('Change in amount'),
       ],

@@ -54,6 +54,7 @@ beforeAll(async () => {
   const db = new Database(projectDbPath(scratch));
   try {
     db.query("UPDATE runs SET host = NULL WHERE id = ?").run(ids[2]!);
+    db.run("UPDATE runs SET billing = 'subscription'");
   } finally {
     db.close();
   }
@@ -83,21 +84,21 @@ describe("the days read", () => {
   test.each<[string, Array<[string, number]>]>([
     ["role=worker", [["2026-01-02", 2], ["2026-01-01", 1]]],
     ["vendor=OpenAI", [["2026-01-02", 1]]],
-    ["family=Claude%20Sonnet", [["2026-01-01", 1]]],
-    ["model=opus&model=sonnet", [["2026-01-02", 1], ["2026-01-01", 2]]],
+    ["family=Claude&model=Sonnet", [["2026-01-01", 1]]],
+    ["model_id=opus&model_id=sonnet", [["2026-01-02", 1], ["2026-01-01", 2]]],
     ["effort=high", [["2026-01-01", 2]]],
     ["host=codex", [["2026-01-02", 1]]],
     ["host=codex&host=claude-code", [["2026-01-02", 2], ["2026-01-01", 2]]],
     ["host=~none", []],
     ["repo=lint", [["2026-01-02", 1]]],
-    ["repo=shop&role=worker&model=opus&host=claude-code", [["2026-01-01", 1]]],
+    ["repo=shop&role=worker&model_id=opus&host=claude-code", [["2026-01-01", 1]]],
     ["role=reviewer&host=codex", []],
   ])("%s keeps only the runs it names", async (query, kept) => {
     expect(await days(query)).toEqual(kept);
   });
 
   test("a day keeps only the tokens and duration of the runs kept", async () => {
-    const res = await fetch(new URL("api/run-measures/days?model=sonnet", dashboard.url));
+    const res = await fetch(new URL("api/run-measures/days?model_id=sonnet", dashboard.url));
     expect(await res.json()).toEqual([{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [{ model: "sonnet", input: 1, output: 10, cacheRead: 0, cacheWrite: 0 }], duration_ms: 60_000 }]);
   });
 });
@@ -116,11 +117,11 @@ describe("the page", () => {
 
   test("Days asks for the role, model and host chosen, and keeps its runs while a chosen kind has some", () => {
     const [filtered, mixed] = render([
-      { hash: "#/runs?list=days&role=worker&model=opus&host=claude-code", texts: ["2026-01-01"] },
+      { hash: "#/runs?list=days&role=worker&model_id=opus&host=claude-code", texts: ["2026-01-01"] },
       { hash: "#/runs?list=days&kind=run&kind=check", texts: ["2026-01-01"] },
     ]);
     const read = filtered!.reads.filter((url) => url.includes("run-measures/days")).at(-1)!;
-    expect(["role", "model", "host"].map((key) => new URL(read, dashboard.url).searchParams.getAll(key))).toEqual([["worker"], ["opus"], ["claude-code"]]);
+    expect(["role", "model_id", "host"].map((key) => new URL(read, dashboard.url).searchParams.getAll(key))).toEqual([["worker"], ["opus"], ["claude-code"]]);
     const totals = filtered!.reads.filter((url) => url.includes("run-totals")).at(-1)!;
     expect(new URL(totals, dashboard.url).searchParams.get("tz_offset")).toBe(new URL(read, dashboard.url).searchParams.get("tz_offset"));
     expect(filtered!.text).not.toContain(NONE);

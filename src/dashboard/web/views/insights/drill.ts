@@ -14,7 +14,7 @@ type Span = { from: string; to: string };
 
 /** What a mark holds beside its card's scope: a value per field of the list, or several, null for the rows that name none, and the column's own days or hour. */
 export interface MarkGroup {
-  values?: Partial<Record<'role' | 'vendor' | 'family' | 'model' | 'host' | 'outcome' | 'stop_cause', string | null | readonly string[]>>;
+  values?: Partial<Record<'role' | 'vendor' | 'family' | 'model' | 'model_id' | 'host' | 'outcome' | 'stop_cause', string | null | readonly string[]>>;
   bucket?: Span;
 }
 

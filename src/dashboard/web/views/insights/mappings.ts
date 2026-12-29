@@ -229,7 +229,7 @@ export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: To
           ? `${shortCount(total)} ${words} ${periodPhrase(period)}, ${finding.peak}; ${finding.top} used ${finding.share} of them.`
           : `${view.format(total)} ${periodPhrase(period)}, ${finding.peak}; ${finding.top} was ${finding.share} of it, ${coverageWords(read.amount)}.`,
     table: {
-      columns: [GRANULARITY_NAME[read.granularity], 'Source', 'Model', 'Runs', 'Main sessions', ...headers, ...AMOUNT_COLUMNS],
+      columns: [GRANULARITY_NAME[read.granularity], 'Source', 'Model ID', 'Runs', 'Main sessions', ...headers, ...AMOUNT_COLUMNS],
       rows: buckets.flatMap((b) => [
         ...b.entries.map((e) => [bucketCell(b), e.source, e.model, e.runs, e.sessions, ...columns.map((t) => e[t.measure]), ...(lead ? [allKinds(e)] : []), ...amountCells(e.amount)]),
         ...(b.notMeasured + b.sessionsNotMeasured > 0 ? [[bucketCell(b), NOT_MEASURED, NOT_MEASURED, b.notMeasured, b.sessionsNotMeasured, ...headers.map(() => NOT_MEASURED), ...AMOUNT_COLUMNS.map(() => NOT_MEASURED)]] : []),

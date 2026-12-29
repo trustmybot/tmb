@@ -110,7 +110,7 @@ const SORT_VALUES = {
   role: (row) => row.dimensions.role,
   status: (row) => row.outcome,
   task_title: (row) => row.title,
-  model: (row) => row.dimensions.model,
+  model: (row) => row.dimensions.model_id,
   host: (row) => row.host,
   planner: (row) => row.planner?.() ?? null,
   tokens: (row) => row.tokens(),
@@ -181,8 +181,8 @@ export type RunPage = {
 };
 
 function offeredOf(rows: readonly ListedRun[], filters: RunFilters): OfferedRuns[] {
-  const { vendor, family, model, effort } = filters;
-  const byModel: RunFilters = { ...NO_RUN_FILTERS, vendor, family, model, effort };
+  const { vendor, family, model, model_id, effort } = filters;
+  const byModel: RunFilters = { ...NO_RUN_FILTERS, vendor, family, model, model_id, effort };
   const groups = new Map<string, OfferedRuns>();
   for (const row of rows) {
     if (!found(row, filters.search) || !passesLinked(row, filters) || (row.kind === "run" && !passesRunFilters(row, byModel))) continue;

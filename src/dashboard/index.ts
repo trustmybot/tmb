@@ -8,7 +8,7 @@ import page from "./web/index.html";
 import { type ActivityProbe, type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type SessionWakers, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
 import { DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, failure, RequestGuard } from "./http/index.ts";
 import { GraphReads } from "./graph/index.ts";
-import { type ConnectionReader, PullRequestRefresher, RecordQueries } from "./record/index.ts";
+import { type ConnectionReader, PullRequestRefresher, RecordQueries, type SubscriptionVendors } from "./record/index.ts";
 import { DashboardRoutes, themedPage } from "./routes/index.ts";
 
 export { DEFAULT_PORT } from "./http/index.ts";
@@ -42,10 +42,12 @@ function bundledPage(port: number): Promise<string> {
  * `activity` says when a host's agent last did something, for the Live page's stale rule; without it no host can tell.
  * `connections` reads the sessions whose tool server runs on this machine for the project, for the Live page; without it a session is live by its record alone.
  * `sessionWakers` gives a host's command that wakes an idle session, for the user's notice; without it only a session whose host watches a wake file is woken.
+ * `subscriptionVendors` names the vendor each host's subscription signs in with, which served a subscription run whose provider is not recorded.
  * `onRecordRead` is told before a page's data is read, so a poll of the remote may refresh the record first.
  */
 export function startDashboard(options: {
   projectDir: string;
+  subscriptionVendors: SubscriptionVendors;
   port?: number;
   remoteIssues?: RemoteIssueWriter;
   activity?: ActivityProbe;
@@ -63,7 +65,7 @@ export function startDashboard(options: {
   const routes = new DashboardRoutes(
     store,
     HUMAN,
-    new RecordQueries(db),
+    new RecordQueries(db, undefined, undefined, options.subscriptionVendors),
     guard,
     graph,
     new PullRequestRefresher(store, HUMAN, options.projectDir),

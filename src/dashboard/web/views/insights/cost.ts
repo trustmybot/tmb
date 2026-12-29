@@ -37,7 +37,7 @@ export function costPerMillion(read: InsightCost): CostBarsModel {
     items: drawn.map(({ model, perMillion, pricedTokens, amount }) => ({ key: model ?? '', label: modelName(model), value: perMillion, basis: restsOn(amount, read.minSample), tip: `${amountTip(amount)} on ${exactCount(pricedTokens)} tokens of every kind` })),
     label: top === undefined ? 'No model has a cost' : `${modelName(top.model)} costs ${format(top.perMillion)} per ${unit} tokens${drawn.length > 1 ? ', the most of the models with a price' : ''}.`,
     table: {
-      columns: ['Model', `Amount per ${unit} tokens`, 'Tokens of its wholly priced runs', ...AMOUNT_COLUMNS],
+      columns: ['Model ID', `Amount per ${unit} tokens`, 'Tokens of its wholly priced runs', ...AMOUNT_COLUMNS],
       rows: read.models.map(({ model, perMillion, pricedTokens, amount }) => [modelName(model), perMillion === null ? NO_AMOUNT : format(perMillion), pricedTokens, ...amountCells(amount)]),
     },
     remarks: remarksOf(
@@ -147,10 +147,10 @@ export const costByOf = (params: URLSearchParams): TaskCostGrouping => COST_BY_C
 /** The address's change for a choice; the default one is left out of it. */
 export const costByChange = (by: TaskCostGrouping): Record<string, string | null> => ({ [COST_BY_PARAM]: by === DEFAULT_COST_BY ? null : by });
 
-const GROUPINGS: Record<TaskCostGrouping, { words: string; nameOf: (name: string | null) => string; rule: string; several: string }> = {
-  type: { words: 'issue type', nameOf: typeName, rule: "A task counts under its issue's type of today.", several: 'types' },
-  area: { words: 'area label', nameOf: (name) => labelName(name, 'area'), rule: "A task counts under its issue's area labels of today.", several: 'areas' },
-  model: { words: 'model', nameOf: modelName, rule: "Under each model stands the amount of the task's runs by that model.", several: 'models' },
+const GROUPINGS: Record<TaskCostGrouping, { heading: string; words: string; nameOf: (name: string | null) => string; rule: string; several: string }> = {
+  type: { heading: 'Type', words: 'issue type', nameOf: typeName, rule: "A task counts under its issue's type of today.", several: 'types' },
+  area: { heading: 'Area', words: 'area label', nameOf: (name) => labelName(name, 'area'), rule: "A task counts under its issue's area labels of today.", several: 'areas' },
+  model: { heading: 'Model ID', words: 'model', nameOf: modelName, rule: "Under each model stands the amount of the task's runs by that model.", several: 'models' },
 };
 
 export interface AmountBoxModel extends CostCard {
@@ -164,14 +164,14 @@ const figureColumns = (things: string) => [`${things} priced`, `${things} not pr
 export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBoxModel {
   const { amount, tasks, notPriced, groups, several } = read.tasks;
   const { format, ...state } = costState(amount, read.minSample);
-  const { words, nameOf, rule, several: many } = GROUPINGS[by];
+  const { heading, words, nameOf, rule, several: many } = GROUPINGS[by];
   const drawn = groups[by].filter((group) => group.amount.count > 0);
   const none = groups[by].filter((group) => group.amount.count === 0).map((group) => nameOf(group.name));
   const top = drawn.filter((group) => group.amount.count >= read.minSample).sort((a, b) => b.amount.median! - a.amount.median!)[0];
   return {
     rows: drawn.map((group) => boxOf(group.name ?? '', nameOf(group.name), group.amount, `${plural(group.amount.count, 'task')}, ${medianTokensOfEveryKind(group.tokens.median)}`)),
     label: top === undefined ? `No ${words} has enough priced tasks to compare.` : `${nameOf(top.name)} has ${drawn.length > 1 ? 'the highest median amount per task of those with enough tasks' : 'a median amount per task of'}, ${format(top.amount.median!)}, over ${plural(top.amount.count, 'task')}.`,
-    table: { columns: [COST_BY_CHOICES.find((choice) => choice.value === by)!.label, ...figureColumns('Tasks')], rows: groups[by].map((group) => [nameOf(group.name), ...figureCells(group.amount, format)]) },
+    table: { columns: [heading, ...figureColumns('Tasks')], rows: groups[by].map((group) => [nameOf(group.name), ...figureCells(group.amount, format)]) },
     remarks: remarksOf(
       `${rule} Its amount is that of all its own runs, whenever they ran; reviews of the whole pull request it is in are not its own.`,
       several[by] > 0 && `${plural(several[by], 'task')} with several ${many} ${several[by] === 1 ? 'counts' : 'count'} under each.`,

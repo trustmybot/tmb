@@ -51,6 +51,7 @@ const VALUES_OF = {
   vendor: (run) => [run.dimensions.vendor],
   family: (run) => [run.dimensions.family],
   model: (run) => [run.dimensions.model],
+  model_id: (run) => [run.dimensions.model_id],
   effort: (run) => [run.dimensions.effort],
   host: (run) => [run.host],
   repo: (run) => [run.repo],
@@ -82,7 +83,7 @@ export const PIVOT_AGGREGATES = Object.keys(AGGREGATE_SQL) as readonly PivotAggr
 /** What the reader chose: the measure, how it is aggregated, and one or two dimensions to group by. */
 export type Pivot = { measure: PivotMeasure; aggregate: PivotAggregate; group: PivotDimension; split: PivotDimension | null };
 
-const DEFAULT_PIVOT: Pivot = { measure: "outputTokens", aggregate: "median", group: "model", split: null };
+const DEFAULT_PIVOT: Pivot = { measure: "outputTokens", aggregate: "median", group: "model_id", split: null };
 
 function oneOf<T extends string>(params: URLSearchParams, name: string, allowed: readonly T[]): T | null {
   const given = params.get(name);

@@ -28,7 +28,7 @@ const ROWS: Row[] = [
 
 const offered = (field: string, rows: Row[]) => [...new Set(rows.map((row) => row[field]))].map((value) => ({ value, runs: rows.filter((row) => row[field] === value).length, sessions: 0 }));
 
-const useOptions = ({ vendor = [] }: Choice) => ({ data: { vendor: offered("vendor", ROWS), family: offered("family", ROWS.filter((row) => vendor.length === 0 || vendor.includes(String(row.vendor)))), model: [], effort: [] }, isPlaceholderData: false });
+const useOptions = ({ vendor = [] }: Choice) => ({ data: { vendor: offered("vendor", ROWS), family: offered("family", ROWS.filter((row) => vendor.length === 0 || vendor.includes(String(row.vendor)))), model: [], model_id: [], effort: [] }, isPlaceholderData: false });
 
 /** The head's width and that of each of its buttons, which the DOM under test does not lay out. */
 function layOut(headerWidth: number): void {

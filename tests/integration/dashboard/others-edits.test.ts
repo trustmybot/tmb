@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
+import type { Dashboard } from "../../../src/dashboard/index.ts";
 import type { AnsweredRemoteEdit } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, type ShownRemoteEdit, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { github } from "./github-issue.ts";
 import { onRecordAt } from "./record.ts";
+import { startDashboard } from "./start-dashboard.ts";
 
 setDefaultTimeout(30_000);
 

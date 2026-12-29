@@ -108,7 +108,7 @@ function AveragesTable({ title, figures, rows }: { title: string; figures: reado
         <thead className="text-fg-muted">
           <tr>
             <th scope="col" rowSpan={2} className="px-2 py-1.5 text-left align-bottom font-semibold">
-              Model
+              Model ID
             </th>
             <th scope="colgroup" colSpan={5} className="px-2 pt-1.5 text-center font-semibold">
               Per run

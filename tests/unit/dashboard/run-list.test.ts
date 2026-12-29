@@ -9,7 +9,7 @@ const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): Lis
   kind: "run",
   id,
   title: null,
-  dimensions: { role: "worker", vendor: null, family: null, model: null, effort: null, billing: null },
+  dimensions: { role: "worker", vendor: null, family: null, model: null, model_id: null, effort: null, billing: null },
   outcome: "finished",
   ending: null,
   host: "codex",
@@ -23,8 +23,8 @@ const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): Lis
   ...more,
 });
 const usd = (low: number) => () => [{ currency: "USD", low, high: low }];
-const opus = { role: "worker", vendor: "Anthropic", family: "Claude Opus", model: "opus", effort: "high", billing: "Subscription" };
-const NO_ROLE = { role: null, vendor: null, family: null, model: null, effort: null, billing: null };
+const opus = { role: "worker", vendor: "Anthropic", family: "Claude", model: "Opus", model_id: "opus", effort: "high", billing: "Subscription" };
+const NO_ROLE = { role: null, vendor: null, family: null, model: null, model_id: null, effort: null, billing: null };
 
 const ROWS = [
   row("old", 1, { title: "Task 10", tokens: () => 5, amount: usd(3), dimensions: opus }),
@@ -50,8 +50,9 @@ describe("a filter keeps", () => {
     ["ended_as=fixed", ["remote"]],
     ["ended_as=~none", ["untimed"]],
     ["ended_as=fixed&role=worker", []],
-    ["model=opus", ["old"]],
-    ["model=~none", ["new"]],
+    ["model=Opus", ["old"]],
+    ["model_id=opus", ["old"]],
+    ["model_id=~none", ["new"]],
     ["q=che", ["check"]],
   ])("under %p only %p", (query, kept) => {
     expect(ids(query)).toEqual(kept);
@@ -77,7 +78,7 @@ test("the menus count the rows the search and the Model menu leave, whatever els
   const counts = (query: string) => ask(query).offered.map(({ kind, status, count }) => [kind, status, count]);
   const every = [["run", "finished", 2], ["check", "failed", 1], ["remote_check", "check_fixed", 1], ["remote_check", "check_not_known", 1]];
   expect(ask("kind=check&outcome=failed").offered.reduce((sum, { count }) => sum + count, 0)).toBe(ROWS.length);
-  expect(counts("model=opus")).toContainEqual(["run", "finished", 1]);
+  expect(counts("model_id=opus")).toContainEqual(["run", "finished", 1]);
   expect(counts("q=lint")).toEqual([]);
   expect(counts("q=remote")).toEqual([every[2]!]);
 });

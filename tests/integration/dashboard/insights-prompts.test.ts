@@ -135,7 +135,7 @@ describe("the prompts read", () => {
     expect(await runsOf("days=30")).toBe(30);
     expect(versionsOf(await read<InsightPrompts>("prompts?days=7")).map((held) => held.version)).toEqual([NEW, "nightly", null]);
     expect((await read<InsightPrompts>("prompts?role=reviewer")).roles.map((held) => held.role)).toEqual(["reviewer"]);
-    expect(await runsOf("model=gpt-6")).toBe(1);
+    expect(await runsOf("model_id=gpt-6")).toBe(1);
     expect(await runsOf("effort=high")).toBe(2);
     expect(await runsOf("effort=~none")).toBe(28);
   });
@@ -161,7 +161,7 @@ describe("the rework of the quality read", () => {
     const high = await read<InsightQuality>("quality?effort=high");
     expect(high.rework.tasks.passedFirst.total).toBe(25);
     expect(high.taskRuns.tasks).toHaveLength(2);
-    expect((await read<InsightQuality>("quality?model=gpt-6")).taskRuns.tasks.map((task) => task.id)).toEqual([ids.reworked]);
+    expect((await read<InsightQuality>("quality?model_id=gpt-6")).taskRuns.tasks.map((task) => task.id)).toEqual([ids.reworked]);
     expect((await read<InsightQuality>("quality?role=reviewer")).taskRuns.tasks).toEqual([]);
   });
 

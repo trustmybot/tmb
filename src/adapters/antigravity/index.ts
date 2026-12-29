@@ -77,6 +77,7 @@ export class AntigravityAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
   readonly modelFamily = MODEL_FAMILY;
+  readonly subscriptionVendor = "google";
   readonly command = HOST_COMMAND;
   readonly restartHost = RESTART_HOST;
   readonly reloadTools = RELOAD_TOOLS;

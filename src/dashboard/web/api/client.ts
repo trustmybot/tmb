@@ -603,13 +603,14 @@ export interface InsightFilterOption {
 
 /**
  * GET /api/insights/filters: per filter, the values the period's runs and main sessions hold, most held first.
- * Family, model and effort hold only what the choices before them leave, so a chosen value missing from its own list is one they exclude.
+ * Family, model, model ID and effort hold only what the choices before them leave, so a chosen value missing from its own list is one they exclude.
  */
 export interface InsightFilterOptions {
   role: InsightFilterOption[];
   vendor: InsightFilterOption[];
   family: InsightFilterOption[];
   model: InsightFilterOption[];
+  model_id: InsightFilterOption[];
   effort: InsightFilterOption[];
   /** By kind: "Subscription", "API", "Local" or "Not recorded". */
   billing: InsightFilterOption[];
@@ -1106,7 +1107,7 @@ export interface ModelMeasures {
   amount: WithTally<MeasureSummary>;
 }
 
-/** The runs of one role on one host by one model, family or vendor, null for runs that name no model; `withoutTask` of them have no task. */
+/** The runs of one role on one host by one model ID, model, family or vendor, null for runs that name no model or no vendor; `withoutTask` of them have no task. */
 export interface ModelGroup {
   host: string | null;
   role: string;
@@ -1120,9 +1121,9 @@ export interface ModelGroup {
   perTask: ModelMeasures;
 }
 
-/** A vendor's or a family's part of one role's runs, and of their output tokens, null when none was measured, with the hosts they ran on. */
+/** A vendor's, a family's or a model's part of one role's runs, and of their output tokens, null when none was measured, with the hosts they ran on; the name is null for runs whose vendor, or model, is not recorded. */
 export interface RunShare {
-  name: string;
+  name: string | null;
   slot: number;
   runs: number;
   share: number;
@@ -1197,15 +1198,16 @@ export interface PeriodAmount {
   amount: UsageAmount;
 }
 
-/** GET /api/insights/models: the runs by model, family and vendor, each role and host apart, and the main sessions apart from them; `baseline`, and `compared` for Period 2 and on with each model's change from it, only when asked for, every period's changes in one order of models. */
+/** GET /api/insights/models: the runs by model ID, by model, by family and by the vendor that served them, each role and host apart, and the main sessions apart from them; `baseline`, and `compared` for Period 2 and on with each model's change from it, only when asked for, every period's changes in one order of models. */
 export interface InsightModels extends Sampled, WithSessions {
   /** Every run's amount. */
   amount: UsageAmount;
   runs: number;
   notMeasured: number;
   notEnded: number;
-  shares: Array<{ role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[] }>;
-  models: Array<ModelGroup & { vendor: string; family: string }>;
+  shares: Array<{ role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[]; models: RunShare[] }>;
+  modelIds: ModelGroup[];
+  models: ModelGroup[];
   families: ModelGroup[];
   vendors: ModelGroup[];
   sessions: SessionGroup[];
@@ -1299,7 +1301,7 @@ export interface InsightCost extends Sampled, WithSessions {
 
 export type PivotMeasure = 'outputTokens' | 'totalTokens' | 'cacheReadTokens' | 'durationMs' | 'toolCalls' | 'amount' | 'runs';
 export type PivotAggregate = 'sum' | 'average' | 'median' | 'p90' | 'max' | 'count';
-export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'effort' | 'host' | 'repo' | 'pull_request' | 'type' | 'area' | 'intent' | 'work' | 'week';
+export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'model_id' | 'effort' | 'host' | 'repo' | 'pull_request' | 'type' | 'area' | 'intent' | 'work' | 'week';
 
 /** What Explore's pivot aggregates, how, and the one or two dimensions it groups by. */
 export interface Pivot {

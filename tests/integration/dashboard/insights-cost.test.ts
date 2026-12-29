@@ -115,7 +115,7 @@ describe("the read", () => {
   });
 
   test("the model filter and the period narrow every figure", async () => {
-    const sonnet = await read("?model=sonnet");
+    const sonnet = await read("?model_id=sonnet");
     expect(sonnet.models.map(({ model }) => model)).toEqual(["sonnet"]);
     expect(sonnet.tasks.amount).toMatchObject({ runs: 1, priced: 1 });
     expect(sonnet.roles.roles.map(({ role }) => role)).toEqual(["reviewer"]);
@@ -152,7 +152,7 @@ describe("the section", () => {
   });
 
   test("with nothing priced a card says so and draws no chart", () => {
-    const [none] = render([{ hash: "#/insights/cost?model=none-such", texts: ["No data"], selectors: [`${CARDS} [data-bar]`, `${CARDS} [data-shape]`] }]);
+    const [none] = render([{ hash: "#/insights/cost?model_id=none-such", texts: ["No data"], selectors: [`${CARDS} [data-bar]`, `${CARDS} [data-shape]`] }]);
     expect(Object.values(none!.found)).toEqual([[], []]);
   });
 });

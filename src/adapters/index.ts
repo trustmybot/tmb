@@ -45,6 +45,11 @@ export function sessionNamesOf(adapters: readonly HostAdapter[]): SessionNames {
   return (host) => adapters.find((adapter) => adapter.id === host)?.sessionNames?.() ?? new Map();
 }
 
+/** The vendor whose subscription each host signs in with, by host id; a host whose adapter states none is left out. */
+export function subscriptionVendorsOf(adapters: readonly HostAdapter[]): ReadonlyMap<string, string> {
+  return new Map(adapters.flatMap(({ id, subscriptionVendor }) => (subscriptionVendor === undefined ? [] : [[id, subscriptionVendor] as const])));
+}
+
 /** The command each host has to wake an idle session, from that host's adapter; undefined for a host with none. */
 export function sessionWakersOf(adapters: readonly HostAdapter[]): SessionWakers {
   return (host) => {

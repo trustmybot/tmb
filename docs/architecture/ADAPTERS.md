@@ -55,6 +55,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Restart the host | Says how the user restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
+| Name its subscription's vendor | Says whose subscription the host signs in with. The dashboard takes that vendor as who served a subscription run that names no provider. |
 | Continue a role | Says how the host goes on with a session that ended to wait for an answer; Claude Code and Codex for now ([A role that asks a question](#a-role-that-asks-a-question)). |
 | Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
 | Remove | Undoes exactly what setup added. |

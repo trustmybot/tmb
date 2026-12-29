@@ -13,7 +13,7 @@ const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const reviewerOn = (host: string): Actor => ({ kind: "agent", role: "reviewer", host });
 const TIP = "a".repeat(40);
-const SCOPE = { period: { from: null, to: "2100-01-01" }, tzOffset: 0, filters: { role: [], vendor: [], family: [], model: [], effort: [], billing: [], intent: [] } };
+const SCOPE = { period: { from: null, to: "2100-01-01" }, tzOffset: 0, filters: { role: [], vendor: [], family: [], model: [], model_id: [], effort: [], billing: [], intent: [] } };
 const FINDINGS = [{ text: "It drops a row.", blocking: true }];
 
 let record: TestRecord;

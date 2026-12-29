@@ -163,7 +163,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect(mix.taskRuns).toMatchObject({ runs: 1, issues: 1, outputTokens: 1 });
     expect(mix.labels).toMatchObject([{ name: null, runs: 1 }]);
     expect(mix.issues.map((issue) => issue["id"])).toEqual([mine().issue]);
-    expect(await read<Row>("insights/models", repo)).toMatchObject({ runs: 1, models: [{ role: "worker", runs: 1, tasks: 1 }], sessions: [] });
+    expect(await read<Row>("insights/models", repo)).toMatchObject({ runs: 1, modelIds: [{ role: "worker", runs: 1, tasks: 1 }], sessions: [] });
   });
 });
 

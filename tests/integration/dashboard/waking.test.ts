@@ -5,9 +5,10 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { TOKEN_HEADER } from "../../../src/dashboard/http/constants.ts";
-import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
+import type { Dashboard } from "../../../src/dashboard/index.ts";
 import { openProjectStore, registerNewsAtStartOnly, type Store } from "../../../src/engine/index.ts";
 import { messageActs, openWakeFile } from "../../../src/engine/session/index.ts";
+import { startDashboard } from "./start-dashboard.ts";
 
 setDefaultTimeout(30_000);
 

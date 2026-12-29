@@ -75,9 +75,9 @@ async function read<T>(name: string, query = ""): Promise<T> {
 
 describe("the reads", () => {
   test("an amount sums the priced runs alone, says how many of the figure's runs those are, and follows the filters and the period", async () => {
-    expect((await read<InsightTokens>("tokens", "?model=opus")).amount).toEqual(pricedAt(2.5, 2, 3, { partial: true, estimates: 2 }));
-    expect((await read<InsightTokens>("tokens", "?model=opus&days=90")).amount).toEqual(pricedAt(42.5, 3, 4, { partial: true, estimates: 3 }));
-    expect((await read<InsightTokens>("tokens", "?model=gpt-6")).amount).toEqual(unpriced(1));
+    expect((await read<InsightTokens>("tokens", "?model_id=opus")).amount).toEqual(pricedAt(2.5, 2, 3, { partial: true, estimates: 2 }));
+    expect((await read<InsightTokens>("tokens", "?model_id=opus&days=90")).amount).toEqual(pricedAt(42.5, 3, 4, { partial: true, estimates: 3 }));
+    expect((await read<InsightTokens>("tokens", "?model_id=gpt-6")).amount).toEqual(unpriced(1));
   });
 
   test("two currencies stay two sums, and no statistic is taken over both", async () => {
@@ -127,12 +127,12 @@ describe("the switch", () => {
 
   test("it opens on Tokens, offers each measure as an icon and a word, and the choice is kept in the address and across sections", () => {
     const [tokens, chosen, moved] = render([
-      { hash: "#/insights/models?model=opus", texts: ["Output tokens per run by model"], selectors: [BUTTON, COVERAGE] },
-      { hash: "#/insights/models?model=opus", texts: ["Amount per run by model"], press: [BUTTON, TILE, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COVERAGE] },
-      { hash: "#/insights/models?model=opus&measure=amount", texts: ["Amount per run by host"], press: [LINK], selectors: [BUTTON] },
+      { hash: "#/insights/models?model_id=opus", texts: ["Output tokens per run by model"], selectors: [BUTTON, COVERAGE] },
+      { hash: "#/insights/models?model_id=opus", texts: ["Amount per run by model"], press: [BUTTON, TILE, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COVERAGE] },
+      { hash: "#/insights/models?model_id=opus&measure=amount", texts: ["Amount per run by host"], press: [LINK], selectors: [BUTTON] },
     ]);
     expect(tokens!.found).toEqual({ [BUTTON]: ["Measure: Tokens"], [COVERAGE]: [] });
-    expect(chosen!.hash).toBe("#/insights/models?model=opus&measure=amount");
+    expect(chosen!.hash).toBe("#/insights/models?model_id=opus&measure=amount");
     expect(chosen!.found[BUTTON]).toEqual(["Measure: Amount"]);
     expect(chosen!.found[CHOICES]).toEqual(["Tokens", "Amount"]);
     // One of each choice, and the mark of the chosen one.
@@ -149,10 +149,10 @@ describe("the switch", () => {
     const TABLE = `${HOSTS} table`;
     const TOGGLE = `${HOSTS} [data-action="toggle-view"]`;
     const [none, several, inTokens, inAmount] = render([
-      { hash: "#/insights/hosts?model=gpt-6&measure=amount", texts: ["No amount to show"], selectors: [HOSTS, CHART] },
+      { hash: "#/insights/hosts?model_id=gpt-6&measure=amount", texts: ["No amount to show"], selectors: [HOSTS, CHART] },
       { hash: "#/insights/hosts?measure=amount", texts: ["never added together"], selectors: [HOSTS, CHART] },
-      { hash: "#/insights/hosts?model=opus", texts: ["Amount covers"], press: [TOGGLE], selectors: [TABLE] },
-      { hash: "#/insights/hosts?model=opus&measure=amount", texts: ["Amount per run by host", "Amount covers"], selectors: [TABLE] },
+      { hash: "#/insights/hosts?model_id=opus", texts: ["Amount covers"], press: [TOGGLE], selectors: [TABLE] },
+      { hash: "#/insights/hosts?model_id=opus&measure=amount", texts: ["Amount per run by host", "Amount covers"], selectors: [TABLE] },
     ]);
     expect(none!.found[HOSTS]![0]).toContain("0 of 1 run priced");
     expect(several!.found[HOSTS]![0]).toContain("3 of 5 runs priced");

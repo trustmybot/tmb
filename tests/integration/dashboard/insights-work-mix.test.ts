@@ -92,7 +92,7 @@ describe("the read", () => {
     const reviews = await read("?role=reviewer");
     expect(tokensBy(reviews.labels)).toEqual({ "area/dashboard": 100 });
     expect((await read("?role=worker")).pullRequestReviews.runs).toBe(0);
-    expect((await read("?days=30&model=none-such")).taskRuns.runs).toBe(0);
+    expect((await read("?days=30&model_id=none-such")).taskRuns.runs).toBe(0);
     const slots = new Map((await read()).labels.map((l) => [l.name, l.slot]));
     for (const label of reviews.labels) expect(label.slot).toBe(slots.get(label.name)!);
     expect((await fetch(new URL("api/insights/work-mix?days=5", dashboard.url))).status).toBe(400);

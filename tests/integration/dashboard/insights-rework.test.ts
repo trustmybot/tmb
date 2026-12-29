@@ -147,7 +147,7 @@ describe("why reviews fail", () => {
   test("it follows the period, the repo and the reviewer's run filters", async () => {
     expect((await quality("days=30")).reviewFailures).toMatchObject({ failed: 6, findings: 17 });
     expect((await quality("days=7&repo=lint")).reviewFailures).toMatchObject({ reviews: 2, failed: 2, areas: [{ area: null, findings: 2, reviews: 1 }], severalAreas: 0 });
-    expect((await quality("days=7&model=sonnet")).reviewFailures).toMatchObject({ reviews: 1, failed: 1, areas: [{ area: "area/engine", findings: 1, reviews: 1 }] });
+    expect((await quality("days=7&model_id=sonnet")).reviewFailures).toMatchObject({ reviews: 1, failed: 1, areas: [{ area: "area/engine", findings: 1, reviews: 1 }] });
   });
 });
 

@@ -75,6 +75,7 @@ beforeAll(async () => {
   const db = new Database(projectDbPath(scratch));
   try {
     for (const [startedAt, endedAt, id] of times) db.query("UPDATE sessions SET started_at = ?, ended_at = ? WHERE id = ?").run(startedAt, endedAt, id);
+    for (const table of ["sessions", "runs"]) db.run(`UPDATE ${table} SET billing = 'subscription'`);
   } finally {
     db.close();
   }
@@ -157,14 +158,14 @@ describe("with no repo filter", () => {
 });
 
 describe("the filters", () => {
-  test("Role offers planner with its count of sessions, and Model counts a session under each model of its cost", async () => {
+  test("Role offers planner with its count of sessions, and Model ID counts a session under each model of its cost", async () => {
     const options = await read<InsightFilterOptions>("filters?days=7");
     expect(options.role).toEqual([
       { value: "planner", runs: 0, sessions: 5 },
       { value: "worker", runs: 2, sessions: 1 },
       { value: "reviewer", runs: 1, sessions: 0 },
     ]);
-    expect(options.model).toEqual([
+    expect(options.model_id).toEqual([
       { value: "opus", runs: 3, sessions: 3 },
       { value: "haiku", runs: 0, sessions: 1 },
     ]);
@@ -181,14 +182,23 @@ describe("the filters", () => {
   });
 
   test("a model keeps the sessions that used it, with that model's tokens alone", async () => {
-    expect(totals(await read<InsightTokens>("tokens?days=7&model=haiku"))).toEqual({ input: 1, output: 7, cacheRead: 0, cacheWrite: 0 });
-    expect(await read<InsightTokens>("tokens?days=7&model=haiku")).toMatchObject({ runs: 0, sessions: 1, sessionsNotMeasured: 0 });
+    expect(totals(await read<InsightTokens>("tokens?days=7&model_id=haiku"))).toEqual({ input: 1, output: 7, cacheRead: 0, cacheWrite: 0 });
+    expect(await read<InsightTokens>("tokens?days=7&model_id=haiku")).toMatchObject({ runs: 0, sessions: 1, sessionsNotMeasured: 0 });
+  });
+
+  test("a vendor keeps every session it served, one that used no tokens included, until a family is chosen too", async () => {
+    const all = await read<InsightTokens>("tokens?days=7");
+    expect(all).toMatchObject({ sessions: 3, sessionsNotMeasured: 3 });
+    expect(await read<InsightTokens>("tokens?days=7&vendor=Anthropic")).toEqual(all);
+    expect(await read<InsightTokens>("tokens?days=7&vendor=OpenAI")).toMatchObject({ runs: 0, sessions: 0, sessionsNotMeasured: 0 });
+    expect(await read<InsightTokens>("tokens?days=7&vendor=Anthropic&family=Claude&model=Opus")).toMatchObject({ sessions: 3, sessionsNotMeasured: 0 });
+    expect((await read<InsightFilterOptions>("filters?days=7")).vendor).toEqual([{ value: "Anthropic", runs: 3, sessions: 6 }]);
   });
 
   test("no model recorded counts no session that used no tokens, though with no filter they are not measured", async () => {
     expect(await read<InsightTokens>("tokens?days=7")).toMatchObject({ sessionsNotMeasured: 3 });
-    expect(await read<InsightTokens>("tokens?days=7&model=~none")).toMatchObject({ runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0 });
-    expect((await read<InsightFilterOptions>("filters?days=7&model=~none")).model.find((o) => o.value === null)).toEqual({ value: null, runs: 0, sessions: 0 });
+    expect(await read<InsightTokens>("tokens?days=7&model_id=~none")).toMatchObject({ runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0 });
+    expect((await read<InsightFilterOptions>("filters?days=7&model_id=~none")).model_id.find((o) => o.value === null)).toEqual({ value: null, runs: 0, sessions: 0 });
   });
 
   test("an effort leaves sessions out and says so, none recorded included", async () => {
@@ -259,34 +269,34 @@ describe("Runs & Gates under the same filters", () => {
   const shown = (rows: Row[]) => rows.map((s) => ({ runs: s["runs"], unmeasured: s["unmeasured"], tokens: (s["tokens"] as Row[]).map((t) => [t["model"], t["output"]]) }));
 
   test("the runs read keeps the runs of the chosen vendor, family, model and effort, before it takes the newest", async () => {
-    expect(await list("runs?vendor=Anthropic&family=Claude%20Opus&model=opus&effort=high")).toHaveLength(3);
+    expect(await list("runs?vendor=Anthropic&family=Claude&model=Opus&model_id=opus&effort=high")).toHaveLength(3);
     expect(await list("runs?vendor=OpenAI&vendor=Anthropic")).toHaveLength(3);
-    for (const none of ["vendor=OpenAI", "family=GPT", "model=haiku", "model=~none", "effort=~none", "model=opus&effort=low"]) expect(await list(`runs?${none}`)).toEqual([]);
+    for (const none of ["vendor=OpenAI", "family=GPT", "model_id=haiku", "model_id=~none", "effort=~none", "model_id=opus&effort=low"]) expect(await list(`runs?${none}`)).toEqual([]);
     expect((await list("runs?limit=1"))[0]).toMatchObject({ role: "worker" });
     expect((await list("runs?limit=1&role=reviewer"))[0]).toMatchObject({ role: "reviewer" });
-    expect([(await list("runs?repo=shop&model=opus")).length, (await list("runs?repo=lint&model=opus")).length]).toEqual([3, 0]);
+    expect([(await list("runs?repo=shop&model_id=opus")).length, (await list("runs?repo=lint&model_id=opus")).length]).toEqual([3, 0]);
   });
 
   test("the sessions read keeps a session by its runs alone, with only the runs kept and their tokens", async () => {
     expect(await list("run-measures/sessions")).toHaveLength(6);
-    expect(await list("run-measures/sessions?model=haiku")).toEqual([]);
+    expect(await list("run-measures/sessions?model_id=haiku")).toEqual([]);
     expect(shown(await list("run-measures/sessions?effort=high"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
-    expect(await list("run-measures/sessions?model=~none")).toEqual([]);
-    expect(shown(await list("run-measures/sessions?model=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
+    expect(await list("run-measures/sessions?model_id=~none")).toEqual([]);
+    expect(shown(await list("run-measures/sessions?model_id=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
     expect(await list("run-measures/sessions?vendor=OpenAI")).toEqual([]);
   });
 
   test("the page offers the values Insights' read answers, filters both tables from the address, and drops a value a higher choice excludes", () => {
     const [opened, old, sessions, excluded] = render([
-      { hash: "#/runs", texts: ["Sessions"], press: ['[data-filter-menu="model"] button', '[data-setting="model"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model"] .tmb-settings-menu-item'] },
-      { hash: "#/runs?model=haiku", texts: ["No runs match these filters", "Model: haiku"], selectors: ['[data-filter-menu="model"] button'] },
-      { hash: "#/runs?list=sessions&model=haiku", texts: ["No sessions match these filters", "Model: haiku"] },
-      { hash: "#/runs?list=sessions&vendor=OpenAI&model=haiku", texts: ["No sessions match these filters"] },
+      { hash: "#/runs", texts: ["Sessions"], press: ['[data-filter-menu="model"] button', '[data-setting="model_id"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model_id"] .tmb-settings-menu-item'] },
+      { hash: "#/runs?model_id=haiku", texts: ["No runs match these filters", "Model ID: haiku"], selectors: ['[data-filter-menu="model"] button'] },
+      { hash: "#/runs?list=sessions&model_id=haiku", texts: ["No sessions match these filters", "Model ID: haiku"] },
+      { hash: "#/runs?list=sessions&family=GPT&model_id=haiku", texts: ["No sessions match these filters"] },
     ]);
-    expect(opened!.found['[data-setting="model"] .tmb-settings-menu-item']).toEqual(["All models", "haiku 1", "opus 6"]);
+    expect(opened!.found['[data-setting="model_id"] .tmb-settings-menu-item']).toEqual(["All model IDs", "haiku 1", "opus 6"]);
     expect(old!.found['[data-filter-menu="model"] button']).toEqual(["haiku"]);
-    expect(old!.reads.some((read) => read.includes("run-list?sort=started_at&order=desc&model=haiku"))).toBe(true);
-    expect(sessions!.reads.some((read) => read.includes("run-measures/sessions?limit=1000&model=haiku"))).toBe(true);
-    expect(excluded!.hash).toBe("#/runs?list=sessions&vendor=OpenAI");
+    expect(old!.reads.some((read) => read.includes("run-list?sort=started_at&order=desc&model_id=haiku"))).toBe(true);
+    expect(sessions!.reads.some((read) => read.includes("run-measures/sessions?limit=1000&model_id=haiku"))).toBe(true);
+    expect(excluded!.hash).toBe("#/runs?list=sessions&family=GPT");
   });
 });
