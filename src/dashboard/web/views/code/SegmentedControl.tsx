@@ -12,7 +12,7 @@ export interface Segment<T extends string> {
 /** In a list's header the group, border and padding included, is as high as the controls beside it, and so is each row of tabs once they wrap. */
 const GROUP = 'tmb-control inline-flex shrink-0 gap-0.5 p-0.5 in-[[data-list-header]]:flex';
 const SEGMENT =
-  'min-h-7 cursor-pointer rounded-inner border px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) in-[[data-list-header]]:min-h-[calc(var(--tmb-bar-control)-0.25rem-2px)] in-[[data-list-header]]:text-[0.8125rem] in-[[data-list-header]]:whitespace-nowrap in-data-[list-header=compact]:px-1 in-data-[list-header=compact]:text-xs';
+  'min-h-7 cursor-pointer rounded-inner border px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) in-[[data-list-header]]:min-h-[calc(var(--tmb-bar-control)-0.25rem-2px)] in-data-[list-header=""]:text-[0.8125rem] in-[[data-list-header]]:whitespace-nowrap in-data-[list-header=compact]:px-1 in-data-[list-header=compact]:text-xs';
 const CHECKED = 'tmb-selected font-semibold text-fg';
 const UNCHECKED = 'border-transparent text-fg-muted hover:text-fg';
 
