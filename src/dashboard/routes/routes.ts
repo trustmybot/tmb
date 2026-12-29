@@ -7,6 +7,7 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { endUserNotice, hearingOf, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
+import type { RepoList } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
@@ -246,7 +247,7 @@ export class DashboardRoutes {
       "/api/gate-decisions": this.read((req) => q.gateDecisions({ search: (param(req, "q") ?? "").trim(), sort: param(req, "sort") ?? "", desc: param(req, "order") !== "asc", offset: offsetOf(req) }, this.repoOf(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.
-      "/api/graph/repos": this.read(() => {
+      "/api/graph/repos": this.read((): RepoList => {
         const repos = workspaceRepos(this.store);
         return { repos: repos === null ? [] : workingRepos(repos) };
       }),
