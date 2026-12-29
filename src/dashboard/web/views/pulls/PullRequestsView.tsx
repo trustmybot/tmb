@@ -6,6 +6,7 @@ import {
   authorOf,
   authorText,
   BILLING_FIELD,
+  billingMark,
   capitalized,
   checksStatus,
   type Column,
@@ -23,7 +24,7 @@ import {
   matchesSearch,
   NO_VALUE,
   paramValues,
-  plannerColumn,
+  PLANNER_COLUMN,
   pullRequestStatus,
   type SortChoice,
   statusLook,
@@ -38,7 +39,7 @@ import {
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { authorMark, billingMark } from '../issues/index.ts';
+import { authorMark } from '../issues/index.ts';
 import { pullRequestName, pullRequestTitle, StatusIcon } from './looks.tsx';
 import { LINKED_NAME, linkedMark, linkedTo, pullRequestRow } from './pullRequestRow.tsx';
 
@@ -76,7 +77,7 @@ export const PULL_REQUEST_SORT_COLUMNS: readonly Column[] = [
   { key: 'state', header: 'State', sortValue: (r) => rank(STATE_ORDER, stateWord(r)) },
   { key: 'title', header: 'Title', sortValue: pullRequestTitle },
   { key: 'url', header: 'Remote', sortValue: pullRequestName },
-  plannerColumn(undefined),
+  PLANNER_COLUMN,
   {
     key: 'author',
     header: 'Author',

@@ -1,6 +1,6 @@
 // What the Tasks page's rows are sorted by, and the orders its Sort menu offers.
-import type { Row } from '../../api/index.ts';
-import { amountColumn, type Column, hasRuns, plannerColumn, PULL_REQUEST_COLUMN, type SortChoice, type TableSort } from '../../shared/index.ts';
+import type { BoundPullRequest, Row } from '../../api/index.ts';
+import { amountColumn, type Column, hasRuns, PLANNER_COLUMN, type SortChoice, type TableSort } from '../../shared/index.ts';
 
 export const TASK_STATES = ['in_progress', 'in_review', 'approved', 'failed', 'done', 'abandoned'] as const;
 
@@ -26,8 +26,8 @@ export const AMOUNT_COLUMN: Column = amountColumn({ title: `What the tokens of t
 export const TASK_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: stateRank },
   { key: 'title', header: 'Title' },
-  { ...plannerColumn(undefined), emptyLast: true },
-  { ...PULL_REQUEST_COLUMN, emptyLast: true },
+  { ...PLANNER_COLUMN, emptyLast: true },
+  { key: 'pull_request', header: 'Pull request', sortValue: (r) => (r['pull_request'] as BoundPullRequest | null | undefined)?.number, emptyLast: true },
   { key: 'kind', header: 'Kind', emptyLast: true },
   { key: 'issue_title', header: 'Issue', emptyLast: true },
   { key: 'branch', header: 'Branch', emptyLast: true },

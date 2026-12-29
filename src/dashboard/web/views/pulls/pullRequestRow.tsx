@@ -2,9 +2,9 @@
 import { GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon, type Icon, IssueOpenedIcon, LinkIcon, TasklistIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { IssueOfPullRequest, Row } from '../../api/index.ts';
-import { authorCell, authorOf, capitalized, checksStatus, hrefFor, listValues, Named, NamedLink, pullRequestStatus, RemoteLink, type RowParts, statusLook, toneClass } from '../../shared/index.ts';
+import { authorCell, authorOf, capitalized, checksStatus, hrefFor, listValues, Named, NamedLink, plannersOf, PlannerTile, pullRequestStatus, RemoteLink, type RowParts, statusLook, toneClass } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
-import { plannerTile, TitleWithLabels } from '../issues/index.ts';
+import { TitleWithLabels } from '../issues/index.ts';
 import { ChecksCell, NOT_READ, pullRequestName, pullRequestTitle } from './looks.tsx';
 
 /** What a pull request can be linked to, by the name of each. */
@@ -90,7 +90,7 @@ export const pullRequestRow = (row: Row): RowParts => ({
   mark: <StateMark row={row} />,
   title: <TitleWithLabels href={hrefFor('pull_request', row['id'])} title={pullRequestTitle(row)} labels={listValues('labels')(row)} />,
   facts: <Facts row={row} />,
-  side: plannerTile(row),
+  side: plannersOf(row).length > 0 && <PlannerTile row={row} />,
   tone: statusLook(pullRequestStatus(row)).tone,
   name: pullRequestTitle(row),
   href: hrefFor('pull_request', row['id']),

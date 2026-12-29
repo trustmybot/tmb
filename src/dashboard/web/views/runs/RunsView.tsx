@@ -6,6 +6,7 @@ import {
   authorName,
   badge,
   BILLING_FIELD,
+  billingMark,
   capitalized,
   type Changing,
   type Column,
@@ -55,7 +56,7 @@ import {
 } from '../../shared/index.ts';
 import { browserTzOffset, Button } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { billingMark, endingMark, hostMark, roleMark, statusMark } from './filterMarks.tsx';
+import { endingMark, hostMark, roleMark, statusMark } from './filterMarks.tsx';
 import { isAgentRun, isRemoteCheck, listedRow, type RunKind, runRow } from './runRow.tsx';
 
 export const GATE_DECISION_COLUMNS: Column[] = [

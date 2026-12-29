@@ -36,8 +36,14 @@ export const ApiMark = (place: Place) => <BillingMark data-api-mark="" shape={cl
 export const LocalMark = (place: Place) => <BillingMark data-local-mark="" shape={computer} {...place} />;
 
 /** The same drawing on its own, as an icon beside a billing's name. */
-export const BillingIcon = ({ billedAs }: { billedAs: 'api' | 'local' }) => (
+const BillingIcon = ({ billedAs }: { billedAs: 'api' | 'local' }) => (
   <svg viewBox="0 0 15 13" width={18} fill="none" aria-hidden="true" focusable="false">
     <Layer shape={billedAs === 'api' ? cloud : computer} colour="var(--tmb-teal)" strokeWidth={LINE} />
   </svg>
 );
+
+/** The billings a chip leaves unmarked; every name but these and Local is an API's. */
+const UNMARKED_BILLINGS: ReadonlySet<string> = new Set(['Subscription', 'Not recorded']);
+
+/** What a billing filter's menu shows beside a billing's name; null for one a chip leaves unmarked. */
+export const billingMark = (billing: string): ReactNode => (UNMARKED_BILLINGS.has(billing) ? null : <BillingIcon billedAs={billing === 'Local' ? 'local' : 'api'} />);

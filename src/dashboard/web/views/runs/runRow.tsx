@@ -16,7 +16,7 @@ import {
   MayComeFrom,
   Named,
   namedAuthor,
-  plannerColumn,
+  PLANNER_COLUMN,
   plannersOf,
   RanOn,
   recorderOf,
@@ -222,8 +222,6 @@ function Facts({ run, isDetailed }: { run: Row; isDetailed: boolean }) {
   );
 }
 
-const PLANNER = plannerColumn(undefined);
-
 /** On a narrow card the planner is its logo alone, its name cut away for the eye, and what the run used stands under the facts. */
 const PLANNER_ROOM = 'w-6.5 overflow-x-clip @min-[40rem]:w-auto @min-[40rem]:overflow-x-visible';
 
@@ -237,7 +235,7 @@ function sideOf(run: Row): ReactNode {
           <Usage run={run} />
         </span>
       )}
-      {isPlanned && <div className={PLANNER_ROOM}>{PLANNER.cell!(run)}</div>}
+      {isPlanned && <div className={PLANNER_ROOM}>{PLANNER_COLUMN.cell!(run)}</div>}
     </>
   );
 }

@@ -2,7 +2,7 @@
 import { MilestoneIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Row } from '../../api/index.ts';
-import { AuthorChip, Avatar, BillingIcon, type FilterField, namedAuthor, NO_VALUE } from '../../shared/index.ts';
+import { AuthorChip, Avatar, type FilterField, namedAuthor, NO_VALUE } from '../../shared/index.ts';
 import { PriorityCircle, StatusInPriority, StatusShape } from './IssueStatusCircle.tsx';
 import { isSyncStatus, SyncShape } from './remote.tsx';
 import { TypeShape } from './TypeIcon.tsx';
@@ -34,7 +34,3 @@ export const milestoneMark = heldBy(() => <MilestoneIcon size={14} aria-hidden="
 export const assigneeMark = heldBy((login) => <Avatar author={login} size="small" />);
 export const authorMark = heldBy((author) => <AuthorChip author={namedAuthor(author)} />);
 export const syncMark: MarkOf = (status) => (isSyncStatus(status) ? <SyncShape status={status} /> : null);
-
-/** The billings a chip leaves unmarked; every name but these and Local is an API's. */
-const UNMARKED_BILLINGS: ReadonlySet<string> = new Set(['Subscription', 'Not recorded']);
-export const billingMark: MarkOf = (billing) => (UNMARKED_BILLINGS.has(billing) ? null : <BillingIcon billedAs={billing === 'Local' ? 'local' : 'api'} />);

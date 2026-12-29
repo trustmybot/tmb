@@ -208,7 +208,7 @@ function compareAmounts(a: Row, b: Row): number {
 }
 
 /** An Amount column, whose heading explains the sources, a row with no amount of tmb's own last in both directions. */
-export const amountColumn = ({ title, ...more }: Pick<Column, 'cell' | 'hideBelow'> & { title: string }): Column => ({
+export const amountColumn = ({ title, ...more }: Pick<Column, 'cell'> & { title: string }): Column => ({
   key: 'amount',
   header: 'Amount',
   align: 'end',

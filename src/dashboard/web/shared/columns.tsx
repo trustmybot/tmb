@@ -30,15 +30,6 @@ export function hrefFor(kind: EntityKind, id: unknown): string {
 /** A row's author. */
 export const authorCell = (r: Row) => <AuthorCell author={authorOf(r)} />;
 
-export const entityLink = (kind: EntityKind, idKey: string, labelKey: string = idKey) => (r: Row) =>
-  r[idKey] === null || r[idKey] === undefined || r[idKey] === '' ? (
-    <span className="text-fg-muted">—</span>
-  ) : (
-    <a href={hrefFor(kind, r[idKey])} className={ENTITY_LINK} onClick={(e) => e.stopPropagation()}>
-      {String(r[labelKey] ?? '')}
-    </a>
-  );
-
 export function Sha({ sha }: { sha: unknown }) {
   const full = sha === null || sha === undefined ? '' : String(sha);
   if (!full) return <span className="text-fg-muted">—</span>;
@@ -124,19 +115,17 @@ const hostCell = (r: Row) => {
   return host ? <AppName host={host} /> : MUTED_DASH;
 };
 
-export const TASK_TITLE_COLUMN: Column = { key: 'task_title', header: 'Task', cell: entityLink('task', 'task_id', 'task_title'), truncate: true };
-
+/** An agent run's facts, as a task's timeline lists them. */
 export const RUN_COLUMNS: Column[] = [
   { key: 'role', header: 'Role', cell: (r) => <AuthorCell author={runAuthor(r)} /> },
   { key: 'outcome', header: 'Status', cell: endedBadge('outcome', 'ended') },
-  TASK_TITLE_COLUMN,
-  { key: 'host', header: 'Host', cell: hostCell, hideBelow: 'md' },
+  { key: 'host', header: 'Host', cell: hostCell },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
-  { key: 'ended_at', header: 'Ended', cell: time('ended_at'), hideBelow: 'sm' },
-  { key: 'model', header: 'Model', cell: runModelCell, truncate: true, hideBelow: 'sm' },
-  { key: 'runner', header: 'Runner', cell: textCell('runner'), truncate: true, hideBelow: 'md' },
+  { key: 'ended_at', header: 'Ended', cell: time('ended_at') },
+  { key: 'model', header: 'Model', cell: runModelCell },
+  { key: 'runner', header: 'Runner', cell: textCell('runner') },
   { key: 'tokens', header: 'Tokens', cell: runTokensCell },
-  { key: 'duration', header: 'Duration', cell: runDurationCell, hideBelow: 'sm' },
-  { key: 'tool_calls', header: 'Tool calls', cell: (r) => (typeof r['tool_calls'] === 'number' ? count(r['tool_calls']) : MUTED_DASH), hideBelow: 'md' },
-  { key: 'stop_cause', header: 'Stop cause', cell: textCell('stop_cause'), hideBelow: 'md' },
+  { key: 'duration', header: 'Duration', cell: runDurationCell },
+  { key: 'tool_calls', header: 'Tool calls', cell: (r) => (typeof r['tool_calls'] === 'number' ? count(r['tool_calls']) : MUTED_DASH) },
+  { key: 'stop_cause', header: 'Stop cause', cell: textCell('stop_cause') },
 ];

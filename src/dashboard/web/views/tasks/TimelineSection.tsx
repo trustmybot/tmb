@@ -10,7 +10,6 @@ import { agentTime, panelReportName, taskTimeline, type TimelineEntry } from './
 const OUTPUT_LINES = 20;
 /** A review's verdict under the status whose word a reader knows. */
 const VERDICT_STATUS: Record<string, string> = { pass: 'passed', fail: 'failed' };
-const RUN_DETAILS = RUN_COLUMNS.filter((c) => c.key !== 'task_title');
 
 const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -45,7 +44,7 @@ const RunsLink = ({ id, children }: { id: unknown; children: string }) => (
 /** A run's facts, its amount after its tokens when it has a figure or a gap to explain. */
 function runDetails(run: Row): ComponentProps<typeof DescriptionList>['items'] {
   const amount = amountOf(run);
-  return RUN_DETAILS.flatMap((c) => {
+  return RUN_COLUMNS.flatMap((c) => {
     if (c.key !== 'tokens') return [{ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }];
     const tokens = { term: c.header, detail: <UsageBreakdown usage={runUsage(run)} /> };
     return isExplained(amount) ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} cost={run['cost']} /> }] : [tokens];

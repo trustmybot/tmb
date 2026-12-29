@@ -1,9 +1,8 @@
 // A task's delivery as every page shows it: its one pull request by number and state, or that it is in none yet.
 import { GitPullRequestIcon } from '@primer/octicons-react';
-import type { BoundPullRequest, Row, WorkDelivery } from '../api/index.ts';
+import type { BoundPullRequest, WorkDelivery } from '../api/index.ts';
 import { Badge } from './Badge.tsx';
 import { ENTITY_LINK, hrefFor } from './columns.tsx';
-import type { Column } from './DataTable.tsx';
 import { PullRequestLink, pullRequestName, pullRequestStatus } from './remoteChecks.tsx';
 import { taskCount } from './taskWords.ts';
 
@@ -58,16 +57,3 @@ export const ReviewedDelivery = ({ delivery }: { delivery: WorkDelivery }) => (
     </span>
   </>
 );
-
-const pullRequestOf = (task: Row) => (task['pull_request'] ?? null) as BoundPullRequest | null;
-
-export const PULL_REQUEST_COLUMN: Column = {
-  key: 'pull_request',
-  header: 'Pull request',
-  sortValue: (task) => pullRequestOf(task)?.number,
-  cell: (task) => (
-    <span className="block w-32 text-xs whitespace-normal">
-      <TaskPullRequest pullRequest={pullRequestOf(task)} />
-    </span>
-  ),
-};

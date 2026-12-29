@@ -1,17 +1,13 @@
 // An issue as a row of the Issues page's list: its title and labels first and its other facts quieter below.
 import { MilestoneIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { authorCell, authorOf, Avatar, ENTITY_LINK, hrefFor, listValues, Named, plannerColumn, plannersOf, type RowParts, statusLook, type TableSort, type Tone } from '../../shared/index.ts';
+import { authorCell, authorOf, Avatar, ENTITY_LINK, hrefFor, listValues, Named, plannersOf, PlannerTile, type RowParts, statusLook, type TableSort, type Tone } from '../../shared/index.ts';
 import { Label, RelativeTime } from '../../ui/index.ts';
 import { SubIssues, TaskCount } from './issueColumns.tsx';
 import { IssueStatusCircle } from './IssueStatusCircle.tsx';
 import { STARTED_CATEGORY } from './issueWords.ts';
 import { RemoteIssue, SyncMark } from './remote.tsx';
 import { TypeIcon } from './TypeIcon.tsx';
-
-/** Room for the logo's tile alone: the name after it is cut away for the eye, and stays on hover and for a screen reader. */
-const TILE_ONLY = 'w-6.5 overflow-x-clip';
-const PLANNER = plannerColumn(undefined);
 
 /** Lets a label longer than a narrow row wrap inside its chip. */
 const WHOLE_LABEL = 'inline-flex max-w-full align-middle *:h-auto *:min-h-5 *:whitespace-normal *:wrap-anywhere';
@@ -85,17 +81,13 @@ function Facts({ issue, sort }: { issue: Row; sort: TableSort | null }) {
   );
 }
 
-/** The planner behind a row as the logo alone, named; null with none. */
-export const plannerTile = (row: Row) => (plannersOf(row).length > 0 ? <div className={TILE_ONLY}>{PLANNER.cell!(row)}</div> : null);
-
 /** The planner and the assignees, or null with neither. */
 function peopleOf(issue: Row) {
   const assignees = listValues('assignees')(issue);
-  const planner = plannerTile(issue);
-  if (planner === null && assignees.length === 0) return null;
+  if (plannersOf(issue).length === 0 && assignees.length === 0) return null;
   return (
     <>
-      {planner}
+      <PlannerTile row={issue} />
       {assignees.map((login) => (
         <Named key={login} name={`Assigned to ${login}`} data-issue-assignee={login}>
           <Avatar author={login} size="small" />

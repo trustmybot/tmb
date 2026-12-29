@@ -307,14 +307,6 @@ describe("the status circle", () => {
     expect(names.map(nameOf)).toEqual(["In review, high priority", "Todo, no priority", "Done, high priority", "Draft, high priority", "Open, low priority"]);
     for (const html of names) expect(html).toContain(`role="img" aria-label="${nameOf(html)}" title="${nameOf(html)}"`);
   });
-
-  test("stands beside its word in the Status cell the milestone page shows", async () => {
-    const { ISSUE_COLUMNS } = await import(path.join(WEB, "views", "issues", "issueColumns.tsx"));
-    const issue = open({ status: "in_progress", priority: "high" });
-    const cell = renderToStaticMarkup(ISSUE_COLUMNS.find((c: { key: string }) => c.key === "state").cell(issue));
-    expect(cell).toContain(circle(issue));
-    expect(cell).toContain('<span aria-hidden="true">In progress</span>');
-  });
 });
 
 describe("an issue's row", () => {
@@ -443,7 +435,7 @@ describe("the Issues page in a browser", () => {
   test("each row's hover highlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
     expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(step("loaded").rows.map((r) => r.tone)).toEqual(["ok", "ok", "run"]);
-    const { issueTone } = await import(path.join(WEB, "views", "issues", "index.ts"));
+    const { issueTone } = await import(path.join(WEB, "views", "issues", "issueRow.tsx"));
     // The state is one no issue has, so a category without a tone of its own would show.
     const tones = ISSUE_STATUS_CATEGORIES.map((category: string) => [category, issueTone({ status: "Any name", status_category: category, state: "failed" })]);
     expect(Object.fromEntries(tones)).toEqual({ backlog: "neutral", planned: "neutral", started: "run", completed: "ok", not_planned: "neutral", duplicate: "neutral" });

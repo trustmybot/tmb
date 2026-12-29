@@ -1,5 +1,4 @@
-// The agent runs table's columns: the run's Status beside its Role, so it is in view
-// without sideways scroll, and every column kept.
+// An agent run's facts: those a task's timeline lists, in their order, and those its row says on Overview.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { ReactElement } from "react";
@@ -11,13 +10,12 @@ setDefaultTimeout(30_000);
 // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
 const COLUMNS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "columns.tsx");
 
-describe("the agent runs table", () => {
-  test("puts Status second, right after Role, and keeps all 12 columns in their order otherwise", async () => {
+describe("a run in a task's timeline", () => {
+  test("has its Status right after its Role, and names no task, which the page does", async () => {
     const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: Array<{ key: string; header: string }> };
     expect(RUN_COLUMNS.map((c) => c.header)).toEqual([
       "Role",
       "Status",
-      "Task",
       "Host",
       "Started",
       "Ended",

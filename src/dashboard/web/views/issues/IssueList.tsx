@@ -5,6 +5,7 @@ import {
   applyFilters,
   authorName,
   BILLING_FIELD,
+  billingMark,
   type Changing,
   FilteredEmpty,
   type FilterField,
@@ -37,7 +38,7 @@ import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { batchButtons } from './batchButtons.tsx';
 import { changeWords, withChanges } from './collected.ts';
-import { assigneeMark, authorMark, billingMark, milestoneMark, priorityMark, statusAndPriorityMark, statusMark, syncMark, typeMark } from './filterMarks.tsx';
+import { assigneeMark, authorMark, milestoneMark, priorityMark, statusAndPriorityMark, statusMark, syncMark, typeMark } from './filterMarks.tsx';
 import { ISSUE_LIST_COLUMNS } from './issueColumns.tsx';
 import { issueRow } from './issueRow.tsx';
 import { PriorityIcon, StatusAndPriorityIcon } from './IssueStatusCircle.tsx';
