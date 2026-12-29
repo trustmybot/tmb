@@ -12,6 +12,8 @@ type Building = { id: string; at: number };
 const POLL_MS = 200;
 /** How long one build may hold up a waiting call. */
 const WAIT_LIMIT_MS = 15 * MINUTE_MS;
+/** How old a build may grow before others stop counting on it and build themselves: it may hang while its process lives. */
+const BUILD_LIMIT_MS = 30 * MINUTE_MS;
 
 const lockOf = (graphFile: string): string => `${graphFile}.build.lock`;
 
@@ -24,19 +26,28 @@ function buildingOf(holder: LockHolder | null): Building | null {
   }
 }
 
+const waitedTooLong = (repo: string | null): GraphUnusable =>
+  new GraphUnusable(
+    repo,
+    `a build of it has been going on for ${WAIT_LIMIT_MS / MINUTE_MS} minutes`,
+    `try again later, once that build has ended or is ${BUILD_LIMIT_MS / MINUTE_MS} minutes old`,
+  );
+
 /**
- * Runs `build` as the only build of the repo's graph file, once any other has ended; one whose process is gone holds
- * nobody up. Throws GraphUnusable when the wait passes its limit.
+ * Runs `build` as the only build of the repo's graph file, once any other has ended; one whose process is gone, or
+ * that is past its limit, holds nobody up. Throws GraphUnusable when the wait passes its limit.
  */
 export async function whileOnlyBuild<T>(projectDir: string, repo: string | null, build: () => Promise<T>): Promise<T> {
   const lock = lockOf(graphDbPath(projectDir, repo));
   const began = Date.now();
   let checked: string | undefined;
-  /** Whether a live process id is no longer the build's: another program has it now. */
+  /** Whether a live process id is no longer the build's: another program has it now, or the build is past its limit. */
   const left = (holder: LockHolder): boolean => {
     const building = buildingOf(holder);
+    if (building === null) return false;
+    if (Date.now() > building.at + BUILD_LIMIT_MS) return true;
     // Asked of the OS once per build: an id given away later is seen as ended first.
-    if (building === null || building.id === checked) return false;
+    if (building.id === checked) return false;
     const started = processStartedAt(holder.pid);
     if (started !== null && started > building.at + START_ROUNDING_MS) return true;
     checked = building.id;
@@ -49,24 +60,44 @@ export async function whileOnlyBuild<T>(projectDir: string, repo: string | null,
       try {
         return await build();
       } finally {
+        // A build past its limit may have lost the lock to another.
         if (buildingOf(readLock(lock))?.id === id) release();
       }
     }
     // The wait's own start bounds it too, however many builds follow each other meanwhile.
     const rest = Math.min(began, buildingOf(readLock(lock))?.at ?? began) + WAIT_LIMIT_MS - Date.now();
-    if (rest <= 0) throw new GraphUnusable(repo, `another process has been building it for ${WAIT_LIMIT_MS / MINUTE_MS} minutes`, "try again later, once that build has ended");
+    if (rest <= 0) throw waitedTooLong(repo);
     await Bun.sleep(Math.min(POLL_MS, rest));
   }
 }
 
-const sharedBuilds = new Map<string, Promise<unknown>>();
+type SharedBuild = { at: number; outcome: Promise<unknown> };
 
-/** The outcome of `build` for every call in this process that asks for the same layer at the same commit while it runs, a failure too. */
+const sharedBuilds = new Map<string, SharedBuild>();
+
+/**
+ * The outcome of `build` for every call in this process that asks for the same layer at the same commit while it runs,
+ * a failure too. A call that joins it throws GraphUnusable once the build passes the wait limit; the call that runs it
+ * waits to its end. A build past its own limit is not joined: the next call runs its own.
+ */
 export function shareBuild<T>(projectDir: string, repo: string | null, layer: string, commit: string, strategy: string, build: () => Promise<T>): Promise<T> {
   const key = JSON.stringify([graphDbPath(projectDir, repo), layer, commit, strategy]);
-  const running = sharedBuilds.get(key) as Promise<T> | undefined;
-  if (running !== undefined) return running;
-  const started = build().finally(() => sharedBuilds.delete(key));
-  sharedBuilds.set(key, started);
-  return started;
+  const running = sharedBuilds.get(key);
+  if (running !== undefined && Date.now() <= running.at + BUILD_LIMIT_MS) return joinBuild(running, repo) as Promise<T>;
+  const at = Date.now();
+  const outcome = build().finally(() => {
+    if (sharedBuilds.get(key)?.outcome === outcome) sharedBuilds.delete(key);
+  });
+  sharedBuilds.set(key, { at, outcome });
+  return outcome;
+}
+
+async function joinBuild({ at, outcome }: SharedBuild, repo: string | null): Promise<unknown> {
+  const limit = Promise.withResolvers<never>();
+  const timer = setTimeout(() => limit.reject(waitedTooLong(repo)), at + WAIT_LIMIT_MS - Date.now());
+  try {
+    return await Promise.race([outcome, limit.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

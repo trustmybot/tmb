@@ -80,6 +80,27 @@ function slowBuilds(fails: () => boolean = () => false) {
   return () => spy.mock.calls.length;
 }
 
+/** Holds each build from here on until its turn in `letGo` is called; `reached(n)` waits until the nth has begun. */
+function heldBuilds() {
+  const build = graph.buildLayer;
+  const letGo: (() => void)[] = [];
+  const spy = spyOn(graph, "buildLayer").mockImplementation(async (...given) => {
+    await new Promise<void>((resolve) => letGo.push(resolve));
+    return build(...given);
+  });
+  undo.push(() => spy.mockRestore());
+  const reached = async (n: number) => {
+    while (letGo.length < n) await Bun.sleep(10);
+  };
+  return { letGo, reached };
+}
+
+function moveClock(ms: number) {
+  const now = Date.now;
+  const spy = spyOn(Date, "now").mockImplementation(() => now() + ms);
+  undo.push(() => spy.mockRestore());
+}
+
 describe("lookups at once in one process", () => {
   test("of an outdated graph run one build, and all answer from the newest commit", async () => {
     moveBaseBranch();
@@ -102,6 +123,46 @@ describe("lookups at once in one process", () => {
     failing = false;
     expect((await read()).commit).toBe(head());
     expect(builds()).toBe(2);
+  });
+
+  test("are refused once the build they share passes the wait limit, and the build goes on", async () => {
+    moveBaseBranch();
+    const { letGo, reached } = heldBuilds();
+    const first = read();
+    await reached(1);
+    moveClock(15 * MINUTE - 500);
+    const refused = await read().catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(GraphUnusable);
+    expect((refused as GraphUnusable).message).toContain("a build of it has been going on for 15 minutes");
+    expect((refused as GraphUnusable).message).not.toContain("another process");
+
+    letGo[0]!();
+    expect((await first).commit).toBe(head());
+    expect(letGo).toHaveLength(1);
+  });
+
+  test("do not join a build over 30 minutes old, whose end leaves the new one to join", async () => {
+    moveBaseBranch();
+    const { letGo, reached } = heldBuilds();
+    const old = read();
+    await reached(1);
+    moveClock(31 * MINUTE);
+    const second = read();
+    await reached(2);
+
+    letGo[0]!();
+    expect((await old).commit).toBe(head());
+    expect(existsSync(lock())).toBe(true);
+    // Behind again, so that the next lookup needs a build.
+    const db = graph.openGraphDb(project);
+    db.run("UPDATE layers SET commit_sha = ? WHERE layer = 'base'", [indexed]);
+    db.close();
+    const third = read();
+    await Bun.sleep(300);
+    letGo[1]!();
+    expect((await Promise.all([second, third])).map(({ commit, from }) => ({ commit, from }))).toEqual(Array(2).fill({ commit: head(), from: indexed }));
+    expect(letGo).toHaveLength(2);
+    expect(existsSync(lock())).toBe(false);
   });
 });
 
@@ -136,6 +197,15 @@ describe("the lock of another build", () => {
     expect(existsSync(lock())).toBe(false);
   });
 
+  test("is taken over once its build began over 30 minutes ago, though its process lives", async () => {
+    moveBaseBranch();
+    const started = spyOn(platform, "processStartedAt").mockReturnValue(null);
+    undo.push(() => started.mockRestore());
+    lockBy(process.pid, 30 * MINUTE + 1_000);
+    expect((await read()).commit).toBe(head());
+    expect(existsSync(lock())).toBe(false);
+  });
+
   test("ends the wait at its limit with a refusal, and stays", async () => {
     moveBaseBranch();
     const started = spyOn(platform, "processStartedAt").mockReturnValue(null);
@@ -144,7 +214,7 @@ describe("the lock of another build", () => {
     const builds = slowBuilds();
     const refused = await read().catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(GraphUnusable);
-    expect((refused as GraphUnusable).message).toContain("another process has been building it for 15 minutes");
+    expect((refused as GraphUnusable).message).toContain("a build of it has been going on for 15 minutes");
     expect((refused as GraphUnusable).message).toContain("try again later");
     expect(builds()).toBe(0);
     expect(existsSync(lock())).toBe(true);
@@ -179,5 +249,17 @@ describe("the lock of another build", () => {
     await indexing;
     expect(builds()).toBe(1);
     expect(existsSync(lock())).toBe(false);
+  });
+
+  test("holds up an index, which then builds the commit the base branch moved to meanwhile", async () => {
+    lockBy(process.pid);
+    const indexing = indexProject(project, store, { rebuild: false });
+    await Bun.sleep(300);
+    moveBaseBranch();
+    rmSync(lock());
+    await indexing;
+    const builds = slowBuilds();
+    expect(await read()).toEqual({ commit: head(), from: null, functions: ["hello", "other"] });
+    expect(builds()).toBe(0);
   });
 });

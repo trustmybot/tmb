@@ -424,14 +424,16 @@ export async function indexProject(
 ): Promise<BuildStats & { baseBranch: string; repo: string | null }> {
   const repo = options.repo ?? resolveRepo(store, projectDir, undefined);
   const baseBranch = baseBranchOf(repo);
-  const commit = currentBaseCommit(repo.dir, baseBranch);
+  // Refused before the open, which makes the graph's file.
+  currentBaseCommit(repo.dir, baseBranch);
   const db = openUsableGraph(projectDir, repo.name);
   try {
     const stats = await whileOnlyBuild(projectDir, repo.name, () => {
       const newer = leftToNewerReader(layerRow(db, BASE_LAYER));
       if (newer !== null) throw new LeftToNewerReader(repo.name, baseBranch, newer.commit_sha);
       if (options.rebuild) db.run("DELETE FROM parsed");
-      return buildLayer(db, repo.dir, commit, BASE_LAYER, {
+      // Read once the lock is held, as the branch may move while this waits.
+      return buildLayer(db, repo.dir, currentBaseCommit(repo.dir, baseBranch), BASE_LAYER, {
         force: true,
         strategy: resolutionStrategyOf(readSettings(store), repo.name),
         ...(options.installTools === true ? { installTools: true } : {}),
