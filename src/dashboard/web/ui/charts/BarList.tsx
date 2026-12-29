@@ -100,7 +100,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
           const whiskerY = top + BAR_TOP + BAR_HEIGHT + WHISKER_LINE / 2;
           const linked = item.link !== undefined && item.value > 0;
           const name = (
-            <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href || linked ? ' underline' : ''}`}>
+            <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href || linked ? ' underline [a:is(:hover,:focus-visible)_&]:no-underline' : ''}`}>
               {shown !== item.label && <title>{item.label}</title>}
               {shown}
             </text>

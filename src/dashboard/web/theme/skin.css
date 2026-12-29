@@ -84,6 +84,7 @@
   --tmb-teal: light-dark(#0d9488, #2dd4bf);
   --tmb-bg: light-dark(#edf6f3, #070b10);
   --tmb-surface: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.05));
+  --tmb-soft-highlight: rgb(from var(--tmb-teal) r g b / 17%);
   --tmb-surface-hover: light-dark(rgb(255 255 255 / 0.78), rgb(255 255 255 / 0.075));
   --tmb-surface-muted: light-dark(rgb(12 60 54 / 0.04), rgb(255 255 255 / 0.035));
   --tmb-chrome: light-dark(rgb(255 255 255 / 0.55), rgb(16 24 30 / 0.55));
@@ -1424,7 +1425,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     padding: 0;
   }
 
-  /* On a list's header bar the search and the tabs are plain: no box at rest, a soft surface under the pointer or the focus. */
+  /* On a list's header bar the search is plain: no box at rest, a soft surface under the pointer or the focus. */
   [data-list-header] .tmb-search-slot .tmb-search {
     height: var(--tmb-bar-control);
     padding: 0;
@@ -1443,42 +1444,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   [data-list-header] .tmb-search button:focus-visible {
     background-color: var(--control-transparent-bgColor-hover);
-  }
-  .tmb-bar-tab {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-height: var(--tmb-bar-control);
-    padding-inline: 0.5rem;
-    border-radius: var(--radius-chip);
-    font-size: 0.8125rem;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: color 0.2s, background-color 0.2s;
-  }
-  .tmb-bar-tab:hover,
-  .tmb-bar-tab:focus-visible {
-    background-color: var(--control-transparent-bgColor-hover);
-  }
-  .tmb-bar-tab:focus-visible {
-    outline: 2px solid var(--tmb-teal);
-    outline-offset: -2px;
-  }
-  .tmb-bar-tab-open::after {
-    content: "";
-    position: absolute;
-    inset-inline: 0.25rem;
-    bottom: calc(-1px - var(--tmb-bar-pad));
-    border-bottom: 2px solid var(--tmb-teal);
-  }
-  [data-list-header][data-stacked] .tmb-bar-tab-open::after {
-    bottom: -2px;
-  }
-  [data-list-header="compact"] .tmb-bar-tab {
-    gap: 0.25rem;
-    padding-inline: 0.25rem;
-    font-size: 0.75rem;
   }
   .tmb-search-back {
     aspect-ratio: 1;
@@ -1522,12 +1487,25 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-decoration-color: rgb(from var(--tmb-teal) r g b / 55%);
     text-decoration-thickness: 1px;
     text-underline-offset: 0.2em;
-    transition: text-decoration-color 0.2s;
+    transition: background-color 0.2s, box-shadow 0.2s;
   }
-  .tmb-link:hover,
-  .tmb-link:focus-visible {
-    text-decoration-color: var(--tmb-teal);
-    text-decoration-thickness: 2px;
+  /* Glass behind the words of what is pointed at or focused, in place of an underline. A plain link needs none
+     inside a card or row that lights up itself. */
+  .tmb-link:is(:hover, :focus-visible),
+  .tmb-soft-highlight:is(:hover, :focus-visible),
+  .tmb-plain-link:is(:hover, :focus-visible):not(:where([data-hover-highlight-host], .tmb-row-hover, .group\/row) *) {
+    border-radius: var(--radius-chip);
+    background-color: var(--tmb-soft-highlight);
+    box-shadow: 0 0 0 2px var(--tmb-soft-highlight);
+    text-decoration-line: none;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .tmb-link:hover:not(:focus-visible),
+  .tmb-soft-highlight:hover:not(:focus-visible),
+  .tmb-plain-link:hover:not(:focus-visible, :where([data-hover-highlight-host], .tmb-row-hover, .group\/row) *) {
+    outline: 1px solid rgb(from var(--tmb-teal) r g b / 42%);
+    outline-offset: 2px;
   }
 
   .tmb-scrollspy {

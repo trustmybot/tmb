@@ -163,7 +163,7 @@ function PricedAmount({ amount, cost }: { amount: ShownAmount; cost: unknown }) 
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setPlace(open ? null : panelPlace(button.current!.getBoundingClientRect()))}
-        className="cursor-pointer rounded-sm text-right [&_span]:underline [&_span]:decoration-dotted [&_span]:underline-offset-4 hover:[&_span]:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)"
+        className="tmb-soft-highlight cursor-pointer rounded-sm text-right [&_span]:underline [&_span]:decoration-dotted [&_span]:underline-offset-4 hover:[&_span]:no-underline focus-visible:[&_span]:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)"
       >
         {hasFigure(amount) ? <RunAmount amount={amount} stacked /> : NOT_PRICED}
       </button>

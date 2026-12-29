@@ -130,7 +130,7 @@ export function IssueList({ rows, pins, actions, account = null, changing }: { r
               rows={searched}
               searchLabel="Search issues"
               searchPlaceholder="Search by title, label, milestone or id"
-              tabs={<SegmentedControl data-tour="issue-tabs" look="plain" label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />}
+              tabs={<SegmentedControl data-tour="issue-tabs" label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />}
               sort={{ choices: ISSUE_SORTS, sort, columns: ISSUE_LIST_COLUMNS }}
               actions={actions}
               {...selecting.header}

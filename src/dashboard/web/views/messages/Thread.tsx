@@ -6,7 +6,7 @@ import { Markdown } from '../../ui/index.ts';
 import { hearsWords, MessageTime, PartyName, SessionList, stateLook, ThreadParties, ThreadState, threadTitle } from './looks.tsx';
 import { MessageFrame } from './MessageFrame.tsx';
 
-const LINK = `${ENTITY_LINK} underline`;
+const LINK = `${ENTITY_LINK} tmb-link`;
 
 /** What happened to a message, in words after the name of who did it, with the icon of the state it left; a handover has its own. */
 const EVENT: Record<MessageEvent['kind'], { icon: Icon; words: (event: MessageEvent) => ReactNode }> = {

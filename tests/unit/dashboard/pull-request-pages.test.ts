@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type PullRequestRow, RecordQueries } from "../../../src/dashboard/record/index.ts";
@@ -14,7 +15,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
-const { matchesPullRequest, PULL_REQUEST_FILTERS, PULL_REQUEST_SORT_COLUMNS, PULL_REQUEST_SORTS, PULL_REQUEST_TABS } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
+const { matchesPullRequest, PULL_REQUEST_FILTERS, PULL_REQUEST_SORT_COLUMNS, PULL_REQUEST_SORTS, PULL_REQUEST_TABS, PullRequestList } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
 const { pullRequestRow } = await import(path.join(VIEWS, "pulls", "pullRequestRow.tsx"));
 const { PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
 const { TimelineSection } = await import(path.join(VIEWS, "tasks", "TimelineSection.tsx"));
@@ -104,6 +105,16 @@ describe("the Pull Requests list", () => {
       ["o/r#14", ["Closed"], null, []],
       ["o/r#15", ["Open"], null, [["unread", "Not read yet"]]],
     ]);
+  });
+
+  test("its tabs are the button group with the selected one highlighted, plain counts and nothing in the head underlined", () => {
+    const client = new QueryClient();
+    const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(PullRequestList, { rows: queries.pullRequests(), account: undefined })));
+    const head = /<header[^>]*data-list-header[^]*?<\/header>/.exec(markup)![0];
+    expect(head).toMatch(/<div role="radiogroup" aria-label="Pull requests by state" class="tmb-control /);
+    const tabs = [...head.matchAll(/<button[^>]*role="radio"[^>]*class="([^"]*)"[^>]*>([^]*?)<\/button>/g)].map(([, classes, inside]) => [inside, classes!.split(" ").includes("tmb-selected")]);
+    expect(tabs).toEqual([["All 5", true], ["Open 2", false], ["Draft 1", false], ["Merged 1", false], ["Closed 1", false]]);
+    expect(head).not.toMatch(/(?<!no-)underline/);
   });
 
   test("marks each state with GitHub's icon for it, in the colour of its tone", () => {

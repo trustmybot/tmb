@@ -689,3 +689,30 @@ describe("a word's help and the product tour", () => {
     }
   });
 });
+
+/** Each class that draws or restyles an underline on hover or focus, such as `hover:underline` or `group-hover:[&_span]:decoration-solid`. */
+const underlinesWhenPointedAt = (text: string) => text.match(/[^\s'"`]*(?:hover|focus)[^\s'"`]*:(?:underline|decoration-)[^\s'"`]*/g) ?? [];
+
+describe("a link that is pointed at or focused", () => {
+  test("the check reads each form of a hover or focus underline, and no class that takes one away", () => {
+    expect(underlinesWhenPointedAt('"text-fg hover:underline focus-visible:underline"')).toEqual(["hover:underline", "focus-visible:underline"]);
+    expect(underlinesWhenPointedAt("'group-hover:underline hover:[&_span]:decoration-solid'")).toEqual(["group-hover:underline", "hover:[&_span]:decoration-solid"]);
+    expect(underlinesWhenPointedAt("'underline hover:no-underline hover:text-fg'")).toEqual([]);
+  });
+
+  test("no source of the dashboard's pages holds a hover or focus underline class", () => {
+    const sources = readdirSync(WEB, { recursive: true, encoding: "utf8" }).filter((file) => /\.(tsx?|css|html)$/.test(file));
+    expect(sources.length).toBeGreaterThan(0);
+    expect(sources.flatMap((file) => underlinesWhenPointedAt(readFileSync(path.join(WEB, file), "utf8")).map((found) => `${file}: ${found}`))).toEqual([]);
+  });
+
+  test("the skin has one highlight for it, which takes the line at rest away, and none of its hover or focus rules draws a line", () => {
+    const rules = [...SKIN.replaceAll(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
+    const pointedAt = rules.filter(({ selector }) => /:hover|:focus/.test(selector));
+    expect(pointedAt.filter(({ body }) => /text-decoration[^;]*(?:underline|solid)/.test(body))).toEqual([]);
+    const highlights = pointedAt.filter(({ body }) => body.includes("background-color: var(--tmb-soft-highlight)"));
+    expect(highlights).toHaveLength(1);
+    for (const link of [".tmb-link:is(", ".tmb-soft-highlight:is(", ".tmb-plain-link:is("]) expect(highlights[0]!.selector).toContain(link);
+    expect(highlights[0]!.body).toContain("text-decoration-line: none;");
+  });
+});

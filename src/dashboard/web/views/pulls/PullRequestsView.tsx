@@ -147,7 +147,7 @@ export function PullRequestList({ rows, account = null }: { rows: Row[]; account
             rows={searched}
             searchLabel="Search pull requests"
             searchPlaceholder="Search by title, repo, number, author, label or task"
-            tabs={<SegmentedControl look="plain" label="Pull requests by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [PULL_REQUEST_TABS.key]: paramValues(PULL_REQUEST_TABS, [next]) })} />}
+            tabs={<SegmentedControl label="Pull requests by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [PULL_REQUEST_TABS.key]: paramValues(PULL_REQUEST_TABS, [next]) })} />}
             sort={{ choices: PULL_REQUEST_SORTS, sort, columns: PULL_REQUEST_SORT_COLUMNS }}
           />
         }

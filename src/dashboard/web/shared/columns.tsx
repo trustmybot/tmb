@@ -14,7 +14,7 @@ export const badge = (key: string) => (r: Row) => <Badge value={r[key]} />;
 export const time = (key: string) => (r: Row) => <span className="text-fg-muted"><RelativeTime value={r[key]} /></span>;
 
 export const ENTITY_LINK =
-  'rounded-sm text-inherit hover:text-accent hover:underline focus-visible:text-accent focus-visible:underline focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
+  'tmb-plain-link rounded-sm text-inherit hover:text-accent focus-visible:text-accent focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
 
 export type EntityKind = 'task' | 'issue' | 'pull_request';
 

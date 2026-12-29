@@ -23,7 +23,7 @@ function IssueRows({ issues }: { issues: Row[] }) {
         <BoxRow key={String(i['id'])} data-issue={String(i['id'])} className="flex gap-2 tmb-row-hover">
           <OPEN.icon size={16} className={`mt-0.5 shrink-0 ${toneClass(OPEN.tone)} text-(--tone-text)`} aria-label="Open issue" />
           <span className="min-w-0">
-            <a href={hrefFor('issue', i['id'])} className="block break-words font-semibold text-fg hover:text-accent hover:underline">
+            <a href={hrefFor('issue', i['id'])} className="block break-words font-semibold text-fg hover:text-accent">
               {String(i['title'] ?? '')}
             </a>
             <span className="block text-xs text-fg-muted">

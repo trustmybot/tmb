@@ -38,7 +38,7 @@ export function GraphFooter({ data }: { data: Base }) {
   );
 }
 
-export const LINK = 'text-fg-link hover:underline';
+export const LINK = 'tmb-plain-link text-fg-link';
 
 type Crumb = { key: string; name: string; title?: string; href: string };
 

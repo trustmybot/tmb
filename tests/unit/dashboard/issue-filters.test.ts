@@ -511,23 +511,27 @@ describe("the Issues page in a browser", () => {
     expect([loaded.above, loaded.chips, loaded.more]).toEqual([0, 0, null]);
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.tabs).toEqual([
-      { text: "Open 3", checked: "true", bold: true, underlined: true },
-      { text: "Active 1", checked: "false", bold: false, underlined: false },
-      { text: "Closed 1", checked: "false", bold: false, underlined: false },
+      { text: "Open 3", checked: "true", bold: true, highlighted: true },
+      { text: "Active 1", checked: "false", bold: false, highlighted: false },
+      { text: "Closed 1", checked: "false", bold: false, highlighted: false },
     ]);
   });
 
-  test("the header is one flat bar: no control on it has a box, and other pages' tabs and menus keep theirs", async () => {
+  test("the header's tabs are the button group of every other page, as high as the header's controls, with the open one highlighted, plain counts and nothing underlined", async () => {
     const { ListHeader, FilterMenu } = (await import(path.join(WEB, "shared", "filters", "index.ts"))) as Record<string, Parameters<typeof createElement>[0]>;
     const { SegmentedControl } = await import(path.join(WEB, "views", "code", "index.ts"));
-    const tabsOn = (look?: string) => createElement(SegmentedControl, { label: "Tabs", segments: [{ value: "open", label: "Open", count: 3 }], value: "open", onChange() {}, look });
+    const tabs = createElement(SegmentedControl, { label: "Tabs", segments: [{ value: "open", label: "Open", count: 3 }, { value: "closed", label: "Closed", count: 61 }], value: "open", onChange() {} });
     const list = { search: "", setSearch() {}, setValues() {}, setSort() {}, choice: {}, narrowing: [], active: false };
     const newest = { key: "opened_at", desc: true };
     const sort = { choices: [{ name: "Newest first", sort: newest }], sort: newest, columns: [] };
-    const bar = renderToStaticMarkup(createElement(ListHeader!, { list, filters: fields, rows: [], searchLabel: "Search", searchPlaceholder: "", tabs: tabsOn("plain"), sort } as object));
+    const bar = renderToStaticMarkup(createElement(ListHeader!, { list, filters: fields, rows: [], searchLabel: "Search", searchPlaceholder: "", tabs, sort } as object));
     expect(bar).toMatch(/^<header class="[^"]*bg-canvas-muted/);
-    expect(bar).not.toMatch(/tmb-control|tmb-selected|tmb-glass/);
-    expect(renderToStaticMarkup(tabsOn())).toMatch(/tmb-control[^]*tmb-selected/);
+    expect(bar).toContain(renderToStaticMarkup(tabs));
+    expect(bar).toMatch(/<div role="radiogroup"[^>]*class="tmb-control /);
+    const buttons = [...bar.matchAll(/<button[^>]*role="radio"[^>]*class="([^"]*)"[^>]*>([^]*?)<\/button>/g)];
+    expect(buttons.map(([, classes, inside]) => [inside, classes!.split(" ").includes("tmb-selected")])).toEqual([["Open 3", true], ["Closed 61", false]]);
+    for (const [, classes] of buttons) expect(classes).toContain("in-[[data-list-header]]:min-h-[calc(var(--tmb-bar-control)-0.25rem-2px)]");
+    expect(bar).not.toMatch(/(?<!no-)underline/);
     expect(renderToStaticMarkup(createElement(FilterMenu!, { field: field("type"), options: [], chosen: [], onChange() {} } as object))).toContain("tmb-control");
   });
 
@@ -606,7 +610,7 @@ describe("the Issues page in a browser", () => {
   test("a tab keeps the filters and is in the address; Open, the default, is the address without one", () => {
     const closed = step("Closed tab");
     expect(closed.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone&state=closed");
-    expect(closed.tabs.map((t) => [t.checked, t.bold, t.underlined])).toEqual([["false", false, false], ["false", false, false], ["true", true, true]]);
+    expect(closed.tabs.map((t) => [t.checked, t.bold, t.highlighted])).toEqual([["false", false, false], ["false", false, false], ["true", true, true]]);
     expect(closed.titles).toEqual([]);
     expect(step("Active tab").hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone&state=active");
     expect(step("Active tab").empty).toBe("No active issues match these filters");

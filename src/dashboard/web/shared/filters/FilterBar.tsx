@@ -13,7 +13,7 @@ export const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-chip bord
 export const CHIP_CLEAR =
   'inline-flex shrink-0 rounded-inner p-0.5 text-fg-muted hover:bg-(--tmb-surface-hover) hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 export const CLEAR_ALL =
-  'inline-flex items-center gap-1 rounded-inner px-1.5 py-0.5 text-xs text-fg-muted hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
+  'tmb-plain-link inline-flex items-center gap-1 rounded-inner px-1.5 py-0.5 text-xs text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 /** Each value chosen, in words: "Label: ui". */
 export const chosenWords = (list: ListQuery): string[] =>

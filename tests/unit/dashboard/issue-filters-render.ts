@@ -36,7 +36,7 @@ export type IssueListView = {
   titles: string[];
   rows: IssueRowView[];
   tables: number;
-  tabs: Array<{ text: string; checked: string | null; bold: boolean; underlined: boolean }>;
+  tabs: Array<{ text: string; checked: string | null; bold: boolean; highlighted: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
   /** What stands above the list's card for the eye. */
   above: number;
@@ -273,7 +273,7 @@ async function main(): Promise<void> {
       text: b.textContent ?? "",
       checked: b.getAttribute("aria-checked"),
       bold: b.classList.contains("font-semibold"),
-      underlined: b.classList.contains("tmb-bar-tab-open"),
+      highlighted: b.classList.contains("tmb-selected"),
     })),
     subIssues: all(root, "[data-sub-issues]").map((s) => {
       const bar = s.querySelector("[role=progressbar]")!;

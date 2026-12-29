@@ -68,7 +68,7 @@ function ChildRow({ child: c, purposes }: { child: TreeChild; purposes: Map<stri
           ) : (
             <FileCodeIcon size={16} className="shrink-0 text-fg-muted" aria-hidden="true" />
           )}
-          <a className="min-w-0 truncate text-fg hover:underline hover:decoration-(--tmb-teal)" href={c.kind === 'dir' ? placeHref({ dir: c.path }) : placeHref({ file: c.path })} title={c.path}>
+          <a className="min-w-0 truncate text-fg" href={c.kind === 'dir' ? placeHref({ dir: c.path }) : placeHref({ file: c.path })} title={c.path}>
             {c.name}
           </a>
           {notParsed !== null && (
