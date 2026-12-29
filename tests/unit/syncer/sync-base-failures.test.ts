@@ -7,7 +7,7 @@ import type { FailedCheck } from "../../../src/engine/index.ts";
 import { BASE_FAILURES_ROW } from "../../../src/syncer/base-failures.ts";
 import { BASE_REQUESTS_MAX } from "../../../src/syncer/base-reads.ts";
 import { CHECK_FIELDS_ROW } from "../../../src/syncer/failed-checks.ts";
-import { COMMIT_CHECKS_BATCH } from "../../../src/syncer/github.ts";
+import { BASE_HISTORY_COMMITS, COMMIT_CHECKS_BATCH } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { git } from "../../lib/git.ts";
@@ -22,8 +22,6 @@ type Run = { name?: string; workflow?: string; passed?: boolean; at?: number; ev
  * which GitHub's answer shows only as the status of its suite. */
 type Commit = { running?: boolean; oid: string; runs?: Run[]; statuses?: { context: string; state: string; at: number }[]; pr?: number; parent?: string };
 
-/** How many commits of the branch the remote's history gives. */
-const HISTORY_COMMITS = 50;
 const START = Date.parse("2026-12-22T00:00:00Z");
 /** A time some minutes after the first poll; a negative one is before it. */
 const minute = (at: number): string => new Date(START + at * 60_000).toISOString().replace(".000Z", "Z");
@@ -97,7 +95,7 @@ const history = (query: string) => ({
             ...(query.includes("associatedPullRequests") ? { associatedPullRequests: { nodes: commit.pr === undefined ? [] : [{ id: `P${commit.pr}` }] } } : {}),
           }))
           .reverse()
-          .slice(0, HISTORY_COMMITS),
+          .slice(0, BASE_HISTORY_COMMITS),
       },
     },
   },
@@ -467,12 +465,12 @@ describe("the places of the branch's commits", () => {
     await greenBase();
     merge(2, [fail(6)]);
     await poll();
-    for (let number = 3; number <= HISTORY_COMMITS + 10; number += 1) merge(number);
+    for (let number = 3; number <= BASE_HISTORY_COMMITS + 10; number += 1) merge(number);
     merge(100, [fail(11)]);
     await poll();
     const [older, newer] = places();
     expect([older!.commit, newer!.commit]).toEqual(["m2", "m100"]);
-    expect(newer!.place - older!.place).toBeGreaterThan(HISTORY_COMMITS);
+    expect(newer!.place - older!.place).toBeGreaterThan(BASE_HISTORY_COMMITS);
   });
 
   test("come after those of the commits a rewritten branch dropped, and one that comes back has its own again", async () => {
@@ -625,6 +623,22 @@ describe("the requests a poll makes for the base branch alone", () => {
     expect((await poll()).own).toEqual(["history"]);
   });
 
+  test("are the same after a lost row, for a base that stays green and one that stays red", async () => {
+    const lose = (): void => withStore((store) => store.mirror.putSyncRow({ ...row()!, resume: null, fullPassAt: null }));
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    for (let index = 0; index < BASE_HISTORY_COMMITS; index += 1) base.push({ oid: `other${index}`, runs: [pass(11, { name: "other" })] });
+    base.push({ oid: "red", runs: [fail(11)] });
+    lose();
+    for (let turn = 0; turn < 8; turn += 1) await poll();
+    expect((await poll()).own).toEqual(["history", ["red"]]);
+    base.push({ oid: "green", runs: [pass(clock + 1)] });
+    await poll();
+    expect(held().map(({ next }) => next)).toEqual(["green", "green"]);
+    expect((await poll()).own).toEqual(["history"]);
+  });
+
   test("are one a poll for a newest commit with more suites than the history gives, which may hide one", async () => {
     merge(1, Array.from({ length: 31 }, (_, at) => pass(-60, { workflow: `W${at}` })));
     await poll();
@@ -652,6 +666,172 @@ describe("the requests a poll makes for the base branch alone", () => {
     await greenBase();
     set("sync", { pull_requests: { enabled: false } });
     expect(await poll()).toEqual({ own: [], batched: [] });
+  });
+});
+
+describe("a check that no longer runs", () => {
+  const GONE: Run = { name: "gone" };
+  const isGone = () => allFailedChecks().map(({ noPass }) => noPass);
+  const land = (count: number, runs: () => Run[] = () => [pass(clock + 1)]): void => {
+    for (let index = 0; index < count; index += 1) base.push({ oid: `g${base.length}`, runs: runs() });
+  };
+  /** Polls until nothing new is left to read, and gives how many commits each poll read. */
+  const settle = async (polls = 6): Promise<number[]> => {
+    const read: number[] = [];
+    for (let turn = 0; turn < polls; turn += 1) read.push((await poll()).own.filter((each) => each !== "history").flat().length);
+    return read;
+  };
+  beforeEach(async () => {
+    merge(1, [pass(-60), pass(-60, GONE)]);
+    await poll();
+    merge(2, [pass(6), fail(6, GONE)]);
+    await poll();
+    expect(isGone()).toEqual([false]);
+  });
+
+  test("costs a read for each new commit until its failure left the commits read, and none after", async () => {
+    land(BASE_HISTORY_COMMITS - 1);
+    await settle();
+    expect(isGone()).toEqual([false]);
+    land(1);
+    expect(await settle(1)).toEqual([1]);
+    expect(isGone()).toEqual([true]);
+    const events = eventCount();
+    land(3);
+    expect(await settle(2)).toEqual([0, 0]);
+    expect(eventCount()).toBe(events);
+  });
+
+  test("stays open while a commit could not be read, and ends once it is", async () => {
+    land(BASE_HISTORY_COMMITS);
+    instead = (request) => (reads(request, "g30") ? down : null);
+    await settle(8);
+    expect(isGone()).toEqual([false]);
+    instead = () => null;
+    await settle(12);
+    expect(isGone()).toEqual([true]);
+  });
+
+  test("stays open while checks of one of those commits still run, also once that commit is no longer the newest", async () => {
+    land(BASE_HISTORY_COMMITS - 1);
+    land(1);
+    const slow = base.at(-1)!;
+    slow.running = true;
+    land(1);
+    await settle(7);
+    expect(isGone()).toEqual([false]);
+    slow.running = false;
+    await settle(1);
+    expect(isGone()).toEqual([true]);
+  });
+
+  test("stays open while the branch holds commits from before the failure, as when its commit was dropped", async () => {
+    base.pop();
+    land(5);
+    await settle(2);
+    expect(isGone()).toEqual([false]);
+    land(BASE_HISTORY_COMMITS - 5);
+    await settle();
+    expect(isGone()).toEqual([true]);
+  });
+
+  /** Merges a pull request of this many commits by a merge commit, which brings them into the history. */
+  const mergeWith = (count: number): void => {
+    const parent = base.at(-1)!.oid;
+    for (let index = 0; index < count; index += 1) base.push({ oid: `work${base.length}`, runs: [fail(clock + 1, GONE)], ...(index === 0 ? { parent } : {}) });
+    base.push({ oid: `g${base.length}`, runs: [pass(clock + 1)], parent });
+  };
+
+  test("stays open while merge commits leave fewer than 10 of the branch's own commits in the history, and ends with the tenth", async () => {
+    mergeWith(BASE_HISTORY_COMMITS - 1);
+    await settle(3);
+    expect(isGone()).toEqual([false]);
+    land(8);
+    await settle(3);
+    expect(isGone()).toEqual([false]);
+    land(1);
+    await settle(1);
+    expect(isGone()).toEqual([true]);
+  });
+
+  test("ends after 10 merges of 4 commits each, not after 9", async () => {
+    for (let count = 0; count < 9; count += 1) mergeWith(4);
+    await settle();
+    expect(isGone()).toEqual([false]);
+    mergeWith(4);
+    await settle(1);
+    expect(isGone()).toEqual([true]);
+  });
+
+  test("is held open for a day at most by a check that never ends", async () => {
+    land(BASE_HISTORY_COMMITS - 1);
+    base.at(-1)!.running = true;
+    await poll();
+    land(1);
+    await settle(7);
+    clock += 23 * 60 - 5 * 8;
+    await poll();
+    expect(isGone()).toEqual([false]);
+    clock += 60;
+    await poll();
+    expect(isGone()).toEqual([true]);
+    const events = eventCount();
+    land(2);
+    expect(await settle(2)).toEqual([0, 0]);
+    expect(eventCount()).toBe(events);
+  });
+
+  test("stays open while the history holds commits that an older build dealt with, whose row does not say what ran there", async () => {
+    land(BASE_HISTORY_COMMITS - 1);
+    await settle();
+    withStore((store) => {
+      const { branch, checked, places, results, running, unread, searches } = JSON.parse(row()!.resume!);
+      store.mirror.putSyncRow({ ...row()!, resume: JSON.stringify({ branch, checked, places, results, running, unread, searches }) });
+    });
+    land(BASE_HISTORY_COMMITS - 1);
+    await settle();
+    expect(isGone()).toEqual([false]);
+    land(1);
+    await settle(1);
+    expect(isGone()).toEqual([true]);
+  });
+
+  test("is not one that passed on a commit from before the row was lost, which ends nothing", async () => {
+    land(BASE_HISTORY_COMMITS, () => [pass(clock + 1)]);
+    base.at(-20)!.runs!.push(pass(clock + 1, GONE));
+    withStore((store) => store.mirror.putSyncRow({ ...row()!, resume: null, fullPassAt: null }));
+    await settle(8);
+    expect(allFailedChecks()).toMatchObject([{ noPass: false, nextPass: null }]);
+    land(1, () => [pass(clock + 1), pass(clock + 1, GONE)]);
+    await poll();
+    expect(allFailedChecks()).toMatchObject([{ noPass: false, nextPass: { commit: base.at(-1)!.oid } }]);
+  });
+});
+
+describe("more passing commits in one poll than a request holds", () => {
+  test.each([11, 25, 40])("%i end the failure at the first of them, with one request more, and those between cost no more", async (count) => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    for (let index = 0; index < count; index += 1) base.push({ oid: `g${index}`, runs: [pass(11)] });
+    const { own } = await poll();
+    expect(own.filter((each) => each !== "history")).toHaveLength(2);
+    expect(held()).toMatchObject([{ on: "m2", next: "g0" }]);
+    expect((await poll()).own).toEqual(["history"]);
+  });
+
+  test("end it only once the first of them that has the check is known, within the limit of requests", async () => {
+    await greenBase();
+    merge(2, [fail(6)]);
+    await poll();
+    for (let index = 0; index < 40; index += 1) base.push({ oid: `g${index}`, runs: [pass(11, index < 15 ? { name: "other" } : {})] });
+    instead = (request) => (((request.graphql?.variables.commits as string[] | undefined)?.length ?? 0) > 2 ? down : null);
+    for (let turn = 0; turn < 6; turn += 1) {
+      const { own } = await poll();
+      expect(own.filter((each) => each !== "history").length).toBeLessThanOrEqual(BASE_REQUESTS_MAX);
+      expect([null, "g15"]).toContain(held()[0]!.next);
+    }
+    expect(held()).toMatchObject([{ on: "m2", next: "g15" }]);
   });
 });
 

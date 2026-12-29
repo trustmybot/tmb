@@ -18,6 +18,7 @@ setUpEachTest();
 const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const NOW = new Date("2026-12-22T00:00:00Z");
+const OUTSIDE_ANY_TEST = "(outside any test)";
 const TIMEOUTS = "test timeouts > every test file sets its default timeout to 30 seconds";
 
 // Lines of tmb's own logs: a byte order mark first, a time on most lines, colour codes on some, each failure twice.
@@ -76,7 +77,7 @@ async function run(answer: (request: Request) => Answer | Promise<Answer>, optio
 
 describe("the names in a log", () => {
   test("Bun's failed tests, each once, without their time, the line's time or colour codes; Rust's by their path", () => {
-    expect(failedTestsIn(BUN_LOG)).toEqual([TIMEOUTS, "a name with [brackets]"]);
+    expect(failedTestsIn(BUN_LOG)).toEqual([OUTSIDE_ANY_TEST, TIMEOUTS, "a name with [brackets]"]);
     expect(failedTestsIn(RUST_LOG)).toEqual(["graph::tests::paths_are_named_once"]);
   });
 
@@ -86,6 +87,33 @@ describe("the names in a log", () => {
     expect(many).toHaveLength(100);
     expect(many[0]).toStartWith("0 é");
     expect(Array.from(many[0]!)).toHaveLength(300);
+  });
+
+  test.each([
+    ["an error while the file loads", `throw new Error("boom");`, "# Unhandled error between tests"],
+    ["a hook at the top of the file", `beforeAll(() => { throw new Error("boom"); });`, "(fail) (unnamed) ["],
+  ])("the installed Bun's words for %s give the one entry for a failure outside any test, beside the failed test's name", (_, failing, printed) => {
+    const files = mkdtempSync(join(tmpdir(), "tmb-bun-log-"));
+    try {
+      writeFileSync(join(files, "outside.test.ts"), `import { beforeAll, test } from "bun:test";\n${failing}\ntest("never runs", () => {});\n`);
+      writeFileSync(join(files, "named.test.ts"), `import { test } from "bun:test";\ntest("known", () => { throw new Error("boom"); });\n`);
+      const env = { ...process.env, NO_COLOR: "1", FORCE_COLOR: undefined };
+      const { stderr } = Bun.spawnSync([process.execPath, "test", "./named.test.ts", "./outside.test.ts"], { cwd: files, env });
+      const printedLog = stderr.toString();
+      expect(printedLog.split("\n")).toContainEqual(expect.stringMatching(new RegExp(`^${RegExp.escape(printed)}`)));
+      expect(failedTestsIn(printedLog)).toEqual([OUTSIDE_ANY_TEST, "known"]);
+    } finally {
+      rmSync(files, { recursive: true, force: true });
+    }
+  });
+
+  test("a failure outside any test is one entry however often it is printed, is read through times and colours, and is kept when the log holds more names than are kept", () => {
+    const between = "2026-11-30T20:14:26.6200122Z \u001B[1m\u001B[2m#\u001B[0m \u001B[31m\u001B[1mUnhandled error\u001B[0m\u001B[2m between tests\u001B[0m\r";
+    expect(failedTestsIn([between, "(fail) (unnamed) [0.15ms]", between].join("\n"))).toEqual([OUTSIDE_ANY_TEST]);
+    expect(failedTestsIn("12 | # Unhandled error between tests")).toEqual([]);
+    const all = Array.from({ length: 101 }, (_, index) => `test ${index}`);
+    const kept = failedTestsIn([...all.map((name) => `(fail) ${name} [1.00ms]`), between].join("\n"));
+    expect(kept).toEqual([OUTSIDE_ANY_TEST, ...all.slice(0, 99)]);
   });
 });
 
@@ -119,7 +147,7 @@ describe("what is asked and kept", () => {
     });
     expect(asked).toEqual(["1", "SCAN", "ELSEWHERE"]);
     expect(requests[0]).toEqual({ host: "github.com", path: "repos/trustmybot/tmb/actions/jobs/1/logs", log: true });
-    expect(names()).toEqual({ CR1: [TIMEOUTS, "a name with [brackets]"], SCAN: ["SQL injection"], ELSEWHERE: [], SC: [] });
+    expect(names()).toEqual({ CR1: [OUTSIDE_ANY_TEST, TIMEOUTS, "a name with [brackets]"], SCAN: ["SQL injection"], ELSEWHERE: [], SC: [] });
     expect(row()).toMatchObject({ resume: null, lastError: null, waitUntil: null });
     expect(await run(() => log(""))).toEqual([]);
   });
@@ -326,7 +354,7 @@ describe("in a poll", () => {
     const first = await syncProject(dir, { askFor: () => remote((id) => (asked.push(id), id === "1" ? answered(500, "") : log(BUN_LOG))), force: true, now: () => NOW });
     expect(first).toMatchObject([{ ok: true }]);
     expect(asked.sort()).toEqual(["1", "2"]);
-    expect(names()).toEqual({ CR1: null, CR2: [TIMEOUTS, "a name with [brackets]"], SC1: [] });
+    expect(names()).toEqual({ CR1: null, CR2: [OUTSIDE_ANY_TEST, TIMEOUTS, "a name with [brackets]"], SC1: [] });
     withStore((store) => {
       for (const each of store.mirror.syncRows(REMOTE).filter((one) => one.list !== FAILURES_ROW)) expect([each.lastError, each.waitUntil]).toEqual([null, null]);
     });
@@ -341,7 +369,7 @@ describe("in a poll", () => {
     const before = eventCount();
     for (let again = 0; again < 2; again += 1) expect(await poll(failedRun(1, "test"), failedRun(2, "test"))).toMatchObject([{ ok: true }]);
     expect(asked).toEqual(["1"]);
-    expect(names()).toEqual({ CR1: [TIMEOUTS, "a name with [brackets]"], SC1: [] });
+    expect(names()).toEqual({ CR1: [OUTSIDE_ANY_TEST, TIMEOUTS, "a name with [brackets]"], SC1: [] });
     expect(eventCount()).toBe(before);
   });
 

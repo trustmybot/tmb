@@ -339,8 +339,8 @@ export class MessageActs {
   private dropUntold(request: Message, session: string): void {
     this.store.deliveries.removeUntoldOf(request.id, session);
     const events = eventsCovered(this.store, request);
-    // Deliveries of a group are kept and marked told: which events the request covers is read from them.
-    if (events.length > 1) this.store.deliveries.markTold(session, events);
+    // Deliveries of several checks are kept and marked told: which checks the request covers is read from them.
+    if (new Set(this.store.eventsById(events).map(({ recordId }) => recordId)).size > 1) this.store.deliveries.markTold(session, events);
     else for (const event of events) this.store.deliveries.removeUntold(session, event);
   }
 

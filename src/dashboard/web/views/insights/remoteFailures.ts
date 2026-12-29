@@ -1,6 +1,6 @@
 // The quality read's failed remote checks as the props their card draws: how many passed pull request reviews and
 // how many tasks that passed our review had one, how many checks failed, how many of those our own review had passed first, and how each ended.
-import type { FailedRemoteCheck, InsightQuality } from '../../api/index.ts';
+import type { InsightQuality, ShownEnding } from '../../api/index.ts';
 import { endingStatus, endingWord } from '../../shared/index.ts';
 import type { RateTileProps, StackedSegment } from '../../ui/index.ts';
 import { exactCount, NOT_MEASURED, percentWords, plural, sampleWords, TOO_FEW } from './format.ts';
@@ -13,7 +13,7 @@ export const REMOTE_FAILURE_CHOICES: readonly { value: RemoteFailureChoice; labe
 ];
 
 /** The endings in the order the bar stacks them; an ending's place is its look, whichever of them a period holds. */
-const ENDINGS: readonly FailedRemoteCheck['ending'][] = ['fixed', 'rerun', 'merged_red', 'open', 'closed', null];
+const ENDINGS: readonly ShownEnding[] = ['fixed', 'rerun', 'merged_red', 'open', 'closed', null, 'gone'];
 
 type Rate = InsightQuality['remoteFailures']['tasks']['failedAfter'];
 

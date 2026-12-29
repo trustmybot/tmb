@@ -36,7 +36,7 @@ export function FixesRemoteChecks({ checks }: { checks: FailedRemoteCheck[] }) {
             <span>This task fixes a failed remote check:</span>
             <span className="font-semibold"><RemoteLink href={check.url}>{check.name}</RemoteLink></span>
             <span>on <RanOn check={check} /></span>
-            <Badge value={endingStatus(check.ending)} />
+            <Badge value={endingStatus(check.ending, check.ran_on)} />
           </div>
           <MayComeFrom tasks={check.may_come_from} />
         </li>

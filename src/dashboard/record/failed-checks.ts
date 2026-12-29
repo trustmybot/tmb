@@ -40,6 +40,10 @@ export type FailedRemoteCheck = {
   fixed_by: LinkedTask[];
 };
 
+/** An ending as the filters and the counts tell it apart: on a base branch, which never closes, `closed` says that the check no longer runs there, here `gone`. */
+export type ShownEnding = FailedCheckEnding | "gone" | null;
+export const shownEnding = ({ ending, ran_on }: Pick<FailedRemoteCheck, "ending" | "ran_on">): ShownEnding => (ran_on === "base_branch" && ending === "closed" ? "gone" : ending);
+
 /** Which failed checks a page shows, all when empty: those of one repo, or those of some pull requests and of some places. */
 type Shown = { repoId?: string; pullRequestIds?: string[]; ranOn?: FailedCheckPlace[] };
 
