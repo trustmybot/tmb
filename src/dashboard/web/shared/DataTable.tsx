@@ -1,6 +1,5 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
@@ -22,7 +21,7 @@ import type { Row } from '../api/index.ts';
 import { ARIA_SORT, Blankslate, Box, ColourMark, ExpandingSearch, MoreCues, SortIcon, useOverflow } from '../ui/index.ts';
 import { useListParams } from './list/index.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
-import { ShowMore } from './ShowMore.tsx';
+import { HOLDS_STILL, nothingMeasured, ROWS_NOT_DRAWN, useRowsInView } from './useRowsInView.ts';
 
 export interface TableSort {
   key: string;
@@ -115,24 +114,57 @@ const cellWidth = (col: Column, mainWidth: string) => {
 
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
 
-/** A table draws this many rows at first, and as many more each time it is asked for more. */
-export const ROWS_AT_A_TIME = 50;
+/** A table of at most this many rows is drawn whole; a longer one draws as many first, to measure its columns, then those near the window. */
+const DRAWN_WHOLE = 50;
 
-/** How many of a table's `total` rows are drawn: a part at a time, from the first part again in another `view`, and every row on paper. */
-function useDrawnRows(total: number, view: string) {
-  const [drawn, setDrawn] = useState({ view, count: ROWS_AT_A_TIME });
-  if (drawn.view !== view) setDrawn({ view, count: ROWS_AT_A_TIME });
-  const [isPrinting, setPrinting] = useState(false);
+type TableRow = { id: string; original: Row };
+const tableRowId = (row: TableRow) => row.id;
+
+const tableGap = (key: string, count: number, height: number) => (
+  <tr key={key} aria-hidden="true" {...{ [ROWS_NOT_DRAWN]: count }} style={{ height }}>
+    <td className="p-0" />
+  </tr>
+);
+
+/** The body of a long table, of which only the rows near the window are drawn. */
+function RowsNearWindow({ rows, renderRow }: { rows: readonly TableRow[]; renderRow: (row: TableRow, index?: number) => ReactNode }) {
+  const [measured] = useState(nothingMeasured);
+  const { list, items } = useRowsInView<TableRow, HTMLTableSectionElement>({ rows, idOf: tableRowId, renderRow, renderGap: tableGap, drawnWhole: DRAWN_WHOLE, drawnFirst: DRAWN_WHOLE, measured });
+  return (
+    <tbody ref={list} style={HOLDS_STILL}>
+      {items}
+    </tbody>
+  );
+}
+
+/**
+ * The columns' widths in px while a long table scrolls, as its first rows gave them, so that a row drawn later cannot
+ * shift them; null until they are measured. They are measured anew in another `view` and at another width of the card.
+ * `drawing` changes when the body is to draw its first rows again to be measured: with each view, and with the card's
+ * width unless a row has the focus, which a new body would drop.
+ */
+function useHeldWidths(table: RefObject<HTMLTableElement | null>, card: RefObject<HTMLElement | null>, view: string, isLong: boolean): { drawing: string; widths: readonly number[] | null } {
+  const [resized, setResized] = useState({ times: 0, redrawn: 0 });
+  const [held, setHeld] = useState<{ key: string; widths: readonly number[] } | null>(null);
+  const measuredAt = useRef(0);
+  const key = `${resized.times} ${view}`;
+  useLayoutEffect(() => {
+    if (!isLong) return;
+    measuredAt.current = card.current!.clientWidth;
+    const widths = Array.from(table.current!.querySelectorAll('thead th'), (th) => th.getBoundingClientRect().width);
+    if (widths.some((width) => width > 0)) setHeld({ key, widths });
+  }, [table, card, key, isLong]);
   useEffect(() => {
-    const stopping = new AbortController();
-    const heard = { signal: stopping.signal };
-    // Drawn at once, as the browser prints the page as it stands when the event ends.
-    window.addEventListener('beforeprint', () => flushSync(() => setPrinting(true)), heard);
-    window.addEventListener('afterprint', () => setPrinting(false), heard);
-    return () => stopping.abort();
-  }, []);
-  const count = isPrinting ? total : Math.min(drawn.count, total);
-  return { count, showMore: count < total ? () => setDrawn({ view, count: drawn.count + ROWS_AT_A_TIME }) : undefined };
+    if (!isLong || typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(() => {
+      if (!card.current || card.current.clientWidth === measuredAt.current) return;
+      const hasFocus = table.current!.tBodies[0]!.contains(document.activeElement);
+      setResized(({ times, redrawn }) => ({ times: times + 1, redrawn: hasFocus ? redrawn : redrawn + 1 }));
+    });
+    sizes.observe(card.current!);
+    return () => sizes.disconnect();
+  }, [table, card, isLong]);
+  return { drawing: `${resized.redrawn} ${view}`, widths: isLong && held?.key === key ? held.widths : null };
 }
 
 export function DataTable({
@@ -179,23 +211,16 @@ export function DataTable({
     onGlobalFilterChange: setGlobalFilter,
   });
   const matching = table.getRowModel().rows;
-  const { count, showMore } = useDrawnRows(matching.length, JSON.stringify([sorting, globalFilter, useListParams().toString()]));
-  const visible = matching.slice(0, count);
-  const body = useRef<HTMLTableSectionElement>(null);
-  /** The first row the last press adds, when the button goes with that press. */
-  const firstNew = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const row = firstNew.current === null ? undefined : body.current?.children[firstNew.current];
-    firstNew.current = null;
-    if (!(row instanceof HTMLElement)) return;
-    row.tabIndex = -1;
-    row.focus();
-  }, [count]);
+  const isLong = matching.length > DRAWN_WHOLE;
+  const grid = useRef<HTMLTableElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
+  const view = JSON.stringify([columns.map(({ key, header }) => [key, header]), compact, sorting, globalFilter, useListParams().toString()]);
+  const { drawing, widths } = useHeldWidths(grid, scroller, view, isLong);
+  const heldTable: CSSProperties | undefined = widths ? { tableLayout: 'fixed', width: widths.reduce((sum, width) => sum + width, 0) } : undefined;
 
-  const renderRow = (row: Row, key: string) => (
-    <tr key={key} data-hover-highlight-row="" className="group/row">
+  const renderRow = ({ id, original: row }: TableRow, index?: number) => (
+    <tr key={id} aria-rowindex={index === undefined ? undefined : index + 2} data-hover-highlight-row="" className="group/row">
       {columns.map((col) => {
         const value = row[col.key];
         return (
@@ -207,6 +232,7 @@ export function DataTable({
               cellWidth(col, density.mainWidth),
               col.align === 'end' && 'text-right',
               hideClass(col),
+              widths !== null && (!col.main || col.truncate) && 'truncate',
             )}
             title={col.truncate && value !== '' && value !== null && value !== undefined ? String(value) : undefined}
           >
@@ -224,11 +250,16 @@ export function DataTable({
       )}
       <div className="relative">
       <Box ref={scroller} className="@container overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-left text-sm">
+        <table
+          ref={grid}
+          aria-rowcount={isLong ? matching.length + 1 : undefined}
+          style={heldTable}
+          className={cx('w-full border-separate border-spacing-0 text-left text-sm', widths !== null && 'print:w-full! print:table-auto!')}
+        >
           <thead>
             {table.getHeaderGroups().map((hg) => (
-              <tr key={hg.id}>
-                {hg.headers.map((h) => {
+              <tr key={hg.id} aria-rowindex={isLong ? 1 : undefined}>
+                {hg.headers.map((h, at) => {
                   const dir = h.column.getIsSorted();
                   const colour = byKey.get(h.column.id)?.colour;
                   return (
@@ -236,8 +267,10 @@ export function DataTable({
                       key={h.id}
                       scope="col"
                       aria-sort={dir ? ARIA_SORT[dir] : 'none'}
+                      style={widths ? { width: widths[at] } : undefined}
                       className={cx(
                         'whitespace-nowrap p-0 text-(length:--tmb-table-head-text) font-semibold text-fg-muted',
+                        widths !== null && 'print:w-auto!',
                         hideClass(byKey.get(h.column.id)),
                       )}
                     >
@@ -264,34 +297,30 @@ export function DataTable({
               </tr>
             ))}
           </thead>
-          <tbody ref={body}>
-            {visible.map((r) => renderRow(r.original, r.id))}
-            {visible.length === 0 && (
-              <tr>
-                <td colSpan={columns.length}>
-                  {empty ?? (
-                    <Blankslate
-                      icon={TableIcon}
-                      heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
-                      description={rows.length === 0 ? undefined : 'Try a different filter.'}
-                    />
-                  )}
-                </td>
-              </tr>
-            )}
-          </tbody>
+          {isLong ? (
+            <RowsNearWindow key={drawing} rows={matching} renderRow={renderRow} />
+          ) : (
+            <tbody>
+              {matching.map((row) => renderRow(row))}
+              {matching.length === 0 && (
+                <tr>
+                  <td colSpan={columns.length}>
+                    {empty ?? (
+                      <Blankslate
+                        icon={TableIcon}
+                        heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
+                        description={rows.length === 0 ? undefined : 'Try a different filter.'}
+                      />
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          )}
         </table>
       </Box>
       <MoreCues overflow={overflow} />
       </div>
-      {showMore && (
-        <ShowMore
-          onMore={() => {
-            if (count + ROWS_AT_A_TIME >= matching.length) firstNew.current = count;
-            showMore();
-          }}
-        />
-      )}
     </div>
   );
 }

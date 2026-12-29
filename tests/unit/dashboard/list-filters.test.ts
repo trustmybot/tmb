@@ -732,7 +732,7 @@ describe("the Runs & Gates page", () => {
     const EXTRA = 5;
     const checks = Array.from({ length: RUN_PAGE_SIZE + EXTRA }, (_, at) => ({ ...CHECKS[0]!, id: at + 1, task_title: `Task ${at + 1}`, result: at === 0 ? "failed" : "passed", started_at: new Date(Date.UTC(2026, 0, 1, 0, at)).toISOString() }));
 
-    test("says how many rows it shows, how many match and how many there are, and Show more reaches the oldest", async () => {
+    test("says how many rows it shows, how many match and how many there are, and coming to its end reaches the oldest", async () => {
       const [first, whole] = await show("#/runs?kind=check", [{ more: true }], { runs: RUNS, checks });
       expect(first!.lines).toHaveLength(RUN_PAGE_SIZE);
       expect(first!.listCount).toBe(`Showing ${RUN_PAGE_SIZE} of ${checks.length} matching, ${checks.length + RUNS.length} in all`);

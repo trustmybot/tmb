@@ -1,5 +1,5 @@
 // Runs & Gates over a record with more agent runs and more check runs than one page holds, run as
-// `tmb dashboard`: every one is reached with Show more, a filter reads the whole record, and the page says
+// `tmb dashboard`: the read reaches every one, a filter reads the whole record, and the page says
 // how many rows it shows, how many match and how many there are.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -87,20 +87,15 @@ describe("the read", () => {
 
 describe("the page", () => {
   const LIST = "section:nth-of-type(1) li[data-hover-highlight-row]";
-  const [COUNT, MORE] = ["[data-list-count]", "[data-show-more]"];
+  const [COUNT, MORE] = ["[data-list-count]", "[data-load-more]"];
 
-  test("Show more reaches the oldest check run, and the line counts what shows", () => {
-    const [first, whole] = render([
-      { hash: "#/runs?kind=check", texts: ["matching"], selectors: [LIST, COUNT, MORE] },
-      { hash: "#/runs?kind=check", texts: ["The oldest"], press: [MORE], selectors: [LIST, COUNT, MORE] },
-    ]);
+  test("a list of more than one page says how many rows show, and loads the next ones without a button", () => {
+    const [first] = render([{ hash: "#/runs?kind=check", texts: ["matching"], selectors: [LIST, COUNT, MORE, `${MORE} button`] }]);
     expect(first!.found[COUNT]).toEqual([`Showing ${RUN_PAGE_SIZE} of ${EACH} matching, ${2 * EACH} in all`]);
     expect(first!.found[LIST]!.some((text) => text.includes("The oldest"))).toBe(false);
-    expect(first!.found[MORE]).toEqual(["Show more"]);
-    expect(whole!.found[LIST]).toHaveLength(EACH);
-    expect(whole!.found[LIST]!.at(-1)).toContain("The oldest");
-    expect(whole!.found[COUNT]).toEqual([`Showing ${EACH} of ${EACH} matching, ${2 * EACH} in all`]);
-    expect(whole!.found[MORE]).toEqual([]);
+    expect(first!.found[MORE]).toHaveLength(1);
+    expect(first!.found[`${MORE} button`]).toEqual([]);
+    expect(first!.text).not.toContain("Show more");
   });
 
   test("the failed check runs listed are every one the record holds, the Status wheel offers them, and the tab counts them", () => {

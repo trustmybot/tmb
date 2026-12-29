@@ -34,7 +34,7 @@ export type ListView = {
   compact: boolean;
   /** What the list says of how many rows it shows. */
   listCount: string | null;
-  /** Whether the list offers its next page. */
+  /** Whether the list loads its next page once its end comes near. */
   more: boolean;
   /** What each list cut at its limit says above the table. */
   cutLists: string[];
@@ -97,6 +97,18 @@ async function main(): Promise<void> {
   // happy-dom's Web Animations cannot run motion's animations; motion then jumps each one to its end.
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
+  // happy-dom lays nothing out, so a `more` step says when the end of the list comes near.
+  let reachEnd = (): void => {
+    throw new Error("nothing waits for the end of the list");
+  };
+  class EndObserver {
+    constructor(see: (entries: Array<{ isIntersecting: boolean }>) => void) {
+      reachEnd = () => see([{ isIntersecting: true }]);
+    }
+    observe(): void {}
+    disconnect(): void {}
+  }
+  Object.assign(globalThis, { IntersectionObserver: EndObserver });
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const page = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", file);
   const [mod, { createRoot }, react] = await Promise.all([import(page), import("react-dom/client"), import("react")]);
@@ -127,7 +139,6 @@ async function main(): Promise<void> {
   /** The Model menu's button, in a filter bar or in a list's head. */
   const modelTrigger = () => root.querySelector('[data-filter-bar] .tmb-settings-menu-trigger, [data-list-header] [data-filter-menu="model"] > button, [data-list-header] [data-filter-menu="model"] [aria-haspopup="dialog"]');
   const amountPanelOf = (panel: El | null) => panel && all(panel, "tr").map((tr) => all(tr, "th, td").map((each) => each.textContent ?? ""));
-  const moreButton = () => all(root, "button").find((button) => button.textContent === "Show more");
   const window = globalThis as unknown as { dispatchEvent(event: Event): boolean };
   /** What the page shows, with every row of a long list, as on paper: the page draws only those near the window. */
   const view = (step: string): ListView => {
@@ -161,7 +172,7 @@ async function main(): Promise<void> {
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
     compact: all(root, "tbody tr[data-hover-highlight-row] td").every((td) => td.classList.contains("px-2.5")),
     listCount: root.querySelector("[data-list-count]")?.textContent ?? null,
-    more: moreButton() !== undefined,
+    more: root.querySelector("[data-load-more]") !== null,
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
     amountPanel: amountPanelOf(dom.document.body.querySelector("[data-amount-panel]")),
     menus: Object.fromEntries(
@@ -293,8 +304,9 @@ async function main(): Promise<void> {
       await settle();
       out.push(view(`key ${step.key}`));
     } else if ("more" in step) {
-      await click(moreButton(), "Show more");
-      out.push(view("show more"));
+      reachEnd();
+      await settle();
+      out.push(view("the end in reach"));
     } else if ("selectBox" in step) {
       await click(root.querySelector("[data-list-header] [data-tour^=select-] input"), "the head's checkbox");
       out.push(view("the head's checkbox"));

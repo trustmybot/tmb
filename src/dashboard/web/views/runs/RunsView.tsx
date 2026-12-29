@@ -34,7 +34,7 @@ import {
   repoRead,
   SessionName,
   sessionText,
-  ShowMore,
+  LoadMoreOnScroll,
   type SortChoice,
   Subhead,
   type TabField,
@@ -274,7 +274,7 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
       <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
         Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
       </p>
-      {onMore && <ShowMore onMore={onMore} isLoading={loadingMore} />}
+      {onMore && <LoadMoreOnScroll onMore={onMore} isLoading={loadingMore} />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { CommentDiscussionIcon, PaperAirplaneIcon, PersonIcon, StackIcon, VerifiedIcon } from '@primer/octicons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type MessageThread, type MessageThreadDetail, type MessageThreads, type NamedSession, type Row, useApi, useApiPages } from '../../api/index.ts';
-import { addressName, BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, listValues, queryHref, sessionText, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
+import { addressName, BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, LoadMoreOnScroll, listValues, queryHref, sessionText, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { KIND_NAME, stateName, threadPath } from './looks.tsx';
 import { MessageDialog, type Source } from './MessageDialog.tsx';
@@ -135,10 +135,8 @@ export function MessagesView({ id }: { id: string | undefined }) {
                     <h2 id={LIST_HEADING} className={SECTION_HEADING}>Between bros</h2>
                     {threads.length === 0 ? <FilteredEmpty list={named} noun={fromUser.length === 0 ? 'messages' : 'messages between bros'} /> : <ThreadList threads={threads} openId={openId} />}
                     {list.hasNextPage && (
-                      <div className="mt-3 flex justify-center">
-                        <Button data-show-more="" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage || list.isPlaceholderData}>
-                          Show more
-                        </Button>
+                      <div className="mt-3">
+                        <LoadMoreOnScroll onMore={() => void list.fetchNextPage()} isLoading={list.isFetchingNextPage || list.isPlaceholderData} />
                       </div>
                     )}
                   </section>
