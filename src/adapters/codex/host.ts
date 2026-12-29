@@ -51,7 +51,8 @@ export const RELOAD_TOOLS = "A new Codex session";
  * Codex's question tool that a session may use outside Plan mode (codex-cli 0.179.0, trustmybot/tmb#1324). A question is its
  * whole text and its options, one text each, of which the user picks one or types a text; it has no field for several picks. It
  * answers at once, without saying whether anything was shown: the user's reply comes later in the running turn, as a message.
- * `waitTool` ends early when that message arrives; `waitMinutes` is how long the planner waits, in one call, before it asks in text.
+ * In a terminal each answer is a message of its own. `waitTool` ends early when a message arrives; `waitMinutes` is how long the
+ * planner waits after it asks, and again after each reply that leaves questions open. A wait with no new reply ends in asking the open ones in text.
  */
 export const ASK_TOOL = { name: "request_user_input_async", waitTool: "clock.sleep", waitMinutes: 5 } as const;
 /** The same wait in the unit `waitTool` takes: told only the minutes, the planner slept for one and gave up. */
@@ -219,9 +220,9 @@ export const START_SUBAGENT_NOTE =
 
 /** The planner's lines on asking the user in Codex, for its session start. */
 export const ASK_USER_NOTE =
-  `User's choice: \`${ASK_TOOL.name}\` unasked, max 4 questions, then one \`${ASK_TOOL.waitTool}\` of ${ASK_WAIT_MS} ms. ` +
-  "Missing, refused or silent: all questions and options as numbered text. " +
-  "Never claim a card; no Plan mode.";
+  `User's choice: \`${ASK_TOOL.name}\` unasked, max 4 questions; \`${ASK_TOOL.waitTool}\` ${ASK_WAIT_MS} ms, again after a partial reply. ` +
+  "No tool or reply: open ones as numbered text with options. " +
+  "Claim no card; no Plan mode.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
 export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;

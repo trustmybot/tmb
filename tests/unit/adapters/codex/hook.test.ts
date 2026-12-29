@@ -176,7 +176,7 @@ describe("the session start", () => {
   test("tells an attended planner to ask with Codex's own card, wait in the turn and fall back to plain text, and an unattended one nothing of it", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
     expect(text).toContain(`${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}`);
-    for (const said of ["User's choice: `request_user_input_async` unasked, max 4 questions, then one `clock.sleep` of 300000 ms", "Missing, refused or silent: all questions and options as numbered text", "Never claim a card; no Plan mode"]) expect(ASK_USER_NOTE).toContain(said);
+    for (const said of ["User's choice: `request_user_input_async` unasked, max 4 questions; `clock.sleep` 300000 ms, again after a partial reply.", "No tool or reply: open ones as numbered text with options.", "Claim no card; no Plan mode."]) expect(ASK_USER_NOTE).toContain(said);
     expect(adapter.answerHook("session-start", sessionStart(), { ...RUN, unattended: true }) as string).not.toContain("request_user_input_async");
   });
 

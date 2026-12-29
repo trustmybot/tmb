@@ -16,11 +16,12 @@ export type AskUserLayout = {
 };
 
 const HOW =
-  "In a terminal, Codex folds the card into one line: before you ask there, tell the user that Shift+Left opens it. " +
-  `Call ${ASK_TOOL.name} once, with questions exactly as they are. Stay in this turn and wait for the reply with one ${ASK_TOOL.waitTool} of ${ASK_WAIT_MS} ms (${ASK_TOOL.waitMinutes} minutes), which ends early when the reply arrives as a message. ` +
-  "Pass each answer of the reply, as it is, under its question or under that question's id in ids. " +
-  "Leave a question the user skipped out of the answers: nothing is stored for it, and tmb asks it again. " +
-  `When ${ASK_TOOL.name} is missing or refused, or the wait ended without a reply, nothing is answered. Do not end the turn yet: call the tool that gave you these questions again with as_text, and show the user that numbered text whole, every question with its options.`;
+  "In a terminal, Codex folds the card into one line, which names the key that opens it, Shift+Left by default: before you ask there, tell the user so. " +
+  `Call ${ASK_TOOL.name} once, with questions exactly as they are. Stay in this turn and wait with ${ASK_TOOL.waitTool} of ${ASK_WAIT_MS} ms (${ASK_TOOL.waitMinutes} minutes), which ends early when a reply arrives as a message. ` +
+  "A reply may answer only some of the questions, as in a terminal each answer comes as its own message: while any is open, sleep again for the same time. " +
+  "Pass each answer, as it is, under its question or under that question's id in ids. " +
+  "Leave a question the user skipped out of the answers: nothing is stored for it, and tmb asks it again. A question still open is not skipped. " +
+  `When ${ASK_TOOL.name} is missing or refused, or a wait ends with no new reply, do not end the turn yet: pass the answers that came, call the tool that gave you these questions again with as_text, with only the open ids where it takes ask, and show the user that numbered text whole, every question with its options.`;
 
 const takesSeveralPicks = ({ kind, options }: Question): boolean => kind === "pick_several" && options.length > 0;
 
