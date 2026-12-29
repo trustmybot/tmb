@@ -258,8 +258,8 @@ describe("an install with no code-graph (trustmybot/tmb#959)", () => {
 
 describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
   const FIRST = installedCodeGraphVersion();
-  const SECOND = "0.1.0-dev.9001.gh1";
-  const THIRD = "0.1.0-dev.9002.gh1";
+  const SECOND = "0.1.9001-dev.1.gh1";
+  const THIRD = "0.1.9001-dev.2.gh1";
   let releases: CodeGraphReleases;
   beforeEach(() => {
     releases = CodeGraphReleases.installed();

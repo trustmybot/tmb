@@ -3,7 +3,7 @@
 // process at a time does this for a state folder.
 import { existsSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
-import { cleanMessageOf, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, damagedCodeGraphFiles, isLocked, putCodeGraphInUse, runningProgramOf, takeLock, whyNotLoaded } from "../../engine/index.ts";
+import { cleanMessageOf, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, damagedCodeGraphFiles, isLocked, putCodeGraphInUse, runningProgramOf, takeLock, takesCodeGraph, whyNotLoaded } from "../../engine/index.ts";
 import { compareVersions, isProcessRunning, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, sessionEntries, type UpdaterOptions, writeJson } from "../updates/index.ts";
 import { checkInOwnProcess } from "./check.ts";
 import { discard, LOCAL_PROGRAM, namesIn } from "./link.ts";
@@ -38,21 +38,24 @@ const MOST_REFUSED = 3;
 /** What is wrong with the code-graph in use, so another is brought; `unchecked` when only this tmb's check of it is missing. */
 export type Flaw = { state: "missing" | "damaged" | "unusable"; detail: string; unchecked?: true };
 
-export const programNameOf = (install: Install): string => (install.program ?? runningProgramOf(install.target, install.version)).name;
+const programOfInstall = (install: Install) => install.program ?? runningProgramOf(install.target, install.version);
 
-function rangeOf(install: Install): string | null {
-  return codeGraphRangeOf(install.program ?? runningProgramOf(install.target, install.version));
+export const programNameOf = (install: Install): string => programOfInstall(install).name;
+
+/** The versions this program takes, in words; null when it takes any. */
+function versionsTaken(install: Install): string | null {
+  const range = codeGraphRangeOf(programOfInstall(install));
+  return range === null ? null : `${range} (development builds left out)`;
 }
 
 /** Whether this program takes a newer code-graph while it has one it can use: not with updates off, nor when pinned to one version. */
 function looksForNewer(install: Install): boolean {
-  const program = install.program ?? runningProgramOf(install.target, install.version);
+  const program = programOfInstall(install);
   return install.enabled !== false && (program.channel !== null || program.name === LOCAL_PROGRAM);
 }
 
 function takes(install: Install, version: string): boolean {
-  const range = rangeOf(install);
-  return range === null || Bun.semver.satisfies(version, range);
+  return takesCodeGraph(programOfInstall(install), version);
 }
 
 const refusedFile = (install: Install): string => path.join(codeGraphDir(install.stateDir), REFUSED_FILE);
@@ -128,7 +131,7 @@ export function flawOf(install: Install, copy: CodeGraphInUse | null, platform: 
   if (copy === null) return { state: "missing", detail: `${codeGraphDir(install.stateDir)} holds none` };
   const bad = damagedCodeGraphFiles(copy.dir, copy.files, platform);
   if (bad.length > 0) return !existsSync(copy.dir) ? { state: "missing", detail: `${copy.dir} is not there` } : { state: "damaged", detail: `in ${copy.dir}, ${bad.join(", ")} is missing or damaged` };
-  if (copy.newestWhenChosen === undefined && !takes(install, copy.version)) return { state: "unusable", detail: `it is outside ${rangeOf(install)}, the versions ${programNameOf(install)} takes` };
+  if (copy.newestWhenChosen === undefined && !takes(install, copy.version)) return { state: "unusable", detail: `it is not among the versions ${programNameOf(install)} takes: ${versionsTaken(install)}` };
   const refusal = refusals(install).find(({ version }) => version === copy.version);
   if (refusal !== undefined) return { state: "unusable", detail: `it does not work with ${programNameOf(install)} ${install.version}: ${refusal.reason}` };
   if (copy.checkedBy !== install.version) return { state: "unusable", detail: `${programNameOf(install)} ${install.version} has not checked it yet`, unchecked: true };
@@ -268,8 +271,8 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, { newes
       if (refused.push(`${version}: ${tried.refused}`) >= MOST_REFUSED) break;
     }
     if (done === null && stays === null) {
-      const range = rangeOf(install);
-      const which = `code-graph release${range === null ? "" : ` in ${range}`}`;
+      const taken = versionsTaken(install);
+      const which = `code-graph release${taken === null ? "" : ` in ${taken}`}`;
       throw new Error(refused.length > 0 ? `no ${which} works with ${programNameOf(install)} ${install.version} (${refused.join("; ")})` : `${url} has no ${which} with files for this machine`);
     }
     if (done === null && endChoice) putCodeGraphInUse(install.stateDir, readCurrent()!);
@@ -281,7 +284,7 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, { newes
 }
 
 /**
- * Makes `version`, asked for by name, the code-graph in use: older or newer, in this program's range or not, refused
+ * Makes `version`, asked for by name, the code-graph in use: older or newer, one this program takes by itself or not, refused
  * before or not. The one in use already is recorded as chosen, with no download. Returns what it did in one line. Throws, saying why, when it cannot; the one in use then stays.
  * Call it in `whileAlone`.
  */
