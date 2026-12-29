@@ -120,7 +120,7 @@ function layOut(dom: Dom, headerWidth: number): void {
   Object.assign(dom.HTMLElement.prototype, {
     getBoundingClientRect(this: El) {
       const width = widthOf(this);
-      return width === null ? unlaid.call(this) : { left: 0, top: 0, width, height: 0 };
+      return width === null ? unlaid.call(this) : { left: 0, top: 0, right: width, bottom: 0, width, height: 0 };
     },
   });
 }
