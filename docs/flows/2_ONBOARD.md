@@ -119,6 +119,7 @@ One line of the log names the repos the process builds, and `tmb doctor` shows e
 - **Example.** A session opens in a repo that was never indexed. The planner says so in its first answer and asks. On the user's yes it runs `tmb init` and works on.
 - **Edge case.** The first build failed. The second case, the session start and `tmb doctor` give the reason until a build succeeds. It never stops a build the user asks for.
 - **Edge case.** A graph that is only behind is still brought forward by the lookup itself.
+- **Edge case.** Lookups that come at once, from one session or several, wait for one build and then read it.
 - **Edge case.** `task_start` and a review brief go on without a graph, also after a failed first build. A graph file that is there but cannot be used [refuses them](../architecture/ENGINE.md#a-code-graph-that-cannot-be-built).
 
 ## What setup may ask
