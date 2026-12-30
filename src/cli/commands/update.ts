@@ -1,7 +1,7 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
-import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, stageBotobRelease, updateBotob, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build; or the update mode to set, null to show it. */
@@ -16,6 +16,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     private readonly runtime: Runtime,
     /** What differs in a test of the code-graph command. */
     private readonly codeGraph: CodeGraphPorts = {},
+    private readonly stageBotob: typeof stageBotobRelease = stageBotobRelease,
   ) {
     super();
   }
@@ -23,7 +24,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   usage(): string {
     return `  tmb update [--check]      Look for a newer build on this program's channel now and install
                             it, with the newest code-graph it takes; a running session moves
-                            to it at its next tool call. With --check, only report both.
+                            to it at its next tool call. On macOS, dev also checks for
+                            managed BoToB. With --check, report component availability.
                             tmb follows stable, tmb-rc rc and tmb-dev dev; tmb-<version>
                             never updates
   tmb update mode [auto|notify|off]
@@ -61,13 +63,14 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     const checked = await updater.check({ onProgress: stages.onProgress });
     stages.end();
     if (checked.outcome !== "staged" || checkOnly) updater.keepOutcome(checked);
+    const staged = checked.outcome === "staged" ? updater.staged() : null;
+    if (staged === null || checkOnly) await updateBotob(updater, this.runtime, { checkOnly }, this.stageBotob);
     if (checked.outcome === "failed") {
       err(`${name} update: could not reach the ${updater.channel} channel: ${checked.error}`);
       // Its releases are elsewhere, so they may be reached all the same.
       await this.updateCodeGraph(updater, checkOnly);
       return 1;
     }
-    const staged = checked.outcome === "current" ? null : updater.staged();
     if (!staged) {
       out(`${name} ${version} is the newest on the ${updater.channel} channel.`);
       await this.updateCodeGraph(updater, checkOnly);
@@ -90,6 +93,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       if (unused !== null) out(unused);
       return 0;
     }
+    if (!applied.byAnother) await updateBotob(updater, this.runtime, {}, this.stageBotob);
     if (applied.outcome === "waiting") {
       out(`${name} ${applied.version} is ready but not installed yet: ${applied.reason}. Run \`${name} update\` again.`);
       this.sayStanding(updater);

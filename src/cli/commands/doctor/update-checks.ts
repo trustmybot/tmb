@@ -3,7 +3,7 @@
 // (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { formatBytes, keptBuilds, type LastLook, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
+import { botobSelectionLine, botobStateRoot, formatBytes, keptBuilds, lastBotobUpdate, type LastLook, readBotobSelection, readUpdateMode, restoreBotobSelection, sessionEntries, stagedBotobProblem, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
@@ -175,6 +175,24 @@ export function updateCheck(env: DoctorEnv): Finding[] {
       summary: `the last look for an update${typeof last.at === "string" ? `, at ${last.at},` : ""} failed: ${typeof last.error === "string" ? last.error : "no reason kept"}${typeof last.failingSince === "string" ? `; failing since ${last.failingSince}` : ""}`,
       fix: { say: `\`${name} update\` looks again now` },
     }));
+  }
+  if (env.program.channel === "dev") {
+    const stateRoot = botobStateRoot(env.stateDir);
+    const selection = readBotobSelection(stateRoot);
+    const problem = selection && stagedBotobProblem(stateRoot, selection.version);
+    if (selection) {
+      findings.push(finding("BoToB selection", problem
+        ? { status: "warn", summary: `BoToB ${selection.version} remains selected. ${problem}`, fix: { say: restoreBotobSelection } }
+        : { status: "ok", summary: botobSelectionLine(selection) }));
+    }
+    const botob = lastBotobUpdate(env.stateDir);
+    if (!problem && botob?.status === "staged" && typeof botob.version === "string") {
+      findings.push(finding("BoToB update", { status: "ok", summary: `last verified and staged BoToB ${botob.version} at ${botob.at}; activation is separate` }));
+    } else if (!problem && botob?.status === "held" && typeof botob.version === "string") {
+      findings.push(finding("BoToB update", { status: "ok", summary: `last found BoToB ${botob.version} at ${botob.at}. The named selection still applies.` }));
+    } else if (botob?.status === "problem" && typeof botob.reason === "string") {
+      findings.push(finding("BoToB update", { status: "warn", summary: `the last managed release check at ${botob.at} failed: ${botob.reason}`, fix: { say: "`tmb-dev update` looks again now" } }));
+    }
   }
   const waiting = findings.length === 0 ? "no downloaded update is waiting; " : "";
   findings.push(finding("update", { status: "ok", summary: `${waiting}the update mode is ${updateModeText(env.stateDir)}; ${lastLookText(last)}` }));

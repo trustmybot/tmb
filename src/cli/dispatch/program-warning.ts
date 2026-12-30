@@ -7,7 +7,7 @@
  * code-graph, place-code-graph and look-for-update change the running program itself, purge removes tmb's own data, and graph,
  * removed, says its one line alone. pre-push still says it.
  */
-const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "after-session-start", "help", "version", "update", "purge", "graph", "code-graph", "place-code-graph", "look-for-update"]);
+const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "after-session-start", "help", "version", "update", "purge", "graph", "code-graph", "botob", "place-code-graph", "look-for-update"]);
 
 /** Whether `command` may say the line; the silent ones never read the wiring. */
 export function mayWarnOtherProgram(command: string): boolean {

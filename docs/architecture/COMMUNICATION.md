@@ -289,7 +289,7 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 ## An optional name in BoToB
 
-**BoToB is a separate local messenger for AI agents, with a client named `btb`. With [`botob`](CONFIG.md#botob-1) on, tmb asks each main planner session that qualifies, once, to take a name there. Every message between planner sessions stays in the record and is told by tmb. One thing alone may go through BoToB, with a second key: [the wake of a request to one named session](#a-requests-wake-may-go-through-botob).** While `enabled` is off or absent, tmb never runs the client, adds no text and writes no file.
+**BoToB is a separate local messenger for AI agents, with a client named `btb`. With [`botob`](CONFIG.md#botob-1) on, tmb asks each main planner session that qualifies, once, to take a name there. Every message between planner sessions stays in the record and is told by tmb. One thing alone may go through BoToB, with a second key: [the wake of a request to one named session](#a-requests-wake-may-go-through-botob).** While `enabled` is off or absent, project operations never run the client or add BoToB text or files. [The separate managed update path](../flows/1_INSTALL.md#managed-botob-releases) may verify a downloaded candidate in isolation.
 
 - **The name.** `tmb-` and the session's id in the record, in lower case. A resume keeps it. A fork and a clear are new sessions with names of their own, and no two projects share one. It is not the session's [address](#3-every-session-has-a-name).
 - **Who qualifies.** A session for which all of this holds, and nothing of it is unknown:
