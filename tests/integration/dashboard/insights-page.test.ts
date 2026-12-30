@@ -399,7 +399,7 @@ describe("the Insights page", () => {
     const picked = `${hash}&vendor=Anthropic`;
     const [opened, chosen, reloaded] = render([
       { hash, texts: ["Output tokens", "All models"], press: [MODEL_BUTTON], selectors: [MODEL_BUTTON, "[data-filter-menu]", "[data-filter-count]"] },
-      { hash: `${hash}&days=30`, texts: ["Vendor: Anthropic", "1 filter"], press: [tile("vendor"), choice("vendor", 2), MODEL_BUTTON, MODEL_BUTTON, tile("vendor")], selectors: [MODEL_BUTTON, MARKED, `${MARKED} svg`, "[data-filter-chip]"] },
+      { hash: `${hash}&days=30`, texts: ["Vendor: Anthropic", "1 filter"], press: [tile("vendor"), choice("vendor", 2), MODEL_BUTTON, MODEL_BUTTON, tile("vendor")], selectors: [MODEL_BUTTON, MARKED, `${MARKED} [data-menu-mark=checkbox][data-held=all]`, "[data-filter-chip]"] },
       { hash: picked, texts: ["Vendor: Anthropic"], press: [tile("family")], selectors: [MODEL_BUTTON, CHOICES] },
     ]);
     expect(opened!.found[MODEL_BUTTON]).toEqual(["Model: All models"]);
@@ -409,7 +409,7 @@ describe("the Insights page", () => {
     expect(new URLSearchParams(chosen!.hash.split("?")[1]).getAll("vendor")).toEqual(["Anthropic"]);
     expect(chosen!.found[MODEL_BUTTON]).toEqual(["Model: Anthropic"]);
     expect(chosen!.found[MARKED]).toEqual(["Anthropic 2"]);
-    expect(chosen!.found[`${MARKED} svg`]).toHaveLength(1);
+    expect(chosen!.found[`${MARKED} [data-menu-mark=checkbox][data-held=all]`]).toHaveLength(1);
     expect(chosen!.found["[data-filter-chip]"]).toEqual(["Vendor: Anthropic"]);
     expect(chosen!.labels).toContain("Remove filter Vendor: Anthropic");
     for (const name of ["tokens", "models", "tools", "filters"]) expect(insightReads(chosen!, name).some((url) => url.includes("vendor=Anthropic"))).toBe(true);
