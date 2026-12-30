@@ -219,6 +219,25 @@ describe("which operand a written number states", () => {
     expect(mismatchesIn("Rates of .71 and .78 were observed for Opus and Haiku, respectively.")).toEqual([".78 for haiku"]);
   });
 
+  test("commas around respectively preserve a values-first list in the same clause", () => {
+    expect(mismatchesIn("Rates of .71 and .78, respectively, were observed for Opus and Haiku.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Rates of .71 and .74, respectively, were observed for Opus and Haiku.")).toEqual([]);
+    expect(mismatchesIn("Rates of .71 and .78, respectively, were observed for Opus and Haiku over 3 seeds.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Rates of .68 and .78, respectively, were observed for Opus, Haiku and Sonnet over 3 seeds.")).toEqual([]);
+  });
+
+  test("respectively pairs integers coordinated by and on", () => {
+    const counts = new Map([["data/rates.csv", "model,effort,rate\nopus,high,7\nhaiku,high,8\nsonnet,high,10"]]);
+    const countMismatches = (text: string) => findingsOf(evaluate([{ id: "low", text, fields: lowest }], {}, counts)).map(({ subject }) => subject);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 9.")).toEqual(["9 for haiku"]);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 8.")).toEqual([]);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 9 over 3 trials.")).toEqual(["9 for haiku"]);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 8 over 3 trials.")).toEqual([]);
+    expect(countMismatches("Opus, Haiku and Sonnet respectively finished on 7 and on 9.")).toEqual([]);
+    expect(countMismatches("Opus, Haiku and Sonnet respectively finished on 7 and on 9 over 3 trials.")).toEqual([]);
+    expect(countMismatches("Opus, Haiku and Sonnet respectively finished on 7 and on 9 on 3 trials.")).toEqual([]);
+  });
+
   test("respectively before the values still pairs complete lists", () => {
     expect(mismatchesIn("Opus and Haiku respectively had .71 and .78.")).toEqual([".78 for haiku"]);
     expect(mismatchesIn("Opus and Haiku respectively had .71 and .74.")).toEqual([]);
@@ -236,6 +255,8 @@ describe("which operand a written number states", () => {
     expect(mismatchesIn("Across 3 and 4 trials, respectively, Opus and Haiku posted rates.")).toEqual([]);
     expect(mismatchesIn("Across 3 and 4 trials, Opus and Haiku posted rates, respectively.")).toEqual([]);
     expect(mismatchesIn("Opus reported .71 and .78, respectively, while Haiku led.")).toEqual([]);
+    expect(mismatchesIn("We saw .71 and .78, respectively, while Opus and Haiku led.")).toEqual([]);
+    expect(mismatchesIn("We saw .71 and .78, respectively, Opus and Haiku led.")).toEqual([]);
   });
 
   test("a respectively sentence with unequal counts of labels and numbers labels no number", () => {
