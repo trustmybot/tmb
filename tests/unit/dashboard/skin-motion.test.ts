@@ -186,7 +186,7 @@ describe("the hover highlight", () => {
     expect(rule(".tmb-hover-highlight-breath")).toContain("tmb-hover-highlight-breathe var(--tmb-hover-highlight-breath) ease-in-out var(--tmb-hover-highlight-wave) infinite");
     expect(rule(".tmb-hover-highlight-clip:not([data-lit])")).toContain("tmb-hover-highlight-out var(--tmb-hover-highlight-fade)");
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-    for (const name of ["wave", "breathe", "out", "in", "spread"]) {
+    for (const name of ["wave", "breathe", "out", "spread"]) {
       const frames = css.match(new RegExp(`@keyframes tmb-hover-highlight-${name} \\{([^]*?)\\n\\}`))?.[1] ?? "";
       const properties = [...frames.matchAll(/([\w-]+):/g)].map((m) => m[1]);
       expect(new Set(properties), name).toEqual(new Set(name === "spread" ? ["--tmb-hover-highlight-grown", "opacity"] : ["opacity"]));
@@ -199,11 +199,21 @@ describe("the hover highlight", () => {
     for (const name of ["speed", "strength", "ring"]) expect(token(name), name).toBeGreaterThan(0);
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     expect(Number.parseFloat(css.match(/:root \{[^}]*--tmb-hover-highlight-period:\s*([\d.]+)/)?.[1] ?? "NaN"), "period").toBeGreaterThan(0);
-    expect(token("lit") + token("strength")).toBeLessThanOrEqual(1);
-    expect(rule(".tmb-hover-highlight")).toContain("--tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period))");
+    expect(token("strength")).toBe(1);
     expect(rule(".tmb-hover-highlight-ring")).toMatch(/animation: tmb-hover-highlight-spread calc\(var\(--tmb-hover-highlight-period\) \* 1s\) linear .* infinite;/);
     expect(rule(".tmb-hover-highlight-ring")).toMatch(/\n\s*opacity: 0;/);
     expect(rule(".tmb-hover-highlight-clip:not([data-lit]) .tmb-hover-highlight-ring")).toContain("animation-play-state: paused");
+  });
+
+  test("sizes the pointer's wave to its item, at most as far as its speed takes it in a period, for the ring and its squares alike", () => {
+    const rule = highlightCss();
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    expect(rule(".tmb-hover-highlight-clip")).toContain("--tmb-hover-highlight-reach: min(calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period)), calc(var(--tmb-hover-highlight-item-width) + var(--tmb-hover-highlight-item-height)));");
+    expect(css.match(/--tmb-hover-highlight-reach:/g)).toHaveLength(1);
+    for (const side of ["top", "left"]) {
+      expect(rule(".tmb-hover-highlight-ring")).toContain(`${side}: calc(-1 * var(--tmb-hover-highlight-reach));`);
+      expect(rule(".tmb-hover-highlight-squares")).toContain(`${side}: var(--tmb-hover-highlight-reach);`);
+    }
   });
 
   test("gives each square a level at random that stays the same for its grid position, and uses every level", async () => {
@@ -311,6 +321,18 @@ describe("the hover highlight", () => {
       expect(lit.steps.entered.glows).toMatchObject([{ tone: "run", lit: true, top: "40px", height: "40px" }]);
       expect(lit.steps.entered.glows[0]!.rings).toBeGreaterThan(0);
       expect(lit.steps.entered.glows[0]!.source).toBe("translate3d(100px, 20px, 0)");
+    });
+
+    test("draws a pointer-lit row's squares only in the wave's rings, which end clear, and a focused row's in its settled bands", async () => {
+      const { HOVER_HIGHLIGHT_BANDS } = await import(path.join(WEB, "ui", "HoverHighlight.tsx"));
+      const [entered] = lit.steps.entered.glows;
+      expect(entered!.groups.join("")).not.toBe("");
+      expect(entered!.squaresOutsideRings).toBe(0);
+      const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+      expect(css).toMatch(/@keyframes tmb-hover-highlight-spread \{[^]*?\n {2}to \{[^}]*\n\s*opacity: 0;\n {2}\}\n\}/);
+      const [focused] = lit.steps.focused.glows;
+      expect(focused!.groups).toHaveLength(HOVER_HIGHLIGHT_BANDS);
+      expect(focused!.squaresOutsideRings).toBeGreaterThan(0);
     });
 
     test("moves the wave's origin with the pointer inside the row, once per frame, by transforms and with no React render", () => {
