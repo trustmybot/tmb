@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, BotobClient, BotobPrompt, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -125,7 +125,27 @@ export type HookRun = {
   connections?: ProjectConnections;
   /** At a main agent's prompt: the line that has the planner tell the Human about a newer tmb build, or null. The engine asks for it only for the planner's session, since it is said once. Never throws. */
   updateNotice?: () => string | null;
+  /** At a main agent's prompt, on a host whose adapter has `botob`: what an optional name in BoToB needs of the process. */
+  botob?: BotobRun;
 };
+
+/** The variables of the environment by which a host's session may have an optional name in BoToB (COMMUNICATION.md). */
+export type BotobVariables = {
+  /** Where the host names its session to a command it runs, which the client reads too. */
+  readonly session: string;
+  /** Where the host says which of its surfaces the session runs on; absent when its files say it. */
+  readonly surface?: string;
+};
+
+/** What the command line read for that name: the installed client, whether the environment names a role tmb started or a local planner session, and the value of each variable, undefined for one not set. */
+export type BotobRun = { readonly client: BotobClient; readonly startNamed: boolean; readonly session?: string; readonly surface?: string };
+
+/** What a main agent's prompt gives the engine for that name; nothing when the command line read nothing for it. `supportedSurface` is the adapter's own judgement. */
+export function botobPrompt({ botob, unattended }: HookRun, supportedSurface: () => boolean): { botob?: BotobPrompt } {
+  if (botob === undefined) return {};
+  const { client, startNamed, session } = botob;
+  return { botob: { client, attended: !unattended, startNamed, ...(session === undefined ? {} : { environmentSession: session }), supportedSurface } };
+}
 
 /**
  * "Ask the Human": the host's own question UI. It lays a whole questionnaire out as the UI takes
@@ -245,6 +265,8 @@ export interface HostAdapter {
   readonly teamFiles?: TeamFilesHost;
   /** The environment variable the host names its session in, for the servers and commands it starts; a host tmb starts from there is not given it. */
   readonly sessionIdVariable?: string;
+  /** The variables that tell whether a session may have an optional name in BoToB; absent for a host none of whose sessions may. The adapter judges the surface itself. */
+  readonly botob?: BotobVariables;
   /**
    * The host's own id for the session that started the tool server, or a command such as `tmb role start`, from that
    * process's environment `env`; null when the host set none. Absent when the host passes no session id to its servers.

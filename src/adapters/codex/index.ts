@@ -5,7 +5,7 @@ import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
 import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
+import type { ApiKeyRule, AskHuman, BotobVariables, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { requestUserInput } from "./ask-user.ts";
 import { CodexConfigFile } from "./config-toml.ts";
@@ -75,6 +75,8 @@ export class CodexAdapter implements HostAdapter {
   readonly command = HOST_COMMAND;
   readonly restartHost = RESTART_HOST;
   readonly reloadTools = RELOAD_TOOLS;
+  /** Codex's rollout names the surface, so no variable does. */
+  readonly botob: BotobVariables = { session: "CODEX_THREAD_ID" };
   readonly limits: HostLimits = {
     canDenyToolCall: true,
     modelPerRole: true,
