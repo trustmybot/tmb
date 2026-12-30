@@ -2,7 +2,7 @@
 // and its data at one commit through git, write only their out folder, the same bytes each run, and
 // with since list the claims whose fingerprint changed.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultPermissions } from "../../../../../src/engine/index.ts";
@@ -185,6 +185,28 @@ describe("reading at the commit", () => {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
       }
+    }
+  });
+
+  test("reads the original pinned commit when Git replacement objects are disabled", () => {
+    const pinned = git(project, "rev-parse", "HEAD");
+    const replacement = commitFiles({ [DATA]: "model,rate\nopus,0.7134\nhaiku,0.70\n" }, "replacement rates");
+    git(project, "replace", pinned, replacement);
+
+    const input = { paper: PAPER, commit: pinned };
+    const refVerdict = () => verdictsOf(outOf(pinned)).find(({ id }) => id === "c_ref")?.status;
+    const original = process.env.GIT_NO_REPLACE_OBJECTS;
+    try {
+      delete process.env.GIT_NO_REPLACE_OBJECTS;
+      expect(paperEvaluate(store, PLANNER, input, context()).commit).toBe(pinned);
+      expect(refVerdict()).toBe("supported_accepted");
+
+      process.env.GIT_NO_REPLACE_OBJECTS = "1";
+      expect(paperEvaluate(store, PLANNER, input, context()).commit).toBe(pinned);
+      expect(refVerdict()).toBe("refuted");
+    } finally {
+      if (original === undefined) delete process.env.GIT_NO_REPLACE_OBJECTS;
+      else process.env.GIT_NO_REPLACE_OBJECTS = original;
     }
   });
 
@@ -441,6 +463,26 @@ describe("the same input", () => {
     expect(filesIn(path.join(project, "review-out"))).toEqual(first);
     const after = git(project, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => !line.includes("review-out/"));
     expect(after.join("\n")).toBe(status);
+  });
+
+  test.skipIf(process.platform === "win32")("preserves private permissions when replacing evaluation and scan output", () => {
+    const input = { paper: PAPER, out: "review" };
+    paperEvaluate(store, PLANNER, input, context());
+    const out = path.join(project, "review");
+    const report = path.join(out, "report.md");
+    const findings = path.join(out, "findings.jsonl");
+    const expected = filesIn(out);
+    chmodSync(report, 0o600);
+    chmodSync(findings, 0o640);
+
+    paperEvaluate(store, PLANNER, input, context());
+    expect(filesIn(out)).toEqual(expected);
+    expect(statSync(report).mode & 0o777).toBe(0o600);
+    expect(statSync(findings).mode & 0o777).toBe(0o640);
+
+    paperScan(store, PLANNER, input, context());
+    expect(statSync(findings).mode & 0o777).toBe(0o640);
+    expect(existsSync(report)).toBe(false);
   });
 
   test("refuses linked output files before overwriting an earlier evaluation", () => {

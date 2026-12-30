@@ -4,7 +4,7 @@
 // its out folder and returns the summary. No model is called, and the same commit and inputs write the
 // same bytes. Each claim gets a fingerprint, so a later run can list the claims that changed since.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   type ArgumentGraph,
@@ -277,26 +277,35 @@ function isPaperReviewOutFolder(out: string): boolean {
   }
 }
 
-function requireSafeOutputFiles(out: string, files: Iterable<string>): void {
+function safeOutputModes(out: string, files: Iterable<string>): Map<string, number> {
+  const modes = new Map<string, number>();
   for (const file of files) {
     const target = path.join(out, file);
     const stats = lstatSync(target, { throwIfNoEntry: false });
-    if (stats !== undefined && (!stats.isFile() || stats.nlink !== 1)) {
+    if (stats === undefined) continue;
+    if (!stats.isFile() || stats.nlink !== 1) {
       throw new HandlerError("invalid_input", `unsafe paper review output ${target}: move it aside or choose another out folder`);
     }
+    modes.set(file, stats.mode & 0o777);
   }
+  return modes;
 }
 
 function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummary>): void {
   const out = outFolderIn(dir, result.summary.out, DEFAULT_OUT);
-  requireSafeOutputFiles(out, result.files.keys());
+  const modes = safeOutputModes(out, result.files.keys());
   const stale = !result.files.has(REPORT_FILE) && isPaperReviewOutFolder(out) ? [VERDICTS_FILE, REPORT_FILE] : [];
-  requireSafeOutputFiles(out, stale);
+  safeOutputModes(out, stale);
 
   mkdirSync(out, { recursive: true });
   const staged = mkdtempSync(path.join(out, ".paper-review-"));
   try {
-    for (const [file, text] of result.files) writeFileSync(path.join(staged, file), text, { flag: "wx" });
+    for (const [file, text] of result.files) {
+      const target = path.join(staged, file);
+      const mode = modes.get(file);
+      writeFileSync(target, text, { flag: "wx", mode });
+      if (mode !== undefined) chmodSync(target, mode);
+    }
     for (const file of result.files.keys()) renameSync(path.join(staged, file), path.join(out, file));
     for (const file of stale) rmSync(path.join(out, file), { force: true });
   } finally {

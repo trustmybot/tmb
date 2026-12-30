@@ -11,7 +11,7 @@ const OBJECT_HEADER = /^[0-9a-f]+ (blob|tree|commit|tag) (\d+)$/;
 /** A commit as the scan reads it: its full id, its committer time, and every path tracked at it, sorted. */
 export type CommitTree = { commit: string; committedAt: string; files: string[] };
 
-// Git's repository-local environment, plus variables that affect repository discovery.
+// Repository overrides and discovery settings. Keep Git's replacement-object toggle.
 const REPO_ENV = new Set([
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
   "GIT_CEILING_DIRECTORIES",
@@ -25,7 +25,6 @@ const REPO_ENV = new Set([
   "GIT_IMPLICIT_WORK_TREE",
   "GIT_INDEX_FILE",
   "GIT_NAMESPACE",
-  "GIT_NO_REPLACE_OBJECTS",
   "GIT_OBJECT_DIRECTORY",
   "GIT_PREFIX",
   "GIT_REFERENCE_BACKEND",
