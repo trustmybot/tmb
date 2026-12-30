@@ -67,7 +67,8 @@ describe("tmb help", () => {
     const result = run(["task", "brief", "--help"]);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("  tmb task brief <id>");
-    expect(result.stdout).not.toContain("tmb task list");
+    expect(result.stdout).not.toMatch(/^  tmb task list\b/m);
+    expect(result.stdout).toContain("Find its ID with tmb task list --json");
     expect(run(["help", "task", "brief"]).stdout).toBe(result.stdout);
   });
 });
