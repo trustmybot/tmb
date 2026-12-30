@@ -1,6 +1,7 @@
 // Whether the record is whole (trustmybot/tmb#257): runs with no cost or duration, old prices, and tasks that name no repo
 // in a workspace. Each reads only and is a warning at most.
 import { DURATION_WINDOW_DAYS, PLUGIN_IMPORT, type Settings, type Store, tasksWithNoRepo, windowStart } from "../../../engine/index.ts";
+import { displayTitle } from "../record.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
@@ -55,7 +56,7 @@ export function repoOfTasksCheck(env: DoctorEnv, store: Store, settings: Setting
   return finding("task repos", {
     status: "warn",
     summary: `${plural(tasks.length, "task names", "tasks name")} no repo, so ${tasks.length === 1 ? "its" : "their"} runs and checks name none either`,
-    details: tasks.map((task) => `task ${task.id} "${task.title}"`),
+    details: tasks.map((task) => `task ${env.showRecordTitles ? "" : `${task.id} `}"${displayTitle(task.title, "untitled task")}"`),
     fix: { say: `\`${env.program.name} init\` again gives each task the repo its migration, branch or pull request shows; one that nothing shows stays as it is` },
   });
 }

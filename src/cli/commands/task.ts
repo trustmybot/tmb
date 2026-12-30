@@ -1,8 +1,8 @@
 // `tmb task`: list and brief tasks. The planner and the worker start, close and abandon them,
 // with their tools.
-import { type TaskBrief, type TaskSummary } from "../../engine/index.ts";
+import { type Store, type TaskBrief, type TaskSummary } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
-import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
+import { displayTitle, issueReference, JSON_NOTE, RecordCommand, type RecordRequest, taskTitle } from "./record.ts";
 
 export class TaskCommand extends RecordCommand {
   readonly name = "task";
@@ -15,6 +15,7 @@ export class TaskCommand extends RecordCommand {
                             List the tasks in progress, or those in review, approved,
                             failed, done, abandoned or all; --repo keeps those cut in one repo
   tmb task brief <id>       Show a task's spec, worktree, branch and checks
+                            Find its ID with tmb task list --json
 ${JSON_NOTE}`;
   }
 
@@ -28,7 +29,7 @@ ${JSON_NOTE}`;
       }
       case "brief": {
         const { values, positionals } = parseWithJson(rest, {});
-        const format = (brief: TaskBrief) => briefLines(brief).join("\n");
+        const format = (brief: TaskBrief, store: Store) => briefLines(brief, store).join("\n");
         return { operation: "task_brief", input: { id: only(positionals, "task id") }, json: values.json === true, format };
       }
       default:
@@ -37,10 +38,11 @@ ${JSON_NOTE}`;
   }
 }
 
-function briefLines(brief: TaskBrief): string[] {
+function briefLines(brief: TaskBrief, store: Store): string[] {
   const list = (items: string[]) => (items.length === 0 ? ["  (none)"] : items.map((item) => `  - ${item}`));
   return [
-    `Task ${brief.id}  ${brief.state}  on issue ${brief.issueId}`,
+    `${displayTitle(brief.title, "Untitled task")}  ${brief.state}`,
+    `Issue: ${issueReference(store, brief.issueId)}`,
     `Kind: ${brief.kind ?? "(not recorded)"}`,
     ...(brief.repo ? [`Repo: ${brief.repo}`] : []),
     `Feature branch: ${brief.feature ?? "(none)"}`,
@@ -49,8 +51,8 @@ function briefLines(brief: TaskBrief): string[] {
     ...(brief.commitSha ? [`Done at commit: ${brief.commitSha}`] : []),
     ...(brief.push ? [`Push: ${brief.push.result}, ${brief.push.detail}`] : []),
     ...(brief.abandonReason === null ? [] : [`Abandoned: ${brief.abandonReason}`]),
-    ...(brief.replaces === null ? [] : [`Replaces task: ${brief.replaces}`]),
-    ...(brief.replacedBy.length === 0 ? [] : [`Replaced by: ${brief.replacedBy.join(", ")}`]),
+    ...(brief.replaces === null ? [] : [`Replaces task: ${taskTitle(store, brief.replaces)}`]),
+    ...(brief.replacedBy.length === 0 ? [] : [`Replaced by: ${brief.replacedBy.map((id) => taskTitle(store, id)).join(", ")}`]),
     "",
     brief.spec.intent.trimEnd(),
     "",
@@ -60,8 +62,6 @@ function briefLines(brief: TaskBrief): string[] {
     ...criteriaLines(brief.spec),
     "Checks that run at close:",
     ...list(brief.checks),
-    "",
-    `A worker's start prompt carries: ${brief.startLine}`,
   ];
 }
 
@@ -74,19 +74,19 @@ export function criteriaLines({ criteria, checklist = [] }: Pick<TaskBrief["spec
   });
 }
 
-function taskLine(task: TaskSummary, withState: boolean): string {
-  const state = withState ? `  ${task.state.padEnd(6)}` : "";
+function taskLine(task: TaskSummary, withState: boolean, store: Store): string {
+  const state = withState ? `  ${task.state}` : "";
   const commit = task.commitSha ? `\n  done at: ${task.commitSha}` : "";
   const abandoned = task.abandonReason === null ? "" : `\n  abandoned: ${task.abandonReason}`;
-  const replaces = task.replaces === null ? "" : `\n  replaces: ${task.replaces}`;
-  const repo = task.repo ? `${task.repo}  ` : "";
-  return `${task.id}${state}  ${repo}${task.branch ?? ""}  ${task.title}\n  files: ${task.files.join(", ")}${commit}${abandoned}${replaces}`;
+  const replaces = task.replaces === null ? "" : `\n  replaces: ${taskTitle(store, task.replaces)}`;
+  const where = [task.repo, task.branch, task.prUrl].filter(Boolean).map((part) => `  ${part}`).join("");
+  return `${displayTitle(task.title, "Untitled task")}${state}${where}\n  files: ${task.files.join(", ")}${commit}${abandoned}${replaces}`;
 }
 
 /** The list of tasks in progress keeps its plain form; a list that may mix states shows each task's state. */
 function formatTasks(state: string | undefined) {
   const inProgress = state === undefined || state === "in_progress";
   const which = inProgress ? "in-progress " : state === "done" || state === "abandoned" ? `${state} ` : "";
-  return (tasks: TaskSummary[]) => (tasks.length === 0 ? `No ${which}tasks.` : tasks.map((task) => taskLine(task, !inProgress)).join("\n"));
+  return (tasks: TaskSummary[], store: Store) => (tasks.length === 0 ? `No ${which}tasks.` : tasks.map((task) => taskLine(task, !inProgress, store)).join("\n"));
 }
 

@@ -1,9 +1,9 @@
 // `tmb feature`: list and brief feature branches, and waive a review. The planner starts, updates,
 // opens and abandons them, with its tools.
-import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeatureSummary, type IntegrationGroup, markLine, type PanelStatus, type WaiveResult } from "../../engine/index.ts";
+import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeatureSummary, type IntegrationGroup, markLine, type PanelStatus, type Store, type WaiveResult } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { integrationOrderText } from "./feature-order.ts";
-import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
+import { displayTitle, JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, taskTitle, who } from "./record.ts";
 
 export class FeatureCommand extends RecordCommand {
   readonly name = "feature";
@@ -28,7 +28,7 @@ ${JSON_NOTE}`;
       case "list": {
         const { values, positionals } = parseWithJson(rest, { repo: { type: "string" } });
         if (positionals.length > 0) throw new UsageError(`feature list takes no arguments, got ${positionals.join(" ")}`);
-        const format = (features: FeatureSummary[]) => (features.length === 0 ? "No feature branches." : features.map(featureLine).join("\n"));
+        const format = (features: FeatureSummary[], store: Store) => (features.length === 0 ? "No feature branches." : features.map((feature) => featureLine(feature, store)).join("\n"));
         return { operation: "feature_list", input: values.repo === undefined ? {} : { repo: values.repo }, json: values.json === true, format };
       }
       case "order": {
@@ -56,8 +56,8 @@ ${JSON_NOTE}`;
 
 
 
-function featureLine(feature: FeatureSummary): string {
-  const tasks = feature.tasks.length === 0 ? "no tasks" : `tasks: ${feature.tasks.join(", ")}`;
+function featureLine(feature: FeatureSummary, store: Store): string {
+  const tasks = feature.tasks.length === 0 ? "no tasks" : `tasks: ${feature.tasks.map((id) => taskTitle(store, id)).join(", ")}`;
   const repo = feature.repo ? ` in ${feature.repo}` : "";
   const ended = feature.abandonReason === null ? "" : `\n  abandoned: ${feature.abandonReason}`;
   const ready = feature.state === "approved" ? `\n  ${endReadyLine("feature", feature.name)}` : "";
@@ -88,7 +88,7 @@ function featureBriefLines(brief: FeatureBrief): string[] {
     ...(brief.panel === undefined || !("hosts" in brief.panel) ? [] : panelLines(brief.panel)),
     ...(brief.prUrl === null ? [] : [`Pull request: ${brief.prUrl}`]),
     "Task groups:",
-    ...(brief.groups.length === 0 ? ["  (none)"] : brief.groups.map((group) => `  ${group.task}  ${group.from.slice(0, 12)}..${group.to.slice(0, 12)}  ${group.title}`)),
+    ...(brief.groups.length === 0 ? ["  (none)"] : brief.groups.map((group) => `  ${displayTitle(group.title, "Untitled task")}  ${group.from.slice(0, 12)}..${group.to.slice(0, 12)}`)),
     "Reviews:",
     ...reviewLines(brief.reviews),
     "Waivers:",

@@ -86,12 +86,12 @@ describe("tmb issue show", () => {
     expect(text).toContain(
       [
         "Parents, nearest first:",
-        `- Reports (${parent}, open)`,
+        "- Reports (open)",
         "  Constraint: reports never leave the tenant.",
         "  Decisions, oldest first:",
         "  - No uploads",
         "  - CSV export",
-        `- Grow (${goal}, open)`,
+        "- Grow (open)",
         "  No decisions.",
       ].join("\n"),
     );
