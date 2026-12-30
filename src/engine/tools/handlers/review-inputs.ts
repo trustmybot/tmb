@@ -180,7 +180,7 @@ export type FeatureBrief = {
   docsOnlyMeans?: string;
   /** The review's tests at the tip; absent where no feature_brief made the brief, and on a branch that takes no review. */
   tests?: ReviewTests;
-  /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */
+  /** The same-host reviewer’s `task_name` on hosts that route by name. A planner may receive it for reading before the review opens. */
   spawnName?: string;
   /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
   startOn?: StartOn;
