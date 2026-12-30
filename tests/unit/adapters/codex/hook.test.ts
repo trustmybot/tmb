@@ -1425,12 +1425,11 @@ describe("the adapter's spawn name", () => {
 });
 
 describe("the planner's session start", () => {
-  test("carries the host note on starting a subagent with Codex's spawn tool", () => {
+  test("explains how to launch titled workers and reviewers with Codex's spawn tool", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
     expect(text).toContain("spawn_agent");
-    expect(text).toContain("`agent_type` = role");
-    expect(text).toContain("`task_name` = the brief's `spawnName`");
-    expect(text).toContain("encrypts `message`: open it with the brief's `task_id=<id>` or `feature=<name>`");
+    expect(text).toContain("set `agent_type` to role and `task_name` to the brief's `spawnName`");
+    expect(text).toContain("Begin encrypted `message` with `task_id=<id>` or `feature=<name>`, then the title and work.");
     expect(text).toContain("wait_agent");
   });
 });

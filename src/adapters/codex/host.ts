@@ -234,8 +234,8 @@ export const HOST_NOTE_MAX_BYTES = 410;
 
 /** The planner's line on starting a subagent in Codex, for its session start. */
 export const START_SUBAGENT_NOTE =
-  "Start subagents with spawn_agent: `agent_type` = role, `task_name` = the brief's `spawnName`. " +
-  "Codex encrypts `message`: open it with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
+  "spawn_agent: set `agent_type` to role and `task_name` to the brief's `spawnName`. " +
+  "Begin encrypted `message` with `task_id=<id>` or `feature=<name>`, then the title and work. Use wait_agent.";
 
 /** The planner's lines on asking the user in Codex, for its session start. */
 export const ASK_USER_NOTE =

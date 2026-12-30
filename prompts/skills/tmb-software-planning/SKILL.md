@@ -86,17 +86,7 @@ For a new file or folder, say in the intent which existing folder it belongs to 
 
 #### Step 5: Write the spec
 
-| `task_start` field | What goes in it |
-|---|---|
-| `title` | The task's title, by `references/titles.md`. |
-| `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
-| `files` | The files and folders in scope, from Step 4's draft and your judgment. |
-| `criteria` | The task's checklist, ticked by the worker at its close, in two parts (`references/acceptance.md`). **Code:** 2 to 5 testable statements, then "Scope: only ... changed". **Tests:** "Tests: <file>: <cases>", then "Test scope: only ... written, changed or run". Each scope is an item of its own. Each statement breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
-| `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it. |
-| `checks` | Commands added to the project's checks: the checklist's test files, and the type check or lint where the project has one. Never the whole suite. Prefer the project's own scripts. |
-| `review`, `review_reason` | `standard` or `deep`, and why in one line: the reach or the risk. |
-
-Treat 8 files, 8 checks, 5 code criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, this one's or a later one's you name on the issue.
+Use the field guide in `references/acceptance.md` under "The task spec". Trace each part of the goal to a criterion or an out-of-scope line before starting the task.
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
@@ -109,7 +99,9 @@ Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, title, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
 Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
-A code task: its worktree links the main folder's dependencies, so keep them installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt, followed by the task title and work. In Codex copy `spawnName` into `task_name`. If a launch fails, read the brief again for its new name before retrying. If the brief has `spawnNameHelp`, pass a concise ASCII display title as `spawn_alias` to `task_brief`. Copy the returned `spawnName` into `task_name`. In Claude Code put the title in the Agent call's `description`. Use work titles in progress and completion reports. A brief carrying `startOn` is started by running its command instead. If the user names a model for any start on another host, add `--model` with its full id (an alias may mean an older one); tell them if another ran. A docs task: write it yourself (tmb-docs).
+A code task's worktree links the main folder's dependencies. Keep them installed and current. Start the worker's prompt with the brief's `task_id=<id>` line, then give the task title and work. Use work titles in progress and completion reports. Write docs tasks yourself (tmb-docs).
+
+For workers and reviewers, run the brief's `startOn` command when present. If the user names a model for a start on another host, add `--model` with its full id and report if another ran. For subagents, use the session's host-specific launch instructions. Follow any `spawnNameHelp` in the brief to supply a short ASCII display title. After a failed launch, read the brief again before retrying.
 
 ### Phase 2: While the task runs
 
@@ -140,7 +132,7 @@ The review takes only a tip a task's close or a base merge made.
 Call MCP tool: `feature_brief`
 Parameters: feature, review (your pick)
 Wait for: its tests, then the `feature=<name>` line (`references/review-strategy.md`, "Open the review"; before it, "Let the reviewer read first"); with `docsOnly`, skip the deep-review parts
-Start the reviewer with that line at the head of its prompt; for a brief carrying `startOn`, run its command instead. Name a raised pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. No report: "Check on a running reviewer" there. Review when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. With a task open it is refused: an early pull request needs the user's waiver.
+Use Step 7's launch instructions and start the reviewer's prompt with that line, then name the work and any raised review pick. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. No report: "Check on a running reviewer" there. Review when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. With a task open it is refused: an early pull request needs the user's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. With no doc, judge a task against its issue's decisions. Fix misfits like a fail.
 In a deep review, run the system review now (tmb-system-review).
 A panel review takes the user's yes and your ruling: `references/review-strategy.md`, "Run a panel".
