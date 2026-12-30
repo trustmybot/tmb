@@ -165,7 +165,7 @@ export type { Model, ModelBuild, ModelBuildDetails, NewModelBuild } from "./mode
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";
 export type { MessageRoute } from "./message-routes.ts";
-export type { BotobDeliveryState, BotobEnqueueState, MessageRouteOutcome } from "./values.ts";
+export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type BotobDeliveryState, type BotobEnqueueState, type MessageRouteOutcome } from "./values.ts";
 export type { BotobBinding, BotobWakeRoute } from "./botob-delivery.ts";
 export type { SessionWork, WorkItem } from "./session-work.ts";
 export type { Message, MessageChanges, NewMessage, RequestClaim } from "./messages.ts";

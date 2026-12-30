@@ -217,6 +217,7 @@ export type MessageTransport = (typeof MESSAGE_TRANSPORTS)[number];
 /** How the send of a request's wake through such a program stands; one left at `sending` by a crash is as good as `unknown`. */
 export const MESSAGE_ROUTE_OUTCOMES = ["sending", "accepted", "not_sent", "unknown"] as const;
 export type MessageRouteOutcome = (typeof MESSAGE_ROUTE_OUTCOMES)[number];
+export const BOTOB_EVENT_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 export const BOTOB_ENQUEUE_STATES = ["queued", "duplicate", "target_changed", "not_enrolled", "unauthorized", "unknown", "not_sent"] as const;
 export type BotobEnqueueState = (typeof BOTOB_ENQUEUE_STATES)[number];
 export const BOTOB_WAITING_STATES = ["waiting_for_idle", "waiting_for_permission", "waiting_for_host"] as const;

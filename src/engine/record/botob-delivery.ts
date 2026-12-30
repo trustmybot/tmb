@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { EventLog } from "./event-log.ts";
 import type { SessionRepository } from "./sessions.ts";
-import { assertOneOf, BOTOB_DELIVERY_STATES, BOTOB_ENQUEUE_STATES, BOTOB_WAITING_STATES, type BotobDeliveryState, type BotobEnqueueState } from "./values.ts";
+import { assertOneOf, BOTOB_DELIVERY_STATES, BOTOB_ENQUEUE_STATES, BOTOB_EVENT_KEY, BOTOB_WAITING_STATES, type BotobDeliveryState, type BotobEnqueueState } from "./values.ts";
 
 export type BotobBinding = {
   sessionId: string;
@@ -28,7 +28,6 @@ const ROUTE_COLUMNS = `message_id AS messageId, session_id AS sessionId,
   name, binding_ref AS bindingRef, scope, event_key AS eventKey, claimed_at AS claimedAt,
   enqueue, delivery, created_at AS createdAt, updated_at AS updatedAt`;
 
-const EVENT_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 const MAY_HAVE_ENQUEUED = "enqueue IS NULL OR enqueue IN ('queued', 'duplicate', 'unknown')";
 const INCOMPLETE_DELIVERY = ["queued", ...BOTOB_WAITING_STATES, "dispatching"] as const;
 const DELIVERY_NOT_FINAL = `delivery IS NULL OR delivery IN (${INCOMPLETE_DELIVERY.map((state) => `'${state}'`).join(", ")})`;
@@ -77,7 +76,7 @@ export class BotobDeliveryRepository {
 
   /** Call inside the transaction creating the message. The binding is checked again against the stored snapshot. */
   addRoute(messageId: string, eventKey: string, binding: BotobBinding): boolean {
-    if (!EVENT_KEY.test(eventKey)) throw new Error("Invalid BoToB event key");
+    if (!BOTOB_EVENT_KEY.test(eventKey)) throw new Error("Invalid BoToB event key");
     const { sessionId, hostSessionId, name, bindingRef, scope } = binding;
     return this.log.write(() => {
       if (!this.isCurrentPlanner(sessionId, hostSessionId)) return false;

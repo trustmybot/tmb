@@ -1,22 +1,11 @@
+import type { BotobDeliveryState } from "../record/index.ts";
+
 export type BotobServiceTarget = {
   readonly name: string;
   readonly bindingRef: string;
 };
 
-export type BotobServiceDelivery =
-  | "queued"
-  | "waiting_for_idle"
-  | "waiting_for_permission"
-  | "waiting_for_host"
-  | "dispatching"
-  | "host_accepted"
-  | "host_written"
-  | "unsupported_host"
-  | "expired"
-  | "revoked"
-  | "target_changed"
-  | "host_refused"
-  | "ambiguous";
+export type BotobServiceDelivery = BotobDeliveryState;
 
 export type BotobServiceUnavailable = {
   readonly recipient: string;

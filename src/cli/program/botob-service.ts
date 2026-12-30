@@ -1,19 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import type { BotobEnqueueResult, BotobReceiptResult, BotobService, BotobServiceDelivery, BotobServiceUnavailable } from "../../engine/index.ts";
+import { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceUnavailable } from "../../engine/index.ts";
 
 const REQUEST_BYTES = 16 * 1024;
 const MAX_RECIPIENTS = 64;
 const OUTPUT_BYTES = 64 * 1024;
 const TIMEOUT_MS = 5_000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const EVENT_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 const REFERENCE = /^[0-9a-f]{32}$/;
-const DELIVERY: ReadonlySet<string> = new Set<BotobServiceDelivery>([
-  "queued", "waiting_for_idle", "waiting_for_permission", "waiting_for_host", "dispatching",
-  "host_accepted", "host_written", "unsupported_host", "expired", "revoked", "target_changed", "host_refused", "ambiguous",
-]);
+const DELIVERY: ReadonlySet<string> = new Set(BOTOB_DELIVERY_STATES);
 
 type JsonObject = Record<string, unknown>;
 type RequestRecipient = string | { name: string; expected_binding_ref: string };
@@ -133,7 +129,7 @@ export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS)
   ): readonly (Result | BotobServiceUnavailable)[] {
     const names = targets.map(target => typeof target === "string" ? target : target.name);
     if (names.length === 0) return [];
-    if (!absolutePaths || !serviceName(service) || !EVENT_KEY.test(eventKey)
+    if (!absolutePaths || !serviceName(service) || !BOTOB_EVENT_KEY.test(eventKey)
         || new Set(names).size !== names.length || !names.every(serviceName)
         || targets.some(target => typeof target !== "string" && !REFERENCE.test(target.expected_binding_ref))) {
       return unavailable(names, "not_sent");
