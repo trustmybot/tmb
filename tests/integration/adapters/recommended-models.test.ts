@@ -92,11 +92,11 @@ describe("an older session's questions on Claude Code", () => {
   });
 });
 
-const DEFAULTS: HostRoleModels = {
+const DEFAULTS = {
   "claude-code": { worker: { model: "opus", effort: "medium" }, reviewer: { model: "opus", effort: "medium" } },
   codex: { worker: { model: "sol", effort: "medium" }, reviewer: { model: "sol", effort: "medium" } },
   antigravity: { worker: { model: "neon", effort: "medium" }, reviewer: { model: "neon", effort: "medium" } },
-};
+} satisfies HostRoleModels;
 const IDS = HOST_ADAPTERS.map(({ id }) => id);
 const COMMAND = ["tmb"];
 const configFile = () => path.join(project, ".tmb", "config.toml");
