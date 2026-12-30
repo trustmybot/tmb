@@ -208,14 +208,16 @@ function render(steps: RenderStep[]): RenderedStep[] {
   return renderSteps(dashboard.url, steps, ["[]"]);
 }
 
-test("the tab: shares with a bar list, spreads with points for few runs, and averages; the address picks the vendor; the change only in Compare Periods", () => {
+test("the tab: shares with a bar list, spreads with the models on few runs in a line, and averages; the address picks the vendor; the change only in Compare Periods", () => {
   const CHOSEN = '[aria-label="Share by"] [aria-checked="true"]';
   const SHARE_OF = '[aria-label="Share of"] [aria-checked="true"]';
   const SECTIONS = '[data-insights-card="model-tokens"] [data-model-section]';
   const CHANGE = '[data-insights-card="model-changes"]';
+  const FEW = '[data-insights-card="model-tokens"] [data-too-few]';
+  const RINGS = '[data-insights-card="model-share"] [data-slice]';
   const AVERAGES_HEADING = '[data-insights-card="model-averages"] thead tr:first-child th:first-child';
   const [byModel, compared, tokens] = render([
-    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SHARE_OF, SECTIONS, CHANGE, AVERAGES_HEADING] },
+    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SHARE_OF, SECTIONS, CHANGE, AVERAGES_HEADING, FEW, RINGS] },
     { hash: `#/insights/models?compare=1&${BASELINE}&share_by=vendor`, texts: ["Change in tokens per run by model", "400% more", "no clear difference", "worker: 23 runs"], selectors: [CHOSEN, CHANGE] },
     { hash: "#/insights/models?share_by=vendor&share_of=tokens", texts: ["Share of output tokens by vendor", "measured runs"], selectors: [CHOSEN, SHARE_OF] },
   ]);
@@ -224,13 +226,16 @@ test("the tab: shares with a bar list, spreads with points for few runs, and ave
   expect(tokens!.found[CHOSEN]).toEqual(["Vendor"]);
   expect(tokens!.found[SHARE_OF]).toEqual(["Output tokens"]);
   expect(tokens!.labels.join("\n")).toMatch(/Anthropic used \d+% of the output tokens of the worker role, on \d+ measured runs/);
-  expect(byModel!.found[SECTIONS]).toHaveLength(2);
+  expect(byModel!.found[SECTIONS]).toHaveLength(1);
   expect(new Set(byModel!.found[AVERAGES_HEADING])).toEqual(new Set(["Model ID"]));
   expect(byModel!.found[CHANGE] ?? []).toEqual([]);
   const labels = byModel!.labels.join("\n");
-  for (const words of ["Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: too few to compare, each a point: 300, on 1 run"]) expect(labels).toContain(words);
+  for (const words of ["Opus: 20 runs, 87% · on claude-code", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "reviewer. Opens this 1 run in Runs & Gates"]) expect(labels).toContain(words);
+  expect(labels).not.toContain("each a point");
+  expect(byModel!.found[FEW]).toEqual(["Too few runs to compare: gpt-6 (reviewer on codex, 1 run), claude-haiku-5-5 (worker on claude-code, 1 run), No model recorded (worker on claude-code, 1 run)"]);
+  expect(byModel!.found[RINGS]).toEqual([]);
   expect(compared!.found[CHOSEN]).toEqual(["Vendor"]);
-  expect(compared!.labels.join("\n")).toContain("Anthropic: 22 of 23 runs");
+  expect(compared!.labels.join("\n")).toContain("Anthropic: 22 runs, 96%");
   expect(compared!.found[CHANGE]).toHaveLength(1);
   expect(compared!.reads.some((url) => url.includes("/api/insights/models?") && url.includes(BASELINE))).toBe(true);
 });
@@ -241,15 +246,15 @@ describe("the runs behind a mark", () => {
 
   test("a bar, a segment of a filtered card and a model's row each open Runs & Gates listing exactly the runs it counted", async () => {
     const CASES: [hash: string, card: string, words: string, runs: number][] = [
-      ["#/insights/models", "model-share", "Opus: 20 of 23 runs", 20],
-      ["#/insights/models", "model-share", "No model recorded: 1 of 23 runs", 1],
-      ["#/insights/models", "model-share", "Unknown: 1 of 1 run", 1],
-      ["#/insights/models?share_by=family", "model-share", "Claude: 22 of 23 runs", 22],
-      ["#/insights/models?days=90", "model-share", "Opus: 60 of 63 runs", 60],
-      ["#/insights/models?share_by=vendor", "model-share", "Not recorded: 1 of 23 runs", 1],
-      ["#/insights/models?share_by=vendor&effort=low", "model-share", "Anthropic: 2 of 2 runs", 2],
+      ["#/insights/models", "model-share", "Opus: 20 runs", 20],
+      ["#/insights/models", "model-share", "No model recorded: 1 run", 1],
+      ["#/insights/models", "model-share", "reviewer. Opens", 1],
+      ["#/insights/models?share_by=family", "model-share", "Claude: 22 runs", 22],
+      ["#/insights/models?days=90", "model-share", "Opus: 60 runs", 60],
+      ["#/insights/models?share_by=vendor", "model-share", "Not recorded: 1 run", 1],
+      ["#/insights/models?share_by=vendor&effort=low", "model-share", "Anthropic: 2 runs", 2],
       ["#/insights/models", "model-averages", "claude-haiku-5-5. Opens", 2],
-      ["#/insights/hosts", "host-share", "codex: 1 of 1 run", 1],
+      ["#/insights/hosts", "host-share", "reviewer. Opens", 1],
     ];
     for (const [hash, card, words, runs] of CASES) {
       const [opened] = render([{ hash, texts: ["Remote checks"], press: [linkOf(card, words)], selectors: [LISTED] }]);

@@ -112,6 +112,19 @@ describe("the cards", () => {
     expect(["type", "area", "model"].map((by) => cost.amountPerTask(read, by).table.columns[0])).toEqual(["Type", "Area", "Model ID"]);
   });
 
+  test("a group with too few priced tasks is named under the amount per task and kept in its table; with none on enough, all are drawn", () => {
+    const tasks = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, issueId: i < 10 ? "bug" : "docs" }));
+    const runs = tasks.map(({ id }, i) => run({ taskId: id, amount: usd(i + 1) }));
+    const costs = taskCostsOf(tasks, byTask(runs), new Map([issue("bug", "Bug", []), issue("docs", "Docs", [])]));
+    const model = cost.amountPerTask({ ...readOf(runs), tasks: costs }, "type");
+    expect(model.rows.map(({ label }: { label: string }) => label)).toEqual(["Bug"]);
+    expect(model.tooFew).toEqual({ things: "tasks", rows: [{ key: "Docs", name: "Docs", restsOn: "2 tasks" }] });
+    expect(model.table.rows.map(([name, count]: [string, number]) => [name, count])).toEqual([["Bug", 10], ["Docs", 2]]);
+    const none = cost.amountPerTask(readOf(TASK_RUNS), "type");
+    expect(none.rows).toHaveLength(2);
+    expect(none.tooFew).toBeUndefined();
+  });
+
   test("each says how many runs it covers", () => {
     const coverage = cards(readOf(TASK_RUNS)).map((card) => card.coverage);
     expect(coverage).toEqual(["4 of 5 runs priced, too few to compare", "4 of 5 runs priced, too few to compare", ...Array(3).fill("4 of 5 runs priced, too few to compare"), "2 of 2 runs priced, too few to compare", "4 of 5 runs priced, too few to compare", "2 of 2 runs and 1 of 2 main sessions priced, too few to compare"]);

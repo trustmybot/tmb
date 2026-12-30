@@ -127,8 +127,9 @@ function render(steps: RenderStep[]): RenderedStep[] {
 test("the section: each host by name in shares, spreads and pass rates, with the filter a card cannot apply named", () => {
   const TILES = '[data-insights-card="host-pass-rate"] [data-rate-tile]';
   const IGNORED = "[data-filters-ignored]";
+  const FEW = "[data-too-few]";
   const [all, reviewers] = render([
-    { hash: "#/insights/hosts", texts: ["worker: 13 runs", "8 of 10 tasks passed their first check run", "Run time by host"], selectors: [TILES, IGNORED] },
+    { hash: "#/insights/hosts", texts: ["worker: 13 runs", "8 of 10 tasks passed their first check run", "Run time by host"], selectors: [TILES, IGNORED, FEW] },
     { hash: "#/insights/hosts?role=reviewer", texts: ["reviewer: 1 run", "8 of 10 tasks"], selectors: [IGNORED] },
   ]);
   expect(all!.found[TILES]).toHaveLength(2);
@@ -136,6 +137,7 @@ test("the section: each host by name in shares, spreads and pass rates, with the
   expect(all!.found[IGNORED]).toEqual([]);
   expect(all!.text).toContain("1 task not measured; 1 task with no worker run left out");
   const labels = all!.labels.join("\n");
-  for (const words of ["claude-code: 11 of 13 runs, 85%", "No host: 1 run", "claude-code: median 5,000", "codex: too few to compare, each a point: 300, on 1 measured run"]) expect(labels).toContain(words);
+  for (const words of ["claude-code: 11 runs, 85%", "No host: 1 run", "claude-code: median 5,000"]) expect(labels).toContain(words);
+  expect(all!.found[FEW]).toEqual(["Too few runs to compare: reviewer (1 run)", "Too few runs to compare: claude-code (reviewer, 1 measured run), codex (worker, 1 measured run), No host (worker, 1 measured run)", "Too few runs to compare: claude-code (reviewer, 1 ended run), codex (worker, 1 ended run), No host (worker, 1 ended run)"]);
   expect(reviewers!.found[IGNORED]).toEqual(["The role filter does not apply here: a task counts by its worker run."]);
 });

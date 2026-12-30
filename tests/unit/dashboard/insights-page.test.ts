@@ -40,6 +40,7 @@ const { ChangeCell, columnsOf, ValueCell } = await import(path.join(INSIGHTS, "C
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
 const { ChartTip, ShownTip } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
+const { TooFewLine } = await import(path.join(INSIGHTS, "TooFewLine.tsx"));
 const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeCards.tsx"));
 const { RefusalList, StoppedRunList } = await import(path.join(INSIGHTS, "QualityCards.tsx"));
 const { WaitingList } = await import(path.join(INSIGHTS, "FlowCards.tsx"));
@@ -768,11 +769,21 @@ describe("time per role", () => {
     expect(output.table.rows).toEqual([["worker", 2, 0, "50", "too few to compare", "1.5M", "no amount", "0 of 3 runs priced"]]);
   });
 
+  test("roles on too few ended runs share one card, whose table holds their histograms", () => {
+    const m = map.fewDurations(time.roles, 10);
+    expect(m.tooFew.rows.map(({ name, restsOn }: { name: string; restsOn: string }) => [name, restsOn])).toEqual([["reviewer", "1 ended run"], ["worker", "2 ended runs"]]);
+    expect(m.table).toEqual({ columns: ["Role", "From", "To", "Runs"], rows: [["reviewer", "1 min", "1 min", 1], ["worker", "5 min", "10 min", 1], ["worker", "10 min", "15 min", 1]] });
+    expect(m.note).toBe("1 run not measured");
+  });
+
   test("a role leads only among those with enough runs, the others named as too few to compare", () => {
     const enough = { ...time, roles: [time.roles[0]!, { ...time.roles[1]!, toolCalls: spread({ count: 20, p50: 1, p95: 3, max: 4 }) }] };
     const m: Items & Card = map.roleMeasureBars(enough, "toolCalls", format.exactCount);
     expect(m.label).toBe("Tool calls by role. worker runs have the highest median tool calls, 1, with a p95 of 3. Too few to compare: reviewer 1 run.");
     expect(m.items.find((i) => i.key === "worker")).toMatchObject({ value: 1, marker: { label: "p95", value: 3 }, basis: "on 20 runs with tool counts" });
+    expect(m.items).toHaveLength(1);
+    expect(m).toMatchObject({ tooFew: { things: "runs", rows: [{ name: "reviewer", restsOn: "1 run" }] } });
+    expect(m.table.rows.map(([role]) => role)).toEqual(["reviewer", "worker"]);
   });
 
   test("the planner's sessions are a bar of their own on the token measures, named as sessions, and on no measure of runs", () => {
@@ -2044,6 +2055,21 @@ describe("the shares by model, family and vendor", () => {
   const scope = { period: { preset: "30" }, filters: { ...filters.NO_FILTERS, vendor: ["Anthropic"], model_id: ["claude-opus-5-6"] }, today: "2026-12-21" };
   const queryOf = (href: string) => new URLSearchParams(href.split("?")[1]);
 
+  test("a model on few runs keeps its bar, a role on too few has none, and past the first five models one bar holds the rest", () => {
+    const many = { role: "worker", runs: 28, measured: 9, outputTokens: 280, ...levels, models: [10, 9, 4, 2, 1, 1, 1].map((runs, i) => ({ ...part(`m${i}`, runs), share: runs / 28 })) };
+    const of = { ...read, runs: 33, shares: [{ ...read.shares[0]!, role: "curator" }, many] };
+    const m = models.modelShares(of, "model", "runs", scope);
+    expect(m.roles).toHaveLength(1);
+    expect(m.roles[0].items.map(({ label, value, basis }: { label: string; value: number; basis: string }) => [label, value, basis])).toEqual([
+      ...[["m0", 10, "36%"], ["m1", 9, "32%"], ["m2", 4, "14%"], ["m3", 2, "7%"], ["m4", 1, "4%"]].map(([name, runs, share]) => [name, runs, `${share} · on claude-code`]),
+      ["other", 2, "7% · 2 models"],
+    ]);
+    expect(m.tooFew.rows).toMatchObject([{ name: "curator", restsOn: "5 runs", link: { name: "Opens these 5 runs in Runs & Gates" } }]);
+    expect(m.table.rows).toHaveLength(10);
+    const tokens = models.modelShares(of, "model", "tokens", scope);
+    expect([tokens.roles.length, tokens.tooFew]).toEqual([2, undefined]);
+  });
+
   test("Model comes first and is the default, which the address leaves out", () => {
     expect(models.SHARE_BY_CHOICES.map(({ label }: { label: string }) => label)).toEqual(["Model", "Family", "Vendor"]);
     for (const [query, by] of [["", "model"], ["share_by=family", "family"], ["share_by=vendor", "vendor"], ["share_by=model_id", "model"]]) expect(models.shareByOf(new URLSearchParams(query))).toBe(by);
@@ -2068,6 +2094,23 @@ describe("the shares by model, family and vendor", () => {
 });
 
 describe("the spread per run by model ID", () => {
+  const spreadOn = (count: number): MeasureSummary => ({ count, notMeasured: 0, median: 500, mean: 600, ...(count < 10 ? { q1: null, q3: null, values: Array(count).fill(500) } : { q1: 300, q3: 900, values: null }), p10: null, p90: null });
+  const group = (role: string, name: string, count: number) => ({ role, host: "claude-code", name, runs: count, tasks: count, perRun: { outputTokens: spreadOn(count), totalTokens: spreadOn(count), durationMs: spreadOn(count), amount: { ...spreadOn(0), median: null, mean: null, tally: unpriced(count) } } });
+  const readOf = (modelIds: object[]) => ({ minSample: 10, runs: 40, notMeasured: 0, notEnded: 0, amount: unpriced(40), modelIds });
+
+  test("a model on too few runs, and a role with no other, are named in one line and stay in the table", () => {
+    const m = models.modelBoxes(readOf([group("curator", "opus", 9), group("worker", "opus", 10), group("worker", "haiku", 1)]), "outputTokens");
+    expect(m.sections.map(({ title, rows }: { title: string; rows: { label: string }[] }) => [title, rows.map(({ label }) => label)])).toEqual([["worker runs on claude-code", ["opus"]]]);
+    expect(textOf(renderToStaticMarkup(createElement(TooFewLine, m.tooFew)), "")).toBe("Too few runs to compare: opus (curator on claude-code, 9 runs), haiku (worker on claude-code, 1 run)");
+    expect(m.table.rows).toHaveLength(3);
+  });
+
+  test("with no model on enough runs each is drawn, and nothing is named apart", () => {
+    const m = models.modelBoxes(readOf([group("curator", "opus", 9), group("worker", "haiku", 1)]), "durationMs");
+    expect(m.sections).toHaveLength(2);
+    expect(m.tooFew).toBeUndefined();
+  });
+
   test.each(["outputTokens", "amount", "durationMs"])("the table of %s heads its full IDs Model ID", (measure) => {
     const read = { minSample: 10, runs: 0, notMeasured: 0, notEnded: 0, amount: unpriced(0), modelIds: [] };
     expect(models.modelBoxes(read, measure).table.columns.slice(0, 3)).toEqual(["Role", "Host", "Model ID"]);
@@ -2173,20 +2216,34 @@ describe("hosts", () => {
     withoutWorker: 2,
   };
 
-  test("the share of runs names each host, a run with none as No host, each with a pattern of its own", () => {
+  test("the share of runs names each host, a run with none as No host", () => {
     const m = hosts.hostShares(read);
     expect(m.roles[0].items).toMatchObject([{ label: "claude-code", value: 12, basis: "80%" }, { label: "No host", value: 3, basis: "20%" }]);
     expect(m.roles[0].title).toBe("worker: 15 runs");
-    expect(new Set(m.roles[0].slices.map((slice: { series: Column["series"][number] }) => seriesLook(slice.series).pattern)).size).toBe(2);
     expect(m.table.rows).toEqual([["worker", "claude-code", 12, "80%"], ["worker", "No host", 3, "20%"]]);
   });
 
-  test("tokens per run rest on the measured runs; a host with few has no quartiles and leads nothing", () => {
+  test("tokens per run rest on the measured runs; a host with few is named under the chart, leads nothing and keeps its row in the table", () => {
     const m = hosts.hostBoxes(read, "outputTokens");
-    expect(m.sections[0].rows).toMatchObject([{ label: "claude-code", median: 500, q1: 300, q3: 900, basis: "12 measured runs" }, { label: "No host", q1: null, values: [70], basis: "1 measured run" }]);
+    expect(m.sections[0].rows).toMatchObject([{ label: "claude-code", median: 500, q1: 300, q3: 900, basis: "12 measured runs" }]);
+    expect(m.sections[0].rows).toHaveLength(1);
+    expect(m.tooFew).toEqual({ things: "runs", rows: [{ key: "worker: No host", name: "No host", restsOn: "worker, 1 measured run" }] });
     expect(m.label).toBe("worker: claude-code has the highest median output tokens per run, 500, over 12 measured runs.");
     expect(m).toMatchObject({ basis: "13 measured runs", note: "2 runs not measured" });
     expect(m.table.rows[1]).toEqual(["worker", "No host", 1, 2, "70", "70", "too few to compare", "too few to compare", "too few to compare", "too few to compare", "no amount", "0 of 3 runs priced"]);
+  });
+
+  test("a role on too few runs has no bars of its own but a link to its runs, and with every role on too few all are drawn", () => {
+    const few = { role: "curator", runs: 6, hosts: [{ ...read.roles[0]!.hosts[0]!, runs: 6, share: 1 }] };
+    const scope = { period: { preset: "30" }, filters: filters.NO_FILTERS, today: "2026-12-21" };
+    const m = hosts.hostShares({ ...read, roles: [few, ...read.roles] }, scope);
+    expect(m.roles.map(({ role }: { role: string }) => role)).toEqual(["worker"]);
+    expect(m.table.rows).toHaveLength(3);
+    const line = textOf(renderToStaticMarkup(createElement(TooFewLine, m.tooFew)), "");
+    expect(line).toBe("Too few runs to compare: curator (6 runs)");
+    expect(m.tooFew.rows[0].link.href).toContain("role=curator");
+    const alone = hosts.hostShares({ ...read, roles: [few] }, scope);
+    expect([alone.roles.length, alone.tooFew]).toEqual([1, undefined]);
   });
 
   test("a measure no run has is said, and no run at all is no data", () => {

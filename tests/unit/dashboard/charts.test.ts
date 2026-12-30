@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { figureColumns, sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
 const { shiftInside, textWidth } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
@@ -249,32 +249,6 @@ describe("Treemap", () => {
     const cells = squarify([{ value: 6 }, { value: 3 }, { value: 1 }, { value: 0 }], { x: 0, y: 0, w: 100, h: 50 }) as { value: number; w: number; h: number }[];
     expect(cells).toHaveLength(3);
     for (const cell of cells) expect(cell.w * cell.h).toBeCloseTo((cell.value / 10) * 5000, 6);
-  });
-});
-
-describe("Donut", () => {
-  const slices = (values: number[]) => values.map((value, slot) => ({ series: { key: `m${slot}`, label: `m${slot}`, slot }, value }));
-  const donut = (values: number[]) => html(createElement(Donut, { label: "Share of runs", slices: slices(values), unit: "runs" }));
-
-  test("each slice says its name, value and share, with the total as text in the middle", () => {
-    const markup = donut([30, 10]);
-    expect(words(markup)).toContain("m0: 30 of 40 runs, 75%");
-    expect(words(markup)).toContain("m1: 10 of 40 runs, 25%");
-    expect(markup).toMatch(/data-donut-total="">40</);
-  });
-
-  test("past the first five the rest are one other slice, and no two slices share a pattern", () => {
-    const markup = donut([30, 20, 15, 10, 9, 8, 8]);
-    expect(markup.match(/data-slice=/g)).toHaveLength(MAX_SLICES + 1);
-    expect(words(markup)).toContain("other: 16 of 100 runs, 16%");
-    const given = [30, 20, 15, 10, 9, 8, 8].map((_, slot) => ({ key: `m${slot}`, slot }));
-    const patterns = seriesLooks(groupSeriesIntoOther(given, MAX_SLICES).series).map((look: { pattern: string }) => look.pattern);
-    expect(new Set(patterns).size).toBe(patterns.length);
-  });
-
-  test("every slice is named on the page, beside it or in the legend, however small", () => {
-    const text = donut([960, 10, 10, 10, 10]).replace(/aria-label="[^"]*"/g, "");
-    for (const name of ["m0", "m1", "m2", "m3", "m4"]) expect(text).toContain(`>${name}<`);
   });
 });
 

@@ -193,16 +193,19 @@ describe("the page", () => {
 
   test("an address restores its pivot, and a choice in the menu changes the address", () => {
     const hash = "#/insights/explore?pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model_id&pivot_split=role";
-    const [open, picked] = render([
-      { hash, texts: ["Median output tokens by model ID and role"], selectors: [`${PIVOT} h3`, `${PIVOT} tbody tr`, `${PIVOT} [aria-label="Legend"] li`, `${IMPACT} tbody tr`, '[data-tour="menu-Pivot"]', '[data-tour="menu-Measure"]'] },
+    const [open, table, picked] = render([
+      { hash, texts: ["Median output tokens by model ID and role"], selectors: [`${PIVOT} h3`, `${PIVOT} table`, `${PIVOT} [aria-label="Legend"] li`, `${IMPACT} tbody tr`, '[data-tour="menu-Pivot"]', '[data-tour="menu-Measure"]'] },
+      { hash, texts: ["Runs with a value"], press: [`${PIVOT} [data-action="toggle-view"]`], selectors: [`${PIVOT} tbody tr`, `${PIVOT} [data-bar]`] },
       { hash, texts: ["Average output tokens by model ID and role"], press: ['[data-tour="menu-Pivot"]', '[data-setting="pivot-aggregate"] button', '[data-setting="pivot-aggregate"] .tmb-settings-menu-item:nth-of-type(2)'] },
     ]);
     expect(open!.found[`${PIVOT} h3`]).toEqual(["Median output tokens by model ID and role"]);
     expect(open!.found['[data-tour="menu-Pivot"]']).toEqual(["Pivot: Median output tokens by model ID and role"]);
     expect(open!.found['[data-tour="menu-Measure"]']).toEqual([]);
-    const rows = open!.found[`${PIVOT} tbody tr`]!;
+    expect(open!.found[`${PIVOT} table`]).toEqual([]);
+    const rows = table!.found[`${PIVOT} tbody tr`]!;
+    expect(table!.found[`${PIVOT} [data-bar]`]).toEqual([]);
     expect(rows).toHaveLength(4);
-    expect(rows[0]).toMatch(/^gpt-6reviewer2\.1k12 measured runs$/);
+    expect(rows[0]).toMatch(/^gpt-6reviewer2125\d*1212$/);
     expect(open!.found[`${PIVOT} [aria-label="Legend"] li`]).toEqual(["reviewer", "worker"]);
     expect(open!.found[`${IMPACT} tbody tr`]!.map((row) => /too few to compare$|×$/.exec(row)?.[0])).toEqual(["too few to compare", "×", "too few to compare"]);
     expect(picked!.hash).toContain("pivot_aggregate=average");
@@ -210,9 +213,9 @@ describe("the page", () => {
   });
 
   test("each period is a series named in the legend and in the table's headers", () => {
-    const [step] = render([{ hash: `#/insights/explore?compare=1&from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_group=model_id`, texts: ["Median output tokens by model ID"], selectors: [`${PIVOT} [aria-label="Legend"] li`, `${PIVOT} th`, "[data-period-line]"] }]);
+    const [step] = render([{ hash: `#/insights/explore?compare=1&from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_group=model_id`, texts: ["Period 2 runs with a value"], press: [`${PIVOT} [data-action="toggle-view"]`], selectors: [`${PIVOT} [aria-label="Legend"] li`, `${PIVOT} th`, "[data-period-line]"] }]);
     expect(step!.found[`${PIVOT} [aria-label="Legend"] li`]!.map((entry) => entry.split(",")[0])).toEqual(["Period 1 (baseline)", "Period 2"]);
-    expect(step!.found[`${PIVOT} th`]).toEqual(["Model ID", "Period 1", "Period 2"]);
+    expect(step!.found[`${PIVOT} th`]).toEqual(["Model ID", ...["Period 1", "Period 2"].flatMap((period) => [`${period} median output tokens`, `${period} runs with a value`, `${period} runs`])]);
     expect(step!.found["[data-period-line]"]![0]).toStartWith("The pivot compares the two periods; change impact shows Period 2:");
   });
 });
