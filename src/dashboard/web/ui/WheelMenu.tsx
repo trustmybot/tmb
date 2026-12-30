@@ -43,12 +43,14 @@ interface WheelsMenuProps extends Opening {
   wheels: () => readonly Wheel[] | undefined;
   /** What is turned to, in words, under the wheels. */
   words: string;
+  /** The length of the longest `words` there can be, which the popover leaves room for. */
+  longestWords?: number;
   /** Said in place of the wheels until their values are read. */
   note?: string;
   onClose: (outcome: 'kept' | 'dropped') => void;
 }
 
-export function WheelsMenu({ name, wheels: read, words, note, trigger: drawTrigger, startsOpen = false, onOpen, onClose, attributes }: WheelsMenuProps) {
+export function WheelsMenu({ name, wheels: read, words, longestWords, note, trigger: drawTrigger, startsOpen = false, onOpen, onClose, attributes }: WheelsMenuProps) {
   const [open, setOpen] = useState(startsOpen);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -101,7 +103,7 @@ export function WheelsMenu({ name, wheels: read, words, note, trigger: drawTrigg
               {wheels.map(({ key, ...wheel }, i) => (
                 <WheelPicker key={key} rows={rows} takesFocus={i === 0} {...wheel} />
               ))}
-              <div className="tmb-wheel-menu-foot">
+              <div className="tmb-wheel-menu-foot" style={{ '--tmb-wheel-menu-words': longestWords } as CSSProperties}>
                 <p role="status" data-wheel-menu-chosen="" className="flex min-w-0 items-center gap-1.5">
                   <CheckIcon size={12} aria-hidden="true" className="shrink-0" />
                   <span className="min-w-0 truncate" title={words}>
@@ -141,6 +143,8 @@ export interface WheelMenuProps extends Opening {
   onClose?: () => void;
 }
 
+const NOTHING_ELSE = '. Nothing else to choose';
+
 /** One choice among plain names. */
 export function WheelMenu({ label, name = label, options, chosen, onChoose, onClose, ...menu }: WheelMenuProps) {
   const [held, setHeld] = useState<string | null>(null);
@@ -153,12 +157,14 @@ export function WheelMenu({ label, name = label, options, chosen, onChoose, onCl
     at: offered.findIndex(({ value }) => value === turnedTo.value),
     onTurn: (index) => setHeld(offered[index]!.value),
   });
+  const wordsFor = ({ name: optionName }: WheelOption) => `${label}: ${optionName}`;
   return (
     <WheelsMenu
       {...menu}
       name={name}
       wheels={() => rows && [wheel(rows)]}
-      words={`${label}: ${turnedTo.name}${rows?.length === 1 ? '. Nothing else to choose' : ''}`}
+      words={`${wordsFor(turnedTo)}${rows?.length === 1 ? NOTHING_ELSE : ''}`}
+      longestWords={rows && (rows.length === 1 ? wordsFor(rows[0]!).length + NOTHING_ELSE.length : Math.max(...rows.map((option) => wordsFor(option).length)))}
       onClose={(outcome) => {
         if (outcome === 'kept' && turnedTo.value !== chosen.value) onChoose(turnedTo.value);
         setHeld(null);

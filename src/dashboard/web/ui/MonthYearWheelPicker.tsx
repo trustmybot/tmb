@@ -2,7 +2,7 @@
 // picker is scrolled by mouse wheel, trackpad, touch or the arrow keys and holds the item in its middle band. The
 // calendar follows a month once its wheel picker rests or closes; a range or a quarter is picked by a click on it or Enter.
 // The menus of one choice and the filters use the same wheel picker and window, looping past both ends.
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf } from './days.ts';
 
 /** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
@@ -124,8 +124,13 @@ export function WheelPickerWindow({ name, rows, onEnter, onClose, staysOnPress =
     else onClose(true);
   };
 
+  /** A press on the words around the wheel pickers would leave the focus nowhere, and Enter and Escape unheard. */
+  const keepFocus = (e: ReactMouseEvent) => {
+    if (!(e.target as Element).closest('[role="listbox"]')) e.preventDefault();
+  };
+
   return (
-    <div ref={frame} role="dialog" aria-label={name} className="tmb-wheel-picker-window" style={rows === undefined ? undefined : ({ '--tmb-wheel-picker-rows': rows } as CSSProperties)} onKeyDown={onKeyDown}>
+    <div ref={frame} role="dialog" aria-label={name} className="tmb-wheel-picker-window" style={rows === undefined ? undefined : ({ '--tmb-wheel-picker-rows': rows } as CSSProperties)} onKeyDown={onKeyDown} onMouseDown={keepFocus}>
       {children}
     </div>
   );

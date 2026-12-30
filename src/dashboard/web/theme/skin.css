@@ -1943,10 +1943,15 @@ html[data-tmb-reveal]::view-transition-new(root) {
     transform: none;
   }
   .tmb-wheel-menu[data-wheels="1"] .tmb-wheel-picker-window {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     width: max-content;
     min-width: max(var(--tmb-wheel-picker-width), 100%);
     max-width: min(var(--tmb-filter-menu-width), calc(100vw - 2rem));
+  }
+  /* Under a field it is as wide as the field, so that a card or a drawer around the form does not cut it off. */
+  .tmb-wheel-menu[data-choice-menu] .tmb-wheel-picker-window {
+    width: 100%;
+    max-width: none;
   }
   .tmb-wheel-menu .tmb-wheel-picker-window::before {
     inset: calc(var(--tmb-wheel-picker-item) + (var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small) auto;
@@ -1958,6 +1963,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     gap: var(--tmb-calendar-space-small);
     padding-inline: var(--tmb-calendar-space);
     font-size: 0.8125rem;
+    line-height: 1.5;
     text-align: start;
   }
   .tmb-wheel-menu-heading {
@@ -1979,9 +1985,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-top: 1px solid var(--tmb-line);
     font-size: 0.75rem;
   }
-  /* The wheel alone sets the width, which the words of what is chosen would change at each turn. */
+  /* As wide as the longest words there can be, not those of the moment, which would change the width at each turn. */
   .tmb-wheel-menu[data-wheels="1"] .tmb-wheel-menu-foot {
-    width: 0;
+    width: calc(var(--tmb-wheel-menu-words, 0) * 1ch + 2.75rem);
+    max-width: 100%;
     min-width: 100%;
   }
   .tmb-wheel-picker-window::before {
