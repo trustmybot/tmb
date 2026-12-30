@@ -241,8 +241,9 @@ export function hostStartToRun(store: Store, projectDir: string, request: RoleSt
     : { ...withoutEffort, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server };
   const paid: RoleRun = api === undefined ? target : { ...target, billing: API_BILLING, maxUsd: api.maxUsd };
   const pair = commandPairOf(host, paid, paid.model === undefined || paid.model === SESSION_MODEL ? {} : { model: paid.model, ...(paid.effort === undefined ? {} : { effort: paid.effort }) });
+  const ordinaryModel = commandPairOf(host, run, run.model === undefined ? {} : { model: run.model }).model;
   const namesSelectedModel = request.model !== undefined || api !== undefined || stored?.choices !== undefined ||
-    (stored !== undefined && (pair.model !== stored.model || modelRulesOf(host).needsCommandForModel?.(stored) === true));
+    (stored !== undefined && (pair.model !== ordinaryModel || modelRulesOf(host).needsCommandForModel?.(stored) === true));
   const told = local !== undefined ? undefined : namesSelectedModel ? pair :
     request.effort !== undefined && pair.effort !== undefined ? { effort: pair.effort } : undefined;
   const options: StartOptions = {
