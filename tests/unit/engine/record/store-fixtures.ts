@@ -134,8 +134,14 @@ export function downgradeRemoteEditsToV73(db: Database): void {
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'remote_edit'"));
 }
 
+/** Turns a current database, whose requests all took tmb's own wake, back into what version 76 stored. The caller sets the user_version. */
+export function downgradeMessageRoutesToV76(db: Database): void {
+  db.run("DROP TABLE message_routes");
+}
+
 /** Turns a current database, none of whose runs a local server served, back into what version 75 stored: no model has a row. The caller sets the user_version. */
 export function downgradeModelsToV75(db: Database): void {
+  downgradeMessageRoutesToV76(db);
   for (const table of ["local_runs", "model_builds", "models"]) db.run(`DROP TABLE ${table}`);
 }
 

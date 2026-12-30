@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { closeIssuesIfDone, handleEvent, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, routeOutsideChanges, runningName, takePendingNews as takeFor, type TextUnit } from "../../../../src/engine/index.ts";
 import { accessRefused, type Actor, heldBackBy, type Store } from "../../../../src/engine/record/index.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { openCopiedProjectStore, openedStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -17,11 +17,7 @@ let store: Store;
 let session: string;
 const ASKING = { host: "host-a", hostSessionId: "a" } as const;
 
-const open = (): Store => {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  return opened.store;
-};
+const open = (): Store => openedStore(openCopiedProjectStore(project));
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-pending-news-"));
   store = open();

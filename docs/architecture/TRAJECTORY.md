@@ -1402,7 +1402,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 76` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 77` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1411,7 +1411,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the requests whose wake goes through BoToB, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1437,7 +1437,7 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages` and `deliveries`: a rebuild empties `sessions` and `messages` while `deliveries` keeps its rows.
+A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages`, `deliveries` and `message_routes`: a rebuild empties `sessions` and `messages` while the other two keep their rows.
 
 ```mermaid
 erDiagram
@@ -1508,6 +1508,8 @@ erDiagram
     sessions ||--o{ deliveries : "told by"
     events ||--o{ deliveries : "delivered as"
     messages |o--o{ deliveries : "delivered as"
+    messages ||--o| message_routes : "woken for by"
+    sessions ||--o{ message_routes : "woken by"
     sessions |o--o{ runs : "started"
     sessions |o--o{ tasks : "started"
     sessions |o--o{ gate_decisions : "asked in"
@@ -2439,6 +2441,21 @@ One row per design document, so the planner finds the design whether it lives in
 - **Example.** A notice goes to three sessions, and later its sender lifts it. Each session has two rows, one for the event that made the notice and one for the event that lifted it.
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
 - **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
+
+#### `message_routes`
+
+**One row per request whose wake goes through BoToB instead of tmb's own way** ([COMMUNICATION.md](COMMUNICATION.md#a-requests-wake-may-go-through-botob)). A request with no row takes tmb's own wake. The row is written in the transaction that creates the request, before anything is sent. Like `deliveries` it is not folded from events, and a rebuild leaves it alone. The upgrade to version 77 made the table empty.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `message_id` | TEXT | PK | FK → `messages.id`. The request |
+| `session_id` | TEXT | NOT NULL | FK → `sessions.id`. The session it wakes |
+| `transport` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#message_routestransport--what-a-requests-wake-goes-through) |
+| `outcome` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#message_routesoutcome--how-the-send-of-a-requests-wake-stands) |
+| `created_at`, `updated_at` | TEXT | NOT NULL | When the route was chosen, and when its outcome was kept |
+
+- **Example.** The client takes the message, and the row goes from `sending` to `accepted`.
+- **Edge case.** tmb stops during the send. The row stays at `sending`, which every reader takes as `unknown`, and nothing sends it again.
 
 #### `sync_state`
 

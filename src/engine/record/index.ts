@@ -164,6 +164,8 @@ export { type LocalResult, localResults } from "./local-results.ts";
 export type { Model, ModelBuild, ModelBuildDetails, NewModelBuild } from "./models.ts";
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";
+export type { MessageRoute } from "./message-routes.ts";
+export type { MessageRouteOutcome } from "./values.ts";
 export type { SessionWork, WorkItem } from "./session-work.ts";
 export type { Message, MessageChanges, NewMessage, RequestClaim } from "./messages.ts";
 export { isFromUser } from "./messages.ts";

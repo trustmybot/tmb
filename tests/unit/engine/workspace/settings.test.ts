@@ -7,7 +7,7 @@ import path from "node:path";
 import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { billingOf, botobOn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import { billingOf, botobDeliversRequests, botobOn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
@@ -527,17 +527,22 @@ describe("dashboard", () => {
 describe("botob", () => {
   const edit = (text: string) => writeFileSync(configFilePath(dir), `${text}\n`);
 
-  test("is on only for enabled = true: absent, empty and false are off", () => {
-    for (const [text, value, on, line] of [
-      ['base_branch = "main"', null, false, "botob: off (not set)"],
-      ["[botob]", {}, false, "botob: off"],
-      ["[botob]\nenabled = false", { enabled: false }, false, "botob: off"],
-      ["[botob]\nenabled = true", { enabled: true }, true, "botob: on"],
+  test("is on only for enabled = true: absent, empty and false are off, and requests go through it only with both keys true", () => {
+    for (const [text, value, on, delivers, line] of [
+      ['base_branch = "main"', null, false, false, "botob: off (not set)"],
+      ["[botob]", {}, false, false, "botob: off"],
+      ["[botob]\nenabled = false", { enabled: false }, false, false, "botob: off"],
+      ["[botob]\nenabled = true", { enabled: true }, true, false, "botob: on"],
+      ["[botob]\nenabled = true\ndeliver_requests = false", { enabled: true, deliver_requests: false }, true, false, "botob: on"],
+      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, false, false, "botob: off"],
+      ["[botob]\nenabled = false\ndeliver_requests = true", { enabled: false, deliver_requests: true }, false, false, "botob: off"],
+      ["[botob]\nenabled = true\ndeliver_requests = true", { enabled: true, deliver_requests: true }, true, true, "botob: on, delivers requests"],
     ] as const) {
       edit(text);
       const settings = readSettings(store);
       expect(settings.botob).toEqual(value);
       expect(botobOn(settings)).toBe(on);
+      expect(botobDeliversRequests(settings)).toBe(delivers);
       expect(settingLines(settings)).toContain(line);
     }
   });
@@ -546,12 +551,14 @@ describe("botob", () => {
     for (const bad of ["true", "", 1, [true]]) {
       edit(`[botob]\nenabled = ${JSON.stringify(bad)}`);
       expect(() => readSettings(store)).toThrow(`:2: botob's enabled must be true or false, got ${JSON.stringify(bad)}`);
+      edit(`[botob]\nenabled = true\ndeliver_requests = ${JSON.stringify(bad)}`);
+      expect(() => readSettings(store)).toThrow(`:3: botob's deliver_requests must be true or false, got ${JSON.stringify(bad)}`);
     }
     edit("[botob]\nenabled = true\nname = \"x\"");
-    expect(() => readSettings(store)).toThrow(":3: botob takes enabled, not name");
+    expect(() => readSettings(store)).toThrow(":3: botob takes enabled and deliver_requests, not name");
     for (const bad of [true, "on", [true]]) {
       edit(`botob = ${JSON.stringify(bad)}`);
-      expect(() => readSettings(store)).toThrow(`:1: botob must be a table of enabled, got ${JSON.stringify(bad)}`);
+      expect(() => readSettings(store)).toThrow(`:1: botob must be a table of enabled and deliver_requests, got ${JSON.stringify(bad)}`);
     }
   });
 

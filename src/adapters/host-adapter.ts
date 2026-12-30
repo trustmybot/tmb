@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, BotobClient, BotobPrompt, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, BotobClient, BotobPrompt, BotobSender, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -140,11 +140,17 @@ export type BotobVariables = {
 /** What the command line read for that name: the installed client, whether the environment names a role tmb started or a local planner session, whether it holds the session variable of another host with `botob`, and the value of each variable, undefined for one not set. */
 export type BotobRun = { readonly client: BotobClient; readonly startNamed: boolean; readonly otherHostSession: boolean; readonly session?: string; readonly surface?: string };
 
-/** What a main agent's prompt gives the engine for that name; nothing when the command line read nothing for it. `supportedSurface` is the adapter's own judgement. */
-export function botobPrompt({ botob, unattended }: HookRun, supportedSurface: () => boolean): { botob?: BotobPrompt } {
-  if (botob === undefined) return {};
+/** What the command line read for that name, as the engine takes it; undefined when it read nothing for it. */
+export function botobSender({ botob, unattended }: Pick<HookRun, "botob" | "unattended">): BotobSender | undefined {
+  if (botob === undefined) return undefined;
   const { client, startNamed, otherHostSession, session } = botob;
-  return { botob: { client, attended: !unattended, startNamed, otherHostSession, ...(session === undefined ? {} : { environmentSession: session }), supportedSurface } };
+  return { client, attended: !unattended, startNamed, otherHostSession, ...(session === undefined ? {} : { environmentSession: session }) };
+}
+
+/** What a main agent's prompt gives the engine for that name; nothing when the command line read nothing for it. `supportedSurface` is the adapter's own judgement. */
+export function botobPrompt(run: HookRun, supportedSurface: () => boolean): { botob?: BotobPrompt } {
+  const sender = botobSender(run);
+  return sender === undefined ? {} : { botob: { ...sender, supportedSurface } };
 }
 
 /**

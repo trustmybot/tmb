@@ -9,6 +9,7 @@ import { handleEvent, openProjectStore, projectDbPath, writeSetting } from "../.
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { oneWordName, routeOutsideChanges, takeOutsideChanges, takePendingNews } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { connectionsOf } from "./connections-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,7 +28,7 @@ let c: string;
 
 const session = (name: string): string => store.openSession({ host: "host-a", hostSessionId: name, role: "planner" });
 const by = (id: string): Actor => ({ ...PLANNER, session: id }) as Actor;
-const connections = () => ({ sessions: connected.map((hostSessionId) => ({ host: "host-a", hostSessionId })), unnamed: false, namingHosts: ["host-a"] });
+const connections = () => connectionsOf(connected);
 const ask = (id: string, on: Store = store): string => {
   routeOutsideChanges(on, id, { connections });
   return takeOutsideChanges(on, id);

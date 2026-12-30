@@ -1,13 +1,15 @@
 // The optional name in BoToB as a host's hooks and `tmb session list` show it, with a stand-in client on PATH: who is asked, once,
-// and what proves the name (docs/architecture/COMMUNICATION.md, "An optional name in BoToB"). No real client runs here.
+// what proves the name, and a request through the tool server (docs/architecture/COMMUNICATION.md, "An optional name in BoToB"). No real client runs here.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { openRecord, withRecordAt } from "../../lib/record.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
+import { executableIn } from "../../lib/stand-in-process.ts";
+import { askToolServer } from "../../lib/tool-server.ts";
 
 setDefaultTimeout(30_000);
 
@@ -35,10 +37,16 @@ beforeEach(() => {
 
 afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 
-function tmb(args: string[], cwd: string, over: Env = {}, input = ""): Promise<string> {
+/** The environment of a session with the stand-in client on PATH, and nothing of the session that runs these tests. */
+function environment(over: Env): Env {
   const env: Env = { ...process.env, PATH: `${btb.bin}${path.delimiter}${process.env.PATH}`, ...over };
   // What the session or the role that runs these tests has set.
   for (const name of Object.keys(env)) if (/^(CLAUDE_CODE_(SESSION_ID|ENTRYPOINT)|CODEX_THREAD_ID|TMB_(UNATTENDED|START_\w+|LOCAL_\w+))$/.test(name) && !(name in over)) delete env[name];
+  return env;
+}
+
+function tmb(args: string[], cwd: string, over: Env = {}, input = ""): Promise<string> {
+  const env = environment(over);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI_ENTRY, ...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"], timeout: 25_000 });
     let [out, err] = ["", ""];
@@ -197,6 +205,50 @@ describe("a name that is not proven", () => {
     btb.hang("history");
     await timed();
     expect(await standings()).toEqual(["asked"]);
+  });
+});
+
+describe("a request through the tool server", () => {
+  /** Two proven sessions, `from` on `host` and `to` on Claude Code; returns the names they hold. */
+  async function twoProven(host: Host): Promise<{ from: string; to: string }> {
+    const prompt = { from: () => (host === "codex" ? codexPrompt("from", {}) : claudePrompt("from")), to: () => claudePrompt("to") };
+    const names = { from: "", to: "" };
+    for (const session of ["to", "from"] as const) {
+      [names[session]] = askedNames(await prompt[session]()) as [string];
+      btb.hold(session, names[session]);
+      await prompt[session]();
+    }
+    expect(await standings()).toEqual(["proven", "proven"]);
+    btb.forget();
+    return names;
+  }
+
+  async function ask(host: Host, to: string) {
+    const program = executableIn(path.join(scratch, "bin"), "tmb", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
+    const env = environment(host === "codex" ? {} : { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ID: "from" });
+    const id = withRecordAt(project, (store) => store.sessionOf("claude-code", to)!.id);
+    const meta = host === "codex" ? { sessionId: "from" } : undefined;
+    const [answer] = await askToolServer(program, project, env, [{ name: "session_message", args: { action: "request", text: "Run the export tests", to: id } }], { host, ...(meta === undefined ? {} : { meta }) });
+    expect(answer).toMatchObject({ ok: true });
+    return answer!.json as { id: string; botob?: string };
+  }
+  const deliver = () => writeFileSync(path.join(project, ".tmb", "config.toml"), readFileSync(path.join(project, ".tmb", "config.toml"), "utf8").replace("# deliver_requests = false", "deliver_requests = true"));
+
+  test.each<Host>(["claude-code", "codex"])("goes out once as the signal from a %s session, and the recipient is told of it at its next turn", async (host) => {
+    const { from, to } = await twoProven(host);
+    deliver();
+    const { id, botob } = await ask(host, "to");
+    expect(botob).toBe("accepted");
+    expect(btb.calls()).toEqual(["from --version", `from history ${from}`, `from send ${to}`].map((call) => (host === "codex" ? call.replace("from --version", "- --version") : call)));
+    expect(btb.sent()).toEqual([expect.stringContaining("tmb has a request for you.")]);
+    expect(btb.sent()[0]).not.toContain("export");
+    expect(await claudePrompt("to")).toContain(id);
+  });
+
+  test("runs no client while deliver_requests is not set", async () => {
+    await twoProven("claude-code");
+    expect(await ask("claude-code", "to")).not.toHaveProperty("botob");
+    expect(btb.calls()).toEqual([]);
   });
 });
 

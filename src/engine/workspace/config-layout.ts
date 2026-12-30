@@ -176,8 +176,9 @@ function prTestsNotSet(): string[] {
   return [`# pr_tests needs command and report; its parts ${PR_TESTS_PARTS.join(" and ")} take the same keys.`, ...keys];
 }
 
-/** The commented-out `enabled` of `[botob]`, with the value in force. */
-const botobEnabledNotSet = (): string[] => notSetLines(ON_OR_OFF, tomlLines({ enabled: false })[0]!);
+/** The keys of `[botob]`, each commented out with the value in force when `botob` leaves it out. */
+const botobKeyLines = (botob: NonNullable<Settings["botob"]>): string[] =>
+  (["enabled", "deliver_requests"] as const).flatMap((key) => (botob[key] === undefined ? notSetLines(ON_OR_OFF, tomlLines({ [key]: false })[0]!) : commented(ON_OR_OFF, tomlLines({ [key]: botob[key] }))));
 
 /** One commented-out line for a setting, holding `example`. */
 const notSetAs = (name: Exclude<SettingName, KeyedSetting>, example: TomlValue) => ({ notSet: () => notSetLines(VALUE_COMMENTS[name], tomlLines({ [name]: example })[0]!) });
@@ -203,7 +204,7 @@ const WHEN_UNSET: { readonly [N in SettingName]: { readonly written: () => Setti
   role_hosts: { written: () => ({}) },
   role_models: notSetAs("role_models", {}),
   dashboard: { written: () => Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) },
-  botob: { notSet: () => [...notSetLines(null, "[botob]"), ...botobEnabledNotSet()] },
+  botob: { notSet: () => [...notSetLines(null, "[botob]"), ...botobKeyLines({})] },
   graph_resolution: { written: () => DEFAULT_RESOLUTION_STRATEGY },
   issue_remote: notSetAs("issue_remote", ""),
   pr_tests: { notSet: prTestsNotSet },
@@ -263,11 +264,6 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
   return ["[dashboard]", ...THEME_SETTING_NAMES.flatMap((name) => commented(oneOf(THEME_SETTINGS[name].values), tomlLines({ [name]: asToml(dashboard[name]) })))];
 }
 
-/** The `[botob]` table: `enabled`, commented out when the table leaves it out. */
-function botobBlock({ enabled }: NonNullable<Settings["botob"]>): string[] {
-  return ["[botob]", ...(enabled === undefined ? botobEnabledNotSet() : commented(ON_OR_OFF, tomlLines({ enabled })))];
-}
-
 /**
  * The config file's text for `settings`: the header, then each setting in its group, a group's
  * tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the
@@ -288,7 +284,7 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
     sections.push([`# ${group.heading}`, ...block, ...empty, ...tables.flatMap((table) => ["", ...table])]);
   }
   sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(shown.dashboard!)]);
-  sections.push(["# BoToB: a local messenger planner sessions may join", ...(isSet(shown.botob) ? botobBlock(shown.botob!) : unsetLines("botob"))]);
+  sections.push(["# BoToB: a local messenger planner sessions may join", ...(isSet(shown.botob) ? ["[botob]", ...botobKeyLines(shown.botob!)] : unsetLines("botob"))]);
   sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...settingBlock(shown, REPO_DEFAULT_NAMES), ...ignored.defaults]);
   const repos = (shown.repos ?? {}) as Record<string, Record<string, unknown>>;
   const names = Object.keys(repos).sort();

@@ -110,7 +110,7 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { sessionWakeFile } from "./hooks/index.ts";
-export { type BotobClient, type BotobPrompt, type BotobStanding, withBotob } from "./session/index.ts";
+export { type BotobClient, type BotobPrompt, type BotobSender, type BotobStanding, withBotob } from "./session/index.ts";
 export { type Hearing, hearingOf, WAKE_FILE, wakeAllFor, wakeForComments, type WokenFor, wokenBy } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, type SessionWakers, signsOf } from "./session/index.ts";
 export { type ChangeFacts, changeFacts, isHolderGone, type MessageStep, messageSteps, readersOf } from "./session/index.ts";

@@ -1,11 +1,13 @@
-// The installed BoToB client against simulated Claude Code and Codex sessions: which of them it lets join, and what proves the
-// name. Every folder it uses is temporary, so no chat of the user's and no name of theirs is touched. Run it outside a sandbox that hides processes.
+// The installed BoToB client against simulated Claude Code and Codex sessions: which of them it lets join, what proves the
+// name, and that a signal of tmb's arrives. Every folder it uses is temporary, so no chat of the user's and no name of theirs is touched. Run it outside a sandbox that hides processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { botobClient } from "../../../src/cli/program/index.ts";
+import { BOTOB_SIGNAL } from "../../../src/engine/session/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
@@ -69,6 +71,11 @@ class Host {
     return this.ask(["holds", name]);
   }
 
+  /** tmb's own send, from a process of its own below this session's, as a host's tool server is. */
+  send(name: string, text: string): Promise<string> {
+    return this.ask(["send", name, text]);
+  }
+
   /** Whether the name is proven before the time is up; the client reads the session's record some time after it is written. */
   async proven(name: string, limitMs: number): Promise<boolean> {
     for (const end = Date.now() + limitMs; ; await Bun.sleep(150)) {
@@ -86,18 +93,37 @@ function processStart(date: Date): string {
 
 let calls = 0;
 
-async function claude(entrypoint: string) {
+const sockets: Server[] = [];
+
+/** A session of Claude Code; with `inbox`, one that takes messages of other sessions, each kept there and written down as Claude Code does. */
+async function claude(entrypoint: string, inbox?: string[]) {
   const id = crypto.randomUUID();
   const host = new Host(process.execPath, "CLAUDE_CODE_SESSION_ID", id);
   await Bun.sleep(150);
+  const messagingSocketPath = path.join(root, `${host.process.pid}.sock`);
+  const receiving = inbox === undefined ? {} : { messagingSocketPath, peerProtocol: 1 };
   const register = (start: Date) =>
-    writeFileSync(path.join(root, "claude", "sessions", `${host.process.pid}.json`), JSON.stringify({ sessionId: id, pid: host.process.pid, procStart: processStart(start), entrypoint, version: "2.1.358", status: "busy" }));
+    writeFileSync(path.join(root, "claude", "sessions", `${host.process.pid}.json`), JSON.stringify({ sessionId: id, pid: host.process.pid, procStart: processStart(start), entrypoint, version: "2.1.358", status: inbox === undefined ? "busy" : "idle", ...receiving }));
   register(host.started);
   const file = path.join(root, "claude", "projects", "p", `${id}.jsonl`);
   writeFileSync(file, "");
   // The start is noted in whole seconds, so the next one is tried too.
   if (/has ended/.test((await host.btb("status")).err)) register(new Date(host.started.getTime() + 1000));
   const row = (fields: object) => appendFileSync(file, `${JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), isSidechain: false, ...fields })}\n`);
+  if (inbox !== undefined) {
+    const server = createServer((socket) => {
+      let text = "";
+      socket.on("data", (data) => {
+        text += data;
+        if (!text.endsWith("\n")) return;
+        const { message, msg_id } = JSON.parse(text) as { message: { content: string }; msg_id: string };
+        text = "";
+        inbox.push(message.content);
+        row({ type: "user", origin: { kind: "peer", msg_id, body: message.content.split("\n").slice(1, -1).join("\n") }, message: { role: "user", content: message.content } });
+      });
+    });
+    sockets.push(server.listen(messagingSocketPath));
+  }
   return {
     host,
     call(tool: string, isSidechain = false): string {
@@ -145,6 +171,12 @@ for await (const line of console) {
     console.log(JSON.stringify(botobClient(process.env, variable).holds(args[1], id)));
     continue;
   }
+  if (args[0] === "send") {
+    const sender = 'import { botobClient } from ' + JSON.stringify(${JSON.stringify(path.join(REPO_ROOT, "src", "cli", "program", "botob-client.ts"))}) + '; const [variable, id, name, text] = process.argv.slice(-4); console.log(botobClient(process.env, variable).send(name, id, text));';
+    const { stdout } = spawnSync(process.execPath, ["-e", sender, "--", variable, id, args[1], args[2]], { encoding: "utf8" });
+    console.log(JSON.stringify(stdout.trim()));
+    continue;
+  }
   const { status, stdout, stderr } = spawnSync(${JSON.stringify(Bun.which("btb"))}, args, { encoding: "utf8", env: { ...process.env, [variable]: id } });
   console.log(JSON.stringify({ code: status, out: stdout, err: stderr }));
 }`,
@@ -152,6 +184,7 @@ for await (const line of console) {
 });
 
 afterAll(async () => {
+  for (const socket of sockets) socket.close();
   for (const host of hosts) host.process.kill();
   await Bun.sleep(hosts.length === 0 ? 0 : 500);
   rmSync(root, { recursive: true, force: true });
@@ -185,6 +218,21 @@ describe.skipIf(!installed)("the installed BoToB client", () => {
     const side = await claude("cli");
     side.result(side.call("Bash", true), await joined(side.host, "n-side"), true);
     expect(await Promise.all([hook.host.proven("n-hook", 3_000), mcp.host.proven("n-mcp", 3_000), side.host.proven("n-side", 3_000)])).toEqual([false, false, false]);
+  });
+
+  test("a signal sent from two processes below the sender's session is accepted and arrives once, with nothing of a request", async () => {
+    const inbox: string[] = [];
+    const [from, to] = [await claude("cli"), await claude("cli", inbox)];
+    for (const [session, name] of [[from, "s-from"], [to, "s-to"]] as const) {
+      session.result(session.call("Bash"), await joined(session.host, name));
+      expect(await session.host.proven(name, 6_000)).toBe(true);
+    }
+    expect(await from.host.send("s-to", BOTOB_SIGNAL)).toBe("accepted");
+    for (const end = Date.now() + 10_000; inbox.length === 0 && Date.now() < end; ) await Bun.sleep(100);
+    await Bun.sleep(3_000);
+    expect(inbox).toHaveLength(1);
+    // The client marks each line of the sender's text; the rest is its own notice.
+    expect(inbox[0]!.split("\n").filter((line) => line.startsWith("| "))).toEqual([`| ${BOTOB_SIGNAL}`]);
   });
 
   test.each(["sdk-cli", "sdk-ts"])("Claude Code's headless %s is refused", async (entrypoint) => {

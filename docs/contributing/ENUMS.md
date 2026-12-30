@@ -564,6 +564,25 @@ A session that several rules fit has the first of them in the order of the table
 
 Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
+### `message_routes.transport` — what a request's wake goes through
+
+| Value | Meaning |
+|---|---|
+| `botob` | BoToB, the separate local messenger |
+
+Owned by the code (`src/engine/record/values.ts`). A request whose wake is tmb's own has no row.
+
+### `message_routes.outcome` — how the send of a request's wake stands
+
+| Value | Meaning |
+|---|---|
+| `sending` | Chosen, and no end kept yet. One that a crash left is read as `unknown` |
+| `accepted` | The other program took the message |
+| `not_sent` | It certainly took nothing, so tmb's own wake follows |
+| `unknown` | It may have taken the message, so nobody is woken again |
+
+Owned by the code (`src/engine/record/values.ts`), which checks it when a send's end is kept.
+
 ### An amount's source — whose figure an amount of money is
 
 | Value | Meaning |
