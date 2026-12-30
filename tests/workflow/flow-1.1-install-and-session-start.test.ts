@@ -18,7 +18,7 @@ setDefaultTimeout(30_000);
 beforeAll(installPinnedTools);
 
 const NO_INPUT_LIMIT_MS = 20_000;
-const EMPTY = { base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", sync: null, labels: null, pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, tmb_files: "private", role_hosts: {}, account: null, wake_from: [], issue_remote: null, attribution: true, types: null, fields: null, required: null };
+const EMPTY = { base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", sync: null, labels: null, pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, tmb_files: "private", role_hosts: {}, account: null, wake_from: [], issue_remote: null, attribution: true, types: null, fields: null, required: null, botob: null };
 /** The planner's role as its session takes it: prompts/roles/planner/ROLE.md after its header, then the rules. */
 const PLANNER_ROLE = plannerRole;
 const { env, newProject, config, sessionStart, cleanup } = tmbProcesses("tmb-flow-install-");
