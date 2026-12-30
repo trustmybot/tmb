@@ -2,12 +2,11 @@
 // its values are chosen in words, opening the values present with how many rows hold each. A check
 // marks the one value chosen, or a checkbox on every row those of several, with aria-checked, never colour alone. While the menu is open what is
 // ticked is held in it, and closing it applies the choice once; Escape drops it.
-import { ChevronDownIcon } from '@primer/octicons-react';
 import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
 import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu, usePopoverLeft } from './useMenu.ts';
-import { HoverHighlight, MenuMark, useOpened } from '../../ui/index.ts';
+import { HoverHighlight, MenuArrow, MenuMark, useOpened } from '../../ui/index.ts';
 
 const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
@@ -118,7 +117,7 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
             <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
             {summary?.mark}
             {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
-            <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+            <MenuArrow open={open} />
             <HoverHighlight />
           </button>
           <div ref={menu} id={id} role="menu" data-hover-highlight-host="rows" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>

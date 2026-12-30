@@ -64,12 +64,12 @@ export const NO_MODEL_COUNTS_NO_TOKEN_USE = 'Sessions with no token use are coun
 const noModelTitle = ({ runs, sessions }: InsightFilterOption) =>
   `${[...(runs > 0 || sessions === 0 ? [counted(runs, 'run')] : []), ...(sessions > 0 ? [counted(sessions, 'main session')] : [])].join(' and ')} whose record names no model. ${NO_MODEL_COUNTS_NO_TOKEN_USE}`;
 
-/** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each; only a role is marked as a main session's. */
+/** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each; only a role is marked as a main session's, when no run holds it. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): Array<FacetOption & { count: number }> =>
   ((options as Record<string, InsightFilterOption[] | undefined> | undefined)?.[field.key] ?? [])
     .map((o) => {
       const value = o.value ?? NO_VALUE;
-      return { value, name: valueName(field, value) + (field.key === 'role' && o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions, ...(field.noneLabel === NO_MODEL_RECORDED && o.value === null ? { title: noModelTitle(o) } : {}) };
+      return { value, name: valueName(field, value) + (field.key === 'role' && o.sessions > 0 && o.runs === 0 ? ' (main session)' : ''), count: o.runs + o.sessions, ...(field.noneLabel === NO_MODEL_RECORDED && o.value === null ? { title: noModelTitle(o) } : {}) };
     })
     .sort(byOptionName);
 

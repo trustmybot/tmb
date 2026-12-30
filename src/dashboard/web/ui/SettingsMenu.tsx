@@ -9,6 +9,7 @@ import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Mous
 import { createPortal } from 'react-dom';
 import { Flash } from './Flash.tsx';
 import { HoverHighlight } from './HoverHighlight.tsx';
+import { MenuArrow } from './MenuArrow.tsx';
 import { MenuMark } from './MenuMark.tsx';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 import { useLeaving, useOpened } from './useLeaving.ts';
@@ -543,6 +544,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
               {summaryContent}
             </span>
           )}
+          {summary !== undefined && <MenuArrow open={open} className="ml-2" />}
           <HoverHighlight />
         </button>
       )}

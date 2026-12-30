@@ -7,7 +7,6 @@ import {
   authorOf,
   authorText,
   BILLING_FIELD,
-  billingMark,
   capitalized,
   checksStatus,
   type Column,
@@ -65,7 +64,7 @@ const pullRequestFilters = (rows: readonly Row[], account: string | null): reado
   { key: 'linked_to', label: 'Linked to', anyName: 'Any link', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER, mark: linkedMark },
   { ...AUTHOR_FIELD, multi: 'any', noneLabel: 'No author', mark: authorMark, defaults: account === null ? [] : startingAuthors(rows, account) },
   intentField(intentsIn(rows)),
-  { ...BILLING_FIELD, mark: billingMark },
+  BILLING_FIELD,
 ];
 
 export const PULL_REQUEST_FILTERS = pullRequestFilters([], null);

@@ -21,6 +21,7 @@ export type LiveDetail = { label: string; icon: Icon; content: ReactNode };
 const two = (n: number) => String(n).padStart(2, '0');
 export const clockText = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 
+/** The time, which a header at phone width has no room for: there only a screen reader hears it. */
 function Clock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -30,7 +31,7 @@ function Clock() {
   const calm = useReducedMotion();
   const text = clockText(now);
   return (
-    <time dateTime={now.toISOString()} className="inline-flex items-center border-l border-(--tmb-line) pl-2.5 text-fg tabular-nums">
+    <time dateTime={now.toISOString()} className="inline-flex items-center border-l border-(--tmb-line) pl-2.5 text-fg tabular-nums max-sm:sr-only">
       <span className="sr-only">Local time {text}</span>
       {calm ? (
         <span aria-hidden="true">{text}</span>

@@ -3,7 +3,7 @@ import { ChecklistIcon, CodeIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, t
 import { CircleDollarSign, Coins } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
-import { Badge, capitalized, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, PlannerTile, pullRequestStatus, RowFigure, RowFigures, type RowParts, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
+import { Badge, capitalized, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, pullRequestStatus, RowFigure, RowFigures, type RowParts, RowPlanner, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 import { AMOUNT_COLUMN, TOKENS_COLUMN } from './taskColumns.ts';
 
@@ -81,22 +81,24 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
   );
 }
 
-/** What a task used. A row whose read says nothing of a figure leaves it out. */
+/** What a task used. A row whose read says nothing of its tokens leaves them out. */
 function Figures({ task }: { task: Row }) {
   const { tokens, amount } = task;
   return (
-    <>
-      {tokens !== undefined && (
-        <RowFigure of={TOKENS_COLUMN} icon={Coins} data-tour="task-tokens">
-          {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
-        </RowFigure>
-      )}
-      {(tokens !== undefined || amount !== undefined) && (
+    <RowFigures
+      tokens={
+        tokens === undefined ? null : (
+          <RowFigure of={TOKENS_COLUMN} icon={Coins} data-tour="task-tokens">
+            {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
+          </RowFigure>
+        )
+      }
+      amount={
         <RowFigure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
           <TaskAmountOrNone amount={amount as TaskAmountTotal | null | undefined} />
         </RowFigure>
-      )}
-    </>
+      }
+    />
   );
 }
 
@@ -119,14 +121,8 @@ export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): 
     facts: <Facts task={task} more={more} />,
     side: hasFigures || plannersOf(task).length > 0 ? (
       <>
-        {hasFigures && (
-          <RowFigures>
-            <Figures task={task} />
-          </RowFigures>
-        )}
-        <span className="@min-[48rem]:min-w-6.5">
-          <PlannerTile row={task} />
-        </span>
+        {hasFigures && <Figures task={task} />}
+        <RowPlanner row={task} namedFrom="wide" />
       </>
     ) : null,
     isSideParted: hasFigures,

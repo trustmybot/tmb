@@ -4,7 +4,6 @@ export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords,
 export { AppLogo, AppName } from './AppLogo.tsx';
 export { agentAuthor, type Author, AuthorCell, AuthorChip, AuthorLine, AuthorName, authorName, authorOf, authorText, isPlanner, namedAuthor, PLANNER, recorderOf, runAuthor } from './Author.tsx';
 export { Avatar } from './Avatar.tsx';
-export { billingMark } from './BillingMark.tsx';
 export { BackButton } from './BackButton.tsx';
 export { effortWords, EntryRow, modelAndApi, MARKER, MarkerTile, RUN_STATUS } from './EntryRow.tsx';
 export { EntryKind } from './EntryKind.tsx';
@@ -22,6 +21,7 @@ export { Dialog } from './Dialog.tsx';
 export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
 export { billedWords } from './billing.ts';
+export { CopyLine } from './CopyLine.tsx';
 export { authorCell, badge, durationText, ENTITY_LINK, hrefFor, modelTokensCell, MUTED_DASH, RUN_COLUMNS, runModelText, RunTokens, Sha, shaCell, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, type TableSort, useOrderedRows } from './DataTable.tsx';
@@ -39,7 +39,7 @@ export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, REP
 export { loginAsSpelled, useAccountRead, useAccountReads, useSelectedAccount } from './account.ts';
 export { isUserLogin, personOf, setUserName, USER, useUserNameRead } from './userName.ts';
 export { PageHelp } from './PageHelp.tsx';
-export { PLANNER_COLUMN, PlannerFact, plannersOf, PlannerTile } from './Planner.tsx';
+export { PLANNER_COLUMN, PlannerFact, plannersOf, PlannerTile, RowPlanner } from './Planner.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';
 export { DeliveryLink, NamedLink, NOT_IN_PULL_REQUEST, ReviewedDelivery, TaskPullRequest } from './taskPullRequest.tsx';

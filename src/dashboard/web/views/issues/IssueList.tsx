@@ -5,7 +5,6 @@ import {
   applyFilters,
   AUTHOR_FIELD,
   BILLING_FIELD,
-  billingMark,
   type Changing,
   FilteredEmpty,
   type FilterField,
@@ -64,7 +63,7 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
   { ...AUTHOR_FIELD, mark: authorMark },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', mark: assigneeMark, defaults: account === null ? [] : startingAssignees(rows, account) },
   intentField(intentsIn(rows)),
-  { ...BILLING_FIELD, mark: billingMark },
+  BILLING_FIELD,
   { key: 'sync', label: 'Sync', icon: SyncIcon, values: (row) => [syncStatus(row)], name: syncStatusName, order: SYNC_STATUS_ORDER, mark: syncMark },
 ];
 

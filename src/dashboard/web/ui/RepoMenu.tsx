@@ -53,12 +53,12 @@ export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]
   };
   const entries: Array<[key: string, name: string, repo: string | null]> = [['', ALL_REPOS, null], ...repos.map((r): [string, string, string] => [r, r, r])];
   return (
-    <div ref={root} className="relative shrink-0" data-repo-menu="">
+    <div ref={root} className="relative min-w-0" data-repo-menu="">
       <button
         ref={trigger}
         type="button"
         data-hover-highlight-host=""
-        className="tmb-control flex h-(--tmb-ctl-h) max-w-[14rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)"
+        className="tmb-control flex h-(--tmb-ctl-h) max-w-[min(14rem,100%)] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}

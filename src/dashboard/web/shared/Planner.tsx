@@ -1,8 +1,8 @@
 // The planners' sessions behind a piece of work, latest first: a list's column and a fact on the work's own page.
 import type { Row, WorkPlanner } from '../api/index.ts';
-import { CopyButton } from '../ui/index.ts';
 import { agentAuthor, AuthorCell, AuthorLine, PLANNER } from './Author.tsx';
-import { MUTED_DASH } from './columns.tsx';
+import { MUTED_DASH, Sha } from './columns.tsx';
+import { CopyLine } from './CopyLine.tsx';
 import type { Column } from './DataTable.tsx';
 import { hostWords } from './hosts.ts';
 import { sessionText } from './sessionNames.ts';
@@ -52,6 +52,21 @@ export const PlannerTile = ({ row }: { row: Row }) =>
     </div>
   );
 
+const NAMED_FROM = { medium: '@min-[40rem]:w-auto @min-[40rem]:overflow-x-visible', wide: '@min-[48rem]:overflow-x-visible' } as const;
+
+/**
+ * The planner's session at the right of a row with figures: in a wide list its logo and name in a column of one width, whose
+ * place stays empty in a row with no planner; in a narrow one its logo alone, up to the list's width `namedFrom` says.
+ */
+export const RowPlanner = ({ row, namedFrom }: { row: Row; namedFrom: keyof typeof NAMED_FROM }) => {
+  const isNamed = plannersOf(row).length > 0;
+  return (
+    <div data-row-planner="" className={`${isNamed ? `w-6.5 overflow-x-clip ${NAMED_FROM[namedFrom]}` : ''} @min-[48rem]:w-[calc(13ch+1.75rem)] @min-[48rem]:shrink-0`}>
+      {isNamed && <PlannerCell planners={plannersOf(row)} />}
+    </div>
+  );
+};
+
 /** Every planner behind the work, each with its app and the app's own id of each session that did it, to find that session by. */
 export function PlannerFact({ row }: { row: Row }) {
   const planners = plannersOf(row);
@@ -63,9 +78,10 @@ export function PlannerFact({ row }: { row: Row }) {
           <AuthorLine author={authorOf(planner)} />
           <span className="block text-fg-muted">{hostWords(planner.host)}</span>
           {planner.host_session_ids.map((id) => (
-            <span key={id} className="flex items-center gap-1 text-fg-muted">
-              <code className="min-w-0 font-mono break-all">{id}</code>
-              <CopyButton value={id} label={`Copy session id ${id}`} />
+            <span key={id} className="block text-fg-muted">
+              <CopyLine value={id} label={`Copy session id ${id}`}>
+                <Sha sha={id} />
+              </CopyLine>
             </span>
           ))}
         </li>

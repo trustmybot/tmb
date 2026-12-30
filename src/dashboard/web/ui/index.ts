@@ -21,6 +21,7 @@ export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } fr
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
 export { clockText, LIVE_CONTROL_NAME, LiveControl, type LiveDetail } from './LiveControl.tsx';
 export { Markdown } from './Markdown.tsx';
+export { MenuArrow } from './MenuArrow.tsx';
 export { MenuMark, type MenuMarkProps } from './MenuMark.tsx';
 export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useRem } from './PageNav.tsx';
