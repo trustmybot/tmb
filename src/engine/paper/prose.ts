@@ -66,6 +66,8 @@ const LABEL_PREPOSITIONS = ["for", "of", "in", "on", "at", "by", "with"];
 const PREPOSITION_THEN_LABEL = new RegExp(`^\\s+(?:${LABEL_PREPOSITIONS.join("|")})\\s+`, "iu");
 const RESPECTIVELY = /(?<![\p{L}\p{N}])respectively(?![\p{L}\p{N}])/iu;
 
+const TRAILING_COUNT = /\b(?:across|among|from|on|over|using|based\s+on)\s+$/iu;
+
 const numberEnd = (number: InlineNumber): number => number.offset + number.text.length;
 
 function clauseDelimiters(text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): number[] {
@@ -88,9 +90,25 @@ function numberLabels(text: string, numbers: readonly InlineNumber[], spans: rea
   const labels = new Map<InlineNumber, LabelSpan>();
   const respectively = RESPECTIVELY.exec(text);
   if (respectively) {
-    const precedingNumbers = numbers.filter((number) => numberEnd(number) <= respectively.index);
     const ordered = [...spans].sort((a, b) => a.start - b.start);
-    if (ordered.length === precedingNumbers.length) precedingNumbers.forEach((number, nth) => labels.set(number, ordered[nth]!));
+    const firstLabel = ordered[0];
+    if (!firstLabel) return labels;
+    const earlierNumber = numbers.findLast((number) => numberEnd(number) <= firstLabel.start);
+    if (earlierNumber && clauseDelimiters(text, numbers, spans).some((at) => numberEnd(earlierNumber) <= at && at < firstLabel.start)) {
+      return labels;
+    }
+
+    const beforeRespectively = numbers.filter((number) => numberEnd(number) <= respectively.index);
+    const countStart = numbers.findIndex((number, index) => {
+      const previous = numbers[index - 1];
+      return previous !== undefined && number.offset > respectively.index &&
+        TRAILING_COUNT.test(text.slice(numberEnd(previous), number.offset)) &&
+        numbers.slice(index).every((count) => count.format === "integer" && count.value >= 0);
+    });
+    const paired = beforeRespectively.length === ordered.length ? beforeRespectively
+      : countStart >= 0 ? numbers.slice(0, countStart)
+      : numbers;
+    if (paired.length === ordered.length) paired.forEach((number, nth) => labels.set(number, ordered[nth]!));
     return labels;
   }
   const delimiters = clauseDelimiters(text, numbers, spans);

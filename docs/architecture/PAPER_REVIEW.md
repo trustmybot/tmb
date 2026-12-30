@@ -84,7 +84,7 @@ The reporting guideline layer holds the rules over the document graph and the ar
 
 The semantic layer gives each claim a meaning, a predicate over its evidence, and evaluates it on the committed data. The data is finite, so evaluation decides every predicate and no theorem prover is needed.
 
-In a tagged sentence with “respectively,” the number check pairs values before that word with operand labels in written order. It binds the pairs only when the two lists are the same length. Counts after “respectively” stay outside the pairing.
+In a tagged sentence with “respectively,” the number check pairs operand labels and values in written order when the lists have the same length. The values can come before or after “respectively.” A complete list can be followed by unrelated counts, such as “over 3 seeds.” A numeric list in an earlier clause cannot take its labels from a later clause.
 
 - **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, lowest of, within, changes by at most), its operands as evidence queries, its scope, and any threshold.
 - **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words do not match its claim's operator fails.
@@ -109,9 +109,9 @@ What code cannot decide is listed and counted in the report, never given a verdi
 
 The paper review is its own skill, tmb-paper-review, over its own tools: one scans the structural and reporting guideline layers, one evaluates the semantic layer. It is not part of the doc review.
 
-Both tools read the selected repository independently of inherited Git directory and index settings. With no commit supplied, they use the configured base branch, preferring the last fetched tip from origin when present.
+Both tools read the selected repository independently of inherited Git directory and index settings. They honor Git’s replacement-object toggle, `GIT_NO_REPLACE_OBJECTS`. With no commit supplied, they use the configured base branch, preferring the last fetched tip from origin when present.
 
-The output folder must resolve inside the selected repository and outside its Git metadata. A run refuses any output file it would overwrite or remove if that path is a symbolic link, a hard link, or another type of non-regular file. It checks these paths before changing existing outputs.
+The output folder must resolve inside the selected repository and outside its Git metadata. A run refuses any output file it would overwrite or remove if that path is a symbolic link, a hard link, or another type of non-regular file. It checks these paths before changing existing outputs and preserves the permission bits of files it replaces.
 
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting guidelines, design docs against the code and the user's decisions.
 - **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.

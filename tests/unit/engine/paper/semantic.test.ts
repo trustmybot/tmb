@@ -216,6 +216,25 @@ describe("which operand a written number states", () => {
   test("a respectively sentence pairs the nth number with the nth label", () => {
     expect(mismatchesIn("Opus and Haiku had .71 and .74, respectively.")).toEqual([]);
     expect(mismatchesIn("Opus and Haiku had .71 and .78, Respectively.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Rates of .71 and .78 were observed for Opus and Haiku, respectively.")).toEqual([".78 for haiku"]);
+  });
+
+  test("respectively before the values still pairs complete lists", () => {
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .78.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .74.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .78 over 3 seeds.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .74 over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus, Haiku and Sonnet respectively had .68 and .78.")).toEqual([]);
+    expect(mismatchesIn("Opus, Haiku and Sonnet respectively had .68 and .78 over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .68, .78 and .99.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .68, .78 and .99 over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .68 and .78 on .99.")).toEqual([]);
+  });
+
+  test("respectively does not assign trial counts in an earlier clause to later labels", () => {
+    expect(mismatchesIn("Across 3 and 4 trials, respectively, Opus and Haiku posted rates of .71 and .74.")).toEqual([]);
+    expect(mismatchesIn("Across 3 and 4 trials, respectively, Opus and Haiku posted rates.")).toEqual([]);
+    expect(mismatchesIn("Across 3 and 4 trials, Opus and Haiku posted rates, respectively.")).toEqual([]);
   });
 
   test("a respectively sentence with unequal counts of labels and numbers labels no number", () => {
