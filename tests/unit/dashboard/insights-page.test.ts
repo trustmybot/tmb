@@ -378,6 +378,15 @@ describe("the period", () => {
 });
 
 describe("the filters", () => {
+  test("a button that opens a panel ends in the arrow the filter buttons beside it have", async () => {
+    const { MeasureMenu } = await import(path.join(WEB, "views", "insights", "MeasureMenu.tsx"));
+    const { FilterMenu } = await import(path.join(WEB, "shared", "index.ts"));
+    const arrowOf = (html: string) => /<svg[^>]*data-menu-arrow.*?<path d="([^"]*)"/.exec(html)?.[1];
+    const measure = arrowOf(renderToStaticMarkup(createElement(MeasureMenu, { measure: "tokens" })));
+    expect(measure).toBeDefined();
+    expect(arrowOf(renderToStaticMarkup(createElement(FilterMenu, { field: filters.ROLE_FIELD, options: [], chosen: [], onChange: () => {} })))).toBe(measure);
+  });
+
   test("the address's role, vendor, family, model, model ID, effort and billing are the filters, each value a parameter of the reads", () => {
     const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=Opus&model_id=~none&effort=high&billing=OpenRouter+API"));
     expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["Opus"], model_id: ["~none"], effort: ["high"], billing: ["OpenRouter API"], intent: [] });
@@ -399,11 +408,14 @@ describe("the filters", () => {
     expect(title(0, 1)).toBe("1 main session whose record names no model. Sessions with no token use are counted here.");
   });
 
-  test("every Model setting's value reads its plain name, and only a role says it is a main session's", () => {
-    const held = [{ value: "Anthropic", runs: 200, sessions: 8 }];
+  test("every Model setting's value reads its plain name, and only a role that no run has says it is a main session's", () => {
+    const held = [{ value: "Anthropic", runs: 0, sessions: 208 }];
     const names = filters.FILTER_FIELDS.map((field: { key: string }) => [field.key, filters.optionsOf(field, { role: held, vendor: held, family: held, model: held, model_id: held, effort: held })[0]]);
     const plain = { value: "Anthropic", name: "Anthropic", count: 208 };
     expect(Object.fromEntries(names)).toEqual({ role: { ...plain, name: "Anthropic (main session)" }, vendor: plain, family: plain, model: plain, model_id: plain, effort: plain });
+    const role = filters.FILTER_FIELDS.find((field: { key: string }) => field.key === "role");
+    const nameOf = (runs: number, sessions: number) => filters.optionsOf(role, { role: [{ value: "planner", runs, sessions }] })[0].name;
+    expect([nameOf(200, 1), nameOf(1, 8), nameOf(3, 0), nameOf(0, 1)]).toEqual(["planner", "planner", "planner", "planner (main session)"]);
   });
 
   test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {

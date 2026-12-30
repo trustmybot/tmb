@@ -283,7 +283,7 @@ describe("the amount of a run in Runs & Gates", () => {
     run(null);
     run(NOTHING_PRICED);
     expect(runAmounts()).toEqual(["not priced", "not priced"]);
-    expect(runRow(runsAndChecks([], [{ id: "c", started_at: STARTED, ended_at: STARTED, result: "passed", commands: [] }])[0]).side).toBeNull();
+    expect(textOf(sideOf(runsAndChecks([], [{ id: "c", started_at: STARTED, ended_at: STARTED, result: "passed", commands: [] }])[0]!))).toBe("");
   });
 
   test("writes the currency's code, a range, the word partial, and an amount under a cent as more than zero", () => {
