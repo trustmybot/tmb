@@ -106,7 +106,7 @@ test("Codex's generated and direct paid starts use the OpenAI catalog from a loc
     {
       const local = { server: "http://127.0.0.1:4444", model: "gpt-6.3-astra", effort: "medium" };
       const prompt = `task_id=${task}`;
-      const brief = hostStartOf(store, { ...PLANNER, host: "codex" }, "worker", ["tmb"], local)!(prompt, project);
+      const brief = hostStartOf(store, { kind: "agent", role: "planner", host: "codex" }, "worker", ["tmb"], local)!(prompt, project);
       expect(brief.argv).toEqual(["tmb", "role", "start", "worker", prompt, "--host", "codex"]);
       const request = { role: "worker", host: brief.host, prompt };
       for (const options of [{}, { billing: "api" as const, maxUsd: 2 }]) {
