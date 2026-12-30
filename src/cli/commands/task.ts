@@ -1,6 +1,6 @@
 // `tmb task`: list and brief tasks. The planner and the worker start, close and abandon them,
 // with their tools.
-import { type Store, type TaskBrief, type TaskSummary } from "../../engine/index.ts";
+import { type Store, runningName, type TaskBrief, type TaskSummary } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { displayTitle, issueReference, JSON_NOTE, RecordCommand, type RecordRequest, taskTitle } from "./record.ts";
 
@@ -15,7 +15,7 @@ export class TaskCommand extends RecordCommand {
                             List the tasks in progress, or those in review, approved,
                             failed, done, abandoned or all; --repo keeps those cut in one repo
   tmb task brief <id>       Show a task's spec, worktree, branch and checks
-                            Find its ID with tmb task list --json
+                            Find its ID with ${runningName()} task list --json
 ${JSON_NOTE}`;
   }
 

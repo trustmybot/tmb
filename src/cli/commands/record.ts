@@ -71,7 +71,7 @@ export async function inRecord(context: RecordContext, command: string, use: (re
     return 0;
   } catch (error) {
     if (!(error instanceof HandlerError)) throw error;
-    output.err(`tmb ${command}: ${formatError(error)}`);
+    output.err(`${runningName()} ${command}: ${formatError(error)}`);
     return 1;
   } finally {
     store.close();
@@ -84,11 +84,11 @@ function recordRefusal(error: HandlerError, { operation, input }: RecordRequest)
 
   switch (operation) {
     case "task_brief":
-      return "No task matches that ID. Run tmb task list --state all --json to see task IDs.";
+      return `No task matches that ID. Run ${runningName()} task list --state all --json to see task IDs.`;
     case "issue_get":
-      return "No issue or pull request matches that ID. Run tmb issue list --state all --json to see issue IDs.";
+      return `No issue or pull request matches that ID. Run ${runningName()} issue list --state all --json to see issue IDs.`;
     case "issue_history":
-      return "No history matches that ID. Run tmb issue list --state all --json to see issue IDs.";
+      return `No history matches that ID. Run ${runningName()} issue list --state all --json to see issue IDs.`;
     default:
       return asTyped(error.message);
   }

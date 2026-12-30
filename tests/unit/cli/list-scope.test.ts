@@ -118,5 +118,8 @@ describe("the commands pass the filters through", () => {
     expect(JSON.parse(json.text)).toMatchObject({ issue: { id: issue, title } });
     const missing = await run(TaskCommand, ["brief", issue]);
     expect(missing).toEqual({ code: 1, text: "tmb task: No task matches that ID. Run tmb task list --state all --json to see task IDs." });
+
+    const missingJson = await run(TaskCommand, ["brief", issue, "--json"]);
+    expect(missingJson).toEqual({ code: 1, text: `tmb task: no task ${issue} in the record` });
   });
 });

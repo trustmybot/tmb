@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
-import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleContinueRequest, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
+import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleContinueRequest, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, runningName, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, type RoleStartPrices, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -118,7 +118,7 @@ export class RoleCommand extends RecordCommand {
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
-                            For a worker, get startLine and startOn from tmb task brief <id> --json.
+                            For a worker, get startLine and startOn from ${runningName()} task brief <id> --json.
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the user's word.
                             --model <model> and --effort <effort>, together or either alone, run
@@ -222,12 +222,12 @@ ${JSON_NOTE}`;
       writes = writeRoleFiles(store, projectDir, this.adapters);
     } catch (error) {
       // The change is recorded and printed already, so a failed read must not fail the command.
-      this.context.output.err(`tmb role: ${roleFilesNotWritten(error instanceof Error ? error.message : String(error))}`);
+      this.context.output.err(`${runningName()} role: ${roleFilesNotWritten(error instanceof Error ? error.message : String(error))}`);
       return;
     }
     for (const write of writes) {
       // The change is recorded either way; the Human learns which files did not follow it.
-      if ("error" in write) this.context.output.err(`tmb role: ${roleFilesNotWritten(write.error, write.host)}`);
+      if ("error" in write) this.context.output.err(`${runningName()} role: ${roleFilesNotWritten(write.error, write.host)}`);
       // Only the files the change rewrote are named; the rest already matched.
       else if (!request.json) for (const line of write.lines.filter((line) => !line.endsWith("nothing to change."))) this.context.output.out(line);
     }

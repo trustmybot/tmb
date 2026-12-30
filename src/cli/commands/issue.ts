@@ -1,5 +1,5 @@
 // `tmb issue`: list and show issues. The planner records and changes them, with its tools.
-import { type Comment, type IssueDetail, type IssueList, type IssueProgress, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview, type Shown, type ShownIssue, type ShownSummary, type Store } from "../../engine/index.ts";
+import { type Comment, type IssueDetail, type IssueList, type IssueProgress, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview, runningName, type Shown, type ShownIssue, type ShownSummary, type Store } from "../../engine/index.ts";
 import { count, listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { displayTitle, issueReference, JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
@@ -17,7 +17,7 @@ export class IssueCommand extends RecordCommand {
   tmb issue show <id>       Show an issue with its notes and decisions, or a pull
                             request the record holds with its reviews and comments;
                             <id> is a record ID or owner/repo#N
-                            Find local IDs with tmb issue list --json
+                            Find local IDs with ${runningName()} issue list --json
 ${JSON_NOTE}`;
   }
 
