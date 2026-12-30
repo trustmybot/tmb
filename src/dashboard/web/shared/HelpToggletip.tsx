@@ -55,13 +55,14 @@ const WORD_TRIGGER =
   'cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 const PANEL =
-  'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:mt-1 sm:w-max sm:max-w-[22rem]';
+  'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] max-h-[60vh] overflow-y-auto overscroll-contain motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:bottom-(--tmb-dock-clearance) sm:absolute sm:top-full sm:mt-1 sm:w-max sm:max-w-[22rem]';
 
 const now = () => performance.now();
 
 /**
  * Explains one word: by a small trigger beside it, named "About" the word, or by the word itself, `children`,
- * with the text as its description, a paragraph for each string of it. The panel opens below.
+ * with the text as its description, a paragraph for each string of it. The panel opens below it, or above the dock on a phone,
+ * and scrolls when long.
  */
 export function HelpToggletip({ term, text, children }: { term: string; text: string | readonly string[]; children?: ReactNode }) {
   const id = useId();
