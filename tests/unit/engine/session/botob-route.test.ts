@@ -9,7 +9,8 @@ import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { type ActAnswer, BOTOB_SIGNAL, botobAddress, type BotobSendOutcome, type BotobSender, botobTurn, messageActs, sendThroughBotob, takeMessages, type ThreadAnswer } from "../../../../src/engine/session/index.ts";
 import { writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { openCopiedProjectStore, openedStore } from "../../../lib/record.ts";
+import { connectionsOf } from "./connections-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -36,7 +37,7 @@ const client: BotobSender["client"] = {
   send: (address, hostSessionId, text) => (calls.push(`send ${address} ${hostSessionId} ${text}`), sending()),
 };
 const sender = (over: Partial<BotobSender> = {}): BotobSender => ({ client, attended: true, startNamed: false, otherHostSession: false, ...over });
-const connections = () => ({ sessions: connected.map((hostSessionId) => ({ host: "host-a", hostSessionId })), unnamed: false, namingHosts: ["host-a"] });
+const connections = () => connectionsOf(connected);
 const signs = { connections };
 const actor = (name: Name): Actor => ({ kind: "agent", role: "planner", host: "host-a", session: ids[name] }) as Actor;
 const call = <T = Message>(name: Name, input: Record<string, unknown>, botob: BotobSender | undefined = sender()): T =>
@@ -48,11 +49,7 @@ const told = (name: Name): string[] => takeMessages(store, ids[name]).split("\n"
 const allow = (botob: { enabled?: boolean; deliver_requests?: boolean }) => writeSetting(store, HUMAN, "botob", botob);
 /** Has the session's file say it is asked, and proven or not. */
 const bind = (name: Name, proven: boolean) => writeFileSync(path.join(store.folder, "botob", `${ids[name]}.json`), JSON.stringify({ asked_at: "2026-01-01T00:00:00.000Z", checks: 1, proven_at: proven ? "2026-01-01T00:00:00.000Z" : null }));
-const reopen = () => {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  return opened.store;
-};
+const reopen = () => openedStore(openCopiedProjectStore(project));
 const theSend = () => `send ${botobAddress(ids.b)} a ${BOTOB_SIGNAL}`;
 const theCheck = () => `holds ${botobAddress(ids.a)} a`;
 
