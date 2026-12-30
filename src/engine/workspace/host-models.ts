@@ -7,7 +7,7 @@ export type ModelCatalog = { provider: string; models: readonly CatalogModel[] }
 // to. The engine names no host and no model: an adapter registers its own.
 
 export type HostModelRules = {
-  /** Model IDs or aliases known even without provider discovery. This list is not exhaustive. */
+  /** Model IDs or aliases known by the adapter. Dynamic catalogs may include further IDs. */
   knownModels?: readonly string[];
   modelCatalog?: (source: ModelSource) => ModelCatalog | undefined;
   modelAlias?: (family: string, source: ModelSource, effort?: string) => string | undefined;

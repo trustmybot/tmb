@@ -3,7 +3,7 @@
 // Then the default pairs on every host: what init writes, what onboarding asks, and what a role starts on.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { askUserQuestion, type AskUserQuestionLayout } from "../../../src/adapters/claude-code/ask-user-question.ts";
@@ -274,14 +274,26 @@ describe("a role on its default pair", () => {
   };
 
   for (const id of IDS) {
-    test(`${id}: the agent file and the command tmb role start builds name it, for the worker and the reviewer`, async () => {
+    test.skipIf(id === "antigravity" && process.platform === "win32")(`${id}: the agent file and the command tmb role start builds name it, for the worker and the reviewer`, async () => {
       availableCodexModels();
-      await init(IDS);
-      const files = agentFiles();
-      for (const role of ["worker", "reviewer"]) {
-        expect(files[FILES[id]!.file(role)]!.split("\n")).toContain(FILES[id]!.model);
-        const run = subagentRolesOf(store, id).find(({ name }) => name === role)!;
-        expect(adapterById(id).roleCommand(run, "start line", project, project).argv.join(" ")).toContain(COMMANDS[id]!);
+      const previousPath = process.env.PATH;
+      if (id === "antigravity") {
+        const fixture = path.join(project, "agy");
+        writeFileSync(fixture, '#!/bin/sh\n[ "$1" = models ] || exit 1\necho gemini-4-neon-medium\n');
+        chmodSync(fixture, 0o755);
+        process.env.PATH = `${project}${path.delimiter}${previousPath ?? ""}`;
+      }
+      try {
+        await init(IDS);
+        const files = agentFiles();
+        for (const role of ["worker", "reviewer"]) {
+          expect(files[FILES[id]!.file(role)]!.split("\n")).toContain(FILES[id]!.model);
+          const run = subagentRolesOf(store, id).find(({ name }) => name === role)!;
+          expect(adapterById(id).roleCommand(run, "start line", project, project).argv.join(" ")).toContain(COMMANDS[id]!);
+        }
+      } finally {
+        if (previousPath === undefined) delete process.env.PATH;
+        else process.env.PATH = previousPath;
       }
     });
   }

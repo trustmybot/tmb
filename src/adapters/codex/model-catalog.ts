@@ -42,7 +42,7 @@ function catalogSource({ projectDir, folder = projectDir, billing }: ModelSource
   const providerSetting = sources.findLast(({ data }) => typeof data.model_provider === "string")?.data.model_provider;
   const provider = billing === "api" ? "openai" : typeof providerSetting === "string" ? providerSetting : "openai";
   const configured = sources.findLast(({ data }) => typeof data.model_catalog_json === "string");
-  const useConfigured = configured !== undefined && billing !== "api";
+  const useConfigured = configured !== undefined && (billing !== "api" || providerSetting === undefined || providerSetting === "openai");
   const catalogFile = !useConfigured
     ? provider === "openai" ? path.join(wiring.folder(), "models_cache.json") : undefined
     : path.resolve(configured.dir, configured.data.model_catalog_json as string);
@@ -50,9 +50,9 @@ function catalogSource({ projectDir, folder = projectDir, billing }: ModelSource
 }
 
 export function codexModelCatalog(source: ModelSource): ModelCatalog | undefined {
-  const { provider, catalogFile } = catalogSource(source);
+  const { provider, catalogFile, usesDefaultCatalog } = catalogSource(source);
   const models = catalogFile === undefined ? undefined : readCatalog(catalogFile);
-  return models === undefined ? undefined : { provider, models };
+  return models === undefined || (usesDefaultCatalog && models.length === 0) ? undefined : { provider, models };
 }
 
 export function codexModelFallback(family: string, source: ModelSource, effort?: string): string | undefined {
