@@ -46,6 +46,14 @@ function privateCredential(file: string): string | null {
   }
 }
 
+export function botobCredentialAvailable(file: string): boolean {
+  try {
+    return privateCredential(file) !== null;
+  } catch {
+    return false;
+  }
+}
+
 function serviceName(name: string): boolean {
   return NAME.test(name) && name.toLowerCase() !== "btb";
 }

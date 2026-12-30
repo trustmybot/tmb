@@ -1,0 +1,171 @@
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { acceptsCodexBotobCall, managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
+import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
+import type { BotobService, OperationContext } from "../../../src/engine/index.ts";
+import type { BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
+import { openRecord, runTool, sendUserNotice, type TestRecord } from "../../lib/record.ts";
+
+setDefaultTimeout(30_000);
+
+const bindingRef = "0".repeat(32);
+const credential = "1".repeat(32);
+const buildId = "2".repeat(40);
+const sessions = ["sender", "first", "second"] as const;
+const settings = { enabled: true, deliver_requests: true };
+const meta = (source: string, threadId = "sender") => ({
+  sessionId: "sender", threadId, "x-codex-turn-metadata": { thread_source: source },
+});
+
+let scratch: string;
+let project: TestRecord;
+let managedDir: string;
+let executable: string;
+let credentialFile: string;
+let ids: Record<(typeof sessions)[number], string>;
+let observed: BotobRuntime;
+let probes: unknown[];
+let launches: BotobServiceOptions[];
+let notifications: Parameters<BotobService["notify"]>[];
+let receipts: Parameters<BotobService["receipt"]>[];
+let woken: string[];
+let enqueue: BotobService["notify"];
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-provider-")));
+  project = openRecord({ host_roles: { codex: "planner" }, botob: settings });
+  managedDir = path.join(scratch, "botob-releases");
+  mkdirSync(managedDir, { mode: 0o700 });
+  mkdirSync(path.join(managedDir, "services"), { mode: 0o700 });
+  credentialFile = botobServiceIdentity(managedDir, project.dir)!.credentialFile;
+  writeFileSync(credentialFile, credential, { mode: 0o600 });
+  executable = path.join(managedDir, "published", "btb");
+  observed = { status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+  [probes, launches, notifications, receipts, woken] = [[], [], [], [], []];
+  ids = Object.fromEntries(sessions.map(hostSessionId => {
+    const sessionId = project.store.openSession({ host: "codex", hostSessionId, role: "planner" });
+    project.store.botobDelivery.saveBinding({ sessionId, hostSessionId, scope: project.dir, name: hostSessionId, bindingRef, verifiedAt: new Date().toISOString() });
+    return [hostSessionId, sessionId];
+  })) as typeof ids;
+  enqueue = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "unknown" }));
+});
+
+afterEach(() => {
+  project.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+function provider(overrides: NodeJS.ProcessEnv = {}, installedDev = true) {
+  return managedBotobProvider({
+    projectDir: project.dir, stateDir: scratch, installedDev,
+    env: { HOME: scratch, PATH: "/stale", ...overrides },
+  }, {
+    inspect: (input) => (probes.push(input), observed),
+    service: (options) => {
+      launches.push(options);
+      return {
+        notify: (...args) => (notifications.push(args), enqueue(...args)),
+        receipt: (...args) => (receipts.push(args), args[1].map(recipient => ({ recipient, status: "recorded", delivery: "host_accepted" }))),
+      };
+    },
+  });
+}
+
+const connections = () => ({ sessions: sessions.map(hostSessionId => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] });
+
+function call(input: Record<string, unknown>, botobService = provider(), overrides: Partial<OperationContext> = {}, session = ids.sender) {
+  return runTool("session_message", project.store, { kind: "agent", role: "planner", host: "codex", session }, input, {
+    projectDir: project.dir, botobService, connections, sessionWakers: () => (id: string) => void woken.push(id), ...overrides,
+  });
+}
+
+const request = () => ({ action: "request", to: ids.first, text: "private work" });
+
+test("requires positive main turn metadata even when Codex gives a subagent the main session ID", () => {
+  expect(acceptsCodexBotobCall(meta("user"), "sender", "sender")).toBe(true);
+  expect(acceptsCodexBotobCall(meta("subagent"), "sender")).toBe(false);
+  expect(acceptsCodexBotobCall(meta("user", "other-thread"), "sender")).toBe(false);
+  expect(acceptsCodexBotobCall(meta("user"), "sender", "other-environment")).toBe(false);
+  expect(acceptsCodexBotobCall(meta("unknown"), "sender")).toBe(false);
+  expect(acceptsCodexBotobCall({ sessionId: "sender" }, "sender")).toBe(false);
+});
+
+test("source, unattended, role and local starts cannot create a provider", () => {
+  expect(provider({}, false)).toBeUndefined();
+  expect(provider({ TMB_UNATTENDED: "1" })).toBeUndefined();
+  expect(provider({ TMB_START_ID: "role" })).toBeUndefined();
+  expect(provider({ TMB_LOCAL_MODEL: "local" })).toBeUndefined();
+  expect(probes).toEqual([]);
+});
+
+test("checks scope and credential before probing and ignores managed install opt-out for existing integration", () => {
+  const userStore = path.join(scratch, "exact-btb-home");
+  const resolve = provider({ TMB_NO_BOTOB_INSTALL: "1", BTB_HOME: userStore })!;
+  expect(probes).toEqual([]);
+  expect(resolve(scratch)).toBeUndefined();
+  chmodSync(credentialFile, 0o644);
+  expect(resolve(project.dir)).toBeUndefined();
+  unlinkSync(credentialFile);
+  expect(resolve(project.dir)).toBeUndefined();
+  expect(probes).toEqual([]);
+  writeFileSync(credentialFile, credential, { mode: 0o600 });
+  const qualified = resolve(project.dir)!;
+  expect(qualified).toBeDefined();
+  qualified.receipt("event", ["first"]);
+  expect(probes).toEqual(Array(2).fill({ enabled: true, stateDir: scratch, home: scratch, botobHome: userStore }));
+  expect(launches).toEqual([expect.objectContaining({ executable, credentialFile, scope: project.dir, home: scratch, botobHome: userStore })]);
+});
+
+test("requalifies runtime before an operation and never uses a stale adapter", () => {
+  const managed = provider()!(project.dir)!;
+  observed = { status: "blocked", reason: "Server differs" };
+  expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
+  expect(managed.receipt("event", ["first"])).toEqual([{ recipient: "first", status: "unknown" }]);
+  expect(notifications).toEqual([]);
+  expect(receipts).toEqual([]);
+});
+
+test("disabled directions and unbound senders do not probe", async () => {
+  project.set("botob", { enabled: false, deliver_requests: false });
+  expect(await call(request())).not.toHaveProperty("botob_delivery");
+  project.set("botob", settings);
+  expect(project.store.botobDelivery.removeBinding(ids.sender, bindingRef)).toBe(true);
+  expect(await call(request())).not.toHaveProperty("botob_delivery");
+  expect(probes).toEqual([]);
+  expect(notifications).toEqual([]);
+});
+
+test("preflight unavailability keeps the ordinary TMB route", async () => {
+  observed = { status: "blocked", reason: "Schema differs" };
+  expect(await call(request())).not.toHaveProperty("botob_delivery");
+  expect(notifications).toEqual([]);
+  expect(woken).toEqual(["first"]);
+});
+
+test("directed wake records uncertainty once and a bound planner's thread read only looks up its receipt", async () => {
+  const answer = await call(request()) as { id: string };
+  expect(answer).toMatchObject({ botob_delivery: [{ sessionId: ids.first, enqueue: "unknown" }] });
+  expect(notifications).toEqual([[answer.id, [{ name: "first", bindingRef }]]]);
+  expect(woken).toEqual([]);
+  const unrelated = await call({ ...request(), to: ids.second }) as { id: string };
+  expect(unrelated.id).not.toBe(answer.id);
+  const unbound = project.store.openSession({ host: "codex", hostSessionId: "unbound", role: "planner" });
+  await call({ action: "list", thread: answer.id }, provider(), {}, unbound);
+  expect(receipts).toEqual([]);
+  const thread = await call({ action: "list", thread: answer.id });
+  expect(thread).toMatchObject({ messages: [{ id: answer.id, botob_delivery: [{ sessionId: ids.first, enqueue: "unknown", delivery: "host_accepted" }] }] });
+  expect(receipts).toEqual([[answer.id, ["first"]]]);
+  expect(notifications).toHaveLength(2);
+  expect(woken).toEqual([]);
+});
+
+test("the human Broadcast can select all verified recipients without a sender binding", () => {
+  const sent = sendUserNotice(project.store, { kind: "human" }, { connections }, "private notice", undefined, {
+    projectDir: project.dir, provider: provider()!,
+  });
+  expect(project.store.botobDelivery.routesForMessage(sent.id).map(({ name }) => name).sort()).toEqual([...sessions].sort());
+  expect(probes).toHaveLength(1);
+  expect(notifications).toEqual([]);
+});

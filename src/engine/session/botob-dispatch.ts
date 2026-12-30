@@ -147,18 +147,25 @@ export function dispatchBotobWakes(store: Store, messageId: string, projectDir: 
 }
 
 /** Look up receipts for already claimed routes, without a submission or legacy wake. */
-export function reconcileBotobWakes(store: Store, projectDir: string, signs: SessionSigns, provider: BotobServiceProvider): void {
+export function reconcileBotobWakes(
+  store: Store, projectDir: string, signs: SessionSigns, provider: BotobServiceProvider,
+  reader?: { sessionId: string; messageIds: ReadonlySet<string> },
+): void {
   const scope = enabledScope(store, projectDir);
   if (scope === null) return;
   const { open } = plannerSessionsNow(store, null, signs);
   const byId = new Map(open.map((session) => [session.id, session]));
-  const eligible = store.botobDelivery.pendingReceipts().filter((route) => bindingMatches(store, route, scope, byId));
+  if (reader !== undefined && !senderIsBound(store, reader.sessionId, open, scope)) return;
+  const eligible = store.botobDelivery.pendingReceipts().filter((route) =>
+    (reader === undefined || reader.messageIds.has(route.messageId)) && bindingMatches(store, route, scope, byId));
   if (eligible.length === 0) return;
   const service = serviceAt(provider, scope);
   if (service === undefined) return;
   for (const [eventKey, routes] of Map.groupBy(eligible, (route) => route.eventKey)) {
     if (enabledScope(store, projectDir) !== scope) return;
-    const current = new Map(plannerSessionsNow(store, null, signs).open.map((session) => [session.id, session]));
+    const { open: currentOpen } = plannerSessionsNow(store, null, signs);
+    if (reader !== undefined && !senderIsBound(store, reader.sessionId, currentOpen, scope)) return;
+    const current = new Map(currentOpen.map((session) => [session.id, session]));
     const matching = routes.filter((route) => bindingMatches(store, route, scope, current));
     if (matching.length === 0) continue;
     let results: Map<string, BotobReceiptResult>;
