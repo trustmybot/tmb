@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
 import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, firstBuildFailed, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isBuilding, isLeftToNewerReader, lacksBaseGraph, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, startsFirstBuild, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { displayTitle, taskTitle } from "../record.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { FAILURES_ROW, LISTENER_ROW, listenerRuns, LISTS, listsSynced, REVIEWED_ROW, saysUpdateGh } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -57,7 +58,7 @@ function gateEventType(event: string): string {
 }
 
 /** What unfinished work is read with: the time, the hosts' probe, the session whose start is asking and when it did, and whether slow runs are named. */
-export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSession?: string | null; startedAt?: string | null; slowRuns?: boolean };
+export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSession?: string | null; startedAt?: string | null; slowRuns?: boolean; showRecordTitles?: boolean };
 
 /**
  * Runs past their role's usual time, host sessions and check runs with a start and no end, open code
@@ -67,30 +68,40 @@ export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSe
  * (trustmybot/tmb#460). `startingSession`, the record's id of a session whose start is asking, is left
  * out, and so is each session started since `startedAt`: they have just started, so they are not stuck.
  */
-export function unfinishedWork(store: Store, { now = new Date(), hosts, startingSession = null, startedAt = null, slowRuns = true }: UnfinishedOptions = {}): string[] {
+export function unfinishedWork(store: Store, { now = new Date(), hosts, startingSession = null, startedAt = null, slowRuns = true, showRecordTitles = false }: UnfinishedOptions = {}): string[] {
   const withRuns = store.tasksWithRuns();
   const lines = [
     ...stalledRuns(store, now, hosts)
       .filter((stalled) => slowRuns || stalled.judgment !== "slow")
-      .map(stalledRunLine),
+      .map((stalled) => {
+        const line = stalledRunLine(stalled);
+        if (!showRecordTitles) return line;
+        const { id, role, taskId, featureId } = stalled.run;
+        const feature = featureId === null ? null : store.getFeature(featureId);
+        const recordedTask = taskId === null ? "" : `, task ${taskId}`;
+        const work = taskId === null
+          ? (feature === null ? "" : ` for feature branch ${feature.name}`)
+          : ` for "${taskTitle(store, taskId)}"`;
+        return line.replace(`run ${id} (${role}${recordedTask})`, () => `${role} run${work}`);
+      }),
     ...store
       .unendedSessions()
       .filter((session) => session.id !== startingSession && !(startedAt !== null && session.startedAt >= startedAt) && !sessionActive(session, now, hosts))
-      .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
-    ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
+      .map((session) => `${showRecordTitles ? `${session.role} session on ${session.host}` : `session ${session.hostSessionId} (${session.role}, ${session.host})`} started ${session.startedAt} and has no end`),
+    ...store.unendedCheckRuns().map((check) => `check run ${showRecordTitles ? `for "${taskTitle(store, check.taskId)}"` : `${check.id} (task ${check.taskId})`} started ${check.startedAt} and has no end`),
     ...store
       .listTasks("in_progress")
       .filter((task) => task.kind !== "docs" && !withRuns.has(task.id))
-      .map((task) => `task ${task.id} "${task.title}" is in progress and no agent run is on it`),
+      .map((task) => `task ${showRecordTitles ? JSON.stringify(displayTitle(task.title, "untitled task")) : `${task.id} "${task.title}"`} is in progress and no agent run is on it`),
     ...store
       .unansweredGateDecisions(new Date(now.getTime() - UNANSWERED_GATE_AFTER_MS).toISOString())
-      .map((guard) => `gate decision ${guard.id} for ${gateEventType(guard.event)} has been pending since ${guard.createdAt} and was never answered`),
+      .map((guard) => `gate decision ${showRecordTitles ? "" : `${guard.id} `}for ${displayTitle(gateEventType(guard.event), "an unknown event")} has been pending since ${guard.createdAt} and was never answered`),
   ];
   return lines;
 }
 
 export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store, options: Omit<UnfinishedOptions, "now" | "hosts"> = {}): Finding {
-  const lines = unfinishedWork(store, { ...options, now: env.now(), hosts: { projectDir, probe: activityProbeOf(env.adapters) } });
+  const lines = unfinishedWork(store, { ...options, now: env.now(), showRecordTitles: options.showRecordTitles ?? env.showRecordTitles, hosts: { projectDir, probe: activityProbeOf(env.adapters) } });
   if (lines.length === 0) {
     return finding("unfinished work", { status: "ok", summary: "every open run is within its role's usual time, every session has an end or is active, and every open code task has a run" });
   }
@@ -106,14 +117,16 @@ export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store
  * What changed under each task in progress, in review, approved or failed since its newest run, the same
  * lines the session start gives, all of them (trustmybot/tmb#69). Reads only: it changes no task.
  */
-export function openTasksCheck(projectDir: string, store: Store): Finding {
+export function openTasksCheck(projectDir: string, store: Store, showRecordTitles = false): Finding {
   const found = taskDrift(store, projectDir);
   if (found.length === 0) return finding("open tasks", { status: "ok", summary: "nothing changed under any unfinished task since its newest run" });
   const act = found.some((drift) => drift.changes.some((change) => change.act));
   return finding("open tasks", {
     status: act ? "warn" : "ok",
     summary: `${found.length} unfinished task${found.length === 1 ? "" : "s"} changed since ${found.length === 1 ? "its" : "their"} newest run`,
-    details: taskDriftLines(found, found.length).map((line) => line.replace(/^- /, "")),
+    details: showRecordTitles
+      ? found.map(({ task, changes }) => `task "${displayTitle(task.title, "untitled task")}" (${task.state}): ${changes.map(({ what, suggestion }) => `${what} (${suggestion})`).join("; ")}`)
+      : taskDriftLines(found, found.length).map((line) => line.replace(/^- /, "")),
     fix: { say: "shown only: the planner decides whether to continue each, reopen it or abandon it with task_abandon" },
   });
 }
@@ -127,7 +140,8 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
     const repoDir = repoDirOf(projectDir, repo);
     for (const kept of keptCheckouts(repoDir, tasks)) {
       const what = [kept.listed ? `the worktree ${kept.worktree}` : null, kept.branch === null ? null : `the branch ${kept.branch}`].filter((part) => part !== null).join(" and ");
-      const summary = `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`;
+      const name = env.showRecordTitles ? JSON.stringify(displayTitle(kept.task.title, "untitled task")) : kept.task.id;
+      const summary = `task ${name} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`;
       const folder = path.basename(kept.worktree);
       const blocker = taskCheckoutBlocker(store, kept.task, repoDir, kept.worktree, kept.branch);
       if (blocker !== null) {
@@ -143,11 +157,11 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
         summary,
         fix: {
           say: `remove ${kept.listed && kept.branch !== null ? "them" : "it"} with \`${env.program.name} doctor --fix\`; tmb keeps a worktree with work nobody committed`,
-          ask: `Remove ${what} of ${kept.task.state} task ${kept.task.id}?`,
+          ask: `Remove ${what} of ${kept.task.state} task ${name}?`,
           about: folder,
           aboutWhole: `${folder}:${kept.task.id}`,
           label: `${kept.listed ? "Worktree" : "Branch of worktree"} ${folder}`,
-          detail: `Remove ${what} of the ${kept.task.state} task "${kept.task.title}"; one with work nobody committed is kept`,
+          detail: `Remove ${what} of the ${kept.task.state} task ${JSON.stringify(displayTitle(kept.task.title, "untitled task"))}; one with work nobody committed is kept`,
           where: kept.listed ? kept.worktree : repoDir,
           touches: [kept.task.id, kept.task.state, kept.listed ? kept.worktree : "", kept.branch ?? ""],
           apply: () => {

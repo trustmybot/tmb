@@ -31,7 +31,7 @@ const asked = (review: string) => ({ feature: FEATURE, review, ...(review === "p
 const reviewer = (host = A): Actor & { kind: "agent" } => ({ kind: "agent", role: "reviewer", host });
 const feature = () => store.findFeature(FEATURE)!;
 const brief = async (actor: Actor, input: Record<string, unknown> = { feature: FEATURE }) =>
-  (await featureBriefOnGraph(store, actor, input, { ...context(), tmbCommand: ["tmb"], spawnName: (kind, id) => `${kind}_${id.toLowerCase()}` })) as FeatureBrief;
+  (await featureBriefOnGraph(store, actor, input, { ...context(), tmbCommand: ["tmb"], spawnName: (title, suffix = "") => title.replaceAll("/", "_").toLowerCase() + suffix })) as FeatureBrief;
 const open = (review: string) => brief(PLANNER, asked(review));
 /** Every start line or command the brief hands out. */
 const startsOf = (given: FeatureBrief) => [given.reviewLine, given.spawnName, given.startOn, ...((given.panel as PanelStatus | undefined)?.starts ?? []), ...((given.panel as PanelStatus | undefined)?.replacements ?? [])].filter((each) => each !== undefined);
@@ -212,13 +212,31 @@ describe("opening a review", () => {
     expect(runs()).toBe(4);
   });
 
+  test("a named reviewer can record a pass after the opening result disappears", async () => {
+    await clean();
+    const reading = await brief(PLANNER);
+    expect(reading.spawnName).toBe("feat_goal");
+    const early = await brief(reviewer());
+    const opened = await open("standard");
+    expect(opened.spawnName).toBe("feat_goal");
+    const read = await brief(reviewer());
+    expect(read.worktree).toBe(opened.worktree);
+    store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id, spawnName: opened.spawnName });
+    rmSync(path.join(project, ".tmb", "pr-tests"), { recursive: true });
+    const verdict = await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(read.checklist!) }, context());
+    expect(verdict.covered).toBe(true);
+    expect(runs()).toBe(4);
+    expect(early.reviewInstructions).toContain("without recording a verdict");
+    expect(read.reviewInstructions).toBeUndefined();
+  });
+
   const bad = [
     { what: "a new failure", atTip: { greets: "failed" } as Outcomes, says: '"suite.test.ts > greets"' },
     { what: "a missing test", atTip: report({ other: "passed" }, "other.test.ts"), says: '"suite.test.ts > greets"' },
     { what: "a report tmb cannot read", atTip: "not a report\n", says: "does not parse as JUnit XML" },
   ];
   for (const { what, atTip, says } of bad) {
-    test(`${what} refuses, stores no panel, and the next brief starts nothing`, async () => {
+    test(`${what} refuses, stores no panel, and the next brief gives only a reading name`, async () => {
       await branch({ greets: "passed" }, atTip);
       // A test file that crashes on load leaves its tests out of the report, and only the exit code tells.
       if (what === "a missing test") writeSetting(store, HUMAN, "pr_tests", { command: `${command()}; exit 1`, report: "out.xml" });
@@ -227,7 +245,7 @@ describe("opening a review", () => {
       expect(message).toContain(says);
       expect(message).toContain(`The planner fixes ${what === "a report tmb cannot read" ? "it" : "them"} in a task on ${FEATURE}`);
       expect(feature().panel).toBeNull();
-      expect(startsOf(await brief(PLANNER))).toEqual([]);
+      expect(startsOf(await brief(PLANNER))).toEqual(["feat_goal"]);
     });
   }
 
@@ -312,7 +330,7 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
     expect(message).toContain("bun.lock differs");
     expect(message).toContain("the pr_tests command must install the dependencies when the folder is missing");
     expect(feature().panel).toBeNull();
-    expect(startsOf(await brief(PLANNER))).toEqual([]);
+    expect(startsOf(await brief(PLANNER))).toEqual(["feat_goal"]);
     const waiver = await asyncRefusal(() => featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context()));
     expect(waiver.message).toContain("node_modules is still missing");
     // With the folder made, the failure is seen as the new one it is.
@@ -422,14 +440,21 @@ describe("a project in a subfolder of its repo", () => {
 });
 
 describe("a brief read without a clean result", () => {
-  test("runs nothing, hands out no start and no worktree, and says to open the review", async () => {
+  test("gives the planner a title for a reading start and tells the reviewer to report without a verdict", async () => {
     await clean();
-    for (const given of [await brief(PLANNER), await brief(reviewer()), await brief(reviewer(), { feature: FEATURE, review: "deep" })]) {
-      expect(startsOf(given)).toEqual([]);
-      expect(given).toMatchObject({ worktree: null, projectFolder: null, checklist: [], tests: { results: [], noCleanResult: ["standard"], means: expect.stringContaining("the planner opens the review") } });
+    const read = await brief(PLANNER);
+    expect(startsOf(read)).toEqual(["feat_goal"]);
+    for (const given of [read, await brief(reviewer()), await brief(reviewer(), { feature: FEATURE, review: "deep" })]) {
+      expect(given).toMatchObject({ worktree: null, projectFolder: null, checklist: [], reviewInstructions: expect.stringContaining("without recording a verdict"), tests: { results: [], noCleanResult: ["standard"], means: expect.stringContaining("the planner opens the review") } });
     }
+    expect(startsOf(await brief(reviewer()))).toEqual([]);
     expect(runs()).toBe(0);
     expect(store.openRuns("reviewer")).toEqual([]);
+    store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id, spawnName: read.spawnName });
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
+    const opened = await open("standard");
+    const result = await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(opened.checklist!) }, context());
+    expect(result.covered).toBe(true);
   });
 
   test("gives a panel's reviewer nothing of the panel or of earlier reviews", async () => {
@@ -580,7 +605,7 @@ describe("tests of each strategy's own", () => {
     const refusesBoth = async (from: FeatureBrief) => {
       for (const actor of [PLANNER, reviewer()]) {
         const read = await brief(actor);
-        expect(startsOf(read)).toEqual([]);
+        expect(startsOf(read)).toEqual(actor === PLANNER ? ["feat_goal"] : []);
         expect(read).toMatchObject({ worktree: null, checklist: [], review: { value: "deep", opened: { value: "deep", why: expect.stringContaining("the planner opened a deep review") } } });
       }
       expect((await asyncRefusal(() => pass(from))).message).toContain('"suite.test.ts > deep"');
@@ -590,7 +615,7 @@ describe("tests of each strategy's own", () => {
     await land("more.txt", "more\n");
     await refusesBoth(standard);
     await land("deep.xml", `${report({ deep: "passed" })}\n`);
-    expect(startsOf(await brief(PLANNER))).toEqual([]);
+    expect(startsOf(await brief(PLANNER))).toEqual(["feat_goal"]);
     expect(startsOf(await open("deep")).length).toBeGreaterThan(0);
     expect((await pass()).covered).toBe(true);
   });

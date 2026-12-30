@@ -32,7 +32,7 @@ beforeEach(setHosts);
 
 const reviewer = (host: string): Actor & { kind: "agent" } => ({ kind: "agent", role: "reviewer", host });
 const feature = () => store.findFeature(FEATURE)!;
-const hostContext = () => ({ ...context(), tmbCommand: TMB, spawnName: (kind: string, id: string) => `${kind}_${id.toLowerCase()}` });
+const hostContext = () => ({ ...context(), tmbCommand: TMB, spawnName: (title: string, suffix = "") => title.toLowerCase() + suffix });
 const planner = (input: Record<string, unknown> = { feature: FEATURE }) => featureBrief(store, PLANNER, input, hostContext());
 /** The panel as the planner's brief shows it, asked of the functions the brief takes it from: a whole brief starts some forty git processes. */
 const status = (): PanelStatus => {
@@ -159,7 +159,7 @@ describe("the starts of a panel", () => {
     await opened([A, B, C]);
     const brief = planner();
     expect("startOn" in brief || "spawnName" in brief).toBe(false);
-    const own = { host: A, startLine: LINE, spawnName: `feature_${feature().id.toLowerCase()}` };
+    const own = { host: A, startLine: LINE, spawnName: feature().name };
     const on = (part: "report" | "answer", host: string) => ({ part, startOn: { host, argv: command(host), command: command(host).join(" "), folder: reviewWorktreePath(project, feature(), host) } });
     expect((brief.panel as PanelStatus).starts).toEqual([{ part: "report", ...own }, on("report", B), on("report", C)]);
     // The user's API key pays for the reviewer of the planner's own host, so that one starts by command too.
@@ -171,6 +171,21 @@ describe("the starts of a panel", () => {
       unsetSetting(store, HUMAN, "role_models");
       registerHostModels(A, {});
     }
+    const choice = { model: "m", effort: "medium" };
+    writeSetting(store, HUMAN, "role_models", { [B]: { reviewer: { ...choice, choices: [choice] } } });
+    expect(status().starts).toEqual([
+      { part: "report", ...own },
+      {
+        part: "report",
+        startOn: {
+          ...on("report", B).startOn,
+          modelChoices: { preferred: choice, minimum: choice, maximum: choice, eligible: [choice] },
+          instructions: expect.stringContaining("--model <model> and --effort <effort>"),
+        },
+      },
+      on("report", C),
+    ]);
+    unsetSetting(store, HUMAN, "role_models");
     const running = start(C);
     await report(A, { blocking: ["one"] });
     expect(status().starts.map((each) => ("startOn" in each ? each.startOn.host : each.host))).toEqual([B]);

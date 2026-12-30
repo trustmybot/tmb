@@ -45,7 +45,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   // The record's extensions against the disk (trustmybot/tmb#437).
   { name: "extensions", run: ({ env, projectDir, store, settings }) => extensionsCheck(env, projectDir, store, settings) },
   { name: UNFINISHED_CHECK, run: ({ env, projectDir, store }) => unfinishedCheck(env, projectDir, store) },
-  { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
+  { name: "open tasks", run: ({ env, projectDir, store }) => openTasksCheck(projectDir, store, env.showRecordTitles) },
   { name: "done tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
   { name: "review worktrees", run: ({ env, projectDir, store }) => reviewWorktreeChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },

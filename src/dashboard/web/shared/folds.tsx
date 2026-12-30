@@ -4,7 +4,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useE
 import { pageHref, useHashParam } from './route.ts';
 
 /** The address's parameter that names one entry of a page, which opens and which the page scrolls to. */
-const ENTRY_PARAM = 'entry';
+export const ENTRY_PARAM = 'entry';
 
 export const entryHref = (page: string, id: unknown): string => pageHref(page, { [ENTRY_PARAM]: String(id) });
 

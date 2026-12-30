@@ -98,6 +98,11 @@ describe(`a tmb installed as ${NAME}`, () => {
     run(here, ["inti"]);
     run(here, ["task", "nosuch"]);
     expect(run(here, ["help", "init"])).toContain(`${NAME} init`);
+    for (const [command, action, lookup] of [["task", "brief", "task list"], ["issue", "show", "issue list"], ["role", "start", "task brief <id>"]] as const) {
+      const help = run(here, ["help", command]);
+      expect(help).toContain(`${NAME} ${command} ${action}`);
+      expect(help).toContain(`${NAME} ${lookup} --json`);
+    }
   });
 
   test("a folder with no project, and init with no host, name it", () => {
@@ -141,6 +146,17 @@ describe(`a tmb installed as ${NAME}`, () => {
     const started = run(repo, ["hook", "session-start"], withHost, JSON.stringify({ session_id: "program-name", cwd: repo, hook_event_name: "SessionStart", source: "startup" }));
     expect(started).toContain(`## What \`${NAME} doctor\` finds`);
     run(repo, ["task", "waive", "--help"], withHost);
+    const missingId = "01M00000000000000000000000";
+    for (const [args, lookup] of [
+      [["task", "brief", missingId], "task list"],
+      [["issue", "show", missingId], "issue list"],
+      [["history", missingId], "issue list"],
+    ] as const) {
+      const refusal = run(repo, [...args], withHost);
+      expect(refusal).toStartWith(`${NAME} ${args[0]}:`);
+      expect(refusal).toContain(`Run ${NAME} ${lookup} --state all --json`);
+      expect(refusal).not.toContain(missingId);
+    }
     writeFileSync(path.join(repo, "f"), "x");
     git(repo, "add", "f");
     git(repo, "commit", "-q", "-m", "f");

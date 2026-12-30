@@ -251,7 +251,7 @@ describe("tmb sync backfill", () => {
     const asks = recordedAsk([]);
     const backfill = (...options: string[]) => sync({ askFor: () => asks.ask }, ["backfill", "pull-request-links", ...options]);
     const rest = "0 by commit and 1 by branch name in 0 requests; 1 ambiguous and 1 with no evidence, left unlinked; 1 left, as another account wrote them (--author <login> covers one)";
-    const ambiguous = expect.stringMatching(new RegExp(`^  ambiguous: https://${REMOTE}/pull/2: its head branch names task \\w+, task \\w+$`));
+    const ambiguous = `  ambiguous: https://${REMOTE}/pull/2: its head branch names task "one", task "two"`;
     const unread = "  not read: the commit list of 3 pull requests, matched by head commit and branch name only; tmb sync backfill github-fields reads it";
     expect(await backfill("--dry-run")).toEqual({ code: 0, lines: [`pull-request-links (${REMOTE}): would leave linked: 0 by tmb, ${rest}`, ambiguous, unread] });
     expect(await backfill()).toEqual({ code: 0, lines: [`pull-request-links (${REMOTE}): linked: 0 by tmb, ${rest}`, ambiguous, unread] });

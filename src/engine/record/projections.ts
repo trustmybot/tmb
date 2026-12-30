@@ -169,6 +169,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
     // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["repo", "pr_url"],
+    eventOnly: ["spawn_alias"],
     hasUpdatedAt: true,
     // Its title and spec are searched (trustmybot/tmb#406).
     searchable: true,
@@ -215,7 +216,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     table: "gate_decisions",
     columns: ["event", "decision", "reason", "session_id", "run_id"],
     // Written `pending` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
-    updatable: ["decision", "reason", "run_id"],
+    updatable: ["event", "decision", "reason", "run_id"],
     hasUpdatedAt: true,
     searchable: false,
     lists: { decision: GATE_DECISIONS },
@@ -228,7 +229,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["pr_url"],
     // One start, or one end, of a review's suite on the branch (features.ts).
-    eventOnly: ["suite_run"],
+    eventOnly: ["suite_run", "spawn_alias"],
     initial: { state: "open" },
     hasUpdatedAt: true,
     searchable: false,

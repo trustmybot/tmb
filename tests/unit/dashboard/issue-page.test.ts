@@ -3,10 +3,11 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor } from "../../../src/engine/index.ts";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import type { FoldsReport } from "./container-folds-render.ts";
 import { textOf } from "./html-text.ts";
@@ -100,6 +101,108 @@ describe("an issue's comments", () => {
   });
 });
 
+test("the discussion author filter keeps issue context, clears, and follows navigation", async () => {
+  const { store } = record;
+  const id = mirrored({ body: "The issue description" });
+  const otherId = store.createIssue(HUMAN, { title: "Another issue", body: "Another description" });
+  const human = store.appendComment(HUMAN, { issueId: id, kind: "note", body: "The human note" });
+  store.mirror.createMirrored({ ...SYNCER, remote: "human" }, "comment", {
+    issue_id: id, kind: "comment", body: "The mirrored comment", remote: REMOTE, remote_id: "C1", remote_author: "human",
+  });
+  const session = store.openSession({ host: "codex", hostSessionId: "discussion", role: "planner" });
+  store.sessions.setHostName(PLANNER, session, "Dashboard design");
+  const planner = store.appendComment({ ...PLANNER, host: "codex", session }, { issueId: id, kind: "decision", body: "The planner decision" });
+  store.appendComment(PLANNER, { issueId: id, kind: "note", body: "Another planner's note" });
+  store.appendComment(HUMAN, { issueId: otherId, kind: "note", body: "The other issue's note" });
+  const comments = [
+    ...queries.issueDetail(id)!.comments,
+    { id: "unknown", kind: "comment", body: "An unattributed comment", opened_at: "2026-12-29T00:00:00Z" },
+  ];
+
+  type Element = { click(): void; textContent: string; open: boolean; querySelector(selector: string): Element | null; querySelectorAll(selector: string): Iterable<Element> };
+  const dom = globalThis as unknown as {
+    document: { body: { appendChild(el: Element): void }; createElement(tag: string): Element };
+    IS_REACT_ACT_ENVIRONMENT?: boolean;
+    location: { hash: string };
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  let root: import("react-dom/client").Root | undefined;
+  let restoreFetch: (() => void) | undefined;
+
+  openPageWindow({ url: `http://127.0.0.1/#/issues/${id}` });
+  try {
+    const { createRoot } = await import("react-dom/client");
+    dom.IS_REACT_ACT_ENVIRONMENT = true;
+    const pendingRead = Object.assign(() => new Promise<Response>(() => {}), { preconnect: fetch.preconnect });
+    const fetchRead = spyOn(globalThis, "fetch").mockImplementation(pendingRead);
+    restoreFetch = () => fetchRead.mockRestore();
+    const host = dom.document.createElement("div");
+    dom.document.body.appendChild(host);
+    const mountedRoot = createRoot(host as never);
+    root = mountedRoot;
+    const draw = (issueId: string) => act(async () => {
+      const detail = queries.issueDetail(issueId)!;
+      mountedRoot.render(createElement(QueryClientProvider, { client }, createElement(IssuePage, {
+        id: issueId,
+        detail: { ...detail, changed_on_remote: [], comments: issueId === id ? comments : detail.comments },
+      })));
+    });
+    const lines = () => [...host.querySelectorAll("[data-comment] [data-first-line]")].map((entry) => entry.textContent);
+    const pick = async (name: string) => {
+      const menu = host.querySelector('[data-container="Comments"] [data-filter-menu="author"]');
+      expect(menu).not.toBeNull();
+      await act(async () => menu!.querySelector("button")!.click());
+      const option = [...menu!.querySelectorAll('[role="menuitemradio"]')].find((button) => button.querySelector("span.truncate")?.textContent === name);
+      expect(option).toBeDefined();
+      await act(async () => option!.click());
+    };
+
+    await draw(id);
+    const all = lines();
+    expect(all).toHaveLength(6);
+    await pick("User");
+    expect(lines()).toEqual(["The issue description", "The human note"]);
+    expect(host.querySelector(`a[href="#/issues/${id}?entry=${human}"]`)).not.toBeNull();
+    expect(host.querySelector('[data-container="Comments"] form')).not.toBeNull();
+    expect(host.querySelector("[data-edit-issue]")).not.toBeNull();
+    await pick("@human");
+    expect(lines()).toEqual(["The issue description", "The mirrored comment"]);
+    await pick("Dashboard design");
+    expect(lines()).toEqual(["The issue description", "The planner decision"]);
+    await pick("No author");
+    expect(lines()).toEqual(["The issue description", "An unattributed comment"]);
+    await pick("Any author");
+    expect(lines()).toEqual(all);
+
+    await pick("User");
+    await act(async () => {
+      dom.location.hash = `#/issues/${id}?entry=${planner}`;
+      await Bun.sleep(20);
+    });
+    const plannerEntry = () => host.querySelector(`details:has(a[href^="#/issues/${id}?entry=${planner}"])`);
+    expect(plannerEntry()?.open).toBe(true);
+    await pick("User");
+    expect(plannerEntry()).toBeNull();
+    await act(async () => {
+      dom.location.hash = `#/issues/${id}?entry=${planner}&account=another`;
+      await Bun.sleep(20);
+    });
+    expect(plannerEntry()?.open).toBe(true);
+    expect(lines()).toEqual(all);
+    await pick("Dashboard design");
+    await draw(otherId);
+    expect(lines()).toEqual(["Another description", "The other issue's note"]);
+  } finally {
+    try {
+      await act(async () => root?.unmount());
+    } finally {
+      client.clear();
+      restoreFetch?.();
+      await closePageWindow();
+    }
+  }
+});
+
 describe("who acted on an issue", () => {
   /** A planner in a session of its own, which its host shows as `name`. */
   function planner(name: string, host = "claude-code"): Actor {
@@ -131,7 +234,7 @@ describe("who acted on an issue", () => {
     expect(authored(id)).toEqual([["human", "Dashboard"], ["planner", "Dashboard"]]);
     const markup = page(id);
     expect(shown(sidebarOf(markup, "Participants"))).toBe("|Participants|User|Dashboard|");
-    expect(container(markup, "Comments").split("data-app-logo")).toHaveLength(2);
+    expect(container(markup, "Comments").match(/<ol>.*?<\/ol>/s)?.[0]?.split("data-app-logo")).toHaveLength(2);
   });
 
   test("a session the record does not hold is none", () => {

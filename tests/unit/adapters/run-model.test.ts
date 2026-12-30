@@ -9,7 +9,7 @@ import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { openRecord } from "../../lib/record.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { appendOpenTask } from "../../lib/task-fixtures.ts";
+import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -61,7 +61,12 @@ const CLAUDE_CODE: Host = {
 const CODEX: Host = {
   name: "Codex",
   start: (task, model) =>
-    codex.answerHook("pre-tool-use", hook("PreToolUse", { tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, model, message: "" } }), ATTENDED),
+    {
+      const taskName = withStore((store) => codexWorkerName(store, task));
+      const result = codex.answerHook("pre-tool-use", hook("PreToolUse", { tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: taskName, model, message: "" } }), ATTENDED);
+      codex.answerHook("subagent-start", hook("SubagentStart", { ...SUBAGENT, transcript_path: codexWorkerRollout(project, taskName, SUBAGENT.agent_id, SESSION) }), ATTENDED);
+      return result;
+    },
   stop: (file) => codex.answerHook("subagent-stop", hook("SubagentStop", { ...SUBAGENT, agent_transcript_path: file }), ATTENDED),
   transcriptOf: (model) =>
     transcript(
@@ -164,8 +169,12 @@ describe("native starts with a model preference", () => {
   const choices = [{ model: "astra", effort: "medium" }, { model: "sol", effort: "high" }] as const;
 
   for (const role of ["worker", "reviewer"] as const) {
-    test(`records the catalog's Astra pair on a native Codex ${role} start and denies an out-of-range full ID`, () => {
-      const task = openTask();
+    test(`routes a titled native Codex ${role} start, records its Astra pair and denies an out-of-range full ID`, () => {
+      const target = role === "worker" ? { taskId: openTask() } : {
+        featureId: withStore((store) => store.createFeature(PLANNER, { name: "feat/model-choices", baseBranch: "main", baseCommit: "0".repeat(40) })),
+      };
+      const { taskId } = target;
+      const taskName = taskId === undefined ? "feat_model_choices" : withStore((store) => codexWorkerName(store, taskId));
       const home = process.env.CODEX_HOME;
       const codexDir = path.join(project, ".codex");
       mkdirSync(codexDir, { recursive: true });
@@ -182,13 +191,15 @@ describe("native starts with a model preference", () => {
         expect(Bun.TOML.parse(file)).toMatchObject({ model: "gpt-6.3-astra", model_reasoning_effort: "medium" });
         const spawn = (model?: string) => codex.answerHook("pre-tool-use", hook("PreToolUse", {
           tool_name: "collaborationspawn_agent",
-          tool_input: { agent_type: role, task_name: `task_${task.toLowerCase()}`, ...(model === undefined ? {} : { model }), message: "" },
+          tool_input: { agent_type: role, task_name: taskName, ...(model === undefined ? {} : { model }), message: "" },
         }), ATTENDED);
         expect(JSON.stringify(spawn("gpt-6.2-sol"))).toContain("outside its allowed choices");
         expect(spawn()).toBe("");
-        expect(withStore((store) => store.pageRuns({ role, limit: 5, offset: 0 }).runs)).toEqual([
-          expect.objectContaining({ requestedModel: "gpt-6.3-astra", effort: "medium" }),
-        ]);
+        withStore((store) => {
+          const { runs } = store.pageRuns({ role, limit: 5, offset: 0 });
+          expect(runs).toEqual([expect.objectContaining({ ...target, requestedModel: "gpt-6.3-astra", effort: "medium" })]);
+          expect(store.runs.spawnName(runs[0]!.id)).toBe(taskName);
+        });
       } finally {
         if (home === undefined) delete process.env.CODEX_HOME;
         else process.env.CODEX_HOME = home;
@@ -225,7 +236,7 @@ test("refuses a legacy Codex pin missing from the selected provider on both laun
     expect(Bun.TOML.parse(file)).toMatchObject({ model: "gpt-6.2-sol", model_reasoning_effort: "medium" });
     const answer = codex.answerHook("pre-tool-use", hook("PreToolUse", {
       tool_name: "collaborationspawn_agent",
-      tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "" },
+      tool_input: { agent_type: "worker", task_name: withStore((store) => codexWorkerName(store, task)), message: "" },
     }), ATTENDED);
     expect(JSON.stringify(answer)).toContain("openai does not list");
     expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);

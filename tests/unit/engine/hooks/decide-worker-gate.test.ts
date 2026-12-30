@@ -80,7 +80,7 @@ describe("the worker gate", () => {
       expect(store.history(run!.id).map((e) => e.type)).toEqual(["created", "updated"]);
     });
     expect(gateDecisions().map((decision) => decision.reason)).toEqual([
-      expect.stringContaining(`started on open task ${taskId}`),
+      "Worker started on “task”.",
       `worker run ${run!.id} ended, stopped`,
     ]);
   });

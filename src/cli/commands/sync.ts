@@ -2,11 +2,11 @@
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
 import { activityProbeOf, HOST_ADAPTERS, sessionWakersOf, splitReaderOf } from "../../adapters/index.ts";
-import { counted, openProjectStore, projectRootOf, type PushedMarksOptions, type RemoteIssueWriter, runningName, sendPushedMarks, withoutKeys } from "../../engine/index.ts";
+import { counted, openProjectStore, projectRootOf, type PushedMarksOptions, type RemoteIssueWriter, type Store, runningName, sendPushedMarks, withoutKeys } from "../../engine/index.ts";
 import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncerActor, syncProject } from "../../syncer/index.ts";
 import { listed, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
 import { connectionsOf } from "./connections.ts";
-import { cannotOpenLine } from "./record.ts";
+import { cannotOpenLine, taskTitle } from "./record.ts";
 import { pendingJson, runPending } from "./sync-pending.ts";
 
 /** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read; for `marks`, the clock, the pauses and the send; for `pending`, how an answer reaches the remote. */
@@ -175,7 +175,15 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     const outcome = await runBackfill(projectDir, folder, kind, { authors, dryRun, askFor: this.options.askFor, now: this.options.now });
     if ("refused" in outcome) return refused(outcome.refused);
     say(`${kind} (${outcome.remote}): ${outcome.links !== undefined ? linksLine(outcome, outcome.links, dryRun) : dryRun ? dryRunLine(outcome) : ranLine(outcome)}`);
-    for (const { url, by, ambiguous } of outcome.links?.ambiguous ?? []) say(`  ambiguous: ${url}: its ${by === "commit" ? "head commit" : "head branch"} names ${namedWork(ambiguous)}`);
+    const ambiguous = outcome.links?.ambiguous ?? [];
+    if (ambiguous.length > 0) {
+      const opened = openProjectStore(projectDir, { create: false });
+      try {
+        for (const { url, by, ambiguous: work } of ambiguous) say(`  ambiguous: ${url}: its ${by === "commit" ? "head commit" : "head branch"} names ${namedWork(work, opened.ok ? opened.store : null)}`);
+      } finally {
+        if (opened.ok) opened.store.close();
+      }
+    }
     if ((outcome.links?.unreadLists ?? 0) > 0) say(`  not read: the commit list of ${counted(outcome.links!.unreadLists, "pull request")}, matched by head commit and branch name only; tmb sync backfill github-fields reads it`);
     if (outcome.skipped !== undefined) say(`  ${outcome.skipped}`);
     return outcome.stopped === null ? 0 : 1;
@@ -222,7 +230,7 @@ function linksLine(outcome: BackfillOutcome, { tmb, commit, branchName, ambiguou
   return `${dryRun ? "would leave linked" : "linked"}: ${tmb} by tmb, ${commit} by commit and ${branchName} by branch name in ${counted(outcome.requests, "request")}; ${ambiguous.length} ambiguous and ${unlinked} with no evidence, left unlinked; ${whoseLine(outcome)}`;
 }
 
-const namedWork = ({ tasks, features }: { tasks: string[]; features: string[] }): string => [...tasks.map((id) => `task ${id}`), ...features.map((name) => `feature branch ${name}`)].join(", ");
+const namedWork = ({ tasks, features }: { tasks: string[]; features: string[] }, store: Store | null): string => [...tasks.map((id) => `task "${store === null ? "title unavailable" : taskTitle(store, id)}"`), ...features.map((name) => `feature branch ${name}`)].join(", ");
 
 function ranLine({ read, requests, left, owed, stopped }: BackfillOutcome): string {
   return `read ${counted(read, "item")} in ${counted(requests, "request")}; ${leftLine(left)}; ${owed} still owed${stopped === null ? "" : `; stopped: ${stopped}`}`;

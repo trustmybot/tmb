@@ -520,6 +520,7 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
       const brief = await session.call("task_brief", { id: task });
       expect(brief.isError).toBeFalsy();
       const shown = JSON.parse((brief.content[0] as { text: string }).text);
+      expect(shown.title).toBe("task");
       expect(shown.startOn).toMatchObject({
         host: "codex",
         modelChoices: { preferred: choices[0], minimum: choices[0], maximum: choices[1], eligible: choices },

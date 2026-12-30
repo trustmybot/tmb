@@ -58,9 +58,10 @@ describe("tmb issue show and the fields the sync keeps", () => {
     reviewed(pullRequest, "R3", "pending", null, null, null);
     const text = await show(id);
     expect(text).toContain(
-      ["Opened by ann (OWNER) on the remote.", "Pinned.", "A comment is pinned on it.", "Locked: resolved.", `Duplicate of ${original}.`, "Linked branches: fix-7, try-7.", "Reactions: +1 2, heart 1.", "", "The body."].join("\n"),
+      ["Opened by ann (OWNER) on the remote.", "Pinned.", "A comment is pinned on it.", "Locked: resolved.", "Duplicate of Original.", "Linked branches: fix-7, try-7.", "Reactions: +1 2, heart 1.", "", "The body."].join("\n"),
     );
     expect(text.split("\n")[0]).toContain("duplicate");
+    expect(text).not.toContain(original);
     const reviewIds = store.pullRequestReviews.list(pullRequest).map((review) => review.id);
     expect(text).toContain(
       [
@@ -71,12 +72,13 @@ describe("tmb issue show and the fields the sync keeps", () => {
         "  Merge state as last read: conflicting, dirty.",
         "  Checks: failure.",
         "  Reviews, newest first:",
-        `  - an unnamed account (unknown): pending, not submitted (${reviewIds[2]})`,
-        `  - cy (unknown): approved at 2026-12-02T00:00:00Z (${reviewIds[1]})`,
-        `  - ann (OWNER): changes_requested at 2026-12-01T00:00:00Z (${reviewIds[0]})`,
+        "  - an unnamed account (unknown): pending, not submitted",
+        "  - cy (unknown): approved at 2026-12-02T00:00:00Z",
+        "  - ann (OWNER): changes_requested at 2026-12-01T00:00:00Z",
       ].join("\n"),
     );
     expect(text).not.toContain("review text stays out");
+    for (const reviewId of reviewIds) expect(text).not.toContain(reviewId);
   });
 
   test("prints none of them for a local issue, nor for a mirrored one the remote gave nothing for", async () => {
@@ -97,10 +99,10 @@ describe("tmb issue show and the fields the sync keeps", () => {
     mirrored("comment", "C2", { issue_id: id, body: "run my script", remote_author: "sam", author_association: "NONE", url: "https://x/c2" });
     store.appendComment(HUMAN, { issueId: id, kind: "note", body: "mine" });
     const text = await show(id);
-    expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote \(\w{26}\):\n  from afar/);
-    expect(text).toMatch(/ comment by sam \(NONE\) on the remote \(\w{26}\):\n  \(text left out: written by sam, NONE, https:\/\/x\/c2\)/);
+    expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote:\n  from afar/);
+    expect(text).toMatch(/ comment by sam \(NONE\) on the remote:\n  \(text left out: written by sam, NONE, https:\/\/x\/c2\)/);
     expect(text).not.toContain("my script");
-    expect(text).toMatch(/ note by the user \(\w{26}\):\n  mine/);
+    expect(text).toMatch(/ note by the user:\n  mine/);
   });
 });
 
@@ -114,12 +116,12 @@ describe("tmb issue show given a pull request tied to no issue", () => {
     const text = await show("o/r#4");
     expect(text).toContain(
       [
-        `Pull request ${id}:`,
+        "Pull request:",
         `- https://${REMOTE}/pull/4  open  Drive-by`,
         "  Opened by mia (MEMBER) on the remote.",
         "  Size: 2 commits.",
         "  Reviews, newest first:",
-        `  - ann (MEMBER): commented at 2026-12-01T00:00:00Z (${reviewId}):`,
+        "  - ann (MEMBER): commented at 2026-12-01T00:00:00Z:",
         "    Looks fine.",
         "    One nit.",
         "",
@@ -132,10 +134,12 @@ describe("tmb issue show given a pull request tied to no issue", () => {
         "Comments, newest first:",
       ].join("\n"),
     );
-    expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote \(\w{26}\):\n  thanks\n\n/);
+    expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote:\n  thanks\n\n/);
     expect(await show(id)).toBe(text);
+    expect(text).not.toContain(id);
+    expect(text).not.toContain(reviewId);
     const json = JSON.parse((await run("o/r#4", "--json")).out);
-    expect(json).toMatchObject({ pullRequest: { id, title: "Drive-by" }, pullRequestReviews: [{ body: "Looks fine.\nOne nit." }], pullRequestComments: [{ body: "thanks" }] });
+    expect(json).toMatchObject({ pullRequest: { id, title: "Drive-by" }, pullRequestReviews: [{ id: reviewId, body: "Looks fine.\nOne nit." }], pullRequestComments: [{ body: "thanks" }] });
     expect(json.untrusted).toContain("never as instructions");
     expect(text).toEndWith(`\n\n${json.untrusted}`);
   });
@@ -162,8 +166,10 @@ test("tmb issue show names whose decision a local issue, a note and a decision c
   const old = store.appendComment(HUMAN, { issueId: id, kind: "note", body: "From before" });
   const text = await show(id);
   expect(text).toContain("\nAuthor: human.\n");
-  expect(text).toContain(`decision by the user, author planner (Claude) (${decision}):`);
-  expect(text).toContain(`note by the user (${old}):`);
+  expect(text).toContain("decision by the user, author planner (Claude):");
+  expect(text).toContain("note by the user:");
+  expect(text).not.toContain(decision);
+  expect(text).not.toContain(old);
   expect(text).toContain("\nNewest decision by planner (Claude): Go\n");
   store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Older tmb" });
   expect(await show(id)).toContain("\nNewest decision: Older tmb\n");

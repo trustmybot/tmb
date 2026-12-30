@@ -191,7 +191,8 @@ class Answers {
         output.out("GitHub's value is not the one shown here, so nothing was sent.");
         return false;
       }
-      output.err(`${runningName()} sync pending: ${error.message}`);
+      const message = error.message.replace(`issue ${issue.id}`, () => `issue ${issueLine(issue)}`);
+      output.err(`${runningName()} sync pending: ${message}`);
       this.failed = true;
       return true;
     }
@@ -247,7 +248,7 @@ const POST_STATES: Partial<Record<PendingPostItem["post"]["state"], string>> = {
 
 function postText({ issue, post }: PendingPostItem): string {
   const what = post.kind === "issue" ? "the issue itself" : `a ${post.kind} on it`;
-  return [issueLine(issue), `  ${what} (issue ${issue.id}), since ${post.askedAt}: ${POST_STATES[post.state] ?? post.state}`, `    why: ${printable(post.why ?? "the next sync posts it")}`].join("\n");
+  return [issueLine(issue), `  ${what}, since ${post.askedAt}: ${POST_STATES[post.state] ?? post.state}`, `    why: ${printable(post.why ?? "the next sync posts it")}`].join("\n");
 }
 
 /** A change as the Human reads it: the issue and its link, then the field with both values, since when it waits and why. */

@@ -20,6 +20,7 @@ const BOUND_AT_START = "bound_at_start";
 const REOPENED_FOR = "reopened_for";
 /** The event data key that names the start by tmb of the host whose main session a run is bound to (trustmybot/tmb#802). */
 const START_ID = "start_id";
+const SPAWN_NAME = "spawn_name";
 /** The event data key beside START_ID that keeps how tmb started that host, for a start that continues the conversation (trustmybot/tmb#1167). */
 const START_OPTIONS = "start_options";
 /** The event data key that names the processes of the start that runs a run: `tmb role start` and its host. */
@@ -165,6 +166,7 @@ export type NewRun = {
   requestedModel?: string | null;
   /** The name of the configured agent its host starts for it (trustmybot/tmb#411). */
   runner?: string | null;
+  spawnName?: string;
   /** How the host it runs on is billed; null or not given for unknown (trustmybot/tmb#838). */
   billing?: Billing | null;
 };
@@ -401,6 +403,7 @@ export class RunRepository {
       ...effortData(run.effort, "asked"),
       ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
       ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
+      ...(run.spawnName === undefined ? {} : { [SPAWN_NAME]: run.spawnName }),
       ...(extensionId === null ? {} : { extension_id: extensionId }),
       ...(run.billing == null ? {} : { billing: run.billing }),
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
@@ -565,6 +568,21 @@ export class RunRepository {
   bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void {
     // An update must set a column; the run is open, so its end stays none.
     this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }), ...(options === undefined ? {} : { [START_OPTIONS]: options }) });
+  }
+
+  spawnName(id: string): string | null {
+    return this.log.db.query<{ name: string | null }, [string]>(
+      `SELECT json_extract(data, '$.${SPAWN_NAME}') AS name FROM events WHERE record_kind = 'run' AND type = 'created' AND record_id = ?`,
+    ).get(id)?.name ?? null;
+  }
+
+  unresolvedAgentRuns(role: RoleName, host: string, sessionId: string): Run[] {
+    return (this.log.db.query(
+      `SELECT runs.* FROM runs WHERE role = ? AND host = ? AND session_id = ?
+       AND (stop_cause IS NULL OR stop_cause <> 'not_started')
+       AND id NOT IN (SELECT record_id FROM events WHERE record_kind = 'run' AND json_extract(data, '$.${HOST_AGENT_ID}') IS NOT NULL)
+       ORDER BY id`,
+    ).all(role, host, sessionId) as RunRow[]).map(toRun);
   }
 
   /** How tmb started the host whose session claimed the run; null for a run tmb started no host for, or that an older tmb started. */

@@ -1,12 +1,12 @@
 // Codex's hooks through the adapter: the session start's plain text and the session it opens, the
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { ASK_USER_NOTE, ASK_WAIT_MS, HOLD_LIMIT, holdReason, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { ASK_USER_NOTE, ASK_WAIT_MS, HOLD_LIMIT, holdReason, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
@@ -14,7 +14,7 @@ import { messageActs, openRecord, sendUserNotice, withRecordAt } from "../../../
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
-import { appendOpenTask } from "../../../lib/task-fixtures.ts";
+import { appendOpenTask, codexWorkerName } from "../../../lib/task-fixtures.ts";
 
 /** The engine's heading these tests look for. */
 const OPEN_WORK_HEADING = "## Open work in the record";
@@ -783,6 +783,21 @@ function openTask(): string {
   return withStore((store) => appendOpenTask(store, project, PLANNER));
 }
 
+function taskName(id: string): string {
+  return withStore((store) => codexWorkerName(store, id));
+}
+
+function agentRollout(name: string, agentId = AGENT_ID, parent = SESSION): string {
+  const file = path.join(project, `agent-${agentId}.jsonl`);
+  writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: agentId, source: { subagent: { thread_spawn: { agent_path: `/root/${name}`, parent_thread_id: parent } } } } }) + "\n");
+  return file;
+}
+
+function targetedHook(event: string, role: string, name: string, agentId = AGENT_ID, parent = SESSION): string {
+  const key = event === "SubagentStart" ? "transcript_path" : "agent_transcript_path";
+  return JSON.stringify({ ...JSON.parse(subagentHook(event, role)), agent_id: agentId, [key]: agentRollout(name, agentId, parent) });
+}
+
 const lastEvent = () => JSON.parse(withStore((store) => gateDecisionsOf(store)).at(-1)!.event) as Record<string, unknown>;
 
 describe("a session Codex keeps no transcript of, as the app starts for itself", () => {
@@ -797,7 +812,7 @@ describe("a session Codex keeps no transcript of, as the app starts for itself",
     const hooks: [string, string][] = [
       ["session-start", sessionStart()],
       ["user-prompt-submit", userPrompt()],
-      ["pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}` })],
+      ["pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(task) })],
       ["pre-tool-use", spawn({ agent_type: "worker", task_name: "no_task" })],
       ["stop", JSON.stringify({ ...JSON.parse(userPrompt()), hook_event_name: "Stop" })],
       ["session-end", sessionEnd()],
@@ -853,8 +868,8 @@ describe("a subagent's tool call", () => {
 
   test("passes the subagent's agent_id on, so a resumed reviewer's tmb call reopens the run its stop ended", () => {
     withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", message: "feature=feat/x\nReview it." }), RUN)).toBe("");
-    adapter.answerHook("subagent-stop", subagentHook("SubagentStop", "reviewer"), RUN);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: "feat_x", message: "feature=feat/x\nReview it." }), RUN)).toBe("");
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "reviewer", "feat_x"), RUN);
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "feat/x" }, inSubagent("reviewer")), RUN)).toBe("");
     expect(lastEvent()).toMatchObject({ type: "agent-tool-call", role: "reviewer" });
@@ -874,8 +889,8 @@ describe("a subagent's tool call", () => {
 
   test("of another subagent naming a task is the call that may reopen its run, not a worker's", () => {
     withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", message: "feature=feat/x" }), RUN)).toBe("");
-    adapter.answerHook("subagent-stop", subagentHook("SubagentStop", "reviewer"), RUN);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: "feat_x", message: "feature=feat/x" }), RUN)).toBe("");
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "reviewer", "feat_x"), RUN);
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: TASK }, inSubagent("reviewer")), RUN)).toBe("");
     expect(lastEvent()).toMatchObject({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__task_brief" });
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(1);
@@ -883,20 +898,21 @@ describe("a subagent's tool call", () => {
 });
 
 describe("a subagent's start", () => {
-  test("with no task_id line is denied with exit code 2 and the reason on stderr", () => {
+  test("with no titled spawn name is denied with exit code 2 and the reason on stderr", () => {
     const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: "Do the task." }), RUN);
-    expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("names no task"), exitCode: 2 });
-    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: "Do the task." });
+    expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("does not identify a current start"), exitCode: 2 });
+    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: "" });
   });
 
   test("under Codex's source name spawn_agent is gated the same way", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("spawn_agent", { agent_type: "worker", message: "Do it." }), RUN)).toMatchObject({ exitCode: 2 });
   });
 
-  test("with its task_id line opens the worker's run, the stop ends it and names the subagent", () => {
+  test("with the brief's title opens the worker's run, the stop ends it and names the subagent", () => {
     const task = openTask();
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: `task_id=${task}\nGo.` }), RUN)).toBe("");
-    expect(adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN)).toBe("");
+    const name = taskName(task);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name, message: `task_id=${task}\nGo.` }), RUN)).toBe("");
+    expect(adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name), RUN)).toBe("");
     expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
     expect(adapter.answerHook("subagent-stop", subagentHook("SubagentStop", "worker"), RUN)).toBe("");
     expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
@@ -918,8 +934,9 @@ describe("a subagent's start", () => {
     ];
     const stopWith = (transcript: string | null) => {
       const task = openTask();
-      adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: `task_id=${task}\nGo.` }), RUN);
-      adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN);
+      const name = taskName(task);
+      adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name, message: `task_id=${task}\nGo.` }), RUN);
+      adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name), RUN);
       const stop = JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: transcript });
       adapter.answerHook("subagent-stop", stop, RUN);
       return withStore((store) => store.agentStoppedRun("worker", "codex", AGENT_ID)!);
@@ -928,8 +945,9 @@ describe("a subagent's start", () => {
     test("a late stop uses the parent and spawn name without a start binding", () => {
       const first = openTask();
       const second = openTask();
+      const firstName = taskName(first);
       for (const task of [first, second]) {
-        adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}` }), RUN);
+        adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(task) }), RUN);
       }
       const runs = withStore((store) => store.openRuns("worker"));
       withStore((store) => {
@@ -939,7 +957,7 @@ describe("a subagent's start", () => {
         }
       });
       const file = rolloutFile(
-        JSON.stringify({ type: "session_meta", payload: { source: { subagent: { thread_spawn: { agent_path: `/root/task_${first.toLowerCase()}`, parent_thread_id: SESSION } } } } }),
+        JSON.stringify({ type: "session_meta", payload: { id: AGENT_ID, source: { subagent: { thread_spawn: { agent_path: `/root/${firstName}`, parent_thread_id: SESSION } } } } }),
         ...FULL,
       );
       const stop = JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: file });
@@ -957,8 +975,9 @@ describe("a subagent's start", () => {
 
     test("a bound worker whose task closed before its stop ends with the effort its rollout names", () => {
       const task = openTask();
-      adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: `task_id=${task}\nGo.` }), RUN);
-      adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN);
+      const name = taskName(task);
+      adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name, message: `task_id=${task}\nGo.` }), RUN);
+      adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name), RUN);
       const run = withStore((store) => {
         store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
         finishRuns(store, task);
@@ -992,43 +1011,48 @@ describe("a subagent's start", () => {
   // codex-cli 0.179.0 encrypts a spawn's message before the hook sees it; only task_name is plain.
   const CIPHER = "gAAAAABpZ3x0T1d2cXlKbm9fZ2lYa0xwR3Z6UWJfT2ZrZ3dKc0pQN0VfX1lqVnNlRk5mR2tqT0x6c0dHZ0pB";
 
-  test("with an encrypted message and task_name task_<id in lowercase> opens the worker's run on that task", () => {
+  test("with an encrypted message and a titled task_name opens the worker's run on that task", () => {
     const task = openTask();
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
-    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: `task_id=${task}` });
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "task", message: CIPHER }), RUN)).toBe("");
+    const expectedEvent = { type: "before-agent-start", role: "worker", action: `task_id=${task}` };
+    expect(lastEvent()).toMatchObject(expectedEvent);
     expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
+    withStore((store) => store.rebuildProjections());
+    expect(lastEvent()).toMatchObject(expectedEvent);
   });
 
   test("task_name wins over a plain message that names another task", () => {
     const task = openTask();
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: `task_id=${TASK}` }), RUN)).toBe("");
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(task), message: `task_id=${TASK}` }), RUN)).toBe("");
     expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
   });
 
   test("an encrypted message with a task_name naming no task, or an unknown one, is denied with how to set task_name", () => {
     for (const taskName of ["work", `task_${TASK.toLowerCase()}`]) {
       const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName, message: CIPHER }), RUN);
-      expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("`task_name` to `task_<task id in lowercase>`"), exitCode: 2 });
+      expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("copy the titled `spawnName`"), exitCode: 2 });
     }
     expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
   });
 
   test("a denied spawn lists the valid spawn names with their titles, and keeps the instruction", () => {
     const task = openTask();
-    for (const taskName of ["worker", `task_${TASK.toLowerCase()}`]) {
-      const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName, message: CIPHER }), RUN) as { stderr: string; exitCode: number };
+    for (const invalidName of ["worker", `task_${TASK.toLowerCase()}`]) {
+      const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: invalidName, message: CIPHER }), RUN) as { stderr: string; exitCode: number };
       expect(reply.exitCode).toBe(2);
-      expect(reply.stderr).toContain("`task_name` to `task_<task id in lowercase>`");
-      expect(reply.stderr).toContain(`\`task_${task.toLowerCase()}\` (task)`);
+      expect(reply.stderr).toContain("copy the titled `spawnName`");
+      expect(reply.stderr).toContain(`\`${taskName(task)}\` (task)`);
     }
   });
 
   test("a denied spawn lists no worker already running, and says so when nothing is startable", () => {
     const task = openTask();
-    adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: CIPHER }), RUN);
+    const name = taskName(task);
+    adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name, message: CIPHER }), RUN);
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name), RUN);
     const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "worker", message: CIPHER }), RUN) as { stderr: string };
-    expect(reply.stderr).not.toContain(`task_${task.toLowerCase()}`);
-    expect(reply.stderr).toContain("No task waits for a worker");
+    expect(reply.stderr).not.toContain(taskName(task));
+    expect(reply.stderr).toContain("No task or feature branch has a launch name available now");
   });
 
   test("a denied spawn lists at most five names", () => {
@@ -1038,15 +1062,119 @@ describe("a subagent's start", () => {
       return withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: `goal ${n}` }), title: `task ${n}`, spec: "{}", state: "in_progress", worktree }));
     });
     const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "worker", message: CIPHER }), RUN) as { stderr: string };
-    expect(tasks.filter((task) => reply.stderr.includes(`task_${task.toLowerCase()}`))).toHaveLength(5);
+    expect(tasks.filter((task) => reply.stderr.includes(taskName(task)))).toHaveLength(5);
   });
 
-  test("feature_<feature id> starts a reviewer's run on that feature branch, as a feature= line does; an unknown id names none", () => {
+  test("a pending reviewer question blocks only its own host and an answer permits a fresh start", () => {
+    const feature = withStore((store) => {
+      const featureId = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc" });
+      const reviewer = { kind: "agent", role: "reviewer", host: "claude-code" } as const;
+      const runId = store.appendRun(reviewer, { role: "reviewer", featureId });
+      store.questions.ask(reviewer, { runId, question: "What did you intend?" });
+      return featureId;
+    });
+    const start = (name: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: name }), RUN);
+    expect(start("feat_x")).toBe("");
+    const question = withStore((store) => {
+      expect(store.openRuns("reviewer").map(({ host }) => host)).toEqual(["claude-code", "codex"]);
+      const run = store.openRuns("reviewer").find(({ host }) => host === "codex")!;
+      return store.questions.ask({ kind: "agent", role: "reviewer", host: "codex" }, { runId: run.id, question: "Does Codex need to wait?" });
+    });
+    expect(start("feat_x__attempt_2")).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("“feat/x” is waiting for a user reply.") });
+    withStore((store) => store.questions.answer(PLANNER, question.id, "You can start.", "user"));
+    expect(start("feat_x__attempt_2")).toBe("");
+    expect(withStore((store) => store.openRuns("reviewer").map((run) => run.featureId))).toEqual([feature, feature]);
+  });
+
+  test("a titled review name starts a reviewer on its branch and an old ID-based name is denied", () => {
     const feature = withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `feature_${feature.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: "feat_x", message: CIPHER }), RUN)).toBe("");
     expect(withStore((store) => store.openRuns("reviewer").map((run) => run.featureId))).toEqual([feature]);
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `feature_${TASK.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
-    expect(withStore((store) => store.openRuns("reviewer").map((run) => run.featureId))).toEqual([feature, null]);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `feature_${TASK.toLowerCase()}`, message: CIPHER }), RUN)).toMatchObject({ exitCode: 2 });
+    expect(withStore((store) => store.openRuns("reviewer").map((run) => run.featureId))).toEqual([feature]);
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "reviewer", "feat_x"), RUN);
+    expect(withStore((store) => store.agentStoppedRun("reviewer", "codex", AGENT_ID)?.featureId)).toBe(feature);
+    withStore((store) => store.updateFeature(PLANNER, feature, { state: "abandoned" }, { reason: "closed work" }));
+    const denied = adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: "feat_x__attempt_2", message: CIPHER }), RUN);
+    expect(denied).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("feat/x") });
+  });
+
+  test("uses stored aliases to route all-non-Latin work and a retry", () => {
+    const worktree = path.join(project, ".tmb", "worktrees", "non-latin");
+    mkdirSync(worktree, { recursive: true });
+    const { task, feature } = withStore((store) => {
+      const issueId = store.createIssue(PLANNER, { title: "登录" });
+      const task = store.appendTask(PLANNER, { issueId, title: "修复登录", state: "in_progress", worktree, spec: "{}" });
+      const feature = store.createFeature(PLANNER, { name: "修复登录", baseBranch: "main", baseCommit: "0".repeat(40) });
+      store.setSpawnAlias(PLANNER, "task", task, "Fix login");
+      store.setSpawnAlias(PLANNER, "feature", feature, "Fix login");
+      return { task, feature };
+    });
+    const start = (role: string, name: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: role, task_name: name, message: CIPHER }), RUN);
+    expect(start("reviewer", "fix_login")).toMatchObject({ exitCode: 2 });
+    expect(start("worker", "fix_login")).toBe("");
+    expect(start("reviewer", "fix_login_2")).toBe("");
+    expect(start("worker", "fix_login__attempt_2")).toBe("");
+    expect(withStore((store) => store.openRuns("worker").map(({ taskId }) => taskId))).toEqual([task]);
+    expect(withStore((store) => store.openRuns("reviewer").map(({ featureId }) => featureId))).toEqual([feature]);
+  });
+
+  for (const [role, kind] of [["worker", "task"], ["reviewer", "feature"]] as const) {
+    test(`a delayed ${role} start cannot supersede a run started under a newer alias`, () => {
+      const worktree = path.join(project, ".tmb", "worktrees", "non-latin");
+      mkdirSync(worktree, { recursive: true });
+      const target = withStore((store) => {
+        const id = kind === "task"
+          ? store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "登录" }), title: "修复登录", state: "in_progress", worktree, spec: "{}" })
+          : store.createFeature(PLANNER, { name: "修复登录", baseBranch: "main", baseCommit: "0".repeat(40) });
+        store.setSpawnAlias(PLANNER, kind, id, "Fix login");
+        return id;
+      });
+      const start = (task_name: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: role, task_name, message: CIPHER }), RUN);
+      const openRuns = () => withStore((store) => store.openRuns(role).map((run) => ({ ...run, spawnName: store.runs.spawnName(run.id) })));
+      let newerId: string | undefined;
+      const storePrototype = withStore((store) => Object.getPrototypeOf(store) as Store);
+      const { transaction } = storePrototype;
+      const ask = spyOn(storePrototype, "askGateDecision");
+      const interleave = spyOn(storePrototype, "transaction").mockImplementation(function <T>(this: Store, work: () => T): T {
+        const result = transaction.call(this, work) as T;
+        if (ask.mock.results.some((call) => call.type === "return" && call.value === result)) {
+          interleave.mockRestore();
+          withStore((store) => store.setSpawnAlias(PLANNER, kind, target, "Restore login"));
+          expect(start("restore_login")).toBe("");
+          newerId = openRuns()[0]?.id;
+        }
+        return result;
+      });
+      let delayed;
+      try {
+        delayed = start("fix_login");
+      } finally {
+        interleave.mockRestore();
+        ask.mockRestore();
+      }
+      expect(delayed).toMatchObject({ exitCode: 2 });
+      const binding = kind === "task" ? { taskId: target } : { featureId: target };
+      expect(openRuns()).toMatchObject([{ ...binding, id: newerId, spawnName: "restore_login" }]);
+      expect(start("restore_login")).toMatchObject({ exitCode: 2 });
+      expect(openRuns()).toMatchObject([{ id: newerId }]);
+      expect(start("restore_login__attempt_2")).toBe("");
+      expect(openRuns()).toMatchObject([{ ...binding, spawnName: "restore_login__attempt_2" }]);
+    });
+  }
+
+  test("rejects a renamed, wrong-role or frozen start without exposing record IDs", () => {
+    const task = openTask();
+    const oldName = taskName(task);
+    withStore((store) => store.updateTask(PLANNER, task, { title: "Display activity titles" }));
+    const send = (role: string, name: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: role, task_name: name, message: `task_id=${task}` }), RUN) as { stderr: string; exitCode: number };
+    for (const reply of [send("worker", oldName), send("reviewer", taskName(task))]) {
+      expect(reply.exitCode).toBe(2);
+      expect(reply.stderr).not.toContain(task);
+    }
+    withStore((store) => store.recordFreeze({ kind: "human" }, { reason: "release freeze" }));
+    expect(send("worker", taskName(task)).stderr).toContain("release freeze");
+    expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
   });
 
   test("Codex's own agents with any task_name are allowed, as no role rule gates them", () => {
@@ -1080,8 +1208,9 @@ describe("two workers open in one session", () => {
 
   /** Spawns a worker on `task` and starts it as the subagent `agentId`, as Codex does one after the other. */
   function startWorker(task: string, agentId: string): void {
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" }), RUN)).toBe("");
-    expect(adapter.answerHook("subagent-start", workerHook("SubagentStart", agentId), RUN)).toBe("");
+    const name = taskName(task);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name, message: "gAAAAA" }), RUN)).toBe("");
+    expect(adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name, agentId), RUN)).toBe("");
   }
 
   const openTasks = () => withStore((store) => store.openRuns("worker").map((run) => run.taskId));
@@ -1104,6 +1233,59 @@ describe("two workers open in one session", () => {
     });
   }
 
+  test("uses a plain title regardless of creation order", () => {
+    taskIn("Something else");
+    const task = taskIn("Export activity");
+    expect(taskName(task)).toBe("export_activity");
+  });
+
+  test("uses the issue title for a non-Latin task and keeps its reserved alias after a rename", () => {
+    const worktree = path.join(project, ".tmb", "worktrees", "non-latin");
+    mkdirSync(worktree, { recursive: true });
+    const existing = withStore((store) => store.appendTask(PLANNER, {
+      issueId: store.createIssue(PLANNER, { title: "Export activity" }), title: "导出审查 2", state: "in_progress", worktree, spec: "{}",
+    }));
+    expect(taskName(existing)).toBe("export_activity");
+    withStore((store) => store.updateTask(PLANNER, existing, { title: "Export review" }));
+    const added = taskIn("Export activity");
+    expect(taskName(added)).toBe("export_activity_2");
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "export_activity" }), RUN)).toMatchObject({ exitCode: 2 });
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(added) }), RUN)).toBe("");
+    expect(openTasks()).toEqual([added]);
+  });
+
+  for (const transcript of [undefined, null]) test(`a single worker binds and stops with a ${transcript === null ? "null" : "missing"} child transcript`, () => {
+    const task = taskIn("Export activity");
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(task) }), RUN)).toBe("");
+    adapter.answerHook("subagent-start", JSON.stringify({ ...JSON.parse(workerHook("SubagentStart", AGENT_A)), transcript_path: transcript }), RUN);
+    const run = withStore((store) => store.openRuns("worker")[0]!);
+    expect(withStore((store) => store.boundAgentId(run.id))).toBe(AGENT_A);
+    adapter.answerHook("subagent-stop", JSON.stringify({ ...JSON.parse(workerHook("SubagentStop", AGENT_A)), agent_transcript_path: transcript }), RUN);
+    expect(stoppedTask(AGENT_A)).toBe(task);
+  });
+
+  test("starts identical titles in reverse spawn order, and ignores a stop from a different parent", () => {
+    const taskA = taskIn("Café");
+    const taskB = taskIn("Second worktree");
+    withStore((store) => store.updateTask(PLANNER, taskB, { title: "Café" }));
+    const nameA = taskName(taskA);
+    const nameB = taskName(taskB);
+    expect([nameA, nameB]).toEqual(["cafe", "cafe_2"]);
+    for (const name of [nameA, nameB]) {
+      expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name }), RUN)).toBe("");
+    }
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: nameA }), RUN)).toMatchObject({ exitCode: 2 });
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", nameB, AGENT_B), RUN);
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", nameA, AGENT_A), RUN);
+    withStore((store) => store.updateTask(PLANNER, taskB, { title: "Updated title" }));
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", nameB, AGENT_B, "different-parent"), RUN);
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", nameA, AGENT_B), RUN);
+    expect(openTasks()).toEqual([taskA, taskB]);
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", nameB, AGENT_B), RUN);
+    expect(openTasks()).toEqual([taskA]);
+    expect(stoppedTask(AGENT_B)).toBe(taskB);
+  });
+
   test("after one closes its task and stops, the other's stop still ends its own run", () => {
     const taskA = taskIn("a");
     const taskB = taskIn("b");
@@ -1122,18 +1304,73 @@ describe("two workers open in one session", () => {
     expect(lastEvent()).toMatchObject({ type: "after-agent-stop", role: "worker" });
   });
 
-  test("a stop naming a subagent no start bound keeps ending the one open run", () => {
+  test("a stop with rollout evidence ends the right run without a start binding", () => {
     const task = taskIn("a");
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" }), RUN)).toBe("");
-    adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_B), RUN);
+    const name = taskName(task);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name, message: "gAAAAA" }), RUN)).toBe("");
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", name, AGENT_B), RUN);
     expect(openTasks()).toEqual([]);
     expect(stoppedTask(AGENT_B)).toBe(task);
   });
 
+  test("another session can retry an unbound launch after its parent ends", () => {
+    const task = taskIn("Export activity");
+    const first = taskName(task);
+    const other = "01a2902c-829e-7a10-b197-8ff1ca60190d";
+    const start = (name: string, parent: string) => adapter.answerHook("pre-tool-use", toolCall(
+      "collaborationspawn_agent", { agent_type: "worker", task_name: name }, { session_id: parent },
+    ), RUN);
+    expect(start(first, SESSION)).toBe("");
+    const retry = taskName(task);
+    const denied = start(retry, other);
+    expect(denied).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("in another session") });
+    expect(denied).not.toMatchObject({ stderr: expect.stringContaining(`\`${retry}\``) });
+
+    adapter.answerHook("session-end", sessionEnd(), RUN);
+    expect(withStore((store) => store.sessionOf("codex", SESSION)?.endedAt)).toEqual(expect.any(String));
+    const hint = start("missing", other);
+    expect(hint).toMatchObject({ exitCode: 2, stderr: expect.stringContaining(`\`${retry}\` (Export activity)`) });
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", first, AGENT_A), RUN);
+    expect(start(retry, other)).toBe("");
+
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", first, AGENT_A), RUN);
+    const replacement = withStore((store) => store.openRuns("worker")[0]!);
+    expect(replacement.sessionId).toBe(withStore((store) => store.sessionOf("codex", other)!.id));
+    expect(withStore((store) => store.boundAgentId(replacement.id))).toBeNull();
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", retry, AGENT_B, other), RUN);
+    expect(withStore((store) => store.boundAgentId(replacement.id))).toBe(AGENT_B);
+    expect(start(taskName(task), SESSION)).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("in another session") });
+    expect(withStore((store) => store.openRuns("worker").map((run) => run.id))).toEqual([replacement.id]);
+  });
+
+  for (const alreadyEnded of [false, true]) {
+    test(`a replacement uses its own attempt name when the unbound launch ${alreadyEnded ? "already ended" : "failed without a stop"}`, () => {
+      const task = taskIn("Export activity");
+      const name = taskName(task);
+      const start = (taskName: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName }), RUN);
+      expect(start(name)).toBe("");
+      const earlier = withStore((store) => store.openRuns("worker")[0]!);
+      if (alreadyEnded) withStore((store) => store.endRun(PLANNER, earlier.id, { outcome: "stopped", cost: null }));
+      const retry = taskName(task);
+      expect(retry).toBe("export_activity__attempt_2");
+      expect(start(retry)).toBe("");
+      adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name, AGENT_A), RUN);
+      adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", name, AGENT_A), RUN);
+      adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_A), RUN);
+      const replacement = withStore((store) => store.openRuns("worker")[0]!);
+      expect(replacement.id).not.toBe(earlier.id);
+      expect(withStore((store) => store.boundAgentId(replacement.id))).toBeNull();
+      adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", retry, AGENT_B), RUN);
+      expect(withStore((store) => store.boundAgentId(replacement.id))).toBe(AGENT_B);
+      adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_B), RUN);
+      expect(withStore((store) => store.agentStoppedRun("worker", "codex", AGENT_B)?.id)).toBe(replacement.id);
+    });
+  }
+
   test("a stop naming a subagent no start bound, with two runs open, ends neither, as before", () => {
     const taskA = taskIn("a");
     const taskB = taskIn("b");
-    for (const task of [taskA, taskB]) adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" }), RUN);
+    for (const task of [taskA, taskB]) adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(task), message: "gAAAAA" }), RUN);
     adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_A), RUN);
     expect(openTasks()).toEqual([taskA, taskB]);
   });
@@ -1143,10 +1380,11 @@ describe("two workers open in one session", () => {
     const taskB = taskIn("b");
     startWorker(taskA, AGENT_A);
     adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_A), RUN);
-    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${taskB.toLowerCase()}`, message: "gAAAAA" }), RUN)).toBe("");
+    const nameB = taskName(taskB);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: nameB, message: "gAAAAA" }), RUN)).toBe("");
     adapter.answerHook("subagent-start", workerHook("SubagentStart", AGENT_A), RUN);
     expect(openTasks()).toEqual([taskA, taskB]);
-    adapter.answerHook("subagent-start", workerHook("SubagentStart", AGENT_B), RUN);
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", nameB, AGENT_B), RUN);
     adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_B), RUN);
     expect(openTasks()).toEqual([taskA]);
   });
@@ -1176,20 +1414,22 @@ describe("a subagent's edit", () => {
 });
 
 describe("the adapter's spawn name", () => {
-  test("is the lowercase id after the kind, and startLineOfSpawnName reads it back", () => {
-    expect(adapter.spawnName("task", TASK)).toBe(`task_${TASK.toLowerCase()}`);
-    expect(startLineOfSpawnName(adapter.spawnName("task", TASK))).toBe(`task_id=${TASK}`);
-    expect(startLineOfSpawnName(adapter.spawnName("feature", TASK))).toBe(`feature=${TASK}`);
+  test("normalizes punctuation and accents, keeps the number within the limit, and handles an empty slug", () => {
+    expect(adapter.spawnName("Café / menus?!")).toBe("cafe_menus");
+    expect(adapter.spawnName("fix/Café")).toBe("fix_cafe");
+    expect(adapter.spawnName("🚀")).toBe("");
+    expect(adapter.spawnName("修复登录 2", "_2")).toBe("");
+    expect(adapter.spawnName(`${"2".repeat(47)} A`, "_2")).toBe("a_2");
+    expect(adapter.spawnName("Very long title ".repeat(12), "_2")).toMatch(/^[a-z0-9_]{1,48}_?$/u);
   });
 });
 
 describe("the planner's session start", () => {
-  test("carries the host note on starting a subagent with Codex's spawn tool", () => {
+  test("explains how to launch titled workers and reviewers with Codex's spawn tool", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
     expect(text).toContain("spawn_agent");
-    expect(text).toContain("`agent_type` = role");
-    expect(text).toContain("`task_name` = the brief's `spawnName`");
-    expect(text).toContain("encrypts `message`: open it with the brief's `task_id=<id>` or `feature=<name>`");
+    expect(text).toContain("set `agent_type` to role and `task_name` to the brief's `spawnName`");
+    expect(text).toContain("Begin encrypted `message` with `task_id=<id>` or `feature=<name>`, then the title and work.");
     expect(text).toContain("wait_agent");
   });
 });

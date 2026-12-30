@@ -126,10 +126,10 @@ describe("a step only the Human may take", () => {
     // A second freeze while one is in force is refused, naming it.
     const again = asHuman(process.execPath, [CLI, "freeze", "--reason", "another"], { cwd: project, env });
     expect(again.status).toBe(1);
-    expect(again.output).toContain(`the project is already frozen (${active!.id}, by the user at ${active!.createdAt}, because: the release is out)`);
+    expect(again.output).toContain(`the project is already frozen (by the user at ${active!.createdAt}, because: the release is out)`);
     expect(freezes().rows).toHaveLength(1);
 
-    expect(human(["unfreeze"], project)).toContain(`Lifted the freeze ${active!.id}`);
+    expect(human(["unfreeze"], project)).toContain("Lifted the project freeze.");
     const lifted = freezes();
     expect(lifted.active).toBeNull();
     expect(lifted.rows).toEqual([{ id: active!.id, lifted_by: JSON.stringify({ kind: "human" }), lifted_at: expect.any(String) }]);

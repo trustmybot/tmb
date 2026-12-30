@@ -1,3 +1,4 @@
+import { nameSpawn } from "./spawn-name.ts";
 // A panel review of a feature branch: one reviewer on each host set up judges the whole branch at one tip without
 // seeing the others' reports, then each answers what the others found, in a new run, and the planner rules: its
 // verdict is the branch's. Which part a reviewer has follows from the record, never from its word or its prompt.
@@ -387,7 +388,7 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
     const folder = reviewWorktreePath(context.projectDir, feature, host);
     return existsSync(folder) ? folder : folderOf(host);
   };
-  const spawnName = context.spawnName === undefined ? {} : { spawnName: context.spawnName("feature", feature.id) };
+  const spawnName = context.spawnName === undefined ? undefined : nameSpawn(store, context.spawnName, { kind: "feature", id: feature.id, title: feature.name });
   const models = readSettings(store).role_models;
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart => {
     const preference = models?.[host]?.[REVIEWER];
@@ -396,7 +397,7 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
       modelRulesOf(host).needsCommandForModel?.(preference) === true
     );
     return host === actor.host && !needsCommand
-      ? { part, host, startLine: line, ...spawnName }
+      ? { part, host, startLine: line, ...(spawnName === undefined ? {} : { spawnName }) }
       : { part, startOn: startOnOf(host, REVIEWER, line, folder(host), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand, preference) };
   };
   // A host taken out of the project since the panel opened starts nothing.

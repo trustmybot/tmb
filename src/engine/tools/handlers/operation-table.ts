@@ -228,7 +228,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits and answered questions, reviews, waivers, whether one covers the tip, the tests' result and the checklist. With review, the planner opens the review: tmb first runs that strategy's tests (pr_tests), which can take many minutes, and a new failure refuses; when the call gives up, make it again, as a clean run is kept. panel, with the user's approval, takes a reviewer per host, then the planner's ruling. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks.",
+      "Read a feature's base, tip, task commits and answers, review and waiver status, test results and checklist. Use it when you start reviewing a feature. Read it before judging the diff. With review, the planner opens a review and tmb runs its pr_tests. New failures block opening. If the call times out, retry to continue or reuse a clean run. Panel needs user approval, a reviewer per host and the planner's ruling. With spawn_alias, the planner supplies a display title when the brief has no readable launch name.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     // It opens a review, running its tests, and ends a panel.
@@ -267,10 +267,10 @@ const DEFINITIONS = {
     title: "Read a task's brief",
     permission: "record.read",
     description:
-      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else, verifies each criterion is actionable before it starts, and works only in that folder.",
+      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else, verifies each criterion is actionable before it starts, and works only in that folder. With spawn_alias the planner names a local launch when the brief has no readable name.",
     inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBrief,
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   task_close: {
     title: "Close a task",

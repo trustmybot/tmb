@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
-import { AWAITING_REVIEW_HEADING, graphDbPath, OPEN_WORK_HEADING, openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
+import { AWAITING_REVIEW_HEADING, graphDbPath, OPEN_WORK_HEADING, nameSpawn, openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { antigravityHarness } from "./antigravity.ts";
 import { claudeCodeHarness } from "./claude-code.ts";
@@ -79,9 +79,10 @@ function tmb(args: string[], cwd: string): string {
   return result.stdout;
 }
 
-function git(cwd: string, ...args: string[]): void {
+function git(cwd: string, ...args: string[]): string {
   const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, env, encoding: "utf8", timeout: 10_000 });
   if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
 }
 
 function newProject(): string {
@@ -254,12 +255,27 @@ for (const harness of HARNESSES) {
     });
 
     test("a guarded action is denied in the host's own terms, an allowed one goes through, and both are recorded under this host", () => {
-      const project = sharedProject();
       if (!adapter.limits.events.includes("before-agent-start")) return;
+      const project = newProject();
+      setUp(project);
       const added = newGateDecisions(project);
-      // A worker whose start names no open task is denied in the host's own terms; a reviewer goes through.
-      expect(raise(project, { type: "before-agent-start", role: "worker", prompt: "fix the bug" }).deny).toContain("task_id=<id>");
-      expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: "Review the branch." }).deny).toBeNull();
+      const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
+      const title = "Fix the activity list";
+      const worktree = mkdtempSync(path.join(project, "worker-"));
+      const { task, spawnName } = withStore(project, (store) => {
+        const issueId = store.createIssue(planner, { title });
+        const task = store.appendTask(planner, { issueId, title, spec: "{}", state: "in_progress", worktree });
+        const spawnName = adapter.spawnName === undefined ? undefined : nameSpawn(store, adapter.spawnName, { kind: "task", id: task, title });
+        return { task, spawnName };
+      });
+      const denied = raise(project, { type: "before-agent-start", role: "worker", prompt: "fix the bug" }).deny;
+      if (adapter.spawnName === undefined) expect(denied).toContain("task_id=<id>");
+      else {
+        expect(denied).toContain("copy the titled `spawnName`");
+        expect(denied).toContain(`\`${spawnName}\` (${title})`);
+        expect(denied).not.toContain(task);
+      }
+      expect(raise(project, { type: "before-agent-start", role: "worker", prompt: `task_id=${task}\n${title}`, spawnName }).deny).toBeNull();
       const decisions = added();
       expect(decisions.map((row) => row.decision)).toEqual(["deny", "allow"]);
       expect(decisions.length).toBeGreaterThan(0);
@@ -272,13 +288,14 @@ for (const harness of HARNESSES) {
       if (!adapter.limits.namesAgentOnToolCall) return;
       const project = sharedProject();
       const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
-      const [a, b] = ["a", "b"].map((name) => {
-        const worktree = mkdtempSync(path.join(project, `wt-${name}-`));
-        const id = withStore(project, (store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: name }), title: name, spec: "{}", state: "in_progress", worktree }));
-        return { id, worktree };
+      const [a, b] = ["Export activity", "Render totals"].map((title) => {
+        const worktree = mkdtempSync(path.join(project, "worker-"));
+        const id = withStore(project, (store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title }), title, spec: "{}", state: "in_progress", worktree }));
+        return { id, title, worktree };
       });
       const denied = raise(project, { type: "worker-in-folder", task: a!.id, folder: b!.worktree, closing: true }).deny;
-      expect(denied).toContain(b!.id);
+      expect(denied).toContain(`the worktree for “${b!.title}” and may not close “${a!.title}”`);
+      expect(denied).not.toContain(b!.id);
       expect(raise(project, { type: "worker-in-folder", task: a!.id, folder: b!.worktree }).deny).toBeNull();
       expect(raise(project, { type: "worker-in-folder", task: a!.id, folder: a!.worktree, closing: true }).deny).toBeNull();
     });
@@ -328,13 +345,22 @@ for (const harness of HARNESSES) {
       if (!adapter.limits.events.includes("before-agent-start")) return;
       const project = newProject();
       setUp(project);
-      expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: "Review the branch." }).deny).toBeNull();
+      const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
+      const title = "fix/activity-list";
+      const base = git(project, "rev-parse", "HEAD");
+      const { feature, spawnName } = withStore(project, (store) => {
+        const feature = store.createFeature(planner, { name: title, baseBranch: "main", baseCommit: base });
+        const spawnName = adapter.spawnName === undefined ? undefined : nameSpawn(store, adapter.spawnName, { kind: "feature", id: feature, title });
+        return { feature, spawnName };
+      });
+      expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: `feature=${title}\nReview the branch.`, spawnName }).deny).toBeNull();
       const open = withStore(project, (store) => store.openRuns("reviewer"));
       expect(open).toHaveLength(1);
+      expect(open[0]!.featureId).toBe(feature);
       // The harness does not say the payload's session id, so the run names some session of this host (trustmybot/tmb#63).
       expect(open[0]!.createdBy).toEqual({ kind: "agent", role: "reviewer", host: adapter.id, session: expect.any(String) });
       if (adapter.limits.events.includes("after-agent-stop")) {
-        raise(project, { type: "after-agent-stop", role: "reviewer" });
+        raise(project, { type: "after-agent-stop", role: "reviewer", spawnName });
         expect(withStore(project, (store) => store.openRuns("reviewer"))).toHaveLength(0);
       }
     });

@@ -218,6 +218,25 @@ describe("the project", () => {
     expect(work!.fix!.apply).toBeUndefined();
   });
 
+  test("doctor describes unfinished work by title and keeps record IDs in JSON", async () => {
+    const { task, run } = withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "Report" });
+      const task = store.appendTask(PLANNER, { issueId: issue, title: "Fix the report", state: "in_progress" });
+      const run = store.appendRun(PLANNER, { taskId: task, role: "worker", startedAt: "2026-11-20T08:00:00.000Z" });
+      return { task, run };
+    });
+    const plain = io(null);
+    await runDoctorCommand([], env(), plain.io);
+    expect(plain.out.join("\n")).toContain('worker run for "Fix the report" has run 2 h');
+    expect(plain.out.join("\n")).not.toContain(task);
+    expect(plain.out.join("\n")).not.toContain(run);
+
+    const json = io(null);
+    await runDoctorCommand(["--json"], env(), json.io);
+    const unfinished = of(JSON.parse(json.out.join("\n")), "unfinished work");
+    expect(unfinished[0]?.details?.join("\n")).toContain(`run ${run} (worker, task ${task})`);
+  });
+
   test("a session with a start and no end is named by its host id, role, host and start; ended sessions add no line (trustmybot/tmb#63)", () => {
     const started = withStore(project, (store) => {
       store.openSession({ host: "claude-code", hostSessionId: "still-open", role: "planner" });

@@ -198,7 +198,7 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
 
 async function checkAndFix({ json, fix, apply, fingerprint }: DoctorOptions, env: DoctorEnv, io: DoctorIo): Promise<number> {
   if (apply !== undefined) return applyNamedFixes(env, io, { named: apply, fingerprint, json });
-  const findings = runChecks(env);
+  const findings = runChecks({ ...env, showRecordTitles: !json });
   keepBugs(findings, io);
   io.out(json ? findingsJson(findings) : formatFindings(findings, env.program.name, { fixing: fix }));
   if (!fix) return exitCode(findings);

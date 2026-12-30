@@ -88,6 +88,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
         <div className="min-w-0 space-y-8">
           <WaitingChanges id={id} detail={detail} onChoose={setAsked} />
           <Comments
+            key={id}
             issue={issue}
             comments={comments}
             inForce={inForce}

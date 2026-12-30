@@ -218,15 +218,16 @@ export class AuditRepository {
 
   /**
    * Answers a `pending` gate decision, once, naming the run the event started or was about when
-   * one is known: a decision already answered, or not in the record, is refused.
+   * one is known. A named start can supply its resolved event when answered. A decision already
+   * answered, or not in the record, is refused.
    */
-  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void {
+  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string): void {
     assertAnswer(decision);
     this.log.transaction(() => {
       const row = this.log.db.query("SELECT decision FROM gate_decisions WHERE id = ?").get(id) as { decision: string } | null;
       if (row === null) throw new Error(`no gate decision ${id} to answer`);
       if (row.decision !== "pending") throw new Error(`gate decision ${id} was already answered ${row.decision}; a gate decision is answered once`);
-      this.log.update(actor, "gate_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }) });
+      this.log.update(actor, "gate_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }), ...(event === undefined ? {} : { event }) });
     });
   }
 

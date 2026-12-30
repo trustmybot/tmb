@@ -19,6 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { ReviewBaseRule } from "./review-base.ts";
+import { nameSpawn, saveSpawnAlias, spawnNameHelp } from "./spawn-name.ts";
 import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, heldBaseOf, holdsOwnCommit, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
@@ -57,6 +58,8 @@ function writtenOrNull<T>(write: () => T): T | null {
   }
 }
 
+type FeatureBriefRequest = { feature: string; from?: number; spawn_alias?: string } & PanelRequest;
+
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
 export class FeatureReviewService {
   private readonly baseRule: ReviewBaseRule;
@@ -81,7 +84,7 @@ export class FeatureReviewService {
    */
   keepOpened(input: unknown, given?: BranchReading): void {
     const { store, actor } = this;
-    const { feature: name, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
+    const { feature: name, ...asked } = validateInput<FeatureBriefRequest>("feature_brief", featureBriefSchema, input);
     const feature = this.requireFeature(name);
     const { review } = asked;
     if (review === undefined || review === PANEL_REVIEW || !opensReviews(actor) || !takesReview(feature)) return;
@@ -99,7 +102,7 @@ export class FeatureReviewService {
   async openReview(input: unknown, given?: BranchReading): Promise<boolean> {
     const { store, actor } = this;
     const { projectDir } = this.context;
-    const { feature: name, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
+    const { feature: name, ...asked } = validateInput<FeatureBriefRequest>("feature_brief", featureBriefSchema, input);
     const named = this.requireFeature(name);
     const { review } = asked;
     // A branch that takes no review is the brief's to show, or to refuse a panel on.
@@ -141,7 +144,7 @@ export class FeatureReviewService {
    */
   brief(input: unknown, blockedBy?: string, given?: BranchReading): FeatureBrief {
     const { store, actor } = this;
-    const { feature, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
+    const { feature, ...asked } = validateInput<FeatureBriefRequest>("feature_brief", featureBriefSchema, input);
     const recorded = this.requireFeature(feature);
     const featureRepo = featureDir(store, this.context.projectDir, recorded);
     const reading = given ?? this.readingOf(recorded);
@@ -173,12 +176,22 @@ export class FeatureReviewService {
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, this.baseRule, dir, panelStateOf(store, found, panel), undefined, reading) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: null, projectFolder: null };
     }
     const { open, tests } = testsOf(panel === null ? strategy : PANEL_REVIEW);
-    if (panel !== null) return this.panelBrief(found, open ? brief : unopened(brief), panel, open, tests, reading);
+    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
+    const namer = this.context.spawnName;
+    const candidate = { kind: "feature", id: found.id, title: found.name } as const;
+    const namedLocally = (hostStart === null || panel !== null) && namer !== undefined && takesReview(found);
+    if (asked.spawn_alias !== undefined) {
+      if (!namedLocally) throw new HandlerError("refused", "spawn_alias applies to a feature ready for a local reviewer launch");
+      saveSpawnAlias(store, actor, namer, candidate, asked.spawn_alias);
+    }
+    const spawnName = namedLocally ? nameSpawn(store, namer, candidate) : undefined;
+    const spawnHelp = namedLocally && spawnName === undefined && opensReviews(actor) ? { spawnNameHelp: spawnNameHelp("feature") } : {};
+    if (panel !== null) return { ...this.panelBrief(found, open ? brief : unopened(brief), panel, open, tests, reading), ...spawnHelp };
     if (!open && takesReview(found)) {
       const range = reviewRangeOf(featureRepo, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
-      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, reviewRange: range, ...NOTHING_TO_REVIEW };
+      const readingStart = opensReviews(actor) && spawnName !== undefined ? { spawnName } : {};
+      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, ...readingStart, ...spawnHelp, reviewRange: range, reviewInstructions: "Read the diff and report your findings to the planner without recording a verdict. The planner opens the review with feature_brief and review to get the checklist and worktree.", ...NOTHING_TO_REVIEW };
     }
-    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
@@ -187,12 +200,8 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, found);
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
-    const spawnName = this.context.spawnName;
-    const start =
-      hostStart === null
-        ? spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }
-        : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) };
-    return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+    const start = hostStart !== null && review !== null ? { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) } : spawnName === undefined ? {} : { spawnName };
+    return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, ...spawnHelp, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 
   /** The `took` of the branch's newest review, for the brief and for the verdict's answer. */
@@ -262,7 +271,7 @@ export class FeatureReviewService {
       if (!ruling && openRunsOf(store, actor.host).length === 0) {
         throw new HandlerError(
           "refused",
-          "no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start",
+          `no reviewer run is open. Ask the planner to start a fresh reviewer with ${reviewLine(given.feature)} in its prompt, or read feature_brief for that branch from the configured reviewer host to open a run`,
         );
       }
       const feature = this.requireOpenFeature(given.feature, "it takes no review");
@@ -602,7 +611,7 @@ function baseMoved(feature: Feature, from: string, to: string): string {
 // The operations as the operation table and the command line call them.
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => {
   const service = new FeatureReviewService(store, actor, context);
-  const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
+  const { feature } = validateInput<FeatureBriefRequest>("feature_brief", featureBriefSchema, input);
   const found = store.findFeature(feature);
   const reading = found === null ? undefined : service.readingOf(found);
   service.keepOpened(input, reading);
@@ -611,9 +620,9 @@ export const featureBrief = (store: Store, actor: Actor, input: unknown, context
 
 /** feature_brief as its tool runs it: the planner's call with a review runs the review's tests first, the reviewer is refused a branch of a repo whose code graph cannot be built, and with `from` the answer is the rest of the brief's list alone. */
 export async function featureBriefOnGraph(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeatureBrief | BriefList> {
-  const { from, ...asked } = validateInput<{ feature: string; from?: number } & PanelRequest>("feature_brief", featureBriefSchema, input);
+  const { from, ...asked } = validateInput<FeatureBriefRequest>("feature_brief", featureBriefSchema, input);
   const { feature } = asked;
-  if (from !== undefined && (asked.review !== undefined || asked.approval !== undefined)) throw new HandlerError("invalid_input", "from reads on in the brief's list, so it goes with feature alone");
+  if (from !== undefined && (asked.review !== undefined || asked.approval !== undefined || asked.spawn_alias !== undefined)) throw new HandlerError("invalid_input", "from reads on in the brief's list, so it goes with feature alone");
   const found = store.findFeature(feature);
   // An ended branch takes no review, and an unknown one is refused by the brief itself.
   const graphFaultNow = async () => (found === null || !takesReview(found) ? null : await graphFault(context.projectDir, store, repoOfRow(store, context.projectDir, found)));

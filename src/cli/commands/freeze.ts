@@ -4,13 +4,13 @@
 import { parseArgs } from "node:util";
 import { openProjectStore, projectRootOf, runningName, type Store } from "../../engine/index.ts";
 import { HUMAN, listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
-import { cannotOpenLine, who } from "./record.ts";
+import { cannotOpenLine, displayTitle, who } from "./record.ts";
 
 type ActiveFreeze = NonNullable<ReturnType<Store["activeFreeze"]>>;
 
 /** The freeze in force, as a refusal or a notice names it. */
 function described(freeze: ActiveFreeze): string {
-  return `${freeze.id}, by ${who(freeze.createdBy)} at ${freeze.createdAt}, because: ${freeze.reason}`;
+  return `by ${who(freeze.createdBy)} at ${freeze.createdAt}, because: ${displayTitle(freeze.reason, "reason unavailable")}`;
 }
 
 /** Runs `work` on the record of the project holding the folder the command was typed in; 1 when there is none. */
@@ -58,9 +58,9 @@ export class FreezeCommand extends ParsedCommand<string> {
         this.runtime.err(`tmb freeze: the project is already frozen (${described(active)}); nothing was recorded. Run \`${runningName()} unfreeze\` first to freeze it again for another reason.`);
         return 1;
       }
-      const id = store.recordFreeze(HUMAN, { reason });
+      store.recordFreeze(HUMAN, { reason });
       this.runtime.out(
-        `Froze the project (${id}): starting a task and closing one are refused until you lift the freeze with \`${runningName()} unfreeze\`.`,
+        `Froze the project: starting a task and closing one are refused until you lift the freeze with \`${runningName()} unfreeze\`.`,
       );
       return 0;
     });
@@ -94,7 +94,7 @@ export class UnfreezeCommand extends ParsedCommand<void> {
         return 0;
       }
       store.liftFreeze(HUMAN, active.id, new Date().toISOString());
-      this.runtime.out(`Lifted the freeze ${described(active)}. Work may go on.`);
+      this.runtime.out(`Lifted the project freeze. Work may go on.`);
       return 0;
     });
   }

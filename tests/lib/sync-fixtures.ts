@@ -1,12 +1,13 @@
 // Shared setup for the syncer tests: a fresh project per test, recorded `gh` answers and made-up remote changes. No network.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FailedCheck, Store, SyncRow } from "../../src/engine/index.ts";
 import { type Answer, type Ask, type Changes, LISTS, type Request, type SyncOptions, syncProject } from "../../src/syncer/index.ts";
 import { readGhOutput } from "../../src/syncer/transport.ts";
+import { copyMade } from "./made-once.ts";
 import { openRecord, type TestRecord } from "./record.ts";
 
 export const REMOTE = "github.com/trustmybot/tmb";
@@ -213,14 +214,26 @@ export function changes(overrides: Partial<Changes> = {}): Changes {
 
 /** Registers the per-test setup and cleanup in the calling test file. */
 export function setUpEachTest(): void {
+  let activeRecord: TestRecord | undefined;
+
   beforeEach(() => {
-    record = openRecord();
-    dir = record.dir;
-    spawnSync("git", ["init", "-q", dir]);
-    spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git"]);
+    const nextRecord = openRecord();
+    try {
+      copyMade("sync repo", nextRecord.dir, (cwd) => {
+        const options = { cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } };
+        execFileSync("git", ["init", "-q", "--template="], options);
+        execFileSync("git", ["remote", "add", "origin", `https://${REMOTE}.git`], options);
+      });
+    } catch (error) {
+      nextRecord.close();
+      throw error;
+    }
+    activeRecord = record = nextRecord;
+    dir = nextRecord.dir;
   });
 
   afterEach(() => {
-    record.close();
+    activeRecord?.close();
+    activeRecord = undefined;
   });
 }

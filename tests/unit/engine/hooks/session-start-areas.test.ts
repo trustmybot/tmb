@@ -82,25 +82,38 @@ describe("the session start of a session that owns areas", () => {
   test("shows its areas, the stalled runs and the missing metadata together, in that order, and shrinks all three to fit the budget", () => {
     const issues = OPEN_WORK_MAX + 5;
     const stalled = STALLED_RUNS_MAX + 2;
+    const taskTitle = "Verify the dashboard";
+    const runIds: string[] = [];
+    let taskId = "";
     withStore((store) => {
       onboarded(store);
       writeSetting(store, HUMAN, "required", { assignees: true });
       give(store, "one", ["area/dashboard"]);
-      for (let count = 0; count < issues; count++) store.createIssue(HUMAN, { title: `Issue ${count} ${"long words ".repeat(20)}`, labels: ["area/dashboard"] });
-      const startedAt = new Date(Date.now() - 5 * 60 * 60_000).toISOString();
-      for (let count = 0; count < stalled; count++) store.appendRun(PLANNER, { role: "worker", startedAt });
+      const issueIds = Array.from({ length: issues }, (_, count) =>
+        store.createIssue(HUMAN, { title: `Issue ${count} ${"long words ".repeat(20)}`, labels: ["area/dashboard"] }));
+      taskId = store.appendTask(PLANNER, { issueId: issueIds[0]!, title: taskTitle, state: "in_progress" });
+      const now = Date.now();
+      runIds.push(store.appendRun(PLANNER, { role: "worker", taskId, startedAt: new Date(now - 6 * 60 * 60_000).toISOString() }));
+      const startedAt = new Date(now - 5 * 60 * 60_000).toISOString();
+      for (let count = 1; count < stalled; count++) runIds.push(store.appendRun(PLANNER, { role: "worker", startedAt }));
     });
     const text = (budget?: number) =>
       handleEvent({ type: "session-start", projectDir: shared.project, unattended: false, host: "claude-code", hostSessionId: "one", texts: { withRole: false, budget } }).context;
     const STALLED = "May have stalled:";
-    // How many lines each of the three parts lists, its count of the rest left out.
     const listed = (shown: string) => {
       const starts = [OWNS, STALLED, MISSING_REQUIRED_HEADING].map((part) => shown.indexOf(part));
       expect(starts).not.toContain(-1);
       expect(starts).toEqual([...starts].sort((a, b) => a - b));
       const [owns, runs, missing] = starts as [number, number, number];
       const lines = (part: string, holds: RegExp) => part.split("\n").filter((line) => holds.test(line)).length;
-      return [lines(shown.slice(owns, runs), /^- \w+ Issue /), lines(shown.slice(runs, missing), /^- run /), lines(shown.slice(missing), /: assignee$/)];
+      const stalledSection = shown.slice(runs, missing);
+      expect(stalledSection).toContain(`- worker run for “${taskTitle}”, unknown:`);
+      for (const id of [taskId, ...runIds]) expect(stalledSection).not.toContain(id);
+      return [
+        lines(shown.slice(owns, runs), /^- .*\bIssue \d+ long words /),
+        lines(stalledSection, /^- worker run(?: for “[^”]+”)?, unknown:/),
+        lines(shown.slice(missing), /: assignee$/),
+      ];
     };
 
     const whole = text();
