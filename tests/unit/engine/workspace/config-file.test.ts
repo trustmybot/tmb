@@ -8,10 +8,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, modelRulesOf, openProjectStore, readProjectSettings, readSettings, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
+import { oldRoleModelsHost } from "../../../../src/engine/workspace/host-models.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
+import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { emitToml } from "./toml.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
@@ -584,7 +586,6 @@ describe("the comment of each key", () => {
   });
 
   test("every setting reads back equal with #, quotes, backslashes, line breaks and non-ASCII in its texts, and writing the file again changes nothing", () => {
-    registerHostModels("codex", {});
     for (const text of ["main", "#", '"', "\\", "# x", 'x" # y', "é #", HARD]) {
       const settings = everySetting(text);
       const { graph_resolution, issue_remote, pr_tests, labels, types, fields, required, ...top } = settings;
@@ -631,7 +632,6 @@ describe("a setting left unset", () => {
   });
 
   test.each(Object.keys(VALID) as (keyof typeof VALID)[])("%s, uncommented with a valid value, is read", (name) => {
-    registerHostModels("codex", {});
     const line = new RegExp(`^# (${name} = ).*$`, "m");
     // How a host is billed is read only for a host that is set up.
     const text = name === "host_billing" ? configFileContents({ host_roles: { codex: "planner" } }) : EMPTY;
@@ -1042,16 +1042,13 @@ describe("a hand edit a write would refuse", () => {
 describe("role_models, one table per host", () => {
   const OLD_FORM = 'role_models.worker = { model = "m-old", effort = "low" }\nrole_models.reviewer = { model = "m-rev" }\n';
 
-  // Loading the Claude Code adapter anywhere in the process registers it as the claimant of the old form; these tests name their own claimant.
-  beforeEach(() => registerHostModels("claude-code", {}));
-  afterEach(() => {
-    registerHostModels("host-old", {});
-    registerHostModels("host-listed", {});
-    registerHostModels("claude-code", { readsOldRoleModels: true });
+  beforeEach(() => {
+    const claimant = oldRoleModelsHost();
+    if (claimant !== null) setHostModelRulesForTest(claimant, { ...modelRulesOf(claimant), readsOldRoleModels: false });
   });
 
   test("a file whose role_models maps roles straight to pairs reads as the map of the host that claimed it, and the next write moves it under that host's table", () => {
-    registerHostModels("host-old", { readsOldRoleModels: true });
+    setHostModelRulesForTest("host-old", { readsOldRoleModels: true });
     mkdirSync(tmbDir, { recursive: true });
     writeFileSync(configFilePath(tmbDir), `${CONFIG_FILE_HEADER}\n${OLD_FORM}base_branch = "main"\n`);
     expect(readSettings(store).role_models).toEqual({ "host-old": { worker: { model: "m-old", effort: "low" }, reviewer: { model: "m-rev" } } });
@@ -1064,21 +1061,20 @@ describe("role_models, one table per host", () => {
   });
 
   test("an old role-to-pair map beside a host's own table keeps the table's pair for a role both name", () => {
-    registerHostModels("host-old", { readsOldRoleModels: true });
+    setHostModelRulesForTest("host-old", { readsOldRoleModels: true });
     mkdirSync(tmbDir, { recursive: true });
     writeFileSync(configFilePath(tmbDir), `${CONFIG_FILE_HEADER}\nrole_models.worker = { model = "m-old" }\nrole_models.reviewer = { model = "m-rev" }\nrole_models.host-other.worker = { model = "m-other" }\nrole_models.host-old.worker = { model = "m-new" }\n`);
     expect(readSettings(store).role_models).toEqual({ "host-old": { worker: { model: "m-new" }, reviewer: { model: "m-rev" } }, "host-other": { worker: { model: "m-other" } } });
   });
 
   test("an old role-to-pair map is refused, naming the roles, while no host claims it", () => {
-    registerHostModels("host-old", {});
     mkdirSync(tmbDir, { recursive: true });
     writeFileSync(configFilePath(tmbDir), `${CONFIG_FILE_HEADER}\n${OLD_FORM}`);
     expect(() => readSettings(store)).toThrow(/role_models maps roles straight to pairs.*worker, reviewer/);
   });
 
   test("reads existing full IDs, local servers and session models without rewriting the file", () => {
-    registerHostModels("host-listed", { knownModels: ["gpt-6.2-sol"], takesServer: true });
+    setHostModelRulesForTest("host-listed", { knownModels: ["gpt-6.2-sol"], takesServer: true });
     mkdirSync(tmbDir, { recursive: true });
     const text = [CONFIG_FILE_HEADER, "[role_models.host-listed]", 'reviewer = { model = "session" }', 'worker = { model = "gpt-6.3-astra", effort = "low" }', 'designer = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }', ""].join("\n");
     writeFileSync(configFilePath(tmbDir), text);
