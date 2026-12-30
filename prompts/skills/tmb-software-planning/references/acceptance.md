@@ -22,7 +22,7 @@ Each item says what someone can see or run to tell it is met, never the work to 
 
 | `task_start` field | What goes in it |
 |---|---|
-| `title` | The task's title, by [the title guide](titles.md). |
+| `title` | The task's title, by the [title guide](titles.md). |
 | `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
 | `criteria` | The task's checklist, ticked by the worker at its close, in two parts (see [The task's checklist](#the-tasks-checklist)). **Code:** 2 to 5 testable statements, then "Scope: only ... changed". **Tests:** "Tests: <file>: <cases>", then "Test scope: only ... written, changed or run". Each scope is an item of its own. Each statement breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |

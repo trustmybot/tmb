@@ -21,7 +21,7 @@ Call MCP tool: `issue_form_list`
 Parameters: none
 Wait for: the project's issue forms and their fields
 Call MCP tool: `issue_create`
-Parameters: title (as agreed, by `references/titles.md`); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
+Parameters: title (as agreed, by the [title guide](references/titles.md)); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
 An issue's title states the problem; a task's and a pull request's starts with a verb; 3 to 7 words each: `references/titles.md`.
 
@@ -86,7 +86,7 @@ For a new file or folder, say in the intent which existing folder it belongs to 
 
 #### Step 5: Write the spec
 
-Use the field guide in `references/acceptance.md` under "The task spec". Trace each part of the goal to a criterion or an out-of-scope line before starting the task.
+Use [The task spec](references/acceptance.md#the-task-spec) field guide. Trace each part of the goal to a criterion or an out-of-scope line before starting the task.
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
@@ -96,7 +96,7 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, title, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
+Parameters: issue_id, kind (`code` or `docs`), feature, title (by the [title guide](references/titles.md)), intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
 Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
 A code task's worktree links the main folder's dependencies. Keep them installed and current. Start the worker's prompt with the brief's `task_id=<id>` line, then give the task title and work. Use work titles in progress and completion reports. Write docs tasks yourself (tmb-docs).
@@ -139,7 +139,7 @@ A panel review takes the user's yes and your ruling: `references/review-strategy
 Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the user the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it (or `lacksBase.reviewHolds`) and a pass or the user's waiver covers that tip. Its title follows `references/titles.md`. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
+One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it (or `lacksBase.reviewHolds`) and a pass or the user's waiver covers that tip. Its title follows the [title guide](references/titles.md). Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers.
