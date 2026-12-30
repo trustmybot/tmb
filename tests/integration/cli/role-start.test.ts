@@ -58,7 +58,7 @@ function roleStart(args: string[], env: Record<string, string | undefined>, inpu
 /** Runs the role on the stand-in of `host`; returns the command's end and what the stand-in saw. */
 function onHost({ id, program, start, stop }: Host, args: string[], over: Partial<Replay> = {}, input = PIPED) {
   const told = path.join(project, "told.json");
-  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, { ...process.env, HOME: project, CODEX_HOME: process.env.CODEX_HOME ?? path.join(project, ".codex") });
+  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, { ...process.env, HOME: project, CODEX_HOME: path.join(project, ".codex") });
   const ended = roleStart(args, env, input);
   if (!existsSync(told)) throw new Error(ended.stderr);
   return { ...ended, seen: JSON.parse(readFileSync(told, "utf8")) as ReplayedStart };
@@ -363,7 +363,8 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     });
   });
 
-  test("with role_hosts unset, runs a reviewer in its review worktree, leaving settings unchanged", async () => {
+  for (const reviewerHost of [host, HOSTS[1]!]) test(`with role_hosts unset, runs a reviewer in its review worktree on ${reviewerHost.id}, leaving settings unchanged`, async () => {
+    const host = reviewerHost;
     gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
     const baseCommit = git(project, "rev-parse", "main");
     git(project, "checkout", "-b", "feat/x");
@@ -601,8 +602,7 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
   });
 
   test("on Codex, whose output names no model, the model its session's rollout names is compared", () => {
-    const home = path.join(project, "codex-home");
-    const day = path.join(home, "sessions", "2026", "12", "24");
+    const day = path.join(project, ".codex", "sessions", "2026", "12", "24");
     mkdirSync(day, { recursive: true });
     const at = "2026-12-24T02:34:10.000Z";
     const usage = { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5, reasoning_output_tokens: 0, total_tokens: 15 };
@@ -612,15 +612,8 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
       { timestamp: at, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: usage, last_token_usage: usage } } },
     ];
     writeFileSync(path.join(day, `rollout-2026-12-24T02-34-10-${hostRunSession("codex")}.jsonl`), rollout.map((line) => JSON.stringify(line)).join("\n"));
-    const saved = process.env.CODEX_HOME;
-    process.env.CODEX_HOME = home;
-    try {
-      expect(workerOn(codex, setUp(), ["--model", "gpt-6.2-sol"]).stderr).toContain("this start named the model gpt-6.2-sol, and Codex reports that it ran on gpt-6-luna");
-      expect(workerOn(codex, setUp(), ["--model", "gpt-6-luna"]).stderr).toBe("");
-    } finally {
-      if (saved === undefined) delete process.env.CODEX_HOME;
-      else process.env.CODEX_HOME = saved;
-    }
+    expect(workerOn(codex, setUp(), ["--model", "gpt-6.2-sol"]).stderr).toContain("this start named the model gpt-6.2-sol, and Codex reports that it ran on gpt-6-luna");
+    expect(workerOn(codex, setUp(), ["--model", "gpt-6-luna"]).stderr).toBe("");
   });
 });
 
