@@ -79,7 +79,7 @@ One more folder runs beside the layers:
 | Every pull request | On Linux: the static checks and Lint |
 | Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows after the merge, or at the rc. |
 | Every push to `dev` | On Linux: the static checks and Lint |
-| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the Integration tests of the command line and those of the modules it changes, and the Unit tests of the engine's other parts and of the other modules that the change reaches, by [`test:changed --deep --after-merge`](#the-form-after-a-merge). A run still going after 50 minutes is stopped, and the job summary names each test file that was stuck |
+| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the Integration tests of the command line and those of the modules it changes, and the affected Unit tests across modules, by [`test:changed --deep --after-merge`](#the-form-after-a-merge). A run still going after 50 minutes is stopped, and the job summary names each test file that was stuck |
 | Every push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | On Linux: the type check and the Unit, Integration and Workflow simulation tests that use code-graph, on its newest release ([RELEASE.md](../docs/contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)) |
 | Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
@@ -119,7 +119,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 
 ### A later review round
 
-**In a later round of a review, the command with both commits and without `--deep` runs only `tests/lint` and the unit tests that the fix touches directly.** tmb then names the branch's last clean commit as `<base>`, and the script can tell, since that commit is not in `origin/dev` while a first round's base is. A line says that the pick is narrow and from which commit. The merge queue runs the wide pick, the table above, on the combined result, and [the run after the merge](#the-form-after-a-merge) the unit tests of the engine's other parts and of the other modules that the change reaches.
+**In a later round of a review, the command with both commits and without `--deep` runs only `tests/lint` and the unit tests that the fix touches directly.** tmb then names the branch's last clean commit as `<base>`, and the script can tell, since that commit is not in `origin/dev` while a first round's base is. A line says that the pick is narrow and from which commit. The merge queue runs the wide pick, the table above, on the combined result, and [the run after the merge](#the-form-after-a-merge) runs the affected unit tests across modules.
 
 | Changed since the last clean commit | Runs |
 |---|---|
@@ -169,14 +169,14 @@ It also runs the unit tests that the command without `--deep` would add if the e
 
 ### The form after a merge
 
-**`bun run test:changed <base> <tip> --deep --after-merge --report <path>` runs what the deep form runs, and the unit tests of every other module that import a changed file, directly or not.** It runs none that the merge queue ran on the commit at `<tip>`. A second line says how many files it adds.
+**`bun run test:changed <base> <tip> --deep --after-merge --report <path>` runs the deep form's integration and workflow selection, the wide unit pick for the push, and unit tests across modules that import a changed file, directly or through other files.** The wide pick and the import search use the diff from the start of the push to its final commit. Tests in other parts of the engine also qualify by the deep form's rule that treats the engine as one module. The selector reports how many unit test files each rule adds. The static checks and lint tests run in [`ci`](../.github/workflows/ci.yml).
 
-One push can bring several merges. The queue ran the pick of each on the result as it was then, so only the last one's pick, against the commit before it, ran on the final code and is left out. The pick of the whole push runs otherwise, and a line counts it. The commits are counted along the first parents from `<base>` to `<tip>`.
+A queue build can test several changes together before `dev` receives separate squash commits. The push diff and the final commit's parent cannot establish which unit tests that build ran. The after-merge selection includes affected unit tests even if they may already have run in the queue.
 
-- **Example.** A change in `src/engine/record` ran `tests/unit/engine/record` in the merge queue. After the merge, the unit tests of the engine's tools and of the command line that reach the changed file run.
-- **Example.** One push brings a change in `src/engine/tools`, then one in `src/engine/record`. A test of the tools that reaches the record ran before the record changed, so it runs again after the merge.
+- **Example.** A change in `src/engine/record` selects affected tests in `tests/unit/engine/record` as well as the tools and command-line unit tests that import the changed file through their dependencies.
+- **Example.** One change edits `src/engine/tools`, then another restores it and edits `src/engine/record`. The combined queue diff can omit the tools edit. After the merge, tools unit tests that import the changed record file still run.
 - **Edge case.** A changed helper under `tests/lib` runs the unit tests of every module that import it.
-- **Edge case.** A test that builds the path it imports as it runs, as many in `tests/unit/dashboard` do, is not found by import. It runs when its own module changes, or at a version tag. So do the three tests that try every order.
+- **Edge case.** A test that builds the path it imports as it runs, as many in `tests/unit/dashboard` do, is not found by import. It runs when its own module changes, or at a version tag. The three order tests follow the [same selection rules](#what-a-change-runs) after a merge.
 
 ## Rules for every test
 

@@ -44,7 +44,7 @@
 // pick, a first round's, for that file. A line names each such file that adds tests, which of the two it takes and how
 // many. A file that the tip holds as its merge base with origin/dev does came in with a merge of dev and does not count.
 // A line says so. The merge queue runs the wide pick on the combined result, and the run after a merge
-// the unit tests of the engine's other parts and of the other modules that the change reaches.
+// runs the affected unit tests across modules.
 // When origin/dev cannot be read, the pick is the wide one.
 //
 // --deep, which takes both commits, runs integration and workflow tests, and the unit tests that the run without it
@@ -56,12 +56,11 @@
 // one of them uses. A deep review runs the command without --deep first, then this one, so the two share
 // no test file.
 //
-// --after-merge, with --deep, is for the run after a merge: it also runs the unit tests of every other module that
-// import a changed file, through any files, and a second line says how many files that adds. None that the merge queue
-// ran on the commit at <tip>, the wide pick of its last merge, runs again. When the first parents from <base> to <tip>
-// hold several commits, one push brought several merges, and the queue ran each one's pick on the result as it was then: so
-// the rest of the whole push's wide pick runs too, and a line counts it. A test that builds the path it imports as it runs, as many in
-// tests/unit/dashboard do, is not found this way.
+// --after-merge, with --deep, runs the deep layers and the wide unit pick for the push, plus the unit
+// tests of the engine's other parts and the tests that import a changed file through any files. A queue
+// build can include several changes together, so the push does not show which unit tests ran there.
+// A test that builds the path it imports as it runs, as many in tests/unit/dashboard do, is not found
+// by following imports.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -621,25 +620,23 @@ function testsReached(changes: Change[], tree: string, direct: boolean, split = 
 }
 
 /**
- * The unit test files that --deep adds to what testsReached gives for the same change: those it would give too if no
- * module were split. With `queued`, the changes of the last merge, for the run after a merge: also the rest of what
- * testsReached gives, and each other one that imports a changed file, through any files, but none that the merge queue ran
- * for `queued`. A line counts each addition.
+ * The unit tests that --deep adds to the first pick: those it would give too if no module were split.
+ * After a merge, also the wide unit pick and unit tests that reach the change by import in any module.
  */
-function testsAdded(changes: Change[], tree: string, direct: boolean, queued?: Change[]): string[] {
+function testsAdded(changes: Change[], tree: string, direct: boolean, afterMerge: boolean): string[] {
   const first = new Set(quietly(() => testsReached(changes, tree, direct)));
-  const ran = new Set(queued && quietly(() => testsReached(queued, tree, false)));
-  const ofParts = quietly(() => testsReached(changes, tree, direct, [])).filter((test) => !first.has(test) && !ran.has(test));
+  const ofParts = quietly(() => testsReached(changes, tree, direct, [])).filter((test) => !first.has(test));
   say(`the other parts of ${SPLIT_MODULES.map((name) => `src/${name}`).join(", ")} that the change reaches add ${ofParts.length} unit test files.`);
-  if (!queued) return ofParts;
-  const ofEarlier = [...first].filter((test) => !ran.has(test));
-  if (ofEarlier.length > 0) say(`the push holds several merges, and the merge queue did not run on the last one's result ${ofEarlier.length} test files of the modules that the earlier ones changed: they run too.`);
+  if (!afterMerge) return ofParts;
+
+  const wideUnits = [...first].filter((test) => test.startsWith(`${UNIT}/`));
+  say(`the wide pick adds ${wideUnits.length} unit test files after the merge because the queue's selection may differ.`);
   const { leftOut } = orderTests(changes, tree);
-  const picked = new Set([...first, ...ran, ...ofParts, ...leftOut]);
+  const picked = new Set([...first, ...ofParts, ...leftOut]);
   const changed = new Set(changes.map(({ file }) => path.join(tree, file)));
-  const ofOthers = testFiles(UNIT, tree).filter((test) => !picked.has(test) && reachesChange(path.join(tree, test), changed));
-  say(`the other modules that the change reaches add ${ofOthers.length} unit test files.`);
-  return [...ofEarlier, ...ofParts, ...ofOthers];
+  const importers = testFiles(UNIT, tree).filter((test) => !picked.has(test) && reachesChange(path.join(tree, test), changed));
+  say(`transitive imports add ${importers.length} more unit test files.`);
+  return [...wideUnits, ...ofParts, ...importers];
 }
 
 /** Why every test of the deep layers must run, or undefined when the changed folders say which do. `tests` are all of them. */
@@ -673,12 +670,6 @@ function deepTests(changes: Change[], tree: string): string[] {
   return run;
 }
 
-/** The changes of the last merge into `tip`, which the merge queue tested there: all of `changes` when the push from `base` holds one commit. */
-function lastMerge(base: string, tip: string, changes: Change[], root: string): Change[] {
-  const commits = Number(git(["rev-list", "--first-parent", "--count", `${base}..${tip}`], root));
-  return commits > 1 ? changesBetween([`${tip}^1`, tip], root) : changes;
-}
-
 /** The tests that the change from `base` to `tip` reaches, or touches directly when `base` is not in dev, or, when `deep`, those it selects of the deep layers and those testsAdded gives, picked from the files of `tip` whatever is checked out. */
 function testsBetween(base: string, tip: string, root: string, { deep, afterMerge }: { deep: boolean; afterMerge: boolean }): string[] {
   // The real path, as imports resolve to it.
@@ -690,10 +681,10 @@ function testsBetween(base: string, tip: string, root: string, { deep, afterMerg
     git(["read-tree", tip], root, env);
     git(["checkout-index", "--all", `--prefix=${tree}/`], root, env);
     const changes = changesBetween([base, tip], root);
-    // The merge queue runs the wide pick, whatever the base.
+    // After a merge, select from the entire push even if a local dev ref has fallen behind.
     const fix = afterMerge ? undefined : fixSince(base, tip, changes, root);
-    if (deep) return [...deepTests(changes, tree), ...testsAdded(fix ?? changes, tree, fix !== undefined, afterMerge ? lastMerge(base, tip, changes, root) : undefined)].sort();
-    if (fix) say(`narrow pick: ${base} is not in origin/dev, so only the tests that the fix since it touches directly run here. The merge queue runs all those of the changed modules and engine parts, and the run after a merge those of the others that the change reaches.`);
+    if (deep) return [...deepTests(changes, tree), ...testsAdded(fix ?? changes, tree, fix !== undefined, afterMerge)].sort();
+    if (fix) say(`narrow pick: ${base} is not in origin/dev, so only the tests that the fix since it touches directly run here. The merge queue runs all those of the changed modules and engine parts, and the run after a merge runs the affected unit tests across modules.`);
     return testsReached(fix ?? changes, tree, fix !== undefined).sort();
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -898,7 +889,7 @@ if (tip) {
   requireCommit(tip, "tip", root);
   const reached = testsBetween(git(["merge-base", base, tip], root).trim(), tip, root, { deep, afterMerge });
   const there = reached.filter((file) => existsSync(path.join(root, file)));
-  console.log(`test:changed: the change from ${base} to ${tip} ${deep ? "selects" : "reaches"} ${reached.length} test files${deep ? " that the command without --deep does not run" : ""}, and ${there.length} of them are in this checkout.`);
+  console.log(`test:changed: the change from ${base} to ${tip} ${deep ? "selects" : "reaches"} ${reached.length} test files${deep && !afterMerge ? " that the command without --deep does not run" : ""}, and ${there.length} of them are in this checkout.`);
   const target = report && path.resolve(root, report);
   if (target) {
     mkdirSync(path.dirname(target), { recursive: true });

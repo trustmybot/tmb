@@ -1,10 +1,8 @@
 name: after merge
 
-# After each merge into dev, runs the integration and workflow tests the merge can affect, against dev as
-# it was before, and the unit tests of the engine's other parts and of the other modules that it reaches by import. It starts on no pull request and no merge queue group, so it holds nothing up and can
-# never be a required check. The queue already ran the unit tests of the modules and engine parts that the last
-# merge changed on the same result, so those are not run again. When one push brings several merges, it ran those of
-# the earlier ones on an older result, so they run here too. Needs no secret.
+# After a push to dev, runs affected integration and workflow tests and affected unit tests across
+# modules. A queue build can combine several changes, so the dev push does not establish which
+# unit tests already ran. This workflow starts only on dev pushes and holds up no merges. Needs no secret.
 #
 # No concurrency group: each push tests its own range, and a group would drop one that waits.
 
@@ -30,8 +28,8 @@ permissions:
 jobs:
   affected-tests:
     runs-on: ubuntu-latest
-    # Room for all integration and workflow tests, which a change to package.json runs, and for the
-    # failed files tried again one at a time. The test step ends a hung test sooner, at 50 minutes.
+    # Room for changes that run all integration, workflow and eligible unit tests, and for failed
+    # files tried again one at a time. The test step ends a hung test sooner, at 50 minutes.
     timeout-minutes: 60
     env:
       BEFORE_SHA: ${{ github.event.before }}

@@ -859,7 +859,7 @@ process.exit(first ? 1 : status!);
         expect(run).toMatchObject({ code: 0, ran: ["a", "direct", "lint", "named"] });
         const lines = run.output.split("\n").filter((line) => line.startsWith(NARROW));
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(/narrow pick: [0-9a-f]{40} is not in origin\/dev.*The merge queue runs all those of the changed modules and engine parts, and the run after a merge those of the others that the change reaches\./);
+        expect(lines[0]).toMatch(/narrow pick: [0-9a-f]{40} is not in origin\/dev.*The merge queue runs all those of the changed modules and engine parts, and the run after a merge runs the affected unit tests across modules\./);
       });
 
       test.each<[string, () => void]>([
@@ -1245,28 +1245,72 @@ process.exit(first ? 1 : status!);
         expect(ran).toEqual([...DEEP, "record", "record-alone", "record-by-path", "record-helped"].sort());
       });
 
-      test("--after-merge also adds every other module that the change reaches, none that the queue ran, and counts them", () => {
+      test("--after-merge runs affected unit tests across modules and counts what it adds", () => {
         const { ran, output } = picked(editStore, "--deep", "--after-merge");
-        expect(ran).toEqual([...DEEP, "cli-unit", "tools", "tools-by-path", "tools-entry"].sort());
+        expect(ran).toEqual([...DEEP, "beside", "cli-unit", "record", "record-by-path", "tools", "tools-by-path", "tools-entry"].sort());
         expect(output).toContain("the other parts of src/engine that the change reaches add 3 unit test files.");
-        expect(output).toContain("the other modules that the change reaches add 1 unit test files.");
+        expect(output).toContain("the wide pick adds 3 unit test files after the merge");
+        expect(output).toContain("transitive imports add 1 more unit test files.");
       });
 
-      test("--after-merge, for a push of two merges, leaves out only what the queue ran on the last one's result", () => {
+      test("--after-merge runs affected tests for both changes in a single push", () => {
         const twoMerges = () => {
           editCall();
           git(repo, "commit", "-qam", "tools");
           editStore();
         };
         const { ran, output } = picked(twoMerges, "--deep", "--after-merge");
-        // The tools' tests reach record, which changed after the queue ran them. Those of RECORD ran on the result.
-        expect(ran).toEqual([...DEEP, "cli-unit", "tools", "tools-by-path", "tools-entry"].sort());
-        expect(output).toContain("the merge queue did not run on the last one's result 3 test files");
-        expect(picked(editStore, "--deep", "--after-merge").output).not.toContain("several merges");
+        expect(ran).toEqual([...DEEP, "beside", "cli-unit", "record", "record-by-path", "tools", "tools-by-path", "tools-entry"].sort());
+        expect(output).toContain("the wide pick adds 6 unit test files after the merge");
+      });
+
+      test.each([false, true])("after-merge covers tools omitted by a cumulative queue build (separate pushes: %s)", (separatePushes) => {
+        const restoreToolsAndEditRecord = () => {
+          git(repo, "restore", "--source=HEAD^", "--", "src/engine/tools/call.ts");
+          editStore();
+        };
+        const addBothChanges = () => {
+          editCall();
+          git(repo, "commit", "-qam", "tools");
+          restoreToolsAndEditRecord();
+        };
+        const tools = "tests/unit/engine/tools/call.test.ts > tools";
+        const queue = compared(addBothChanges, parts).tip;
+        expect(queue.code).toBe(0);
+        expect(queue.tests!.map((key) => key.split(" > ")[1]!).sort()).toEqual(RECORD);
+        expect(queue.tests).not.toContain(tools);
+
+        const partsThenTools = () => {
+          parts();
+          git(repo, "add", "-A");
+          git(repo, "commit", "-qm", "parts");
+          editCall();
+        };
+        const options = { flags: ["--deep", "--after-merge"] };
+        const { tip } = separatePushes
+          ? compared(restoreToolsAndEditRecord, partsThenTools, options)
+          : compared(addBothChanges, parts, options);
+        expect(tip.code).toBe(0);
+        expect(tip.tests).toContain(tools);
       });
 
       test("--after-merge adds the users of a changed helper in every module", () => {
         expect(picked(() => edit("tests/lib/helper.ts"), "--deep", "--after-merge").ran).toEqual([...DEEP, "cli-helped", "record-helped", "tools-helped"].sort());
+      });
+
+      test("--after-merge leaves out order tests reached by import unless the order-test rules select them", () => {
+        const before = () => {
+          parts();
+          stub("tests/unit/syncer/pending-changes-orders.test.ts", "orders", `import { store } from "../../../src/engine/record/store.ts";`, "store;");
+        };
+        const options = { flags: ["--deep", "--after-merge"] };
+        const orders = "tests/unit/syncer/pending-changes-orders.test.ts > orders";
+        const importer = compared(editStore, before, options).tip;
+        expect(importer.code).toBe(0);
+        expect(importer.tests).not.toContain(orders);
+        const syncerChanged = compared(() => write("src/syncer/store.ts", "export {};\n"), before, options).tip;
+        expect(syncerChanged.code).toBe(0);
+        expect(syncerChanged.tests).toContain(orders);
       });
 
       test("a later review round's --deep adds only what its narrow pick leaves to the other parts", () => {
@@ -1274,7 +1318,7 @@ process.exit(first ? 1 : status!);
         try {
           expect(picked(editStore).ran).toEqual(["lint", "record"]);
           expect(picked(editStore, "--deep").ran).toEqual(DEEP);
-          expect(picked(editStore, "--deep", "--after-merge").ran).toEqual([...DEEP, "cli-unit", "tools", "tools-by-path", "tools-entry"].sort());
+          expect(picked(editStore, "--deep", "--after-merge").ran).toEqual([...DEEP, "beside", "cli-unit", "record", "record-by-path", "tools", "tools-by-path", "tools-entry"].sort());
         } finally {
           git(repo, "update-ref", "-d", "refs/remotes/origin/dev");
         }
