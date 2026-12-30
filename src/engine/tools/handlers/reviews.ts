@@ -176,12 +176,12 @@ export class FeatureReviewService {
     const { open, tests } = testsOf(panel === null ? strategy : PANEL_REVIEW);
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     const namer = this.context.spawnName;
-    const spawn = hostStart !== null || namer === undefined || !takesReview(found)
-      ? {} : { spawnName: nameSpawn(store, namer, { kind: "feature", id: found.id, title: found.name }) };
+    const spawnName = hostStart !== null || namer === undefined || !takesReview(found)
+      ? undefined : nameSpawn(store, namer, { kind: "feature", id: found.id, title: found.name });
     if (panel !== null) return this.panelBrief(found, open ? brief : unopened(brief), panel, open, tests, reading);
     if (!open && takesReview(found)) {
       const range = reviewRangeOf(featureRepo, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
-      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, reviewRange: range, ...NOTHING_TO_REVIEW, ...spawn };
+      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, reviewRange: range, ...NOTHING_TO_REVIEW };
     }
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
@@ -191,7 +191,7 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, found);
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
-    const start = hostStart !== null && review !== null ? { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) } : spawn;
+    const start = hostStart !== null && review !== null ? { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) } : spawnName === undefined ? {} : { spawnName };
     return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 

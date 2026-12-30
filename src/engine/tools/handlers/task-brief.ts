@@ -187,7 +187,9 @@ function pushOf(task: Task): PushOutcome | null {
 export function withWorkerStart(store: Store, brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: HostStart | null): TaskBrief {
   if (brief.state !== IN_PROGRESS || brief.worktree === null || brief.kind === DOCS) return brief;
   if (hostStart !== null) return { ...brief, startOn: hostStart(brief.startLine, brief.worktree) };
-  return spawnName === undefined ? brief : { ...brief, spawnName: nameSpawn(store, spawnName, { kind: "task", id: brief.id, title: brief.title }) };
+  if (spawnName === undefined) return brief;
+  const name = nameSpawn(store, spawnName, { kind: "task", id: brief.id, title: brief.title });
+  return name === undefined ? brief : { ...brief, spawnName: name };
 }
 
 export function briefOf(store: Store, task: Task, projectDir: string | null, tmbCommand?: readonly string[]): TaskBrief {
