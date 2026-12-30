@@ -8,9 +8,9 @@ const ranOnKey = (ranOn: RanOn | null) => ranOn && [ranOn.maker, billedWords(ran
 export const participantKey = (author: Author): string => JSON.stringify([author.name, author.agent && (isPlanner(author) ? (author.agent.session ?? author.agent.host) : ranOnKey(author.agent.ranOn))]);
 
 /** Everyone who wrote on the issue, each once, in the order they first did. */
-export const participantsOf = (rows: readonly Row[]): Map<string, Author> => {
+export const participantsOf = (rows: readonly Row[], authorFor = authorOf): Map<string, Author> => {
   const found = new Map<string, Author>();
-  for (const author of rows.map(authorOf)) {
+  for (const author of rows.map(authorFor)) {
     if (author !== null && !found.has(participantKey(author))) found.set(participantKey(author), author);
   }
   return found;

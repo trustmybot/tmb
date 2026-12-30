@@ -106,6 +106,9 @@ test("the discussion author filter keeps issue context, clears, and follows navi
   const id = mirrored({ body: "The issue description" });
   const otherId = store.createIssue(HUMAN, { title: "Another issue", body: "Another description" });
   const human = store.appendComment(HUMAN, { issueId: id, kind: "note", body: "The human note" });
+  store.mirror.createMirrored({ ...SYNCER, remote: "human" }, "comment", {
+    issue_id: id, kind: "comment", body: "The mirrored comment", remote: REMOTE, remote_id: "C1", remote_author: "human",
+  });
   const session = store.openSession({ host: "codex", hostSessionId: "discussion", role: "planner" });
   store.sessions.setHostName(PLANNER, session, "Dashboard design");
   const planner = store.appendComment({ ...PLANNER, host: "codex", session }, { issueId: id, kind: "decision", body: "The planner decision" });
@@ -151,12 +154,14 @@ test("the discussion author filter keeps issue context, clears, and follows navi
   try {
     await draw(id);
     const all = lines();
-    expect(all).toHaveLength(5);
+    expect(all).toHaveLength(6);
     await pick("User");
     expect(lines()).toEqual(["The issue description", "The human note"]);
     expect(host.querySelector(`a[href="#/issues/${id}?entry=${human}"]`)).not.toBeNull();
     expect(host.querySelector('[data-container="Comments"] form')).not.toBeNull();
     expect(host.querySelector("[data-edit-issue]")).not.toBeNull();
+    await pick("@human");
+    expect(lines()).toEqual(["The issue description", "The mirrored comment"]);
     await pick("Dashboard design");
     expect(lines()).toEqual(["The issue description", "The planner decision"]);
     await pick("No author");
@@ -169,7 +174,16 @@ test("the discussion author filter keeps issue context, clears, and follows navi
       dom.location.hash = `#/issues/${id}?entry=${planner}`;
       await Bun.sleep(20);
     });
-    expect(host.querySelector(`details:has(a[href="#/issues/${id}?entry=${planner}"])`)?.open).toBe(true);
+    const plannerEntry = () => host.querySelector(`details:has(a[href^="#/issues/${id}?entry=${planner}"])`);
+    expect(plannerEntry()?.open).toBe(true);
+    await pick("User");
+    expect(plannerEntry()).toBeNull();
+    await act(async () => {
+      dom.location.hash = `#/issues/${id}?entry=${planner}&account=another`;
+      await Bun.sleep(20);
+    });
+    expect(plannerEntry()?.open).toBe(true);
+    expect(lines()).toEqual(all);
     await pick("Dashboard design");
     await draw(otherId);
     expect(lines()).toEqual(["Another description", "The other issue's note"]);

@@ -1,9 +1,9 @@
 // The Comments container of an issue's page: its description, then its decisions, notes and mirrored comments, each folded to its first line.
 import { PersonIcon } from '@primer/octicons-react';
 import { type ReactNode, useState } from 'react';
-import type { Row } from '../../api/index.ts';
+import type { Actor, Row } from '../../api/index.ts';
 import {
-  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, MARKER, namedAuthor, useHashParam,
+  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, MARKER, namedAuthor, useListParams,
 } from '../../shared/index.ts';
 import { firstLine, Label, type LabelVariant, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Section } from '../tasks/index.ts';
@@ -39,6 +39,11 @@ export const isCompactNote = (row: Row): boolean => {
 
 const writerOf = (row: Row): Author => authorOf(row) ?? namedAuthor('');
 
+function filterAuthorOf(row: Row): Author | null {
+  const actor = row['created_by'] as Actor | null | undefined;
+  return actor?.kind === 'tmb' && actor.remote ? namedAuthor(`@${actor.remote}`) : authorOf(row);
+}
+
 const byTime = (a: Row, b: Row) => Date.parse(String(openedAt(a))) - Date.parse(String(openedAt(b))) || (String(a['id']) < String(b['id']) ? -1 : 1);
 
 function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId, rail, below }: { comment: Comment; issueId: string; rail: boolean; below: ReactNode }) {
@@ -73,18 +78,19 @@ function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId,
 /** `below` gives what stands under an entry, by its id; `children` stand after the entries: the box that adds one. */
 export function Comments({ issue, comments, inForce, below, children }: { issue: Row; comments: readonly Row[]; inForce: unknown; below: (entryId: string) => ReactNode; children: ReactNode }) {
   const issueId = String(issue['id']);
-  const linked = useHashParam(ENTRY_PARAM);
-  const [filter, setFilter] = useState<{ linked: string | null; chosen: string[] }>({ linked, chosen: [] });
+  const params = useListParams();
+  const permalink = params.has(ENTRY_PARAM) ? params.toString() : null;
+  const [filter, setFilter] = useState<{ permalink: string | null; chosen: string[] }>({ permalink, chosen: [] });
   // Opening an entry link must be able to reveal a row the filter had hidden.
-  if (filter.linked !== linked) setFilter({ linked, chosen: [] });
-  const authors = participantsOf(comments);
+  if (filter.permalink !== permalink) setFilter({ permalink, chosen: [] });
+  const authors = participantsOf(comments, filterAuthorOf);
   const authorField: FilterField = {
     key: 'author',
     label: 'Author',
     icon: PersonIcon,
     noneLabel: 'No author',
     values: (row) => {
-      const author = authorOf(row);
+      const author = filterAuthorOf(row);
       return author === null ? [] : [participantKey(author)];
     },
     name: (key) => {
@@ -115,7 +121,7 @@ export function Comments({ issue, comments, inForce, below, children }: { issue:
     <Section title="Comments" total={`${exactCount(entries.length)} ${entries.length === 1 ? 'entry' : 'entries'}`}>
       {(comments.length > 0 || filter.chosen.length > 0) && (
         <div className="flex justify-end">
-          <FilterMenu field={authorField} options={facetOptions(comments, fields, choice, authorField)} chosen={filter.chosen} onChange={(chosen) => setFilter({ linked, chosen })} iconOnly />
+          <FilterMenu field={authorField} options={facetOptions(comments, fields, choice, authorField)} chosen={filter.chosen} onChange={(chosen) => setFilter({ permalink, chosen })} iconOnly />
         </div>
       )}
       <ol>
