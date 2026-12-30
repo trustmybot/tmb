@@ -67,8 +67,8 @@ export function localSessionPair(
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
  * server or the API's billing (a subagent runs on its session's own server and sign-in, so such a pair starts through `tmb role start`).
- * A local planner starts a configured API role on its paid host. Other roles start on the caller's
- * host, using their own local pair when configured or the planner's pair otherwise.
+ * A local planner honors the configured host for API roles and bounded hosted roles. Other roles
+ * start on the caller's host, using their own local pair when configured or the planner's pair otherwise.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
  * the caller is no agent. Refuses a host that is not set up or has no adapter.
  * `tmbCommand` runs this tmb; its name when not given.
@@ -85,10 +85,12 @@ export function hostStartOf(
   const named = settings.role_hosts?.[role];
   if (localSession !== undefined) {
     if (actor.role === role) return null;
-    const host = named !== undefined && settings.role_models?.[named]?.[role]?.billing !== undefined ? named : actor.host;
+    const namedPair = named === undefined ? undefined : settings.role_models?.[named]?.[role];
+    const host = named !== undefined && (namedPair?.billing !== undefined ||
+      (namedPair?.choices !== undefined && namedPair.server === undefined)) ? named : actor.host;
     roleHostOf(store, role, host);
     const configured = settings.role_models?.[host]?.[role];
-    if (configured?.billing !== undefined || (configured?.choices !== undefined && configured.server !== undefined)) {
+    if (configured?.billing !== undefined || configured?.choices !== undefined) {
       return (startLine, folder, review) =>
         startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), "--host", host], tmbCommand, configured);
     }

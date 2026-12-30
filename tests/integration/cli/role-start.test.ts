@@ -1661,7 +1661,7 @@ process.exit(37);
     expect(helpOut).toContain("Codex");
     expect(helpOut).toContain('approval_policy="on-request"');
     expect(helpOut.replace(/\s+/g, " ")).toContain("it leaves out only the definitions: the planner reaches each one its role may use by name with tool_call");
-    expect(helpOut).toContain("unless\n                            its own role_models pair names another local server");
+    expect(helpOut).toContain("local server, bounded hosted preference or API billing takes priority");
     expect(helpOut).not.toMatch(/not built/i);
 
     const serverDown = await runPlanner(["--host", "claude-code", "--server", "http://127.0.0.1:1", "--model", "qwen3:8b"]);

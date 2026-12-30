@@ -21,7 +21,7 @@ import {
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
-import { configuredRoleModel, type RoleModelPair, WAKE_FILE } from "../../engine/index.ts";
+import { configuredRoleModel, repoTopOf, type RoleModelPair, WAKE_FILE } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -183,6 +183,26 @@ export class SettingsFile {
     } catch {
       return {};
     }
+  }
+
+  /** A worktree shares its main checkout's local overrides. */
+  modelEnvironment(folder: string): Record<string, string> {
+    const user = this.userSettings().env;
+    const local = this.path(folder);
+    const project = path.join(path.dirname(local), "settings.json");
+    const root = repoTopOf(folder);
+    const files = new Set([project, local, ...(root === null ? [] : [this.path(root)])]);
+    const envOf = (file: string): unknown => {
+      try {
+        return readJsonObject(file).env;
+      } catch {
+        return undefined;
+      }
+    };
+    const entries = [user, ...Array.from(files, envOf)].flatMap((env) =>
+      isObject(env) ? Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string") : [],
+    );
+    return Object.fromEntries(entries);
   }
 
   defaultRoleModel(): RoleModelPair | undefined {

@@ -480,18 +480,17 @@ export function nativeModelPair({ projectDir, folder }: ModelSource, role: strin
   }
 }
 
-export function claudeAlias(model: string, { billing }: ModelSource): string | undefined {
+export function claudeAlias(model: string, { billing, projectDir, folder = projectDir }: ModelSource): string | { error: string } | undefined {
   if (!MODELS.aliases.some((alias) => alias === model)) return undefined;
   if (billing === "api") return model;
-  const { env } = new SettingsFile().userSettings();
-  const settingsEnv = isObject(env) ? env : {};
-  const variable = (name: string): string | undefined => {
-    const value = settingsEnv[name];
-    return typeof value === "string" ? value : process.env[name];
-  };
-  const selected = variable(`ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`);
-  if (selected) return selected;
+  const settings = new SettingsFile().modelEnvironment(folder);
+  const variable = (name: string): string | undefined => settings[name] ?? process.env[name];
+  const alias = `ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`;
+  const selected = variable(alias)?.trim();
+  if (selected && selected !== model) return selected;
   if (variable("ANTHROPIC_BASE_URL") || variable("CLAUDE_CODE_API_BASE_URL") ||
-      ["BEDROCK", "VERTEX", "FOUNDRY"].some((provider) => variable(`CLAUDE_CODE_USE_${provider}`) === "1")) return undefined;
+      ["BEDROCK", "VERTEX", "FOUNDRY", "GATEWAY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"].some((provider) => variable(`CLAUDE_CODE_USE_${provider}`) === "1")) {
+    return { error: `the configured Claude Code provider has no verified mapping for "${model}"; set ${alias} to its model ID or name a full model ID` };
+  }
   return model;
 }

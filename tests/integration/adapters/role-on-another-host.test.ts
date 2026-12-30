@@ -1,7 +1,7 @@
 // A worker on another host, from the settings to the host's own command: role_hosts and role_models set, task_start
 // asked by a planner on one host, and the tmb command it answers with, which runs what the other host's real adapter builds.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
@@ -124,6 +124,48 @@ test("Codex's generated and direct paid starts use the OpenAI catalog from a loc
   }
 });
 
+test.each([
+  ["codex", "codex", { model: "astra", effort: "medium" }, "gpt-6.3-astra"],
+  ["claude-code", "codex", { model: "astra", effort: "medium" }, "gpt-6.3-astra"],
+  ["codex", "claude-code", { model: "opus", effort: "medium" }, "opus"],
+] as const)("a local %s planner starts its bounded hosted worker on %s", (planner, host, pair, model) => {
+  const task = openTask();
+  const home = path.join(project, ".codex");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra" }] }));
+  writeSettings(project, {
+    host_roles: { "claude-code": "planner", codex: "planner" },
+    ...(planner === host ? {} : { role_hosts: { worker: host } }),
+    role_models: { [host]: { worker: { ...pair, choices: [pair] } } },
+  });
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  try {
+    const local = { server: "http://127.0.0.1:4444", model, effort: "medium" };
+    const prompt = `task_id=${task}`;
+    const brief = hostStartOf(store, { kind: "agent", role: "planner", host: planner }, "worker", ["tmb"], local)!(prompt, project);
+    expect(brief).toMatchObject({
+      host,
+      argv: ["tmb", "role", "start", "worker", prompt, "--host", host],
+      modelChoices: { preferred: pair, eligible: [pair] },
+    });
+    for (const chosen of [{}, { model: pair.model, effort: "medium" }]) {
+      const plan = hostStartToRun(store, project, { role: "worker", host, prompt, ...chosen }, local);
+      expect(plan.options).toEqual({ model, effort: "medium" });
+      expect(plan.asked).toEqual({ model, effort: "medium" });
+      expect(plan.local).toBeUndefined();
+      expect(plan.api).toBeUndefined();
+    }
+    if (host === "codex") {
+      writeFileSync(path.join(home, "config.toml"), 'model_provider = "openrouter"\n');
+      expect(() => hostStartToRun(store, project, { role: "worker", host, prompt }, local)).toThrow("model discovery is unavailable");
+    }
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+  }
+});
+
 test("orders catalog releases by version independent of the provider prefix when dates are unavailable", () => {
   const home = path.join(project, ".codex");
   mkdirSync(home, { recursive: true });
@@ -172,6 +214,48 @@ test("a Claude Code user's gateway settings supply and validate the effective al
     if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = previous;
   }
+});
+
+test("Claude Code project-local gateway env takes precedence for command and native launches", () => {
+  writeSettings(project, { host_roles: { "claude-code": "planner" } });
+  const pair = { model: "opus", effort: "medium" };
+  writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair] } } });
+  const { id, brief } = taskStart(store, { kind: "agent", role: "planner", host: "claude-code" }, spec(), context());
+  const request = { role: "worker", host: "claude-code", prompt: `task_id=${id}` };
+  claudeCode.setup(project, ["tmb"]);
+  writeFileSync(path.join(project, "settings.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-4-6" } }));
+  mkdirSync(path.join(brief.worktree!, ".claude"), { recursive: true });
+  writeFileSync(path.join(brief.worktree!, ".claude", "settings.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-4-7" } }));
+  const file = path.join(project, ".claude", "settings.local.json");
+  const local = JSON.parse(readFileSync(file, "utf8"));
+  const configure = (alias: string) => writeFileSync(file, JSON.stringify({
+    ...local, env: { ANTHROPIC_BASE_URL: "https://gateway.invalid", ANTHROPIC_DEFAULT_OPUS_MODEL: alias },
+  }));
+  const command = () => hostStartToRun(store, project, request);
+  const native = () => claudeCode.answerHook("pre-tool-use", JSON.stringify({
+    session_id: "session-1", cwd: project, hook_event_name: "PreToolUse",
+    tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: request.prompt },
+  }), { unattended: false });
+  configure("claude-sonnet-4-7");
+  expect(() => command()).toThrow("outside its allowed choices");
+  expect(JSON.stringify(native())).toContain("outside its allowed choices");
+
+  configure("claude-opus-4-8");
+  expect(command().asked).toEqual({ model: "claude-opus-4-8", effort: "medium" });
+  expect(native()).toBe("");
+  expect(store.listTaskRuns(id)[0]).toMatchObject({ requestedModel: "claude-opus-4-8", effort: "medium" });
+
+  for (const alias of ["", "opus"]) {
+    configure(alias);
+    expect(() => command()).toThrow("configured Claude Code provider");
+    expect(JSON.stringify(native())).toContain("configured Claude Code provider");
+  }
+
+  writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair], billing: "api", max_usd: 2.5 } } });
+  const paid = command();
+  expect(paid).toMatchObject({ asked: pair, api: { maxUsd: 2.5 } });
+  const inline = JSON.parse(paid.argv[paid.argv.indexOf("--settings") + 1]!);
+  expect(inline.env).toMatchObject({ ANTHROPIC_BASE_URL: "", ANTHROPIC_DEFAULT_OPUS_MODEL: "" });
 });
 
 test.skipIf(process.platform === "win32")("Antigravity starts on the installed catalog's newest compatible variant", () => {

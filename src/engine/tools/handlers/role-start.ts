@@ -100,13 +100,13 @@ function validateLocalOptions(host: string, server: string | undefined, model: s
 
 /**
  * The local server and model a start runs on: the ones its options name, else the role's local `role_models` pair on that
- * host, or in a local planner session `localSession` when it has none, at the effort the start names. Undefined for a hosted
- * start, as one that names a model and no server is. Throws a refusal on invalid options, a host that takes no server, or a
- * hosted model in a local planner session.
+ * host, or in a local planner session `localSession` when it has no local pair or bounded hosted preference.
+ * Throws a refusal on invalid options, a host that takes no server, or a hosted override of the planner's local pair.
  */
 function localStartOf(host: string, role: string, { server, model, effort }: RoleStartRequest, settings: ReturnType<typeof readSettings>, localSession?: LocalSession): LocalStart | undefined {
   const stored = settings.role_models?.[host]?.[role];
-  if (stored?.choices !== undefined && stored.server !== undefined) {
+  if (stored?.choices !== undefined) {
+    if (stored.server === undefined) return undefined;
     const chosenEffort = effort === "default" ? undefined : effort ?? stored.effort;
     return validateLocalOptions(host, server ?? stored.server, model ?? stored.model, chosenEffort);
   }

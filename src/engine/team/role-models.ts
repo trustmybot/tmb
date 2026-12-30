@@ -222,6 +222,7 @@ export function resolveRoleModel(host: string, requested: RoleModelPair, source:
   const catalog = rules.modelCatalog?.(source);
   const { model, effort } = requested;
   const alias = rules.modelAlias?.(model, source, effort);
+  if (typeof alias === "object") return alias;
   const family = alias === undefined && isRoleModelFamily(model) && roleModelFamilyOf(model) === model && !rules.knownModels?.includes(model);
   const fallback = catalog === undefined && family ? rules.modelFallback?.(model, source, effort) : undefined;
   if (catalog === undefined && family && fallback === undefined && (rules.modelCatalog !== undefined || rules.modelAlias !== undefined)) {

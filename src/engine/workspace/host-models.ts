@@ -10,7 +10,7 @@ export type HostModelRules = {
   /** Model IDs or aliases known by the adapter. Dynamic catalogs may include further IDs. */
   knownModels?: readonly string[];
   modelCatalog?: (source: ModelSource) => ModelCatalog | undefined;
-  modelAlias?: (family: string, source: ModelSource, effort?: string) => string | undefined;
+  modelAlias?: (family: string, source: ModelSource, effort?: string) => string | { error: string } | undefined;
   modelFallback?: (family: string, source: ModelSource, effort?: string) => string | undefined;
   modelVariantEffort?: (model: string) => string | undefined;
   needsCommandForModel?: (pair: { model: string; effort?: string }) => boolean;
