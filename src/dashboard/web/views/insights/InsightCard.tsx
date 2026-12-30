@@ -10,6 +10,7 @@ import { Blankslate, Button, ChartCard, Flash, HoverHighlight } from '../../ui/i
 import { activeFilterCount, clearFilterChanges, filtersBeyondIntent, filterWords, intentOnly } from './filters.ts';
 import { type CardModel, noDataText } from './mappings.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
+import { TooFewLine } from './TooFewLine.tsx';
 
 export interface InsightQuery<T> {
   data?: T;
@@ -128,6 +129,7 @@ export function InsightCard<T, M extends CardModel>({
       note={m.basis || m.coverage || m.note || m.leftOut || ignored || action ? <Note basis={m.basis} coverage={m.coverage} note={m.note} leftOut={m.leftOut} ignored={ignored} action={action} /> : undefined}
     >
       {children(m)}
+      {m.tooFew && <TooFewLine {...m.tooFew} />}
     </ChartCard>
   );
 }

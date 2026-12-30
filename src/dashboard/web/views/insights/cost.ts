@@ -4,6 +4,7 @@
 import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, UsageAmount } from '../../api/index.ts';
 import { hrefFor, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../ui/index.ts';
+import { foldFew, tooFewOf } from './few.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED, PULL_REQUESTS } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, joined, perWords, pullRequestRowLink } from './mappings.ts';
@@ -165,12 +166,14 @@ export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBo
   const { amount, tasks, notPriced, groups, several } = read.tasks;
   const { format, ...state } = costState(amount, read.minSample);
   const { heading, words, nameOf, rule, several: many } = GROUPINGS[by];
-  const drawn = groups[by].filter((group) => group.amount.count > 0);
+  const priced = groups[by].filter((group) => group.amount.count > 0);
+  const { drawn, few } = foldFew(priced, (group) => group.amount.count >= read.minSample);
   const none = groups[by].filter((group) => group.amount.count === 0).map((group) => nameOf(group.name));
   const top = drawn.filter((group) => group.amount.count >= read.minSample).sort((a, b) => b.amount.median! - a.amount.median!)[0];
   return {
     rows: drawn.map((group) => boxOf(group.name ?? '', nameOf(group.name), group.amount, `${plural(group.amount.count, 'task')}, ${medianTokensOfEveryKind(group.tokens.median)}`)),
-    label: top === undefined ? `No ${words} has enough priced tasks to compare.` : `${nameOf(top.name)} has ${drawn.length > 1 ? 'the highest median amount per task of those with enough tasks' : 'a median amount per task of'}, ${format(top.amount.median!)}, over ${plural(top.amount.count, 'task')}.`,
+    ...tooFewOf('tasks', few.map((group) => ({ key: group.name ?? '', name: nameOf(group.name), restsOn: plural(group.amount.count, 'task') }))),
+    label: top === undefined ? `No ${words} has enough priced tasks to compare.` : `${nameOf(top.name)} has ${priced.length > 1 ? 'the highest median amount per task of those with enough tasks' : 'a median amount per task of'}, ${format(top.amount.median!)}, over ${plural(top.amount.count, 'task')}.`,
     table: { columns: [heading, ...figureColumns('Tasks')], rows: groups[by].map((group) => [nameOf(group.name), ...figureCells(group.amount, format)]) },
     remarks: remarksOf(
       `${rule} Its amount is that of all its own runs, whenever they ran; reviews of the whole pull request it is in are not its own.`,

@@ -2,8 +2,9 @@ import type { InsightTime } from '../../api/index.ts';
 import { ENTITY_LINK, hrefFor, pageHref } from '../../shared/index.ts';
 import { BarList, Histogram } from '../../ui/index.ts';
 import { durationWords, exactCount, percentWords, plural, shortCount } from './format.ts';
+import { foldFew } from './few.ts';
 import { InsightCard } from './InsightCard.tsx';
-import { type DurationModel, durationHistogram, noRoleDurations, type RoleMeasure, roleMeasureBars } from './mappings.ts';
+import { type DurationModel, durationHistogram, fewDurations, noRoleDurations, type RoleMeasure, roleMeasureBars } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
 import { byMeasure, usageView } from './measure.ts';
 import { type InsightScope, useInsight } from './reads.ts';
@@ -41,7 +42,7 @@ export function OutlierRuns({ role, apart }: { role: string; apart: NonNullable<
   );
 }
 
-/** One card per role that ran, or one that says none did. */
+/** One card per role that ran, those on too few ended runs together in one, or one that says none did. */
 export function RunDurationCards({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightTime>('time', scope);
   const roles = q.data?.roles.filter((role) => role.runs > 0) ?? [];
@@ -52,13 +53,19 @@ export function RunDurationCards({ scope }: { scope: InsightScope }) {
       </InsightCard>
     );
   }
+  const { drawn, few } = foldFew(roles, ({ durationMs }) => durationMs.count >= q.data!.minSample);
   return (
     <>
-      {roles.map((role) => (
+      {drawn.map((role) => (
         <InsightCard key={role.role} title={`Run duration: ${role.role}`} subtitle={`How long each ${role.role} run took`} q={q} scope={scope} model={(data) => durationHistogram(role, data.minSample)} footer={(m) => m.apart && <OutlierRuns role={role.role} apart={m.apart} />}>
           {(m) => <Histogram label={m.label} buckets={m.buckets} markers={m.markers} series={{ key: 'runs', label: 'runs' }} noun={runNoun} format={durationWords} />}
         </InsightCard>
       ))}
+      {few.length > 0 && (
+        <InsightCard title="Run duration: other roles" subtitle="Roles with too few ended runs for a chart" q={q} scope={scope} model={(data) => fewDurations(few, data.minSample)}>
+          {() => null}
+        </InsightCard>
+      )}
     </>
   );
 }

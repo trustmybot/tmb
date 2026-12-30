@@ -3,9 +3,10 @@
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureChange, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
 import { modelValueName } from '../../shared/index.ts';
-import { type BarListItem, type BoxPlotRow, changeWords, type ChartLink, type DonutSlice, groupValuesIntoOther, MAX_SLICES } from '../../ui/index.ts';
+import { type BarListItem, type BoxPlotRow, changeWords, type ChartLink, OTHER_KEY } from '../../ui/index.ts';
 import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod, withPeriodColours } from './compare.ts';
 import { type DrillScope, runsLink } from './drill.ts';
+import { foldFew, tooFewOf } from './few.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
 import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, markedFigure, medianAmountTip, medianTokensTip, periodsState, sourcedCoverage, sourcedRemark, type UsageMeasure, usageView } from './measure.ts';
@@ -68,7 +69,6 @@ export interface RoleShareModel {
   title: string;
   label: string;
   of: ShareOf;
-  slices: DonutSlice[];
   items: BarListItem[];
 }
 
@@ -80,7 +80,6 @@ export interface ShareModel extends CardModel {
 /** A group's part of one role's runs or output tokens, most first among its like. */
 export interface SharePart {
   name: string;
-  slot: number;
   value: number;
   share: number;
   /** What its bar says after its percent. */
@@ -89,10 +88,15 @@ export interface SharePart {
   link?: ChartLink;
 }
 
-/** One role's whole, of `total` runs or output tokens, as the ring and the bars beside it draw its parts; `basis` says what it rests on and `otherDetail` names the parts drawn as one. */
+/** How many parts of a whole have a bar before the rest share one. */
+const MAX_SHARE_BARS = 5;
+
+/** One role's whole, of `total` runs or output tokens, as the bars of its parts; `basis` says what it rests on and `otherDetail` names the parts drawn as one. */
 export function roleShare(role: string, of: ShareOf, total: number, parts: readonly SharePart[], basis: string, otherDetail: (count: number) => string): RoleShareModel {
-  const slices = parts.map((part) => ({ series: { key: part.name, label: part.name, slot: part.slot }, value: part.value, ...(part.link && { link: part.link }) }));
-  const drawn = groupValuesIntoOther(slices, MAX_SLICES);
+  const drawn = parts.slice(0, MAX_SHARE_BARS);
+  const rest = parts.slice(MAX_SHARE_BARS);
+  const restValue = rest.reduce((sum, { value }) => sum + value, 0);
+  const basisOf = (value: number, detail?: string) => [percentWords(value / total), detail].filter(Boolean).join(' · ');
   const top = parts[0]!;
   const share = percentWords(top.share);
   return {
@@ -100,12 +104,10 @@ export function roleShare(role: string, of: ShareOf, total: number, parts: reado
     of,
     title: of === 'runs' ? `${role}: ${basis}` : `${role}: ${shortCount(total)} output tokens, ${basis}`,
     label: of === 'runs' ? `${top.name} ran ${share} of the ${role} role's ${basis}.` : `${top.name} used ${share} of the output tokens of the ${role} role, on ${basis}.`,
-    slices,
-    items: drawn.map(({ series, value }) => {
-      const part = parts.find(({ name }) => name === series.key);
-      const detail = part === undefined ? otherDetail(parts.length - drawn.length + 1) : part.detail;
-      return { key: series.key, label: part?.name ?? 'other', value, basis: [percentWords(value / total), detail].filter(Boolean).join(' · '), ...(part?.link && { link: part.link }) };
-    }),
+    items: [
+      ...drawn.map(({ name, value, detail, link }) => ({ key: name, label: name, value, basis: basisOf(value, detail), ...(link && { link }) })),
+      ...(rest.length === 0 ? [] : [{ key: OTHER_KEY, label: 'other', value: restValue, basis: basisOf(restValue, otherDetail(rest.length)) }]),
+    ],
   };
 }
 
@@ -128,11 +130,14 @@ function sharedBy({ role, runs, measured, outputTokens, ...shares }: RoleOfShare
 
 /** `scope` is what the card is drawn over, for the links to its runs. */
 export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf, scope?: DrillScope): ShareModel {
-  const roles = read.shares.flatMap((role) => sharedBy(role, by, of, read.minSample, scope));
   const sessions = read.sessionsMeasured + read.sessionsNotMeasured;
   const tokens = of === 'tokens';
+  const held = tokens ? read.shares.filter(({ outputTokens }) => outputTokens) : read.shares;
+  const { drawn, few } = foldFew(held, ({ runs, measured }) => (tokens ? measured : runs) >= read.minSample);
+  const roles = drawn.flatMap((role) => sharedBy(role, by, of, read.minSample, scope));
   return {
     roles,
+    ...tooFewOf('runs', few.map(({ role, runs, measured }) => ({ key: role, name: role, restsOn: tokens ? plural(measured, MEASURED_RUNS.one, MEASURED_RUNS.many) : plural(runs, 'run'), ...(scope && !tokens && { link: runsLink(scope, runs, { values: { role } }) }) }))),
     empty: roles.length === 0,
     emptyText: tokens ? nothingMeasured(read, 'output tokens') : undefined,
     label: `Share of ${SHARE_OF_WORDS[of]} by ${by}, each role apart`,
@@ -212,16 +217,19 @@ export const FIGURE_NAMES = ['Median', 'Average', 'First quartile', 'Third quart
 export const figureCell = (summary: MeasureSummary, value: number | null, format: (value: number) => string, missing: string = NOT_MEASURED) => (value !== null ? format(value) : summary.count === 0 ? missing : TOO_FEW);
 export const sampleColumns = (measure: RunMeasure) => (measure === 'amount' ? ['Runs priced', 'Runs not priced'] : ['Runs measured', 'Runs not measured']);
 
-/** The spread of one measure per run, a row per model that has it, each role and host a chart of its own. */
+/** The spread of one measure per run, a row per model that has it on enough runs, each role and host a chart of its own. */
 export function modelBoxes(read: InsightModels, measure: RunMeasure): BoxModel {
   const { words, missing, format, exact } = runMeasure(measure, read.amount);
   const measured = read.modelIds.filter((group) => group.perRun[measure].count > 0);
   const top = measured.filter((group) => group.perRun[measure].count >= read.minSample).sort((a, b) => b.perRun[measure].median! - a.perRun[measure].median!)[0];
   const tokens = measure === 'outputTokens';
+  const { drawn, few } = foldFew(measured, (group) => group.perRun[measure].count >= read.minSample);
+  const rowOf = (group: ModelGroup) => boxRow(modelName(group.name), group.perRun, measure, plural(group.perRun[measure].count, 'run'));
   return {
     format,
     exact,
-    sections: sectionsOf(measured, (group) => boxRow(modelName(group.name), group.perRun, measure, plural(group.perRun[measure].count, 'run'))),
+    sections: sectionsOf(drawn, rowOf),
+    ...tooFewOf('runs', few.map((group) => ({ key: `${sectionTitle(group)}: ${modelName(group.name)}`, name: modelName(group.name), restsOn: `${group.role} on ${hostName(group.host)}, ${rowOf(group).basis}` }))),
     empty: measured.length === 0,
     emptyText: nothingMeasured(read, missing),
     label: top === undefined ? `No model has enough runs to compare its ${words}.` : `${sectionTitle(top)}: ${modelName(top.name)} has the highest median ${words} per run, ${format(top.perRun[measure].median!)}, over ${plural(top.perRun[measure].count, 'run')}${coveredBy(top.perRun, measure)}.`,

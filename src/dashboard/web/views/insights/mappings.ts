@@ -6,6 +6,7 @@ import { authorName, hrefFor, pageHref, runModelText, statusLook } from '../../s
 import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
 import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
 import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
+import { foldFew, type TooFew, tooFewOf } from './few.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, coverageWords, DEFAULT_MEASURE, grouped, markedAmountTip, medianAmountTip, medianTokensTip, sourcedCoverage, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
@@ -15,6 +16,8 @@ export interface CardModel {
   label: string;
   table: ChartTable;
   legend?: LegendEntry[];
+  /** What the chart leaves undrawn for resting on too few rows, named in a line under it. */
+  tooFew?: TooFew;
   /** What the card's figures rest on: "12 measured runs". */
   basis?: string;
   /** What the card's amounts cover: "23 of 261 runs priced", when it draws amounts. */
@@ -358,6 +361,7 @@ export function toolsChart(read: InsightTools): BarListModel {
 }
 
 type Role = InsightTime['roles'][number];
+const DURATION_COLUMNS = ['From', 'To', 'Runs'];
 
 export interface DurationModel extends HistogramModel {
   /** The runs above the far fence, longest first; `more` of them past the list, `countedIn` the figures that hold them. */
@@ -381,7 +385,7 @@ export function durationHistogram(role: Role, minSample: number): DurationModel 
       ? `${role.role} runs took ${durationWords(d.p50!)} at the median${d.p90 === null ? '' : ` and ${durationWords(d.p90)} at the 90th percentile`}, over ${basis}${apart ? `; ${plural(apart.count, 'run')} above ${apart.fence} listed apart` : ''}.`
       : `No ${role.role} run has a duration`,
     table: {
-      columns: ['From', 'To', 'Runs'],
+      columns: DURATION_COLUMNS,
       rows: [...d.buckets.map((b) => [durationWords(b.from), durationWords(b.to), b.count]), ...(apart ? [[`above ${apart.fence}`, 'listed apart', apart.count]] : [])],
     },
     basis: measured ? basis : undefined,
@@ -389,11 +393,23 @@ export function durationHistogram(role: Role, minSample: number): DurationModel 
   };
 }
 
+/** The card of the roles on too few ended runs for a histogram of their own, whose table still holds each one's. */
+export function fewDurations(roles: readonly Role[], minSample: number): CardModel {
+  const histograms = roles.map((role) => ({ role: role.role, table: durationHistogram(role, minSample).table }));
+  return {
+    label: 'Roles on too few ended runs to compare',
+    empty: false,
+    ...tooFewOf('runs', roles.map(({ role, durationMs }) => ({ key: role, name: role, restsOn: plural(durationMs.count, ENDED_RUNS.one, ENDED_RUNS.many) }))),
+    table: { columns: ['Role', ...DURATION_COLUMNS], rows: histograms.flatMap(({ role, table }) => table.rows.map((row) => [role, ...row])) },
+    note: notMeasuredNote(sum(roles.map(({ durationMs }) => durationMs.notMeasured))),
+  };
+}
+
 /** The duration card when no role ran in the period. */
 export const noRoleDurations = (read: InsightTime): CardModel => ({
   label: 'No runs',
   empty: true,
-  table: { columns: ['From', 'To', 'Runs'], rows: [] },
+  table: { columns: DURATION_COLUMNS, rows: [] },
   note: notMeasuredNote(read.notMeasured),
 });
 
@@ -414,7 +430,7 @@ const MEASURE_WORDS: Record<RoleMeasure, string> = { toolCalls: 'tool calls', ou
 
 const MEASURE_TITLES: Record<RoleMeasure, string> = { toolCalls: 'Tool calls', outputTokens: 'Output tokens', amount: 'Amount', cacheHitShare: 'Cache-hit share' };
 
-/** One bar per role that has the measure: its median, with its p95 marked where it rests on enough rows for one. A token measure counts main sessions beside runs, and one of usage says the other in its tooltip and its table. */
+/** One bar per role that has the measure on enough runs: its median, with its p95 marked where it rests on enough rows for one. A token measure counts main sessions beside runs, and one of usage says the other in its tooltip and its table. */
 export function roleMeasureBars(read: InsightTime, measure: RoleMeasure, format: (value: number) => string): BarListModel {
   const usage = measure === 'outputTokens' || measure === 'amount';
   const state = measure === 'amount' ? usageView(measure, read.amount, read.minSample).state : {};
@@ -442,7 +458,10 @@ export function roleMeasureBars(read: InsightTime, measure: RoleMeasure, format:
   };
   const unitsOf = (which: 'measured' | 'notMeasured') => addUnits(read.roles.flatMap((r) => unitsOfSpread(r[measure])?.[which] ?? []));
   const restsOn = (role: string, spread: Spread) => (measure === 'amount' ? percentileBasis(`${coverageWords(roleOf(role).amount.tally)}${spread.count < read.minSample ? `, ${TOO_FEW}` : ''}`, TOO_FEW, { name: '95th', value: spread.p95, count: spread.count, minSample: read.minSample }) : `on ${basisOf(spread)}`);
-  const items = measured.map(({ role, spread }) => ({ key: role, label: role, value: spread.p50, ...(spread.p95 === null ? {} : { marker: { label: 'p95', value: spread.p95 } }), basis: restsOn(role, spread), ...(usage ? { tip: otherMedian(role) } : {}) }));
+  const { drawn, few } = foldFew(measured, ({ spread }) => spread.count >= read.minSample);
+  const fewRestsOn = (role: string, spread: Spread) => (measure === 'amount' ? coverageWords(roleOf(role).amount.tally) : unitWords(unitsOfSpread(spread)?.measured ?? { runs: spread.count, sessions: 0 }));
+  const fewThings = few.some(({ spread }) => (unitsOfSpread(spread)?.measured.sessions ?? 0) > 0) ? 'runs or main sessions' : 'runs';
+  const items = drawn.map(({ role, spread }) => ({ key: role, label: role, value: spread.p50, ...(spread.p95 === null ? {} : { marker: { label: 'p95', value: spread.p95 } }), basis: restsOn(role, spread), ...(usage ? { tip: otherMedian(role) } : {}) }));
   const ranked = [...measured].sort((a, b) => b.spread.p50 - a.spread.p50);
   const lead = (name: string) => {
     const { spread } = ranked.find((r) => r.role === name)!;
@@ -452,6 +471,7 @@ export function roleMeasureBars(read: InsightTime, measure: RoleMeasure, format:
   };
   return {
     items,
+    ...tooFewOf(fewThings, few.map(({ role, spread }) => ({ key: role, name: role, restsOn: fewRestsOn(role, spread) }))),
     empty: items.length === 0,
     label: ranked.length === 0 ? `No run ${tokenMeasure ? 'or main session ' : ''}has ${MEASURE_WORDS[measure]}` : `${MEASURE_TITLES[measure]} by role. ${leadWords(ranked.map((r) => ({ name: r.role, count: r.spread.count, sessions: unitsOfSpread(r.spread)?.measured.sessions })), read.minSample, lead)}`,
     table: { columns: ['Role', ...(measure === 'amount' ? ['Runs priced', 'Main sessions priced'] : ['Runs measured', ...(tokenMeasure ? ['Main sessions measured'] : [])]), 'Median', 'p95', 'Max', ...(usage ? [measure === 'amount' ? 'Median output tokens' : 'Median amount', 'Amount covers'] : [])], rows: measured.map(({ role, spread }) => [role, ...countCells(spread), format(spread.p50), highCell(spread.p95, format), format(spread.max), ...(usage ? otherCells(role) : [])]) },

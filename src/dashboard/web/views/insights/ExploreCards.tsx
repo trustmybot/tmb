@@ -1,11 +1,10 @@
-// The Explore section: one menu that builds the pivot, kept in the address; the pivot as a chart over its sortable
-// table; and what each tmb version changed. Series are named in the legend and periods by number, never by colour alone.
+// The Explore section: one menu that builds the pivot, kept in the address; the pivot as a chart, its rows the
+// card's table; and what each tmb version changed. Series are named in the legend and periods by number, never by colour alone.
 import { GitBranchIcon, NumberIcon, StackIcon, TableIcon } from '@primer/octicons-react';
 import { Sigma } from 'lucide-react';
 import { type InsightChangeImpact, type InsightExplore, type PivotDimension, useApi } from '../../api/index.ts';
 import { type Column, DataTable, goQuery, useListParams, useRepoFilter } from '../../shared/index.ts';
-import { BarList, browserTzOffset, ChoiceGroup, ColumnChart, type MenuSetting, periodColour, SettingsMenu } from '../../ui/index.ts';
-import { periodKey, periodLabel, periodTitle } from './compare.ts';
+import { BarList, browserTzOffset, ChoiceGroup, ColumnChart, type MenuSetting, SettingsMenu } from '../../ui/index.ts';
 import {
   choicesOf,
   groupChange,
@@ -18,8 +17,6 @@ import {
   PIVOT_MEASURE_PARAM,
   PIVOT_MEASURE_WORDS,
   PIVOT_SPLIT_PARAM,
-  type PivotModel,
-  type PivotRow,
   pivotModel,
   pivotOfAddress,
   pivotParams,
@@ -79,56 +76,12 @@ export function PivotMenu() {
   return <SettingsMenu name="Pivot" icon={TableIcon} summary={pivotTitle(pivot)} rows={rows} />;
 }
 
-const rowOf = (row: Record<string, unknown>) => row.pivotRow as PivotRow;
-
-export function pivotColumns({ pivot: { group, split }, periods, nameOf, valueOf, basisOf, valueName }: PivotModel): Column[] {
-  const dimension = (key: 'group' | 'split', of: PivotDimension): Column => ({ key, header: PIVOT_DIMENSION_WORDS[of], sortValue: (r) => (of === 'week' ? rowOf(r)[key] : nameOf(of, rowOf(r)[key])), cell: (r) => nameOf(of, rowOf(r)[key]) });
-  const names = [dimension('group', group), ...(split === null ? [] : [dimension('split', split)])];
-  if (periods.length === 1) {
-    return [
-      ...names,
-      { key: 'value', header: valueName, align: 'end', emptyLast: true, sortValue: (r) => rowOf(r).cells[0]!.value, cell: (r) => <span className="tabular-nums">{valueOf(rowOf(r).cells[0]!)}</span> },
-      { key: 'runs', header: 'Runs', sortValue: (r) => rowOf(r).cells[0]!.measured, cell: (r) => <span className="tabular-nums text-fg-muted">{basisOf(rowOf(r).cells[0]!)}</span> },
-    ];
-  }
-  return [
-    ...names,
-    ...periods.map((_, place): Column => ({
-      key: periodKey(place),
-      header: periodLabel(place),
-      title: `${valueName}, ${periodTitle(place)}`,
-      colour: periodColour(place),
-      align: 'end',
-      emptyLast: true,
-      sortValue: (r) => rowOf(r).cells[place]?.value,
-      cell: (r) => {
-        const held = rowOf(r).cells[place];
-        return held === undefined ? (
-          <span className="text-fg-muted">no runs</span>
-        ) : (
-          <span className="flex flex-col whitespace-normal">
-            <span className="tabular-nums text-fg">{valueOf(held)}</span>
-            <span className="text-xs text-fg-muted">on {basisOf(held)}</span>
-          </span>
-        );
-      },
-    })),
-  ];
-}
-
-const PivotTable = ({ model }: { model: PivotModel }) => <DataTable rows={model.rows.map((row) => ({ key: row.key, pivotRow: row }))} columns={pivotColumns(model)} filter={false} />;
-
 export function PivotCard({ scope }: { scope: InsightScope }) {
   const pivot = pivotOfAddress(useListParams());
   const q = useExploreRead<InsightExplore>('explore', scope, pivotParams(pivot));
   return (
     <Wide>
-      <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; main sessions are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => (
-        <div className="space-y-4">
-          <Remarks remarks={m.remarks} />
-          <PivotTable model={m} />
-        </div>
-      )}>
+      <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; main sessions are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) =>
           m.items === null ? (
             <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.format} tipFormat={m.exact} grouped fitLabels fractionalTicks={m.pivot.measure === 'amount' && m.pivot.aggregate !== 'count'} />

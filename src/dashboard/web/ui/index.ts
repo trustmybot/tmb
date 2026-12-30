@@ -52,7 +52,6 @@ export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from '
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
 export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
 export { type Cell, type ChartLink, type ChartTable, csvCell, csvFileName, downloadCsv, linkWords, toCsv } from './charts/csv.ts';
-export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Donut.tsx';
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
 export { KpiTile, type KpiTileProps } from './charts/KpiTile.tsx';

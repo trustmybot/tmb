@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { InsightModels } from '../../api/index.ts';
 import { goQuery, useListParams } from '../../shared/index.ts';
-import { BarList, type BarListProps, BoxPlot, Donut, HOUR_MS, linkWords, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
+import { BarList, type BarListProps, BoxPlot, HOUR_MS, linkWords, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
@@ -36,16 +36,13 @@ const SHARE_FORMATS: Record<ShareOf, Pick<BarListProps, 'format' | 'tipFormat'>>
   tokens: { format: shortCount, tipFormat: (value) => plural(value, 'output token') },
 };
 
-/** One ring with its bars per role. */
+/** The parts of each role's whole as bars. */
 export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
   <div className="space-y-4">
     {roles.map((role) => (
       <section key={role.role} data-share-role={role.role} className="min-w-0 space-y-2">
         <h4 className="text-xs font-semibold text-fg">{role.title}</h4>
-        <div className="grid min-w-0 items-center gap-4 md:grid-cols-2">
-          <Donut label={role.label} slices={role.slices} unit={SHARE_OF_WORDS[role.of]} format={role.of === 'runs' ? exactCount : shortCount} />
-          <BarList label={role.label} items={role.items} series={{ key: role.of, label: SHARE_OF_WORDS[role.of] }} {...SHARE_FORMATS[role.of]} />
-        </div>
+        <BarList label={role.label} items={role.items} series={{ key: role.of, label: SHARE_OF_WORDS[role.of] }} {...SHARE_FORMATS[role.of]} />
       </section>
     ))}
   </div>
