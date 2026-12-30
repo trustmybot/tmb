@@ -2,7 +2,7 @@
 // and its data at one commit through git, write only their out folder, the same bytes each run, and
 // with since list the claims whose fingerprint changed.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultPermissions } from "../../../../../src/engine/index.ts";
@@ -100,7 +100,7 @@ afterEach(() => {
 const context = () => ({ projectDir: project });
 const outOf = (commit: string) => path.join(project, ".tmb", "paper-review", commit.slice(0, 8));
 const read = (folder: string, file: string) => readFileSync(path.join(folder, file), "utf8");
-const rows = (folder: string) => read(folder, "findings.jsonl").trim().split("\n").map((line) => JSON.parse(line) as { layer: string; type: string; subject: string; lines: number[] });
+const rows = (folder: string) => read(folder, "findings.jsonl").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { layer: string; type: string; subject: string; lines: number[] });
 const typesOf = (folder: string, layer: string) => rows(folder).filter((row) => row.layer === layer).map((row) => row.type);
 const verdictsOf = (folder: string) => (JSON.parse(read(folder, "verdicts.json")) as { claims: { id: string; status: string; fingerprint: string | null }[] }).claims;
 const filesIn = (folder: string) => Object.fromEntries(readdirSync(folder).sort().map((file) => [file, read(folder, file)]));
@@ -149,6 +149,65 @@ describe("reading at the commit", () => {
     expect(tip.commit).toBe(git(project, "rev-parse", "main"));
     expect(verdictsOf(outOf(tip.commit)).find((held) => held.id === "c_ref")!.status).toBe("supported_accepted");
     expect(typesOf(outOf(tip.commit), "structural")).not.toContain("invalid_registry");
+  });
+
+  test("reads the selected workspace repo despite inherited Git directory and index settings", () => {
+    const selected = path.join(project, "selected");
+    const other = path.join(project, "other");
+    const fetched = gitRepo(selected, { [PAPER]: PAPER_TEXT, [REGISTRY]: registryText(), [DATA]: RATES });
+    writeFileSync(path.join(selected, DATA), "model,rate\nopus,0.7134\nhaiku,0.70\n");
+    git(selected, "add", DATA);
+    git(selected, "commit", "-q", "-m", "local rates");
+    const local = git(selected, "rev-parse", "HEAD");
+    git(selected, "update-ref", "refs/remotes/origin/main", fetched);
+    gitRepo(other, { [PAPER]: "# A different paper\n", [REGISTRY]: "{}", [DATA]: RATES });
+    writeSettings(project, { base_branch: null, repos: { selected: { base_branch: "main" }, other: { base_branch: "main" } } });
+
+    const args = { paper: PAPER, out: "review" };
+    expect(() => paperEvaluate(store, PLANNER, args, context())).toThrow("name the one this works in with repo");
+    const inherited = {
+      GIT_DIR: path.join(other, ".git"),
+      GIT_WORK_TREE: other,
+      GIT_INDEX_FILE: path.join(other, ".git", "index"),
+    };
+    const original = Object.entries(inherited).map(([name]) => [name, process.env[name]] as const);
+    const out = path.join(selected, "review");
+    try {
+      Object.assign(process.env, inherited);
+      expect(paperEvaluate(store, PLANNER, { ...args, repo: "selected" }, context()).commit).toBe(fetched);
+      expect(verdictsOf(out).find(({ id }) => id === "c_ref")?.status).toBe("refuted");
+      expect(paperEvaluate(store, PLANNER, { ...args, repo: "selected", commit: "main" }, context()).commit).toBe(local);
+      expect(verdictsOf(out).find(({ id }) => id === "c_ref")?.status).toBe("supported_accepted");
+      for (const [name, value] of Object.entries(inherited)) expect(process.env[name]).toBe(value);
+      expect(existsSync(path.join(other, "review"))).toBe(false);
+    } finally {
+      for (const [name, value] of original) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  test("reads the original pinned commit when Git replacement objects are disabled", () => {
+    const pinned = git(project, "rev-parse", "HEAD");
+    const replacement = commitFiles({ [DATA]: "model,rate\nopus,0.7134\nhaiku,0.70\n" }, "replacement rates");
+    git(project, "replace", pinned, replacement);
+
+    const input = { paper: PAPER, commit: pinned };
+    const refVerdict = () => verdictsOf(outOf(pinned)).find(({ id }) => id === "c_ref")?.status;
+    const original = process.env.GIT_NO_REPLACE_OBJECTS;
+    try {
+      delete process.env.GIT_NO_REPLACE_OBJECTS;
+      expect(paperEvaluate(store, PLANNER, input, context()).commit).toBe(pinned);
+      expect(refVerdict()).toBe("supported_accepted");
+
+      process.env.GIT_NO_REPLACE_OBJECTS = "1";
+      expect(paperEvaluate(store, PLANNER, input, context()).commit).toBe(pinned);
+      expect(refVerdict()).toBe("refuted");
+    } finally {
+      if (original === undefined) delete process.env.GIT_NO_REPLACE_OBJECTS;
+      else process.env.GIT_NO_REPLACE_OBJECTS = original;
+    }
   });
 
   test("refuses a missing paper, registry or data file at the commit by its path", () => {
@@ -273,6 +332,87 @@ describe("paper_evaluate", () => {
   });
 });
 
+describe("seeded paper review outcomes", () => {
+  const fixture = (file: string) => readFileSync(new URL(`../../paper/fixtures/seeded-review/${file}`, import.meta.url), "utf8");
+  const paper = fixture("paper.md");
+  const registry = fixture("claims.json");
+  const data = fixture("data/rates.csv");
+  const control: Record<string, string> = { [PAPER]: paper, [REGISTRY]: registry, [DATA]: data };
+  const accepted = {
+    minimum: "supported_accepted",
+    "reported-rate": "supported_accepted",
+    "target-band": "supported_accepted",
+    "use-aster": "supported_accepted",
+  };
+
+  const cases: {
+    name: string;
+    files: Record<string, string>;
+    verdicts: typeof accepted;
+    findings: ReturnType<typeof rows>;
+    reportText: string[];
+  }[] = [
+    {
+      name: "clean control produces no false alarms",
+      files: {},
+      verdicts: accepted,
+      findings: [],
+      reportText: ["- Line 3: .71 matched aster"],
+    },
+    {
+      name: "drifted number produces a finding even with a supported predicate",
+      files: { [PAPER]: paper.replace(".71 for Aster", ".68 for Aster") },
+      verdicts: accepted,
+      findings: [{ layer: "semantic", type: "number_mismatch", subject: ".68 for aster", lines: [3] }],
+      reportText: ["| number_mismatch | .68 for aster |"],
+    },
+    {
+      name: "wrong superlative in prose is missed and the registered claim stays accepted",
+      files: { [PAPER]: paper.replace("Aster has the lowest rate.", "Birch has the lowest rate.") },
+      verdicts: accepted,
+      findings: [],
+      reportText: ["- minimum (supported): aster = 0.7134 is the lowest of aster, birch"],
+    },
+    {
+      name: "recommendation resting on a refuted claim produces a finding",
+      files: { [REGISTRY]: registry.replace('"lower": 0.7, "upper": 0.72', '"lower": 0.75, "upper": 0.8') },
+      verdicts: { ...accepted, "target-band": "refuted", "use-aster": "untested" },
+      findings: [{ layer: "norm", type: "argument_graph.recommendation_support", subject: "use-aster", lines: [6] }],
+      reportText: ["| argument_graph.recommendation_support | use-aster | the recommendation use-aster rests on target-band (refuted) | 6 |"],
+    },
+    {
+      name: "unanswered defeater is listed on the claim without a finding row",
+      files: { [REGISTRY]: registry.replace(', "answer": "A second rater verified the labels."', "") },
+      verdicts: { ...accepted, minimum: "supported_not_accepted" },
+      findings: [],
+      reportText: ["### minimum: supported but not accepted", "- label-audit: the defeater label-audit has no answer"],
+    },
+  ];
+
+  for (const { name, files, verdicts, findings, reportText } of cases) {
+    test(name, () => {
+      for (const [file, seeded] of Object.entries(files)) expect(seeded).not.toBe(control[file]);
+      const commit = commitFiles({ ...control, ...files }, name);
+      const input = { paper: PAPER, commit };
+      const out = outOf(commit);
+      const summary = paperEvaluate(store, PLANNER, input, context());
+      expect(summary.dataFiles).toEqual([DATA]);
+      expect(summary.judgmentItems).toBe(0);
+      expect(Object.fromEntries(verdictsOf(out).map(({ id, status }) => [id, status]))).toEqual(verdicts);
+      expect(rows(out).map(({ layer, type, subject, lines }) => ({ layer, type, subject, lines }))).toEqual(findings);
+
+      const report = read(out, "report.md");
+      for (const text of reportText) expect(report).toContain(text);
+      if (verdicts.minimum === "supported_accepted") expect(report).not.toContain("Unanswered defeaters:");
+
+      const first = filesIn(out);
+      rmSync(out, { recursive: true });
+      paperEvaluate(store, PLANNER, input, context());
+      expect(filesIn(out)).toEqual(first);
+    });
+  }
+});
+
 describe("since", () => {
   test("lists the claims whose fingerprint changed, were added or were removed, and every claim is still evaluated", () => {
     const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
@@ -323,6 +463,71 @@ describe("the same input", () => {
     expect(filesIn(path.join(project, "review-out"))).toEqual(first);
     const after = git(project, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => !line.includes("review-out/"));
     expect(after.join("\n")).toBe(status);
+  });
+
+  test.skipIf(process.platform === "win32")("preserves private permissions when replacing evaluation and scan output", () => {
+    const input = { paper: PAPER, out: "review" };
+    paperEvaluate(store, PLANNER, input, context());
+    const out = path.join(project, "review");
+    const report = path.join(out, "report.md");
+    const findings = path.join(out, "findings.jsonl");
+    const expected = filesIn(out);
+    chmodSync(report, 0o600);
+    chmodSync(findings, 0o640);
+
+    paperEvaluate(store, PLANNER, input, context());
+    expect(filesIn(out)).toEqual(expected);
+    expect(statSync(report).mode & 0o777).toBe(0o600);
+    expect(statSync(findings).mode & 0o777).toBe(0o640);
+
+    paperScan(store, PLANNER, input, context());
+    expect(statSync(findings).mode & 0o777).toBe(0o640);
+    expect(existsSync(report)).toBe(false);
+  });
+
+  test("refuses linked output files before overwriting an earlier evaluation", () => {
+    const input = { paper: PAPER, out: "review" };
+    paperEvaluate(store, PLANNER, input, context());
+    const out = path.join(project, "review");
+    const target = path.join(project, "own-report.md");
+    const destination = path.join(out, "report.md");
+    writeFileSync(target, "# Our own report\n");
+    writeFileSync(path.join(out, "findings.jsonl"), "previous findings\n");
+    rmSync(destination);
+    symlinkSync(target, destination);
+    const before = filesIn(out);
+
+    for (const tool of [paperEvaluate, paperScan]) {
+      expect(() => tool(store, PLANNER, input, context())).toThrow(/unsafe paper review output.*report\.md/i);
+      expect(filesIn(out)).toEqual(before);
+      expect(readlinkSync(destination)).toBe(target);
+      expect(read(project, "own-report.md")).toBe("# Our own report\n");
+    }
+  });
+
+  test("refuses a dangling output link, a hard link and a directory without changing other outputs", () => {
+    const out = path.join(project, "review");
+    const target = path.join(project, "own-findings.jsonl");
+    mkdirSync(out);
+    writeFileSync(path.join(out, "argument-graph.json"), "previous graph\n");
+    const destination = path.join(out, "findings.jsonl");
+    const scan = () => paperScan(store, PLANNER, { paper: PAPER, out: "review" }, context());
+    symlinkSync(target, destination);
+    expect(scan).toThrow(/unsafe paper review output.*findings\.jsonl/i);
+    expect(readlinkSync(destination)).toBe(target);
+    expect(existsSync(target)).toBe(false);
+
+    rmSync(destination);
+    writeFileSync(target, "own findings\n");
+    linkSync(target, destination);
+    expect(scan).toThrow(/unsafe paper review output.*findings\.jsonl/i);
+    expect(read(project, "own-findings.jsonl")).toBe("own findings\n");
+
+    rmSync(destination);
+    mkdirSync(destination);
+    expect(scan).toThrow(/unsafe paper review output.*findings\.jsonl/i);
+    expect(read(out, "argument-graph.json")).toBe("previous graph\n");
+    expect(existsSync(path.join(out, "summary.json"))).toBe(false);
   });
 
   test("refuses an out folder that is the repo, outside it or in its git folder", () => {

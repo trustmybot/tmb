@@ -216,11 +216,74 @@ describe("which operand a written number states", () => {
   test("a respectively sentence pairs the nth number with the nth label", () => {
     expect(mismatchesIn("Opus and Haiku had .71 and .74, respectively.")).toEqual([]);
     expect(mismatchesIn("Opus and Haiku had .71 and .78, Respectively.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Rates of .71 and .78 were observed for Opus and Haiku, respectively.")).toEqual([".78 for haiku"]);
+  });
+
+  test("commas around respectively preserve a values-first list in the same clause", () => {
+    expect(mismatchesIn("Rates of .71 and .78, respectively, were observed for Opus and Haiku.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Rates of .71 and .74, respectively, were observed for Opus and Haiku.")).toEqual([]);
+    expect(mismatchesIn("Rates of .71 and .78, respectively, were observed for Opus and Haiku over 3 seeds.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Rates of .68 and .78, respectively, were observed for Opus, Haiku and Sonnet over 3 seeds.")).toEqual([]);
+  });
+
+  test.each(["for", "on", "were measured on", "were observed for"])("respectively introduces a values-first label list with %s", (introduction) => {
+    expect(mismatchesIn(`Rates of .71 and .78, respectively, ${introduction} Opus and Haiku.`)).toEqual([".78 for haiku"]);
+    expect(mismatchesIn(`Rates of .71 and .74, respectively, ${introduction} Opus and Haiku over 3 seeds.`)).toEqual([]);
+  });
+
+  test("respectively pairs integers coordinated by and on", () => {
+    const counts = new Map([["data/rates.csv", "model,effort,rate\nopus,high,7\nhaiku,high,8\nsonnet,high,10"]]);
+    const countMismatches = (text: string) => findingsOf(evaluate([{ id: "low", text, fields: lowest }], {}, counts)).map(({ subject }) => subject);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 9.")).toEqual(["9 for haiku"]);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 8.")).toEqual([]);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 9 over 3 trials.")).toEqual(["9 for haiku"]);
+    expect(countMismatches("Opus and Haiku respectively finished on 7 and on 8 over 3 trials.")).toEqual([]);
+    expect(countMismatches("Opus, Haiku and Sonnet respectively finished on 7 and on 9.")).toEqual([]);
+    expect(countMismatches("Opus, Haiku and Sonnet respectively finished on 7 and on 9 over 3 trials.")).toEqual([]);
+    expect(countMismatches("Opus, Haiku and Sonnet respectively finished on 7 and on 9 on 3 trials.")).toEqual([]);
+  });
+
+  test("respectively before the values still pairs complete lists", () => {
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .78.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .74.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .78 over 3 seeds.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Opus and Haiku respectively had .71 and .74 over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus, Haiku and Sonnet respectively had .68 and .78.")).toEqual([]);
+    expect(mismatchesIn("Opus, Haiku and Sonnet respectively had .68 and .78 over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .68, .78 and .99.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .68, .78 and .99 over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku respectively had .68 and .78 on .99.")).toEqual([]);
+  });
+
+  test("respectively does not assign trial counts in an earlier clause to later labels", () => {
+    expect(mismatchesIn("Across 3 and 4 trials, respectively, Opus and Haiku posted rates of .71 and .74.")).toEqual([]);
+    expect(mismatchesIn("Across 3 and 4 trials, respectively, Opus and Haiku posted rates.")).toEqual([]);
+    expect(mismatchesIn("Across 3 and 4 trials, Opus and Haiku posted rates, respectively.")).toEqual([]);
+    expect(mismatchesIn("Opus reported .71 and .78, respectively, while Haiku led.")).toEqual([]);
+    expect(mismatchesIn("We saw .71 and .78, respectively, while Opus and Haiku led.")).toEqual([]);
+    expect(mismatchesIn("We saw .71 and .78, respectively, Opus and Haiku led.")).toEqual([]);
+  });
+
+  test.each([
+    "The training and validation counts were 3 and 4, respectively, supporting later tests on Opus and Haiku.",
+    "The training and validation counts were 3 and 4, respectively, supporting later tests on Opus and Haiku over 5 seeds.",
+    "The training and validation counts were 3 and 4, respectively, the team ran later tests on Opus and Haiku.",
+    "The training and validation counts were 3 and 4, respectively, were used for later trials on Opus and Haiku over 5 seeds.",
+    "The training and validation counts were 3 and 4, respectively, were measured on later trials for Opus and Haiku.",
+  ])("respectively leaves unrelated values unpaired in %s", (sentence) => {
+    expect(mismatchesIn(sentence)).toEqual([]);
   });
 
   test("a respectively sentence with unequal counts of labels and numbers labels no number", () => {
     expect(mismatchesIn("Opus, Haiku and Sonnet had .68 and .78, respectively.")).toEqual([]);
     expect(mismatchesIn("Opus and Haiku had .68, .78 and .99, respectively.")).toEqual([]);
+  });
+
+  test("a count after respectively stays outside the pairing", () => {
+    expect(mismatchesIn("Opus and Haiku had .71 and .78, respectively over 3 seeds.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Opus and Haiku had .71 and .74, respectively over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus, Haiku and Sonnet had .68 and .78, respectively over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku had .68, .78 and .99, respectively over 3 seeds.")).toEqual([]);
   });
 
   test("a number inside a label stays unchecked", () => {

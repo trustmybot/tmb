@@ -65,6 +65,11 @@ const CLAUSE_DELIMITERS = /[,;:()]|[.!?](?=\s|$)/gu;
 const LABEL_PREPOSITIONS = ["for", "of", "in", "on", "at", "by", "with"];
 const PREPOSITION_THEN_LABEL = new RegExp(`^\\s+(?:${LABEL_PREPOSITIONS.join("|")})\\s+`, "iu");
 const RESPECTIVELY = /(?<![\p{L}\p{N}])respectively(?![\p{L}\p{N}])/iu;
+const RESPECTIVELY_BEFORE_LABEL_LIST = /^\s*,\s*respectively\s*,\s*(?:(?:was|were)\s+(?:observed|measured)\s+)?(?:for|on)\s+$/iu;
+
+const TRAILING_COUNT = /\b(?:across|among|from|on|over|using|based\s+on)\s+$/iu;
+const ON_VALUE = /\bon\s+$/iu;
+const COORDINATED_ON = /^\s*,?\s*and\s+on\s+$/iu;
 
 const numberEnd = (number: InlineNumber): number => number.offset + number.text.length;
 
@@ -86,9 +91,35 @@ function clauseOf(number: InlineNumber, text: string, delimiters: readonly numbe
 /** The operand label each number states: by written order in a "respectively" sentence, else from the number's own clause. */
 function numberLabels(text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): Map<InlineNumber, LabelSpan> {
   const labels = new Map<InlineNumber, LabelSpan>();
-  if (RESPECTIVELY.test(text)) {
+  const respectively = RESPECTIVELY.exec(text);
+  if (respectively) {
     const ordered = [...spans].sort((a, b) => a.start - b.start);
-    if (ordered.length === numbers.length) numbers.forEach((number, nth) => labels.set(number, ordered[nth]!));
+    if (ordered.length === 0) return labels;
+
+    const beforeRespectively = numbers.filter((number) => numberEnd(number) <= respectively.index);
+    const countStart = numbers.findIndex((number, index) => {
+      const previous = numbers[index - 1];
+      if (previous === undefined || number.offset <= respectively.index) return false;
+      const separator = text.slice(numberEnd(previous), number.offset);
+      const repeatsOn = COORDINATED_ON.test(separator) && ON_VALUE.test(text.slice(0, previous.offset));
+      return TRAILING_COUNT.test(separator) && !repeatsOn &&
+        numbers.slice(index).every((count) => count.format === "integer" && count.value >= 0);
+    });
+    const paired = beforeRespectively.length === ordered.length ? beforeRespectively
+      : countStart >= 0 ? numbers.slice(0, countStart)
+      : numbers;
+    if (paired.length !== ordered.length) return labels;
+
+    const delimiters = clauseDelimiters(text, numbers, spans);
+    const crossesClause = paired.some((number, nth) => {
+      if (numberEnd(number) > ordered[nth]!.start) return false;
+      const nextLabel = ordered.find((span) => numberEnd(number) <= span.start)!;
+      const lastValue = paired.findLast((value) => numberEnd(value) <= nextLabel.start)!;
+      const bridge = text.slice(numberEnd(lastValue), nextLabel.start);
+      return !RESPECTIVELY_BEFORE_LABEL_LIST.test(bridge) &&
+        delimiters.some((at) => numberEnd(lastValue) <= at && at < nextLabel.start);
+    });
+    if (!crossesClause) paired.forEach((number, nth) => labels.set(number, ordered[nth]!));
     return labels;
   }
   const delimiters = clauseDelimiters(text, numbers, spans);

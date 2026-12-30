@@ -1,0 +1,52 @@
+{
+  "claims": [
+    {
+      "id": "reported-rate",
+      "kind": "finding",
+      "scope": "in the synthetic run",
+      "parents": [],
+      "evidence": ["aster"],
+      "predicate": { "op": "within", "operands": ["aster"], "lower": 0, "upper": 1 }
+    },
+    {
+      "id": "minimum",
+      "kind": "finding",
+      "scope": "in the synthetic run",
+      "parents": [],
+      "evidence": ["aster", "birch"],
+      "predicate": { "op": "lowest_of", "operands": ["aster", "birch"] },
+      "defeaters": ["label-audit"]
+    },
+    {
+      "id": "target-band",
+      "kind": "finding",
+      "scope": "in the synthetic run",
+      "parents": ["use-aster"],
+      "evidence": ["aster"],
+      "predicate": { "op": "within", "operands": ["aster"], "lower": 0.7, "upper": 0.72 }
+    },
+    {
+      "id": "use-aster",
+      "kind": "recommendation",
+      "scope": "in the synthetic run",
+      "parents": [],
+      "evidence": ["aster", "birch"],
+      "predicate": { "op": "less_than", "operands": ["aster", "birch"] }
+    }
+  ],
+  "evidence": [
+    {
+      "id": "aster",
+      "label": "Aster",
+      "query": { "file": "data/rates.csv", "where": { "model": "aster" }, "column": "rate", "aggregate": "value" }
+    },
+    {
+      "id": "birch",
+      "label": "Birch",
+      "query": { "file": "data/rates.csv", "where": { "model": "birch" }, "column": "rate", "aggregate": "value" }
+    }
+  ],
+  "defeaters": [
+    { "id": "label-audit", "text": "Labels may have been swapped.", "answer": "A second rater verified the labels." }
+  ]
+}

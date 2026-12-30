@@ -84,6 +84,8 @@ The reporting guideline layer holds the rules over the document graph and the ar
 
 The semantic layer gives each claim a meaning, a predicate over its evidence, and evaluates it on the committed data. The data is finite, so evaluation decides every predicate and no theorem prover is needed.
 
+In a tagged sentence with “respectively,” the number check pairs operand labels and values in written order when the lists have the same length. The values can come before or after “respectively.” A numeric list in an earlier clause cannot take its labels from a later clause. After a values-first list and “respectively” enclosed in commas, the label list must immediately follow “for” or “on.” The preposition may be preceded by “was observed,” “were observed,” “was measured,” or “were measured.” Other continuations leave the values unpaired. Coordinated values such as “on 7 and on 9” form a single list. A complete list can be followed by unrelated counts, such as “over 3 seeds.”
+
 - **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, lowest of, within, changes by at most), its operands as evidence queries, its scope, and any threshold.
 - **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words do not match its claim's operator fails.
 - **Example 3.** Numbers in claim sentences are generated from the evidence, so the prose cannot drift from the data.
@@ -107,9 +109,33 @@ What code cannot decide is listed and counted in the report, never given a verdi
 
 The paper review is its own skill, tmb-paper-review, over its own tools: one scans the structural and reporting guideline layers, one evaluates the semantic layer. It is not part of the doc review.
 
+Both tools read the selected repository independently of inherited Git directory and index settings. They honor Git’s replacement-object toggle, `GIT_NO_REPLACE_OBJECTS`. With no commit supplied, they use the configured base branch, preferring the last fetched tip from origin when present.
+
+The output folder must resolve inside the selected repository and outside its Git metadata. A run refuses any output file it would overwrite or remove if that path is a symbolic link, a hard link, or another type of non-regular file. It checks these paths before changing existing outputs and preserves the permission bits of files it replaces.
+
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting guidelines, design docs against the code and the user's decisions.
 - **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.
 - **Edge case.** The writing side changes too: the tmb-research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
+
+## 8. Seeded outcome evaluation
+
+A [synthetic Markdown paper](../../tests/unit/engine/paper/fixtures/seeded-review/paper.md), [claim registry](../../tests/unit/engine/paper/fixtures/seeded-review/claims.json) and [CSV](../../tests/unit/engine/paper/fixtures/seeded-review/data/rates.csv) are committed to a disposable Git repository for each case. The test calls `paper_evaluate` twice on each commit and checks that all output files match byte for byte. Each seeded case changes one aspect of the clean control.
+
+| Seed or control | Finding in `findings.jsonl` | Verdict and report |
+|---|---|---|
+| Drifted number. The prose gives .68 for Aster where the CSV rounds to .71. | `number_mismatch` | The report lists the mismatch. The registered range predicate remains supported and accepted. |
+| Wrong superlative. The prose names Birch as the lowest while the registry still names Aster. | None | Missed. The verdict stays supported and accepted, and its reason describes Aster. The word check recognizes “lowest” and the registered operator without checking that the prose names the same subject. |
+| Recommendation depending on a refuted claim. The registered target band excludes Aster. | `argument_graph.recommendation_support` | The target-band claim is refuted and the recommendation becomes untested. The report names the refuted dependency. |
+| Unanswered defeater. The registry omits the answer to the label audit. | None | The minimum claim is supported but not accepted. The report names the defeater and its missing answer. |
+| Clean control | None | All four claims are supported and accepted, with no judgment items. |
+
+The findings file caught two of the four seeds and missed two. The report caught three of the four when claim details count, and missed the prose-only superlative. No unexpected finding rows appeared in the clean control or the seeded cases. These counts describe five synthetic cases with explicit tags, predicates and evidence queries. They do not estimate accuracy on real papers, free prose, or threats absent from a registry.
+
+Run the same evaluation with:
+
+```sh
+bun test tests/unit/engine/tools/handlers/paper-review-tools.test.ts --test-name-pattern 'seeded paper review outcomes'
+```
 
 ## Sources
 

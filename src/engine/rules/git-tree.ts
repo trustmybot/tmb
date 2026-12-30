@@ -11,14 +11,45 @@ const OBJECT_HEADER = /^[0-9a-f]+ (blob|tree|commit|tag) (\d+)$/;
 /** A commit as the scan reads it: its full id, its committer time, and every path tracked at it, sorted. */
 export type CommitTree = { commit: string; committedAt: string; files: string[] };
 
+// Repository overrides and discovery settings. Keep Git's replacement-object toggle.
+const REPO_ENV = new Set([
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_CEILING_DIRECTORIES",
+  "GIT_COMMON_DIR",
+  "GIT_CONFIG",
+  "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_DIR",
+  "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+  "GIT_GRAFT_FILE",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_NAMESPACE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_PREFIX",
+  "GIT_REFERENCE_BACKEND",
+  "GIT_REPLACE_REF_BASE",
+  "GIT_SHALLOW_FILE",
+  "GIT_WORK_TREE",
+]);
+
 function git(dir: string, args: readonly string[], input?: string): Buffer | null {
-  const result = spawnSync("git", args, { cwd: dir, input, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, env: withoutHandOverVariables(process.env) });
+  const env = withoutHandOverVariables(process.env);
+  for (const name of Object.keys(env)) {
+    if (REPO_ENV.has(process.platform === "win32" ? name.toUpperCase() : name)) delete env[name];
+  }
+  const result = spawnSync("git", args, { cwd: dir, input, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, env });
   return result.error || result.status !== 0 ? null : result.stdout;
 }
 
-/** The commit `named` resolves to in `dir`, with its time and tracked paths; refused when git knows no such commit. */
-export function readCommitTree(dir: string, named: string): CommitTree {
-  const resolved = named.startsWith("-") ? null : git(dir, ["rev-parse", "--verify", "--quiet", `${named}^{commit}`]);
+/**
+ * The named commit's id, time and tracked paths. When reading a configured base branch, prefer
+ * origin's last fetched copy if it exists.
+ */
+export function readCommitTree(dir: string, named: string, options?: { preferOrigin: boolean }): CommitTree {
+  const resolve = (ref: string) => git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const origin = options?.preferOrigin && !named.startsWith("-") ? resolve(`refs/remotes/origin/${named}`) : null;
+  const resolved = origin ?? (named.startsWith("-") ? null : resolve(named));
   if (resolved === null) throw new HandlerError("not_found", `no commit ${JSON.stringify(named)} in ${dir}: give a commit, branch or tag git knows`);
   const commit = resolved.toString("utf8").trim();
   const committedAt = git(dir, ["show", "-s", "--format=%cI", commit])?.toString("utf8").trim() ?? "";
