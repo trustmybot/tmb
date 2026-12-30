@@ -117,6 +117,40 @@ describe("the effort a start asks for", () => {
     expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
   });
 
+  test.each([
+    ["basic string", '"role_models",'],
+    ["literal string", "'role_models'"],
+    ["basic string containing an assignment", '"role_models = {}",'],
+    ["literal string containing a header", "'[role_models.host-a.worker]',"],
+    ["inline table", '{ role_models = { model = "example" } },'],
+    ["array with multiple values", '["role_models", "example"],'],
+    ["table-like array with a trailing comma", '["role_models"], # example'],
+    ["table-like array without a trailing comma", '["role_models"]'],
+    ["array-of-tables-like value", '[["role_models"]]'],
+    ["multiline inline table", '{\nrole_models = { model = "example" }\n}'],
+  ])("allows an ordinary native start with a value after a syntax error (%s)", (_kind, item) => {
+    const task = openTask();
+    const checks = ["[repos.app]", "checks = [", item, "]", "# role_models = {}"].join("\n");
+    expect(Bun.TOML.parse(checks)).toHaveProperty("repos.app.checks");
+    writeFileSync(configFilePath(withStore((store) => store.folder)), 'base_branch = "unterminated\n' + checks);
+
+    expect(start(task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
+  test("allows explicit array values even when the outer array is incomplete", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [
+      'base_branch = "unterminated',
+      "checks = [",
+      '["role_models"],',
+      '[["role_models"]],',
+    ].join("\n"));
+
+    expect(start(task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
   test("refuses a native start when the supplied role model configuration is invalid", () => {
     const task = openTask();
     writeFileSync(configFilePath(withStore((store) => store.folder)), '[role_models.host-a.worker]\nmodel = 1\n');
@@ -160,6 +194,13 @@ describe("native role model bounds when another setting is invalid", () => {
     ["table", '[role_models.host-a.worker]\nmodel = "allowed"'],
     ["dotted key", 'role_models.host-a.worker.model = "allowed"'],
     ["quoted dotted key", '"role_models".host-a.worker = { model = "allowed" }'],
+    ["inline table", 'role_models = { host-a = { worker = { model = "allowed" } } }'],
+    ["inline repo defaults", 'repo_defaults = { "role_models" = {} }'],
+    ["quoted table", "['role_models'.host-a.worker] # configured model"],
+    ["ambiguous quoted table", '["role_models"]'],
+    ["unterminated table", "[role_models.host-a.worker"],
+    ["unterminated model value", 'role_models.host-a.worker.model = "unterminated'],
+    ["unterminated quoted model value", '"role_models".host-a.worker.model = "unterminated'],
   ] as const;
 
   test.each(malformedPrefixes.flatMap(([prefixName, prefix]) =>
