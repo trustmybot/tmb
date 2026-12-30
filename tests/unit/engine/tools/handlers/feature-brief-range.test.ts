@@ -8,7 +8,7 @@ import path from "node:path";
 import { featureWaive, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { docReviewOf, featureBriefOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { git } from "../../../../lib/git.ts";
-import { FEATURE, HUMAN, PLANNER, REVIEWER, WORKER, commitWork, context, featureBriefNow as featureBrief, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, PLANNER, REVIEWER, WORKER, commitWork, context, featureBriefNow as featureBrief, project, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

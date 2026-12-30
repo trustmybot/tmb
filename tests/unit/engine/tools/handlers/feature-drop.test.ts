@@ -11,7 +11,7 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
-import { codeSpec } from "./tasks-fixtures.ts";
+import { codeSpec } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

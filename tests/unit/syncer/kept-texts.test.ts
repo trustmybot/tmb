@@ -7,8 +7,8 @@ import { sendKeptTexts } from "../../../src/syncer/kept-texts.ts";
 import type { Change } from "../../../src/syncer/transport.ts";
 import { closeIssuesIfDone, listRemoteEdits, readSettings, remoteEditsOfIssue, remoteEditsOfPullRequest, runTool, ticksToConfirm } from "../../lib/record.ts";
 import { jsonAnswer } from "../../lib/sync-answer.ts";
-import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
-import { changes, dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
+import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "../../lib/issues-stand-in.ts";
+import { changes, dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

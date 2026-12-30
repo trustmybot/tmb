@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { featureStart, issueCreate, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
-import { branches, context, expectNothingWritten, FEATURE, HUMAN, issueId, PLANNER, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { branches, context, expectNothingWritten, FEATURE, HUMAN, issueId, PLANNER, refusal, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();

@@ -12,7 +12,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search } from "../../../../src/engine/tools/handlers/operations.ts";
 import { runList } from "../../../../src/engine/tools/handlers/trail.ts";
-import { atV52, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
+import { atV52, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
 import { usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);

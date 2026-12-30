@@ -3,8 +3,8 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
 import { closeIssuesIfDone, runTool, ticksToConfirm } from "../../lib/record.ts";
-import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
-import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
+import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "../../lib/issues-stand-in.ts";
+import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

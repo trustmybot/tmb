@@ -8,7 +8,7 @@ import { DEFAULT_LABEL_LIST, type LabelList, labelsInForce, handleEvent, keptRem
 import { onboardAnswer, onboardQuestions, settingsGet, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { listsReads } from "../../../../src/engine/session/index.ts";
 import { olderSessionQuestions } from "../../../lib/setup-questions.ts";
-import { context, HUMAN, PLANNER, project, questionUi, setUpEachTest, store } from "./onboard-fixtures.ts";
+import { context, HUMAN, PLANNER, project, questionUi, setUpEachTest, store } from "../../../lib/onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

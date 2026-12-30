@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
 import { type Changes, Folder } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
-import { changes, dir, eventCount, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, eventCount, set, settings, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

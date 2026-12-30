@@ -8,7 +8,7 @@ import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/re
 import { BEFORE_UPGRADE_COPY } from "../../../../src/engine/record/open.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { SRC } from "../../../lib/paths.ts";
-import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

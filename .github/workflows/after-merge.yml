@@ -1,9 +1,10 @@
 name: after merge
 
 # After each merge into dev, runs the integration and workflow tests the merge can affect, against dev as
-# it was before. It starts on no pull request and no merge queue group, so it holds nothing up and can
-# never be a required check. The queue already ran the unit tests of the same result, so they are not run
-# again. Needs no secret.
+# it was before, and the unit tests of the engine's other parts and of the other modules that it reaches by import. It starts on no pull request and no merge queue group, so it holds nothing up and can
+# never be a required check. The queue already ran the unit tests of the modules and engine parts that the last
+# merge changed on the same result, so those are not run again. When one push brings several merges, it ran those of
+# the earlier ones on an older result, so they run here too. Needs no secret.
 #
 # No concurrency group: each push tests its own range, and a group would drop one that waits.
 
@@ -47,7 +48,7 @@ jobs:
       # Ends a hung run before the job's limit, whose cancel does not reach bun: on SIGINT bun writes a report
       # that names each stuck file. It writes it just after timeout exits (124), hence the wait.
       - run: |
-          timeout --signal=INT --kill-after=1m 50m bun run test:changed "$BEFORE_SHA" "$MERGED_SHA" --deep --report "$RUNNER_TEMP/after-merge.xml" || {
+          timeout --signal=INT --kill-after=1m 50m bun run test:changed "$BEFORE_SHA" "$MERGED_SHA" --deep --after-merge --report "$RUNNER_TEMP/after-merge.xml" || {
             code=$?
             if [ "$code" -eq 124 ]; then sleep 10; fi
             exit "$code"

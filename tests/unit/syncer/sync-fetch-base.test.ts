@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { FETCH_ROW, type FetchGit, syncProject } from "../../../src/syncer/index.ts";
-import { dir, everyList, listRows, onePage, recorded, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
+import { dir, everyList, listRows, onePage, recorded, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

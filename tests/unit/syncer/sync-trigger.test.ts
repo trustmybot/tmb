@@ -1,7 +1,7 @@
 // When the syncer runs, and what a poll that could not read the remote leaves in the record; no real `gh`.
 import { describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { type Ask, briefSyncedAt, type ListName, LISTS, listsSynced, pollRunsOrIsDue, syncProject, syncTrigger, unreadReason } from "../../../src/syncer/index.ts";
-import { dir, emptySyncRow, everyList, listRows, recordedAsk, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, emptySyncRow, everyList, listRows, recordedAsk, REMOTE, set, settings, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
 setDefaultTimeout(30_000);

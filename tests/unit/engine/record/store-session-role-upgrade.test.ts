@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeHostReport } from "../../../../src/engine/record/upgrade-host-report.ts";
-import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, UNNAMED_SESSION, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, UNNAMED_SESSION, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

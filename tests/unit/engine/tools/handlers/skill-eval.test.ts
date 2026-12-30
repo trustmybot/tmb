@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { NO_EVALUATOR, OPERATIONS, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "../../../src/engine/tools/handlers/index.ts";
-import { DEFAULT_ROLES } from "../../../src/engine/gates/index.ts";
-import type { Actor, Store } from "../../../src/engine/record/index.ts";
-import { openCopiedProjectStore } from "../../lib/record.ts";
-import { asyncRefusal as refusal } from "../../lib/refusal.ts";
+import { NO_EVALUATOR, OPERATIONS, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "../../../../../src/engine/tools/handlers/index.ts";
+import { DEFAULT_ROLES } from "../../../../../src/engine/gates/index.ts";
+import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { asyncRefusal as refusal } from "../../../../lib/refusal.ts";
 
 setDefaultTimeout(30_000);
 

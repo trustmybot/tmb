@@ -8,7 +8,7 @@ import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { MENTION_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { readReviewed, type ReviewedAnswer, type SearchPlace } from "../../../src/syncer/reader.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { dir, emptySyncRow, queryRecord, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, emptySyncRow, queryRecord, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { syncRowOf } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 

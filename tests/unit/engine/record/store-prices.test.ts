@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type ExchangeDay, type PublishedPrice, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { openSplitSession, PRICED_AT, splitUsage } from "../../../lib/prices.ts";
-import { atV52, NO_COMMITS, NO_LABELS, BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, UNNAMED_SESSION, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, UNNAMED_SESSION, useStoreFixture, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

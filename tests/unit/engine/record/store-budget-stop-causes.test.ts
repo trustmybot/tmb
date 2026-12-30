@@ -3,7 +3,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openStore, SCHEMA_VERSION, type Store, STOP_CAUSES } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeQuestionsToV70, expectRebuildEqual, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "./store-fixtures.ts";
+import { dbPath, downgradeQuestionsToV70, expectRebuildEqual, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

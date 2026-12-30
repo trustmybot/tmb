@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../../src/engine/record/program-tie.ts";
-import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

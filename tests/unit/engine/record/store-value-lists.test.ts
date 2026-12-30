@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, ActorError, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertActor } from "../../../../src/engine/record/actor.ts";
 import { PROJECTION_TABLES, SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, atV31, dbPath, dir, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, dir, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

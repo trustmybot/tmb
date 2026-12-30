@@ -6,7 +6,7 @@ import path from "node:path";
 import { graphDbPath } from "../../../../src/engine/graph/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { featureStart, issueCreate, issueGet, OPERATIONS, runTool } from "../../../../src/engine/tools/handlers/index.ts";
-import { HUMAN, PLANNER, setUpEachTest, workspace } from "./workspace-fixtures.ts";
+import { HUMAN, PLANNER, setUpEachTest, workspace } from "../../../lib/workspace-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

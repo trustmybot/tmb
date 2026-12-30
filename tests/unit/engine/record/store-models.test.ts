@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { ModelUsage, Store } from "../../../../src/engine/record/index.ts";
-import { PLANNER, WORKER, dbPath, eventCount, expectRebuildEqual, openTestStore, peek, raw, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, WORKER, dbPath, eventCount, expectRebuildEqual, openTestStore, peek, raw, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

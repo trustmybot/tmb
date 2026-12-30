@@ -6,7 +6,7 @@ import path from "node:path";
 import { extensionDrift, markMissingProjectSkills, type ProjectSkillHost, type TeamFilesHost } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { writeSkillFolder } from "../../../lib/skill-folder.ts";
-import { installSkill } from "../../../lib/skill-yes.ts";
+import { installSkill } from "./skill-yes.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);

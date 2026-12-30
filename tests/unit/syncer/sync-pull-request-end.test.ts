@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Actor, type Store } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { Folder } from "../../../src/syncer/index.ts";
-import { changes, dir, setUpEachTest, withStore, openedStore, set } from "./sync-fixtures.ts";
+import { changes, dir, setUpEachTest, withStore, openedStore, set } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

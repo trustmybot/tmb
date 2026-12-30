@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { type Ask, remoteIssueReader, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { issueNode } from "./sync-fixtures.ts";
+import { issueNode } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

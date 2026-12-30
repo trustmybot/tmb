@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, WORKER, dbPath, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, WORKER, dbPath, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { openedStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);

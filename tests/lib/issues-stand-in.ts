@@ -1,10 +1,10 @@
 // GitHub as a stand-in that opens issues and takes comments on them: it holds what it was sent, lists it, and takes edits. A repository can be
 // renamed and an issue transferred: a read of the old address is answered as gh follows the redirect, and a write there gets the redirect
 // itself. No network, no `gh`.
-import type { RemoteIssueWriter } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, type Request, syncProject, writeIssue } from "../../../src/syncer/index.ts";
-import type { Send } from "../../../src/syncer/transport.ts";
-import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
+import type { RemoteIssueWriter } from "../../src/engine/index.ts";
+import { type Answer, type Ask, type Request, syncProject, writeIssue } from "../../src/syncer/index.ts";
+import type { Send } from "../../src/syncer/transport.ts";
+import { jsonAnswer as ok } from "./sync-answer.ts";
 import { dir } from "./sync-fixtures.ts";
 
 export type RawIssue = Record<string, any>;

@@ -47,7 +47,7 @@ import { type Answer, type Ask, Folder, readDetails, writeIssue } from "../../..
 import { mergeSameTextsOnce } from "../../lib/merges-once.ts";
 import { closeIssuesIfDone, moveIssues, runTool, sendPendingChanges } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
-import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
+import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 // Bun keeps 20 prepared statements by default, fewer than an event runs, so most of the time went into preparing them again.

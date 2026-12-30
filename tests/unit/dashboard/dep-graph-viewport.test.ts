@@ -97,7 +97,7 @@ describe("a fan of edges into one node", () => {
 
   test("1, 10 or 280 edges overlaid are no more opaque than the bundle's ceiling", async () => {
     const { EDGE_BUNDLE_CEILING, EDGE_OPACITY_CEILING } = await import(STYLE);
-    const { bundleOpacity } = await import("../../lib/edge-opacity.ts");
+    const { bundleOpacity } = await import("./edge-opacity.ts");
     expect(bundleOpacity(1)).toBeCloseTo(EDGE_OPACITY_CEILING, 6);
     for (const n of [10, 280]) expect(bundleOpacity(n)).toBeCloseTo(EDGE_BUNDLE_CEILING, 6);
     expect(EDGE_BUNDLE_CEILING).toBeLessThan(1);

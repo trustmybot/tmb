@@ -9,7 +9,7 @@ import { downstreamCallers } from "../../../../src/engine/tools/handlers/close-r
 import { openView, type ViewTarget } from "../../../../src/engine/workspace/fresh.ts";
 import { chooseCodeGraph } from "../../../lib/code-graph-release.ts";
 import { git } from "../../../lib/git.ts";
-import { FEATURE, PLANNER, context, project, spec, store, useTaskProject } from "../tools/handlers/tasks-fixtures.ts";
+import { FEATURE, PLANNER, context, project, spec, store, useTaskProject } from "../../../lib/tasks-fixtures.ts";
 import { taskStart } from "../../../../src/engine/tools/handlers/tasks.ts";
 
 setDefaultTimeout(30_000);

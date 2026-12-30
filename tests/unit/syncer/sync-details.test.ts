@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, type Ask, type Changes, Folder, keptOf, LISTS, readDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
 import type { DetailsWanted } from "../../../src/syncer/fold.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { batchedAsks, changes, dir, endClaims, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pollGivenUp, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, endClaims, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pollGivenUp, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
