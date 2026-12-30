@@ -1,7 +1,7 @@
 // The starts a planner may name when its spawn was denied: what the gate would let start now.
 import { featureBriefOf, nameSpawn, panelWaitsAt, type SpawnCandidate, type SpawnNamer, takesReview, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { type Feature, IN_PROGRESS, type Store } from "../record/index.ts";
+import { type Feature, IN_PROGRESS, type Run, type Store } from "../record/index.ts";
 
 /**
  * The brief of a feature branch that waits for a review, null for one that does not. It waits when it takes a review and
@@ -18,10 +18,20 @@ export function briefToReview(store: Store, projectDir: string, feature: Feature
 /** Whether a feature branch waits for a review (briefToReview). */
 export const waitsForReview = (store: Store, projectDir: string, feature: Feature): boolean => briefToReview(store, projectDir, feature) !== null;
 
+export function spawnParentEnded(store: Store, sessionId: string | null): boolean {
+  return sessionId !== null && store.getSession(sessionId)?.endedAt != null;
+}
+
+export function spawnWaitsForReply(store: Store, spawn: SpawnCandidate, host?: string): boolean {
+  return spawn.kind === "task"
+    ? store.questions.shownOn({ taskId: spawn.id }) !== null
+    : store.questions.shownOn({ featureId: spawn.id }, host)?.answer === null;
+}
+
 /**
  * Up to `limit` starts the gate would allow now, workers first: tasks in progress with a ready worktree
  * and feature branches that wait for review. A named spawn can retry a launch still unbound in its
- * session. A reviewer sees pending questions only for its own host. Empty when the record cannot be read.
+ * session or after its previous parent ended. A reviewer sees pending questions only for its own host. Empty when the record cannot be read.
  */
 export function startableSpawns(projectDir: string, limit: number): SpawnCandidate[];
 export function startableSpawns(projectDir: string, limit: number, namer: SpawnNamer, host: string, hostSessionId: string | undefined): (SpawnCandidate & { name: string })[];
@@ -32,6 +42,9 @@ export function startableSpawns(projectDir: string, limit: number, namer?: Spawn
   try {
     const found: SpawnCandidate[] = [];
     const session = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId)?.id ?? null;
+    const busy = (run: Run): boolean =>
+      namer === undefined || run.sessionId === null || store.boundAgentId(run.id) !== null ||
+      (run.sessionId !== session && !spawnParentEnded(store, run.sessionId));
     const add = (candidate: SpawnCandidate): void => {
       if (namer === undefined) {
         found.push(candidate);
@@ -45,17 +58,15 @@ export function startableSpawns(projectDir: string, limit: number, namer?: Spawn
     };
     for (const task of store.listTasks(IN_PROGRESS)) {
       if (found.length >= limit) break;
-      if (!worktreeReady(task) || store.questions.shownOn({ taskId: task.id }) !== null) continue;
-      const busy = store.openRuns("worker", task.id).some((run) =>
-        session === null || run.sessionId !== session || store.boundAgentId(run.id) !== null);
-      if (!busy) add({ kind: "task", id: task.id, title: task.title });
+      const candidate = { kind: "task", id: task.id, title: task.title } as const;
+      if (!worktreeReady(task) || spawnWaitsForReply(store, candidate)) continue;
+      if (!store.openRuns("worker", task.id).some(busy)) add(candidate);
     }
     for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("approved")]) {
       if (found.length >= limit) break;
-      if (!waitsForReview(store, projectDir, feature) || store.questions.shownOn({ featureId: feature.id }, host) !== null) continue;
-      const busy = store.openRuns("reviewer").some((run) => (host === undefined || run.host === host) && run.featureId === feature.id &&
-        (session === null || run.sessionId !== session || store.boundAgentId(run.id) !== null));
-      if (!busy) add({ kind: "feature", id: feature.id, title: feature.name });
+      const candidate = { kind: "feature", id: feature.id, title: feature.name } as const;
+      if (!waitsForReview(store, projectDir, feature) || spawnWaitsForReply(store, candidate, host)) continue;
+      if (!store.openRuns("reviewer").some((run) => (host === undefined || run.host === host) && run.featureId === feature.id && busy(run))) add(candidate);
     }
     return found;
   } catch {

@@ -11,7 +11,7 @@ import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
-import { waitsForReview } from "./spawn-candidates.ts";
+import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
@@ -314,7 +314,7 @@ function bindableRun(store: Store, event: TmbEvent, session: string | null): Run
   if (store.agentRun(event.role, event.host, event.hostAgentId) !== null) return null;
   if (event.spawn === undefined) return store.unboundOpenRun(event.role, event.host, session);
   const run = unresolvedSpawnRun(store, event, session);
-  return run?.endedAt === null ? run : null;
+  return run?.endedAt === null && !spawnParentEnded(store, session) ? run : null;
 }
 
 /**
@@ -438,14 +438,14 @@ class EventRules {
       if (event.role !== REVIEWER || feature === null || feature.name !== spawn.title) return deny;
       if (!takesReview(feature)) return `The branch “${spawn.title}” is ${feature.state} and no longer takes reviews.`;
     }
-    const question = store.questions.shownOn(spawn.kind === "task" ? { taskId: spawn.id } : { featureId: spawn.id }, spawn.kind === "feature" ? event.host : undefined);
-    if (question !== null) return `“${spawn.title}” is waiting for a user reply.`;
+    if (spawnWaitsForReply(store, spawn, event.host)) return `“${spawn.title}” is waiting for a user reply.`;
     if (event.spawnBaseName === undefined || event.spawnLabel !== nextSpawnName(store, { ...spawn, name: event.spawnBaseName })) {
       return `The start name for “${spawn.title}” changed. Read its brief again.`;
     }
     const elsewhere = store.openRuns(event.role, spawn.kind === "task" ? spawn.id : undefined)
-      .some((run) => run.host === event.host && runOnSpawn(run, spawn) && store.boundAgentId(run.id) === null && run.sessionId !== this.session);
-    return elsewhere ? `A ${event.role} is already starting on “${spawn.title}” in another session.` : null;
+      .some((run) => run.host === event.host && runOnSpawn(run, spawn) && run.sessionId !== this.session &&
+        (!spawnParentEnded(store, run.sessionId) || store.boundAgentId(run.id) !== null));
+    return elsewhere ? `A ${event.role} already has an open run on “${spawn.title}” in another session.` : null;
   }
 
   /**

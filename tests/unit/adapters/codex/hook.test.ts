@@ -1062,7 +1062,7 @@ describe("a subagent's start", () => {
     expect(tasks.filter((task) => reply.stderr.includes(taskName(task)))).toHaveLength(5);
   });
 
-  test("a reviewer's question blocks its own host and leaves other hosts on the branch eligible", () => {
+  test("a pending reviewer question blocks only its own host and an answer permits a fresh start", () => {
     const feature = withStore((store) => {
       const featureId = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc" });
       const reviewer = { kind: "agent", role: "reviewer", host: "claude-code" } as const;
@@ -1072,12 +1072,14 @@ describe("a subagent's start", () => {
     });
     const start = (name: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: name }), RUN);
     expect(start("feat_x")).toBe("");
-    withStore((store) => {
+    const question = withStore((store) => {
       expect(store.openRuns("reviewer").map(({ host }) => host)).toEqual(["claude-code", "codex"]);
       const run = store.openRuns("reviewer").find(({ host }) => host === "codex")!;
-      store.questions.ask({ kind: "agent", role: "reviewer", host: "codex" }, { runId: run.id, question: "Does Codex need to wait?" });
+      return store.questions.ask({ kind: "agent", role: "reviewer", host: "codex" }, { runId: run.id, question: "Does Codex need to wait?" });
     });
     expect(start("feat_x__attempt_2")).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("“feat/x” is waiting for a user reply.") });
+    withStore((store) => store.questions.answer(PLANNER, question.id, "You can start.", "user"));
+    expect(start("feat_x__attempt_2")).toBe("");
     expect(withStore((store) => store.openRuns("reviewer").map((run) => run.featureId))).toEqual([feature, feature]);
   });
 
@@ -1242,6 +1244,36 @@ describe("two workers open in one session", () => {
     adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", name, AGENT_B), RUN);
     expect(openTasks()).toEqual([]);
     expect(stoppedTask(AGENT_B)).toBe(task);
+  });
+
+  test("another session can retry an unbound launch after its parent ends", () => {
+    const task = taskIn("Export activity");
+    const first = taskName(task);
+    const other = "01a2902c-829e-7a10-b197-8ff1ca60190d";
+    const start = (name: string, parent: string) => adapter.answerHook("pre-tool-use", toolCall(
+      "collaborationspawn_agent", { agent_type: "worker", task_name: name }, { session_id: parent },
+    ), RUN);
+    expect(start(first, SESSION)).toBe("");
+    const retry = taskName(task);
+    const denied = start(retry, other);
+    expect(denied).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("in another session") });
+    expect(denied).not.toMatchObject({ stderr: expect.stringContaining(`\`${retry}\``) });
+
+    adapter.answerHook("session-end", sessionEnd(), RUN);
+    expect(withStore((store) => store.sessionOf("codex", SESSION)?.endedAt)).toEqual(expect.any(String));
+    const hint = start("missing", other);
+    expect(hint).toMatchObject({ exitCode: 2, stderr: expect.stringContaining(`\`${retry}\` (Export activity)`) });
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", first, AGENT_A), RUN);
+    expect(start(retry, other)).toBe("");
+
+    adapter.answerHook("subagent-stop", targetedHook("SubagentStop", "worker", first, AGENT_A), RUN);
+    const replacement = withStore((store) => store.openRuns("worker")[0]!);
+    expect(replacement.sessionId).toBe(withStore((store) => store.sessionOf("codex", other)!.id));
+    expect(withStore((store) => store.boundAgentId(replacement.id))).toBeNull();
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", retry, AGENT_B, other), RUN);
+    expect(withStore((store) => store.boundAgentId(replacement.id))).toBe(AGENT_B);
+    expect(start(taskName(task), SESSION)).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("in another session") });
+    expect(withStore((store) => store.openRuns("worker").map((run) => run.id))).toEqual([replacement.id]);
   });
 
   for (const alreadyEnded of [false, true]) {
