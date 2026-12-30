@@ -547,7 +547,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 
 - **Type:** object: `{"enabled"?: boolean}`, in the file one `[botob]` table
 - **Default:** unset, read as off, as `enabled = false` and an empty table are
 - **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot turn it on through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
-- **Effect:** Whether eligible planner sessions may join BoToB, a separate local messenger. Planned: no part of tmb acts on it yet. One value holds for the workspace, so a repo's policy does not take it. `tmb config` prints it as `botob: on` or `botob: off`.
+- **Effect:** Whether tmb asks each planner session that qualifies, once, to take a name in BoToB, a separate local messenger, and shows in `tmb session list` where each stands. Which sessions qualify, and on which hosts: [COMMUNICATION.md](COMMUNICATION.md#an-optional-name-in-botob). Messages between planner sessions never go through it. Off, tmb never runs BoToB's client. One value holds for the workspace, so a repo's policy does not take it. `tmb config` prints it as `botob: on` or `botob: off`.
 - **Example.** `[botob]` with `enabled = true` under it: the setting is on, and stays that table through every write of the file.
 - **Edge case.** `enabled = "yes"`, or another key in the table, is refused at every read of the file, naming the key and its line, until the user fixes it.
 - **Older builds:** a tmb from before this key refuses a config file that sets it, as an unknown setting, so update every tmb on the project first.
