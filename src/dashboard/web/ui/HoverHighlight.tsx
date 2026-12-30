@@ -1,4 +1,4 @@
-// Started as a fork of a Motion Primitives component (github.com/ibelick/motion-primitives, MIT); now a mosaic of rounded squares like GitHub's contribution graph, each at a fixed random level of the item's tone. It belongs to the item, a row or a card without one under the pointer, not to the cursor: while the pointer is inside the item a wave keeps spreading from under it, clipped to the item, and it stops and fades when the pointer leaves. On keyboard focus one wave spreads from the item's centre, settles brightest there and breathes slowly; under reduced motion the item lights still, brightest where the pointer entered. Aceternity UI's card effect was a visual reference only.
+// Started as a fork of a Motion Primitives component (github.com/ibelick/motion-primitives, MIT); now a mosaic of rounded squares like GitHub's contribution graph, each at a fixed random level of the item's tone. It belongs to the item, a row or a card without one under the pointer, not to the cursor: while the pointer is inside the item a wave keeps spreading from under it, clipped to the item, each leaving no square lit at its end, and it stops and fades when the pointer leaves. On keyboard focus one wave spreads from the item's centre, settles brightest there and breathes slowly; under reduced motion the item lights still, brightest where the pointer entered. Aceternity UI's card effect was a visual reference only.
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 /** Marks the element a HoverHighlight lights, a card or a button; it needs a stacking context and a position, as .tmb-card has. With the value "rows", as on a group of buttons or a menu, only its rows ever light. */
@@ -298,23 +298,16 @@ export function bandStyle(band: number): CSSProperties {
 
 const squarePaths = (levels: string[]) => levels.map((d, level) => d && <path key={level} d={d} fill={`var(--tmb-hover-highlight-${HOVER_HIGHLIGHT_LEVELS[level]})`} />);
 
-/** The squares at rest, and over them the wave's brighter copy, seen only through a ring that grows around the source. */
+/** The pointer's wave: the squares show only through a ring that grows around the source, and none is left once it has faded. */
 function RunningWave({ groups }: { groups: string[][] }) {
   return (
-    <>
-      <svg className="tmb-hover-highlight-base">
-        {groups.map((levels, i) => (
-          <g key={i}>{squarePaths(levels)}</g>
-        ))}
-      </svg>
-      <span className={WAVE_SOURCE}>
-        {groups.map((levels, i) => (
-          <span key={i} className="tmb-hover-highlight-ring" style={{ '--tmb-hover-highlight-late': i / (HOVER_HIGHLIGHT_WAVE_GROUPS - 1) } as CSSProperties}>
-            <svg className={WAVE_SQUARES}>{squarePaths(levels)}</svg>
-          </span>
-        ))}
-      </span>
-    </>
+    <span className={WAVE_SOURCE}>
+      {groups.map((levels, i) => (
+        <span key={i} className="tmb-hover-highlight-ring" style={{ '--tmb-hover-highlight-late': i / (HOVER_HIGHLIGHT_WAVE_GROUPS - 1) } as CSSProperties}>
+          <svg className={WAVE_SQUARES}>{squarePaths(levels)}</svg>
+        </span>
+      ))}
+    </span>
   );
 }
 

@@ -23,7 +23,7 @@ export type CalmReport = { count: string | null; countLater: string | null; shim
 export type SkinMotionReport = { steps: SearchStep[] };
 export type HoverHighlightReport = Record<string, { tone: string; item: string } | null>;
 export type ButtonsReport = { highlights: number; lit: Record<string, string[]> };
-export type LitGlow = { tone: string | null; lit: boolean; top: string; height: string; groups: string[]; rings: number; source: string; squares: string[] };
+export type LitGlow = { tone: string | null; lit: boolean; top: string; height: string; groups: string[]; rings: number; squaresOutsideRings: number; source: string; squares: string[] };
 export type LitStep = { hidden: boolean; glows: LitGlow[] };
 export type LitReport = {
   listeners: string[];
@@ -167,7 +167,7 @@ async function lit(): Promise<void> {
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ Box, BoxRow }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "Box.tsx")), import("react-dom/client"), import("react")]);
   const { act, createElement, Profiler } = react;
-  type Found = El & { id: string; hidden: boolean; className: string; style: { top: string; height: string; transform: string }; hasAttribute(name: string): boolean; focus(): void; blur(): void; matches(s: string): boolean; querySelectorAll(s: string): Iterable<Found>; getBoundingClientRect(): object };
+  type Found = El & { id: string; hidden: boolean; className: string; style: { top: string; height: string; transform: string }; hasAttribute(name: string): boolean; focus(): void; blur(): void; closest(s: string): Found | null; matches(s: string): boolean; querySelectorAll(s: string): Iterable<Found>; getBoundingClientRect(): object };
   type Mouse = EventInit & { clientX?: number; clientY?: number; relatedTarget?: unknown };
   const dom = globalThis as unknown as Dom & {
     document: { head: El & { innerHTML: string }; querySelector(s: string): Found | null };
@@ -211,8 +211,9 @@ async function lit(): Promise<void> {
         lit: g.hasAttribute("data-lit"),
         top: g.style.top,
         height: g.style.height,
-        groups: [...g.querySelectorAll(".tmb-hover-highlight-band, .tmb-hover-highlight-base > g")].map((group) => [...group.querySelectorAll("path")].map((p) => p.getAttribute("d")).join("")),
+        groups: [...g.querySelectorAll(".tmb-hover-highlight-band, .tmb-hover-highlight-squares")].map((group) => [...group.querySelectorAll("path")].map((p) => p.getAttribute("d")).join("")),
         rings: [...g.querySelectorAll(".tmb-hover-highlight-ring")].length,
+        squaresOutsideRings: [...g.querySelectorAll("path")].filter((p) => !p.closest(".tmb-hover-highlight-ring")).length,
         source: (g.querySelector(".tmb-hover-highlight-source") as Found | null)?.style.transform ?? "",
         squares: [...g.querySelectorAll(".tmb-hover-highlight-squares")].map((s) => s.style.transform),
       })),

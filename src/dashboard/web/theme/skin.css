@@ -1257,9 +1257,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-hover-highlight-breath: 4s;
     --tmb-hover-highlight-breath-depth: 0.3;
     --tmb-hover-highlight-fade: 0.45s;
-    /* The pointer's wave, whose period the root holds: how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
+    /* The pointer's wave, whose period the root holds: how far its front travels in a second, how strong its squares are at its brightest, how much of its radius stays lit behind the front, and how late its last squares light. */
     --tmb-hover-highlight-speed: 450px;
-    --tmb-hover-highlight-strength: 0.7;
+    --tmb-hover-highlight-strength: 1;
     --tmb-hover-highlight-ring: 65%;
     --tmb-hover-highlight-ragged: 0.09s;
     --tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period));
@@ -1300,14 +1300,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     height: 100%;
     opacity: calc(var(--tmb-hover-highlight-lit) + (var(--tmb-hover-highlight-peak) - var(--tmb-hover-highlight-lit)) * var(--tmb-hover-highlight-near));
     animation: tmb-hover-highlight-wave var(--tmb-hover-highlight-rise) ease-in-out calc((var(--tmb-hover-highlight-wave) - var(--tmb-hover-highlight-rise)) * var(--tmb-hover-highlight-turn)) backwards;
-  }
-  .tmb-hover-highlight-base {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: var(--tmb-hover-highlight-lit);
-    animation: tmb-hover-highlight-in var(--tmb-hover-highlight-rise) ease-out;
   }
   .tmb-hover-highlight-source {
     position: absolute;
@@ -2024,12 +2016,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   to {
     --tmb-hover-highlight-grown: 1;
-    opacity: 0;
-  }
-}
-
-@keyframes tmb-hover-highlight-in {
-  from {
     opacity: 0;
   }
 }
