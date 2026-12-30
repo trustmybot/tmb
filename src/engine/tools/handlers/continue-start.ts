@@ -96,7 +96,7 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   const { model, effort, server, billing } = options;
   const { model: _model, effort: _effort, ...withoutPair } = own;
   const { review: _review, ...pair } = options;
-  const target: RoleRun = { ...withoutPair, ...pair };
+  const target: RoleRun = { ...withoutPair, ...pair, ...(model === undefined ? {} : { resolvedModel: true }) };
   return {
     host,
     ...resume.command(target, hostSessionId, answerPrompt(question), folder, projectDir),

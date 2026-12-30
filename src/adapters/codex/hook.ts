@@ -203,6 +203,8 @@ export class CodexHookTranslator {
     const action = nameLine ?? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "";
     const answer = decide({
       ...eventOf(input, "before-agent-start", action, role),
+      folder: folderOf(input),
+      ...(local === undefined ? {} : { fromLocalSession: true as const }),
       runner: role,
       ...(requestedModel === undefined ? {} : { requestedModel }),
       ...(effort === undefined ? {} : { effort }),

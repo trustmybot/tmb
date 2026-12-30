@@ -123,6 +123,21 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(withStore((store) => hostReportOf(store, lastRun(task).id))).toMatchObject({ apiKeySource: HOST_VARIABLE });
   });
 
+  test("a different eligible family keeps the API source and configured spending cap", () => {
+    const task = openTask();
+    const choices = [{ model: "sonnet", effort: "medium" }, { model: "opus", effort: "high" }];
+    const worker = { ...choices[0]!, choices, billing: "api" as const, max_usd: 2.5 };
+    settings({ role_models: { "claude-code": { worker } } });
+    const flags = ["worker", `task_id=${task}`, "--host", "claude-code", "--model", "opus", "--effort", "high"];
+    const stub = { session: "paid-choice", lines: runLines(HOST_VARIABLE) };
+    expect(start(flags, stub)).toEqual({ status: 0, stdout: "<final answer>\n", stderr: "" });
+    expect(seen().args.join(" ")).toContain("--model opus --effort high --max-budget-usd 2.5");
+    expect(seen().env[HOST_VARIABLE]).toBe(MADE_UP);
+    expect(lastRun(task)).toMatchObject({ requestedModel: "opus", effort: "high", billing: "api" });
+    expect(withStore((store) => readSettings(store).role_models?.["claude-code"]?.worker)).toEqual(worker);
+    expect(start([...flags, "--max-usd", "3"], stub)).toMatchObject({ status: 1, stderr: expect.stringContaining("cannot raise the role's spending limit") });
+  });
+
   test("started with --billing api runs so for that start alone, up to $5, and writes no setting; the next start of the role is as before", () => {
     const task = openTask();
     settings();

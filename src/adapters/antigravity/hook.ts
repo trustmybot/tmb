@@ -241,7 +241,7 @@ export class AntigravityHookTranslator {
     if (subagentIdOf(input) !== undefined) return NOTHING;
     const role = stringField(args, SPAWN_FIELDS.role) ?? UNNAMED_AGENT;
     const action = stringField(args, SPAWN_FIELDS.prompt) ?? "";
-    const answer = decide({ ...this.eventOf(input, "before-agent-start", action, role), runner: role });
+    const answer = decide({ ...this.eventOf(input, "before-agent-start", action, role), folder: stringField(input, "cwd"), runner: role });
     return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE}` } : answer);
   }
 

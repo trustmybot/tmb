@@ -2,9 +2,9 @@
 // briefs, and team_role_list for a role the project created, carry the tmb command that runs the role there, in place of the hints for starting a subagent
 // (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
 import { runningName } from "../../platform/index.ts";
-import { type LocalSession, roleCommandOf, shellWord, startsByCommand } from "../../team/index.ts";
+import { type LocalSession, roleCommandOf, roleModelBounds, shellWord, startsByCommand } from "../../team/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
+import { hostsSetUp, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** The line a created role's prompt opens with on another host, which makes that host's main session its agent. */
@@ -25,7 +25,14 @@ export function agentNameInPrompt(prompt: string): string | null {
  * The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs.
  * `instructions`, for a role the project created, says where in the prompt what the agent is to do goes.
  */
-export type StartOn = { host: string; command: string; argv: string[]; folder: string; instructions?: string };
+export type StartOn = {
+  host: string;
+  command: string;
+  argv: string[];
+  folder: string;
+  instructions?: string;
+  modelChoices?: { preferred: RoleModelPair; minimum: RoleModelPair; maximum: RoleModelPair; eligible: readonly RoleModelPair[] };
+};
 
 /** The start of one role on its own host, for the record its start line names, in `folder`, with the review picked for the reviewer. */
 export type HostStart = (startLine: string, folder: string, review?: string) => StartOn;
@@ -81,6 +88,11 @@ export function hostStartOf(
     if (actor.role === role) return null;
     roleHostOf(store, role, actor.host);
     const pair = localSessionPair(settings.role_models, actor.host, role, localSession);
+    const configured = settings.role_models?.[actor.host]?.[role];
+    if (configured?.choices !== undefined && configured.server !== undefined) {
+      return (startLine, folder, review) =>
+        startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), "--host", actor.host], tmbCommand, configured);
+    }
     const localFlags = [
       "--host",
       actor.host,
@@ -94,15 +106,13 @@ export function hostStartOf(
       startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...localFlags], tmbCommand);
   }
   const named = settings.role_hosts?.[role];
-  if (named !== undefined && named !== actor.host) {
-    roleHostOf(store, role, named);
-    return (startLine, folder, review) => startOnOf(named, role, startLine, folder, review === undefined ? [] : ["--review", review], tmbCommand);
-  }
-  const pair = settings.role_models?.[actor.host]?.[role];
-  if (actor.role === role || pair === undefined || !startsByCommand(pair)) return null;
-  roleHostOf(store, role, actor.host);
+  const host = named ?? actor.host;
+  const pair = settings.role_models?.[host]?.[role];
+  if (host === actor.host && (actor.role === role || pair === undefined || (!startsByCommand(pair) && pair.choices === undefined && modelRulesOf(host).needsCommandForModel?.(pair) !== true))) return null;
+  roleHostOf(store, role, host);
   return (startLine, folder, review) =>
-    startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", actor.host] : [])], tmbCommand);
+    startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", host] : [])], tmbCommand, pair);
+
 }
 
 /** The fixed subcommand words every `startOn` command puts after the tmb program. */
@@ -119,7 +129,18 @@ export function continueArgv(role: string, questionId: string, tmbCommand: reado
 }
 
 /** The command that starts `role` on `host` in `folder`: `flags` follow its start line. */
-export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()]): StartOn {
+export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()], preference?: RoleModel): StartOn {
   const argv = [...tmbCommand, ...ROLE_START_WORDS, role, startLine, ...flags];
-  return { host, command: argv.map(shellWord).join(" "), argv, folder };
+  const start = { host, command: argv.map(shellWord).join(" "), argv, folder };
+  if (preference?.choices === undefined) return start;
+  const { model, effort, choices } = preference;
+  return {
+    ...start,
+    modelChoices: {
+      preferred: { model, ...(effort === undefined ? {} : { effort }) },
+      ...roleModelBounds(preference),
+      eligible: choices,
+    },
+    instructions: "Run the command for the preferred pair. For another eligible pair append --model <model> and --effort <effort>. Use --effort default for a pair with no specified effort.",
+  };
 }

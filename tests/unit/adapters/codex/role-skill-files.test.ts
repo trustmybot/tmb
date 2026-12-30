@@ -61,13 +61,12 @@ describe("role files", () => {
     }
   });
 
-  test("a pair the Human set wins over the counterpart, the session's included, and a model Codex does not know is refused", () => {
+  test("a pair the Human set wins over the counterpart, and a session pair omits model and effort", () => {
     adapter.setup(dir, COMMAND);
     const opened = openRecord({}, dir);
     const setCodexModels = (models: Record<string, { model: string; effort?: string }>) => opened.set("role_models", { codex: models });
     try {
       for (const model of CODEX_MODELS) expect(() => setCodexModels({ worker: { model } })).not.toThrow();
-      for (const model of ["opus", "another-model"]) expect(() => setCodexModels({ worker: { model } })).toThrow(`codex does not know the model "${model}"`);
       setCodexModels({ worker: { model: "gpt-6-luna", effort: "high" }, reviewer: { model: "session" } });
     } finally {
       opened.store.close();

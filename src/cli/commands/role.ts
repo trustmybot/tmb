@@ -121,10 +121,12 @@ export class RoleCommand extends RecordCommand {
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the user's word.
                             --model <model> and --effort <effort>, together or either alone, run
-                            the role on that model of the host's own and at that effort for this
-                            start alone, winning over role_models and writing no setting. A pair
-                            the host is known not to take is refused; when the host ran another
-                            model than the full id named, tmb says so.
+                            the role on an eligible model and effort for this start alone. A family
+                            such as opus uses the selected provider's latest available model or its
+                            native alias. A brief with modelChoices lists the allowed pairs. Use
+                            --effort default for a listed pair with no specified effort.
+                            The start writes no setting and reports a different model if the
+                            host ran one.
                             With --server <url>, --model names a model of that local model server
                             instead, and is required. All need a host from --host or role_hosts.
                             --billing api runs this start alone on the user's own API key, read from

@@ -1,10 +1,19 @@
+export type CatalogModel = { id: string; family?: string; efforts?: readonly string[]; effort?: string; releasedAt?: number };
+export type ModelSource = { projectDir: string; folder?: string; billing?: "api" };
+export type ModelCatalog = { provider: string; models: readonly CatalogModel[] };
+
 // What the engine is told about each host and its models, by the host's adapter when it loads: the host's name, the models
 // a host knows, whether its agent files take an effort, and whether it is the host an old `role_models` of roles straight to pairs belonged
 // to. The engine names no host and no model: an adapter registers its own.
 
 export type HostModelRules = {
-  /** The full model IDs the host knows; a pair naming another is refused. Left out, any name is kept as typed. */
+  /** Model IDs or aliases known even without provider discovery. This list is not exhaustive. */
   knownModels?: readonly string[];
+  modelCatalog?: (source: ModelSource) => ModelCatalog | undefined;
+  modelAlias?: (family: string, source: ModelSource, effort?: string) => string | undefined;
+  modelVariantEffort?: (model: string) => string | undefined;
+  needsCommandForModel?: (pair: { model: string; effort?: string }) => boolean;
+  nativeModelPair?: (source: ModelSource, role: string) => { model?: string; effort?: string } | undefined;
   /** Whether a `role_models` that maps roles straight to pairs, as files did before one table per host, reads as this host's. */
   readsOldRoleModels?: boolean;
   /** Whether the host's agent files take no effort, so a role's start there asks for none, whatever its pair or header names. */
@@ -49,6 +58,10 @@ export function isNamedHost(id: string): boolean {
 /** Records the rules of host `id`; a later call for the same id replaces them. */
 export function registerHostModels(id: string, rules: HostModelRules): void {
   hosts.set(id, rules);
+}
+
+export function modelRulesOf(id: string): HostModelRules {
+  return hosts.get(id) ?? {};
 }
 
 /** The full model IDs host `id` knows, or null while it lists none. */

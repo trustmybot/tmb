@@ -109,7 +109,7 @@ Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, title, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
 Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
-A code task: its worktree links the main folder's dependencies, so keep them installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. If the user names a model for any start on another host, add `--model` with its full id (an alias may mean an older one); tell them if another ran. A docs task: write it yourself (tmb-docs).
+A code task: its worktree links the main folder's dependencies, so keep them installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. When `startOn.modelChoices` is present, use its preferred pair or append the model family and effort of one eligible pair for this run. An exact model ID is allowed within its family and effort. Leave the stored preference alone. A docs task: write it yourself (tmb-docs).
 
 ### Phase 2: While the task runs
 
@@ -140,7 +140,7 @@ The review takes only a tip a task's close or a base merge made.
 Call MCP tool: `feature_brief`
 Parameters: feature, review (your pick)
 Wait for: its tests, then the `feature=<name>` line (`references/review-strategy.md`, "Open the review"; before it, "Let the reviewer read first"); with `docsOnly`, skip the deep-review parts
-Start the reviewer with that line at the head of its prompt; for a brief carrying `startOn`, run its command instead. Name a raised pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. No report: "Check on a running reviewer" there. Review when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. With a task open it is refused: an early pull request needs the user's waiver.
+Start the reviewer with that line at the head of its prompt; for a brief carrying `startOn`, run its command and use any listed model choices as for a worker. Name a raised pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. No report: "Check on a running reviewer" there. Review when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. With a task open it is refused: an early pull request needs the user's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. With no doc, judge a task against its issue's decisions. Fix misfits like a fail.
 In a deep review, run the system review now (tmb-system-review).
 A panel review takes the user's yes and your ruling: `references/review-strategy.md`, "Run a panel".

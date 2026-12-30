@@ -242,7 +242,7 @@ describe("a role on its default pair", () => {
   const FILES: Record<string, { file: (role: string) => string; model: string }> = {
     "claude-code": { file: (role) => `.claude/${role}.md`, model: 'model: "opus"' },
     codex: { file: (role) => `.codex/${role}.toml`, model: 'model = "gpt-6.2-sol"' },
-    antigravity: { file: (role) => `.agents/${role}.md`, model: "model: pro" },
+    antigravity: { file: (role) => `.agents/${role}.md`, model: "model: inherit" },
   };
   const COMMANDS: Record<string, string> = {
     "claude-code": "--model opus --effort medium",

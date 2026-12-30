@@ -3,18 +3,23 @@
 // named and keyed by the role's name, marks it as its own with a YAML comment, and never touches an agent
 // file it did not write, nor one of its own the Human edited since. Its `tools` list holds agy's built-in
 // tools for the role's capabilities; the pre-tool hook also denies agy's edit tools to a role with no edit right.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type CommandPair, type HostAgentFile, type HostCommand, projectRootOf, type RoleRun, type SubagentRole } from "../../engine/index.ts";
-import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { AGENT_KEYS, ALLOW_RULE, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, COMMAND_RULE, FALLBACK_TOOLS, FILES, HOST_COMMAND, INHERIT_MODEL, MARKERS, MODEL_ALIASES, MODEL_COUNTERPARTS, MODEL_IDS, ROLE_RUN, SANDBOX_NOTE } from "./host.ts";
+import { CAPABILITIES, type CommandPair, HandlerError, type HostAgentFile, type HostCommand, type ModelCatalog, type ModelSource, resolveRoleModel, SESSION_MODEL, projectRootOf, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { isObject, MarkedFiles, TmbMark } from "../common/index.ts";
+import { AGENT_KEYS, ALLOW_RULE, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, COMMAND_RULE, FALLBACK_TOOLS, FILES, HOST_COMMAND, HOST_ID, INHERIT_MODEL, MARKERS, MODEL_ALIASES, MODEL_COUNTERPARTS, MODEL_IDS, ROLE_RUN, SANDBOX_NOTE } from "./host.ts";
 import { effortOfModel } from "./transcript.ts";
 
 /** tmb's mark on agy's agent files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
 /** The model the role's agent file names: its alias, its counterpart's, or the one of its id's family, a counterpart's family included, as the file takes no id; else the session's, `inherit`. */
-export function agentModel({ model }: RoleRun): string {
+export function agentModel({ model, configuredModel, effort }: RoleRun): string {
+  if (configuredModel && model !== undefined && model !== SESSION_MODEL) {
+    const selection = resolveRoleModel(HOST_ID, { model, ...(effort === undefined ? {} : { effort }) }, { projectDir: "" });
+    if ("error" in selection) return INHERIT_MODEL;
+    return [...MODEL_ALIASES].find(([, alias]) => `${alias.family}-${alias.effort}` === selection.pair.model)?.[0] ?? INHERIT_MODEL;
+  }
   if (model === undefined) return INHERIT_MODEL;
   if (MODEL_ALIASES.has(model)) return model;
   const counterpart = MODEL_COUNTERPARTS.get(model);
@@ -85,8 +90,13 @@ function runSettings({ capabilities = [] }: CommandRole): string {
  * worktree takes the project's main folder, which holds tmb's, into its workspace.
  */
 export function roleCommand(role: CommandRole, prompt: string, folder: string): HostCommand {
-  const { model, effort } = commandPair(role);
   const main = projectRootOf(folder);
+  if (role.configuredModel && !role.resolvedModel && role.model !== undefined && role.model !== SESSION_MODEL) {
+    const selection = resolveRoleModel(HOST_ID, { model: role.model, ...(role.effort === undefined ? {} : { effort: role.effort }) }, { projectDir: main });
+    if ("error" in selection) throw new HandlerError("refused", selection.error);
+    role = { ...role, ...selection.pair, resolvedModel: true };
+  }
+  const { model, effort } = commandPair(role);
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.agent,
@@ -150,5 +160,32 @@ export class AntigravityRoleFiles extends MarkedFiles<SubagentRole> {
       .filter((entry) => entry.isFile() && entry.name.endsWith(FILES.agentFileExtension))
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b));
+  }
+}
+
+export function modelCatalog(): ModelCatalog {
+  return {
+    provider: "Antigravity",
+    models: MODEL_IDS.map((id) => {
+      const effort = effortOfModel(id);
+      return { id, ...(effort === null ? {} : { effort }) };
+    }),
+  };
+}
+
+export function modelAlias(model: string, _source: ModelSource, effort?: string): string | undefined {
+  const alias = MODEL_ALIASES.get(model);
+  return alias === undefined ? undefined : `${alias.family}-${effort ?? alias.effort}`;
+}
+
+export function nativeModelPair({ projectDir }: ModelSource, role: string): CommandPair | undefined {
+  try {
+    const file = new AntigravityRoleFiles().filePath(projectDir, role);
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(readFileSync(file, "utf8"))?.[1];
+    const data: unknown = frontmatter === undefined ? undefined : Bun.YAML.parse(frontmatter);
+    if (!isObject(data) || data.name !== role || typeof data.model !== "string") return undefined;
+    return commandPair({ name: role, model: data.model });
+  } catch {
+    return undefined;
   }
 }

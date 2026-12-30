@@ -7,9 +7,8 @@
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, reviewLine, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
-import { openProjectStore } from "../workspace/index.ts";
-import { billingOf, hostRole } from "../workspace/index.ts";
-import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
+import { openProjectStore, billingOf, hostRole, readSettings, modelRulesOf } from "../workspace/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, resolveRoleModel, selectRoleModel, startsByCommand, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
@@ -31,6 +30,7 @@ export type TmbEventType = (typeof TMB_EVENT_TYPES)[number];
 /** A host-neutral event: the same fields whatever host raised it. */
 export type TmbEvent = {
   type: TmbEventType;
+  fromLocalSession?: true;
   projectDir: string;
   /** The host's id, as its adapter names it. */
   host: string;
@@ -375,8 +375,11 @@ class EventRules {
       return { decision: "allow", reason: "finding: the host did not say which agent is starting, so tmb could not apply a role's rules to its start" };
     }
     if (event.type === "main-agent-prompt") return this.claim();
-    if (event.role === WORKER && event.type === "before-agent-start") return this.workerStart();
-    if (event.role === REVIEWER && event.type === "before-agent-start") return this.reviewerStart();
+    if ((event.role === WORKER || event.role === REVIEWER) && event.type === "before-agent-start") {
+      const checked = this.nativeStart();
+      if ("decision" in checked) return checked;
+      return event.role === WORKER ? this.workerStart(checked) : this.reviewerStart(checked);
+    }
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "after-agent-stop") return this.runStop(event.role);
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "agent-start-failed") return this.startFailed(event.role);
     if (event.type === "agent-tool-call") return this.reopen() ?? this.bind() ?? { decision: "allow", reason: "no run of this subagent to reopen" };
@@ -440,21 +443,53 @@ class EventRules {
     return taskId === null ? null : this.store.getTask(taskId);
   }
 
+  private nativeStart(): TmbEvent | Decision {
+    const event = this.event;
+    const { host, role, projectDir, folder, requestedModel, effort } = event;
+    const preference = readSettings(this.store).role_models?.[host]?.[role];
+    if (preference === undefined) return event;
+    const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and an allowed pair.`;
+    const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });
+    if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
+    if (preference.choices === undefined && modelRulesOf(host).needsCommandForModel?.(preference) !== true) return event;
+    const source = { projectDir, ...(folder === undefined ? {} : { folder }) };
+    const file = modelRulesOf(host).nativeModelPair?.(source, role);
+    const model = requestedModel ?? file?.model;
+    const level = effort === null ? undefined : effort ?? file?.effort;
+    if (model === undefined || (requestedModel !== undefined && file === undefined && effort === undefined)) {
+      return deny(`The ${role}'s native start does not establish its model and effort.`);
+    }
+    const actual = resolveRoleModel(host, { model, ...(level === undefined ? {} : { effort: level }) }, source);
+    if ("error" in actual) return deny(actual.error);
+    if (actual.pair.model !== model && modelRulesOf(host).modelAlias?.(model, source, level) === undefined) {
+      return deny(`The native start must name the resolved model "${actual.pair.model}".`);
+    }
+    if (!selectRoleModel(preference, actual.pair)) return deny(`The ${role}'s native pair "${actual.pair.model}" at "${actual.pair.effort ?? "default"}" effort is outside its allowed choices.`);
+    if (requestedModel === undefined) {
+      const preferred = resolveRoleModel(host, preference, source);
+      if ("error" in preferred) return deny(preferred.error);
+      if (preferred.pair.model !== actual.pair.model || (effort === undefined && preferred.pair.effort !== actual.pair.effort)) {
+        return deny(`The loaded ${role} agent file does not supply its current preferred pair.`);
+      }
+    }
+    return { ...event, requestedModel: actual.pair.model, effort: actual.pair.effort ?? null };
+  }
+
   /** A worker starts only when its start prompt names a task in progress whose worktree is ready; the start is recorded as a run. */
-  private workerStart(): Decision {
+  private workerStart(event = this.event): Decision {
     const frozen = this.frozen("a worker's start");
     if (frozen !== null) return frozen;
     const deny = (why: string): Decision => ({
       decision: "deny",
       reason: `A worker starts only on a task in progress whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
     });
-    const taskId = taskIdInPrompt(this.event.action);
+    const taskId = taskIdInPrompt(event.action);
     if (taskId === null) return deny("This start prompt names no task.");
     const task = this.store.getTask(taskId);
     if (!task) return deny(`No task ${taskId} is in the record.`);
     if (task.state !== IN_PROGRESS) return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
-    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, this.event, this.session));
+    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, event, this.session));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
   }
@@ -571,15 +606,15 @@ class EventRules {
    * A start that names something first stops this host's earlier open reviewer runs on it, as a
    * worker's does on its task: their agents are gone, and while two are open no stop there ends either.
    */
-  private reviewerStart(): Decision {
+  private reviewerStart(event = this.event): Decision {
     const frozen = this.frozen("a reviewer's start");
     if (frozen !== null) return frozen;
     const target = this.reviewTarget();
-    const { host } = this.event;
+    const { host } = event;
     const sameTarget = (run: Run) =>
       target.featureId !== undefined ? run.featureId === target.featureId : target.taskId !== undefined && run.featureId === null && run.taskId === target.taskId;
     const earlier = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === host && sameTarget(run);
-    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, this.event, this.session) }, earlier);
+    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, event, this.session) }, earlier);
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };

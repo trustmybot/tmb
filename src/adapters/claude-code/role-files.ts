@@ -1,10 +1,10 @@
 // Claude Code reads subagent definitions from the project's .claude/agents/<name>.md. tmb
 // writes one file per subagent role, marks it as its own, and never touches an agent file
 // it did not write, nor one of its own the Human edited since.
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
-import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
+import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
@@ -453,4 +453,30 @@ export class RoleFiles extends MarkedFiles<SubagentRole> {
       .map((entry) => path.join(dir, entry.name))
       .filter((file) => only(file) && isTmbFile(file));
   }
+}
+
+export function nativeModelPair({ projectDir, folder }: ModelSource, role: string): CommandPair | undefined {
+  const files = new RoleFiles();
+  const own = folder === undefined ? undefined : files.filePath(folder, role);
+  const file = own !== undefined && existsSync(own) ? own : files.filePath(projectDir, role);
+  try {
+    const text = readFileSync(file, "utf8");
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(text)?.[1];
+    if (frontmatter === undefined) return undefined;
+    const data: unknown = Bun.YAML.parse(frontmatter);
+    if (!isObject(data) || data.name !== role) return undefined;
+    return { ...(typeof data.model === "string" && data.model !== MODELS.inherit ? { model: data.model } : {}), ...(typeof data.effort === "string" ? { effort: data.effort } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+export function claudeAlias(model: string, { billing }: ModelSource): string | undefined {
+  if (!MODELS.aliases.some((alias) => alias === model)) return undefined;
+  if (billing === "api") return model;
+  const selected = process.env[`ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`];
+  if (selected) return selected;
+  if (process.env.ANTHROPIC_BASE_URL || process.env.CLAUDE_CODE_API_BASE_URL || process.env.CLAUDE_CODE_USE_BEDROCK === "1" ||
+      process.env.CLAUDE_CODE_USE_VERTEX === "1" || process.env.CLAUDE_CODE_USE_FOUNDRY === "1") return undefined;
+  return model;
 }

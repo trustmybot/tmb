@@ -190,7 +190,7 @@ export class HookTranslator {
     if (!tool) return "";
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
     const facts = this.startFacts(tool.roleField, role, toolInput, run);
-    const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), ...facts };
+    const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), folder: stringField(input, "cwd"), ...(run.localSession === undefined ? {} : { fromLocalSession: true as const }), ...facts };
     return denyOutput(decide(event));
   }
 

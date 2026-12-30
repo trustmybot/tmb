@@ -3,7 +3,7 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, type RoleModel, registerCommandPair, registerHostModels, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, type RoleModel, registerCommandPair, registerHostModels, type SessionReading, SESSION_MODEL, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, Leftover, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
@@ -22,6 +22,8 @@ import {
   HOST_ID,
   HOST_NAME,
   MODEL_ALIASES,
+  MODEL_IDS,
+  INHERIT_MODEL,
   MODEL_FAMILY,
   MODEL_OFFERS,
   LISTENER_LEASE_MS,
@@ -32,13 +34,13 @@ import {
 } from "./host.ts";
 import { agyLeftovers } from "./leftovers.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
-import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
+import { AntigravityRoleFiles, commandPair, modelAlias, modelCatalog, nativeModelPair, roleCommand, agentModel } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
 import { effortOfModel, plainPair, sessionReadingOf } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => MODEL_IDS.includes(model) ? effortOfModel(model) ?? undefined : undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
 registerCommandPair(HOST_ID, commandPair);
 
 function onboardPair(pair: RoleModel): RoleModel {
