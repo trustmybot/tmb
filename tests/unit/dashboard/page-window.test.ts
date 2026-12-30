@@ -26,4 +26,11 @@ describe("the page window", () => {
     expect(isWindowOpen()).toBe(false);
     expect(globalThis.queueMicrotask).toBe(own);
   });
+
+  test("closing it removes the flag that tells React it is under test", async () => {
+    openPageWindow();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    await closePageWindow();
+    expect("IS_REACT_ACT_ENVIRONMENT" in globalThis).toBe(false);
+  });
 });
