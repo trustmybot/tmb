@@ -100,6 +100,54 @@ describe("the effort a start asks for", () => {
   });
 });
 
+describe("native role model bounds when another setting is invalid", () => {
+  const startRole = (role: "worker" | "reviewer", task: string, model: string, effort: string) =>
+    decide(event({ type: "before-agent-start", role, action: `task_id=${task}`, requestedModel: model, effort }));
+
+  test.each(["worker", "reviewer"] as const)("applies the %s's configured model and effort", (role) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [
+      "base_branch = 17",
+      `[role_models.host-a.${role}]`,
+      'model = "allowed"',
+      'effort = "high"',
+      'choices = [{ model = "allowed", effort = "high" }]',
+    ].join("\n"));
+
+    for (const [model, effort] of [["wrong", "high"], ["allowed", "low"]] as const) {
+      expect(startRole(role, task, model, effort)).toMatchObject({
+        decision: "deny",
+        reason: expect.stringContaining("outside its allowed choices"),
+      });
+    }
+    expect(runOf(task)).toBeUndefined();
+    expect(startRole(role, task, "allowed", "high").decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ role, requestedModel: "allowed", effort: "high" });
+  });
+
+  test("refuses a start when a role model table follows malformed TOML", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), 'bad = [toml\n[role_models.host-a.worker]\nmodel = "allowed"\n');
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test.each(["worker", "reviewer"] as const)("refuses an invalid %s role model", (role) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), `base_branch = 17\n[role_models.host-a.${role}]\nmodel = 1\n`);
+
+    expect(startRole(role, task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining(`the role ${role}'s model`),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+});
+
 describe("the effort a stop's transcript shows", () => {
   test("replaces what the start asked for, and a stop that shows none leaves it", () => {
     const shown = openTask();

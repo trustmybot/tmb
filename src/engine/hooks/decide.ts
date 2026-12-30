@@ -7,7 +7,7 @@
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
-import { API_BILLING, openProjectStore, billingOf, hostRole, readSettings, modelRulesOf, type RoleModel, SettingError } from "../workspace/index.ts";
+import { API_BILLING, openProjectStore, billingOf, hostRole, readNativeRoleModels, readSettings, modelRulesOf } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, resolveRoleModel, selectRoleModel, SESSION_MODEL, startsByCommand, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
@@ -501,14 +501,9 @@ class EventRules {
   private nativeStart(): TmbEvent | Decision {
     const event = this.event;
     const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort } = event;
-    let preference: RoleModel | undefined;
-    try {
-      preference = readSettings(this.store).role_models?.[host]?.[role];
-    } catch (error) {
-      if (error instanceof SettingError && error.keyPath?.[0] === "role_models") throw error;
-      if (event.fromLocalSession || (event.billing ?? ownBillingOf(this.store, this.session)) === API_BILLING) throw error;
-      return event;
-    }
+    const requiresSettings = event.fromLocalSession || (event.billing ?? ownBillingOf(this.store, this.session)) === API_BILLING;
+    const models = requiresSettings ? readSettings(this.store).role_models : readNativeRoleModels(this.store);
+    const preference = models?.[host]?.[role];
     if (preference === undefined) return event;
     const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and an allowed pair.`;
     const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });

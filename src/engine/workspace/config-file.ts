@@ -9,7 +9,7 @@ import { CONFIG_FILE_NAME } from "./project.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
 import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents, lacksUnsetLines } from "./config-layout.ts";
-import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { DEFAULT_HOST_ROLE, type HostRoleModels, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
 import { keyShapeRefusal, SettingError, validateBilledHosts, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
@@ -209,22 +209,56 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   }
 }
 
+function parseConfigFile(file: string, text: string): Record<string, unknown> {
+  try {
+    return Bun.TOML.parse(text) as Record<string, unknown>;
+  } catch (error) {
+    const line = parseErrorLine(file);
+    throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${parseReason((error as Error).message)}; fix that line, or ask the user to`);
+  }
+}
+
+/** The model settings a native hook can enforce independently of unrelated settings. */
+export function readConfigRoleModels(folder: string): HostRoleModels | null {
+  const text = configFileText(folder);
+  if (text === null) return null;
+  const file = configFilePath(folder);
+  let storedFile: Record<string, unknown>;
+  try {
+    storedFile = parseConfigFile(file, text);
+  } catch (error) {
+    // An unterminated value can hide later keys from a scan of the whole file.
+    const namesRoleModels = text.split("\n").some((line) => {
+      const lineOf = tomlKeyLines(line);
+      return lineOf(["role_models"]) !== null || lineOf([REPO_DEFAULTS_KEY, "role_models"]) !== null;
+    });
+    if (namesRoleModels) throw error;
+    return null;
+  }
+  const { flat, inDefaults } = withRepoDefaults(storedFile);
+  const refuse = refuserOf(file, text);
+  if (inDefaults.has("role_models")) refuse(`${REPO_DEFAULTS_KEY} takes ${REPO_DEFAULT_NAMES.join(", ")}, not role_models`, [REPO_DEFAULTS_KEY, "role_models"]);
+  if (!Object.hasOwn(flat, "role_models")) return null;
+  const keyed = keyShapeRefusal(flat.role_models, ["role_models"]);
+  if (keyed !== null) refuse(keyed.message, keyed.keyPath!);
+  try {
+    return validateSetting("role_models", hostRoleModelsRead(flat.role_models));
+  } catch (error) {
+    if (!(error instanceof SettingError)) throw error;
+    return refuse(error.message, error.keyPath ?? ["role_models"]);
+  }
+}
+
 /**
  * The settings in the config file in `folder`, every key null when the file is missing. Throws
  * SettingError naming the file and the line when the file does not parse, when it holds the shape of a key, or when a key breaks the
  * rule a write would check it by: there is no fallback.
  */
 export function readConfigFile(folder: string): Settings {
+  const text = configFileText(folder);
+  if (text === null) return defaultSettings();
   const file = configFilePath(folder);
-  if (!existsSync(file)) return defaultSettings();
-  const text = readFileSync(file, "utf8");
-  let stored: Record<string, unknown>;
-  try {
-    stored = Bun.TOML.parse(text) as Record<string, unknown>;
-  } catch (error) {
-    const line = parseErrorLine(file);
-    throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${parseReason((error as Error).message)}; fix that line, or ask the user to`);
-  }
+  const stored = parseConfigFile(file, text);
   // The file as it stands: every key in it, a list's own rule, an old name and an ignored key included.
   const keyed = keyShapeRefusal(stored);
   if (keyed !== null) refuserOf(file, text)(keyed.message, keyed.keyPath!);
