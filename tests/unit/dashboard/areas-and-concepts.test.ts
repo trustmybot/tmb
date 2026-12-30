@@ -413,6 +413,20 @@ describe("the map of the areas", () => {
     expect(new Set([...places.values()].map(({ x, y }) => `${x},${y}`)).size).toBe(names.length);
     for (const { x, y } of places.values()) expect(x >= 0 && y >= 0 && x < width && y < height).toBe(true);
   });
+
+  test("narrows its cards and gaps to the room it has, no further than its words can be read", () => {
+    const names = ["a", "b", "c", "d"];
+    const links = [["a", "b"], ["b", "c"], ["c", "d"]].map(([from, to]) => ({ from, to, calls: 1, imports: 0 }));
+    const inRoom = (room?: number) => layoutMap(names, links, room) as { width: number; cardWidth: number; columnGap: number };
+    const [full, least] = [inRoom(), inRoom(0)];
+    expect(inRoom(full.width)).toEqual(full);
+    for (const room of [full.width - 1, least.width + 1, 1004]) {
+      const fitted = inRoom(room);
+      expect(fitted.width).toBeLessThanOrEqual(room);
+      expect(fitted.cardWidth < full.cardWidth && fitted.cardWidth >= least.cardWidth && fitted.columnGap >= least.columnGap).toBe(true);
+    }
+    expect(inRoom(least.width - 1)).toEqual(least);
+  });
 });
 
 const totalFunctionPage = () => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(FunctionLevel, { data: { ...read().functionByName("src/shop/cart.ts", "Cart.total")!, ...BASE } })));
@@ -747,7 +761,7 @@ describe("an area in the graph", () => {
 
 describe("where a graph stands in its room", () => {
   const centredIn = (html: string) => {
-    const stage = /<div class="([^"]*)"><div data-centred="(\w+)" class="([^"]*)">/.exec(html);
+    const stage = /<div data-graph-scroller="" class="([^"]*)"><div data-centred="(\w+)" class="([^"]*)">/.exec(html);
     return stage && { how: stage[2], margin: stage[3], scrolls: stage[1]!.includes("overflow-x-auto") && stage[1]!.split(" ").includes("grid") };
   };
 

@@ -93,6 +93,14 @@ describe("a menu's rows are marked by how many values can be chosen", () => {
   });
 });
 
+test("a form's one-line text field is as tall as its dropdowns, by the stylesheet's one height", async () => {
+  const { FIELD } = await load("shared", "index.ts");
+  const { ChoiceMenu } = await load("ui", "index.ts");
+  expect(FIELD.split(" ")).toContain("tmb-field");
+  expect(SKIN).toMatch(/input\.tmb-field \{\s*height: var\(--tmb-ctl-h\);/);
+  expect(renderToStaticMarkup(createElement(ChoiceMenu, { label: "Field", options: [], chosen: [], onChange: nothing }))).toContain("h-(--tmb-ctl-h)");
+});
+
 describe("the theme's stylesheet alone sets the menus' spacing", () => {
   const SPACING = /(?<![\w-])(?:p[xytrblse]?|gap(?:-[xy])?|space-[xy])-(?:\d|\(|\[|px\b)/;
   const sources = readdirSync(WEB, { recursive: true, encoding: "utf8" })

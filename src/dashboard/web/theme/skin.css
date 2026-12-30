@@ -53,6 +53,8 @@
   --tmb-wheel-picker-item: 1.875rem;
   --tmb-wheel-picker-year: 4.25rem;
   --tmb-filter-menu-width: 25rem;
+  --tmb-wheel-name-most: 21rem;
+  --tmb-wheel-mark: 1.25rem;
   --tmb-menu-pad: 0.5rem;
   --tmb-menu-row-y: 0.5rem;
   --tmb-menu-row-x: 0.75rem;
@@ -64,6 +66,7 @@
   --tmb-menu-above-hint: 0.375rem;
   --tmb-menu-before-count: 0.75rem;
   --tmb-menu-mark: 16px;
+  --tmb-popover-gap: 0.375rem;
   --tmb-scrollspy-edge: 0.375rem;
   --tmb-scrollspy-top: 5rem;
   --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
@@ -624,9 +627,36 @@ html[data-tmb-reveal]::view-transition-new(root) {
     }
   }
 
+  /* A form's one-line fields are as tall as its dropdowns. */
+  input.tmb-field {
+    height: var(--tmb-ctl-h);
+  }
+
   /* Every menu's spacing: its popover, its rows, and the words in them. Rows are roomier in a menu that explains its values. */
   .tmb-menu {
     padding: var(--tmb-menu-pad);
+  }
+  /* A popover that hangs on its button. usePopoverPlace reads its scroll margins, as the gap to the button and what the page dock covers, and writes its side and the room there. */
+  .tmb-popover,
+  .tmb-wheel-menu .tmb-wheel-picker-window {
+    position: absolute;
+    top: calc(100% + var(--tmb-popover-gap));
+    max-height: min(var(--tmb-popover-most, 60vh), var(--tmb-popover-room, 100vh));
+    overflow: hidden auto;
+    scroll-margin-top: var(--tmb-popover-gap);
+    scroll-margin-bottom: var(--tmb-dock-clearance);
+  }
+  .tmb-popover[data-side="above"],
+  .tmb-wheel-menu .tmb-wheel-picker-window[data-side="above"] {
+    top: auto;
+    bottom: calc(100% + var(--tmb-popover-gap));
+  }
+  /* A drawer or a dialog lies over the dock. */
+  [aria-modal="true"] :is(.tmb-popover, .tmb-wheel-menu .tmb-wheel-picker-window) {
+    scroll-margin-bottom: 0;
+  }
+  [data-choice-menu] > .tmb-popover {
+    --tmb-popover-most: min(26rem, 60vh);
   }
   .tmb-menu-row {
     display: flex;
@@ -1931,16 +1961,32 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-wheel-menu .tmb-wheel-picker-window {
     --tmb-wheel-picker-height: calc(var(--tmb-wheel-picker-rows) * var(--tmb-wheel-picker-item) + 2px);
-    top: calc(100% + var(--tmb-calendar-space-small));
+    --tmb-popover-most: 100vh;
     left: var(--tmb-wheel-menu-left, 0);
     z-index: 50;
-    grid-template-columns: 1fr 1fr;
     grid-template-rows: var(--tmb-wheel-picker-item) calc(var(--tmb-wheel-picker-height) - 2px) auto;
-    width: var(--tmb-filter-menu-width);
     max-width: calc(100vw - 2rem);
     height: auto;
-    scroll-margin-bottom: var(--tmb-dock-clearance);
     transform: none;
+  }
+  /* Two wheels: each as wide as its longest name, up to a most, and the two together at least as wide as the words under them can be. `ch` counts in the names' own size. */
+  .tmb-wheel-menu[data-wheels="2"] .tmb-wheel-picker-window {
+    --around-name: calc(2 * var(--tmb-calendar-space) + var(--tmb-wheel-mark) + var(--tmb-calendar-space-small) + 1px);
+    --first: min(var(--tmb-wheel-first-name) * 1ch, var(--tmb-wheel-name-most));
+    --second: min(var(--tmb-wheel-second-name) * 1ch, var(--tmb-wheel-name-most));
+    --names: calc(var(--first) + var(--second) + 2 * var(--around-name));
+    --words: calc((var(--first) + var(--second) + var(--tmb-wheel-labels) * 1ch) * 0.75 / 0.8125 + 2.75rem);
+    --spare: max(0px, var(--words) - var(--names));
+    --first-spare: calc(var(--spare) / 2);
+    grid-template-columns: minmax(0, calc(var(--first) + var(--around-name) + var(--first-spare))) minmax(0, calc(var(--second) + var(--around-name) + var(--spare) - var(--first-spare)));
+    width: calc(max(var(--names), var(--words)) + 2px);
+    font-size: 0.8125rem;
+  }
+  /* With no room for both, the first takes no more than its names need, and the other the rest. */
+  @media (width < 48rem) {
+    .tmb-wheel-menu[data-wheels="2"] .tmb-wheel-picker-window {
+      --first-spare: 0px;
+    }
   }
   .tmb-wheel-menu[data-wheels="1"] .tmb-wheel-picker-window {
     grid-template-columns: minmax(0, 1fr);

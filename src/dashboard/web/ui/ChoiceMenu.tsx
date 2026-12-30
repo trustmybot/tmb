@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardE
 import { HoverHighlight } from './HoverHighlight.tsx';
 import { MenuMark } from './MenuMark.tsx';
 import { MenuArrow } from './MenuArrow.tsx';
+import { usePopoverPlace } from './usePopoverPlace.ts';
 import { opensWheel, WheelMenu } from './WheelMenu.tsx';
 
 export interface Choice {
@@ -83,12 +84,11 @@ function ChoiceList({ label, none, prompt, options, chosen, multi = false, defau
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  usePopoverPlace(open, trigger, () => menu.current);
   const role = multi ? 'menuitemcheckbox' : 'menuitemradio';
   const items = () => [...(root.current?.querySelectorAll<HTMLButtonElement>(`[role="${role}"]`) ?? [])];
   useEffect(() => {
     if (!open) return;
-    // A form's last fields sit low on the page, where the open menu would end under the dock.
-    menu.current?.scrollIntoView({ block: 'nearest' });
     (items().find((el) => el.getAttribute('aria-checked') === 'true') ?? items()[0])?.focus({ preventScroll: true });
     const closeOutside = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
@@ -143,7 +143,7 @@ function ChoiceList({ label, none, prompt, options, chosen, multi = false, defau
         aria-label={label}
         hidden={!open}
         onKeyDown={onMenuKey}
-        className="tmb-menu absolute top-full left-0 z-50 mt-1.5 max-h-[min(26rem,60vh)] w-full scroll-mb-(--tmb-dock-clearance) overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)"
+        className="tmb-menu tmb-popover left-0 z-50 w-full rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)"
       >
         {entries.length === 0 && <p className="tmb-menu-note">No values yet</p>}
         {entries.map((e) => (

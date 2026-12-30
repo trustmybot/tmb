@@ -224,7 +224,7 @@ describe("the Live page", () => {
   });
 
   test("the tile counts the tasks not in a pull request yet, leads to them on Tasks, and nothing names a feature branch", () => {
-    expect(text).toContain("1Tasks not in a pull request yet");
+    expect(text).toContain("1Tasks Not in a Pull Request Yet");
     expect(html).toContain('href="#/tasks?delivery=none"');
     expect(html).not.toMatch(/feature/i);
   });

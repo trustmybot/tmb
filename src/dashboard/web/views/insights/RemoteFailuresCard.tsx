@@ -81,7 +81,7 @@ export function RemoteFailureFigures({ model, initial = 'all' }: { model: Remote
   const [choice, setChoice] = useState(initial);
   return (
     <div className="space-y-3">
-      <div className="max-w-full overflow-x-auto p-1">
+      <div className="flex">
         <SegmentedControl label="Failed remote checks to count" segments={REMOTE_FAILURE_CHOICES} value={choice} onChange={setChoice} />
       </div>
       <RemoteFailureRates model={model} choice={choice} />

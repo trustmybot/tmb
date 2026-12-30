@@ -1,12 +1,12 @@
 // A button that opens a popover of wheel pickers, one per value to choose, each looping past both ends. While the popover
 // is open what is turned to is held: a click outside, Enter, its own button or the focus leaving it keeps the choice, and
 // Escape drops it. The popover stands under the button's left edge, or under its right edge when the window has no room
-// for that; it is placed as it opens and as the window is resized.
+// for that; it stands over the button when there is more room there.
 import { CheckIcon } from '@primer/octicons-react';
-import { type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from 'react';
 import { loopRows, WheelPicker, type WheelPickerItem, WheelPickerWindow } from './MonthYearWheelPicker.tsx';
 import { useLeaving, useOpened } from './useLeaving.ts';
-import { usePopoverLeft } from './usePopoverLeft.ts';
+import { usePopoverPlace } from './usePopoverPlace.ts';
 
 /** Whether a menu is a wheel picker: one choice among plain names. A `hint` makes it a list, and an empty one says that the option's kind is described though it is not. */
 export const opensWheel = (options: readonly { name: string; hint?: string }[], multi = false) => !multi && options.every(({ hint }) => hint === undefined);
@@ -18,6 +18,9 @@ export interface WheelMenuTrigger {
   onClick: () => void;
   onKeyDown: (e: KeyboardEvent) => void;
 }
+
+/** Stands between what each of several wheels is turned to, in the words under them. */
+export const BETWEEN_WORDS = ' · ';
 
 interface Opening {
   trigger: (control: WheelMenuTrigger) => ReactNode;
@@ -36,6 +39,8 @@ export interface Wheel {
   items: readonly WheelPickerItem[];
   at: number;
   onTurn: (index: number) => void;
+  /** The length of the longest name it can come to hold while the popover is open, which one of several wheels is made wide enough for. */
+  longestName?: number;
 }
 
 interface WheelsMenuProps extends Opening {
@@ -52,12 +57,19 @@ interface WheelsMenuProps extends Opening {
   onClose: (outcome: 'kept' | 'dropped') => void;
 }
 
+/** The lengths two wheels side by side, and the words under them, take their widths from in skin.css. */
+function widthsOf(wheels: readonly Wheel[] | undefined): Record<`--${string}`, number> {
+  if (wheels?.length !== 2) return {};
+  const [first, second] = wheels.map(({ label, longestName = 0 }) => Math.max(label.length, longestName));
+  return { '--tmb-wheel-first-name': first!, '--tmb-wheel-second-name': second!, '--tmb-wheel-labels': wheels.map(({ label }) => `${label}: `).join(BETWEEN_WORDS).length };
+}
+
 export function WheelsMenu({ name, wheels: read, words, longestWords, note, trigger: drawTrigger, startsOpen = false, shrinks = false, onOpen, onClose, attributes }: WheelsMenuProps) {
   const [open, setOpen] = useState(startsOpen);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = () => root.current?.querySelector<HTMLElement>('[role="dialog"]');
-  const left = usePopoverLeft(open, trigger, popover);
+  const left = usePopoverPlace(open, trigger, popover);
   const close = (outcome: 'kept' | 'dropped') => {
     onClose(outcome);
     setOpen(false);
@@ -74,11 +86,6 @@ export function WheelsMenu({ name, wheels: read, words, longestWords, note, trig
   if (!open) rowsAtOpening.current = null;
   else if (wheels) rowsAtOpening.current ??= loopRows(wheels.map(({ items }) => items.length));
   const rows = rowsAtOpening.current ?? undefined;
-  const isRead = wheels !== undefined;
-  useEffect(() => {
-    // A form's last fields sit low on the page, where the popover would end under the dock.
-    if (open) popover()?.scrollIntoView({ block: 'nearest' });
-  }, [open, isRead]);
 
   const onTriggerKey = (e: KeyboardEvent) => {
     if (open && e.key === 'Escape') {
@@ -91,7 +98,7 @@ export function WheelsMenu({ name, wheels: read, words, longestWords, note, trig
     setOpen(true);
   };
   return (
-    <div ref={root} className={`tmb-wheel-menu relative font-normal ${shrinks ? 'min-w-0' : 'shrink-0'}`} style={{ '--tmb-wheel-menu-left': `${left}px` } as CSSProperties} data-wheels={wheels?.length ?? 1} {...attributes}>
+    <div ref={root} className={`tmb-wheel-menu relative font-normal ${shrinks ? 'min-w-0' : 'shrink-0'}`} style={{ '--tmb-wheel-menu-left': `${left}px`, ...widthsOf(wheels) } as CSSProperties} data-wheels={wheels?.length ?? 1} {...attributes}>
       {drawTrigger({ ref: trigger, open, onClick: () => (open ? close('kept') : setOpen(true)), onKeyDown: onTriggerKey })}
       {open && (
         <WheelPickerWindow name={name} rows={rows} staysOnPress onEnter={() => closeToTrigger('kept')} onClose={() => closeToTrigger('dropped')}>

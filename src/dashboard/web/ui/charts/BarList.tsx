@@ -9,10 +9,12 @@ import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Ma
 import type { ChartLink } from './csv.ts';
 import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, type SeriesLook, svgId, AXIS_HEIGHT } from './series.ts';
 
-const ROW = 34;
 const BASIS_LINE = 14;
 const BAR_TOP = 16;
 const BAR_HEIGHT = 12;
+/** The space under an entry, clearly more than that between its name, its bar and its line of words. */
+const ENTRY_GAP = 16;
+const ROW = BAR_TOP + BAR_HEIGHT + ENTRY_GAP;
 const MARKER_OVERHANG = 3;
 const LABEL_GAP = 12;
 const WHISKER_LINE = 12;

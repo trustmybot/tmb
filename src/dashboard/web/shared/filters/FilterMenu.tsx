@@ -6,7 +6,7 @@ import { type ComponentProps, type MouseEvent, type ReactNode, useId, useState }
 import { ANY_VALUE, anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
 import { FILTER_MENU_WIDTH, IconMenu, IconTrigger, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu } from './useMenu.ts';
-import { HoverHighlight, MenuArrow, MenuMark, opensWheel, useOpened, usePopoverLeft, WheelMenu } from '../../ui/index.ts';
+import { HoverHighlight, MenuArrow, MenuMark, opensWheel, useOpened, usePopoverPlace, WheelMenu } from '../../ui/index.ts';
 
 const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
@@ -105,7 +105,7 @@ function FilterList({ field, options, chosen, onChange, iconOnly = false, starts
     setHeld(null);
   });
   const { open, toggle, root, trigger, menu, onTriggerKey, onMenuKey } = state;
-  const left = usePopoverLeft(open && !iconOnly, trigger, () => menu.current);
+  const left = usePopoverPlace(open && !iconOnly, trigger, () => menu.current);
   const id = useId();
   useOpened(open, onOpen);
   const tick = (value: string) => (e: MouseEvent<HTMLButtonElement>) => {

@@ -151,7 +151,7 @@ type Drawn = { prototype: { getBoundingClientRect(): unknown } };
 type EventOf = new (type: string, init: object) => unknown;
 const page = globalThis as unknown as Listened & { Element: Drawn; SVGElement: Drawn; MouseEvent: EventOf; KeyboardEvent: EventOf; MutationObserver: new (heard: (changes: { target: El }[]) => void) => { observe(target: unknown, options: object): void } };
 const WINDOW_PX = 900;
-const ROW_PX = 34;
+const ROW_PX = 44;
 
 async function rows(): Promise<RowsReport> {
   let scrolled = 0;

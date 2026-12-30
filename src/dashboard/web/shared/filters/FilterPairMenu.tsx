@@ -3,7 +3,7 @@
 // once. The popover holds the choice while it is open and applies it in one change.
 import { useState } from 'react';
 import type { Row } from '../../api/index.ts';
-import { type Wheel, WheelsMenu } from '../../ui/index.ts';
+import { BETWEEN_WORDS, type Wheel, WheelsMenu } from '../../ui/index.ts';
 import { ANY_VALUE, anyName, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
 import { chosenLook, filterName, Mark, markOf } from './FilterMenu.tsx';
 import { IconTrigger } from './IconMenu.tsx';
@@ -41,13 +41,17 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
     setDraft({});
   };
 
+  const unturned: FilterChoice = { ...choice, ...Object.fromEntries(fields.map(({ key }) => [key, []])) };
+  /** Of every name a wheel holds however the pair is turned, so that no turn changes its width. */
+  const longestNameOf = (field: FilterField) => Math.max(...[anyName(field), ...occurringOptions(rows, narrowing, unturned, field).map(({ name }) => name)].map((name) => name.length));
+
   const wheelOf = (field: FilterField): Wheel => {
     const options = occurringOptions(rows, narrowing, drafted, field);
     const chosen = valuesOf(field, drafted);
     const at = chosen.length === 1 ? 1 + options.findIndex(({ value }) => value === chosen[0]) : 0;
     const markFor = (value: string | null) => field.mark && <Mark>{markOf(field, value)}</Mark>;
     const items = [{ key: ANY_VALUE, label: anyName(field), mark: markFor(null), after: false }, ...options.map(({ value, name }) => ({ key: value, label: name, title: name, mark: markFor(value), after: false }))];
-    return { key: field.key, label: field.label, items, at, onTurn: (to) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value }) };
+    return { key: field.key, label: field.label, items, at, longestName: second && longestNameOf(field), onTurn: (to) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value }) };
   };
 
   const dialogName = second ? `Filter by ${wheelsName(fields).toLowerCase()}` : filterName(first);
@@ -65,7 +69,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
     <WheelsMenu
       name={dialogName}
       wheels={() => fields.map(wheelOf)}
-      words={fields.map((field) => `${field.label}: ${chosenName(field, valuesOf(field, drafted))}`).join(' · ')}
+      words={fields.map((field) => `${field.label}: ${chosenName(field, valuesOf(field, drafted))}`).join(BETWEEN_WORDS)}
       startsOpen={startsOpen}
       onOpen={onOpen}
       onClose={onClose}

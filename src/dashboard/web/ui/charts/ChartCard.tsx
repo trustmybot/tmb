@@ -8,6 +8,7 @@ import { HoverHighlight } from '../HoverHighlight.tsx';
 import { MoreCues, useOverflow } from '../MoreCue.tsx';
 import { type ChartLink, type ChartTable, csvFileName, downloadCsv, linkWords } from './csv.ts';
 import { ARIA_SORT, SortIcon } from '../SortIcon.tsx';
+import { usePopoverPlace } from '../usePopoverPlace.ts';
 import { type ColumnSort, figureColumns, nextSort, sortedPlaces } from './tableSort.ts';
 import { ColourMark, Legend, type LegendEntry } from './parts.tsx';
 
@@ -20,6 +21,9 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
   const [open, setOpen] = useState(false);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  usePopoverPlace(open, trigger, () => menu.current);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
@@ -38,11 +42,11 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
   };
   return (
     <div ref={root} className="relative">
-      <button type="button" data-hover-highlight-host="" className={buttonClass('invisible', 'small')} aria-label={`${title} options`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <button ref={trigger} type="button" data-hover-highlight-host="" className={buttonClass('invisible', 'small')} aria-label={`${title} options`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
         <KebabHorizontalIcon size={16} aria-hidden="true" />
         <HoverHighlight />
       </button>
-      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={`${title} options`} hidden={!open} className="tmb-menu absolute right-0 z-20 mt-1 w-48 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--tmb-shadow)">
+      <div ref={menu} id={id} role="menu" data-hover-highlight-host="rows" aria-label={`${title} options`} hidden={!open} className="tmb-menu tmb-popover right-0 z-20 w-48 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--tmb-shadow)">
         <button type="button" role="menuitem" data-hover-highlight-row="" data-action="toggle-view" className="tmb-menu-row cursor-pointer" onClick={choose(onToggle)}>
           {view === 'table' ? <GraphIcon size={16} aria-hidden="true" /> : <TableIcon size={16} aria-hidden="true" />}
           {view === 'table' ? 'View as chart' : 'View as table'}

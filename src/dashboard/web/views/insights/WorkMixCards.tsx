@@ -21,7 +21,7 @@ function LabelGroupControl({ scope }: { scope: InsightScope }) {
   const chosen = scope.labelGroup ?? read.labelGroup;
   const groups = [...new Set([...read.labelGroups, chosen])];
   return (
-    <div className="max-w-full overflow-x-auto p-1">
+    <div className="flex">
       <SegmentedControl label={byMeasure(scope.measure, { tokens: 'Tokens by label group', amount: 'Amount by label group' })} segments={groups.map((group) => ({ value: group, label: labelGroupName(group) }))} value={chosen} onChange={(group) => goQuery({ [LABEL_GROUP_PARAM]: group === read.labelGroup ? null : group })} />
     </div>
   );

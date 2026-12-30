@@ -28,8 +28,8 @@ export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useRem } from
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { popoverLeft } from './popoverAlign.ts';
-export { usePopoverLeft } from './usePopoverLeft.ts';
-export { opensWheel, type Wheel, WheelMenu, type WheelMenuTrigger, type WheelOption, WheelsMenu } from './WheelMenu.tsx';
+export { usePopoverPlace } from './usePopoverPlace.ts';
+export { BETWEEN_WORDS, opensWheel, type Wheel, WheelMenu, type WheelMenuTrigger, type WheelOption, WheelsMenu } from './WheelMenu.tsx';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
 export { ARIA_SORT, SortIcon } from './SortIcon.tsx';

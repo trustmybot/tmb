@@ -4,7 +4,7 @@ import { KebabHorizontalIcon, PlayIcon, SyncIcon } from '@primer/octicons-react'
 import { createContext, type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { type ActiveBuild, ApiError, buildActive, type GraphBuild, type GraphProblem, useGraphBuild } from '../../api/index.ts';
 import { Badge, Loading } from '../../shared/index.ts';
-import { Button, buttonClass, HoverHighlight, RelativeTime } from '../../ui/index.ts';
+import { Button, buttonClass, HoverHighlight, RelativeTime, usePopoverPlace } from '../../ui/index.ts';
 import { RebuildBadge } from './RebuildBadge.tsx';
 
 /**
@@ -71,6 +71,8 @@ export function IndexMenu({ repo, busy }: { repo: string | null; busy: boolean }
   const id = useId();
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  usePopoverPlace(open, trigger, () => menu.current);
   const build = useGraphBuild();
   const disabled = busy || build.isPending;
   useEffect(() => {
@@ -98,7 +100,7 @@ export function IndexMenu({ repo, busy }: { repo: string | null; busy: boolean }
         <KebabHorizontalIcon size={16} aria-hidden="true" />
         <HoverHighlight />
       </button>
-      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={MENU_LABEL} hidden={!open} onKeyDown={onMenuKey} className="tmb-menu absolute top-full right-0 z-50 mt-1.5 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)">
+      <div ref={menu} id={id} role="menu" data-hover-highlight-host="rows" aria-label={MENU_LABEL} hidden={!open} onKeyDown={onMenuKey} className="tmb-menu tmb-popover right-0 z-50 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)">
         <button
           type="button"
           role="menuitem"

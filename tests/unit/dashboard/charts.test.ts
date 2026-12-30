@@ -555,9 +555,9 @@ describe("a long BarList draws the rows near the window alone", () => {
     expect(top.keys).toEqual(expect.arrayContaining([...rowKeys(0, 27), "r999"]));
     expect(middle.keys).toEqual(expect.arrayContaining(["r0", ...rowKeys(500, 527), "r999"]));
     for (const drawn of [top, middle, diverging]) expect(drawn.keys.length).toBeLessThan(65);
-    expect([top.height, middle.height]).toEqual(["34000", "34000"]);
-    expect(diverging.height).toBe(String(1000 * 48 + 18));
-    expect(report.places).toEqual({ r0: "11", r100: "3411", r500: "17011", r999: String(999 * 34 + 11) });
+    expect([top.height, middle.height]).toEqual(["44000", "44000"]);
+    expect(diverging.height).toBe(String(1000 * 58 + 18));
+    expect(report.places).toEqual({ r0: "11", r100: "4411", r500: "22011", r999: String(999 * 44 + 11) });
   });
 
   test("the row with the focus keeps it wherever the page is, with its neighbours", () => {
