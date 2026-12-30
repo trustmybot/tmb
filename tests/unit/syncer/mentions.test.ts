@@ -56,6 +56,10 @@ describe("text in code is skipped, as GitHub skips it", () => {
     expect(mentionsAccount("run `notify` @bob", BOB)).toBe(true);
   });
 
+  test("an inline code span separates a word from a mention", () => {
+    expect(mentionsAccount("mail`inline`@bob", BOB)).toBe(true);
+  });
+
   test("a fenced code block, with backticks or tildes, an info string, or left open to the end", () => {
     expect(mentionsAccount("see:\n```\n@bob\n```\ndone", BOB)).toBe(false);
     expect(mentionsAccount("see:\n```sh\necho @bob\n```", BOB)).toBe(false);
@@ -84,6 +88,7 @@ describe("a fenced code block in a list item", () => {
     ["an item's later line", "1. one\n\n   ```\n   code\n\n   NAME\n   ```\n"],
     ["a nested item's later line", "- one\n  - two\n    ```\n    code\n\n    NAME\n    ```\n"],
     ["a line whose marker a tab follows", "-\t```\n\tcode\n\n\tNAME\n\t```\n"],
+    ["a space-indented marker with tab-indented content", " -  ```\n\tNAME\n\t```\n"],
   ])("opened on %s hides a name inside it and none after it", (_, block) => {
     expect(mentionsAccount(block.replace("NAME", "@bob"), BOB)).toBe(false);
     expect(mentionsAccount(`${block}@bob look`, BOB)).toBe(true);
