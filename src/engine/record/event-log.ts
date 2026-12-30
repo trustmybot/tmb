@@ -182,6 +182,15 @@ export class EventLog {
     return this.toNamedEvents(rows);
   }
 
+  /** Record IDs ordered by their append-only creation events. */
+  createdRecordIds(kind: RecordKind): string[] {
+    const stored = storedRecordKinds([kind]);
+    const marks = stored.map(() => "?").join(", ");
+    return this.db.query<{ id: string }, string[]>(
+      `SELECT record_id AS id FROM events WHERE type = 'created' AND record_kind IN (${marks}) ORDER BY events.id`,
+    ).all(...stored).map(({ id }) => id);
+  }
+
   /** The events with these ids, oldest first, each with the account named for it since. */
   eventsById(ids: readonly string[]): StoredEvent[] {
     const rows = this.db

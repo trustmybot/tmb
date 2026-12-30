@@ -5,7 +5,8 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
-import { docOf, IN_PROGRESS, type ReviewPick, type SpawnNamer, type TaskDoc } from "./common.ts";
+import { docOf, IN_PROGRESS, type ReviewPick, type TaskDoc } from "./common.ts";
+import { nameSpawn, type SpawnNamer } from "./spawn-name.ts";
 
 export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
@@ -183,14 +184,10 @@ function pushOf(task: Task): PushOutcome | null {
  * The brief with how its worker starts, while the task is in progress: the command `hostStart` builds
  * when the worker runs on another host, else the spawn name. A docs task is the planner's own, so no host is started for it.
  */
-export function withWorkerStart(brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: HostStart | null): TaskBrief {
-  if (hostStart === null || brief.state !== IN_PROGRESS || brief.worktree === null || brief.kind === DOCS) return withSpawnNames(brief, spawnName);
-  return { ...brief, startOn: hostStart(brief.startLine, brief.worktree) };
-}
-
-/** The brief with the worker's spawn name while the task is in progress; unchanged when the host names no start by a `task_name`. */
-export function withSpawnNames(brief: TaskBrief, spawnName: SpawnNamer | undefined): TaskBrief {
-  return spawnName === undefined || brief.state !== IN_PROGRESS ? brief : { ...brief, spawnName: spawnName("task", brief.id) };
+export function withWorkerStart(store: Store, brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: HostStart | null): TaskBrief {
+  if (brief.state !== IN_PROGRESS || brief.worktree === null || brief.kind === DOCS) return brief;
+  if (hostStart !== null) return { ...brief, startOn: hostStart(brief.startLine, brief.worktree) };
+  return spawnName === undefined ? brief : { ...brief, spawnName: nameSpawn(store, spawnName, { kind: "task", id: brief.id, title: brief.title }) };
 }
 
 export function briefOf(store: Store, task: Task, projectDir: string | null, tmbCommand?: readonly string[]): TaskBrief {

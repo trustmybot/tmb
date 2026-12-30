@@ -1,12 +1,12 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny or a held turn exit code 2 with the reason on stderr.
-import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, type SpawnNameKind, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import { botobPrompt, type HookReply, type HookRun, type Leftover } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { isUserChat, openCardsOf, readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
-import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, targetOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -29,9 +29,29 @@ const LISTED_SPAWN_NAMES = 5;
 
 /** The valid `task_name`s a denied spawn may use now, each with its title, or the line saying there are none. */
 function validSpawnNames(projectDir: string): string {
-  const candidates: SpawnCandidate[] = startableSpawns(projectDir, LISTED_SPAWN_NAMES);
+  const candidates = startableSpawns(projectDir, LISTED_SPAWN_NAMES, spawnNameOf);
   if (candidates.length === 0) return "No task waits for a worker and no task or feature branch waits for a review now.";
-  return `Valid task_name now: ${candidates.map((candidate) => `\`${spawnNameOf(candidate.kind, candidate.id)}\` (${candidate.title})`).join("; ")}.`;
+  return `Valid task_name now: ${candidates.map((candidate) => `\`${candidate.name}\` (${candidate.title})`).join("; ")}.`;
+}
+
+const spawnKind = (role: string): SpawnNameKind | null => role === "worker" ? "task" : role === "reviewer" ? "feature" : null;
+
+function spawnTarget(projectDir: string, kind: SpawnNameKind, name: string | undefined, historical = false): SpawnCandidate | null {
+  if (name === undefined) return null;
+  const opened = openProjectStore(projectDir, { create: false });
+  if (!opened.ok) return null;
+  const { store } = opened;
+  try {
+    return targetOfSpawnName(store, kind, name, historical);
+  } finally {
+    store.close();
+  }
+}
+
+function rolloutSpawn(transcript: string | undefined, agentId: string | undefined) {
+  const { agentPath, parentThreadId, threadId } = spawnOfRollout(transcript);
+  const conflicts = threadId !== null && threadId !== agentId;
+  return { conflicts, name: agentPath?.split("/").at(-1), parentHostSessionId: parentThreadId ?? undefined };
 }
 
 const folderOf = (input: JsonObject): string => stringField(input, "cwd") ?? process.cwd();
@@ -197,13 +217,15 @@ export class CodexHookTranslator {
     const local = run.localSession;
     const requestedModel = local !== undefined ? local.model : stringField(toolInput, SPAWN_FIELDS.model);
     const effort = local?.effort;
-    const name = stringField(toolInput, SPAWN_FIELDS.name);
-    const nameLine = name === undefined ? null : startLineOfSpawnName(name);
-    // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
-    const action = nameLine ?? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "";
+    const projectDir = projectDirOf(input);
+    const kind = spawnKind(role);
+    const spawn = kind === null ? undefined : spawnTarget(projectDir, kind, stringField(toolInput, SPAWN_FIELDS.name));
+    const action = spawn === undefined ? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "" :
+      spawn === null ? "" : `${spawn.kind === "task" ? "task_id" : "feature"}=${spawn.id}`;
     const answer = decide({
       ...eventOf(input, "before-agent-start", action, role),
       runner: role,
+      ...(spawn === undefined ? {} : { spawn }),
       ...(requestedModel === undefined ? {} : { requestedModel }),
       ...(effort === undefined ? {} : { effort }),
     });
@@ -249,8 +271,14 @@ export class CodexHookTranslator {
    * its role open only that binding tells its stop which run to end. Codex takes no answer.
    */
   private subagentStart(input: JsonObject): string {
-    if (stringField(input, "agent_type") === undefined || hostAgentIdOf(input) === undefined) return "";
-    decide({ ...eventOf(input, "agent-tool-call", "SubagentStart"), started: true });
+    const role = stringField(input, "agent_type");
+    const agentId = hostAgentIdOf(input);
+    if (role === undefined || agentId === undefined) return "";
+    const kind = spawnKind(role);
+    const { conflicts, name, parentHostSessionId } = rolloutSpawn(stringField(input, "transcript_path"), agentId);
+    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, true);
+    if (conflicts || (name !== undefined && spawn === null)) return "";
+    decide({ ...eventOf(input, "agent-tool-call", "SubagentStart"), started: true, parentHostSessionId, ...(spawn === undefined ? {} : { spawn }) });
     return "";
   }
 
@@ -270,13 +298,14 @@ export class CodexHookTranslator {
     const effort = local?.effort ?? readEffort;
     const provider = local !== undefined ? LOCAL_PROVIDER : readProvider;
     const billing = local !== undefined ? null : readBilling;
-    const { agentPath, parentThreadId } = spawnOfRollout(transcript);
-    const name = agentPath?.split("/").at(-1);
-    const prompt = name === undefined ? null : startLineOfSpawnName(name);
+    const kind = spawnKind(role);
+    const { conflicts, name, parentHostSessionId } = rolloutSpawn(transcript, hostAgentIdOf(input));
+    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, true);
+    if (conflicts || (name !== undefined && spawn === null)) return "";
     decide({
       ...eventOf(input, "after-agent-stop", role),
-      ...(parentThreadId === null ? {} : { parentHostSessionId: parentThreadId }),
-      ...(prompt === null ? {} : { prompt }),
+      parentHostSessionId,
+      ...(spawn === undefined ? {} : { spawn }),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),

@@ -43,6 +43,24 @@ describe("hook pre-tool-use", () => {
     expect(JSON.parse(recorded!.event)).toEqual({ type: "before-agent-start", role: "worker", action: "fix the bug" });
   });
 
+  test("a prepared work title appears in a denied Claude Agent start without its record ID", () => {
+    createRecord();
+    const title = "Show work titles";
+    const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+    const opened = openRecord({}, project);
+    let taskId: string;
+    try {
+      const issueId = opened.store.createIssue(planner, { title });
+      taskId = opened.store.appendTask(planner, { issueId, title, state: "in_progress" });
+    } finally {
+      opened.store.close();
+    }
+    const { hookSpecificOutput } = JSON.parse(preToolUse("Agent", { subagent_type: "worker", description: title, prompt: `task_id=${taskId}\n${title}` }));
+    expect(hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(hookSpecificOutput.permissionDecisionReason).toContain(title);
+    expect(hookSpecificOutput.permissionDecisionReason).not.toContain(taskId);
+  });
+
   test("takes the role from agent_type inside a subagent, and records under it and the host", () => {
     createRecord();
     expect(preToolUse("mcp__tmb__task_brief", { id: "t-1" }, { agent_id: "a1", agent_type: "worker" })).toBe("");
@@ -151,7 +169,7 @@ describe("hook pre-tool-use", () => {
       expect(output).toEqual({
         hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.any(String) },
       });
-      expect(output.hookSpecificOutput.permissionDecisionReason).toContain(b.id);
+      expect(output.hookSpecificOutput.permissionDecisionReason).toContain("worktree for “b”");
       expect(JSON.parse(gateDecisions()[0]!.event)).toMatchObject({ type: "worker-in-folder", task: a.id, closing: true });
     });
 
@@ -164,7 +182,7 @@ describe("hook pre-tool-use", () => {
       expect(close({})).toBe("");
       expect(gateDecisions()).toEqual([]);
       const output = JSON.parse(close({ agent_type: "worker" }));
-      expect(output.hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining(b.id) });
+      expect(output.hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("worktree for “b”") });
       const [decision] = gateDecisions();
       expect(JSON.parse(decision!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, closing: true });
       expect(decision!.createdBy).toMatchObject({ kind: "agent", role: "worker", host: "claude-code" });
@@ -294,25 +312,28 @@ describe("hook subagent-stop", () => {
     expect(adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project }), ATTENDED)).toBe("");
   });
 
-  test("passes the transcript's first prompt on the stop, so the run of the task it names ends while another worker's stays open", () => {
+  test("uses the prompt to stop the correct worker when Claude receives identical Agent descriptions", () => {
     createRecord();
     const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
     const opened = openRecord({}, project);
     const [first, second] = (() => {
       try {
         const issueId = opened.store.createIssue(planner, { title: "goal" });
-        const task = () => opened.store.appendTask(planner, { issueId, title: "task", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) });
+        const task = () => opened.store.appendTask(planner, { issueId, title: "Show work titles", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) });
         return [task(), task()];
       } finally {
         opened.store.close();
       }
     })();
-    for (const taskId of [first, second]) expect(preToolUse("Agent", { subagent_type: "worker", prompt: `task_id=${taskId}` })).toBe("");
+    const description = "Show work titles";
+    for (const taskId of [first, second]) {
+      expect(preToolUse("Agent", { description, subagent_type: "worker", prompt: `task_id=${taskId}\n${description}` })).toBe("");
+    }
     const transcript = path.join(project, "agent.jsonl");
     writeFileSync(
       transcript,
       [
-        JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: `Carry out the task.\ntask_id=${second}` }] } }),
+        JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: `task_id=${second}\n${description}` }] } }),
         JSON.stringify({ type: "user", message: { role: "user", content: `task_id=${first}` } }),
       ].join("\n"),
     );

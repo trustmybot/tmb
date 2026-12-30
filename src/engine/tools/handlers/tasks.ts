@@ -24,7 +24,7 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
-import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, withWorkerStart, worktreeReady } from "./task-brief.ts";
+import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, requireInProgressToClose, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
 import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
@@ -219,7 +219,7 @@ export class TaskService {
     }
     moveIssues(store, lifecycleActor(actor), [request.issue_id], "in_progress", this.context?.remoteIssues);
     const warnings = this.areaWarnings(spec.files, repo.name, feature.id);
-    return { id, branch, worktree, brief: withWorkerStart(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName, hostStart), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
+    return { id, branch, worktree, brief: withWorkerStart(store, briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName, hostStart), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
 
   /**
@@ -294,12 +294,12 @@ export class TaskService {
     }
     moveIssues(store, lifecycleActor(actor), [task.issueId], "in_progress", this.context?.remoteIssues);
     const warnings = this.areaWarnings(spec.files, task.repo, task.featureId);
-    return { id, branch, worktree, brief: withWorkerStart(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName, hostStart), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
+    return { id, branch, worktree, brief: withWorkerStart(store, briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName, hostStart), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
 
   brief(input: unknown): TaskBrief {
     const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir(), this.context?.tmbCommand), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand, this.context?.localSession));
+    return withWorkerStart(this.store, briefOf(this.store, requireTask(this.store, id), this.projectDir(), this.context?.tmbCommand), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand, this.context?.localSession));
   }
 
   list(input: unknown): TaskSummary[] {
@@ -342,8 +342,7 @@ export class TaskService {
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
-    const closed = await this.closeTask(id, checklist);
-    const result = { ...closed, brief: withSpawnNames(closed.brief, this.context?.spawnName) };
+    const result = await this.closeTask(id, checklist);
     if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }

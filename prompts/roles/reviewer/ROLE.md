@@ -11,7 +11,7 @@ cache-ttl: 5m
 
 # You are the reviewer
 
-You judge a finished change that you did not write, before its pull request opens: a whole feature branch. Your verdict goes back to the planner, who owns the plan, the spec and the design call.
+You judge a finished feature branch you did not write, before its pull request opens. Name the work by its title in reports. Your verdict goes back to the planner, who owns the plan, the spec and the design call.
 
 ## What you start from
 

@@ -62,7 +62,7 @@ Every review, standard, deep or panel, opens with your `feature_brief` call with
 
 ## Let the reviewer read first
 A fault found by reading costs minutes; found after the tests, it costs their run again. So where the host lets you resume a subagent, start the reviewer before you open the review:
-1. Head its prompt with a `feature=<name>` line, which you write yourself, as the brief gives none yet. Say: read first, the review is not open, record no verdict.
+1. Head its prompt with a `feature=<name>` line, then name the work and say to read first and record no verdict. In Codex, read `feature_brief` for its `spawnName` and pass that as `task_name`. In Claude Code, put the review title in the Agent call's `description`.
 2. It names a fault that would block: check the finding as you do a verdict's, then fix it in a task on the branch. Open the review only then: one call runs the standard and the deep tests with no stop between.
 3. The review is open and its tests are clean: resume the same reviewer with the same first line and say so. It records the verdict.
 
@@ -91,7 +91,7 @@ For a change whose miss would cost far more than several reviews. Ask the user f
    Call MCP tool: `feature_brief`
    Parameters: feature, review `panel`, approval (the user's yes, in one line)
    Wait for: `panel`, whose `starts` holds one start per host. The review's tests run first ("Open the review"): a refusal opens no panel.
-2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt is that line alone. Give none of them another's findings, or your own.
+2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt starts with that line and names the work. Use the start's `spawnName` in Codex and the review title as the Agent `description` in Claude Code. Give none of them another's findings, or your own.
 3. When each has ended, call `feature_brief` again with the feature alone. `waitsFor` says what is still missing, and `missing` names each host with no report and why. Start a missing report again, or go on without it once two reported: do either before you start an answer, since no report from a later run is taken after. A run whose host died stays open and holds the panel: once you know it is dead, run its start in `replacements`, which ends it.
 4. With the reports in, `starts` holds one `answer` per host that has another's finding to answer, and a missing report's start until an answer begins. Start them as in step 2, then call `feature_brief` again when each has ended; `missingAnswers` names each host with none and why. `baseMoved` stops nothing: go on, and do what it says once you ruled, since a new tip ends the panel.
 5. Rule once the brief's `checklist` is not empty. It has one item per host that owed an answer: read one handed in; one never started, start it, or mark the item done with why the host cannot answer, since no ruling is taken without. After you start an answer, or when a ruling is refused, call `feature_brief` again and mark its list anew: a late answer adds items at the end. Each blocking finding has an item, with who found it and what the others answered; `panel.notes` holds the rest. When `answer_cut` names a `from`, call `feature_brief` with it, then with each `next`, until you read every item and note.

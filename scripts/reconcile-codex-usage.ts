@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { startLineOfSpawnName } from "../src/adapters/codex/host.ts";
+import { targetOfSpawnName } from "../src/adapters/codex/host.ts";
 import { readingOfRollout } from "../src/adapters/codex/rollout.ts";
 import { openProjectStore, projectDbPath, SCHEMA_VERSION, Store, type ModelUsage } from "../src/engine/index.ts";
 
@@ -52,18 +52,18 @@ export function reconcile(store: Store, entries: (Evidence | Error)[], apply: bo
       const session = store.sessionOf("codex", parent);
       if (!session || id === parent) return reject("no matching parent session");
       const name = agentPath?.split("/").at(-1);
-      if (!agentPath?.startsWith("/root/") || !name || !startLineOfSpawnName(name)) return reject("invalid spawn name");
-      const line = startLineOfSpawnName(name)!;
-      const [key, target] = line.split("=");
-      const expectedRole = key === "task_id" ? "worker" : "reviewer";
+      if (!agentPath?.startsWith("/root/") || !name) return reject("invalid spawn name");
+      const target = targetOfSpawnName(store, "task", name, true) ?? targetOfSpawnName(store, "feature", name, true);
+      if (target === null) return reject("invalid spawn name");
+      const expectedRole = target.kind === "task" ? "worker" : "reviewer";
       if (role !== null && role !== expectedRole) return reject("role mismatch");
       const candidates = [];
       for (let offset = 0; ; offset += 200) {
         const page = store.pageRuns({ role: expectedRole, state: "ended", limit: 200, offset });
         candidates.push(...page.runs.filter((run) => {
           if (run.sessionId !== session.id || run.createdBy.kind !== "agent" || run.createdBy.host !== "codex" || run.stopCause === "not_started") return false;
-          if (key === "task_id" || key === "review_task") return run.taskId === target && run.featureId === null;
-          return key === "feature" && run.featureId === target && run.taskId === null;
+          if (target.kind === "task") return run.taskId === target.id && run.featureId === null;
+          return run.featureId === target.id && run.taskId === null;
         }));
         if (offset + 200 >= page.total) break;
       }

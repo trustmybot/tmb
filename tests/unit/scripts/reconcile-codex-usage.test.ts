@@ -22,9 +22,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function rollout(id: string, parent?: string, task?: string) {
+function rollout(id: string, parent?: string, task?: string, name = "task_" + task?.toLowerCase()) {
   const file = path.join(dir, id + ".jsonl");
-  const payload = parent ? { id, source: { subagent: { thread_spawn: { parent_thread_id: parent, agent_path: "/root/task_" + task?.toLowerCase(), agent_role: "worker" } } } } : { id, source: "cli" };
+  const payload = parent ? { id, source: { subagent: { thread_spawn: { parent_thread_id: parent, agent_path: `/root/${name}`, agent_role: "worker" } } } } : { id, source: "cli" };
   writeFileSync(file, [
     { type: "session_meta", payload },
     { type: "turn_context", payload: { model: "test-model" } },
@@ -44,7 +44,7 @@ test("preview and apply repair only named workers and retain run states on repea
   const session = store.openSession({ host: "codex", hostSessionId: "parent", role: "planner" });
   const a = taskRun(session);
   const b = taskRun(session);
-  const entries = [rollout("a", "parent", a.taskId), rollout("b", "parent", b.taskId)];
+  const entries = [rollout("a", "parent", a.taskId), rollout("b", "parent", b.taskId, "work_task_2")];
   const before = store.getRun(a.runId);
   expect(reconcile(store, entries, false).map((r) => r.target)).toEqual([a.runId, b.runId]);
   expect(store.getRun(a.runId)).toEqual(before);

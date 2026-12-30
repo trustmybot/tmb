@@ -116,7 +116,11 @@ export function stalledRunsPart(store: Store, now: Date, source?: ActivitySource
   try {
     const runLines = stalledRuns(store, now, source)
       .filter((stalled) => stalled.judgment !== "slow")
-      .map((stalled) => `- ${runText(stalled.run)}; ${judgmentText(stalled)}`);
+      .map((stalled) => {
+        const { role, taskId, featureId } = stalled.run;
+        const title = taskId !== null ? store.getTask(taskId)?.title : featureId !== null ? store.getFeature(featureId)?.name : undefined;
+        return `- ${role} run${title === undefined ? "" : ` for “${title}”`}, ${judgmentText(stalled)}`;
+      });
     return (max) => {
       if (runLines.length === 0) return "";
       const lines = runLines.slice(0, max);

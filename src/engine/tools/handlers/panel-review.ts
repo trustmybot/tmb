@@ -1,3 +1,4 @@
+import { nameSpawn } from "./spawn-name.ts";
 // A panel review of a feature branch: one reviewer on each host set up judges the whole branch at one tip without
 // seeing the others' reports, then each answers what the others found, in a new run, and the planner rules: its
 // verdict is the branch's. Which part a reviewer has follows from the record, never from its word or its prompt.
@@ -387,7 +388,7 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
     const folder = reviewWorktreePath(context.projectDir, feature, host);
     return existsSync(folder) ? folder : folderOf(host);
   };
-  const spawnName = context.spawnName === undefined ? {} : { spawnName: context.spawnName("feature", feature.id) };
+  const spawnName = context.spawnName === undefined ? {} : { spawnName: nameSpawn(store, context.spawnName, { kind: "feature", id: feature.id, title: feature.name }) };
   // A subagent has its session's sign-in, so a reviewer the user's own API key pays for starts by command here too.
   const paidByKey = readSettings(store).role_models?.[actor.host]?.[REVIEWER]?.billing !== undefined;
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart =>

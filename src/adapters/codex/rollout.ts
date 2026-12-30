@@ -286,8 +286,8 @@ export function isUserChat(file: string | undefined): boolean {
 }
 
 /** The spawn name and parent thread recorded in a subagent's session metadata. */
-export function spawnOfRollout(file: string | undefined): { agentPath: string | null; parentThreadId: string | null } {
-  const missing = { agentPath: null, parentThreadId: null };
+export function spawnOfRollout(file: string | undefined): { agentPath: string | null; parentThreadId: string | null; threadId: string | null } {
+  const missing = { agentPath: null, parentThreadId: null, threadId: null };
   if (!file) return missing;
   try {
     for (const line of readFileSync(file, "utf8").split("\n")) {
@@ -297,7 +297,7 @@ export function spawnOfRollout(file: string | undefined): { agentPath: string | 
       const source = entry.payload.source;
       if (!isObject(source) || !isObject(source.subagent) || !isObject(source.subagent.thread_spawn)) return missing;
       const spawn = source.subagent.thread_spawn;
-      return { agentPath: text(spawn.agent_path), parentThreadId: text(spawn.parent_thread_id) };
+      return { agentPath: text(spawn.agent_path), parentThreadId: text(spawn.parent_thread_id), threadId: text(entry.payload.id) };
     }
   } catch {}
   return missing;

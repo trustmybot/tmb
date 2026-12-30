@@ -19,6 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { ReviewBaseRule } from "./review-base.ts";
+import { nameSpawn } from "./spawn-name.ts";
 import { checksOf, docReviewOf, docsOnlyAt, featureBriefOf, heldBaseOf, holdsOwnCommit, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
@@ -173,12 +174,15 @@ export class FeatureReviewService {
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, this.baseRule, dir, panelStateOf(store, found, panel), undefined, reading) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: null, projectFolder: null };
     }
     const { open, tests } = testsOf(panel === null ? strategy : PANEL_REVIEW);
+    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
+    const namer = this.context.spawnName;
+    const spawn = hostStart !== null || namer === undefined || !takesReview(found)
+      ? {} : { spawnName: nameSpawn(store, namer, { kind: "feature", id: found.id, title: found.name }) };
     if (panel !== null) return this.panelBrief(found, open ? brief : unopened(brief), panel, open, tests, reading);
     if (!open && takesReview(found)) {
       const range = reviewRangeOf(featureRepo, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
-      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, reviewRange: range, ...NOTHING_TO_REVIEW };
+      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, reviewRange: range, ...NOTHING_TO_REVIEW, ...spawn };
     }
-    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
@@ -187,11 +191,7 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, found);
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
-    const spawnName = this.context.spawnName;
-    const start =
-      hostStart === null
-        ? spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }
-        : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) };
+    const start = hostStart !== null && review !== null ? { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) } : spawn;
     return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 

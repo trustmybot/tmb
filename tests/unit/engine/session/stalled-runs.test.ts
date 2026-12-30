@@ -170,15 +170,15 @@ describe("the planner's session start", () => {
     const normal = open(5, "normal");
     const unknown = open(200, null);
     const text = told((_host, { hostAgentId }) => new Date(Date.now() - (hostAgentId === "slow" ? 1 : 90) * MINUTE));
-    expect(text).toContain(`\n\n${HEADING}\n\n- run ${quiet} (worker); quiet, last active `);
-    expect(text).toContain(`\n- run ${unknown} (worker); unknown: its host cannot tell when it was last active`);
-    for (const run of [slow, normal]) expect(text).not.toContain(run);
+    expect(text).toContain(`\n\n${HEADING}\n\n- worker run, quiet, last active `);
+    expect(text).toContain("\n- worker run, unknown: its host cannot tell when it was last active");
+    for (const run of [quiet, slow, normal, unknown]) expect(text).not.toContain(run);
   });
 
   test("lists at most five, then a count", () => {
     for (let count = 0; count < STALLED_RUNS_MAX + 2; count++) open(200);
     const text = told();
-    expect(text.split("\n").filter((line) => line.startsWith("- run "))).toHaveLength(5);
+    expect(text.split("\n").filter((line) => line.startsWith("- worker run"))).toHaveLength(5);
     expect(text).toContain("- …and 2 more; run_list with state stale shows them all.");
   });
 
@@ -188,7 +188,7 @@ describe("the planner's session start", () => {
     for (let count = 0; count < issues; count++) store.createIssue(actor, { title: `Issue ${count}` });
     for (let count = 0; count < stalled; count++) open(200);
     const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
-    const listed = (text: string) => ["Issue ", "run "].map((kind) => text.split("\n").filter((line) => line.startsWith("- ") && line.includes(kind) && !line.startsWith("- …")).length);
+    const listed = (text: string) => ["Issue ", "worker run"].map((kind) => text.split("\n").filter((line) => line.startsWith("- ") && line.includes(kind) && !line.startsWith("- …")).length);
     let text = fittedTo();
     expect(listed(text)).toEqual([20, 5]);
     // Each budget is one character short of the text before it, so the next size is the first that fits.
@@ -205,7 +205,7 @@ describe("the planner's session start", () => {
     const issue = store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "Export", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
     store.pendingChanges.keep({ kind: "human" }, { issueId: issue, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state: "waiting", why: null, theirs: null });
     const runs = Array.from({ length: 3 }, (_, index) => open(200 - index));
-    const lines = runs.map((run) => `- run ${run} (worker); unknown: its host cannot tell when it was last active`);
+    const lines = runs.map(() => "- worker run, unknown: its host cannot tell when it was last active");
     const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
     const part = (shown: number) => [HEADING, "", ...lines.slice(0, shown), ...(shown === lines.length ? [] : [`- …and ${lines.length - shown} more; run_list with state stale shows them all.`])].join("\n");
     const isCut = (text: string) => text.includes("…cut to fit");

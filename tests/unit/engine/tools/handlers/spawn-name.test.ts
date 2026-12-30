@@ -1,8 +1,8 @@
 // A host that names a subagent's start by a plain `task_name` (Codex) gets that name in the briefs the
 // planner starts from; any other host gets none. Runs against a real git repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import { withSpawnNames, type TaskBrief } from "../../../../../src/engine/tools/handlers/task-brief.ts";
+import { type SpawnNamer, OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { withWorkerStart, type TaskBrief } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { FEATURE, PLANNER, WORKER, commitWork, context, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
@@ -11,14 +11,14 @@ setDefaultTimeout(30_000);
 
 useTaskProject();
 
-const spawnName = (kind: string, id: string) => `${kind}_${id.toLowerCase()}`;
+const spawnName: SpawnNamer = (kind, title, number) => `${kind}_${title}_${number}`;
 const hostContext = () => ({ ...context(), spawnName });
 
 describe("task_start and task_brief", () => {
   test("on a host that names starts, the brief carries the exact spawn name of the worker", () => {
     const started = taskStart(store, PLANNER, spec(), hostContext());
-    expect(started.brief.spawnName).toBe(`task_${started.id.toLowerCase()}`);
-    expect(taskBrief(store, WORKER, { id: started.id }, hostContext()).spawnName).toBe(`task_${started.id.toLowerCase()}`);
+    expect(started.brief.spawnName).toBe(`task_${started.brief.title}_1`);
+    expect(taskBrief(store, WORKER, { id: started.id }, hostContext()).spawnName).toBe(`task_${started.brief.title}_1`);
   });
 
   test("on any other host the brief has no spawn name", () => {
@@ -35,12 +35,12 @@ describe("task_start and task_brief", () => {
   });
 });
 
-describe("withSpawnNames", () => {
+describe("withWorkerStart", () => {
   const brief = (fields: Partial<TaskBrief>) => ({ id: "01MAB0000000000000000000AB", state: "in_review", ...fields }) as TaskBrief;
 
   test("without a namer the brief is returned as it is", () => {
     const given = brief({});
-    expect(withSpawnNames(given, undefined)).toBe(given);
+    expect(withWorkerStart(store, given, undefined, null)).toBe(given);
   });
 });
 
@@ -51,10 +51,10 @@ describe("feature_brief", () => {
     await taskClose(store, WORKER, allDone(store, started.id), context());
   }
 
-  test("on a host that names starts, carries the reviewer's spawn name by the feature's record id", async () => {
+  test("on a host that names starts, carries the reviewer's spawn name from the feature branch", async () => {
     await landed();
     const brief = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, hostContext())) as FeatureBrief;
-    expect(brief.spawnName).toBe(`feature_${store.findFeature(FEATURE)!.id.toLowerCase()}`);
+    expect(brief.spawnName).toBe("feature_feat/goal_1");
   });
 
   test("on any other host it carries none", async () => {

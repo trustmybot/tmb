@@ -74,7 +74,8 @@ describe("hook session-start", () => {
   test("tells the planner how one Agent start names another model or effort", () => {
     wireRoleHook();
     const context = sessionStartContext(false);
-    expect(context).toContain(`${HOST_NOTE_HEADING}\n\n${START_ON_ANOTHER_MODEL}`);
+    expect(context).toContain(`${HOST_NOTE_HEADING}\n\nFor worker and reviewer Agent calls, put the work title in description.`);
+    expect(context).toContain(START_ON_ANOTHER_MODEL);
     expect(START_ON_ANOTHER_MODEL).toContain("`model`");
     expect(START_ON_ANOTHER_MODEL).toContain("`effort`");
     expect(START_ON_ANOTHER_MODEL).toContain("Agent tool call");

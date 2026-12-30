@@ -16,7 +16,7 @@ import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
-import { appendOpenTask } from "./task-fixtures.ts";
+import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "./task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -88,10 +88,14 @@ const CODEX: Host = {
     { timestamp: AT, type: "response_item", payload: { type: "custom_tool_call", call_id: "c-1", name: "exec", input: "" } },
     { timestamp: AT, type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c-1", output: "ok" } },
   ],
-  subagent: (task, file) => [
-    ["pre-tool-use", { session_id: SESSION, cwd: project, tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, model: "gpt-6-luna", message: "" } }],
-    ["subagent-stop", { session_id: SESSION, cwd: project, agent_id: SUBAGENT, agent_type: "worker", agent_transcript_path: file }],
-  ],
+  subagent: (task, file) => {
+    const taskName = withStore((store) => codexWorkerName(store, task));
+    return [
+      ["pre-tool-use", { session_id: SESSION, cwd: project, tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: taskName, model: "gpt-6-luna", message: "" } }],
+      ["subagent-start", { session_id: SESSION, cwd: project, agent_id: SUBAGENT, agent_type: "worker", transcript_path: codexWorkerRollout(project, taskName, SUBAGENT, SESSION) }],
+      ["subagent-stop", { session_id: SESSION, cwd: project, agent_id: SUBAGENT, agent_type: "worker", agent_transcript_path: file }],
+    ];
+  },
   claim: (prompt, file) => [
     ["session-start", main("SessionStart", file, { model: "gpt-6-luna", permission_mode: "default", source: "startup" })],
     ["user-prompt-submit", main("UserPromptSubmit", path.join(project, "not-yet.jsonl"), { turn_id: "t-1", model: "gpt-6-luna", permission_mode: "default", prompt })],

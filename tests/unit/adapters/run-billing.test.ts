@@ -15,7 +15,7 @@ import { hostRunLines, hostRunSession } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, createRecord, project, useTempProject } from "./claude-code/hook-fixture.ts";
-import { appendOpenTask } from "./task-fixtures.ts";
+import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "./task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -49,7 +49,11 @@ const tokens = (output: number) => ({ type: "event_msg", payload: { type: "token
 
 /** Starts a worker as a subagent of the main session of `host`, with the hook that host raises. */
 function startWorker(host: HostAdapter, task: string): void {
-  if (host === codex) raise(host, "pre-tool-use", "PreToolUse", { tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "" } });
+  if (host === codex) {
+    const taskName = withStore((store) => codexWorkerName(store, task));
+    raise(host, "pre-tool-use", "PreToolUse", { tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: taskName, message: "" } });
+    raise(host, "subagent-start", "SubagentStart", { agent_type: "worker", agent_id: "agent-1", transcript_path: codexWorkerRollout(project, taskName, "agent-1", SESSION) });
+  }
   else raise(host, "pre-tool-use", "PreToolUse", { tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: `task_id=${task}` } });
 }
 const stopWorker = (host: HostAdapter, file: string) => raise(host, "subagent-stop", "SubagentStop", { agent_id: "agent-1", agent_type: "worker", agent_transcript_path: file });

@@ -1,10 +1,7 @@
 // The starts a planner may name when its spawn was denied: what the gate would let start now.
-import { featureBriefOf, panelWaitsAt, takesReview, worktreeReady } from "../tools/handlers/index.ts";
+import { featureBriefOf, nameSpawn, panelWaitsAt, type SpawnCandidate, type SpawnNamer, takesReview, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { type Feature, IN_PROGRESS, type Store } from "../record/index.ts";
-
-/** What a start may name: a task for a worker, a feature branch for a reviewer, with the title the record gives it. */
-export type SpawnCandidate = { kind: "task" | "feature"; id: string; title: string };
 
 /**
  * The brief of a feature branch that waits for a review, null for one that does not. It waits when it takes a review and
@@ -26,7 +23,9 @@ export const waitsForReview = (store: Store, projectDir: string, feature: Featur
  * and no open worker run, then feature branches that wait for a review. Empty when the record cannot be
  * read. Never throws.
  */
-export function startableSpawns(projectDir: string, limit: number): SpawnCandidate[] {
+export function startableSpawns(projectDir: string, limit: number): SpawnCandidate[];
+export function startableSpawns(projectDir: string, limit: number, namer: SpawnNamer): (SpawnCandidate & { name: string })[];
+export function startableSpawns(projectDir: string, limit: number, namer?: SpawnNamer): SpawnCandidate[] {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return [];
   const { store } = opened;
@@ -41,7 +40,7 @@ export function startableSpawns(projectDir: string, limit: number): SpawnCandida
       if (store.openRuns("reviewer").some((run) => run.featureId === feature.id) || store.questions.shownOn({ featureId: feature.id }) !== null) continue;
       found.push({ kind: "feature", id: feature.id, title: feature.name });
     }
-    return found.slice(0, limit);
+    return found.slice(0, limit).map((candidate) => namer === undefined ? candidate : { ...candidate, name: nameSpawn(store, namer, candidate) });
   } catch {
     return [];
   } finally {

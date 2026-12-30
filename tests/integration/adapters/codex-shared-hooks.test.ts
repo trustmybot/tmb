@@ -86,7 +86,7 @@ async function sessionAndSpawn(): Promise<string[]> {
   const worktree = path.join(project, ".tmb", "worktrees", "a");
   mkdirSync(worktree, { recursive: true });
   const task = withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
-  const spawned = await deliver("PreToolUse", { turn_id: "t1", tool_name: "collaborationspawn_agent", tool_use_id: "call-1", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" } });
+  const spawned = await deliver("PreToolUse", { turn_id: "t1", tool_name: "collaborationspawn_agent", tool_use_id: "call-1", tool_input: { agent_type: "worker", task_name: "work_task_1", message: "gAAAAA" } });
   expect(spawned.map(({ status, stdout, stderr }) => ({ status, stdout, stderr }))).toEqual(spawned.map(() => ({ status: 0, stdout: "", stderr: "" })));
   expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
   expect(withStore((store) => gateDecisionsOf(store).filter((decision) => decision.event.includes("before-agent-start")))).toHaveLength(1);

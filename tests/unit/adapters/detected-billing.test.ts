@@ -16,7 +16,7 @@ import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, createRecord, project, useTempProject } from "./claude-code/hook-fixture.ts";
-import { appendOpenTask } from "./task-fixtures.ts";
+import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "./task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -60,8 +60,12 @@ const tokens = (rate_limits: unknown, info: unknown = TOTAL) => ({ type: "event_
 const PLAN = { plan_type: "made-up-plan" };
 const NO_PLAN = { plan_type: null };
 
-function startWorker(host: HostAdapter, task: string): void {
-  if (host === codex) raise(host, "pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "" } });
+function startWorker(host: HostAdapter, task: string, agentId = `agent-${agents + 1}`): void {
+  if (host === codex) {
+    const taskName = withStore((store) => codexWorkerName(store, task));
+    raise(host, "pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: taskName, message: "" } });
+    raise(host, "subagent-start", { hook_event_name: "SubagentStart", agent_type: "worker", agent_id: agentId, transcript_path: codexWorkerRollout(project, taskName, agentId, SESSION) });
+  }
   else raise(host, "pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: `task_id=${task}` } });
 }
 let agents = 0;
@@ -261,7 +265,7 @@ describe("a billing or a model of tmb's own start wins", () => {
       const fields = { transcript_path: contradicting(host) };
       raise(host, "session-start", fields, run);
       raise(host, "user-prompt-submit", { ...fields, prompt: "go" }, run);
-      startWorker(host, task);
+      startWorker(host, task, "agent-1");
       raise(host, "subagent-stop", { agent_id: "agent-1", agent_type: "worker", agent_transcript_path: contradicting(host), ...fields }, run);
       raise(host, "session-end", fields, run);
       expect([sessionOf(host), runOf(task)]).toMatchObject([{ provider: "local", billing: null }, { provider: "local", billing: null }]);
