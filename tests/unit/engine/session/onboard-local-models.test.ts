@@ -299,7 +299,8 @@ describe("settings_answer with local servers", () => {
       for (const known of ["Model B", "session", "qwen3:8b at http://127.0.0.1:11434"]) expect(answer(known)).toEqual({ stored: ["Worker model"], unchanged: [] });
       registerHostModels("host-a", { takesServer: true, knownModels: ["model-c"] });
       expect(answer("model-c").next).toBeUndefined();
-      expect(() => answer("qwen3:8b")).toThrow("host-a knows the models model-c");
+      expect(answer("qwen3:8b").next).toContain("answer again with <model> at <server>");
+      expect(readSettings(store).role_models?.["host-a"]?.worker).toEqual({ model: "qwen3:8b" });
     } finally {
       registerHostModels("host-a", {});
     }

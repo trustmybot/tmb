@@ -17,7 +17,7 @@ import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { onboardAnswer } from "../../../src/engine/tools/handlers/index.ts";
 import { type HostRoleModels, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
-import { isolateCodexProgram } from "../../lib/codex-home.ts";
+import { isolateCodexHome, isolateCodexProgram } from "../../lib/codex-home.ts";
 import { fakeEnv } from "../../lib/feedback.ts";
 import { initLogLines } from "../../lib/init-log.ts";
 import { questionsAsGiven } from "../../lib/questions-as-given.ts";
@@ -26,6 +26,7 @@ import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 isolateCodexProgram();
+isolateCodexHome();
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 
@@ -79,11 +80,11 @@ describe("an older session's questions on Claude Code", () => {
       if (question.header === "Review model") answers[question.question] = "Same as this session";
     }
     onboardAnswer(store, PLANNER, { answers }, context());
-    expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "session" } } });
+    expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: { model: "opus", effort: "medium" }, reviewer: { model: "session" } } });
     adapter.writeRoles(project, subagentRolesOf(store, adapter.id));
     const worker = readFileSync(path.join(project, ".claude", "agents", "worker.md"), "utf8");
     const reviewer = readFileSync(path.join(project, ".claude", "agents", "reviewer.md"), "utf8");
-    expect(worker).toContain('model: "claude-opus-5-6"');
+    expect(worker).toContain('model: "opus"');
     expect(worker).toContain('effort: "medium"');
     // "Same as this session" runs the reviewer on the session's model and effort, whatever its header names.
     expect(reviewer).toContain('model: "inherit"');
@@ -92,13 +93,22 @@ describe("an older session's questions on Claude Code", () => {
 });
 
 const DEFAULTS: HostRoleModels = {
-  "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "claude-opus-5-6", effort: "medium" } },
-  codex: { worker: { model: "gpt-6.2-sol", effort: "medium" }, reviewer: { model: "gpt-6.2-sol", effort: "medium" } },
-  antigravity: { worker: { model: "gemini-4-neon-medium" }, reviewer: { model: "gemini-4-neon-medium" } },
+  "claude-code": { worker: { model: "opus", effort: "medium" }, reviewer: { model: "opus", effort: "medium" } },
+  codex: { worker: { model: "sol", effort: "medium" }, reviewer: { model: "sol", effort: "medium" } },
+  antigravity: { worker: { model: "neon", effort: "medium" }, reviewer: { model: "neon", effort: "medium" } },
 };
 const IDS = HOST_ADAPTERS.map(({ id }) => id);
 const COMMAND = ["tmb"];
 const configFile = () => path.join(project, ".tmb", "config.toml");
+
+function availableCodexModels(): void {
+  writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({
+    models: [
+      { slug: "gpt-6.2-sol", supported_reasoning_levels: [{ effort: "medium" }, { effort: "high" }] },
+      { slug: "gpt-6-luna", supported_reasoning_levels: [{ effort: "medium" }] },
+    ],
+  }));
+}
 
 /** The shipped adapter of each host, those of `installed` alone found on this machine. */
 const machineWith = (installed: readonly string[]): HostAdapter[] =>
@@ -117,29 +127,66 @@ const agentFiles = () =>
   Object.fromEntries([".claude", ".codex", ".agents"].flatMap((dir) => readdirSync(path.join(project, dir, "agents")).map((name) => [`${dir}/${name}`, readFileSync(path.join(project, dir, "agents", name), "utf8")])));
 
 describe("the default pairs tmb init writes", () => {
-  test("are the first pair each host's adapter recommends, for every host set up; a second init changes nothing, nor does the next refresh", async () => {
-    const lines = await init(IDS);
-    expect(readSettings(store).role_models).toEqual(DEFAULTS);
-    for (const id of IDS) {
-      for (const role of ["worker", "reviewer"]) {
-        const { model, effort } = adapterById(id).recommendModels!.choices(role)[0]!;
-        expect({ model, effort }).toEqual({ effort: undefined, ...DEFAULTS[id]![role]! });
+  test("read Codex Astra and Claude Opus from the configured homes and persist their families and efforts", async () => {
+    const codex = path.join(process.env.CODEX_HOME!, "config.toml");
+    const claude = path.join(process.env.CLAUDE_CONFIG_DIR!, "settings.json");
+    const codexSettings = 'model = "gpt-6.1-astra"\nmodel_reasoning_effort = "xhigh"\n';
+    const claudeSettings = JSON.stringify({ model: "claude-opus-5-7[1m]", effortLevel: "high" });
+    writeFileSync(codex, codexSettings);
+    writeFileSync(claude, claudeSettings);
+    try {
+      await init(["codex", "claude-code"]);
+      const expected = {
+        codex: { worker: { model: "astra", effort: "xhigh" }, reviewer: { model: "astra", effort: "xhigh" } },
+        "claude-code": { worker: { model: "opus", effort: "high" }, reviewer: { model: "opus", effort: "high" } },
+      };
+      expect(readSettings(store).role_models).toEqual(expected);
+      expect(readFileSync(claude, "utf8")).toBe(claudeSettings);
+      expect(readFileSync(codex, "utf8")).toStartWith(codexSettings);
+      writeFileSync(claude, "{}");
+      await init(["codex", "claude-code"]);
+      const reopened = openRecord({}, project).store;
+      try {
+        expect(readSettings(reopened).role_models).toEqual(expected);
+      } finally {
+        reopened.close();
       }
+    } finally {
+      rmSync(claude, { force: true });
     }
-    expect(lines.filter((line, at) => line.startsWith("Wrote the worker") && lines.indexOf(line) !== at)).toEqual([]);
+  });
 
-    const config = readFileSync(configFile(), "utf8");
-    const files = agentFiles();
-    const changes = store.listSettingChanges().length;
-    await init(IDS);
-    expect(readFileSync(configFile(), "utf8")).toBe(config);
-    expect(store.listSettingChanges()).toHaveLength(changes);
-    expect(agentFiles()).toEqual(files);
-    refreshProject({ projectDir: project, program: { name: "tmb", version: "1.1.0" }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS });
-    expect(agentFiles()).toEqual(files);
+  test("empty user settings fall back to the first recommendation and later init and refresh keep it", async () => {
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), "");
+    const claude = path.join(process.env.CLAUDE_CONFIG_DIR!, "settings.json");
+    writeFileSync(claude, "{}");
+    try {
+      const lines = await init(IDS);
+      expect(readSettings(store).role_models).toEqual(DEFAULTS);
+      for (const id of IDS) {
+        for (const role of ["worker", "reviewer"]) {
+          const { model, effort } = adapterById(id).recommendModels!.choices(role)[0]!;
+          expect({ model, effort }).toEqual({ effort: undefined, ...DEFAULTS[id]![role]! });
+        }
+      }
+      expect(lines.filter((line, at) => line.startsWith("Wrote the worker") && lines.indexOf(line) !== at)).toEqual([]);
+
+      const config = readFileSync(configFile(), "utf8");
+      const files = agentFiles();
+      const changes = store.listSettingChanges().length;
+      await init(IDS);
+      expect(readFileSync(configFile(), "utf8")).toBe(config);
+      expect(store.listSettingChanges()).toHaveLength(changes);
+      expect(agentFiles()).toEqual(files);
+      refreshProject({ projectDir: project, program: { name: "tmb", version: "1.1.0" }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS });
+      expect(agentFiles()).toEqual(files);
+    } finally {
+      rmSync(claude, { force: true });
+    }
   });
 
   test("a host a later init adds gets its own, and one set up earlier with none is filled though it is not wired again", async () => {
+    availableCodexModels();
     await init(["codex"]);
     expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex! });
     writeSetting(store, { kind: "human" }, "role_models", {});
@@ -150,6 +197,7 @@ describe("the default pairs tmb init writes", () => {
 
   for (const [kind, pair] of [
     ["a hosted pair", { model: "claude-opus-5-5", effort: "high" }],
+    ["an ordered and capped role preference", { model: "opus", effort: "high", choices: [{ model: "sonnet" }, { model: "opus", effort: "high" }], billing: "api", max_usd: 2 }],
     ["the session's word", { model: "session" }],
     ["a pair with a local server", { model: "qwen3:8b", server: "http://127.0.0.1:11434" }],
   ] as const) {
@@ -192,18 +240,19 @@ describe("the default pairs tmb init writes", () => {
 
 describe("a role on its default pair", () => {
   const FILES: Record<string, { file: (role: string) => string; model: string }> = {
-    "claude-code": { file: (role) => `.claude/${role}.md`, model: 'model: "claude-opus-5-6"' },
+    "claude-code": { file: (role) => `.claude/${role}.md`, model: 'model: "opus"' },
     codex: { file: (role) => `.codex/${role}.toml`, model: 'model = "gpt-6.2-sol"' },
     antigravity: { file: (role) => `.agents/${role}.md`, model: "model: pro" },
   };
   const COMMANDS: Record<string, string> = {
-    "claude-code": "--model claude-opus-5-6 --effort medium",
+    "claude-code": "--model opus --effort medium",
     codex: "-m gpt-6.2-sol -c model_reasoning_effort=medium",
     antigravity: "--model gemini-4-neon-medium --effort medium",
   };
 
   for (const id of IDS) {
     test(`${id}: the agent file and the command tmb role start builds name it, for the worker and the reviewer`, async () => {
+      availableCodexModels();
       await init(IDS);
       const files = agentFiles();
       for (const role of ["worker", "reviewer"]) {
@@ -243,6 +292,6 @@ describe("the subagent roles' models on an older session's cards", () => {
   test("a stored pair no longer offered is offered as the model set now", async () => {
     writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: { model: "claude-opus-5-5", effort: "medium" } } });
     const [worker] = olderSessionQuestions(store, project, { models: adapter.recommendModels, host: adapter.id }).questions.filter((question) => question.id === "role_model:worker");
-    expect(worker!.options.slice(0, 2)).toMatchObject([{ value: "claude-opus-5-6:medium", recommended: true }, { value: "claude-opus-5-5:medium", detail: "The model set now", stored: true }]);
+    expect(worker!.options.slice(0, 2)).toMatchObject([{ value: "opus:medium", recommended: true }, { value: "claude-opus-5-5:medium", detail: "The model set now", stored: true }]);
   });
 });

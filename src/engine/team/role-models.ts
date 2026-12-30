@@ -1,6 +1,7 @@
 // Role model preferences and the host commands that run them.
 import type { Permission } from "../gates/index.ts";
-import { type API_BILLING, type HostRoleModels, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL } from "../workspace/index.ts";
+import { hasKeyShape } from "../platform/index.ts";
+import { type API_BILLING, type HostRoleModels, isRoleModelFamily, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -56,6 +57,33 @@ export type ModelAdvice = {
   /** A pair in the host's plain form, without what does not change its run: two pairs with one plain form run alike. Absent when every pair is its own. */
   plainPair?(pair: RoleModel): RoleModel;
 };
+
+const familyReaders = new Set<(model: string) => string | undefined>();
+
+/** Registers how an adapter recognizes family keywords in its provider's model IDs. */
+export function registerRoleModelFamily(read: (model: string) => string | undefined): void {
+  familyReaders.add(read);
+}
+
+/** The unversioned family keyword for a hosted model, when it can be identified. */
+export function roleModelFamilyOf(model: string): string | undefined {
+  if (hasKeyShape(model)) return undefined;
+  const name = model.trim().toLowerCase();
+  for (const read of familyReaders) {
+    const family = read(name);
+    if (family !== undefined && isRoleModelFamily(family)) return family;
+  }
+  return isRoleModelFamily(name) ? name : undefined;
+}
+
+/** A hosted preference from a model and effort read from user settings. */
+export function configuredRoleModel(model: unknown, effort: unknown): RoleModelPair | undefined {
+  if (typeof model !== "string") return undefined;
+  const family = roleModelFamilyOf(model);
+  if (family === undefined) return undefined;
+  const level = typeof effort === "string" && !hasKeyShape(effort) ? effort.trim() : "";
+  return level === "" ? { model: family } : { model: family, effort: level };
+}
 
 /** The host's default pair for a role, the first one it recommends; undefined when it recommends none. */
 export function defaultRoleModel(advice: ModelAdvice | undefined, role: string): RoleModel | undefined {

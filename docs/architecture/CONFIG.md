@@ -132,7 +132,7 @@ role_hosts.worker = "codex" # each role: the id of the host that runs it
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
 [role_models.codex]
-worker = { model = "gpt-6.2-sol", effort = "medium" }
+worker = { model = "sol", effort = "medium" }
 
 # Dashboard: its Theme settings
 [dashboard]
@@ -508,22 +508,22 @@ With the user's own API key paying for the worker, up to $2.50 a run:
 worker = { model = "opus", effort = "medium", billing = "api", max_usd = 2.5 }
 
 [role_models.codex]
-worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 2.5 }
+worker = { model = "sol", effort = "medium", billing = "api", max_usd = 2.5 }
 ```
 
 #### The default models
 
-**`tmb init` writes a worker and a reviewer pair for every host set up in the project, one set up earlier included, wherever that host has none for the role.** A host's default is the first pair its adapter recommends.
+**`tmb init` fills the worker and reviewer model preferences for every configured host where the role has no stored preference.** It uses the user's configured model and effort when available. Codex reads `model` and `model_reasoning_effort` from its user `config.toml` under `CODEX_HOME` or `~/.codex`. Claude Code reads `model` and `effortLevel` from its user `settings.json` under `CLAUDE_CONFIG_DIR` or `~/.claude`. Init stores an unversioned family keyword, such as `astra` or `opus`, and leaves effort unset if the host settings omit it.
 
-| Host | Default for the worker and the reviewer |
+When the configured model is unavailable, or the host has no readable model preference, init uses the adapter's first recommendation.
+
+| Host | Fallback for the worker and reviewer |
 |---|---|
-| Claude Code | `claude-opus-5-6` at `medium` effort |
-| Codex | `gpt-6.2-sol` at `medium` effort |
-| Antigravity | `gemini-4-neon-medium`, whose id holds the effort |
+| Claude Code | `opus` at `medium` effort |
+| Codex | `sol` at `medium` effort |
+| Antigravity | `neon` at `medium` effort |
 
-- **To change one,** ask the planner, or edit `role_models` in `.tmb/config.toml`.
-- **A stored pair stays.** Init never changes one, be it a hosted model, `session` or a local model.
-- **A stored default does not move.** When a later tmb recommends another pair, the project keeps the one it has.
+Later init runs keep each stored preference, including its ordered choices, billing and spending limit. To change a preference, ask the planner or edit `role_models` in `.tmb/config.toml`.
 
 ## Dashboard
 

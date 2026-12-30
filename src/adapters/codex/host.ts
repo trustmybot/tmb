@@ -1,7 +1,7 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { type ModelChoice, PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
+import { type ModelChoice, PROJECT_DIR_NAME, registerRoleModelFamily, type SpawnNameKind } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -139,6 +139,11 @@ export const FILES = {
 /** A file or folder of tmb's under the project in `/` form: its parts joined by `/`. */
 export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
 
+export const codexModelFamily = (model: string): string | undefined =>
+  /^gpt-(?:[0-9]+(?:\.[0-9]+)*-)([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.exec(model)?.[1];
+
+registerRoleModelFamily(codexModelFamily);
+
 /**
  * The Codex models a role may name, which its agent file then sets with its effort, each one a real run of
  * codex-cli 0.179.0 used: gpt-6.2-sol at medium effort on 2026-12-21, gpt-6-luna in the research note, fifth
@@ -146,7 +151,7 @@ export const posixPath = (relative: string): string => relative.split(path.sep).
  */
 export const CODEX_MODELS: readonly string[] = ["gpt-6.2-sol", "gpt-6-luna"];
 
-/** The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. */
+/** The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. */
 export const MODEL_OFFERS: readonly ModelChoice[] = [
   {
     model: "gpt-6.2-sol",

@@ -11,13 +11,11 @@ describe("the models Claude Code recommends", () => {
   test("Opus at medium effort first for the worker and the reviewer, then the others; none for another role", () => {
     for (const role of ["worker", "reviewer"]) {
       const choices = adapter.recommendModels.choices(role);
-      expect(choices[0]).toMatchObject({ model: "claude-opus-5-6", effort: "medium", label: "Opus, medium effort" });
+      expect(choices[0]).toMatchObject({ model: "opus", effort: "medium", label: "Opus, medium effort" });
       expect(choices[0]!.reason).toBeDefined();
-      expect(choices.map((choice) => `${choice.model}:${choice.effort}`)).toEqual(["claude-opus-5-6:medium", "claude-opus-5-6:high", "claude-sonnet-5-6:medium"]);
+      expect(choices.map((choice) => `${choice.model}:${choice.effort}`)).toEqual(["opus:medium", "opus:high", "sonnet:medium"]);
       for (const choice of choices) {
-        // tmb writes a full model ID, never an alias; Claude Code still takes an alias the Human types.
-        expect(choice.model).toMatch(/^claude-(opus|sonnet)-\d+-\d+$/);
-        expect(MODELS.aliases as readonly string[]).not.toContain(choice.model);
+        expect(MODELS.aliases as readonly string[]).toContain(choice.model);
         expect(MODELS.efforts as readonly string[]).toContain(choice.effort!);
       }
     }

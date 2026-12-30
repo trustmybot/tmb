@@ -386,8 +386,10 @@ export class InitRun extends SetupRun {
     const hosts: HostAdapter[] = [];
     for (const adapter of adapters) {
       const unset = SUBAGENT_ROLES.filter(({ name }) => models[adapter.id]?.[name] === undefined);
+      if (unset.length === 0) continue;
+      const configured = adapter.defaultRoleModel?.();
       const added = unset.flatMap(({ name }) => {
-        const pair = defaultRoleModel(adapter.recommendModels, name);
+        const pair = configured ?? defaultRoleModel(adapter.recommendModels, name);
         return pair === undefined ? [] : [[name, pair] as const];
       });
       if (added.length === 0) continue;

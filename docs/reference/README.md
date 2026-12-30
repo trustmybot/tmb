@@ -88,7 +88,7 @@ Log: .tmb/init.log
 
 | Command | Does | Asks questions |
 |---|---|---|
-| `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It waits for no graph: a current one it leaves alone, and those missing or behind one background process builds, which can take minutes for a first graph ([When init builds the code graph](../flows/2_ONBOARD.md#when-init-builds-the-code-graph)). It stores each host's [default models](../architecture/CONFIG.md#the-default-models) and leaves tmb's other settings empty. | None |
+| `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It waits for no graph: a current one it leaves alone, and those missing or behind one background process builds, which can take minutes for a first graph ([When init builds the code graph](../flows/2_ONBOARD.md#when-init-builds-the-code-graph)). It fills unset role preferences from [the user’s host settings or the adapter’s recommendation](../architecture/CONFIG.md#the-default-models). | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
 | `tmb uninstall` | Removes this program from the machine, with its state folder, its kept builds, the `code-graph` command it installed and, when it runs this program, the Codex entry all projects share; projects keep tmb's files in them and their record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |

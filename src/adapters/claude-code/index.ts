@@ -79,6 +79,11 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly writeMarkers: readonly string[] = WRITE_MARKERS;
   readonly askHuman: AskHuman = { ...askUserQuestion, inSession };
   readonly recommendModels: ModelAdvice = claudeCodeModels;
+
+  defaultRoleModel(): ReturnType<SettingsFile["defaultRoleModel"]> {
+    return this.parts.settings.defaultRoleModel();
+  }
+
   readonly evaluateSkill: SkillEvaluator;
   /** A project skill sits where Claude Code reads tmb's own, .claude/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
   readonly projectSkills: ProjectSkillHost;

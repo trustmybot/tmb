@@ -7,6 +7,7 @@ import {
   commandOf,
   deleteFile,
   hookCommandLine,
+  hostFolder,
   isObject,
   type JsonObject,
   readJsonObject,
@@ -20,7 +21,7 @@ import {
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
-import { WAKE_FILE } from "../../engine/index.ts";
+import { configuredRoleModel, type RoleModelPair, WAKE_FILE } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -175,6 +176,16 @@ export type RemoveResult = { settingsFile: string; hooksRemoved: string[]; serve
 
 /** tmb's hooks and enabled tool server in the Human's own settings file for the project. */
 export class SettingsFile {
+  defaultRoleModel(): RoleModelPair | undefined {
+    const file = path.join(hostFolder(process.env, "CLAUDE_CONFIG_DIR", ".claude"), "settings.json");
+    try {
+      const { model, effortLevel } = readJsonObject(file);
+      return configuredRoleModel(model, effortLevel);
+    } catch {
+      return undefined;
+    }
+  }
+
   path(projectDir: string): string {
     return path.join(projectDir, FILES.settings);
   }
