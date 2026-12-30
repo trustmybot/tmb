@@ -200,10 +200,20 @@ describe("the hover highlight", () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     expect(Number.parseFloat(css.match(/:root \{[^}]*--tmb-hover-highlight-period:\s*([\d.]+)/)?.[1] ?? "NaN"), "period").toBeGreaterThan(0);
     expect(token("strength")).toBe(1);
-    expect(rule(".tmb-hover-highlight")).toContain("--tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period))");
     expect(rule(".tmb-hover-highlight-ring")).toMatch(/animation: tmb-hover-highlight-spread calc\(var\(--tmb-hover-highlight-period\) \* 1s\) linear .* infinite;/);
     expect(rule(".tmb-hover-highlight-ring")).toMatch(/\n\s*opacity: 0;/);
     expect(rule(".tmb-hover-highlight-clip:not([data-lit]) .tmb-hover-highlight-ring")).toContain("animation-play-state: paused");
+  });
+
+  test("sizes the pointer's wave to its item, at most as far as its speed takes it in a period, for the ring and its squares alike", () => {
+    const rule = highlightCss();
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    expect(rule(".tmb-hover-highlight-clip")).toContain("--tmb-hover-highlight-reach: min(calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period)), calc(var(--tmb-hover-highlight-item-width) + var(--tmb-hover-highlight-item-height)));");
+    expect(css.match(/--tmb-hover-highlight-reach:/g)).toHaveLength(1);
+    for (const side of ["top", "left"]) {
+      expect(rule(".tmb-hover-highlight-ring")).toContain(`${side}: calc(-1 * var(--tmb-hover-highlight-reach));`);
+      expect(rule(".tmb-hover-highlight-squares")).toContain(`${side}: var(--tmb-hover-highlight-reach);`);
+    }
   });
 
   test("gives each square a level at random that stays the same for its grid position, and uses every level", async () => {

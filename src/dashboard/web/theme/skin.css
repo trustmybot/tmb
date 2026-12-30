@@ -1257,12 +1257,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-hover-highlight-breath: 4s;
     --tmb-hover-highlight-breath-depth: 0.3;
     --tmb-hover-highlight-fade: 0.45s;
-    /* The pointer's wave, whose period the root holds: how far its front travels in a second, how strong its squares are at its brightest, how much of its radius stays lit behind the front, and how late its last squares light. */
+    /* The pointer's wave, whose period the root holds: how far its front travels in a second on an item as wide as the wave's reach, and less far on a smaller one, how strong its squares are at its brightest, how much of its radius stays lit behind the front, and how late its last squares light. */
     --tmb-hover-highlight-speed: 450px;
     --tmb-hover-highlight-strength: 1;
     --tmb-hover-highlight-ring: 65%;
     --tmb-hover-highlight-ragged: 0.09s;
-    --tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period));
     position: absolute;
     top: 0;
     left: 0;
@@ -1276,6 +1275,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
     display: none;
   }
   .tmb-hover-highlight-clip {
+    /* No part of an item is farther from the pointer than its width plus its height, so the wave crosses a small item over its whole cycle. */
+    --tmb-hover-highlight-reach: min(calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period)), calc(var(--tmb-hover-highlight-item-width) + var(--tmb-hover-highlight-item-height)));
     --tmb-hover-highlight-grey: light-dark(rgb(from var(--tone-neutral) r g b / 6%), rgb(from var(--tone-neutral) r g b / 8%));
     --tmb-hover-highlight-light: light-dark(rgb(from var(--tone) r g b / 9%), rgb(from var(--tone) r g b / 7%));
     --tmb-hover-highlight-mid: light-dark(rgb(from var(--tone) r g b / 13%), rgb(from var(--tone) r g b / 11%));
