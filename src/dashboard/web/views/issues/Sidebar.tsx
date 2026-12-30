@@ -1,5 +1,5 @@
-import { type IssueDetail, type IssueOptions, type RanOn, type Row, useIssueChoices } from '../../api/index.ts';
-import { type Author, AuthorLine, authorOf, Avatar, Badge, billedWords, chosenRepo, ENTITY_LINK, hrefFor, isPlanner, listValues, PlannerFact, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
+import { type IssueDetail, type IssueOptions, type Row, useIssueChoices } from '../../api/index.ts';
+import { AuthorLine, authorOf, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, PlannerFact, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
@@ -7,6 +7,7 @@ import { capitalized, PRIORITIES } from './issueWords.ts';
 import { milestoneName } from './NewIssue.tsx';
 import { Relationships } from './Relationships.tsx';
 import { IssueMessages } from './IssueMessages.tsx';
+import { participantsOf } from './participants.ts';
 import { MirroredFrom, SyncStatus } from './remote.tsx';
 import { None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
@@ -20,21 +21,6 @@ const Assignee = ({ name }: { name: string }) => (
     <span className="min-w-0 break-words">{name}</span>
   </span>
 );
-
-/** What an agent ran on, as far as its chip shows it. */
-const ranOnKey = (ranOn: RanOn | null) => ranOn && [ranOn.maker, billedWords(ranOn)];
-
-/** What tells one participant from another: a planner by its session, or by its app when none is named, a subagent by its role and what it ran on, anyone else by name. */
-const participantKey = (author: Author): string => JSON.stringify([author.name, author.agent && (isPlanner(author) ? (author.agent.session ?? author.agent.host) : ranOnKey(author.agent.ranOn))]);
-
-/** Everyone who wrote on the issue, each once, in the order they first did. */
-const participantsOf = (rows: readonly Row[]): Map<string, Author> => {
-  const found = new Map<string, Author>();
-  for (const author of rows.map(authorOf)) {
-    if (author !== null && !found.has(participantKey(author))) found.set(participantKey(author), author);
-  }
-  return found;
-};
 
 export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused: (error: Error) => void }) {
   const { issue, comments } = detail;
