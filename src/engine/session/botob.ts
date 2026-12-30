@@ -40,10 +40,10 @@ export type BotobPrompt = BotobProcess & {
   readonly supportedSurface: () => boolean;
 };
 
-/** The most times tmb asks the client whether a session holds its name. */
+/** The most times tmb asks the client whether an unproven session holds its name; a cleared proof starts the count anew. */
 export const BOTOB_CHECKS_MAX = 5;
 
-/** What tmb keeps of a session it asked: when, the checks begun since, and when one proved the name. */
+/** What tmb keeps of a session it asked: when, the checks begun since then or since its proof was cleared, and when one proved the name. */
 type Asked = { asked_at: string; checks: number; proven_at: string | null };
 
 /** The name a session asks for: its record's id, so it stays through a resume and no two sessions of any project share it. */
@@ -106,13 +106,13 @@ function prove(store: Store, session: Session, client: BotobPrompt["client"]): v
   if (begun && client.holds(botobAddress(session.id), session.hostSessionId)) changeAsked(store, session.id, (asked) => (asked.proven_at !== null ? null : { ...asked, proven_at: new Date().toISOString() }));
 }
 
-/** Asks the client again whether a proven session holds its name: a yes renews the proof, anything else clears it. Such a check is not counted. */
+/** Asks the client again whether a proven session holds its name: a yes renews the proof, anything else clears it and gives the session all its checks anew. Such a check is not counted. */
 function proveAgain(store: Store, session: Session, client: BotobPrompt["client"]): void {
   let holds = false;
   try {
     holds = client.holds(botobAddress(session.id), session.hostSessionId);
   } finally {
-    changeAsked(store, session.id, (asked) => ({ ...asked, proven_at: holds ? new Date().toISOString() : null }));
+    changeAsked(store, session.id, (asked) => (holds ? { ...asked, proven_at: new Date().toISOString() } : { ...asked, checks: 0, proven_at: null }));
   }
 }
 

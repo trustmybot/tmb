@@ -219,12 +219,30 @@ describe("a proven session while requests go through BoToB", () => {
     deliver(true);
     answers.holds = false;
     turn();
-    expect(state()).toMatchObject({ checks: 1, proven_at: null });
+    expect(state()).toMatchObject({ checks: 0, proven_at: null });
     answers.holds = true;
     turn();
     expect(standing()!.state).toBe("proven");
     turn({ client: { ready: () => true, holds: () => { throw new Error("gone"); } } });
-    expect(state()).toMatchObject({ checks: 2, proven_at: null });
+    expect(state()).toMatchObject({ checks: 0, proven_at: null });
+  });
+
+  test("proven at its fifth check and cleared by one failed check, is proven again at its next prompt, with all its checks anew", () => {
+    deliver(true);
+    writeFileSync(stateFile(), JSON.stringify({ ...state(), checks: BOTOB_CHECKS_MAX }));
+    turn();
+    expect(state().checks).toBe(BOTOB_CHECKS_MAX);
+    answers.holds = false;
+    turn();
+    expect(standing()).toEqual({ state: "asked" });
+    answers.holds = true;
+    turn();
+    expect(standing()!.state).toBe("proven");
+    answers.holds = false;
+    turn();
+    calls = [];
+    for (let i = 0; i < BOTOB_CHECKS_MAX + 2; i++) turn();
+    expect(calls).toHaveLength(BOTOB_CHECKS_MAX);
   });
 
   test("is not checked again with deliver_requests off", () => {
