@@ -22,6 +22,8 @@ export type BotobPrompt = {
   readonly attended: boolean;
   /** The environment names a role tmb started, whichever session it was for, or a local planner session. */
   readonly startNamed: boolean;
+  /** The environment holds the session variable of another host too, so whose session the client would see is unclear. */
+  readonly otherHostSession: boolean;
   /** The host's own id for the session as the environment has it, undefined when it has none. */
   readonly environmentSession?: string;
   /** Whether the host says that the session is a chat of the user's on a supported surface. Asked last, as it may read a file. */
@@ -66,10 +68,11 @@ function changeAsked(store: Store, sessionId: string, change: (asked: Asked) => 
 }
 
 /** Whether the session may have a name, by what the record and the environment say; its surface is asked apart. Anything unknown is a no. */
-function isMainPlanner(store: Store, session: Session, { attended, startNamed, environmentSession }: BotobPrompt, runner: string | undefined): boolean {
+function isMainPlanner(store: Store, session: Session, { attended, startNamed, otherHostSession, environmentSession }: BotobPrompt, runner: string | undefined): boolean {
   return (
     attended &&
     !startNamed &&
+    !otherHostSession &&
     runner === undefined &&
     (environmentSession === undefined || environmentSession === session.hostSessionId) &&
     hostRole(store, session.host) === PLANNER_ROLE &&

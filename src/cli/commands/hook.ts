@@ -149,6 +149,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       botob: {
         client: botobClient(env, session),
         startNamed: [...ROLE_START_VARIABLES, ...LOCAL_SESSION_VARIABLES].some((name) => env[name] !== undefined && env[name] !== ""),
+        otherHostSession: HOST_ADAPTERS.some(({ id, botob }) => id !== adapter.id && botob !== undefined && env[botob.session] !== undefined),
         session: env[session],
         ...(surface === undefined ? {} : { surface: env[surface] }),
       },

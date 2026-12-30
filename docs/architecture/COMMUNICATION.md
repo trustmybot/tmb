@@ -297,7 +297,7 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
   - Its host is Claude Code or Codex, in the `planner` role.
   - The record holds it as open, a planner's, with no parent. It claimed no run and did not start in a task's or a review's worktree.
   - Its prompt names no agent, as one started with `--agent` does.
-  - The host's own session variable, when set, names this session.
+  - The host's own session variable, when set, names this session, and no session variable of another supported host is set, as in a Codex session started from a Claude Code shell.
   - It runs on a supported surface, which [its adapter judges](ADAPTERS.md#an-optional-name-in-botob).
 - **Asked.** At a prompt, when `btb` is on the PATH in a version tmb was checked with (0.1.0), tmb makes the file `.tmb/botob/<the session's record id>.json` and adds one instruction to that turn: run `btb join <name>` once. Only the hook that made the file asks, so repeated and simultaneous hooks ask once. When the text does not fit the turn, tmb neither asks nor makes the file. A refusal or a failure ends it there: no retry, no other name, no `--replace`, and no step outside a sandbox or a permission.
 - **Proven.** `btb join` exits with 0 before the name is confirmed, so an ask, and a join, is an attempt alone. At later prompts tmb runs `btb history <name>` as that session and discards its output. The client exits with 0 there only for the session that holds the confirmed name, and only that proves it. tmb checks at most 5 times per session, each within 2 seconds. Anything else leaves the session asked and not proven, and tmb never asks it again.

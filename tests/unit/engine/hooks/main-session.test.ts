@@ -670,7 +670,7 @@ describe("the optional name in BoToB", () => {
   let clientCalls: number;
   const client = { ready: () => (clientCalls++, true), holds: () => (clientCalls++, true) };
   const asked = (folder: string, extra: { hostSessionId?: string; prompt?: string; runner?: string; budget?: number; updateNotice?: () => string } = {}) =>
-    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: "hi", botob: { client, attended: true, startNamed: false, supportedSurface: () => true }, ...extra }).context;
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: "hi", botob: { client, attended: true, startNamed: false, otherHostSession: false, supportedSurface: () => true }, ...extra }).context;
 
   beforeEach(() => {
     clientCalls = 0;

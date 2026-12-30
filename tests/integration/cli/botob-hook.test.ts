@@ -236,4 +236,21 @@ describe("is never asked", () => {
     expect(await codexPrompt("thread", meta, env)).not.toContain("btb");
     expect({ calls: btb.calls(), files: filesOf() }).toEqual({ calls: [], files: [] });
   });
+
+  test.each<[string, (env: Env) => Promise<string>, string]>([
+    ["Claude Code session with Codex's", (env) => claudePrompt("chat", { env }), "CODEX_THREAD_ID"],
+    ["Codex session with Claude Code's", (env) => codexPrompt("chat", {}, env), "CLAUDE_CODE_SESSION_ID"],
+  ])("a %s session variable set too; and once asked without it, it is not checked with it", async (_kind, prompt, variable) => {
+    expect(await prompt({ [variable]: "outer" })).not.toContain("btb");
+    expect({ calls: btb.calls(), files: filesOf() }).toEqual({ calls: [], files: [] });
+
+    const [name] = askedNames(await prompt({}));
+    btb.hold("chat", name!);
+    btb.forget();
+    expect(await prompt({ [variable]: "outer" })).not.toContain("btb");
+    expect(btb.calls()).toEqual([]);
+    expect(await standings()).toEqual(["asked"]);
+    await prompt({});
+    expect(await standings()).toEqual(["proven"]);
+  });
 });

@@ -42,6 +42,7 @@ const prompt = (over: Partial<BotobPrompt> = {}): BotobPrompt => ({
   },
   attended: true,
   startNamed: false,
+  otherHostSession: false,
   environmentSession: HOST_SESSION,
   supportedSurface: () => true,
   ...over,
@@ -74,6 +75,7 @@ describe("the ask", () => {
   test.each<[string, Partial<BotobPrompt>]>([
     ["a run no one can answer", { attended: false }],
     ["an environment that names a role start", { startNamed: true }],
+    ["an environment that holds another host's session too", { otherHostSession: true }],
     ["an environment that names another session", { environmentSession: "chat-2" }],
     ["an environment whose session is empty", { environmentSession: "" }],
     ["an unsupported or unknown surface", { supportedSurface: () => false }],
@@ -165,6 +167,7 @@ describe("the proof", () => {
   test("an ineligible turn of an asked session checks nothing", () => {
     answers.holds = true;
     turn({ attended: false });
+    turn({ otherHostSession: true });
     turn({ environmentSession: "chat-2" });
     expect(calls).toEqual([]);
     expect(standing()).toEqual({ state: "asked" });

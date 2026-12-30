@@ -137,14 +137,14 @@ export type BotobVariables = {
   readonly surface?: string;
 };
 
-/** What the command line read for that name: the installed client, whether the environment names a role tmb started or a local planner session, and the value of each variable, undefined for one not set. */
-export type BotobRun = { readonly client: BotobClient; readonly startNamed: boolean; readonly session?: string; readonly surface?: string };
+/** What the command line read for that name: the installed client, whether the environment names a role tmb started or a local planner session, whether it holds the session variable of another host with `botob`, and the value of each variable, undefined for one not set. */
+export type BotobRun = { readonly client: BotobClient; readonly startNamed: boolean; readonly otherHostSession: boolean; readonly session?: string; readonly surface?: string };
 
 /** What a main agent's prompt gives the engine for that name; nothing when the command line read nothing for it. `supportedSurface` is the adapter's own judgement. */
 export function botobPrompt({ botob, unattended }: HookRun, supportedSurface: () => boolean): { botob?: BotobPrompt } {
   if (botob === undefined) return {};
-  const { client, startNamed, session } = botob;
-  return { botob: { client, attended: !unattended, startNamed, ...(session === undefined ? {} : { environmentSession: session }), supportedSurface } };
+  const { client, startNamed, otherHostSession, session } = botob;
+  return { botob: { client, attended: !unattended, startNamed, otherHostSession, ...(session === undefined ? {} : { environmentSession: session }), supportedSurface } };
 }
 
 /**
