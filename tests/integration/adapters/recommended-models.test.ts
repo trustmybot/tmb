@@ -92,11 +92,11 @@ describe("an older session's questions on Claude Code", () => {
   });
 });
 
-const DEFAULTS = {
+const DEFAULTS: HostRoleModels = {
   "claude-code": { worker: { model: "opus", effort: "medium" }, reviewer: { model: "opus", effort: "medium" } },
   codex: { worker: { model: "sol", effort: "medium" }, reviewer: { model: "sol", effort: "medium" } },
   antigravity: { worker: { model: "neon", effort: "medium" }, reviewer: { model: "neon", effort: "medium" } },
-} satisfies HostRoleModels;
+};
 const IDS = HOST_ADAPTERS.map(({ id }) => id);
 const COMMAND = ["tmb"];
 const configFile = () => path.join(project, ".tmb", "config.toml");
@@ -129,7 +129,7 @@ const agentFiles = () =>
 describe("the default pairs tmb init writes", () => {
   test("uses the Codex recommendation with no cache while storing a family", async () => {
     await init(["codex"]);
-    expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex });
+    expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex! });
     const role = subagentRolesOf(store, "codex").find(({ name }) => name === "worker")!;
     expect(adapterById("codex")!.roleCommand(role, "task_id=fixture", project, project).argv.join(" "))
       .toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
