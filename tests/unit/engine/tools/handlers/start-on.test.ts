@@ -318,6 +318,12 @@ describe("a role on the user's own API key", () => {
     expect(brief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${fromBrief}`, "--host", PAID] });
     expect(hostStartPlan(store, project, request, session)).toMatchObject({ api: { maxUsd: 2.5 }, argv: ["m1", "low", "-", "api", "2.5"] });
     expect(refusal(() => hostStartPlan(store, project, { ...request, maxUsd: 10 }, session)).message).toContain("cannot raise the role's spending limit");
+
+    writeSetting(store, HUMAN, "role_hosts", { worker: PAID });
+    const { id: acrossHosts, brief: crossHostBrief } = taskStart(store, PLANNER, spec(), { ...hostContext(), localSession: session });
+    expect(crossHostBrief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${acrossHosts}`, "--host", PAID] });
+    expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${acrossHosts}` }, session))
+      .toMatchObject({ host: PAID, api: { maxUsd: 2.5 }, argv: ["m1", "low", "-", "api", "2.5"] });
   });
 });
 
