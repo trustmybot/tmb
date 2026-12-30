@@ -124,8 +124,29 @@ describe("the theme's stylesheet alone sets the menus' spacing", () => {
     expect(rows.filter(({ tag }) => !tag.includes("tmb-menu-row"))).toEqual([]);
   });
 
+  const CHECK_ROW = '.tmb-menu-row:has(> [data-menu-mark="check"])';
+  const ruleOf = (selector: string) => {
+    const [, after, ...others] = SKIN.split(`\n  ${selector} {`);
+    expect(others).toEqual([]);
+    return after?.slice(0, after.indexOf("}"));
+  };
+
+  test("a plain row in a check mark list is as tall as a wheel's row, with no gap to the next", () => {
+    expect(ruleOf(CHECK_ROW)).toContain("padding-block: calc((var(--tmb-wheel-picker-item) - 1lh) / 2 - var(--tmb-menu-row-border, 0px));");
+    expect(ruleOf(".tmb-settings-menu-item")).toContain("border: var(--tmb-menu-row-border) solid");
+    expect(ruleOf(`.tmb-menu > .tmb-menu-row + ${CHECK_ROW}`)).toContain("margin-top: 0;");
+    expect(ruleOf('.tmb-settings-menu-group:has(> .tmb-menu-row > [data-menu-mark="check"])')).toContain("gap: 0;");
+  });
+
+  test("in a check mark list only a row with a hint of its own is taller, and a hint loosens every row of a checkbox list alone", () => {
+    expect(ruleOf(`${CHECK_ROW}:has(.tmb-menu-hint)`)).toContain("padding-block: var(--tmb-menu-check-row-hinted-y);");
+    expect(ruleOf(`${CHECK_ROW} .tmb-menu-hint`)).toContain("margin-top: var(--tmb-menu-check-row-above-hint);");
+    const loosened = [...SKIN.matchAll(/^ *(\.tmb-menu:has\(\.tmb-menu-hint\).*) \{$/gm)].map(([, selector]) => selector);
+    expect(loosened).toEqual(['.tmb-menu:has(.tmb-menu-hint) > .tmb-menu-row:has(> [data-menu-mark="checkbox"])']);
+  });
+
   test("skin.css holds each measure once, in rem, and its rules use them", () => {
-    const measures = { pad: "0.5", "row-y": "0.5", "row-x": "0.75", "row-gap": "0.5", "hinted-row-y": "0.75", "hinted-row-x": "1", "hinted-row-gap": "0.75", "between-rows": "0.125", "above-hint": "0.375" };
+    const measures = { pad: "0.5", "row-y": "0.5", "row-x": "0.75", "row-gap": "0.5", "hinted-row-y": "0.75", "hinted-row-x": "1", "hinted-row-gap": "0.75", "between-rows": "0.125", "above-hint": "0.375", "check-row-hinted-y": "0.375", "check-row-above-hint": "0.125" };
     for (const [name, rem] of Object.entries(measures)) {
       expect(SKIN.split(`--tmb-menu-${name}: `)).toHaveLength(2);
       expect(SKIN).toContain(`--tmb-menu-${name}: ${rem}rem;`);

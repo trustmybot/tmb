@@ -64,6 +64,8 @@
   --tmb-menu-hinted-row-gap: 0.75rem;
   --tmb-menu-between-rows: 0.125rem;
   --tmb-menu-above-hint: 0.375rem;
+  --tmb-menu-check-row-hinted-y: 0.375rem;
+  --tmb-menu-check-row-above-hint: 0.125rem;
   --tmb-menu-before-count: 0.75rem;
   --tmb-menu-mark: 16px;
   --tmb-popover-gap: 0.375rem;
@@ -632,7 +634,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     height: var(--tmb-ctl-h);
   }
 
-  /* Every menu's spacing: its popover, its rows, and the words in them. Rows are roomier in a menu that explains its values. */
+  /* Every menu's spacing: its popover, its rows, and the words in them. Checkbox rows are roomier in a menu that explains its values; check mark rows stand as close as a wheel's. */
   .tmb-menu {
     padding: var(--tmb-menu-pad);
   }
@@ -673,9 +675,21 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-menu > .tmb-menu-row + .tmb-menu-row {
     margin-top: var(--tmb-menu-between-rows);
   }
-  .tmb-menu:has(.tmb-menu-hint) > .tmb-menu-row {
+  .tmb-menu:has(.tmb-menu-hint) > .tmb-menu-row:has(> [data-menu-mark="checkbox"]) {
     gap: var(--tmb-menu-hinted-row-gap);
     padding: var(--tmb-menu-hinted-row-y) var(--tmb-menu-hinted-row-x);
+  }
+  .tmb-menu-row:has(> [data-menu-mark="check"]) {
+    padding-block: calc((var(--tmb-wheel-picker-item) - 1lh) / 2 - var(--tmb-menu-row-border, 0px));
+  }
+  .tmb-menu-row:has(> [data-menu-mark="check"]):has(.tmb-menu-hint) {
+    padding-block: var(--tmb-menu-check-row-hinted-y);
+  }
+  .tmb-menu-row:has(> [data-menu-mark="check"]) .tmb-menu-hint {
+    margin-top: var(--tmb-menu-check-row-above-hint);
+  }
+  .tmb-menu > .tmb-menu-row + .tmb-menu-row:has(> [data-menu-mark="check"]) {
+    margin-top: 0;
   }
   .tmb-menu-row:focus-visible {
     outline: 2px solid var(--tmb-teal);
@@ -1288,10 +1302,14 @@ html[data-tmb-reveal]::view-transition-new(root) {
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
+  .tmb-settings-menu-group:has(> .tmb-menu-row > [data-menu-mark="check"]) {
+    gap: 0;
+  }
   .tmb-settings-menu-item {
+    --tmb-menu-row-border: 1px;
     flex: none;
     width: 100%;
-    border: 1px solid transparent;
+    border: var(--tmb-menu-row-border) solid transparent;
     color: var(--fgColor-muted);
     white-space: nowrap;
     cursor: pointer;
