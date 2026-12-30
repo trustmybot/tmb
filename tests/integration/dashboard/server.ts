@@ -32,6 +32,9 @@ function pick(dark: boolean): string {
 }
 `;
 
+/** Overrides the name in the computer's own git config, so that the pages say "User" on every computer. */
+const NO_USER_NAME = ["config", "user.name", ""];
+
 /** A running `tmb dashboard`: the address it serves, and its process to stop. */
 export type RunningDashboard = { url: string; process: ChildProcess };
 
@@ -75,7 +78,7 @@ export async function startServer(): Promise<void> {
   writeFileSync(path.join(scratch, "src", "theme.ts"), GRAPH_SOURCE);
   // A file in no language Linguist knows, so the page's files per language has a "no language" row.
   writeFileSync(path.join(scratch, "notes.zzqx"), "data\n");
-  for (const args of [["init", "-q", "-b", "main"], ["add", "src", "notes.zzqx"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first"]]) {
+  for (const args of [["init", "-q", "-b", "main"], ["add", "src", "notes.zzqx"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first"], NO_USER_NAME]) {
     const result = spawnSync("git", args, { cwd: scratch, encoding: "utf8" });
     if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
   }

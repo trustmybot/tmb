@@ -16,6 +16,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const { IssuePage } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "IssuePage.tsx"));
+const { setUserName } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "index.ts"));
 const { firstLine } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts"));
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -33,6 +34,7 @@ beforeEach(() => {
   queries = new RecordQueries(db);
 });
 afterEach(() => {
+  setUserName(null);
   db.close();
   record.close();
 });
@@ -80,6 +82,22 @@ describe("an issue's comments", () => {
     expect(totalOf(container(markup, "Comments"))).toBe("4 entries");
     expect(markup.indexOf('data-container="Comments"')).toBeLessThan(markup.indexOf('data-container="Tasks"'));
     expect(container(markup, "Comments").indexOf("<form")).toBeGreaterThan(container(markup, "Comments").lastIndexOf("data-comment"));
+  });
+
+  test("the user's entries are by git's name for them, with its letters, and by User and the icon when it has none", () => {
+    const id = mirrored({});
+    record.store.appendComment(HUMAN, { issueId: id, kind: "note", body: "Tested on a phone." });
+    const chipOf = (entry: string) => /<span aria-hidden="true" class="tmb-tinted[^>]*>(.*?)<\/span>/s.exec(entry)![1]!;
+    const unnamed = entriesOf(page(id))[1]!;
+    expect(factsOf(unnamed)).toEqual(["Note", "User"]);
+    expect(chipOf(unnamed)).toContain("<svg");
+    setUserName("Ann Lee");
+    const markup = page(id);
+    const named = entriesOf(markup)[1]!;
+    expect(factsOf(named)).toEqual(["Note", "Ann Lee"]);
+    expect(chipOf(named)).toBe("AN");
+    expect(shown(sidebarOf(markup, "Participants"))).toContain("|Ann Lee|");
+    expect(shown(markup)).not.toContain("|User|");
   });
 
   test("a short note is all on its line, with nothing to open, unless its line leaves out marks", () => {

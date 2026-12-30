@@ -11,7 +11,7 @@ import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, Pin
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
-import { machineName, projectIdentity } from "./identity.ts";
+import { gitUserName, machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
@@ -107,6 +107,8 @@ type Pull = "wait" | "start" | "none";
 
 export class DashboardRoutes {
   private readonly machine = machineName(hostname());
+  /** Git's `user.name`, kept from one load of the page to the next, as the page reads its identity again at each change of the record. */
+  private user: { name: string | null } | null = null;
 
   constructor(
     private readonly store: Store,
@@ -123,6 +125,11 @@ export class DashboardRoutes {
     private readonly connections?: ConnectionReader,
   ) {}
 
+  private userName(): string | null {
+    this.user ??= { name: gitUserName(this.context.projectDir) };
+    return this.user.name;
+  }
+
   /** Every route, with `page` served at the root. */
   table<Page>(page: Page) {
     const q = this.queries;
@@ -138,7 +145,7 @@ export class DashboardRoutes {
     };
     const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
-      "/": page,
+      "/": typeof page === "function" ? () => ((this.user = null), page()) : page,
       "/favicon.ico": () => new Response(Bun.file(faviconPath), { headers: { "content-type": "image/x-icon" } }),
       "/api/token": this.read((): WriteToken => ({ token: this.guard.token }), "none"),
       // The open page asks this again and again: it starts a poll that is due and never waits for
@@ -181,7 +188,7 @@ export class DashboardRoutes {
         GET: this.read(() => themeInForce(this.store), "none"),
         POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),
       },
-      "/api/identity": this.read((req) => projectIdentity(this.store, this.machine, param(req, "account")), "none"),
+      "/api/identity": this.read((req) => projectIdentity(this.store, { machine: this.machine, user: this.userName() }, param(req, "account")), "none"),
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req), deliveriesOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       // The pull requests as the syncer mirrors them: read only, whatever they are tied to.

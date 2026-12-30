@@ -5,13 +5,15 @@ import { Avatar, AvatarTile, type AvatarSize, chipName, isMarked, RoleMark } fro
 import { hostWords } from './hosts.ts';
 import { MakerLogo } from './MakerLogo.tsx';
 import { isAppInWords, sessionText, sessionWords } from './sessionNames.ts';
+import { USER, userName } from './userName.ts';
 
 export const PLANNER = 'planner';
 const PLANNER_WORDS = 'Planner';
-const USER_NAME = 'User';
+/** What the user is called while git has no name for them. */
+const UNNAMED_USER = 'User';
 
-/** An author or a role in plain words: the user's stored `human` in words, any other name as it is. */
-export const authorName = (author: string) => (author === 'human' ? USER_NAME : author);
+/** An author or a role in plain words: the user's stored `human` as git's `user.name`, any other name as it is. */
+export const authorName = (author: string) => (author === USER ? (userName() ?? UNNAMED_USER) : author);
 
 /** `name` picks the mark and `words` are what is read; `agent` is null for the user, tmb and a person on the remote. */
 export type Author = { name: string; words: string; agent: { host: string | null; session: NamedSession | null; ranOn: RanOn | null } | null };

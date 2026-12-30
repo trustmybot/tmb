@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, CommentDiscussionIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam } from './shared/index.ts';
+import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam, useUserNameRead } from './shared/index.ts';
 import { APP_NAME, AppHeader, Backdrop, BladeCursor, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MessagesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
 
@@ -44,6 +44,7 @@ export function App() {
   const page = PAGE_NAME[help];
   const trajectoryPage = trajectoryPageOf(tab);
   const tile = trajectoryPage ? TRAJECTORY_TAB : tab;
+  const isUserNameRead = useUserNameRead();
   const main = useRef<HTMLElement>(null);
   // Read so that the dock's links follow the chosen repo and the selected account.
   useHashParam(REPO_PARAM);
@@ -60,7 +61,7 @@ export function App() {
       <div className="tmb-column">
         <AppHeader home={pageHref('overview')} help={tour && <PageHelp key={help} steps={tour} />} filter={<RepoFilter />} live={<ProjectIdentity />} />
         <main ref={main} className="tmb-pane min-w-0 space-y-4">
-          {tab === 'issues' && id ? (
+          {!isUserNameRead ? null : tab === 'issues' && id ? (
             <IssueView id={id} />
           ) : tab === 'tasks' && id ? (
             <TaskView id={id} />

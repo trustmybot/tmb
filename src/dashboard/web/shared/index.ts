@@ -37,6 +37,7 @@ export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoM
 export { RepoFilter } from './RepoFilter.tsx';
 export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, REPO_PARAM, replaceHash, subscribeHash, useHashParam } from './route.ts';
 export { loginAsSpelled, useAccountRead, useAccountReads, useSelectedAccount } from './account.ts';
+export { setUserName, useUserNameRead } from './userName.ts';
 export { PageHelp } from './PageHelp.tsx';
 export { PLANNER_COLUMN, PlannerFact, plannersOf, PlannerTile } from './Planner.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';

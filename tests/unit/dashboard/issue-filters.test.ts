@@ -115,6 +115,19 @@ describe("the Issues page's filters", () => {
     expect(ids({ author: chosen })).toEqual(["a"]);
   });
 
+  test("the Author filter names the user by git's name for them, and keeps the stored value", async () => {
+    const { setUserName } = await import(path.join(WEB, "shared", "index.ts"));
+    setUserName("Ann Lee");
+    try {
+      const offered = facets.facetOptions(ROWS, fields, {}, field("author")).map((o) => [o.value, o.name]);
+      expect(offered).toContainEqual(["human", "Ann Lee"]);
+      expect(offered.map(([, name]) => name)).not.toContain("User");
+      expect(ids({ author: facets.chosenValues(new URLSearchParams("author=human"), field("author")) })).toEqual(["a"]);
+    } finally {
+      setUserName(null);
+    }
+  });
+
   test("the Billing filter keeps an issue under each billing its agent runs had, any of those chosen, and one with no run only while nothing is chosen", () => {
     const rows: Row[] = [
       { id: "both", state: "open", billings: ["OpenRouter API", "Subscription"] },
