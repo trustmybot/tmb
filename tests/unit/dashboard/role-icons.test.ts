@@ -1,6 +1,7 @@
 // The mark of whoever acted: tmb's logo mark, the user's user-hexagon, a planner's app or its own icon, the logo of a
 // subagent's model's maker, every other name's two letters; and the name in words wherever a mark is shown.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -46,16 +47,22 @@ describe("the planner's tile", () => {
 });
 
 describe("the tiles of tmb and the user", () => {
-  test("tmb shows the header's logo mark, one for day and one for night, and no letters", async () => {
-    const { AppHeader } = await import(path.join(WEB, "ui", "AppHeader.tsx"));
-    const sources = (html: string) => [...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
-    const header = sources(renderToStaticMarkup(createElement(AppHeader, { home: "#/" })));
-    expect(header).toHaveLength(2);
-    for (const size of SIZES) {
+  test("tmb shows the logo's blades alone, one image for day and one for night, sized to the tile, and no letters", () => {
+    const drawing = (file: string) => readFileSync(file, "utf8");
+    const paths = (svg: string) => svg.match(/<path [^>]+>/g);
+    for (const [size, px] of [["small", 12], ["medium", 20]] as const) {
       const html = tile("tmb", size);
-      expect(sources(html)).toEqual(header);
-      expect(html).toContain("dark:hidden");
-      expect(html).toContain("hidden dark:block");
+      const images = html.match(/<img [^>]+>/g)!;
+      expect(images).toHaveLength(2);
+      for (const [image, theme, shown] of [[images[0]!, "light", "dark:hidden"], [images[1]!, "dark", "hidden dark:block"]] as const) {
+        expect(image).toContain(`width="${px}" height="${px}"`);
+        expect(image).toContain(shown);
+        const blades = drawing(/src="([^"]+)"/.exec(image)![1]!);
+        expect(paths(blades)).toHaveLength(6);
+        expect(paths(blades)).toEqual(paths(drawing(path.join(WEB, "assets", `trustmybot-mark-${theme}.svg`))));
+        expect(blades).not.toContain("<rect");
+      }
+      expect(html).not.toContain("size-full");
       expect(textOf(html).trim()).toBe("");
     }
   });

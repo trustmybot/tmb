@@ -27,8 +27,8 @@ export function chipName(name: string, billedAs?: BilledAs) {
 }
 
 export function RoleMark({ author, size }: { author: string; size: AvatarSize }) {
-  const { icon, radius } = AVATAR_SIZE[size];
-  if (author.toLowerCase() === 'tmb') return <TmbMark size={icon} className={`size-full ${radius}`} />;
+  const { icon } = AVATAR_SIZE[size];
+  if (author.toLowerCase() === 'tmb') return <TmbMark size={icon} bladesOnly />;
   const Icon = roleIcon(author);
   return Icon ? <Icon size={icon} strokeWidth={2} aria-hidden="true" focusable="false" /> : (author || '?').slice(0, 2).toUpperCase();
 }
