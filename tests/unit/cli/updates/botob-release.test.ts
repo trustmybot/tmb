@@ -194,17 +194,46 @@ describe("managed BoToB release staging", () => {
   });
 
   test("holds a named selection until a release strictly outranks its threshold", async () => {
+    const version = "0.1.0-dev.21.gh21";
+    const chosen = harness({ build: fixtureRelease(version) });
+    expect(await stageBotobRelease({ ...options, version }, chosen.run)).toMatchObject({ status: "staged", version });
+    const namedSelection = { version, newestWhenChosen: VERSION };
     const samePrecedence = fixtureRelease(VERSION + "+other");
     const held = harness({ build: samePrecedence });
-    expect(await stageBotobRelease({ ...options, newestWhenChosen: VERSION }, held.run))
+    expect(await stageBotobRelease({ ...options, namedSelection }, held.run))
       .toEqual({ status: "held", version: VERSION + "+other" });
     expect(held.calls).toHaveLength(1);
     const latest = fixtureRelease("0.1.0");
     const available = harness({ build: latest });
-    expect(await stageBotobRelease({ ...options, checkOnly: true, newestWhenChosen: VERSION }, available.run))
+    expect(await stageBotobRelease({ ...options, checkOnly: true, namedSelection }, available.run))
       .toEqual({ status: "available", version: "0.1.0" });
     expect(available.calls).toHaveLength(1);
   });
+
+  test.each(["missing executable", "changed executable hash", "invalid metadata"])(
+    "keeps other staged versions when the named selection has a %s", async fault => {
+      const version = "0.1.0-dev.21.gh21";
+      const namedSelection = { version, newestWhenChosen: VERSION };
+      const chosen = await stageBotobRelease({ ...options, version }, harness({ build: fixtureRelease(version) }).run);
+      const other = await stageBotobRelease(options, harness().run);
+      if (chosen.status !== "staged" || other.status !== "staged") throw new Error("Could not stage fixture");
+      if (fault === "missing executable") await rm(chosen.executable);
+      if (fault === "changed executable hash") {
+        const bytes = await readFile(chosen.executable);
+        bytes[bytes.length - 1] = 1;
+        await writeFile(chosen.executable, bytes);
+      }
+      if (fault === "invalid metadata") await writeFile(path.join(path.dirname(chosen.executable), "release.json"), "{}");
+
+      const { run, calls } = harness({ build: fixtureRelease("0.1.0") });
+      for (const checkOnly of [true, false]) {
+        expect(await stageBotobRelease({ ...options, checkOnly, namedSelection }, run))
+          .toMatchObject({ status: "problem", version, reason: expect.stringContaining("missing or damaged") });
+      }
+      expect(calls).toHaveLength(0);
+      expect((await readFile(other.executable)).equals(nativeHeader())).toBe(true);
+    },
+  );
 
   test("reads a paginated response from the configured GitHub CLI without invoking a shell on its inputs", async () => {
     expect(await stageBotobRelease({

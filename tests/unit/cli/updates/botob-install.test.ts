@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BotobCommand } from "../../../../src/cli/commands/botob.ts";
@@ -18,6 +19,25 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "tmb-botob-install-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function stagedFiles(managedRoot: string, version: string) {
+  const arch = process.arch;
+  const directory = path.join(managedRoot, `${version}-${arch}`);
+  const executable = path.join(directory, "btb");
+  const metadata = path.join(directory, "release.json");
+  const bytes = Buffer.alloc(32);
+  bytes.writeUInt32LE(0xfeedfacf, 0);
+  bytes.writeUInt32LE(arch === "arm64" ? 0x0100000c : 0x01000007, 4);
+  bytes.writeUInt32LE(2, 12);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(executable, bytes, { mode: 0o700 });
+  writeFileSync(metadata, JSON.stringify({
+    version, arch, commit: "a".repeat(40), archiveId: 22, checksumId: 21,
+    archiveDigest: null, checksumDigest: null,
+    executableSha256: createHash("sha256").update(bytes).digest("hex"),
+  }));
+  return { executable, metadata };
+}
 
 function fixture({
   env = {},
@@ -59,12 +79,13 @@ function fixture({
     if (request.version !== undefined && ![earlier, latest, reported].includes(version)) {
       return { status: "problem", version, reason: "Missing fixture release" };
     }
-    if (request.newestWhenChosen !== undefined && compareVersions(version, request.newestWhenChosen) <= 0) {
+    if (request.namedSelection && compareVersions(version, request.namedSelection.newestWhenChosen) <= 0) {
       return { status: "held", version };
     }
     if (request.checkOnly) return { status: "available", version };
+    const { executable } = stagedFiles(request.stateRoot, version);
     return {
-      status: "staged", version, executable: path.join(request.stateRoot, version, "btb"),
+      status: "staged", version, executable,
       ...(request.version === undefined ? {} : { newestWhenChosen: reported }),
     };
   };
@@ -84,7 +105,7 @@ test("a named install accepts a v-prefixed version and holds it across update pr
   expect(install.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
   const restarted = fixture();
   expect(await restarted.update(true)).toBe(0);
-  expect(restarted.requests[0]).toMatchObject({ checkOnly: true, newestWhenChosen: latest });
+  expect(restarted.requests[0]).toMatchObject({ checkOnly: true, namedSelection: { version: earlier, newestWhenChosen: latest } });
   expect(restarted.out.join("")).toContain(`BoToB ${earlier} was chosen by name`);
   expect(restarted.out.join("")).toContain(`BoToB ${latest} is the latest published`);
   expect(await restarted.update()).toBe(0);
@@ -92,6 +113,23 @@ test("a named install accepts a v-prefixed version and holds it across update pr
   expect(restarted.doctor()).toContainEqual(expect.objectContaining({
     summary: expect.stringContaining(`BoToB ${earlier} was chosen by name`),
   }));
+});
+
+test.each(["missing executable", "damaged executable", "invalid metadata"])("doctor warns about a named selection with %s", async fault => {
+  const install = fixture();
+  expect(await install.run("install", earlier)).toBe(0);
+  const { executable, metadata } = stagedFiles(install.managedRoot, earlier);
+  if (fault === "missing executable") rmSync(executable);
+  if (fault === "damaged executable") writeFileSync(executable, "damaged");
+  if (fault === "invalid metadata") writeFileSync(metadata, "{}");
+
+  const findings = install.doctor();
+  expect(findings).toContainEqual(expect.objectContaining({
+    status: "warn", summary: expect.stringContaining(earlier),
+    fix: expect.objectContaining({ say: expect.stringContaining("botob install") }),
+  }));
+  expect(findings.filter(finding => finding.status === "ok").map(finding => finding.summary).join("\n")).not.toContain(earlier);
+  expect(install.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
 });
 
 test("a newer release is reported before it replaces the named selection", async () => {
@@ -110,7 +148,7 @@ test("naming the selected version records a new threshold and unversioned instal
   expect(await manage.run("install", earlier)).toBe(0);
   expect(manage.selection()).toEqual({ version: earlier, newestWhenChosen: next });
   expect(await manage.run("install")).toBe(0);
-  expect(manage.requests.at(-1)?.newestWhenChosen).toBeUndefined();
+  expect(manage.requests.at(-1)?.namedSelection).toBeUndefined();
   expect(manage.selection()).toEqual({ version: next });
 });
 

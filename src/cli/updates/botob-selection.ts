@@ -4,6 +4,10 @@ import { readJson, writeJson } from "./update-state.ts";
 
 export const BOTOB_RELEASES_DIR = "botob-releases";
 
+export function botobStateRoot(stateDir: string): string {
+  return path.join(stateDir, BOTOB_RELEASES_DIR);
+}
+
 type BotobSelection = {
   version: string;
   newestWhenChosen?: string;

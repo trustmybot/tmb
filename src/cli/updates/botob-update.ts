@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { takeLock } from "../../engine/index.ts";
 import { stageBotobRelease, type BotobReleaseResult } from "./botob-release.ts";
-import { BOTOB_RELEASES_DIR, botobSelectionLine, readBotobSelection, writeBotobSelection } from "./botob-selection.ts";
+import { botobSelectionLine, botobStateRoot, readBotobSelection, writeBotobSelection } from "./botob-selection.ts";
 import { readJson, writeJson } from "./update-state.ts";
 import type { Updater } from "./updater.ts";
 
@@ -24,7 +24,7 @@ type LastBotobUpdate = {
   reason?: string;
 };
 
-const lastBotobUpdateFile = (stateDir: string) => path.join(stateDir, BOTOB_RELEASES_DIR, "last-check.json");
+const lastBotobUpdateFile = (stateDir: string) => path.join(botobStateRoot(stateDir), "last-check.json");
 
 export function lastBotobUpdate(stateDir: string): LastBotobUpdate | null {
   return readJson<LastBotobUpdate>(lastBotobUpdateFile(stateDir));
@@ -53,7 +53,7 @@ export async function updateBotob(
     return refuse("Managed BoToB installation requires an installed, updatable tmb-dev on macOS arm64 or x64.");
   }
 
-  const stateRoot = path.join(updater.options.stateDir, BOTOB_RELEASES_DIR);
+  const stateRoot = botobStateRoot(updater.options.stateDir);
   let unlock: (() => void) | null = null;
   if (!checkOnly) {
     try {
@@ -76,7 +76,7 @@ export async function updateBotob(
       result = await stage({
         stateRoot, channel: updater.channel, platform: ports.platform, env, checkOnly,
         ...(install?.version != null ? { version: install.version } : {}),
-        ...(!install && selection?.newestWhenChosen !== undefined ? { newestWhenChosen: selection.newestWhenChosen } : {}),
+        ...(!install && selection?.newestWhenChosen !== undefined ? { namedSelection: { version: selection.version, newestWhenChosen: selection.newestWhenChosen } } : {}),
       });
     } catch {
       result = { status: "problem", reason: "Could not verify the managed BoToB release. Run `tmb-dev update` to try again." };

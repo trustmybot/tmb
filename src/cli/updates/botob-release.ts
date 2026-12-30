@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -42,7 +43,7 @@ export type BotobReleaseOptions = {
   platform?: NodeJS.Platform;
   arch?: string;
   version?: string;
-  newestWhenChosen?: string;
+  namedSelection?: { version: string; newestWhenChosen: string };
 };
 
 export type BotobReleaseResult =
@@ -225,9 +226,13 @@ function fileErrorIs(error: unknown, ...codes: string[]): boolean {
   return error instanceof Error && "code" in error && typeof error.code === "string" && codes.includes(error.code);
 }
 
-async function readStagedExecutable(dir: string, release: Release, arch: MacArchitecture): Promise<string | null> {
+function stagedDirectory(stateRoot: string, version: string, arch: MacArchitecture): string {
+  return path.resolve(stateRoot, version + "-" + arch);
+}
+
+function readStagedExecutable(dir: string, version: string, arch: MacArchitecture, release?: Release): string | null {
   try {
-    if (!(await lstat(dir)).isDirectory()) throw new Error("Invalid stage directory");
+    if (!lstatSync(dir).isDirectory()) throw new Error("Invalid stage directory");
   } catch (error) {
     if (fileErrorIs(error, "ENOENT")) return null;
     throw new ReleaseProblem("The managed BoToB staging location is unavailable.");
@@ -236,18 +241,44 @@ async function readStagedExecutable(dir: string, release: Release, arch: MacArch
   const executable = path.join(dir, "btb");
   const metadata = path.join(dir, "release.json");
   try {
-    const [metadataStat, executableStat] = await Promise.all([lstat(metadata), lstat(executable)]);
+    const metadataStat = lstatSync(metadata);
+    const executableStat = lstatSync(executable);
     if (!metadataStat.isFile() || metadataStat.size > MAX_JSON || !executableStat.isFile()
       || executableStat.size > MAX_EXPANDED_ARCHIVE || (executableStat.mode & 0o100) === 0) throw new Error("Invalid staged files");
-    const saved = jsonObject(JSON.parse(await readFile(metadata, "utf8")));
-    if (saved.version !== release.version || saved.commit !== release.commit || saved.archiveId !== release.archive.id
+    const saved = jsonObject(JSON.parse(readFileSync(metadata, "utf8")));
+    if (saved.version !== version || saved.arch !== arch || !isStoredReleaseMetadata(saved)) {
+      throw new Error("Invalid staged release metadata");
+    }
+    if (release && (saved.commit !== release.commit || saved.archiveId !== release.archive.id
       || saved.checksumId !== release.checksums.id || saved.archiveDigest !== release.archive.digest
-      || saved.checksumDigest !== release.checksums.digest || saved.arch !== arch) throw new Error("Staged release metadata changed");
-    const file = await readFile(executable);
+      || saved.checksumDigest !== release.checksums.digest)) throw new Error("Staged release metadata changed");
+    const file = readFileSync(executable);
     if (!hasArchitecture(file, arch) || hash(file) !== saved.executableSha256) throw new Error("Staged executable changed");
     return executable;
   } catch {
     throw new ReleaseProblem("The staged BoToB copy failed verification. Inspect its managed staging directory.");
+  }
+}
+
+function isStoredReleaseMetadata(saved: JsonObject): boolean {
+  const isAssetId = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  const isSha256 = (value: unknown) => typeof value === "string" && SHA256.test(value);
+  const isAssetDigest = (value: unknown) => value === null || isSha256(value);
+  return typeof saved.commit === "string" && OBJECT_ID.test(saved.commit)
+    && isAssetId(saved.archiveId) && isAssetId(saved.checksumId)
+    && isAssetDigest(saved.archiveDigest) && isAssetDigest(saved.checksumDigest)
+    && isSha256(saved.executableSha256);
+}
+
+export const restoreBotobSelection = "Restore the verified staged files or run `tmb-dev botob install` to select the latest build.";
+
+export function stagedBotobProblem(stateRoot: string, version: string, arch: string = process.arch): string | null {
+  const problem = "The selected staged BoToB copy is missing or damaged.";
+  if (botobVersionOf(version) !== version || (arch !== "arm64" && arch !== "x64")) return problem;
+  try {
+    return readStagedExecutable(stagedDirectory(stateRoot, version, arch), version, arch) ? null : problem;
+  } catch {
+    return problem;
   }
 }
 
@@ -274,8 +305,8 @@ async function stageRelease(gh: string, release: Release, options: {
 }, run: RunCommand): Promise<string> {
   const { stateRoot, arch, archiveName, env } = options;
   const staging = path.resolve(stateRoot);
-  const destination = path.join(staging, release.version + "-" + arch);
-  const existing = await readStagedExecutable(destination, release, arch);
+  const destination = stagedDirectory(staging, release.version, arch);
+  const existing = readStagedExecutable(destination, release.version, arch, release);
   if (existing) return existing;
 
   const sums = await fetchAsset(gh, release.checksums, env, CHECKSUM_FILE, run);
@@ -319,7 +350,7 @@ async function stageRelease(gh: string, release: Release, options: {
       await rename(temporary, destination);
     } catch (error) {
       if (!fileErrorIs(error, "ENOTEMPTY", "EEXIST")) throw error;
-      const concurrent = await readStagedExecutable(destination, release, arch);
+      const concurrent = readStagedExecutable(destination, release.version, arch, release);
       if (!concurrent) throw error;
       return concurrent;
     }
@@ -337,6 +368,11 @@ export async function stageBotobRelease(options: BotobReleaseOptions, run: RunCo
   const arch = options.arch ?? process.arch;
   if (platform !== "darwin" || (arch !== "arm64" && arch !== "x64")) {
     return { status: "skipped", reason: "No managed BoToB release for this platform." };
+  }
+  const namedSelection = options.version === undefined ? options.namedSelection : undefined;
+  if (namedSelection) {
+    const problem = stagedBotobProblem(options.stateRoot, namedSelection.version, arch);
+    if (problem) return { status: "problem", version: namedSelection.version, reason: problem + " " + restoreBotobSelection };
   }
   const gh = env.PATH ? Bun.which("gh", { PATH: env.PATH }) : null;
   if (!gh) return { status: "problem", reason: "Install GitHub CLI and sign in with access to BoToB releases." };
@@ -368,8 +404,7 @@ export async function stageBotobRelease(options: BotobReleaseOptions, run: RunCo
   } catch {
     return { status: "problem", reason: "BoToB release metadata could not be verified. Check the published release and its assets." };
   }
-  if (options.version === undefined && options.newestWhenChosen !== undefined
-      && compareReleaseVersions(release.version, options.newestWhenChosen) <= 0) {
+  if (namedSelection && compareReleaseVersions(release.version, namedSelection.newestWhenChosen) <= 0) {
     return { status: "held", version: release.version };
   }
   if (options.checkOnly) return { status: "available", version: release.version };
