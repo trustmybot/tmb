@@ -1,8 +1,6 @@
-// The model and effort each subagent role runs on. The project stores a pair per role; the host's
-// adapter names the pairs it offers and writes each role's pair into the host's role definitions.
-// The engine names no host and no model: it stores what it is given.
+// Role model preferences and the host commands that run them.
 import type { Permission } from "../gates/index.ts";
-import { type API_BILLING, type HostRoleModels, type RoleModel, SESSION_MODEL } from "../workspace/index.ts";
+import { type API_BILLING, type HostRoleModels, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -159,9 +157,24 @@ export function resumeOf(id: string): HostResume | null {
   return resumes.get(id) ?? null;
 }
 
+/** The endpoints of the role's choices in configured order. A single preference supplies both. */
+export function roleModelBounds(preference: RoleModel): { minimum: RoleModelPair; maximum: RoleModelPair } {
+  const { model, effort, choices } = preference;
+  const pair = effort === undefined ? { model } : { model, effort };
+  return { minimum: choices?.[0] ?? pair, maximum: choices?.at(-1) ?? pair };
+}
+
+/** Selects an allowed pair while keeping the role's server, billing and spending limit. */
+export function selectRoleModel(preference: RoleModel, requested: RoleModelPair = preference): RoleModel | undefined {
+  if (preference.choices !== undefined && !preference.choices.some((choice) => sameRoleModelPair(choice, requested))) return undefined;
+  const { effort: _effort, ...settings } = preference;
+  const { model, effort } = requested;
+  return { ...settings, model, ...(effort === undefined ? {} : { effort }) };
+}
+
 /** Whether two pairs name the same model, effort, server and billing. */
 export function sameRoleModel(a: RoleModel, b: RoleModel): boolean {
-  return a.model === b.model && a.effort === b.effort && a.server === b.server && a.billing === b.billing && a.max_usd === b.max_usd;
+  return sameRoleModelPair(a, b) && a.server === b.server && a.billing === b.billing && a.max_usd === b.max_usd;
 }
 
 /** The stored role models with `changes` applied to the host's own map: a pair sets the role's own, null takes it away. Other hosts' maps stay. */

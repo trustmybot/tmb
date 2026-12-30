@@ -237,33 +237,39 @@ describe("validation", () => {
     expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
     expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
     expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing and max_usd, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing, max_usd and choices, not speed/);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
     expect(store.listSettingChanges()).toHaveLength(0);
   });
 
-  test("refuses a model a host that lists its models does not know, naming the key, and keeps the session word and an unlisted host's names", () => {
-    registerHostModels("host-listed", { knownModels: ["full-model-1"] });
+  test("stores existing IDs and family preferences independently of the host's recommendations", () => {
+    registerHostModels("host-listed", { knownModels: ["gpt-6.2-sol"] });
     try {
-      expect(validateSetting("role_models", { "host-listed": { worker: { model: "full-model-1", effort: "low" }, reviewer: { model: "Session" } }, "host-other": { worker: { model: "anything" } } })).toEqual({
-        "host-listed": { reviewer: { model: "session" }, worker: { model: "full-model-1", effort: "low" } },
-        "host-other": { worker: { model: "anything" } },
-      });
-      let refused: SettingError | null = null;
-      try {
-        validateSetting("role_models", { "host-listed": { worker: { model: "alias" } } });
-      } catch (error) {
-        refused = error as SettingError;
-      }
-      expect(refused?.message).toMatch(/host-listed does not know the model "alias" for the role worker; it knows full-model-1/);
-      expect(refused?.keyPath).toEqual(["role_models", "host-listed", "worker", "model"]);
-      expect(() => writeSetting(store, HUMAN, "role_models", { "host-listed": { worker: { model: "alias" } } })).toThrow(/does not know the model/);
-      expect(store.listSettingChanges()).toHaveLength(0);
+      const models = { "host-listed": { worker: { model: "gpt-6.3-astra", effort: "low" }, reviewer: { model: "session" } }, "host-other": { worker: { model: "opus" } } };
+      expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+      expect(readSettings(store).role_models).toEqual(models);
     } finally {
       registerHostModels("host-listed", {});
     }
+  });
+
+  test("validates each configured family and effort and requires the preferred pair", () => {
+    const preferred = { model: "opus", effort: "high" };
+    const worker = (settings: object) => ({ "host-a": { worker: { ...preferred, ...settings } } });
+    expect(validateSetting("role_models", worker({ choices: [preferred] }))).toEqual(worker({ choices: [preferred] }));
+    expect(() => validateSetting("role_models", worker({ choices: [] }))).toThrow(/non-empty ordered array/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, "fable"] }))).toThrow(/entry 2 must be an object/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: "fable", billing: "api" }] }))).toThrow(/entry 2 must be an object/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: "fable", effort: "" }] }))).toThrow(/entry 2's effort/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: " opus ", effort: "high" }] }))).toThrow(/entry 2 repeats/);
+    for (const model of ["opus-5.5", "opus-5-5", "opus-v5", "provider/opus", "provider:opus", "session"]) {
+      expect(() => validateSetting("role_models", worker({ choices: [preferred, { model }] }))).toThrow(/entry 2's model must be an unversioned family/);
+    }
+    expect(() => validateSetting("role_models", worker({ choices: [{ model: "opus" }] }))).toThrow(/preferred model and effort must match an entry/);
+    expect(() => validateSetting("role_models", worker({ model: "session", choices: [preferred] }))).toThrow(/preferred model and effort must match an entry/);
+    expect(store.listSettingChanges()).toHaveLength(0);
   });
 
   test("takes the API's billing and a limit on a host that takes a key, writes both to the file, and refuses them elsewhere with the reason", () => {

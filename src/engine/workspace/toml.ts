@@ -2,8 +2,8 @@
 // built-in parser reads the text back (trustmybot/tmb#305), and names no key's line, so the lines
 // come from a scan of the text here; tmb takes no TOML package.
 
-/** A value the settings hold: a text, a flag, a number, a list of texts, or a table of these. */
-export type TomlValue = string | boolean | number | string[] | TomlTable;
+/** A value the settings hold: a text, a flag, a number, a list of texts or inline tables, or a table of these. */
+export type TomlValue = string | boolean | number | readonly string[] | readonly TomlTable[] | TomlTable;
 export type TomlTable = { [key: string]: TomlValue };
 
 const BARE_KEY = /^[A-Za-z0-9_-]+$/;
@@ -23,8 +23,10 @@ function scalarText(key: string, value: Exclude<TomlValue, TomlTable>): string {
   if (typeof value === "boolean") return String(value);
   // String() writes an integer as TOML's integer and any other finite number as a TOML float.
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return `[${value.map(tomlString).join(", ")}]`;
-  throw new Error(`${key} cannot be written as TOML: a setting holds texts, flags, numbers, lists of texts and tables, got ${JSON.stringify(value)}`);
+  if (Array.isArray(value) && (value.every((item) => typeof item === "string") || value.every((item) => item !== null && isTable(item)))) {
+    return `[${value.map((item) => inline(key, item)).join(", ")}]`;
+  }
+  throw new Error(`${key} cannot be written as TOML: a setting holds texts, flags, numbers, lists of texts or inline tables, and tables, got ${JSON.stringify(value)}`);
 }
 
 function lines(prefix: string, value: TomlValue): string[] {

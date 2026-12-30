@@ -109,6 +109,8 @@ Log: .tmb/init.log
 
 At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)). To set a value yourself, ask the planner, or edit `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md)).
 
+Each role's model preference can name a family such as `opus` and an optional effort. Use `choices` to list the permitted family and effort pairs in order. See [role model configuration](../architecture/CONFIG.md#role_models).
+
 ### init
 
 `tmb init` asks nothing and never waits for input, on a terminal or not.
