@@ -472,7 +472,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 ### `role_models`
 
-- **Type** — One `[role_models.<host>]` table per host. Each role has a `model` string and can also set `effort`, `choices`, `server`, `billing` and `max_usd`.
+- **Type:** One `[role_models.<host>]` table per host, each role: model, effort, choices, server or billing. The `model` string is required. API billing can also set `max_usd`.
 - **Default** — `tmb init` writes [each host's default pair](#the-default-models) for the worker and reviewer. A role without a stored model uses its header's default pair or the host's counterpart. A role with no header model uses the session's pair. An old curator entry is still read and is dropped at the next write of the setting.
 - **Set by** — The user can edit the file or ask the planner to use `settings_set`, which replaces the role maps of the hosts it names. `tmb init` fills unset role preferences.
 
