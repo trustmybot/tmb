@@ -130,7 +130,8 @@ describe("the reads", () => {
 
 describe("the Milestones card and a milestone's page", () => {
   test("list open milestones by default and closed ones by the address, with counts and progress in words", async () => {
-    const selectors = [CARD, `${IN_MILESTONES} [role="radio"]`, `${IN_MILESTONES} [aria-checked="true"]`, '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', `${CARD} button`, `${CARD} a[href^="https:"]`, `${IN_MILESTONES} a[href="#/milestones/${milestoneIds.beta}"]`];
+    const AFTER_TITLE = `${CARD} h3 > a + a[title="Change Empty on GitHub"]`;
+    const selectors = [CARD, AFTER_TITLE, `${IN_MILESTONES} [role="radio"]`, `${IN_MILESTONES} [aria-checked="true"]`, '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', `${CARD} button`, `${CARD} a[href^="https:"]`, `${IN_MILESTONES} a[href="#/milestones/${milestoneIds.beta}"]`];
     const [open, closed, narrowed] = await render([
       { hash: "#/milestones", texts: [NOTE, "Alpha"], selectors },
       { hash: "#/milestones?state=closed", texts: [NOTE, "Done"], selectors },
@@ -140,18 +141,21 @@ describe("the Milestones card and a milestone's page", () => {
     // An address from before the card had its own parameter moves to it, and leaves the Issues list its Open tab.
     expect(closed!.hash).toBe("#/milestones?milestone_state=closed");
     expect(open!.found[`${IN_MILESTONES} [aria-checked="true"]`]).toEqual(["Open 3"]);
-    expect(open!.found[CARD]).toEqual(["AlphaapiNo due date0% complete1 open0 closedEditClose", "betashopNo due date66% complete1 open2 closedEditClose", "EmptyshopNo due dateShip **nothing** yet.No issuesChange it on GitHub"]);
+    expect(open!.found[CARD]).toEqual(["AlphaapiNo due date0% complete1 open0 closedEditClose", "betashopNo due date66% complete1 open2 closedEditClose", "EmptyshopNo due dateShip **nothing** yet.No issues"]);
     expect(open!.labels).toEqual(expect.arrayContaining(["0 of 1 issues closed", "2 of 3 issues closed", "No issues"]));
     // The side navigation marks Issues and the bottom navigation Trajectory, the pages these belong to.
     expect(open!.found['nav [aria-current="page"]']).toEqual(["Issues", "Trajectory"]);
     // The mirrored one has no button, only its link to the remote.
     expect(open!.found[`${CARD} button`]).toEqual(["Edit", "Close", "Edit", "Close"]);
-    expect(open!.found[`${CARD} a[href^="https:"]`]).toEqual(["Change it on GitHub"]);
+    expect(open!.found[`${CARD} a[href^="https:"]`]).toEqual([""]);
+    expect(open!.found[AFTER_TITLE]).toEqual([""]);
+    expect(open!.links).toContainEqual({ name: "Change Empty on GitHub", href: "https://github.com/o/shop/milestones" });
     // A milestone's row links its own page, which stays a page.
     expect(open!.found[`${IN_MILESTONES} a[href="#/milestones/${milestoneIds.beta}"]`]).toEqual(["beta"]);
 
     expect(closed!.found[`${IN_MILESTONES} [aria-checked="true"]`]).toEqual(["Closed 1"]);
-    expect(closed!.found[CARD]).toEqual(["DoneshopNo due date100% complete0 open1 closedChange it on GitHub"]);
+    expect(closed!.found[CARD]).toEqual(["DoneshopNo due date100% complete0 open1 closed"]);
+    expect(closed!.links).toContainEqual({ name: "Change Done on GitHub", href: "https://github.com/o/shop/milestones?state=closed" });
 
     expect(narrowed!.found[`${IN_MILESTONES} [role="radio"]`]).toEqual(["Open 1", "Closed 0"]);
     expect(narrowed!.found[CARD]).toEqual(["AlphaNo due date0% complete1 open0 closedEditClose"]);

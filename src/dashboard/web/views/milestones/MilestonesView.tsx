@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MilestoneIcon, PlusIcon } from '@primer/octicons-react';
 import { isStale, type Milestone, type MilestoneChange, useMilestoneWrite } from '../../api/index.ts';
-import { ENTITY_LINK, goQuery, inRepo, Loading, OnceReposRead, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
+import { ChangeOnGitHub, ENTITY_LINK, goQuery, inRepo, Loading, OnceReposRead, pageHref, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
 import { Blankslate, Box, BoxRow, Button, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { MILESTONE_STATE_PARAM, type MilestoneTab, milestoneTabParams, WriteError } from '../issues/index.ts';
@@ -149,6 +149,7 @@ function MilestoneRow({ milestone, showRepo, wasEdited, busy, error, onEdit, onC
             <a href={pageHref(`milestones/${encodeURIComponent(milestone.id)}`)} className={ENTITY_LINK}>
               {title}
             </a>
+            {milestone.mirrored && <ChangeOnGitHub name={title} href={remotePage(milestone)} />}
           </h3>
           {showRepo && milestone.repo !== null && <p className="text-xs text-fg-muted">{milestone.repo}</p>}
           <MilestoneDue milestone={milestone} />
@@ -156,27 +157,21 @@ function MilestoneRow({ milestone, showRepo, wasEdited, busy, error, onEdit, onC
         </div>
         <div className="min-w-0 space-y-3">
           <MilestoneProgress milestone={milestone} />
-          {milestone.mirrored ? (
-            <p className="text-sm">
-              <RemoteLink href={remotePage(milestone)}>Change it on GitHub</RemoteLink>
-            </p>
-          ) : (
-            !confirming && (
-              <div className="flex flex-wrap gap-2">
-                <Button size="small" aria-label={`Edit ${title}`} autoFocus={wasEdited} disabled={busy} onClick={onEdit}>
-                  Edit
+          {!milestone.mirrored && !confirming && (
+            <div className="flex flex-wrap gap-2">
+              <Button size="small" aria-label={`Edit ${title}`} autoFocus={wasEdited} disabled={busy} onClick={onEdit}>
+                Edit
+              </Button>
+              {state === 'open' ? (
+                <Button size="small" aria-label={`Close ${title}`} autoFocus={confirming === false} disabled={busy} onClick={() => setConfirming(true)}>
+                  Close
                 </Button>
-                {state === 'open' ? (
-                  <Button size="small" aria-label={`Close ${title}`} autoFocus={confirming === false} disabled={busy} onClick={() => setConfirming(true)}>
-                    Close
-                  </Button>
-                ) : (
-                  <Button size="small" aria-label={`Reopen ${title}`} disabled={busy} onClick={() => onChange('reopen')}>
-                    Reopen
-                  </Button>
-                )}
-              </div>
-            )
+              ) : (
+                <Button size="small" aria-label={`Reopen ${title}`} disabled={busy} onClick={() => onChange('reopen')}>
+                  Reopen
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </div>
