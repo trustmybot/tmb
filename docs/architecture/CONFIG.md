@@ -40,7 +40,7 @@ flowchart LR
     F --> R["settings_get, tmb config, session start, hooks"]
 ```
 
-The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file; [`wake_from`](#wake_from) only by the user editing the file.
+The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file; [`wake_from`](#wake_from) and [`botob`](#botob-1) only by the user editing the file.
 
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
@@ -54,7 +54,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The user edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)), unless it [holds a key](#no-setting-holds-a-key), which refuses the read.
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each setting stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. Every setting is shown, [an unset one](#how-the-file-shows-an-unset-setting) too. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each setting stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, BoToB, Repo defaults, Repos. Every setting is shown, [an unset one](#how-the-file-shows-an-unset-setting) too. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[botob]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
 
 **Every key has a comment that names its values, behind the value when the whole line is at most 80 characters, else on the line above.**
 
@@ -142,6 +142,10 @@ font = "jetbrains-mono" # jetbrains-mono | geist | system
 docks = "shown" # hide | shown
 identity = "shown" # shown | hidden
 
+# BoToB: a local messenger planner sessions may join
+# [botob] # not set
+# enabled = false # not set: true | false
+
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
 graph_resolution = "type-based" # name-based | type-based
@@ -170,7 +174,7 @@ base_branch = "main" # a branch name
 **Every write shows every setting. An unset one is written with its default where unset and the default behave alike everywhere, else it is a commented-out line marked "not set", which still reads as unset.**
 
 - **Written with the default:** `pr_merger`, `wake_from`, `attribution`, `tmb_files`, `role_hosts`, `graph_resolution` and each key of `dashboard`. A default written into the file stays when a later version of tmb changes that default. While code-graph is not loaded, tmb does not know the default of `graph_resolution` and comments it out.
-- **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, and a repo its `base_branch`.
+- **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, a repo its `base_branch`, and `enabled` of `botob` the `[botob]` line above it.
 - **A key of `sync` left out** is commented out with the value in force, because nobody set it. Beside a named preset in the file, writing a key that the preset sets would also make it `custom`; writing any other key leaves the preset as it is.
 - **A repo's own table** shows only what the repo sets.
 
@@ -194,7 +198,7 @@ base_branch = "main" # a branch name
 
 **Every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`, has one heading below, named by the key, in the order `config.toml` writes them: search the file for a key's name to find its heading.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks the headings against the code. Each heading lists the key's type, default, who sets it and what it does.
 
-The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Remote](#remote), [Hosts](#hosts), [Dashboard](#dashboard), [Repo defaults](#repo-defaults) and [Repos](#repos).
+The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Remote](#remote), [Hosts](#hosts), [Dashboard](#dashboard), [BoToB](#botob), [Repo defaults](#repo-defaults) and [Repos](#repos).
 
 ## Workflow
 
@@ -536,6 +540,18 @@ worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 
 - **Edge case 3.** The project's values cannot be read, as when `config.toml` holds a value `dashboard` does not take. The page shows the values the browser kept, or else the defaults, and the Theme menu says in words that the read failed and why.
 - **Refused.** The dashboard's `/api/theme` route takes one Theme setting's key and value. It writes the `dashboard` table and no other setting.
 
+## BoToB
+
+### `botob`
+
+- **Type:** object: `{"enabled"?: boolean}`, in the file one `[botob]` table
+- **Default:** unset, read as off, as `enabled = false` and an empty table are
+- **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot turn it on through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
+- **Effect:** Whether eligible planner sessions may join BoToB, a separate local messenger. Planned: no part of tmb acts on it yet. One value holds for the workspace, so a repo's policy does not take it. `tmb config` prints it as `botob: on` or `botob: off`.
+- **Example.** `[botob]` with `enabled = true` under it: the setting is on, and stays that table through every write of the file.
+- **Edge case.** `enabled = "yes"`, or another key in the table, is refused at every read of the file, naming the key and its line, until the user fixes it.
+- **Older builds:** a tmb from before this key refuses a config file that sets it, as an unknown setting, so update every tmb on the project first.
+
 ## Repo defaults
 
 **These eight keys are what a repo follows when it sets none of its own. `config.toml` holds them under a `[repo_defaults]` table; the Settings type and `settings_set` call them by their plain names.** A file from before these keys joined the table, such as one with `labels` at the top level, still reads as before, and the next write moves them under `[repo_defaults]`. A key under `[repo_defaults]` other than these eight is refused.
@@ -699,7 +715,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 - **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
 - **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values. What is sent to its remote needs [the repo that decides for that remote](#a-repos-own-sync) to allow it too, or every repo whose sync is on when tmb cannot tell which one decides.
 - **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
-- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard.
+- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files`, `dashboard` and `botob` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard, and joins BoToB or not as one session.
 
 ### A repo's own `sync`
 
