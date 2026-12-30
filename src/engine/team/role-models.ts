@@ -202,13 +202,12 @@ export function selectRoleModel(preference: RoleModel, requested: RoleModelPair 
   return { ...settings, model, ...(effort === undefined ? {} : { effort }) };
 }
 
-export type ResolvedRoleModel = { model: string; effort?: string };
-type ModelResolution = { pair: ResolvedRoleModel } | { error: string };
+type ModelResolution = { pair: RoleModelPair } | { error: string };
 
 function latestModels(models: readonly CatalogModel[]): CatalogModel[] {
   return [...models].sort((a, b) => {
-    if (a.releasedAt !== undefined && b.releasedAt !== undefined && a.releasedAt !== b.releasedAt) return b.releasedAt - a.releasedAt;
-    return b.id.localeCompare(a.id, "en", { numeric: true });
+    const byDate = (b.releasedAt ?? 0) - (a.releasedAt ?? 0);
+    return byDate || releaseId(b).localeCompare(releaseId(a), "en", { numeric: true });
   });
 }
 
@@ -216,7 +215,7 @@ function releaseId({ id, effort }: CatalogModel): string {
   return effort !== undefined && id.endsWith(`-${effort}`) ? id.slice(0, -effort.length - 1) : id;
 }
 
-export function resolveRoleModel(host: string, requested: ResolvedRoleModel, source: ModelSource): ModelResolution {
+export function resolveRoleModel(host: string, requested: RoleModelPair, source: ModelSource): ModelResolution {
   const rules = modelRulesOf(host);
   const catalog = rules.modelCatalog?.(source);
   const { model, effort } = requested;
@@ -226,9 +225,14 @@ export function resolveRoleModel(host: string, requested: ResolvedRoleModel, sou
   if (catalog === undefined && family && alias === undefined && (rules.modelCatalog !== undefined || rules.modelAlias !== undefined)) {
     return { error: `model discovery is unavailable for ${host}; refresh the provider catalog to resolve the family "${model}", or name a full model ID` };
   }
-  const matches = family ? latestModels(catalog?.models.filter((entry) => (entry.family ?? roleModelFamilyOf(entry.id)) === model) ?? []) : [];
+  const matches = family ? latestModels(catalog?.models.filter((entry) => roleModelFamilyOf(entry.id) === model) ?? []) : [];
   const latest = matches[0];
-  const found = exact ?? (latest === undefined ? undefined : matches.find((entry) => releaseId(entry) === releaseId(latest) && entry.effort === effort) ?? latest);
+  const release = latest === undefined ? [] : matches.filter((entry) => releaseId(entry) === releaseId(latest));
+  const found = exact ?? release.find((entry) => entry.effort === effort) ?? latest;
+  if (family && exact === undefined && effort === undefined && found?.effort !== undefined) {
+    const variants = release.flatMap((entry) => entry.effort ?? []);
+    return { error: `${host} requires an effort for "${model}"; select ${variants.join(", ")}` };
+  }
   if (catalog !== undefined && found === undefined) {
     return { error: `${catalog.provider} does not list the ${family ? "family" : "model"} "${model}" in its model catalog` };
   }

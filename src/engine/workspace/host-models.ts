@@ -1,4 +1,4 @@
-export type CatalogModel = { id: string; family?: string; efforts?: readonly string[]; effort?: string; releasedAt?: number };
+export type CatalogModel = { id: string; efforts?: readonly string[]; effort?: string; releasedAt?: number };
 export type ModelSource = { projectDir: string; folder?: string; billing?: "api" };
 export type ModelCatalog = { provider: string; models: readonly CatalogModel[] };
 

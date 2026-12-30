@@ -385,6 +385,18 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     expect(await new FeatureCommand({ output: { out: (text) => briefOut.push(text), err: () => {} }, cwd: () => project }).run(["brief", "feat/x", "--json"])).toBe(0);
     const reviewWorktree = (JSON.parse(briefOut.join("\n")) as { worktree: string }).worktree;
 
+    if (host.id === "codex") {
+      const session = new ToolSession(project, host.id);
+      try {
+        const brief = await session.call("feature_brief", { feature: "feat/x", review: "standard" });
+        expect(brief.isError).toBeFalsy();
+        const shown = JSON.parse((brief.content[0] as { text: string }).text);
+        const pair = { model: "astra", effort: "medium" };
+        expect(shown.startOn).toMatchObject({ host: "codex", modelChoices: { preferred: pair, minimum: pair, maximum: pair, eligible: [pair] } });
+      } finally {
+        session.close();
+      }
+    }
     const reviewed = onHost(host, ["reviewer", "feature=feat/x", "--review", "standard", "--host", host.id]);
     expect({ status: reviewed.status, stdout: reviewed.stdout, stderr: reviewed.stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
     if (host.id === "codex") expect(reviewed.seen.args.join(" ")).toContain("-m gpt-6.3-astra -c model_reasoning_effort=medium");

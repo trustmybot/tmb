@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import type { Actor, Feature, Panel, Review, Run, Store } from "../../record/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE, REVIEWER, rulingOf } from "../../record/index.ts";
 import { openRunsOf, roleCommandOf, STOPPED } from "../../team/index.ts";
-import { hostsSetUp, readSettings } from "../../workspace/index.ts";
+import { hostsSetUp, modelRulesOf, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type AskedReview, type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { type BranchReading, featureDir, featureTip } from "./feature-branches.ts";
@@ -391,7 +391,11 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
   const models = readSettings(store).role_models;
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart => {
     const preference = models?.[host]?.[REVIEWER];
-    return host === actor.host && preference?.billing === undefined && preference?.server === undefined && preference?.choices === undefined
+    const needsCommand = preference !== undefined && (
+      preference.billing !== undefined || preference.server !== undefined || preference.choices !== undefined ||
+      modelRulesOf(host).needsCommandForModel?.(preference) === true
+    );
+    return host === actor.host && !needsCommand
       ? { part, host, startLine: line, ...spawnName }
       : { part, startOn: startOnOf(host, REVIEWER, line, folder(host), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand, preference) };
   };
