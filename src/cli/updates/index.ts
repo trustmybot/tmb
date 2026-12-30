@@ -3,6 +3,7 @@
 // build. Other cli folders import this folder only through this file.
 export { BUILDS_DIR, buildsDir, formatBytes, isProcessRunning, keptBuilds, lateFront, OLDER_FRONT_STAYS, sessionEntries } from "./builds.ts";
 export { stageBotobRelease, type BotobReleaseOptions, type BotobReleaseResult } from "./botob-release.ts";
+export { lastBotobUpdate, PLACE_BOTOB_VARIABLE, updateBotob } from "./botob-update.ts";
 export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
 export { applyUpdate, codeGraphError, installOutcome, PLACE_CODE_GRAPH, PLACE_TIMEOUT_MS, type PlacedCodeGraph, startAlone, startPlacing, startPlacingAlone } from "./installed-code-graph.ts";
 export { ancestorsOf } from "./process-tree.ts";

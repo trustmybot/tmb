@@ -50,6 +50,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 | Command | Does |
 |---|---|
 | `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, names the one in use and each newer one it refused, with the reason, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
+| Managed BoToB on macOS | `tmb-dev` checks for optional BoToB builds at install and update time. See [managed BoToB releases](../flows/1_INSTALL.md#managed-botob-releases) for verification and opt-out. |
 | `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it. It also says when a newer code-graph is there |
 | `tmb update mode` | Show what tmb does by itself about a newer build on this machine, and the build that waits, if any |
 | `tmb update mode auto`, `notify` or `off` | Set it: `auto` installs a newer build at once, `notify` keeps it and has the planner tell you once, `off` never looks. You can ask the planner to set it ([1_INSTALL.md](../flows/1_INSTALL.md#an-open-session-looks-for-updates)) |

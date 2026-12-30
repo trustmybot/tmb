@@ -92,6 +92,15 @@ At a first contact the planner sets the base branch, the checks, the shared fold
 - **Edge case 5.** `tmb-local` brings a copy of its own and leaves the link to the installed programs. A tmb run from source uses the package of its checkout, and a build kept for running sessions brings none.
 - **Edge case 6.** A host gives up on a session's start while the first download runs, and ends the server with every process of its group. The download has a group of its own, so it ends all the same, and the next start finds the copy.
 
+## Managed BoToB releases
+
+**On macOS arm64 and x64, an installed `tmb-dev` uses the signed-in GitHub CLI (`gh`) to check for the newest published BoToB build for its architecture, including prereleases.** It checks at installation and during manual or `auto` updates, even when tmb itself has no newer build or its channel is unreachable. A failed check leaves tmb and its code-graph update independent. The installer and `tmb-dev update` report staging or failure, and `tmb-dev doctor` shows the last recorded staging result after a background check.
+
+- **Verification.** tmb checks the published archive checksum, platform, version and build commit. Only the downloaded candidate runs, by absolute path, with `capabilities --json` and `runtime --json` in a fresh temporary working directory and home, including a temporary BoToB data folder. The probes must leave no state and show no store or server.
+- **Staging.** Verified builds go in `botob-releases` under the program's state folder. A staged build is available for later activation. It leaves standalone BoToB and its running server and store alone. Project integration is controlled separately by [the BoToB setting](../architecture/CONFIG.md#botob-1).
+- **Example.** `tmb-dev update --check` reports which BoToB build is available without downloading or running it. Set `TMB_NO_BOTOB_INSTALL=1` in the install and update environment to skip managed BoToB checks, downloads and probes. `TMB_NO_UPDATE=1` also skips them.
+- **Edge case.** Without network access or a `gh` sign-in with release access, the current tmb remains usable. Previously staged copies stay in place. Stable, RC, pinned and source builds do not manage BoToB releases.
+
 ## Operating systems
 
 **tmb runs on macOS, Linux and Windows.** After each rc or stable release, CI runs the published installer on all three.
