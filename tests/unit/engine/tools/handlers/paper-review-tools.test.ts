@@ -100,7 +100,7 @@ afterEach(() => {
 const context = () => ({ projectDir: project });
 const outOf = (commit: string) => path.join(project, ".tmb", "paper-review", commit.slice(0, 8));
 const read = (folder: string, file: string) => readFileSync(path.join(folder, file), "utf8");
-const rows = (folder: string) => read(folder, "findings.jsonl").trim().split("\n").map((line) => JSON.parse(line) as { layer: string; type: string; subject: string; lines: number[] });
+const rows = (folder: string) => read(folder, "findings.jsonl").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { layer: string; type: string; subject: string; lines: number[] });
 const typesOf = (folder: string, layer: string) => rows(folder).filter((row) => row.layer === layer).map((row) => row.type);
 const verdictsOf = (folder: string) => (JSON.parse(read(folder, "verdicts.json")) as { claims: { id: string; status: string; fingerprint: string | null }[] }).claims;
 const filesIn = (folder: string) => Object.fromEntries(readdirSync(folder).sort().map((file) => [file, read(folder, file)]));
@@ -308,6 +308,81 @@ describe("paper_evaluate", () => {
     paperScan(store, PLANNER, { paper: PAPER }, context());
     expect(readdirSync(outOf(summary.commit)).sort()).toEqual(["argument-graph.json", "findings.jsonl", "summary.json"]);
   });
+});
+
+describe("seeded paper review outcomes", () => {
+  const fixture = (file: string) => readFileSync(new URL(`../../paper/fixtures/seeded-review/${file}`, import.meta.url), "utf8");
+  const paper = fixture("paper.md");
+  const registry = fixture("claims.json");
+  const data = fixture("data/rates.csv");
+  const control: Record<string, string> = { [PAPER]: paper, [REGISTRY]: registry, [DATA]: data };
+  const accepted = {
+    minimum: "supported_accepted",
+    "reported-rate": "supported_accepted",
+    "target-band": "supported_accepted",
+    "use-aster": "supported_accepted",
+  };
+
+  const cases = [
+    {
+      name: "clean control produces no false alarms",
+      files: {},
+      verdicts: accepted,
+      findings: [],
+      reportText: ["- Line 3: .71 matched aster"],
+    },
+    {
+      name: "drifted number produces a finding even with a supported predicate",
+      files: { [PAPER]: paper.replace(".71 for Aster", ".68 for Aster") },
+      verdicts: accepted,
+      findings: [{ layer: "semantic", type: "number_mismatch", subject: ".68 for aster", lines: [3] }],
+      reportText: ["| number_mismatch | .68 for aster |"],
+    },
+    {
+      name: "wrong superlative in prose is missed and the registered claim stays accepted",
+      files: { [PAPER]: paper.replace("Aster has the lowest rate.", "Birch has the lowest rate.") },
+      verdicts: accepted,
+      findings: [],
+      reportText: ["- minimum (supported): aster = 0.7134 is the lowest of aster, birch"],
+    },
+    {
+      name: "recommendation resting on a refuted claim produces a finding",
+      files: { [REGISTRY]: registry.replace('"lower": 0.7, "upper": 0.72', '"lower": 0.75, "upper": 0.8') },
+      verdicts: { ...accepted, "target-band": "refuted", "use-aster": "untested" },
+      findings: [{ layer: "norm", type: "argument_graph.recommendation_support", subject: "use-aster", lines: [6] }],
+      reportText: ["| argument_graph.recommendation_support | use-aster | the recommendation use-aster rests on target-band (refuted) | 6 |"],
+    },
+    {
+      name: "unanswered defeater is listed on the claim without a finding row",
+      files: { [REGISTRY]: registry.replace(', "answer": "A second rater verified the labels."', "") },
+      verdicts: { ...accepted, minimum: "supported_not_accepted" },
+      findings: [],
+      reportText: ["### minimum: supported but not accepted", "- label-audit: the defeater label-audit has no answer"],
+    },
+  ];
+
+  for (const { name, files, verdicts, findings, reportText } of cases) {
+    test(name, () => {
+      for (const [file, seeded] of Object.entries(files)) expect(seeded).not.toBe(control[file]);
+      const commit = commitFiles({ ...control, ...files }, name);
+      const input = { paper: PAPER, commit };
+      const out = outOf(commit);
+      const summary = paperEvaluate(store, PLANNER, input, context());
+      expect(summary.dataFiles).toEqual([DATA]);
+      expect(summary.judgmentItems).toBe(0);
+      expect(Object.fromEntries(verdictsOf(out).map(({ id, status }) => [id, status]))).toEqual(verdicts);
+      expect(rows(out).map(({ layer, type, subject, lines }) => ({ layer, type, subject, lines }))).toEqual(findings);
+
+      const report = read(out, "report.md");
+      for (const text of reportText) expect(report).toContain(text);
+      if (verdicts.minimum === "supported_accepted") expect(report).not.toContain("Unanswered defeaters:");
+
+      const first = filesIn(out);
+      rmSync(out, { recursive: true });
+      paperEvaluate(store, PLANNER, input, context());
+      expect(filesIn(out)).toEqual(first);
+    });
+  }
 });
 
 describe("since", () => {

@@ -117,6 +117,26 @@ The output folder must resolve inside the selected repository and outside its Gi
 - **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.
 - **Edge case.** The writing side changes too: the tmb-research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
 
+## 8. Seeded outcome evaluation
+
+A [synthetic Markdown paper](../../tests/unit/engine/paper/fixtures/seeded-review/paper.md), [claim registry](../../tests/unit/engine/paper/fixtures/seeded-review/claims.json) and [CSV](../../tests/unit/engine/paper/fixtures/seeded-review/data/rates.csv) are committed to a disposable Git repository for each case. The test calls `paper_evaluate` twice on each commit and checks that all output files match byte for byte. Each seeded case changes one aspect of the clean control.
+
+| Seed or control | Finding in `findings.jsonl` | Verdict and report |
+|---|---|---|
+| Drifted number. The prose gives .68 for Aster where the CSV rounds to .71. | `number_mismatch` | The report lists the mismatch. The registered range predicate remains supported and accepted. |
+| Wrong superlative. The prose names Birch as the lowest while the registry still names Aster. | None | Missed. The verdict stays supported and accepted, and its reason describes Aster. The word check recognizes “lowest” and the registered operator without checking that the prose names the same subject. |
+| Recommendation depending on a refuted claim. The registered target band excludes Aster. | `argument_graph.recommendation_support` | The target-band claim is refuted and the recommendation becomes untested. The report names the refuted dependency. |
+| Unanswered defeater. The registry omits the answer to the label audit. | None | The minimum claim is supported but not accepted. The report names the defeater and its missing answer. |
+| Clean control | None | All four claims are supported and accepted, with no judgment items. |
+
+The findings file caught two of the four seeds and missed two. The report caught three of the four when claim details count, and missed the prose-only superlative. No unexpected finding rows appeared in the clean control or the seeded cases. These counts describe five synthetic cases with explicit tags, predicates and evidence queries. They do not estimate accuracy on real papers, free prose, or threats absent from a registry.
+
+Run the same evaluation with:
+
+```sh
+bun test tests/unit/engine/tools/handlers/paper-review-tools.test.ts --test-name-pattern 'seeded paper review outcomes'
+```
+
 ## Sources
 
 - Toulmin, S. (1958). *The uses of argument*. Cambridge University Press.
