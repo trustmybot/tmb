@@ -3,11 +3,11 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AnswerError, type Answers, foundSentence, type ModelAdvice, onboardQuestionnaire, type Question, type QuestionUi, readSettings, type Settings } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { emptyRepo } from "../../../lib/project.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
-import { questionsAsGiven } from "../../../lib/questions-as-given.ts";
+import { AnswerError, type Answers, foundSentence, type ModelAdvice, onboardQuestionnaire, type Question, type QuestionUi, readSettings, type Settings } from "../../src/engine/index.ts";
+import type { Actor, Store } from "../../src/engine/record/index.ts";
+import { emptyRepo } from "./project.ts";
+import { openCopiedProjectStore } from "./record.ts";
+import { questionsAsGiven } from "./questions-as-given.ts";
 
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 export const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
@@ -52,7 +52,7 @@ export const context = (more: { unattended?: boolean; ui?: boolean | "as-given" 
 export const questions = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings).questions;
 export const byId = (id: string, settings?: Settings) => questions(settings).find((question) => question.id === id)!;
 
-export { refusal } from "../../../lib/refusal.ts";
+export { refusal } from "./refusal.ts";
 
 /** Every piece of text a question shows the Human. */
 export function shown(question: Question): string[] {

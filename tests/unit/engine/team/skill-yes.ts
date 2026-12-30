@@ -1,6 +1,6 @@
 // Installs and removes a skill as the user's yes does: from the reading it was shown, made just before.
-import { installSkill as install, readSkillInstall, readSkillRemoval, removeSkill as remove, type ProjectSkillHost } from "../../src/engine/index.ts";
-import type { Actor, Store } from "../../src/engine/record/index.ts";
+import { installSkill as install, readSkillInstall, readSkillRemoval, removeSkill as remove, type ProjectSkillHost } from "../../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 
 export const installSkill = (store: Store, hosts: readonly ProjectSkillHost[], project: string, name: string, roles: readonly string[], actor: Actor) =>
   install(store, hosts, project, name, roles, readSkillInstall(store, hosts, project, name, roles), actor);

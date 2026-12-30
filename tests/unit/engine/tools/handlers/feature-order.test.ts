@@ -7,7 +7,7 @@ import path from "node:path";
 import type { IntegrationGroup } from "../../../../../src/engine/record/index.ts";
 import { OPERATIONS, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

@@ -16,7 +16,7 @@ import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
-import { appendOpenTask } from "./task-fixtures.ts";
+import { appendOpenTask } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

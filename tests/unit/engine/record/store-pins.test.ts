@@ -1,7 +1,7 @@
 // Pins: the Human's pinned rows of a dashboard list, kept as setting changes under `pins.<list>`.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PINS_PER_LIST, pinKey, pinRow, pinsByRepo, pinsIn, type PinTarget, type Store, unpinRow, ValueError } from "../../../../src/engine/record/index.ts";
-import { HUMAN, PLANNER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

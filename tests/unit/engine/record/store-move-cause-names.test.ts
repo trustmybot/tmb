@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
 import { TASK_MOVE_CAUSES } from "../../../../src/engine/record/values.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

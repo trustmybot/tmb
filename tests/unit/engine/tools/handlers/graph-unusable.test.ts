@@ -11,7 +11,7 @@ import { recordFirstBuild } from "../../../../../src/engine/workspace/graph-tool
 import { resolveRepo } from "../../../../../src/engine/workspace/repos.ts";
 import { chooseCodeGraph } from "../../../../lib/code-graph-release.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitWork, context, expectNothingWritten, FEATURE, HUMAN, issueId, PLANNER, project, REVIEWER, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { asyncRefusal, commitWork, context, expectNothingWritten, FEATURE, HUMAN, issueId, PLANNER, project, REVIEWER, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

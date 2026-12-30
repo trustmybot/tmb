@@ -8,8 +8,8 @@ import { Database } from "bun:sqlite";
 import { beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { Answer } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
-import { IssuesStandIn, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
-import { dir, openedStore, set, setUpEachTest } from "./sync-fixtures.ts";
+import { IssuesStandIn, refusal, timedOut, unreachable } from "../../lib/issues-stand-in.ts";
+import { dir, openedStore, set, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 Database.MAX_QUERY_CACHE_SIZE = 1_000;

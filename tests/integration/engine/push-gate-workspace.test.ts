@@ -7,7 +7,7 @@ import { openProjectStore } from "../../../src/engine/index.ts";
 import { featureStart, issueCreate, taskClose, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../lib/git.ts";
 import { TMB_COMMAND } from "../../lib/paths.ts";
-import { a, HUMAN, PLANNER, setUpEachTest, WORKER, workspace } from "../../unit/engine/workspace/workspace-fixtures.ts";
+import { a, HUMAN, PLANNER, setUpEachTest, WORKER, workspace } from "../../lib/workspace-fixtures.ts";
 import { allDone } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

@@ -5,8 +5,8 @@ import type { PendingPost, Store } from "../../../src/engine/index.ts";
 import { type Answer, keepRemoteLists } from "../../../src/syncer/index.ts";
 import { neverLeft, readGhOutput } from "../../../src/syncer/transport.ts";
 import { runTool } from "../../lib/record.ts";
-import { IssuesStandIn, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
-import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
+import { IssuesStandIn, refusal, timedOut, unreachable } from "../../lib/issues-stand-in.ts";
+import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

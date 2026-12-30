@@ -8,7 +8,7 @@ import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { type Changes, Folder } from "../../../src/syncer/index.ts";
 import { git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { changes, REMOTE } from "./sync-fixtures.ts";
+import { changes, REMOTE } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

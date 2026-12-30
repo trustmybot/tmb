@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { givenTexts, joinedLabels, MAX_COMMAS, numbersAsValues, type Question, questionnaireText, type QuestionOption, readSettings, registerHostModels, type TextLayout, unsetSetting, withoutNumbers } from "../../../../src/engine/index.ts";
 import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { LOGINS, olderSessionQuestions, severalLogins, type Shown } from "../../../lib/setup-questions.ts";
-import { context, PLANNER, project, refusal, setUpEachTest, store, HUMAN } from "./onboard-fixtures.ts";
+import { context, PLANNER, project, refusal, setUpEachTest, store, HUMAN } from "../../../lib/onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

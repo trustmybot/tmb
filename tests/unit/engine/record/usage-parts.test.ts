@@ -2,7 +2,7 @@
 // session's repeated readings.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Store, runCostOf, type UsagePart } from "../../../../src/engine/record/index.ts";
-import { openTestStore, useStoreFixture } from "./store-fixtures.ts";
+import { openTestStore, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

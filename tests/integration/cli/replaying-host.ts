@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLI_ENTRY } from "./paths.ts";
+import { CLI_ENTRY } from "../../lib/paths.ts";
 
 /** What a stand-in host does, and the file it tells its own start in: with `tools`, its agent calls these after the first hook, and with `waits`, it then runs until it is ended. */
 export type Replay = { host: string; output: string; hooks: [name: string, input: Record<string, unknown>][]; exitCode: number; told: string; tools?: [name: string, input: Record<string, unknown>][]; waits?: boolean };
@@ -32,7 +32,7 @@ function run({ host, output, hooks, exitCode, told, tools = [], waits = false }:
   const tell = (answers: string[]) => writeFileSync(told, JSON.stringify({ args: process.argv.slice(2), cwd, stdin, answers } satisfies ReplayedStart));
   const first = hooks.slice(0, 1).map(raise);
   for (const [name, input] of tools) {
-    const { stdout, stderr } = spawnSync(process.execPath, [path.join(import.meta.dir, "call-tool.ts"), CLI_ENTRY, cwd, name, JSON.stringify(input)], { cwd, encoding: "utf8" });
+    const { stdout, stderr } = spawnSync(process.execPath, [path.join(import.meta.dir, "../../lib/call-tool.ts"), CLI_ENTRY, cwd, name, JSON.stringify(input)], { cwd, encoding: "utf8" });
     if (!stdout.startsWith('{"isError":false')) throw new Error(`${name} failed: ${stdout}${stderr}`);
   }
   if (waits) {

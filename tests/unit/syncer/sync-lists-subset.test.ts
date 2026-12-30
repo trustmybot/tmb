@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, Folder, syncProject } from "../../../src/syncer/index.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { changes, dir, everyList, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
+import { changes, dir, everyList, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

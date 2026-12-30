@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Folder } from "../../../src/syncer/fold.ts";
 import { toDetails, toIssue } from "../../../src/syncer/github.ts";
 import type { Store } from "../../../src/engine/index.ts";
-import { changes, item, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, item, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

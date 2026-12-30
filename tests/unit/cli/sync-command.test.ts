@@ -14,10 +14,10 @@ import type { Ask, GhListen } from "../../../src/syncer/index.ts";
 import { withHome } from "../../lib/agy-conversation.ts";
 import { forgetAmounts, totals, writeTranscript } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, emptySyncRow, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
+import { dir, emptySyncRow, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { routeOutsideChanges, runTool } from "../../lib/record.ts";
-import { IssuesStandIn, refusal } from "../syncer/issues-stand-in.ts";
+import { IssuesStandIn, refusal } from "../../lib/issues-stand-in.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

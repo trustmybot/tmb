@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, foldPullRequest } from "../../../src/syncer/index.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { dir, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow, openedStore } from "./sync-fixtures.ts";
+import { dir, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow, openedStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

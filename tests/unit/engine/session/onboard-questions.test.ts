@@ -18,7 +18,7 @@ import {
   type Settings,
   writeSetting,
 } from "../../../../src/engine/index.ts";
-import { byId, HUMAN, project, questions, setUpEachTest, shown, store } from "./onboard-fixtures.ts";
+import { byId, HUMAN, project, questions, setUpEachTest, shown, store } from "../../../lib/onboard-fixtures.ts";
 import { SYNC_PRESETS } from "../../../../src/engine/workspace/index.ts";
 import { SYNC_OFF } from "../../../lib/values.ts";
 

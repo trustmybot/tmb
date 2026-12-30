@@ -8,7 +8,7 @@ import type { HostAdapter } from "../../../../../src/adapters/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { initLog, initProblems, startOf } from "../../../../lib/init-log.ts";
 import { git } from "../../../../lib/git.ts";
-import { type AppServer, tmbHooks, writeCodex } from "../../../adapters/codex/app-server-fixtures.ts";
+import { type AppServer, tmbHooks, writeCodex } from "../../../../lib/app-server-fixtures.ts";
 import { A, B, fakeHost, init, project, screen, settings, setUpEachTest } from "../../setup-fixtures.ts";
 
 setDefaultTimeout(30_000);

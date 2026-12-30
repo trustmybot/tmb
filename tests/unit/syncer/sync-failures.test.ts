@@ -10,7 +10,7 @@ import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { askFailures, failedTestsIn, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
 import { jobLogPath } from "../../../src/syncer/github.ts";
 import { askThroughGh, ghArgs, saysUpdateGh } from "../../../src/syncer/transport.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pollGivenUp, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pollGivenUp, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

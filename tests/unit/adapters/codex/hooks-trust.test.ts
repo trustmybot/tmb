@@ -9,7 +9,7 @@ import { tmbHookStates } from "../../../../src/adapters/codex/hooks-trust.ts";
 import { CodexAdapter, defaultParts } from "../../../../src/adapters/codex/index.ts";
 import { APP_PROGRAM, appFolders, codexProgram, typedCommand } from "../../../../src/adapters/codex/program.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
-import { type AppServer, runs, sessionStartHook, tmbHooks, writeCodex } from "./app-server-fixtures.ts";
+import { type AppServer, runs, sessionStartHook, tmbHooks, writeCodex } from "../../../lib/app-server-fixtures.ts";
 
 setDefaultTimeout(30_000);
 isolateCodexHome();

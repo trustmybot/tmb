@@ -2,7 +2,7 @@
 // the first of them that holds its merge commit, or to none when the record cannot tell.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, ReleaseLists, RemoteRelease, RemoteTag, Store } from "../../../../src/engine/record/index.ts";
-import { eventCount, expectRebuildEqual, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { eventCount, expectRebuildEqual, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

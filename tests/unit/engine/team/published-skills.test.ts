@@ -22,7 +22,7 @@ import {
 import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
 import { git } from "../../../lib/git.ts";
 import { addTestCase, filesHashOf } from "../../../lib/skill-folder.ts";
-import { installSkill, removeSkill } from "../../../lib/skill-yes.ts";
+import { installSkill, removeSkill } from "./skill-yes.ts";
 
 const HUMAN = { kind: "human" } as const;
 

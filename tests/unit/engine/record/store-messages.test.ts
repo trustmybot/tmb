@@ -8,7 +8,7 @@ import type { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { runStep, SCHEMA_STEPS } from "../../../../src/engine/record/schema.ts";
 import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
 import { upgradeUserNotices } from "../../../../src/engine/record/upgrade-user-notices.ts";
-import { dbPath, downgradeMessagesToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNNAMED_SESSION, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, downgradeMessagesToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNNAMED_SESSION, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

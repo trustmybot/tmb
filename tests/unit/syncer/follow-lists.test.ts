@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RemoteLists } from "../../../src/engine/index.ts";
 import { type Answer, keepRemoteLists, keptRemoteLists, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { dir, emptySyncRow, everyList, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, emptySyncRow, everyList, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

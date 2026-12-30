@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { COMMENT_ASKS_MAX, LINKED_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { type Answer, remoteIssueReader, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { dir, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { syncRowOf } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
