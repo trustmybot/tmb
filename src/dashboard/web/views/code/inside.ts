@@ -66,13 +66,13 @@ export function insideColumns(area: AreaResult, open: readonly OpenBox[], reads:
   }
 }
 
-/** How many concepts a column shows at first, and how many more each time it is asked for more. */
+/** How many concepts a column shows at first, and how many more each time the end of its list comes near. */
 export const SHOWN_FIRST = 8;
 const SHOWN_MORE = 25;
 
-/** What a person chose in a column: the words typed in its filter, and how many concepts it shows. */
-export type ColumnChoice = { typed: string; shown: number };
-export const FIRST_CHOICE: ColumnChoice = { typed: '', shown: SHOWN_FIRST };
+/** How a person left a column: the words typed in its filter, how many concepts it shows and how far its list is scrolled, in px. */
+export type ColumnChoice = { typed: string; shown: number; scrolled: number };
+export const FIRST_CHOICE: ColumnChoice = { typed: '', shown: SHOWN_FIRST, scrolled: 0 };
 
 /** The boxes that match `typed` by topic, the best match first, then those that hold it as typed, such as a part of a word; all in their own order when nothing is typed. */
 function matching(boxes: readonly InsideBox[], typed: string): readonly InsideBox[] {
@@ -85,18 +85,18 @@ function matching(boxes: readonly InsideBox[], typed: string): readonly InsideBo
 /** The listed concepts of one kind; `matches` and `count` are how many of the column's match the filter and how many there are, listed or not. */
 export type ConceptGroup = { kind: ConceptKind; boxes: InsideBox[]; matches: number; count: number };
 
-/** The boxes a column lists, the open one always among them: its smaller areas, then its concepts in a group for each kind listed, `rows` being all of them in that order. `left` are the concepts not listed, of which `next` come at the next press, `unlisted` the kinds of which every match is among them, and `matches` how many boxes match the filter. */
-export function listed({ boxes, openKey }: AreaColumn, { typed, shown }: ColumnChoice) {
+/** The boxes a column lists, the open one always among them: its smaller areas, then its concepts in a group for each kind listed, `rows` being all of them in that order. `shown` is how many concepts that match are listed, enough to reach the open one in its own place, `left` how many are not, of which `next` come next, and `matches` how many boxes match the filter. */
+export function listed({ boxes, openKey }: AreaColumn, { typed, shown: asked }: Pick<ColumnChoice, 'typed' | 'shown'>) {
   const found = matching(boxes, typed);
   const concepts = found.filter(({ kind }) => kind === 'concept');
+  const shown = Math.max(asked, concepts.findIndex((box) => boxKey(box) === openKey) + 1);
   const matched = [...found.filter(({ kind }) => kind === 'area'), ...concepts.slice(0, shown)];
   const open = boxes.filter((box) => boxKey(box) === openKey && !matched.includes(box));
   const inView = [...matched, ...open];
-  const left = concepts.slice(shown).filter((box) => !open.includes(box)).length;
+  const left = Math.max(0, concepts.length - shown);
   const areas = inView.filter(({ kind }) => kind === 'area');
   const ofKind = (from: readonly InsideBox[], kind: ConceptKind) => from.filter((box) => box.kind === 'concept' && box.concept === kind);
   const byKind = KINDS.map((kind): ConceptGroup => ({ kind, boxes: ofKind(inView, kind), matches: ofKind(found, kind).length, count: ofKind(boxes, kind).length }));
   const groups = byKind.filter((group) => group.boxes.length > 0);
-  const unlisted = byKind.filter((group) => group.boxes.length === 0 && group.matches > 0);
-  return { rows: [...areas, ...groups.flatMap((group) => group.boxes)], areas, groups, unlisted, left, next: Math.min(left, SHOWN_MORE), hasFilter: boxes.filter(({ kind }) => kind === 'concept').length > SHOWN_FIRST, matches: found.length };
+  return { rows: [...areas, ...groups.flatMap((group) => group.boxes)], areas, groups, shown, left, next: Math.min(left, SHOWN_MORE), hasFilter: boxes.filter(({ kind }) => kind === 'concept').length > SHOWN_FIRST, matches: found.length };
 }

@@ -87,8 +87,8 @@ export function pivotColumns({ pivot: { group, split }, periods, nameOf, valueOf
   if (periods.length === 1) {
     return [
       ...names,
-      { key: 'value', header: valueName, emptyLast: true, sortValue: (r) => rowOf(r).cells[0]!.value, cell: (r) => <span className="tabular-nums">{valueOf(rowOf(r).cells[0]!)}</span> },
-      { key: 'runs', header: 'Runs', sortValue: (r) => rowOf(r).cells[0]!.measured, cell: (r) => <span className="tabular-nums text-fg-muted">{basisOf(rowOf(r).cells[0]!)}</span> },
+      { key: 'value', header: valueName, align: 'end', emptyLast: true, sortValue: (r) => rowOf(r).cells[0]!.value, cell: (r) => <span className="tabular-nums">{valueOf(rowOf(r).cells[0]!)}</span> },
+      { key: 'runs', header: 'Runs', align: 'end', sortValue: (r) => rowOf(r).cells[0]!.measured, cell: (r) => <span className="tabular-nums text-fg-muted">{basisOf(rowOf(r).cells[0]!)}</span> },
     ];
   }
   return [
@@ -98,6 +98,7 @@ export function pivotColumns({ pivot: { group, split }, periods, nameOf, valueOf
       header: periodLabel(place),
       title: `${valueName}, ${periodTitle(place)}`,
       colour: periodColour(place),
+      align: 'end',
       emptyLast: true,
       sortValue: (r) => rowOf(r).cells[place]?.value,
       cell: (r) => {
@@ -147,6 +148,7 @@ function impactColumns({ medianOf, sideBasis, ratioOf }: ImpactModel): Column[] 
   const side = (key: 'before' | 'after', header: string): Column => ({
     key,
     header,
+    align: 'end',
     emptyLast: true,
     sortValue: (r) => versionOf(r)[key].median,
     cell: (r) => (
@@ -161,7 +163,7 @@ function impactColumns({ medianOf, sideBasis, ratioOf }: ImpactModel): Column[] 
     { key: 'first', header: 'First run', title: 'When its first run in the period started', sortValue: (r) => versionOf(r).firstRunAt, cell: (r) => instantDay(versionOf(r).firstRunAt) },
     side('before', 'Median before'),
     side('after', 'Median after'),
-    { key: 'ratio', header: 'After ÷ before', emptyLast: true, sortValue: (r) => versionOf(r).ratio, cell: (r) => <span className="tabular-nums">{ratioOf(versionOf(r))}</span> },
+    { key: 'ratio', header: 'After ÷ before', align: 'end', emptyLast: true, sortValue: (r) => versionOf(r).ratio, cell: (r) => <span className="tabular-nums">{ratioOf(versionOf(r))}</span> },
   ];
 }
 

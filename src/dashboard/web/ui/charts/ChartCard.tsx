@@ -8,7 +8,7 @@ import { HoverHighlight } from '../HoverHighlight.tsx';
 import { MoreCues, useOverflow } from '../MoreCue.tsx';
 import { type ChartLink, type ChartTable, csvFileName, downloadCsv, linkWords } from './csv.ts';
 import { ARIA_SORT, SortIcon } from '../SortIcon.tsx';
-import { type ColumnSort, nextSort, sortedPlaces } from './tableSort.ts';
+import { type ColumnSort, figureColumns, nextSort, sortedPlaces } from './tableSort.ts';
 import { ColourMark, Legend, type LegendEntry } from './parts.tsx';
 
 const HEADING_BUTTON =
@@ -68,6 +68,7 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
   const [sort, setSort] = useState<ColumnSort | null>(null);
+  const isFigure = figureColumns(table);
   return (
     <div className="relative">
       <div ref={scroller} data-hover-highlight-host="rows" className="overflow-x-auto">
@@ -79,14 +80,16 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
             <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
               {table.columns.map((c, i) => {
                 const direction = sort?.column === c && sort.direction;
+                const sortIcon = <SortIcon dir={direction} />;
                 return (
                   <th key={c} scope="col" aria-sort={direction ? ARIA_SORT[direction] : 'none'} className="p-0 font-semibold">
-                    <button type="button" data-sort-target="" data-hover-highlight-row="" onClick={() => setSort(nextSort(sort, c))} className={`${HEADING_BUTTON}${direction ? ' text-fg' : ''}`}>
+                    <button type="button" data-sort-target="" data-hover-highlight-row="" onClick={() => setSort(nextSort(sort, c))} className={`${HEADING_BUTTON}${isFigure[i] ? ' justify-end' : ''}${direction ? ' text-fg' : ''}`}>
+                      {isFigure[i] && sortIcon}
                       <span className="flex items-baseline">
                         {table.columnColours?.[i] && <ColourMark colour={table.columnColours[i]} />}
                         {c}
                       </span>
-                      <SortIcon dir={direction} />
+                      {!isFigure[i] && sortIcon}
                     </button>
                   </th>
                 );
@@ -97,7 +100,7 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
             {sortedPlaces(table, sort).map((place) => (
               <tr key={place} className="border-b border-(--tmb-line) last:border-b-0">
                 {table.rows[place]!.map((cell, j) => (
-                  <td key={j} className="whitespace-nowrap px-2 py-1.5 text-fg">
+                  <td key={j} className={`whitespace-nowrap px-2 py-1.5 text-fg${isFigure[j] ? ' text-right' : ''}`}>
                     {j === 0 && table.rowLinks?.[place] ? <RowLink words={String(cell)} link={table.rowLinks[place]} /> : String(cell)}
                   </td>
                 ))}

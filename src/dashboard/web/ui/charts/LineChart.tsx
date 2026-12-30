@@ -131,12 +131,20 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
   const left = Math.max(...[...ticks.map(format), ...counts].map(textWidth)) + AXIS_LABEL_GAP;
   const slot = (width - left - RIGHT) / Math.max(1, points.length);
   const x = (i: number) => left + slot * (i + 0.5);
-  const fits = (words: string) => textWidth(words) + AXIS_LABEL_GAP <= slot;
-  const long = points.every((p) => fits(p.label));
+  const fitIn = (room: number) => (words: string) => textWidth(words) + AXIS_LABEL_GAP <= room;
+  const isFew = (p: LinePoint) => p.few && p.value !== null;
+  const long = points.every((p) => fitIn(slot)(p.label));
   const shorts = points.map((p) => p.short ?? p.label);
-  const step = long || shorts.every(fits) ? 1 : labelStep(points.length, width - left - RIGHT);
-  const few = points.some((p) => p.few && p.value !== null);
-  const height = floor + AXIS_GAP + LINE_HEIGHT * (counts.length + (few ? 1 : 0)) + LINE_HEIGHT / 2;
+  const under = [...points.flatMap((p) => p.counts.map(defaultFormat)), ...(points.some(isFew) ? [FEW_SHORT] : [])];
+  const step = (long || shorts.every(fitIn(slot))) && under.every(fitIn(slot)) ? 1 : labelStep(points.length, width - left - RIGHT);
+  const fits = fitIn(slot * step);
+  // The point in the middle of each whole step carries its texts, so that none reaches over the chart's edge.
+  const isLabelled = (i: number) => i % step === Math.floor((step - 1) / 2) && i + Math.floor(step / 2) < points.length;
+  const labelled = points.filter((_, i) => isLabelled(i));
+  const rows = counts.map((name, at) => ({ name, at })).filter(({ at }) => labelled.every((p) => fits(defaultFormat(p.counts[at]!))));
+  const few = labelled.some(isFew);
+  const fewWords = fits(fewLabel) ? fewLabel : FEW_SHORT;
+  const height = floor + AXIS_GAP + LINE_HEIGHT * (rows.length + (few ? 1 : 0)) + LINE_HEIGHT / 2;
   const joined = drawn.map((p) => `${x(points.indexOf(p))} ${y(p.value!)}`);
   const secondLine = (against?.values ?? []).flatMap((value, i) => (value === null ? [] : [{ x: x(i), y: y(value) }]));
 
@@ -152,7 +160,7 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
               </text>
             </g>
           ))}
-          {counts.map((name, row) => (
+          {rows.map(({ name }, row) => (
             <text key={name} x={left - AXIS_LABEL_GAP} y={floor + AXIS_GAP + LINE_HEIGHT * (row + 1)} textAnchor="end" className={LABEL_CLASS}>
               {name}
             </text>
@@ -164,19 +172,19 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
           {overTime && joined.length > 1 && <path data-join="" d={`M${joined.join('L')}`} fill="none" style={JOIN} strokeWidth={2} />}
           {points.map((point, i) => (
             <g key={point.key} data-line-point={point.key} data-few={point.few ? '' : undefined}>
-              {i % step === 0 && (
-                <text x={x(i)} y={floor + AXIS_GAP} textAnchor="middle" className={`${LABEL_CLASS} fill-(--tmb-chart-marker)`}>
-                  {long ? point.label : fitText(shorts[i]!, slot * step - 2)}
+              {isLabelled(i) && (
+                <text data-point-label="" x={x(i)} y={floor + AXIS_GAP} textAnchor="middle" className={`${LABEL_CLASS} fill-(--tmb-chart-marker)`}>
+                  {long ? point.label : fitText(shorts[i]!, slot * step - AXIS_LABEL_GAP)}
                 </text>
               )}
-              {point.counts.map((count, row) => (
-                <text key={counts[row]} data-count={counts[row]} x={x(i)} y={floor + AXIS_GAP + LINE_HEIGHT * (row + 1)} textAnchor="middle" className={LABEL_CLASS}>
-                  {defaultFormat(count)}
+              {isLabelled(i) && rows.map(({ name, at }, row) => (
+                <text key={name} data-count={name} x={x(i)} y={floor + AXIS_GAP + LINE_HEIGHT * (row + 1)} textAnchor="middle" className={LABEL_CLASS}>
+                  {defaultFormat(point.counts[at]!)}
                 </text>
               ))}
-              {point.few && point.value !== null && (
-                <text data-few-words="" x={x(i)} y={floor + AXIS_GAP + LINE_HEIGHT * (counts.length + 1)} textAnchor="middle" className={LABEL_CLASS}>
-                  {fits(fewLabel) ? fewLabel : FEW_SHORT}
+              {isLabelled(i) && isFew(point) && (
+                <text data-few-words="" x={x(i)} y={floor + AXIS_GAP + LINE_HEIGHT * (rows.length + 1)} textAnchor="middle" className={LABEL_CLASS}>
+                  {fewWords}
                 </text>
               )}
               {point.value !== null && (

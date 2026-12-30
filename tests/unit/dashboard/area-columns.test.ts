@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { areaLayout, BOX_GAP, GROUP_HEAD_H, neighbourLink, SEARCH_REM, searchHeight, stepsHeight } from "../../../src/dashboard/web/views/code/areaLayout.ts";
+import { areaLayout, BOX_GAP, BOX_H, GROUP_HEAD_H, LIST_MAX_H, neighbourLink, SEARCH_REM, searchHeight, stepsHeight } from "../../../src/dashboard/web/views/code/areaLayout.ts";
 import type { OpenBox } from "../../../src/dashboard/web/views/code/address.ts";
 import { CGAP, CHEAD, groupHeight } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 import { holdersOf } from "../../../src/dashboard/web/views/code/holders.ts";
@@ -115,22 +115,22 @@ describe("the boxes a column lists", () => {
     expect(listed(column(9), FIRST_CHOICE)).toMatchObject({ left: 1, hasFilter: true });
   });
 
-  test("stand in a group for each kind, flows first, with whole counts, and a kind that is wholly behind the button is told apart", () => {
+  test("stand in a group for each kind, flows first, with whole counts, a kind only once one of it is listed", () => {
     const mixed = (flows: number, rules: number) => lastArea(areaOf("mixed", ["a.ts"], Object.fromEntries([...Array.from({ length: flows }, (_, i) => [`flow ${i}`, { files: ["a.ts"] }]), ...Array.from({ length: rules }, (_, i) => [`rule ${i}`, { kind: "rule", files: ["a.ts"] }])])));
     const groupsOf = (area: AreaColumn, typed = "") => {
-      const { groups, unlisted } = listed(area, { typed, shown: 8 });
-      return { groups: groups.map(({ kind, boxes, matches, count }) => [kind, boxes.length, matches, count]), unlisted: unlisted.map(({ kind, matches }) => [kind, matches]) };
+      return listed(area, { typed, shown: 8 }).groups.map(({ kind, boxes, matches, count }) => [kind, boxes.length, matches, count]);
     };
-    expect(groupsOf(mixed(6, 5))).toEqual({ groups: [["flow", 6, 6, 6], ["rule", 2, 5, 5]], unlisted: [] });
-    expect(groupsOf(mixed(9, 2))).toEqual({ groups: [["flow", 8, 9, 9]], unlisted: [["rule", 2]] });
-    expect(groupsOf(mixed(9, 2), "rule")).toEqual({ groups: [["rule", 2, 2, 2]], unlisted: [] });
-    expect(groupsOf({ ...mixed(9, 2), openKey: "concept:rule 1" })).toEqual({ groups: [["flow", 8, 9, 9], ["rule", 1, 2, 2]], unlisted: [] });
-    expect(groupsOf(mixed(0, 3)).groups).toEqual([["rule", 3, 3, 3]]);
+    expect(groupsOf(mixed(6, 5))).toEqual([["flow", 6, 6, 6], ["rule", 2, 5, 5]]);
+    expect(groupsOf(mixed(9, 2))).toEqual([["flow", 8, 9, 9]]);
+    expect(groupsOf(mixed(9, 2), "rule")).toEqual([["rule", 2, 2, 2]]);
+    expect(groupsOf({ ...mixed(9, 2), openKey: "concept:rule 1" })).toEqual([["flow", 9, 9, 9], ["rule", 2, 2, 2]]);
+    expect(groupsOf(mixed(0, 3))).toEqual([["rule", 3, 3, 3]]);
   });
 
-  test("hold the open one wherever it stands, and whatever is typed", () => {
-    expect(names(listed(column(44, "concept:c40"), FIRST_CHOICE).rows).slice(7)).toEqual(["c07", "c40"]);
-    expect(listed(column(44, "concept:c40"), FIRST_CHOICE).left).toBe(35);
+  test("hold the open one in its own place, with all before it, and whatever is typed", () => {
+    const reached = listed(column(44, "concept:c40"), FIRST_CHOICE);
+    expect(names(reached.rows).slice(38)).toEqual(["c38", "c39", "c40"]);
+    expect(reached).toMatchObject({ shown: 41, left: 3, next: 3 });
     expect(names(listed(column(44, "concept:c40"), { typed: "dock", shown: 8 }).rows)).toEqual(["c30", "c40"]);
   });
 
@@ -171,15 +171,29 @@ describe("the boxes a concept's steps stand in", () => {
 });
 
 describe("where the parts stand", () => {
-  const column = (rows: number, openAt = -1, atMost = rows, head = 0, headings = 0, headingsToOpen = headings) => ({ rows, openAt, atMost, head, headings, headingsToOpen });
+  const column = (rows: number, openAt = -1, atMost = rows, head = 0, headings = 0, headingsToOpen = headings, scrolled = 0) => ({ rows, openAt, atMost, head, headings, headingsToOpen, scrolled });
 
   test("the card between the two blocks, and each column to the right of the one before, inside the stage", () => {
     const layout = areaLayout(5, 1, [column(9, 8), column(120, 90), column(2)]);
     expect(layout.usedByY < layout.cardY && layout.cardY < layout.usesY).toBe(true);
     expect(layout.columns.map(({ x }) => x)).toEqual(layout.columns.map(({ x }) => x).toSorted((a, b) => a - b));
     for (const { x, y, from } of layout.columns) expect(from.x < x && y > 0 && x < layout.width && y < layout.height).toBe(true);
-    // The last column stands level with the box it opens from, far down a long column.
-    expect(layout.columns[2]!.y).toBeGreaterThan(3000);
+  });
+
+  test("a long column's list scrolls in its own box, so the stage is no higher for more rows", () => {
+    const heightOf = (rows: number) => areaLayout(1, 1, [column(rows)]).height;
+    expect(heightOf(9)).toBeLessThan(heightOf(33));
+    expect(heightOf(33)).toBe(heightOf(1000));
+  });
+
+  test("the line stays on the open box as its list scrolls, at the list's edge once the box is out of view, and the next column stays where it is", () => {
+    const next = (scrolled: number) => areaLayout(1, 1, [column(40, 20, 40, 0, 1, 1, scrolled), column(2)]).columns[1]!;
+    const step = BOX_H + BOX_GAP;
+    const top = next(10_000).from.y;
+    expect(next(0).from.y).toBe(top + LIST_MAX_H);
+    expect(next(20 * step).from.y).toBe(top + GROUP_HEAD_H + BOX_GAP + BOX_H / 2);
+    expect(next(18 * step).from.y - next(19 * step).from.y).toBe(step);
+    expect(new Set([0, 700, 10_000].map((scrolled) => `${next(scrolled).y} ${next(scrolled).toY}`)).size).toBe(1);
   });
 
   test("a concept's column is as high as its heading, its boxes and the gaps between them, and the stage holds it", () => {
@@ -216,7 +230,7 @@ describe("where the parts stand", () => {
   test("a line leaves from the open box under the headings over it, and the stage holds every heading", () => {
     const [none, one, two] = [column(9, 3), column(9, 3, 9, 0, 2, 1), column(9, 3, 9, 0, 2)].map((first) => areaLayout(1, 1, [first, column(2)]).columns[1]!.from.y) as [number, number, number];
     expect([one - none, two - one]).toEqual([GROUP_HEAD_H + BOX_GAP, GROUP_HEAD_H + BOX_GAP]);
-    const heightWith = (headings: number) => areaLayout(1, 1, [column(120, -1, 120, 0, headings)]).height;
+    const heightWith = (headings: number) => areaLayout(1, 1, [column(8, -1, 8, 0, headings)]).height;
     expect(heightWith(2) - heightWith(0)).toBe(2 * (GROUP_HEAD_H + BOX_GAP));
   });
 });

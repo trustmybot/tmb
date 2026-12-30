@@ -63,8 +63,8 @@ const COLUMNS: Column[] = [
   },
   { key: 'kind', header: 'Kind' },
   { key: 'lines', header: 'Lines', cell: (r) => (r['lines'] as string) || '—' },
-  { key: 'callsOut', header: 'Calls out', title: 'Proven calls to other files, its callbacks included' },
-  { key: 'unresolved', header: 'Unresolved', title: 'Calls that could not be proven to mean one definition, its callbacks included' },
+  { key: 'callsOut', header: 'Calls out', align: 'end', title: 'Proven calls to other files, its callbacks included' },
+  { key: 'unresolved', header: 'Unresolved', align: 'end', title: 'Calls that could not be proven to mean one definition, its callbacks included' },
 ];
 
 export const filePath = (data: FileResult, at: GraphAddress) => pathOf(at, { file: data.path }, data.areas[0] ?? null);

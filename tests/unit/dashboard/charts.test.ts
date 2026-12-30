@@ -14,8 +14,8 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
 const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
-const { sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
-const { shiftInside } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
+const { figureColumns, sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
+const { shiftInside, textWidth } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Series = { key: string; label?: string; slot?: number; other?: boolean; kind?: "status" };
@@ -421,6 +421,41 @@ describe("LineChart", () => {
     expect(ticks(chart({ points: [point("a", 0.4)], max: 1 })).at(-1)).toBe(1);
   });
 
+  /** The texts of each row under the axis, every one with the place of its middle. */
+  const rowsUnder = (markup: string) => {
+    const rows = new Map<string, { x: number; text: string }[]>();
+    for (const [, attributes, text] of markup.matchAll(/<text ((?:data-point-label|data-count|data-few-words)="[^>]*)>([^<]*)</g)) {
+      const [name] = /^[\w-]+="[^"]*"/.exec(attributes!)!;
+      rows.set(name, [...(rows.get(name) ?? []), { x: Number(/ x="([\d.]+)"/.exec(attributes!)![1]), text: text! }]);
+    }
+    return rows;
+  };
+
+  test("many points keep only the texts that stand apart, the same points in every row, all inside the chart; every point stays, with its words", () => {
+    const many = Array.from({ length: 101 }, (_, i) => point(`0.1.0-dev.${300 + i}`, 0.5, { short: String(300 + i), counts: [i % 7 ? 12 : 1234, i % 40], few: i % 3 === 0 }));
+    const markup = chart({ points: many, counts: ["runs", "tasks"] });
+    const rows = [...rowsUnder(markup).values()];
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    for (const row of rows) {
+      const edges = row.flatMap(({ x, text }) => [x - textWidth(text) / 2, x + textWidth(text) / 2]);
+      expect(edges).toEqual(edges.toSorted((a, b) => a - b));
+      for (let i = 2; i < edges.length; i += 2) expect(edges[i]! - edges[i - 1]!).toBeGreaterThanOrEqual(6);
+      expect(edges[0]).toBeGreaterThan(textWidth("tasks"));
+    }
+    const places = rowsUnder(markup).get('data-point-label=""')!.map(({ x }) => x);
+    expect(rowsUnder(markup).get('data-count="runs"')!.map(({ x }) => x)).toEqual(places);
+    expect(markup.match(/data-point="/g)).toHaveLength(101);
+    expect(words(markup)).toContain("0.1.0-dev.301: 0.5 tokens");
+  });
+
+  test("a row whose texts cannot stand apart even at those points is left out, with its name", () => {
+    const many = Array.from({ length: 101 }, (_, i) => point(String(i), 1, { counts: [3, 123_456_789] }));
+    const markup = chart({ points: many, counts: ["runs", "tokens"] });
+    expect(markup).toContain('data-count="runs"');
+    expect(markup).not.toContain('data-count="tokens"');
+    expect(markup).not.toContain(">tokens<");
+  });
+
   test("a version is shortened to the part that tells it from the others", () => {
     expect(shortNames(["0.1.0-dev.398.gh651", "0.1.0-dev.467.gh869"])).toEqual(["398", "467"]);
     expect(shortNames(["1.0.0", "1.0.0-dev.3"])).toEqual(["0", "0-dev"]);
@@ -737,6 +772,14 @@ describe("the rows as a table and as CSV", () => {
     expect(order(["not measured", 2, 10], "desc")).toEqual([10, 2, "not measured"]);
     expect(order(["run 10", "run 9", "Alpha"])).toEqual(["Alpha", "run 9", "run 10"]);
     expect(sortedPlaces({ columns: ["Value"], rows: [[2], [1]] }, { column: "Gone", direction: "asc" })).toEqual([0, 1]);
+  });
+
+  test("a column of figures stands at the right with its heading, words for a missing one among them, and names and texts at the left", () => {
+    const table = { columns: ["Day", "Runs", "Rate", "Covers"], rows: [["1", 3, "60%", "2 of 3 runs"], ["2", "1,204", "not measured", "all"]] };
+    expect(figureColumns(table)).toEqual([false, true, true, false]);
+    const markup = html(createElement(ChartTableView, { caption: "", table }));
+    expect([...markup.matchAll(/<td class="([^"]*)"/g)].map((cell) => cell[1]!.includes("text-right"))).toEqual([false, true, true, false, false, true, true, false]);
+    expect([...markup.matchAll(/data-sort-target=""[^>]*class="([^"]*)"/g)].map((button) => button[1]!.includes("justify-end"))).toEqual([false, true, true, false]);
   });
 
   test("a row with a link gives its first cell the link, named by its words and where it leads", () => {

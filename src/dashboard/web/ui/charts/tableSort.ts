@@ -36,6 +36,13 @@ function figureOf(cell: Cell): Figure | null {
   return null;
 }
 
+/** Which columns hold figures, beside words for one that is missing, such as "not measured"; the first names its row. */
+export const figureColumns = ({ columns, rows }: ChartTable): boolean[] =>
+  columns.map((_, at) => {
+    const cells = rows.map((row) => row[at] ?? '');
+    return at > 0 && cells.some((cell) => figureOf(cell) !== null) && cells.every((cell) => figureOf(cell) !== null || !/\d/.test(String(cell)));
+  });
+
 const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /** The places of the table's rows in the sort's order: figures by their size, then words, such as "not measured", after them in both directions; rows that tie keep the chart's order. */
