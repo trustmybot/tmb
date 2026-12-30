@@ -257,7 +257,46 @@ describe("Claude Code gateway settings in nested directories", () => {
     }
   });
 
-  test("Claude Code gateway settings follow the primary directory and linked checkout local precedence", () => {
+  test("a Claude Code gateway alias in a home repository uses local settings beside the primary directory", () => {
+    const pair = { model: "opus", effort: "medium" };
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, choices: [pair] } } } });
+    const task = openTask();
+    claudeCode.setup(project, ["tmb"]);
+    const nested = path.join(project, "nested");
+    mkdirSync(path.join(nested, ".claude"), { recursive: true });
+    for (const [folder, model] of [[project, "claude-opus-4-8"], [nested, "claude-sonnet-4-9"]] as const) {
+      const file = path.join(folder, ".claude", "settings.local.json");
+      const existing = folder === project ? JSON.parse(readFileSync(file, "utf8")) : {};
+      writeFileSync(file, JSON.stringify({ ...existing, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: model } }));
+    }
+
+    const previous = { HOME: process.env.HOME, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
+    process.env.HOME = project;
+    const prompt = `task_id=${task}`;
+    const native = (primary: string) => {
+      process.env.CLAUDE_PROJECT_DIR = primary;
+      return claudeCode.answerHook("pre-tool-use", JSON.stringify({
+        session_id: "session-1", cwd: nested, hook_event_name: "PreToolUse",
+        tool_name: "Agent", tool_input: { subagent_type: "worker", prompt, model: "opus" },
+      }), { unattended: false });
+    };
+    try {
+      expect(native(nested)).toContain("claude-sonnet-4-9");
+      expect(store.listTaskRuns(task)).toHaveLength(0);
+      const worker = subagentRolesOf(store, "claude-code").find(({ name }) => name === "worker")!;
+      expect(claudeCode.roleCommand(worker, prompt, nested, project).argv.join(" ")).toContain("--model claude-sonnet-4-9 --effort medium");
+      expect(claudeCode.resume.command(worker, "session-1", "continue", nested, project).argv.join(" ")).toContain("--model claude-sonnet-4-9 --effort medium");
+      expect(native(project)).toBe("");
+      expect(store.listTaskRuns(task)[0]).toMatchObject({ requestedModel: "claude-opus-4-8", effort: "medium" });
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  test.skipIf(process.platform === "win32")("Claude Code gateway settings follow the primary directory and linked checkout local precedence", () => {
     writeSettings(project, { host_roles: { "claude-code": "planner" } });
     const pair = { model: "opus", effort: "medium" };
     writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair] } } });

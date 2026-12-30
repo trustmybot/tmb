@@ -1,12 +1,13 @@
 // Claude Code's per-user, per-project settings file: the Human's own, never shared. tmb adds
 // its hooks, and enables its tool server where that is in the project's .mcp.json.
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   commandGroup,
   commandOf,
   deleteFile,
   hookCommandLine,
+  homeFolder,
   hostFolder,
   isObject,
   type JsonObject,
@@ -21,7 +22,7 @@ import {
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
-import { configuredRoleModel, type ModelSource, repoTopOf, type RoleModelPair, WAKE_FILE } from "../../engine/index.ts";
+import { configuredRoleModel, linkedWorktreeOf, type ModelSource, type RoleModelPair, runGit, WAKE_FILE } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -174,6 +175,31 @@ function unlistServer(settings: JsonObject, enabled: readonly unknown[]): boolea
 export type SetupResult = { settingsFile: string; hooksAdded: string[]; hooksRemoved: string[]; serverEnabled: boolean; serverDisabled: boolean };
 export type RemoveResult = { settingsFile: string; hooksRemoved: string[]; serverDisabled: boolean; fileDeleted: boolean };
 
+function repositoryLocalSettingsRoot(primaryDir: string): string | null {
+  if (process.platform === "win32") return null;
+  const uid = process.geteuid?.();
+  if (uid === undefined) return null;
+  const checkout = runGit(primaryDir, ["rev-parse", "--show-toplevel"]);
+  if (!checkout.ok) return null;
+
+  try {
+    const root = linkedWorktreeOf(checkout.stdout)?.mainCheckout ?? checkout.stdout;
+    const rootEntry = lstatSync(root);
+    const home = statSync(homeFolder(process.env), { throwIfNoEntry: false });
+    if (home?.dev === rootEntry.dev && home.ino === rootEntry.ino) return null;
+    if (rootEntry.uid !== uid) return null;
+
+    const entries = [path.join(root, ".git"), path.dirname(path.join(root, FILES.settings))];
+    for (const entry of entries) {
+      const stats = lstatSync(entry, { throwIfNoEntry: false });
+      if (stats !== undefined && stats.uid !== uid) return null;
+    }
+    return root;
+  } catch {
+    return null;
+  }
+}
+
 /** tmb's hooks and enabled tool server in the Human's own settings file for the project. */
 export class SettingsFile {
   userSettings(): JsonObject {
@@ -189,7 +215,7 @@ export class SettingsFile {
     const user = this.userSettings().env;
     const local = this.path(hostProjectDir);
     const shared = path.join(path.dirname(local), "settings.json");
-    const root = repoTopOf(hostProjectDir);
+    const root = repositoryLocalSettingsRoot(hostProjectDir);
     // Claude Code still reads legacy local settings beside the shared file, then applies repository-local settings over them.
     const files = new Set([shared, local, ...(root === null ? [] : [this.path(root)])]);
     const envOf = (file: string): unknown => {
