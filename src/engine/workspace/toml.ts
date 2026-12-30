@@ -82,15 +82,16 @@ export function tomlComments(text: string): TomlComment[] {
  * a key's own line, and for each table a dotted key or header passes through, the first line that
  * names it, so `repos."apps/web".checks` on line 4 gives ["repos", "apps/web", "checks"] line 4.
  * A key inside an inline table has no line of its own: its table's is the nearest. Meant for a
- * text that parses; it never throws, and a path it did not see reads null.
+ * text that parses, or use `recover` to resume at newlines outside complete strings when syntax
+ * is malformed. A path it did not see reads null.
  */
-export function tomlKeyLines(text: string): (path: readonly string[]) => number | null {
-  const { found } = scanToml(text);
+export function tomlKeyLines(text: string, { recover = false } = {}): (path: readonly string[]) => number | null {
+  const { found } = scanToml(text, recover);
   return (path) => found.get(JSON.stringify(path)) ?? null;
 }
 
 /** One pass over a TOML text: the line of each path of keys, the path as JSON, and the comments. */
-function scanToml(text: string): { found: ReadonlyMap<string, number>; comments: TomlComment[] } {
+function scanToml(text: string, recover = false): { found: ReadonlyMap<string, number>; comments: TomlComment[] } {
   const comments: TomlComment[] = [];
   const found = new Map<string, number>();
   const record = (path: readonly string[], line: number): void => {
@@ -112,37 +113,64 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
     skipToLineEnd();
     comments.push({ line, text: text.slice(start, at) });
   };
-  const skipString = (quote: string): void => {
+  const checkedUntil = new Map<string, number>();
+  const skipString = (quote: string, multiline = true): void => {
     const triple = quote.repeat(3);
-    if (text.startsWith(triple, at)) {
-      at += 3;
-      while (at < text.length && !text.startsWith(triple, at)) {
-        if (quote === '"' && text[at] === "\\") at++;
-        if (text[at] === "\n") line++;
-        at++;
+    if (multiline && text.startsWith(triple, at)) {
+      if (at < (checkedUntil.get(quote) ?? 0)) {
+        skipToLineEnd();
+        return;
       }
-      at += 3;
+      let closing = at + 3;
+      let newlines = 0;
+      while (closing < text.length && !text.startsWith(triple, closing)) {
+        if (quote === '"' && text[closing] === "\\") closing++;
+        if (text[closing] === "\n") newlines++;
+        closing++;
+      }
+      let end = closing + 3;
       // Up to two quotes may close the content just before the closing three.
-      for (let extra = 0; extra < 2 && text[at] === quote; extra++) at++;
+      for (let extra = 0; extra < 2 && text[end] === quote; extra++) end++;
+      if (recover) {
+        let complete = false;
+        if (closing < text.length) {
+          try {
+            Bun.TOML.parse("value = " + text.slice(at, end));
+            complete = true;
+          } catch {
+            // An invalid string cannot establish which later lines are its content.
+          }
+        }
+        if (!complete) {
+          // The first unescaped closing delimiter bounds this search even if the string is invalid.
+          checkedUntil.set(quote, closing);
+          skipToLineEnd();
+          return;
+        }
+      }
+      at = end;
+      line += newlines;
       return;
     }
     at++;
     while (at < text.length && text[at] !== quote && text[at] !== "\n") {
-      if (quote === '"' && text[at] === "\\") at++;
+      if (quote === '"' && text[at] === "\\" && text[at + 1] !== "\n") at++;
       at++;
     }
-    at++;
+    if (text[at] === quote) at++;
   };
   const readKey = (): string[] => {
     const path: string[] = [];
     for (;;) {
       skipBlanks();
       const start = at;
-      if (text[at] === '"') {
-        skipString('"');
+      const quote = text[at];
+      if (recover && (quote === '"' || quote === "'") && text.startsWith(quote.repeat(3), at)) return path;
+      if (quote === '"') {
+        skipString(quote, false);
         path.push(basicStringText(text.slice(start, at)));
-      } else if (text[at] === "'") {
-        skipString("'");
+      } else if (quote === "'") {
+        skipString(quote, false);
         path.push(text.slice(start + 1, at - 1));
       } else {
         while (at < text.length && BARE_KEY_CHAR.test(text[at]!)) at++;
@@ -158,7 +186,7 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
     let depth = 0;
     while (at < text.length) {
       const char = text[at]!;
-      if (char === "\n" && depth === 0) return;
+      if (char === "\n" && (recover || depth === 0)) return;
       if (char === '"' || char === "'") {
         skipString(char);
         continue;
@@ -186,11 +214,17 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
     } else if (char === "\r") {
       skipToLineEnd();
     } else if (char === "[") {
-      at += text[at + 1] === "[" ? 2 : 1;
-      table = readKey();
-      record(table, line);
-      while (at < text.length && text[at] !== "\n" && text[at] !== "#") at++;
-      if (text[at] === "#") skipComment();
+      const closing = text[at + 1] === "[" ? "]]" : "]";
+      at += closing.length;
+      const path = readKey();
+      record(path, line);
+      if (!recover || text.startsWith(closing, at)) {
+        table = path;
+        while (at < text.length && text[at] !== "\n" && text[at] !== "#") at++;
+        if (text[at] === "#") skipComment();
+      } else {
+        skipValue();
+      }
     } else {
       record([...table, ...readKey()], line);
       skipBlanks();

@@ -92,6 +92,28 @@ describe("the effort a start asks for", () => {
     expect(runOf(task)).toBeUndefined();
   });
 
+  test.each([
+    ["literal", "'''", "cat <<TOML"],
+    ["basic", '"""', String.raw`cat <<TOML # \"""`],
+  ])("allows an ordinary native start with a role model example in a multiline %s string", (_style, quote, command) => {
+    const task = openTask();
+    const checks = [
+      "checks = [",
+      quote,
+      command,
+      "[role_models.host-a.worker]",
+      'model = "example"',
+      "TOML",
+      `${quote}]`,
+      '# role_models = {} "',
+    ].join("\n");
+    expect(Bun.TOML.parse(checks)).toHaveProperty("checks");
+    writeFileSync(configFilePath(withStore((store) => store.folder)), checks + '\nbase_branch = "unterminated\n');
+
+    expect(start(task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
   test("refuses a native start when the supplied role model configuration is invalid", () => {
     const task = openTask();
     writeFileSync(configFilePath(withStore((store) => store.folder)), '[role_models.host-a.worker]\nmodel = 1\n');
@@ -128,6 +150,51 @@ describe("native role model bounds when another setting is invalid", () => {
   test("refuses a start when a role model table follows malformed TOML", () => {
     const task = openTask();
     writeFileSync(configFilePath(withStore((store) => store.folder)), 'bad = [toml\n[role_models.host-a.worker]\nmodel = "allowed"\n');
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test.each(["before", "after"])("refuses real model declarations %s a complete multiline string", (order) => {
+    const task = openTask();
+    const checks = ['checks = [', '"""', '[role_models.example.worker]', '"""', ']'].join("\n");
+    const declaration = '"role_models".host-a.worker = { model = "allowed" }';
+    const settings = order === "before" ? [declaration, checks] : [checks, declaration];
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [...settings, 'base_branch = "unterminated'].join("\n"));
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test.each([
+    'bad = "unterminated\\',
+    'bad = """unterminated',
+    "bad = '''unterminated",
+  ])("refuses a start when an unclosed value could hide role models (%s)", (badValue) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [badValue, "[repo_defaults]", 'role_models.host-a.worker.model = "allowed"'].join("\n"));
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test("recovers past a multiline basic string with an invalid escape", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [
+      String.raw`checks = ["""\q`,
+      "[role_models.host-a.worker]",
+      'model = "allowed"',
+      '"""]',
+    ].join("\n"));
 
     expect(startRole("worker", task, "wrong", "high")).toMatchObject({
       decision: "deny",

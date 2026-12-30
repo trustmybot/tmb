@@ -227,12 +227,8 @@ export function readConfigRoleModels(folder: string): HostRoleModels | null {
   try {
     storedFile = parseConfigFile(file, text);
   } catch (error) {
-    // An unterminated value can hide later keys from a scan of the whole file.
-    const namesRoleModels = text.split("\n").some((line) => {
-      const lineOf = tomlKeyLines(line);
-      return lineOf(["role_models"]) !== null || lineOf([REPO_DEFAULTS_KEY, "role_models"]) !== null;
-    });
-    if (namesRoleModels) throw error;
+    const lineOf = tomlKeyLines(text, { recover: true });
+    if (lineOf(["role_models"]) !== null || lineOf([REPO_DEFAULTS_KEY, "role_models"]) !== null) throw error;
     return null;
   }
   const { flat, inDefaults } = withRepoDefaults(storedFile);
