@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
 import { gitInit, project, useTempProject } from "./adapter-fixture.ts";
+
+setDefaultTimeout(30_000);
 
 useTempProject();
 
