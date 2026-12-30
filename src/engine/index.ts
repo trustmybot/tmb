@@ -112,7 +112,7 @@ export { NO_VERDICT } from "./team/index.ts";
 export { sessionWakeFile } from "./hooks/index.ts";
 export { botobWakeEvidence, dispatchBotobWakes, reconcileBotobWakes, type BotobDispatchContext, type BotobServiceProvider, type BotobWakeEvidence } from "./session/index.ts";
 export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceTarget, type BotobServiceUnavailable } from "./session/index.ts";
-export { type BotobClient, type BotobPrompt, type BotobSender, type BotobStanding, withBotob } from "./session/index.ts";
+export { isOpenMainPlanner, type BotobClient, type BotobPrompt, type BotobSender, type BotobStanding, withBotob } from "./session/index.ts";
 export { type Hearing, hearingOf, WAKE_FILE, wakeAllFor, wakeForComments, type WokenFor, wokenBy } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, type SessionWakers, signsOf } from "./session/index.ts";
 export { type ChangeFacts, changeFacts, isHolderGone, type MessageStep, messageSteps, readersOf } from "./session/index.ts";

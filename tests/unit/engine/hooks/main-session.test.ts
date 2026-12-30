@@ -666,7 +666,7 @@ describe("a local planner session", () => {
   });
 });
 
-describe("the optional name in BoToB", () => {
+describe("planner context after BoToB lifecycle enrollment", () => {
   let clientCalls: number;
   const client = { ready: () => (clientCalls++, true), holds: () => (clientCalls++, true) };
   const asked = (folder: string, extra: { hostSessionId?: string; prompt?: string; runner?: string; budget?: number; updateNotice?: () => string } = {}) =>
@@ -677,13 +677,14 @@ describe("the optional name in BoToB", () => {
     writeSetting(store, HUMAN, "botob", { enabled: true });
   });
 
-  test("is asked for in a planner's turn after the update notice, and both count against the turn's budget", () => {
+  test("keeps the update notice and never asks the model to join", () => {
     const notice = "A newer build is ready.";
     expect(asked(project, { updateNotice: () => notice, budget: 200 })).toBe(notice);
     expect(clientCalls).toBe(0);
     const told = asked(project, { updateNotice: () => notice, budget: 2_000 });
-    expect(told).toStartWith(`${notice}\n\nThe user turned on \`botob\``);
-    expect(told).toContain(`btb join tmb-${session().id.toLowerCase()}\``);
+    expect(told).toStartWith(notice);
+    expect(told).not.toContain("btb join");
+    expect(clientCalls).toBe(0);
     expect(told.length).toBeLessThanOrEqual(2_000);
   });
 

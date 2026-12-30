@@ -147,6 +147,8 @@ export function botobSender({ botob, unattended }: Pick<HookRun, "botob" | "unat
   return { client, attended: !unattended, startNamed, otherHostSession, ...(session === undefined ? {} : { environmentSession: session }) };
 }
 
+export type BotobHookEvidence = { event: "SessionStart" | "UserPromptSubmit"; hostSessionId: string; cwd: string; rollout: string };
+
 /** What a main agent's prompt gives the engine for that name; nothing when the command line read nothing for it. `supportedSurface` is the adapter's own judgement. */
 export function botobPrompt(run: HookRun, supportedSurface: () => boolean): { botob?: BotobPrompt } {
   const sender = botobSender(run);
@@ -413,6 +415,7 @@ export interface HostAdapter {
   sessionProject?(stdinText: string): string | null;
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
   sessionId?(stdinText: string): string | null;
+  botobHookEvidence?(event: string, stdinText: string): BotobHookEvidence | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
   readonly sessionListener?: SessionListenerHooks;
   /** The `tmb hook` names of this host that end a run or a session with its usage recorded, after which the prices of a model used for the first time are copied. Absent when the host raises none. */

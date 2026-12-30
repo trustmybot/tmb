@@ -1,10 +1,11 @@
-// The optional name in BoToB as a host's hooks and `tmb session list` show it, with a stand-in client on PATH: who is asked, once,
-// what proves the name, and a request through the tool server (docs/architecture/COMMUNICATION.md, "An optional name in BoToB"). No real client runs here.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { adapterById } from "../../../src/adapters/index.ts";
+import { Runtime, consumeBotobEnrollmentResult, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { openRecord, withRecordAt } from "../../lib/record.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
@@ -39,7 +40,7 @@ afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** The environment of a session with the stand-in client on PATH, and nothing of the session that runs these tests. */
 function environment(over: Env): Env {
-  const env: Env = { ...process.env, PATH: `${btb.bin}${path.delimiter}${process.env.PATH}`, ...over };
+  const env: Env = { ...process.env, TMB_NO_UPDATE: "1", PATH: `${btb.bin}${path.delimiter}${process.env.PATH}`, ...over };
   // What the session or the role that runs these tests has set.
   for (const name of Object.keys(env)) if (/^(CLAUDE_CODE_(SESSION_ID|ENTRYPOINT)|CODEX_THREAD_ID|TMB_(UNATTENDED|START_\w+|LOCAL_\w+))$/.test(name) && !(name in over)) delete env[name];
   return env;
@@ -62,8 +63,6 @@ const hook = (host: Host, name: string, input: Record<string, unknown>, env: Env
 /** A prompt in Claude Code's command line, unless `env` or `extra` says otherwise. */
 const claudePrompt = (session: string, { env = {}, extra = {}, folder = project }: { env?: Env; extra?: object; folder?: string } = {}) =>
   hook("claude-code", "user-prompt-submit", { session_id: session, cwd: folder, hook_event_name: "UserPromptSubmit", prompt: "hi", ...extra }, { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ID: session, ...env });
-const claudeStart = (session: string, source: string) => hook("claude-code", "session-start", { session_id: session, cwd: project, hook_event_name: "SessionStart", source }, { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ID: session });
-const claudeEnd = (session: string, reason: string) => hook("claude-code", "session-end", { session_id: session, cwd: project, hook_event_name: "SessionEnd", reason });
 
 /** A prompt in a Codex thread whose rollout opens with `meta`; none writes no rollout. */
 function codexPrompt(session: string, meta: object | null, env: Env = {}): Promise<string> {
@@ -72,9 +71,6 @@ function codexPrompt(session: string, meta: object | null, env: Env = {}): Promi
   return hook("codex", "user-prompt-submit", { session_id: session, turn_id: "t", transcript_path: rollout, cwd: project, hook_event_name: "UserPromptSubmit", model: "gpt-6-luna", prompt: "hi" }, { CODEX_THREAD_ID: session, ...env });
 }
 
-const addressOf = (session: string, host: Host = "claude-code", folder = project) => withRecordAt(folder, (store) => `tmb-${store.sessionOf(host, session)!.id.toLowerCase()}`);
-/** The names an answer asks to join. */
-const askedNames = (answer: string) => [...answer.matchAll(/btb join (tmb-\w+)/g)].map((match) => match[1]!);
 const filesOf = (folder = project) => (existsSync(path.join(folder, ".tmb", "botob")) ? readdirSync(path.join(folder, ".tmb", "botob")) : []);
 const list = async (folder = project) => JSON.parse(await tmb(["session", "list", "--json"], folder)) as { address: string; botob?: { state: string; proven_at?: string } }[];
 const standings = async (folder = project) => (await list(folder)).map(({ botob }) => botob?.state).sort();
@@ -90,121 +86,147 @@ describe("with the setting off", () => {
   });
 });
 
-describe("an eligible session", () => {
-  test("is asked once in its own turn, and proven by the client's exit code for its own name alone", async () => {
-    await claudeStart("chat", "startup");
+describe("ordinary hooks without a managed enrollment helper", () => {
+  test("Claude keeps its prompt behavior with no model-run join or PATH call", async () => {
+    btb.hang("--version");
+    expect(await claudePrompt("chat")).toBe("");
     expect(await standings()).toEqual(["not_asked"]);
-    const answer = await claudePrompt("chat");
-    const name = addressOf("chat");
-    expect(askedNames(answer)).toEqual([name]);
-    expect(btb.calls()).toEqual(["chat --version"]);
-    expect(await tmb(["session", "list"], project)).toContain("  BoToB: asked, not proven");
-
-    btb.hold("chat", "tmb-another");
-    expect(await claudePrompt("chat")).toBe("");
-    expect(await standings()).toEqual(["asked"]);
-    btb.hold("chat", name);
-    expect(await claudePrompt("chat")).toBe("");
-    expect(btb.calls().at(-1)).toBe(`chat history ${name}`);
-    const [listed] = await list();
-    expect(listed!.botob).toEqual({ state: "proven", proven_at: expect.any(String) });
-    expect(await tmb(["session", "list"], project)).toContain(`  BoToB: proven ${listed!.botob!.proven_at}`);
-    btb.forget();
-    await claudePrompt("chat");
     expect(btb.calls()).toEqual([]);
+    expect(filesOf()).toEqual([]);
   });
 
-  test.each<[string, () => Promise<string>]>([
-    ["Claude Code's desktop app", () => claudePrompt("chat", { env: { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" } })],
-    ["a Claude Code that names no session in the environment", () => claudePrompt("chat", { env: { CLAUDE_CODE_SESSION_ID: undefined } })],
-    ["Codex's command line", () => codexPrompt("chat", {})],
-    ["Codex's command line with source vscode", () => codexPrompt("chat", { source: "vscode" })],
-    ["Codex's desktop app", () => codexPrompt("chat", { originator: "Codex Desktop", source: "vscode" })],
-  ])("is one of %s", async (_surface, prompt) => {
-    expect(askedNames(await prompt())).toHaveLength(1);
-    expect(await prompt()).not.toContain("btb");
-    expect(filesOf()).toHaveLength(1);
-  });
-
-  test("in Codex is checked as its own thread", async () => {
-    const [name] = askedNames(await codexPrompt("thread", {}));
-    btb.hold("thread", name!);
-    await codexPrompt("thread", null);
-    expect(btb.calls().at(-1)).toBe(`thread history ${name}`);
-    expect(await standings()).toEqual(["proven"]);
-  });
-
-  test("in each of two projects gets a name of its own, though both show the same address", async () => {
-    const other = newProject("other", true);
-    const names = [...askedNames(await claudePrompt("chat")), ...askedNames(await claudePrompt("chat", { folder: other }))];
-    expect(names).toEqual([addressOf("chat"), addressOf("chat", "claude-code", other)]);
-    expect(new Set(names).size).toBe(2);
-    expect((await list()).map(({ address }) => address)).toEqual((await list(other)).map(({ address }) => address));
-    btb.hold("chat", names[0]!);
-    await claudePrompt("chat");
-    await claudePrompt("chat", { folder: other });
-    expect([await standings(), await standings(other)]).toEqual([["proven"], ["asked"]]);
-  });
-
-  test("is asked by one of several hooks at once", async () => {
-    await claudeStart("chat", "startup");
-    const answers = await Promise.all(Array.from({ length: 5 }, () => claudePrompt("chat")));
-    expect(answers.flatMap(askedNames)).toEqual([addressOf("chat")]);
-    expect(filesOf()).toHaveLength(1);
-  });
-
-  test("keeps its name through a resume, and a fork and a clear are new sessions asked for names of their own", async () => {
-    const [name] = askedNames(await claudePrompt("chat"));
-    await claudeEnd("chat", "other");
-    await claudeStart("chat", "resume");
-    expect(askedNames(await claudePrompt("chat"))).toEqual([]);
-    expect(addressOf("chat")).toBe(name!);
-
-    await claudeStart("forked", "resume");
-    const forked = askedNames(await claudePrompt("forked"));
-    await claudeEnd("chat", "clear");
-    await claudeStart("cleared", "clear");
-    const cleared = askedNames(await claudePrompt("cleared"));
-    expect([...forked, ...cleared]).toEqual([addressOf("forked"), addressOf("cleared")]);
-    expect(new Set([name, ...forked, ...cleared]).size).toBe(3);
+  test.each([
+    { originator: "Codex Desktop", source: "vscode" },
+    { originator: "codex-tui", source: "cli" },
+  ])("Codex keeps its prompt behavior with no model-run join or PATH call", async meta => {
+    expect(await codexPrompt("chat", meta)).toBe("");
+    expect(await standings()).toEqual(["not_asked"]);
+    expect(btb.calls()).toEqual([]);
+    expect(filesOf()).toEqual([]);
   });
 });
 
-describe("a name that is not proven", () => {
-  test("a refused command, or a name another session holds, stays asked: five checks, no second ask, no join of tmb's own", async () => {
-    const [name] = askedNames(await claudePrompt("chat"));
-    btb.hold("someone-else", name!);
-    btb.forget();
-    for (let turn = 0; turn < 7; turn++) expect(await claudePrompt("chat")).toBe("");
-    expect(btb.calls().filter((call) => !call.endsWith("--version"))).toEqual(Array.from({ length: 5 }, () => `chat history ${name}`));
-    expect(await standings()).toEqual(["asked"]);
+describe("managed Codex enrollment", () => {
+  const sessionId = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+  const reference = "a".repeat(32);
+  const adapter = adapterById("codex");
+
+  function fixture({ dir = project, event = "UserPromptSubmit", meta = {}, hook = {}, env = {}, role = "planner",
+      trusted = true, ready = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = "." }: {
+    dir?: string; event?: string; meta?: object; hook?: object; env?: Env; role?: string;
+    trusted?: boolean; ready?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
+  } = {}) {
+    const home = path.join(scratch, "home");
+    const stateDir = path.join(home, "state");
+    const sessions = path.join(home, ".codex", "sessions");
+    const managedDir = path.join(stateDir, "botob-releases");
+    const executable = path.join(managedDir, "0.1.0-dev.22.gh22-arm64", "btb");
+    const results = path.join(managedDir, "enrollment", "results");
+    mkdirSync(results, { recursive: true, mode: 0o700 });
+    mkdirSync(sessions, { recursive: true, mode: 0o700 });
+    const rollout = path.join(sessions, `rollout-fixture-${sessionId}.jsonl`);
+    writeFileSync(rollout, JSON.stringify({
+      type: "session_meta", payload: { id: sessionId, cwd: dir, originator: "codex-tui", source: "cli", thread_source: "user", ...meta },
+    }) + "\n", { mode: 0o600 });
+    withRecordAt(dir, store => store.openSession({ host: "codex", hostSessionId: sessionId, role, launchFolder }));
+    const runtime = new Runtime({
+      main: compiled ? "/$bunfs/root/tmb" : CLI_ENTRY, env: { HOME: home, CODEX_THREAD_ID: sessionId, ...env },
+      cwd: () => dir, ppid: 42, platform: supported ? "darwin" : "linux", stderr: process.stderr, stdout: process.stdout,
+      stdin: process.stdin, execPath: process.execPath, pid: process.pid, readStdin: async () => "",
+      once: () => {}, exit: () => {},
+    });
+    const options = runtime.updaterOptions();
+    runtime.updaterOptions = () => ({ ...options, stateDir, program: { name: "tmb-dev", channel } });
+    const occurredMs = Date.now() - age;
+    const source = JSON.stringify({ session_id: sessionId, cwd: dir, transcript_path: rollout, hook_event_name: event, ...hook });
+    const calls = { probes: 0, handoffs: [] as unknown[] };
+    const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
+    const outcome = () => prepareBotobEnrollment(runtime, adapter, event === "SessionStart" ? "session-start" : "user-prompt-submit", source, occurredMs, {
+      trustedParent: () => trusted,
+      inspect: () => {
+        calls.probes++;
+        return ready
+          ? { status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } }
+          : { status: "blocked", reason: "Store schema differs." };
+      },
+      handoff: input => { calls.handoffs.push(input); return { helper, args: [helper] }; },
+    });
+    const resultFile = path.join(results, `${sessionId}-${createHash("sha256").update(dir).digest("hex")}.json`);
+    const writeResult = (patch = {}) => writeFileSync(resultFile, JSON.stringify({
+      version: 1, scope: dir, sessionId, name: `codex-${sessionId}`, bindingRef: reference, occurredMs, ...patch,
+    }), { mode: 0o600 });
+    const binding = () => withRecordAt(dir, store => store.botobDelivery.getBinding(store.sessionOf("codex", sessionId)!.id));
+    return { calls, outcome, occurredMs, home, managedDir, executable, helper, resultFile, writeResult, binding };
+  }
+
+  test.each(["SessionStart", "UserPromptSubmit"])("the normal %s selects the explicit client and records a prior fresh result once", event => {
+    const f = fixture({ event, env: { OPENAI_API_KEY: "excluded-test-value" } });
+    f.writeResult();
+    expect(f.outcome()).toEqual({ helper: f.helper, args: [f.helper], env: {
+      HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), CODEX_HOME: path.join(f.home, ".codex"), CODEX_THREAD_ID: sessionId,
+    } });
+    expect(f.calls).toEqual({ probes: 1, handoffs: [{
+      managedDir: f.managedDir, executable: f.executable, scope: project, sessionId, event, occurredMs: f.occurredMs,
+    }] });
+    expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project, name: `codex-${sessionId}`, bindingRef: reference });
+    expect(existsSync(f.resultFile)).toBe(false);
+    expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId }))).toBe(false);
   });
 
-  test("a client that is missing or of another version is not asked for, until a checked one is there", async () => {
-    expect(await claudePrompt("chat", { env: { PATH: "/usr/bin:/bin" } })).toBe("");
-    btb.version("0.2.0");
-    expect(await claudePrompt("chat")).toBe("");
-    expect(filesOf()).toEqual([]);
-    expect(await standings()).toEqual(["not_asked"]);
-    btb.version("0.1.0");
-    expect(askedNames(await claudePrompt("chat"))).toHaveLength(1);
+  test.each<[string, NonNullable<Parameters<typeof fixture>[0]>]>([
+    ["a worker record", { role: "worker" }],
+    ["a different recorded launch directory", { launchFolder: "other" }],
+    ["a subagent hook", { hook: { agent_id: "child" } }],
+    ["an unknown hook role", { hook: { agent_type: "other" } }],
+    ["unattended", { env: { TMB_UNATTENDED: "1" } }],
+    ["a role launch", { env: { TMB_START_ID: "" } }],
+    ["a local model", { env: { TMB_LOCAL_SERVER: "http://127.0.0.1:1" } }],
+    ["another host session", { env: { CLAUDE_CODE_SESSION_ID: "other" } }],
+    ["a stale hook", { age: 11_000 }],
+    ["a different environment thread", { env: { CODEX_THREAD_ID: "other" } }],
+    ["a mismatched rollout", { meta: { id: "other" } }],
+    ["an app-generated rollout", { meta: { originator: "Codex Desktop", source: "exec" } }],
+    ["a review rollout", { meta: { thread_source: "subagent" } }],
+    ["a missing rollout", { hook: { transcript_path: null } }],
+    ["a different event", { hook: { hook_event_name: "Stop" } }],
+    ["unknown ancestry", { trusted: false }],
+    ["another platform", { supported: false }],
+    ["a stable build", { channel: "stable" }],
+    ["a source run", { compiled: false }],
+  ])("%s causes no runtime probe or helper handoff", (_name, options) => {
+    const f = fixture(options);
+    f.writeResult();
+    expect(f.outcome()).toBeNull();
+    expect(f.calls).toEqual({ probes: 0, handoffs: [] });
+    expect(f.binding()).toBeNull();
+    expect(existsSync(f.resultFile)).toBe(true);
   });
 
-  test("a client that hangs holds the hook for its limit alone, and proves nothing", async () => {
-    const timed = async () => {
-      const started = Date.now();
-      expect(await claudePrompt("chat")).toBe("");
-      expect(Date.now() - started).toBeLessThan(12_000);
-    };
-    btb.hang("--version");
-    await timed();
-    expect(filesOf()).toEqual([]);
-    btb.hang(null);
-    const [name] = askedNames(await claudePrompt("chat"));
-    btb.hold("chat", name!);
-    btb.hang("history");
-    await timed();
-    expect(await standings()).toEqual(["asked"]);
+  test("accepts an older record without a launch folder when the rollout and fresh result verify it", () => {
+    const f = fixture({ launchFolder: null });
+    f.writeResult();
+    expect(f.outcome()).not.toBeNull();
+    expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project });
+  });
+
+  test("disabled, blocked and stale evidence cannot establish a binding", () => {
+    const off = fixture({ dir: newProject("disabled", false) });
+    off.writeResult();
+    expect(off.outcome()).toBeNull();
+    expect(off.calls).toEqual({ probes: 0, handoffs: [] });
+    expect(off.binding()).toBeNull();
+
+    const blocked = fixture({ ready: false });
+    blocked.writeResult();
+    expect(blocked.outcome()).toBeNull();
+    expect(blocked.calls).toEqual({ probes: 1, handoffs: [] });
+    expect(blocked.binding()).toBeNull();
+
+    const ready = fixture();
+    ready.writeResult({ occurredMs: Date.now() - 6 * 60_000 });
+    expect(ready.outcome()).not.toBeNull();
+    expect(ready.binding()).toBeNull();
+    expect(existsSync(ready.resultFile)).toBe(false);
   });
 });
 
@@ -214,9 +236,16 @@ describe("a request through the tool server", () => {
     const prompt = { from: () => (host === "codex" ? codexPrompt("from", {}) : claudePrompt("from")), to: () => claudePrompt("to") };
     const names = { from: "", to: "" };
     for (const session of ["to", "from"] as const) {
-      [names[session]] = askedNames(await prompt[session]()) as [string];
-      btb.hold(session, names[session]);
       await prompt[session]();
+      names[session] = withRecordAt(project, (store) => {
+        const row = store.sessionOf(session === "from" ? host : "claude-code", session)!;
+        const dir = path.join(store.folder, "botob");
+        mkdirSync(dir, { recursive: true });
+        const at = new Date().toISOString();
+        writeFileSync(path.join(dir, `${row.id}.json`), JSON.stringify({ asked_at: at, proven_at: at, checks: 1 }));
+        return `tmb-${row.id.toLowerCase()}`;
+      });
+      btb.hold(session, names[session]);
     }
     expect(await standings()).toEqual(["proven", "proven"]);
     btb.forget();
@@ -292,17 +321,9 @@ describe("is never asked", () => {
   test.each<[string, (env: Env) => Promise<string>, string]>([
     ["Claude Code session with Codex's", (env) => claudePrompt("chat", { env }), "CODEX_THREAD_ID"],
     ["Codex session with Claude Code's", (env) => codexPrompt("chat", {}, env), "CLAUDE_CODE_SESSION_ID"],
-  ])("a %s session variable set too; and once asked without it, it is not checked with it", async (_kind, prompt, variable) => {
+  ])("a %s session variable set too", async (_kind, prompt, variable) => {
     expect(await prompt({ [variable]: "outer" })).not.toContain("btb");
     expect({ calls: btb.calls(), files: filesOf() }).toEqual({ calls: [], files: [] });
-
-    const [name] = askedNames(await prompt({}));
-    btb.hold("chat", name!);
-    btb.forget();
-    expect(await prompt({ [variable]: "outer" })).not.toContain("btb");
-    expect(btb.calls()).toEqual([]);
-    expect(await standings()).toEqual(["asked"]);
-    await prompt({});
-    expect(await standings()).toEqual(["proven"]);
+    expect(await standings()).toEqual(["not_asked"]);
   });
 });

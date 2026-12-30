@@ -405,6 +405,10 @@ export class CodexAdapter implements HostAdapter {
     return this.parts.hooks.sessionIdOf(stdinText);
   }
 
+  botobHookEvidence(event: string, stdinText: string) {
+    return this.parts.hooks.botobHookEvidence(event, stdinText);
+  }
+
   /** The last write of the thread's rollout. */
   lastActivity(target: ActivityTarget): Date | null {
     return lastActivityOf(target);

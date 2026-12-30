@@ -26,6 +26,13 @@ const HASH = /^[0-9a-f]{64}$/;
 const ENROLLMENT_BINDING_REFERENCE = /^[0-9a-f]{32}$/;
 const MAX_ARTIFACT_BYTES = 512 * 1024;
 
+export const isBotobEnrollmentSession = (id: string): boolean => SESSION.test(id);
+
+export function isFreshBotobEnrollment(occurredMs: number): boolean {
+  const age = Date.now() - occurredMs;
+  return Number.isSafeInteger(occurredMs) && age >= 0 && age <= 10_000;
+}
+
 const sha256 = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 const samePath = (value: string): boolean => path.isAbsolute(value) && realpathSync(value) === value;
 
@@ -84,8 +91,7 @@ export function materializeBotobEnrollmentHelper(managedDir: string): string | n
 export function botobEnrollmentHandoff(input: EnrollmentHandoff): { helper: string; args: string[] } | null {
   const { managedDir, executable, scope, sessionId, occurredMs, event } = input;
   try {
-    const age = Date.now() - occurredMs;
-    if (!SESSION.test(sessionId) || !Number.isSafeInteger(occurredMs) || age < 0 || age > 10_000 ||
+    if (!isBotobEnrollmentSession(sessionId) || !isFreshBotobEnrollment(occurredMs) ||
         (event !== "SessionStart" && event !== "UserPromptSubmit") ||
         !samePath(executable) || path.basename(executable) !== "btb" ||
         path.dirname(path.dirname(executable)) !== managedDir || !samePath(scope)) return null;
@@ -98,7 +104,7 @@ export function botobEnrollmentHandoff(input: EnrollmentHandoff): { helper: stri
 
 /** Atomically consumes one verified helper result for the requested session and canonical launch directory. */
 export function takeBotobEnrollmentResult({ managedDir, sessionId, scope }: EnrollmentAddress): EnrollmentResult | null {
-  if (!SESSION.test(sessionId)) return null;
+  if (!isBotobEnrollmentSession(sessionId)) return null;
   let taken: string | undefined;
   try {
     privateDirectory(managedDir);
