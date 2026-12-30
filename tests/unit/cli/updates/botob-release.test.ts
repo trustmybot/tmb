@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
@@ -43,6 +43,7 @@ function fixtureRelease(version = VERSION, options: {
   checksum?: string;
   commit?: string;
   draft?: boolean;
+  prerelease?: boolean;
   archiveName?: string;
   includeSums?: boolean;
   archiveDigest?: boolean;
@@ -57,7 +58,7 @@ function fixtureRelease(version = VERSION, options: {
       tag_name: "v" + version,
       target_commitish: options.commit ?? COMMIT,
       draft: options.draft ?? false,
-      prerelease: true,
+      prerelease: options.prerelease ?? true,
       assets: [
         {
           name: archiveName, id: 22, size: archive.length, state: "uploaded",
@@ -79,6 +80,7 @@ type FixtureOptions = {
   failure?: "listing" | "download";
   runtime?: Record<string, unknown>;
   dirtyProbe?: boolean;
+  afterProbe?: (file: string, operation: string) => Promise<void>;
   capabilities?: unknown;
   blockProbe?: () => Promise<void>;
 };
@@ -121,6 +123,7 @@ function harness(inputs: FixtureOptions = {}) {
       if (inputs.failure === "download") throw new Error("auth denied " + TOKEN);
       return args.some(arg => arg.endsWith("/21")) ? build.sums : build.archive;
     }
+    await inputs.afterProbe?.(file, args[0]!);
     if (args[0] === "capabilities") {
       if (inputs.dirtyProbe) await writeFile(path.join(settings.cwd!, "created"), "");
       await inputs.blockProbe?.();
@@ -166,6 +169,13 @@ describe("managed BoToB release staging", () => {
     expect(await readdir(root)).not.toContain("managed");
   });
 
+  test("selects the newest platform version across release channels", async () => {
+    for (const [version, prerelease] of [["0.1.0", false], ["0.2.0-rc.1", true]] as const) {
+      const { run } = harness({ pages: [[fixtureRelease().release, fixtureRelease(version, { prerelease }).release]] });
+      expect(await stageBotobRelease({ ...options, checkOnly: true }, run)).toEqual({ status: "available", version });
+    }
+  });
+
   test("reads a paginated response from the configured GitHub CLI without invoking a shell on its inputs", async () => {
     expect(await stageBotobRelease({
       ...options,
@@ -190,6 +200,17 @@ describe("managed BoToB release staging", () => {
       { channel: "stable" }, { arch: "ia32" }, { platform: "linux" },
     ] satisfies Partial<BotobReleaseOptions>[]) {
       expect(await stageBotobRelease({ ...options, ...override }, run)).toMatchObject({ status: "skipped" });
+    }
+    expect(calls).toHaveLength(0);
+    expect(await readdir(root)).not.toContain("managed");
+  });
+
+  test("skips direct staging and discovery when managed BoToB is opted out", async () => {
+    const { run, calls } = harness();
+    for (const checkOnly of [false, true]) {
+      expect(await stageBotobRelease({
+        ...options, checkOnly, env: { ...options.env, TMB_NO_BOTOB_INSTALL: "1" },
+      }, run)).toMatchObject({ status: "skipped" });
     }
     expect(calls).toHaveLength(0);
     expect(await readdir(root)).not.toContain("managed");
@@ -249,6 +270,43 @@ describe("managed BoToB release staging", () => {
       const { run } = harness(invalid);
       expect(await stageBotobRelease(options, run)).toMatchObject({ status: "problem", version: VERSION, reason: expect.stringContaining("isolated") });
       expect(await readdir(stateRoot)).toEqual([priorVersion + "-arm64"]);
+    }
+    await expectLiveFilesUntouched();
+  });
+
+  test("rejects a capabilities probe that writes beside the candidate and stops before runtime", async () => {
+    const priorVersion = "0.1.0-dev.21.gh21";
+    const prior = harness({ build: fixtureRelease(priorVersion) });
+    const binary = path.join(stateRoot, priorVersion + "-arm64", "btb");
+    expect(await stageBotobRelease(options, prior.run)).toMatchObject({ status: "staged", executable: binary });
+
+    const { run, calls } = harness({ afterProbe: async (file, operation) => {
+      if (operation === "capabilities") await writeFile(path.join(path.dirname(file), "cache"), "cache");
+    } });
+    expect(await stageBotobRelease(options, run)).toMatchObject({ status: "problem", reason: expect.stringContaining("isolated") });
+    expect(calls.slice(3).map(([, args]) => args[0])).toEqual(["capabilities"]);
+    expect(await readdir(stateRoot)).toEqual([priorVersion + "-arm64"]);
+    expect((await readFile(binary)).equals(nativeHeader())).toBe(true);
+    await expectLiveFilesUntouched();
+  });
+
+  test("rejects a runtime probe that changes or replaces the candidate", async () => {
+    const changed = nativeHeader();
+    changed[31] = 1;
+    const mutations = [
+      (file: string) => writeFile(file, changed),
+      async (file: string) => {
+        const replacement = path.join(path.dirname(file), "replacement");
+        await writeFile(replacement, nativeHeader(), { mode: 0o700 });
+        await rename(replacement, file);
+      },
+    ];
+    for (const mutate of mutations) {
+      const { run } = harness({ afterProbe: async (file, operation) => {
+        if (operation === "runtime") await mutate(file);
+      } });
+      expect(await stageBotobRelease(options, run)).toMatchObject({ status: "problem", reason: expect.stringContaining("isolated") });
+      expect(await readdir(stateRoot)).toEqual([]);
     }
     await expectLiveFilesUntouched();
   });

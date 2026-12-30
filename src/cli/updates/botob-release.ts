@@ -164,15 +164,31 @@ function hasArchitecture(bytes: Buffer, arch: MacArchitecture): boolean {
     && bytes.readUInt32LE(4) === MACH_CPU_TYPE[arch] && bytes.readUInt32LE(12) === 2;
 }
 
-async function probeCandidate(executable: string, probeDir: string, release: Release, run: RunCommand): Promise<void> {
-  const env = { HOME: probeDir, BTB_HOME: probeDir, TMPDIR: probeDir, PATH: "/usr/bin:/bin" };
+async function probeCandidate(probeRoot: string, bytes: Buffer, release: Release, run: RunCommand): Promise<void> {
+  const executable = path.join(probeRoot, "btb");
+  const probeHome = path.join(probeRoot, "home");
+  const env = { HOME: probeHome, BTB_HOME: probeHome, TMPDIR: probeHome, PATH: "/usr/bin:/bin" };
+  const paths = [probeRoot, probeHome, executable];
+  await mkdir(probeHome, { mode: 0o700 });
+  await writeFile(executable, bytes, { mode: 0o700, flag: "wx" });
+  const original = await Promise.all(paths.map(file => lstat(file)));
   const query = async (operation: string): Promise<JsonObject> => {
     const output = await run(executable, [operation, "--json"], {
-      cwd: probeDir, env, timeout: PROBE_TIMEOUT_MS, maxBuffer: MAX_JSON,
+      cwd: probeHome, env, timeout: PROBE_TIMEOUT_MS, maxBuffer: MAX_JSON,
     });
     const result = jsonObject(JSON.parse(output.toString("utf8")));
-    if (result.version !== 1 || result.result !== operation || (await readdir(probeDir)).length !== 0) {
-      throw new Error("Invalid isolated probe response");
+    if (result.version !== 1 || result.result !== operation) throw new Error("Invalid isolated probe response");
+
+    const after = await Promise.all(paths.map(file => lstat(file)));
+    const samePaths = after.every((entry, i) => {
+      const before = original[i]!;
+      return entry.dev === before.dev && entry.ino === before.ino && entry.mode === before.mode;
+    });
+    const entries = await readdir(probeRoot);
+    if (!samePaths || after[2]!.size !== bytes.length || entries.length !== 2
+      || !entries.includes("btb") || !entries.includes("home") || (await readdir(probeHome)).length !== 0
+      || !(await readFile(executable)).equals(bytes)) {
+      throw new Error("The isolated probe changed its files");
     }
     return result;
   };
@@ -268,13 +284,17 @@ async function stageRelease(gh: string, release: Release, options: {
   if (!hasArchitecture(bytes, arch)) throw new ReleaseProblem("BoToB archive contains an executable for a different platform.");
 
   await mkdir(staging, { recursive: true, mode: 0o700 });
+  const probeRoot = await mkdtemp(path.join(staging, ".probe-"));
+  try {
+    await probeCandidate(probeRoot, bytes, release, run);
+  } finally {
+    await rm(probeRoot, { recursive: true, force: true });
+  }
+
   const temporary = await mkdtemp(path.join(staging, ".stage-"));
   try {
     const executable = path.join(temporary, "btb");
     await writeFile(executable, bytes, { mode: 0o700, flag: "wx" });
-    const probeDir = await mkdtemp(path.join(temporary, ".probe-"));
-    await probeCandidate(executable, probeDir, release, run);
-    await rm(probeDir, { recursive: true });
     await writeFile(path.join(temporary, "release.json"), JSON.stringify({
       version: release.version,
       commit: release.commit,
@@ -302,7 +322,7 @@ async function stageRelease(gh: string, release: Release, options: {
 
 export async function stageBotobRelease(options: BotobReleaseOptions, run: RunCommand = runCommand): Promise<BotobReleaseResult> {
   const env = options.env ?? process.env;
-  if (options.disabled || env.TMB_NO_UPDATE === "1") return { status: "skipped", reason: "BoToB updates are disabled." };
+  if (options.disabled || env.TMB_NO_UPDATE === "1" || env.TMB_NO_BOTOB_INSTALL === "1") return { status: "skipped", reason: "BoToB updates are disabled." };
   if (options.channel !== "dev") return { status: "skipped", reason: "Managed BoToB releases are available on tmb-dev." };
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
