@@ -1,7 +1,7 @@
 // Codex's hooks through the adapter: the session start's plain text and the session it opens, the
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1014,8 +1014,11 @@ describe("a subagent's start", () => {
   test("with an encrypted message and a titled task_name opens the worker's run on that task", () => {
     const task = openTask();
     expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "task", message: CIPHER }), RUN)).toBe("");
-    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: `task_id=${task}` });
+    const expectedEvent = { type: "before-agent-start", role: "worker", action: `task_id=${task}` };
+    expect(lastEvent()).toMatchObject(expectedEvent);
     expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
+    withStore((store) => store.rebuildProjections());
+    expect(lastEvent()).toMatchObject(expectedEvent);
   });
 
   test("task_name wins over a plain message that names another task", () => {
@@ -1115,6 +1118,50 @@ describe("a subagent's start", () => {
     expect(withStore((store) => store.openRuns("worker").map(({ taskId }) => taskId))).toEqual([task]);
     expect(withStore((store) => store.openRuns("reviewer").map(({ featureId }) => featureId))).toEqual([feature]);
   });
+
+  for (const [role, kind] of [["worker", "task"], ["reviewer", "feature"]] as const) {
+    test(`a delayed ${role} start cannot supersede a run started under a newer alias`, () => {
+      const worktree = path.join(project, ".tmb", "worktrees", "non-latin");
+      mkdirSync(worktree, { recursive: true });
+      const target = withStore((store) => {
+        const id = kind === "task"
+          ? store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "登录" }), title: "修复登录", state: "in_progress", worktree, spec: "{}" })
+          : store.createFeature(PLANNER, { name: "修复登录", baseBranch: "main", baseCommit: "0".repeat(40) });
+        store.setSpawnAlias(PLANNER, kind, id, "Fix login");
+        return id;
+      });
+      const start = (task_name: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: role, task_name, message: CIPHER }), RUN);
+      const openRuns = () => withStore((store) => store.openRuns(role).map((run) => ({ ...run, spawnName: store.runs.spawnName(run.id) })));
+      let newerId: string | undefined;
+      const storePrototype = withStore((store) => Object.getPrototypeOf(store) as Store);
+      const { transaction } = storePrototype;
+      const ask = spyOn(storePrototype, "askGateDecision");
+      const interleave = spyOn(storePrototype, "transaction").mockImplementation(function <T>(this: Store, work: () => T): T {
+        const result = transaction.call(this, work) as T;
+        if (ask.mock.results.some((call) => call.type === "return" && call.value === result)) {
+          interleave.mockRestore();
+          withStore((store) => store.setSpawnAlias(PLANNER, kind, target, "Restore login"));
+          expect(start("restore_login")).toBe("");
+          newerId = openRuns()[0]?.id;
+        }
+        return result;
+      });
+      let delayed;
+      try {
+        delayed = start("fix_login");
+      } finally {
+        interleave.mockRestore();
+        ask.mockRestore();
+      }
+      expect(delayed).toMatchObject({ exitCode: 2 });
+      const binding = kind === "task" ? { taskId: target } : { featureId: target };
+      expect(openRuns()).toMatchObject([{ ...binding, id: newerId, spawnName: "restore_login" }]);
+      expect(start("restore_login")).toMatchObject({ exitCode: 2 });
+      expect(openRuns()).toMatchObject([{ id: newerId }]);
+      expect(start("restore_login__attempt_2")).toBe("");
+      expect(openRuns()).toMatchObject([{ ...binding, spawnName: "restore_login__attempt_2" }]);
+    });
+  }
 
   test("rejects a renamed, wrong-role or frozen start without exposing record IDs", () => {
     const task = openTask();

@@ -53,7 +53,7 @@ function runsOnSpawn(store: Store, { kind, id }: SpawnCandidate) {
   return kind === "task" ? store.listTaskRuns(id) : store.listFeatureRuns(id);
 }
 
-export function nextSpawnName(store: Store, candidate: NamedSpawn): string {
+function nextSpawnName(store: Store, candidate: NamedSpawn): string {
   const { name } = candidate;
   let attempt = 1;
   for (const run of runsOnSpawn(store, candidate)) {
@@ -69,10 +69,10 @@ export function nameSpawn(store: Store, namer: SpawnNamer, candidate: SpawnCandi
   return named === undefined ? undefined : nextSpawnName(store, named);
 }
 
-export function currentSpawn(store: Store, namer: SpawnNamer, kind: SpawnNameKind, name: string): (NamedSpawn & { baseName: string }) | null {
+export function currentSpawn(store: Store, namer: SpawnNamer, kind: SpawnNameKind, name: string): NamedSpawn | null {
   const base = name.split(ATTEMPT, 1)[0];
   for (const candidate of spawnTitles(store, namer).values()) {
-    if (candidate.kind === kind && candidate.name === base && nextSpawnName(store, candidate) === name) return { ...candidate, baseName: candidate.name, name };
+    if (candidate.kind === kind && candidate.name === base && nextSpawnName(store, candidate) === name) return { ...candidate, name };
   }
   return null;
 }

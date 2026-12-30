@@ -5,7 +5,7 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, nextSpawnName, reviewLine, type SpawnCandidate, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
@@ -79,7 +79,8 @@ export type TmbEvent = {
   /** A host's resolved spawn target. Null means it uses named spawns, with no verified target here. */
   spawn?: SpawnCandidate | null;
   spawnLabel?: string;
-  spawnBaseName?: string;
+  /** A named start as supplied by the host, resolved in the transaction that registers the run. */
+  spawnRequest?: { kind: SpawnNameKind; name: string | null; namer: SpawnNamer };
   /** For a prompt of the main agent: the folder its session works in, which must be the task's worktree for it to be the task's worker. */
   folder?: string;
   /** For a prompt of the main agent: the id of tmb's own start of the host, when its start line came from tmb and not from the prompt. */
@@ -439,9 +440,6 @@ class EventRules {
       if (!takesReview(feature)) return `The branch “${spawn.title}” is ${feature.state} and no longer takes reviews.`;
     }
     if (spawnWaitsForReply(store, spawn, event.host)) return `“${spawn.title}” is waiting for a user reply.`;
-    if (event.spawnBaseName === undefined || event.spawnLabel !== nextSpawnName(store, { ...spawn, name: event.spawnBaseName })) {
-      return `The start name for “${spawn.title}” changed. Read its brief again.`;
-    }
     const elsewhere = store.openRuns(event.role, spawn.kind === "task" ? spawn.id : undefined)
       .some((run) => run.host === event.host && runOnSpawn(run, spawn) && run.sessionId !== this.session &&
         (!spawnParentEnded(store, run.sessionId) || store.boundAgentId(run.id) !== null));
@@ -914,7 +912,7 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
   const opened = openRecord(event.projectDir, { create: false });
   if (!opened.ok) {
     if (opened.error.failure !== "missing") return unreadableRecord(opened.error);
-    return event.type === "before-agent-start" && event.spawn !== undefined
+    return event.type === "before-agent-start" && (event.spawnRequest !== undefined || event.spawn !== undefined)
       ? { decision: "deny", reason: "tmb cannot verify this start without the project record." }
       : { decision: "allow" };
   }
@@ -955,9 +953,21 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
   const actor = actorOf(event, session, main);
   try {
     return store.transaction(() => {
-      const rules = new EventRules(store, event, session, main);
+      let resolved = event;
+      const request = event.spawnRequest;
+      if (event.type === "before-agent-start" && (request !== undefined || event.spawn !== undefined)) {
+        const spawn = request?.name == null ? null : currentSpawn(store, request.namer, request.kind, request.name);
+        resolved = spawn === null ? { ...event, spawn } : {
+          ...event,
+          spawn,
+          spawnLabel: spawn.name,
+          action: spawn.kind === "task" ? taskStartLine(spawn.id) : `feature=${spawn.id}`,
+        };
+      }
+      const rules = new EventRules(store, resolved, session, main);
       const decision = rules.decide();
-      store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
+      store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run,
+        resolved === event || resolved.spawn === null ? undefined : recordedEvent(resolved));
       return decision;
     });
   } catch (error) {

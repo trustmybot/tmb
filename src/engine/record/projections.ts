@@ -216,7 +216,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     table: "gate_decisions",
     columns: ["event", "decision", "reason", "session_id", "run_id"],
     // Written `pending` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
-    updatable: ["decision", "reason", "run_id"],
+    updatable: ["event", "decision", "reason", "run_id"],
     hasUpdatedAt: true,
     searchable: false,
     lists: { decision: GATE_DECISIONS },

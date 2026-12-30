@@ -1,6 +1,6 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny or a held turn exit code 2 with the reason on stderr.
-import { costUnderModel, currentSpawn, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnNameKind, type Store, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnNameKind, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import { botobPrompt, type HookReply, type HookRun, type Leftover } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
@@ -35,13 +35,13 @@ function validSpawnNames(projectDir: string, hostSessionId: string | undefined):
 
 const spawnKind = (role: string): SpawnNameKind | null => role === "worker" ? "task" : role === "reviewer" ? "feature" : null;
 
-function spawnTarget<T>(projectDir: string, kind: SpawnNameKind, name: string | undefined, read: (store: Store, kind: SpawnNameKind, name: string) => T): T | null {
+function rolloutSpawnTarget(projectDir: string, kind: SpawnNameKind, name: string | undefined) {
   if (name === undefined) return null;
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return null;
   const { store } = opened;
   try {
-    return read(store, kind, name);
+    return legacySpawnTarget(store, kind, name);
   } finally {
     store.close();
   }
@@ -218,13 +218,11 @@ export class CodexHookTranslator {
     const effort = local?.effort;
     const projectDir = projectDirOf(input);
     const kind = spawnKind(role);
-    const spawn = kind === null ? undefined : spawnTarget(projectDir, kind, stringField(toolInput, SPAWN_FIELDS.name), (store, kind, name) => currentSpawn(store, spawnNameOf, kind, name));
-    const action = spawn === undefined ? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "" :
-      spawn === null ? "" : `${spawn.kind === "task" ? "task_id" : "feature"}=${spawn.id}`;
+    const action = kind === null ? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "" : "";
     const answer = decide({
       ...eventOf(input, "before-agent-start", action, role),
       runner: role,
-      ...(spawn === undefined ? {} : { spawn, spawnBaseName: spawn?.baseName, spawnLabel: spawn?.name }),
+      ...(kind === null ? {} : { spawnRequest: { kind, name: stringField(toolInput, SPAWN_FIELDS.name) ?? null, namer: spawnNameOf } }),
       ...(requestedModel === undefined ? {} : { requestedModel }),
       ...(effort === undefined ? {} : { effort }),
     });
@@ -275,7 +273,7 @@ export class CodexHookTranslator {
     if (role === undefined || agentId === undefined) return "";
     const kind = spawnKind(role);
     const { conflicts, name, parentHostSessionId } = rolloutSpawn(stringField(input, "transcript_path"), agentId);
-    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, legacySpawnTarget);
+    const spawn = kind === null ? undefined : rolloutSpawnTarget(projectDirOf(input), kind, name);
     if (conflicts) return "";
     decide({ ...eventOf(input, "agent-tool-call", "SubagentStart"), started: true, parentHostSessionId, ...(spawn === undefined ? {} : { spawn, spawnLabel: name }) });
     return "";
@@ -299,7 +297,7 @@ export class CodexHookTranslator {
     const billing = local !== undefined ? null : readBilling;
     const kind = spawnKind(role);
     const { conflicts, name, parentHostSessionId } = rolloutSpawn(transcript, hostAgentIdOf(input));
-    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, legacySpawnTarget);
+    const spawn = kind === null ? undefined : rolloutSpawnTarget(projectDirOf(input), kind, name);
     if (conflicts) return "";
     decide({
       ...eventOf(input, "after-agent-stop", role),
