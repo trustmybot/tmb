@@ -109,7 +109,7 @@ function layOut(dom: Dom, headerWidth: number): void {
   const widthOf = (el: El): number | null => {
     if (el.getAttribute("role") === "search") return WIDTHS.search;
     if (el.parentElement?.hasAttribute("data-list-header")) return headerWidth;
-    if (el.parentElement?.className === "tmb-segments") return WIDTHS.tabs;
+    if (el.parentElement?.classList.contains("tmb-segments")) return WIDTHS.tabs;
     if (el.hasAttribute("data-filter-menu")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.icon;
     if (el.hasAttribute("data-filter-pair")) return el.querySelector("button")!.textContent ? WIDTHS.inForce : WIDTHS.icon;
     if (el.hasAttribute("data-more-filters")) return WIDTHS.icon;
