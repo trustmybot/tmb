@@ -6,6 +6,7 @@ import { SegmentedControl } from '../code/index.ts';
 import { CAPTION, FormFields, Required } from './FormFields.tsx';
 import { capitalized, PRIORITIES } from './issueWords.ts';
 import { type Answers, createRequest, type Draft, saveBlocker, triageNotice } from './draft.ts';
+import { milestoneChoices } from './repoChoices.ts';
 import { WriteError } from './WriteError.tsx';
 
 /** The menu entry that asks for a value the project does not have yet. */
@@ -52,8 +53,6 @@ function PickOrName({ caption, none, options, value, onChange, children }: { cap
     </Labelled>
   );
 }
-
-export const milestoneName = (m: IssueOptions['milestones'][number]) => (m.state === 'open' ? m.title : `${m.title} (${m.state === 'gone' ? 'gone from the remote' : m.state})`);
 
 /** What saving does with a milestone title typed in: the engine makes a milestone its repo does not have. */
 function MilestoneNote({ milestone, options }: { milestone: Named; options: IssueOptions }) {
@@ -186,7 +185,7 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
                 onChange={setLabels}
               />
             </Labelled>
-            <PickOrName caption="Milestone" none="No milestone" options={options.milestones.map((m) => ({ value: m.title, name: milestoneName(m) }))} value={milestone} onChange={setMilestone}>
+            <PickOrName caption="Milestone" none="No milestone" options={milestoneChoices(options.milestones)} value={milestone} onChange={setMilestone}>
               <MilestoneNote milestone={milestone} options={options} />
             </PickOrName>
           </div>

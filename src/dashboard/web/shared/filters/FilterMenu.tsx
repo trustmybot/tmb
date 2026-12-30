@@ -1,12 +1,12 @@
 // One filter's menu, in the header's Repo menu look: a glass control naming the field and how many of
-// its values are chosen in words, opening the values present with how many rows hold each. A check
-// marks the one value chosen, or a checkbox on every row those of several, with aria-checked, never colour alone. While the menu is open what is
-// ticked is held in it, and closing it applies the choice once; Escape drops it.
-import { type MouseEvent, type ReactNode, useId, useState } from 'react';
-import { anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
-import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
-import { useMenu, usePopoverLeft } from './useMenu.ts';
-import { HoverHighlight, MenuArrow, MenuMark, useOpened } from '../../ui/index.ts';
+// its values are chosen in words, opening the values present with how many rows hold each: a wheel picker where one is
+// chosen, or a list with a checkbox on every row, with aria-checked, where several are. While the menu is open what is
+// chosen is held in it, and closing it applies the choice once; Escape drops it.
+import { type ComponentProps, type MouseEvent, type ReactNode, useId, useState } from 'react';
+import { ANY_VALUE, anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
+import { FILTER_MENU_WIDTH, IconMenu, IconTrigger, MENU_POPOVER } from './IconMenu.tsx';
+import { useMenu } from './useMenu.ts';
+import { HoverHighlight, MenuArrow, MenuMark, opensWheel, useOpened, usePopoverLeft, WheelMenu } from '../../ui/index.ts';
 
 const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
@@ -48,78 +48,99 @@ export function chosenLook(field: ListField, chosen: readonly string[]): { text:
   return { text: valueName(field, first), inFull: valueName(field, first), mark: mark !== null && <Mark>{mark}</Mark> };
 }
 
-export function FilterMenu({ field, options, chosen, onChange, iconOnly = false, startsOpen = false, onOpen }: FilterMenuProps) {
-  const role = field.multi ? 'menuitemcheckbox' : 'menuitemradio';
+function FilterTrigger({ field, summary, open, ...control }: { field: FilterField; summary: ReturnType<typeof chosenLook>; open: boolean } & ComponentProps<'button'>) {
+  const TriggerIcon = field.icon;
+  return (
+    <button {...control} type="button" data-hover-highlight-host="" className={FILTER_TRIGGER} aria-expanded={open}>
+      <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+      <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
+      {summary?.mark}
+      {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
+      <MenuArrow open={open} />
+      <HoverHighlight />
+    </button>
+  );
+}
+
+const buttonName = (field: FilterField, summary: ReturnType<typeof chosenLook>) => (summary ? `${filterName(field)}: ${summary.inFull}` : filterName(field));
+
+export function FilterMenu(props: FilterMenuProps) {
+  return opensWheel(props.options, Boolean(props.field.multi)) ? <FilterWheel {...props} /> : <FilterList {...props} />;
+}
+
+function FilterWheel({ field, options, chosen, onChange, iconOnly = false, startsOpen, onOpen }: FilterMenuProps) {
+  const summary = chosenLook(field, chosen);
+  const isMarked = options.some(({ value }) => markOf(field, value) !== null);
+  const markFor = (value: string | null) => isMarked && <Mark>{markOf(field, value)}</Mark>;
+  const any = { value: ANY_VALUE, name: anyName(field), mark: markFor(null) };
+  // A link can choose several values of a field whose menu chooses one.
+  const [only, ...others] = chosen;
+  const inForce = only === undefined ? any : others.length > 0 ? { value: chosen.join(' '), name: summary!.text, mark: markFor(null) } : { value: only, name: valueName(field, only), mark: markFor(only) };
+  return (
+    <WheelMenu
+      label={field.label}
+      name={filterName(field)}
+      options={[any, ...options.map(({ value, name, count }) => ({ value, name, count, mark: markFor(value) }))]}
+      chosen={inForce}
+      onChoose={(value) => onChange(value === ANY_VALUE ? [] : [value])}
+      startsOpen={startsOpen}
+      onOpen={onOpen}
+      attributes={{ 'data-filter-menu': field.key, 'data-tour': `filter-${field.key}` }}
+      trigger={(control) =>
+        iconOnly ? (
+          <IconTrigger {...control} icon={field.icon} name={buttonName(field, summary)} values={summary ? [summary] : []} opens="dialog" />
+        ) : (
+          <FilterTrigger {...control} field={field} summary={summary} aria-haspopup="dialog" />
+        )
+      }
+    />
+  );
+}
+
+function FilterList({ field, options, chosen, onChange, iconOnly = false, startsOpen = false, onOpen }: FilterMenuProps) {
   const [held, setHeld] = useState<readonly string[] | null>(null);
   const ticked = held ?? chosen;
-  const apply = (values: readonly string[]) => {
-    if (!sameValues(values, chosen)) onChange([...values]);
-  };
-  const state = useMenu(role, startsOpen, (outcome) => {
-    if (outcome === 'kept') apply(ticked);
+  const state = useMenu('menuitemcheckbox', startsOpen, (outcome) => {
+    if (outcome === 'kept' && !sameValues(ticked, chosen)) onChange([...ticked]);
     setHeld(null);
   });
-  const { open, toggle, close, root, trigger, menu, onTriggerKey, onMenuKey } = state;
+  const { open, toggle, root, trigger, menu, onTriggerKey, onMenuKey } = state;
   const left = usePopoverLeft(open && !iconOnly, trigger, () => menu.current);
   const id = useId();
   useOpened(open, onOpen);
-  const pick = (value: string | null) => (e: MouseEvent<HTMLButtonElement>) => {
-    if (field.multi && value !== null) {
-      // Safari gives a pressed button no focus, and Enter and Escape are heard from the menu's focus.
-      e.currentTarget.focus();
-      setHeld(ticked.includes(value) ? ticked.filter((v) => v !== value) : [...ticked, value]);
-      return;
-    }
-    close();
-    apply(value === null ? [] : [value]);
+  const tick = (value: string) => (e: MouseEvent<HTMLButtonElement>) => {
+    // Safari gives a pressed button no focus, and Enter and Escape are heard from the menu's focus.
+    e.currentTarget.focus();
+    setHeld(ticked.includes(value) ? ticked.filter((v) => v !== value) : [...ticked, value]);
   };
   const summary = chosenLook(field, chosen);
-  const entries: Array<{ key: string; name: string; value: string | null; count?: number; checked: boolean }> = [
-    ...(field.multi ? [] : [{ key: '', name: anyName(field), value: null, checked: ticked.length === 0 }]),
-    ...options.map((o) => ({ key: o.value, name: o.name, value: o.value, count: o.count, checked: ticked.includes(o.value) })),
-  ];
-  const isMarked = entries.some((e) => markOf(field, e.value) !== null);
+  const isMarked = options.some(({ value }) => markOf(field, value) !== null);
   const choices = (
     <>
-      {entries.length === (field.multi ? 0 : 1) && <p className="tmb-menu-note">No values yet</p>}
-      {entries.map((e) => (
-        <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`tmb-menu-row whitespace-nowrap ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
-          <MenuMark held={e.checked ? 'all' : 'none'} multi={Boolean(field.multi)} />
-          {isMarked && <Mark>{markOf(field, e.value)}</Mark>}
-          <span className="min-w-0 flex-1 truncate">{e.name}</span>
-          {e.count !== undefined && <span className="tmb-menu-count">{e.count}</span>}
-        </button>
-      ))}
+      {options.length === 0 && <p className="tmb-menu-note">No values yet</p>}
+      {options.map(({ value, name, count }) => {
+        const isTicked = ticked.includes(value);
+        return (
+          <button key={value} type="button" role="menuitemcheckbox" data-hover-highlight-row="" aria-checked={isTicked} title={name} tabIndex={-1} className={`tmb-menu-row whitespace-nowrap ${isTicked ? 'font-semibold' : ''}`} onClick={tick(value)}>
+            <MenuMark held={isTicked ? 'all' : 'none'} multi />
+            {isMarked && <Mark>{markOf(field, value)}</Mark>}
+            <span className="min-w-0 flex-1 truncate">{name}</span>
+            {count !== undefined && <span className="tmb-menu-count">{count}</span>}
+          </button>
+        );
+      })}
     </>
   );
   const menuName = filterName(field);
-  const TriggerIcon = field.icon;
   return (
     <div ref={root} className="relative shrink-0" data-filter-menu={field.key} data-tour={`filter-${field.key}`}>
       {iconOnly ? (
-        <IconMenu state={state} icon={field.icon} name={summary ? `${menuName}: ${summary.inFull}` : menuName} menuName={menuName} value={summary} widthCap={FILTER_MENU_WIDTH}>
+        <IconMenu state={state} icon={field.icon} name={buttonName(field, summary)} menuName={menuName} value={summary} widthCap={FILTER_MENU_WIDTH}>
           {choices}
         </IconMenu>
       ) : (
         <>
-          <button
-            ref={trigger}
-            type="button"
-            data-hover-highlight-host=""
-            className={FILTER_TRIGGER}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            aria-controls={id}
-            onClick={toggle}
-            onKeyDown={onTriggerKey}
-          >
-            <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-            <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
-            {summary?.mark}
-            {summary && <span className="min-w-0 truncate font-semibold">{summary.text}</span>}
-            <MenuArrow open={open} />
-            <HoverHighlight />
-          </button>
+          <FilterTrigger ref={trigger} open={open} field={field} summary={summary} aria-haspopup="menu" aria-controls={id} onClick={toggle} onKeyDown={onTriggerKey} />
           <div ref={menu} id={id} role="menu" data-hover-highlight-host="rows" aria-label={menuName} hidden={!open} onKeyDown={onMenuKey} style={{ left }} className={`${MENU_POPOVER} w-max min-w-full ${FILTER_MENU_WIDTH}`}>
             {choices}
             {open && <HoverHighlight />}

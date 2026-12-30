@@ -1,4 +1,4 @@
-// The rows of the dashboard's menus: a checkbox where several values can be chosen, a check mark where one can,
+// The dashboard's menus: a wheel picker for one choice among plain names, else rows with a checkbox where several values can be chosen, a check mark where one can,
 // and one place in the theme's stylesheet for the spacing of all of them.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -32,8 +32,35 @@ const HOLLOW = "checkbox none";
 const Icon = () => null;
 const nothing = () => {};
 
+const opens = (html: string) => /aria-haspopup="(\w+)"/.exec(html)?.[1];
+const WHEEL = "dialog";
+const LIST = "menu";
+
+describe("the options decide what a menu opens", () => {
+  const plain = [{ value: "a", name: "A" }, { value: "b", name: "B" }];
+  const described = [plain[0]!, { ...plain[1]!, hint: "Why B" }];
+
+  test("a wheel picker for one choice among plain names, a list where an option is described or several can be chosen", async () => {
+    const { opensWheel } = await load("ui", "index.ts");
+    expect([opensWheel(plain), opensWheel([]), opensWheel(described), opensWheel([{ ...plain[0]!, hint: "" }]), opensWheel(plain, true)]).toEqual([true, true, false, false, false]);
+  });
+
+  test("in a form field, a filter and a change for several rows, whose list says the description under the name", async () => {
+    const { ChoiceMenu } = await load("ui", "index.ts");
+    const { FilterMenu } = await load("shared", "filters", "FilterMenu.tsx");
+    const { ChangeMenu } = await load("shared", "filters", "ChangeMenu.tsx");
+    const field = (options: object[], multi = false) => renderToStaticMarkup(createElement(ChoiceMenu, { label: "Field", options, chosen: ["a"], multi, onChange: nothing }));
+    expect([field(plain), field(described), field(plain, true)].map(opens)).toEqual([WHEEL, LIST, LIST]);
+    const filter = (multi: boolean) => renderToStaticMarkup(createElement(FilterMenu, { field: { key: "f", label: "Field", icon: Icon, multi }, options: plain, chosen: [], onChange: nothing }));
+    expect([filter(false), filter(true)].map(opens)).toEqual([WHEEL, LIST]);
+    const change = (choices: object[]) => renderToStaticMarkup(createElement(ChangeMenu, { buttonKey: "k", name: "Change", icon: Icon, choices: choices.map((choice) => ({ ...choice, held: "none" })), disabled: false, startsOpen: false, onOpen: nothing, takes: { pick: nothing } }));
+    expect([change(plain), change(described)].map(opens)).toEqual([WHEEL, LIST]);
+    for (const html of [field(described), change(described)]) expect(html).toMatch(/<span class="tmb-menu-hint[^"]*">Why B</);
+  });
+});
+
 describe("a menu's rows are marked by how many values can be chosen", () => {
-  const options = [{ value: "a", name: "A" }, { value: "b", name: "B" }];
+  const options = [{ value: "a", name: "A" }, { value: "b", name: "B", hint: "" }];
 
   test("a form field's menu", async () => {
     const { ChoiceMenu } = await load("ui", "index.ts");
@@ -47,25 +74,20 @@ describe("a menu's rows are marked by how many values can be chosen", () => {
     const marks = (multi: boolean | "any") => marksOf(renderToStaticMarkup(createElement(FilterMenu, { field: { key: "f", label: "Field", icon: Icon, multi }, options, chosen: ["b"], onChange: nothing })));
     expect(marks(true)).toEqual([HOLLOW, FILLED]);
     expect(marks("any")).toEqual([HOLLOW, FILLED]);
-    expect(marks(false)).toEqual([NOT_CHOSEN, NOT_CHOSEN, CHOSEN]);
   });
 
   test("a change's menu, with a dash where only some rows hold the value", async () => {
     const { ChangeMenu } = await load("shared", "filters", "ChangeMenu.tsx");
-    const choices = ["all", "some", "none"].map((held) => ({ value: held, name: held, held }));
+    const choices = ["all", "some", "none"].map((held) => ({ value: held, name: held, hint: "", held }));
     const html = (takes: object) => renderToStaticMarkup(createElement(ChangeMenu, { buttonKey: "k", name: "Change", icon: Icon, choices, disabled: false, startsOpen: false, onOpen: nothing, takes }));
     expect(marksOf(html({ apply: nothing }))).toEqual([FILLED, "checkbox some", HOLLOW]);
     expect(marksOf(html({ pick: nothing }))).toEqual([CHOSEN, "check some dash", NOT_CHOSEN]);
     expect([...html({ pick: nothing }).matchAll(/aria-checked="(\w+)"/g)].map(([, checked]) => checked)).toEqual(["true", "mixed", "false"]);
   });
 
-  test("the repo menu, the Sort menu and a setting's choices", async () => {
-    const { RepoMenu, ChoiceGroup, ChoicesGroup } = await load("ui", "index.ts");
-    const { SortMenu } = await load("shared", "filters", "SortMenu.tsx");
-    const sorts = ["a", "b"].map((key) => ({ name: key, sort: { key, desc: true } }));
+  test("a setting's choices", async () => {
+    const { ChoiceGroup, ChoicesGroup } = await load("ui", "index.ts");
     const labelled = options.map(({ value, name }) => ({ value, label: name }));
-    expect(marksOf(renderToStaticMarkup(createElement(RepoMenu, { repos: ["shop"], chosen: "shop", onChoose: nothing })))).toEqual([NOT_CHOSEN, CHOSEN]);
-    expect(marksOf(renderToStaticMarkup(createElement(SortMenu, { choices: sorts, sort: sorts[0]!.sort, columns: [], onSort: nothing })))).toEqual([CHOSEN, NOT_CHOSEN]);
     expect(marksOf(renderToStaticMarkup(createElement(ChoiceGroup, { label: "One", choices: labelled, value: "a", onPick: nothing })))).toEqual([CHOSEN, NOT_CHOSEN]);
     expect(marksOf(renderToStaticMarkup(createElement(ChoicesGroup, { label: "Several", allLabel: "All", choices: labelled, chosen: ["a"], onChange: nothing })))).toEqual([HOLLOW, FILLED, HOLLOW]);
   });
@@ -88,8 +110,8 @@ describe("the theme's stylesheet alone sets the menus' spacing", () => {
     const tags = (role: string) => sources.flatMap(({ name, text }) => [...text.matchAll(new RegExp(`<(?:div|button)\\b(?:(?!<)[\\s\\S])*?role=${role}(?:(?!<)[\\s\\S])*`, "g"))].map(([tag]) => ({ name, tag })));
     const menus = tags('(?:"menu"|\\{opens\\})');
     const rows = tags('(?:"menuitem\\w*"|\\{role\\})');
-    expect(menus.length).toBeGreaterThanOrEqual(6);
-    expect(rows.length).toBeGreaterThanOrEqual(8);
+    expect(menus.length).toBeGreaterThanOrEqual(5);
+    expect(rows.length).toBeGreaterThanOrEqual(7);
     expect(menus.filter(({ tag }) => !/tmb-menu |MENU_POPOVER/.test(tag))).toEqual([]);
     expect(rows.filter(({ tag }) => !tag.includes("tmb-menu-row"))).toEqual([]);
   });

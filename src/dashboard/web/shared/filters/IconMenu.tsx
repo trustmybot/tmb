@@ -1,8 +1,8 @@
 // A button that is an icon alone, named by its tooltip and to a screen reader, with a value in words beside it while there is one to say, and the menu it opens.
 import { Fragment, type KeyboardEvent, type ReactNode, type RefObject, useId } from 'react';
-import { HoverHighlight } from '../../ui/index.ts';
+import { HoverHighlight, usePopoverLeft } from '../../ui/index.ts';
 import type { FieldIcon } from './facets.ts';
-import { type useMenu, usePopoverLeft } from './useMenu.ts';
+import type { useMenu } from './useMenu.ts';
 
 /** The side in pixels of every icon on a list's header bar, and of the checkboxes in it and on the rows under it. */
 export const BAR_ICON_SIZE = 16;

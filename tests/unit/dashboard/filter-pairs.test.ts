@@ -452,9 +452,7 @@ describe("a long value in a pair's wheel picker", () => {
 
   test("is cut with an ellipsis on one line", () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-    const rule = /\.tmb-filter-pair \.tmb-wheel-picker-item \{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(rule).toContain("text-overflow: ellipsis");
-    expect(rule).toContain("white-space: nowrap");
-    expect(rule).toContain("overflow: hidden");
+    expect(/\.tmb-wheel-menu \.tmb-wheel-picker-item \{([^}]*)\}/.exec(css)?.[1]).toContain("display: flex");
+    expect(readFileSync(path.join(WEB, "ui", "MonthYearWheelPicker.tsx"), "utf8")).toContain('<span className="min-w-0 truncate">{name}</span>');
   });
 });

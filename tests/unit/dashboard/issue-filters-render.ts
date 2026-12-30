@@ -98,7 +98,8 @@ type Dom = { document: { body: El & { appendChild(child: El): void }; createElem
 
 /** The words of a button's own parts, without a mark, which may hold an avatar's letters. */
 const wordsOf = (el: El | null) => Array.from(el?.children ?? []).filter((child) => child.getAttribute("aria-hidden") !== "true").map((child) => child.textContent ?? "").join("");
-const choiceName = (choice: El) => Array.from(choice.children).find((part) => part.matches("span:not([aria-hidden])"))?.textContent ?? "";
+/** A choice's name, without the words under it. */
+const choiceName = (choice: El) => choice.querySelector(".truncate")?.textContent ?? Array.from(choice.children).find((part) => part.matches("span:not([aria-hidden])"))?.textContent ?? "";
 const markIn = (el: El | null) => (el?.querySelector("[data-filter-mark]") as { innerHTML: string } | null | undefined)?.innerHTML ?? null;
 
 /** The widths a browser would give the header's parts, which the DOM under test does not lay out. */
@@ -181,7 +182,8 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
     else if ("press" in step) await press(button(step.press), step.press);
     else if ("menu" in step) {
       await press(button(step.menu), step.menu);
-      for (const item of step.items) await press(() => all('[role="menu"]:not([hidden]) [role^="menuitem"]').find((el) => choiceName(el) === item || text(el) === item), item);
+      for (const item of step.items) await press(() => all('[role="menu"]:not([hidden]) [role^="menuitem"], [data-header-button] [role="option"]').find((el) => choiceName(el) === item || text(el) === item), item);
+      if (step.items.length > 0 && root.querySelector("[data-header-button] [role=dialog]")) await press(button(step.menu), step.menu);
     } else if ("key" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
     else if ("outside" in step) dom.document.body.click();
     else if ("goTo" in step) dom.location.hash = step.goTo;
@@ -203,7 +205,7 @@ async function selecting(dom: Dom, root: El, settle: () => Promise<void>, first:
         changes: all("[data-row-change]", row).map(text),
         unsaved: text(row.querySelector("[data-row-changes]")) || null,
       })),
-      menu: all('[role="menu"]:not([hidden]) [role="menuitemcheckbox"]').map((el) => [choiceName(el), el.getAttribute("aria-checked")]),
+      menu: all('[role="menu"]:not([hidden]) [role="menuitemcheckbox"], [data-header-button] [role="option"]').map((el) => [choiceName(el), el.getAttribute("aria-checked") ?? el.getAttribute("aria-selected")]),
       report: text(root.querySelector("[data-batch-report] p")) || null,
       failures: all("[data-batch-failure]").map(text),
       focused: dom.document.activeElement?.getAttribute("aria-label") ?? null,
@@ -288,7 +290,7 @@ async function main(): Promise<void> {
     sort: {
       name: sortMenu().querySelector("button")!.getAttribute("aria-label"),
       value: sortMenu().querySelector("button")!.textContent ?? "",
-      items: all(sortMenu(), "[role=menuitemradio]").map((b) => ({ name: b.textContent ?? "", checked: b.getAttribute("aria-checked") })),
+      items: all(sortMenu(), "[role=option]").map((b) => ({ name: b.textContent ?? "", checked: b.getAttribute("aria-selected") })),
     },
     more: moreItems()?.map((b) => b.textContent ?? "") ?? null,
     openMenu: all(root, "[role=menu]").find((m) => !m.hasAttribute("hidden"))?.getAttribute("aria-label") ?? null,
@@ -361,10 +363,15 @@ async function main(): Promise<void> {
     return await printReport(out);
   }
   if (only === "sort") {
-    for (const { name } of view("choices").sort.items) {
-      await click(sortMenu().querySelector("button"), "Sort");
-      await click(all(sortMenu(), "[role=menuitemradio]").find((b) => b.textContent === name), `${name} in Sort`);
-      out.push(view(name));
+    const openSort = () => click(sortMenu().querySelector("button"), "Sort");
+    await openSort();
+    out[0] = view("loaded");
+    for (const { name } of out[0].sort.items) {
+      await click(all(sortMenu(), "[role=option]").find((b) => b.textContent === name), `${name} in Sort`);
+      await openSort();
+      const { hash: address, titles } = view(name);
+      await openSort();
+      out.push({ ...view(name), hash: address, titles });
     }
     return await printReport(out);
   }

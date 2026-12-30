@@ -178,13 +178,15 @@ test("the discussion author filter keeps issue context, clears, and follows navi
       })));
     });
     const lines = () => [...host.querySelectorAll("[data-comment] [data-first-line]")].map((entry) => entry.textContent);
+    let offered: string[] = [];
     const pick = async (name: string) => {
       const menu = host.querySelector('[data-container="Comments"] [data-filter-menu="author"]');
       expect(menu).not.toBeNull();
       await act(async () => menu!.querySelector("button")!.click());
-      const option = [...menu!.querySelectorAll('[role="menuitemradio"]')].find((button) => button.querySelector("span.truncate")?.textContent === name);
-      expect(option).toBeDefined();
-      await act(async () => option!.click());
+      offered = [...menu!.querySelectorAll('[role="option"]')].map((option) => option.querySelector(".truncate")!.textContent!);
+      expect(offered).toContain(name);
+      await act(async () => [...menu!.querySelectorAll('[role="option"]')][offered.indexOf(name)]!.click());
+      await act(async () => menu!.querySelector("button")!.click());
     };
 
     await draw(id);
@@ -208,7 +210,7 @@ test("the discussion author filter keeps issue context, clears, and follows navi
     await draw(id);
     await pick("Human");
     expect(lines()).toEqual(["The issue description", "The human note", "The mirrored comment"]);
-    expect([...host.querySelectorAll('[data-filter-menu="author"] [role="menuitemradio"]')].map((option) => option.textContent)).not.toContain("@human");
+    expect(offered).not.toContain("@human");
     setUserName(null);
     await draw(id);
     await pick("Any author");

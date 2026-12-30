@@ -33,7 +33,10 @@ export function ChoiceField({ title, field, issue, changedOnRemote, made, pendin
   const saving = wanted !== null;
   const shown = wanted ?? saved;
   const chosen = made.chosen(field);
-  const nameOf = (value: string) => choices?.find((choice) => choice.value === value)?.name ?? value;
+  const nameOf = (value: string) => {
+    const choice = choices?.find((offered) => offered.value === value);
+    return choice?.inLine ?? choice?.name ?? value;
+  };
   const named = (values: readonly string[]) => values.map(nameOf).join(', ') || 'None';
 
   // A value the project no longer offers can still be seen and taken off.

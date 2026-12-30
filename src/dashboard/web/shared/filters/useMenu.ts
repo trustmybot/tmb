@@ -1,26 +1,7 @@
-import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { popoverLeft, useLeaving } from '../../ui/index.ts';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { useLeaving } from '../../ui/index.ts';
 
-/** How far a popover's left edge stands from its button's, so that it stays inside the window; read again as the page draws or is resized. */
-export function usePopoverLeft(open: boolean, trigger: RefObject<HTMLElement | null>, popover: () => HTMLElement | null | undefined): number {
-  const [left, setLeft] = useState(0);
-  const place = () => {
-    const shown = popover();
-    if (open && shown && trigger.current) setLeft(popoverLeft(trigger.current.getBoundingClientRect(), shown.offsetWidth, window.innerWidth));
-  };
-  const latest = useRef(place);
-  latest.current = place;
-  useLayoutEffect(place);
-  useEffect(() => {
-    if (!open) return;
-    const resized = () => latest.current();
-    window.addEventListener('resize', resized);
-    return () => window.removeEventListener('resize', resized);
-  }, [open]);
-  return left;
-}
-
-export type MenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
+export type MenuItemRole = 'menuitem' | 'menuitemcheckbox';
 
 /**
  * A button's menu of items of `role`, and any plain `menuitem` beside them: it opens with the focus on the item checked, or the first; the arrow keys, Home and End move in it, and Escape, Tab or a click outside closes it.

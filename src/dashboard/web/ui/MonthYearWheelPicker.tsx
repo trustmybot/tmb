@@ -1,7 +1,7 @@
 // The calendar's small wheel picker windows: a month or a quarter beside a year, or one list of ranges. Each wheel
 // picker is scrolled by mouse wheel, trackpad, touch or the arrow keys and holds the item in its middle band. The
 // calendar follows a month once its wheel picker rests or closes; a range or a quarter is picked by a click on it or Enter.
-// The filters' menus use the same wheel picker and window, looping past both ends.
+// The menus of one choice and the filters use the same wheel picker and window, looping past both ends.
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf } from './days.ts';
 
@@ -20,8 +20,8 @@ export const loopRows = (optionCounts: readonly number[]) => (optionCounts.every
 
 const wrapped = (index: number, count: number) => ((index % count) + count) % count;
 
-/** `key` tells apart two items of one label; `title` is the whole label of an item its wheel picker may cut short; `mark` is drawn before the label, which says it in words. */
-export type WheelPickerItem = { label: string; after: boolean; key?: string; title?: string; mark?: ReactNode };
+/** `key` tells apart two items of one label; `title` is the whole label of an item its wheel picker may cut short; `mark` is drawn before the label, which says it in words; `count` stands after it. */
+export type WheelPickerItem = { label: string; after: boolean; key?: string; title?: string; mark?: ReactNode; count?: number };
 
 /**
  * `onTurn` hears each item that reaches the band; `onPick`, when given, takes a click in its place. With `rows`, the
@@ -70,10 +70,11 @@ export function WheelPicker({ label, items, at, rows, takesFocus = false, onTurn
     if (items[turnedTo]) onTurn(turnedTo);
   };
 
-  const content = ({ label: name, mark }: WheelPickerItem) => (
+  const content = ({ label: name, mark, count }: WheelPickerItem) => (
     <>
       {mark}
-      {mark ? <span className="min-w-0 truncate">{name}</span> : name}
+      <span className="min-w-0 truncate">{name}</span>
+      {count !== undefined && <span className="tmb-menu-count">{count}</span>}
     </>
   );
   const repeated = (firstIndex: number) =>
@@ -82,7 +83,7 @@ export function WheelPicker({ label, items, at, rows, takesFocus = false, onTurn
       const i = wrapped(firstIndex + row, items.length);
       const item = items[i]!;
       return (
-        <div key={`repeated ${firstIndex + row}`} aria-hidden="true" data-repeats-selected={i === at ? '' : undefined} title={item.title} data-marked={item.mark ? '' : undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
+        <div key={`repeated ${firstIndex + row}`} aria-hidden="true" data-repeats-selected={i === at ? '' : undefined} title={item.title} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
           {content(item)}
         </div>
       );
@@ -91,7 +92,7 @@ export function WheelPicker({ label, items, at, rows, takesFocus = false, onTurn
     <div ref={wheelPicker} role="listbox" aria-label={label} tabIndex={0} aria-activedescendant={`${id}-${at}`} className="tmb-wheel-picker" onScroll={onScroll} onScrollEnd={leaveRepeatedRows} onKeyDown={onKeyDown}>
       {repeated(-REPEATED_ROWS)}
       {items.map((item, i) => (
-        <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} title={item.title} data-marked={item.mark ? '' : undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
+        <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} title={item.title} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
           {content(item)}
         </div>
       ))}

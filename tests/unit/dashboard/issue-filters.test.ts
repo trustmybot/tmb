@@ -835,7 +835,7 @@ describe("the Sort menu", () => {
   ])("%s orders the rows, equal ones newest first, is the one choice checked, and is in the address", (name, address, titles) => {
     const s = steps.find((view) => view.step === name)!;
     expect(s.titles).toEqual(titles);
-    expect(s.hash).toBe(`#/issues?label=%7Eany${address}`);
+    expect(decodeURIComponent(s.hash)).toBe(`#/issues?label=~any${address}`);
     expect(s.sort.items.filter((item) => item.checked === "true").map((item) => item.name)).toEqual([name]);
     expect([s.sort.name, s.sort.value]).toEqual([`Sort: ${name.charAt(0).toLowerCase()}${name.slice(1)}`, name === "Newest first" ? "" : name]);
   });
@@ -929,7 +929,7 @@ describe("collecting changes for the selected issues", () => {
     expect(last.rows[0]).toMatchObject({ status: "done", circle: "Done, high priority" });
     expect(last.rows[1]!.labels).toEqual(["api"]);
     expect(views[2]!.count).toBe("1 selected · 1 to save");
-    expect(last.menu.filter(([, checked]) => checked !== "false")).toEqual([["Urgent", "mixed"], ["High", "mixed"]]);
+    expect(last.menu.filter(([, checked]) => checked !== "false")).toEqual([["Different values", "true"]]);
     expect(last.apply).toEqual({ name: "Apply changes to 2 issues", words: "", dimmed: false });
     expect(last.sent).toEqual([]);
     expect(last.reads.filter((read) => !/^(graph\/repos|issues\/new\?repo=shop$)/.test(read))).toEqual([]);

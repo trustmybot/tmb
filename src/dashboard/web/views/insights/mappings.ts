@@ -738,8 +738,8 @@ function namedMilestones(milestones: readonly MilestoneCounts[]): Array<Mileston
   return milestones.map((m) => ({ ...m, name: m.title === null ? 'No milestone' : several.has(m.title) ? `${m.title} (${m.repo ?? 'project folder'})` : m.title }));
 }
 
-/** The milestones the backlog's issues can be narrowed to, those of no milestone last. */
-export const backlogMilestones = (read: InsightFlow): Choice[] => namedMilestones(read.backlog.milestones).map((m) => ({ value: milestoneKey(m), name: m.name }));
+/** The milestones the backlog's issues can be narrowed to, those of no milestone last. Their hint is empty, as the read does not tell their state. */
+export const backlogMilestones = (read: InsightFlow): Choice[] => namedMilestones(read.backlog.milestones).map((m) => ({ value: milestoneKey(m), name: m.name, hint: '' }));
 
 /** Issues opened beside issues closed in each bucket, and the open ones at its end: of the milestone `chosen` names, else of all. */
 export function backlogTrend(read: InsightFlow, period: InsightPeriod, chosen: string | null = null): BacklogModel {

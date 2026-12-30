@@ -234,6 +234,23 @@ describe("what the user changes there", () => {
     expect(issue["labels"]).not.toContain("area/tests");
   });
 
+  test("a wheel saves once, when it is kept, and only another value; Escape drops it, and the focus goes back to its button", async () => {
+    const id = made["Its copy"]!;
+    const views = await page(id, [
+      { menu: "Priority", pick: "High", through: ["Urgent", "Low"], end: "Escape" },
+      { menu: "Priority", pick: "None", through: ["Medium"], end: "Enter" },
+      { menu: "Priority", pick: "Low", through: ["High", "Medium"], end: "Enter" },
+      { wait: "Priority saved" },
+      { menu: "Priority", pick: "Medium", through: ["Urgent"] },
+      { wait: "Priority: Medium" },
+    ]);
+    expect(views[0]!.menus["Priority"]).toEqual(["None", "Urgent", "High", "Medium", "Low"]);
+    expect(views.slice(0, 2).map(({ writes, focused }) => [writes, focused])).toEqual(Array(2).fill([[], "Priority: None"]));
+    expect(views[2]!.focused).toStartWith("Priority: ");
+    expect(views.at(-1)!.writes.map(({ body }) => body["priority"])).toEqual(["low", "medium"]);
+    expect((await detail(id)).issue["priority"]).toBe("medium");
+  });
+
   test("a choice made on an issue changed elsewhere is not saved, says so, and shows the issue as it is", async () => {
     const id = made["Waits for it"]!;
     const view = (

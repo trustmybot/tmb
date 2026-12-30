@@ -1929,42 +1929,38 @@ html[data-tmb-reveal]::view-transition-new(root) {
     left: 0;
     transform: none;
   }
-  .tmb-filter-pair .tmb-wheel-picker-window {
+  .tmb-wheel-menu .tmb-wheel-picker-window {
     --tmb-wheel-picker-height: calc(var(--tmb-wheel-picker-rows) * var(--tmb-wheel-picker-item) + 2px);
     top: calc(100% + var(--tmb-calendar-space-small));
-    left: var(--tmb-filter-pair-left, 0);
+    left: var(--tmb-wheel-menu-left, 0);
     z-index: 50;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: var(--tmb-wheel-picker-item) calc(var(--tmb-wheel-picker-height) - 2px) auto;
     width: var(--tmb-filter-menu-width);
     max-width: calc(100vw - 2rem);
     height: auto;
+    scroll-margin-bottom: var(--tmb-dock-clearance);
     transform: none;
   }
-  .tmb-filter-pair[data-filter-menu] .tmb-wheel-picker-window {
+  .tmb-wheel-menu[data-wheels="1"] .tmb-wheel-picker-window {
     grid-template-columns: 1fr;
     width: max-content;
-    min-width: var(--tmb-wheel-picker-width);
+    min-width: max(var(--tmb-wheel-picker-width), 100%);
     max-width: min(var(--tmb-filter-menu-width), calc(100vw - 2rem));
   }
-  .tmb-filter-pair .tmb-wheel-picker-window::before {
+  .tmb-wheel-menu .tmb-wheel-picker-window::before {
     inset: calc(var(--tmb-wheel-picker-item) + (var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small) auto;
     height: var(--tmb-wheel-picker-item);
   }
-  .tmb-filter-pair .tmb-wheel-picker-item {
-    overflow: hidden;
-    padding-inline: var(--tmb-calendar-space);
-    font-size: 0.8125rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tmb-filter-pair .tmb-wheel-picker-item[data-marked] {
+  .tmb-wheel-menu .tmb-wheel-picker-item {
     display: flex;
     align-items: center;
     gap: var(--tmb-calendar-space-small);
+    padding-inline: var(--tmb-calendar-space);
+    font-size: 0.8125rem;
     text-align: start;
   }
-  .tmb-filter-pair-heading {
+  .tmb-wheel-menu-heading {
     overflow: hidden;
     color: var(--fgColor-muted);
     font-size: 0.75rem;
@@ -1973,7 +1969,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tmb-filter-pair-foot {
+  .tmb-wheel-menu-foot {
     display: flex;
     grid-column: 1 / -1;
     align-items: center;
@@ -1984,7 +1980,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: 0.75rem;
   }
   /* The wheel alone sets the width, which the words of what is chosen would change at each turn. */
-  .tmb-filter-pair[data-filter-menu] .tmb-filter-pair-foot {
+  .tmb-wheel-menu[data-wheels="1"] .tmb-wheel-menu-foot {
     width: 0;
     min-width: 100%;
   }

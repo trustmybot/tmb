@@ -191,6 +191,17 @@ describe("the form", () => {
     expect(issue.body).toBe("### What went wrong\n\nThe page is blank\n\n### Impact\n\nCosmetic\n\n### Hosts\n\nMac, Linux\n\n### Checks\n\n- [x] No secrets");
   });
 
+  test("Enter keeps a wheel's choice and Escape drops it, without saving the issue or leaving the form", async () => {
+    const views = await page(one, "#/issues", [
+      { click: "New issue" },
+      { wait: "What went wrong" },
+      { type: "Title", text: "Not saved by Enter" },
+      { menu: "Impact", pick: "Cosmetic", end: "Enter" },
+      { menu: "Impact", pick: "Nothing chosen", end: "Escape" },
+    ]);
+    for (const view of views.slice(-2)) expect(view).toMatchObject({ writes: [], hash: "#/issues?new=1", saveDisabled: false, focused: "Impact: Cosmetic", values: { Title: "Not saved by Enter" } });
+  });
+
   test("a refusal is shown beside the form, which keeps everything typed", async () => {
     const views = await page(one, "#/issues", [
       { click: "New issue" },

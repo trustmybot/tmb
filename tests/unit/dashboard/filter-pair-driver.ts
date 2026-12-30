@@ -56,8 +56,8 @@ const all = (el: PairEl, selector: string) => Array.from(el.querySelectorAll(sel
 const WHEEL_MENUS = '[data-filter-pair], [data-filter-menu]:has(> [aria-haspopup="dialog"])';
 const keysOf = (el: PairEl) => el.getAttribute("data-filter-pair") ?? el.getAttribute("data-filter-menu")!;
 const pairOf = (root: PairEl, pair: string) => all(root, WHEEL_MENUS).find((el) => keysOf(el) === pair);
-/** An option's name, without its mark, which may hold an avatar's letters. */
-const optionName = (option: PairEl) => (option.querySelector("[data-filter-mark]") ? option.querySelector(".truncate")! : option).textContent ?? "";
+/** An option's name, without its mark, which may hold an avatar's letters, and its count. */
+const optionName = (option: PairEl) => (option.querySelector(".truncate") ?? option).textContent ?? "";
 const markIn = (el: PairEl) => el.querySelector("[data-filter-mark]")?.innerHTML ?? null;
 /** The values on an icon button in order, each beside the mark that stands before it. */
 function shownOn(trigger: PairEl): PairView["shown"] {
@@ -97,7 +97,7 @@ export const pairViews = (root: PairEl, activeElement: () => unknown): Record<st
           shown: shownOn(trigger),
           tours: [el, trigger].map((part) => part.getAttribute("data-tour")),
           popover: trigger.getAttribute("aria-haspopup"),
-          left: /--tmb-filter-pair-left:\s*([^;]+)/.exec(el.getAttribute("style") ?? "")?.[1] ?? null,
+          left: /--tmb-wheel-menu-left:\s*([^;]+)/.exec(el.getAttribute("style") ?? "")?.[1] ?? null,
           expanded: trigger.getAttribute("aria-expanded"),
           dialog: dialog?.getAttribute("aria-label") ?? null,
           wheels: all(el, "[role=listbox]").map((wheel) => ({
@@ -111,8 +111,8 @@ export const pairViews = (root: PairEl, activeElement: () => unknown): Record<st
             active: all(wheel, "[role=option]").filter((o) => o.getAttribute("id") === wheel.getAttribute("aria-activedescendant")).map(optionName)[0] ?? null,
             inWindow: rowsInWindow(wheel as ScrolledEl, dialog!),
           })),
-          chosen: el.querySelector("[data-filter-pair-chosen]")?.textContent ?? null,
-          chosenMarked: el.querySelector("[data-filter-pair-chosen] svg") !== null,
+          chosen: el.querySelector("[data-wheel-menu-chosen]")?.textContent ?? null,
+          chosenMarked: el.querySelector("[data-wheel-menu-chosen] svg") !== null,
           buttons: dialog ? all(dialog, "button").map((b) => b.textContent ?? "") : [],
         },
       ];
