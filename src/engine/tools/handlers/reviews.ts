@@ -182,7 +182,7 @@ export class FeatureReviewService {
     if (!open && takesReview(found)) {
       const range = reviewRangeOf(featureRepo, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
       const readingStart = opensReviews(actor) && spawnName !== undefined ? { spawnName } : {};
-      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, ...readingStart, reviewRange: range, ...NOTHING_TO_REVIEW };
+      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, ...readingStart, reviewRange: range, reviewInstructions: "Read the diff and report your findings to the planner without recording a verdict. The planner opens the review with feature_brief and review to get the checklist and worktree.", ...NOTHING_TO_REVIEW };
     }
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
@@ -305,12 +305,6 @@ export class FeatureReviewService {
           "refused",
           `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change${part === null ? "" : " or has handed in its report or answer, and each part of a panel takes a new run"}. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
         );
-      }
-      if (state === null && run != null && store.runs.spawnName(run.id) !== null) {
-        const strategy = reviewPicksOf(store, feature).value;
-        if (!reviewTestsAt(store, dir, feature, strategy, tip, mergeBaseOf(store, dir, feature, tip, reading), reading).open) {
-          throw new HandlerError("refused", `the tests of ${feature.name} have no clean result at ${tip}. Ask the planner to open the review with feature_brief before recording a verdict`);
-        }
       }
       const items = state === null ? ordinaryItemsOf(store, dir, feature, tip, reading) : part === null ? rulingItemsOf(state) : panelItemsOf(store, dir, state, part, actor.host, reading);
       const range = state === null ? judgedRangeOf(store, dir, feature, tip, reading) : wholeRangeOf(store, dir, feature, tip, reading);

@@ -212,6 +212,23 @@ describe("opening a review", () => {
     expect(runs()).toBe(4);
   });
 
+  test("a named reviewer can record a pass after the opening result disappears", async () => {
+    await clean();
+    const reading = await brief(PLANNER);
+    expect(reading.spawnName).toBe("feat_goal");
+    const early = await brief(reviewer());
+    const opened = await open("standard");
+    const read = await brief(reviewer());
+    expect(read.worktree).toBe(opened.worktree);
+    store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id, spawnName: opened.spawnName });
+    rmSync(path.join(project, ".tmb", "pr-tests"), { recursive: true });
+    const verdict = await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(read.checklist!) }, context());
+    expect(verdict.covered).toBe(true);
+    expect(runs()).toBe(4);
+    expect(early.reviewInstructions).toContain("without recording a verdict");
+    expect(read.reviewInstructions).toBeUndefined();
+  });
+
   const bad = [
     { what: "a new failure", atTip: { greets: "failed" } as Outcomes, says: '"suite.test.ts > greets"' },
     { what: "a missing test", atTip: report({ other: "passed" }, "other.test.ts"), says: '"suite.test.ts > greets"' },
@@ -422,23 +439,17 @@ describe("a project in a subfolder of its repo", () => {
 });
 
 describe("a brief read without a clean result", () => {
-  test("gives the planner a title for a reading start while the verdict still needs an open review", async () => {
+  test("gives the planner a title for a reading start and tells the reviewer to report without a verdict", async () => {
     await clean();
     const read = await brief(PLANNER);
     expect(startsOf(read)).toEqual(["feat_goal"]);
     for (const given of [read, await brief(reviewer()), await brief(reviewer(), { feature: FEATURE, review: "deep" })]) {
-      expect(given).toMatchObject({ worktree: null, projectFolder: null, checklist: [], tests: { results: [], noCleanResult: ["standard"], means: expect.stringContaining("the planner opens the review") } });
+      expect(given).toMatchObject({ worktree: null, projectFolder: null, checklist: [], reviewInstructions: expect.stringContaining("without recording a verdict"), tests: { results: [], noCleanResult: ["standard"], means: expect.stringContaining("the planner opens the review") } });
     }
     expect(startsOf(await brief(reviewer()))).toEqual([]);
     expect(runs()).toBe(0);
     expect(store.openRuns("reviewer")).toEqual([]);
     store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id, spawnName: read.spawnName });
-    for (const verdict of ["pass", "fail"]) {
-      const blocking = verdict === "fail" ? ["A finding from reading"] : [];
-      const premature = () => reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict, blocking, checklist: [] }, context());
-      expect((await asyncRefusal(premature)).message).toContain("open the review with feature_brief");
-    }
-    expect(runs()).toBe(0);
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
     const opened = await open("standard");
     const result = await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(opened.checklist!) }, context());

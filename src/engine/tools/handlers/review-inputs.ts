@@ -182,6 +182,7 @@ export type FeatureBrief = {
   tests?: ReviewTests;
   /** The same-host reviewer’s `task_name` on hosts that route by name. A planner may receive it for reading before the review opens. */
   spawnName?: string;
+  reviewInstructions?: string;
   /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
   startOn?: StartOn;
   /** The question that waits on the branch's review, or an answered one the newest run never saw; absent when there is none. */
