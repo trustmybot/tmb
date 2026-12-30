@@ -128,7 +128,7 @@
   --tone-ok-text: light-dark(color-mix(in srgb, var(--tmb-teal) 68%, black), var(--tmb-teal));
   --tone-run: light-dark(#5b5fe9, #6e79f6);
   --tone-run-text: light-dark(#3730a3, #a5b4fc);
-  --tone-run-shine: light-dark(#4338ca, #f5f7ff);
+  --tone-run-shine: light-dark(#0f0b3d, #f5f7ff);
   --tone-bad: light-dark(#e5484d, #f85149);
   --tone-bad-text: light-dark(#8e1519, #ff6a60);
   --tone-warn: light-dark(#c98a12, #d29922);
@@ -1402,7 +1402,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-shimmer-char {
     display: inline-block;
     white-space: pre;
-    color: var(--tmb-shimmer-base);
+    color: color-mix(in srgb, var(--tmb-shimmer-peak) var(--tmb-shimmer-rise), var(--tmb-shimmer-base));
     animation: tmb-shimmer-wave 2s ease-in-out infinite both;
   }
 
@@ -2093,15 +2093,22 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 }
 
+/* The wave moves this share and no colour: a running animation keeps the colours of the mode it started in, unreadable once the mode changes. */
+@property --tmb-shimmer-rise {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
 @keyframes tmb-shimmer-wave {
   0%,
   60%,
   100% {
-    color: var(--tmb-shimmer-base);
+    --tmb-shimmer-rise: 0%;
     transform: none;
   }
   30% {
-    color: var(--tmb-shimmer-peak);
+    --tmb-shimmer-rise: 100%;
     transform: translateY(-1px) scale(1.06);
   }
 }

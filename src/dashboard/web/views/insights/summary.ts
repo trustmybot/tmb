@@ -22,6 +22,9 @@ export const MEASURE_CARD: Record<SummaryValue['key'], InsightCardKey> = {
   waitingOnHuman: 'waiting',
 };
 
+/** The title of the card of what waits, and the page's words for the measure, whose name in the read speaks of the reader as somebody else. */
+export const WAITING_ON_YOU = 'Waiting on you';
+
 const AS_OF_NOW = 'As of now, whatever the period: the record does not hold what waited on earlier days.';
 
 /** `before` is Period 1's value in words, and `later` those of Periods 3 and on, by place, each with its change from Period 1. */
@@ -65,7 +68,8 @@ function otherWords(m: SummaryValue, drawn: UsageMeasure, at: (of: { period: Int
   return `, ${medianAmountTip({ median: value, tally: tally! })}`;
 }
 
-export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAULT_MEASURE): SummaryModel {
+export function summaryTiles(served: InsightSummary, measure: UsageMeasure = DEFAULT_MEASURE): SummaryModel {
+  const read = { ...served, measures: served.measures.map((m) => (m.key === 'waitingOnHuman' ? { ...m, name: WAITING_ON_YOU } : m)) };
   const compares = read.baseline !== null;
   const later = read.later.map((_, i) => periodLabel(i + FIRST_LATER));
   const comparedWords = (m: Shown, place: number, held: IntervalValue & Tallied) => `${periodLabel(place)}: ${figureWords(held, m.unit)} on ${basisOf(m, held.basis)}${coveredWords(held)}${held.basis < read.minSample ? `, ${m.basis.few}` : ''}`;

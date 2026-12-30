@@ -715,8 +715,8 @@ export function waitingOnHuman(read: InsightFlow): WaitingModel {
   return {
     groups,
     empty: total === 0,
-    emptyText: 'Nothing waits on the user now',
-    label: total === 0 ? 'Nothing waits on the user now' : `Waiting now: ${groups.map((g) => `${g.title.toLowerCase()}, ${exactCount(g.count)}`).join('; ')}.`,
+    emptyText: 'Nothing waits on you now',
+    label: total === 0 ? 'Nothing waits on you now' : `Waiting now: ${groups.map((g) => `${g.title.toLowerCase()}, ${exactCount(g.count)}`).join('; ')}.`,
     table: { columns: ['Waiting for', 'Name', 'Since', 'Waited', 'Review'], rows: groups.flatMap((g) => g.items.map((item) => [g.title, item.name, item.since, item.waited, item.review ?? ''])) },
     basis: measuredWords(total, WAITING_ITEMS, read.minSample),
     note: notMeasured > 0 ? `${plural(notMeasured, 'more item')} not measured: no commit or mark time to tell by` : undefined,

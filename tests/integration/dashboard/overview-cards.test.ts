@@ -47,7 +47,7 @@ describe("Needs attention", () => {
     expect(engineEntries()).toEqual([]);
     expect(await api<AttentionEntry[]>("needs-attention")).toEqual([]);
     const [shown] = render([{ hash: "#/overview", texts: ["Needs Attention", EMPTY_TEXT, "Live Activity"] }]);
-    expect(shown!.text).toContain("No failed task or review, stale review, unmet or missing outcome, missed close, unanswered edit or tick by somebody else, or decision that waits for the user.");
+    expect(shown!.text).toContain("No failed task or review, stale review, unmet or missing outcome, missed close, unanswered edit or tick by somebody else, or decision that waits for you.");
   });
 
   test("a failed task appears as the engine's entry, with its cause and the task it links to", async () => {
@@ -111,7 +111,7 @@ describe("Needs attention's decisions that wait for the user", () => {
 
   test("the page shows each as a row that links to its issue and says it waits, and counts them", () => {
     const row = `[data-attention="${DECISION_WAITS}"]`;
-    const [shown] = render([{ hash: "#/overview", texts: ["Choose the export's format", "decision waits for the user"], selectors: [row, `${row} a[href="#/issues/${newer}"]`, '[data-tour="needs-attention"]'] }]);
+    const [shown] = render([{ hash: "#/overview", texts: ["Choose the export's format", "decision waits for you"], selectors: [row, `${row} a[href="#/issues/${newer}"]`, '[data-tour="needs-attention"]'] }]);
     expect(shown!.found[row]).toHaveLength(2);
     expect(shown!.found[`${row} a[href="#/issues/${newer}"]`]).toHaveLength(1);
     expect(shown!.found['[data-tour="needs-attention"]']).toHaveLength(1);

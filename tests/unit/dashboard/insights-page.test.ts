@@ -891,7 +891,7 @@ describe("rework", () => {
     const m = rework.reopenCauses(quality);
     expect(m.items.map((item: { label: string; value: number }) => [item.label, item.value])).toEqual([["reopened for more work", 3], ["fix for its open pull request", 1]]);
     const causes = ["failed_check", "review_comment", "human_feedback"].map((cause) => ({ cause, count: 1 }));
-    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes } }).items.map((item: { label: string }) => item.label)).toEqual(["fix for a failed remote check", "fix for a pull request comment", "change the user asked for"]);
+    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes } }).items.map((item: { label: string }) => item.label)).toEqual(["fix for a failed remote check", "fix for a pull request comment", "change you asked for"]);
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "No task was reopened in this period" });
     const unmeasured = { ...quality.rework.tasks, reopened: { count: null, total: 13, interval: null } };
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, tasks: unmeasured, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "Reopenings were not measured in this period", label: "Reopenings were not measured in this period" });
@@ -1307,7 +1307,7 @@ describe("flow", () => {
     expect(markup).toContain('href="#/issues/I1"');
     expect(markup).toContain('href="#/tasks/T1"');
     for (const words of ["at least 26 h", "Charts #2", "Charts #3", "review passed", "no passed review yet", "11 more issues left out"]) expect(textOf(markup, " ")).toContain(words);
-    expect(map.waitingOnHuman(read({}))).toMatchObject({ empty: true, emptyText: "Nothing waits on the user now" });
+    expect(map.waitingOnHuman(read({}))).toMatchObject({ empty: true, emptyText: "Nothing waits on you now" });
   });
 
   test("a bucket before the record held issues is not measured, never drawn as zero", () => {
@@ -1973,8 +1973,8 @@ describe("summary", () => {
   test("what waits on the user is as of now: no line, no too few to compare and no baseline", () => {
     const waiting = value({ key: "waitingOnHuman", name: "Waiting on the user", unit: "count", better: "lower", period: { value: 2, basis: 2, interval: null }, series: null, change: { kind: "no_baseline" } });
     const text = textOf(tiles([waiting], before), " ");
-    for (const words of ["As of now, whatever the period", "no baseline"]) expect(text).toContain(words);
-    expect(text).not.toContain("few");
+    for (const words of ["Waiting on you", "As of now, whatever the period", "no baseline"]) expect(text).toContain(words);
+    expect(text).not.toMatch(/few|the user/);
     expect(tiles([waiting], before)).not.toContain("data-sparkline");
   });
 

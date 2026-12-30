@@ -573,7 +573,15 @@ describe("the skin's reported defects stay fixed", () => {
       const trough = contrast(rgba(t.get("--tone-run-text")![mode])[0], fill);
       const peak = contrast(rgba(t.get("--tone-run-shine")![mode])[0], fill);
       expect({ mode, trough: trough >= 4.5, peak: peak >= 4.5 }).toEqual({ mode, trough: true, peak: true });
+      expect({ mode, waveShows: peak / trough >= 1.5 }).toEqual({ mode, waveShows: true });
     }
+  });
+
+  test("the shimmer's keyframes name no colour, which a running animation would keep after a change of the colour mode", () => {
+    const frames = /@keyframes tmb-shimmer-wave \{[^]*?\n\}/.exec(SKIN)![0];
+    expect(frames).toContain("--tmb-shimmer-rise: 100%;");
+    expect(frames).not.toMatch(/color|--tone|shimmer-(?:base|peak)/);
+    expect(/\.tmb-shimmer-char \{[^}]*\}/.exec(SKIN)![0]).toContain("color: color-mix(in srgb, var(--tmb-shimmer-peak) var(--tmb-shimmer-rise), var(--tmb-shimmer-base));");
   });
 
   test("text over the hover highlight's darkest square keeps 4.5:1 in every tone, by day and by night", () => {

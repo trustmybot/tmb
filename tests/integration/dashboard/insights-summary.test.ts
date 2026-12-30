@@ -179,10 +179,10 @@ describe("the Summary tab", () => {
       { hash: `#/insights/summary?${PERIOD}&repo=shop`, texts: ["As of now, whatever the period"], selectors: [] },
       { hash: `#/insights/flow?${PERIOD}&repo=shop&section=lead-time`, texts: ["First task to pull request"], selectors: [] },
       { hash: `#/insights/summary?${PERIOD}&repo=shop`, texts: ["As of now, whatever the period"], selectors: [] },
-      { hash: `#/insights/flow?${PERIOD}&repo=shop&section=waiting`, texts: ["Waiting on the user"], selectors: [] },
+      { hash: `#/insights/flow?${PERIOD}&repo=shop&section=waiting`, texts: ["Waiting on you"], selectors: [] },
     ]);
     expect(rendered[1]!.scrolledTo.at(-1)).toStartWith("Lead time per pull request");
-    expect(rendered[3]!.scrolledTo.at(-1)).toStartWith("Waiting on the user");
+    expect(rendered[3]!.scrolledTo.at(-1)).toStartWith("Waiting on you");
   });
 
   test("seven tiles in both modes, with the comparison under them only in Compare Periods", () => {
