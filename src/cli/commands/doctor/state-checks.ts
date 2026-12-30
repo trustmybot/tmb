@@ -76,10 +76,13 @@ export function unfinishedWork(store: Store, { now = new Date(), hosts, starting
       .map((stalled) => {
         const line = stalledRunLine(stalled);
         if (!showRecordTitles) return line;
-        const { id, role, taskId } = stalled.run;
+        const { id, role, taskId, featureId } = stalled.run;
+        const feature = featureId === null ? null : store.getFeature(featureId);
         const recordedTask = taskId === null ? "" : `, task ${taskId}`;
-        const namedTask = taskId === null ? "" : ` for "${taskTitle(store, taskId)}"`;
-        return line.replace(`run ${id} (${role}${recordedTask})`, () => `${role} run${namedTask}`);
+        const work = taskId === null
+          ? (feature === null ? "" : ` for feature branch ${feature.name}`)
+          : ` for "${taskTitle(store, taskId)}"`;
+        return line.replace(`run ${id} (${role}${recordedTask})`, () => `${role} run${work}`);
       }),
     ...store
       .unendedSessions()

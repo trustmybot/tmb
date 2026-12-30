@@ -118,6 +118,7 @@ export class RoleCommand extends RecordCommand {
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
+                            For a worker, get startLine and startOn from tmb task brief <id> --json.
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the user's word.
                             --model <model> and --effort <effort>, together or either alone, run
