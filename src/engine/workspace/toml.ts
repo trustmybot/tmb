@@ -83,7 +83,8 @@ export function tomlComments(text: string): TomlComment[] {
  * names it, so `repos."apps/web".checks` on line 4 gives ["repos", "apps/web", "checks"] line 4.
  * A key inside an inline table has no line of its own: its table's is the nearest. Meant for a
  * text that parses, or use `recover` to resume at newlines outside complete strings when syntax
- * is malformed. A path it did not see reads null.
+ * is malformed and record keys as written as well as under their apparent table. A path it did not
+ * see reads null.
  */
 export function tomlKeyLines(text: string, { recover = false } = {}): (path: readonly string[]) => number | null {
   const { found } = scanToml(text, recover);
@@ -218,15 +219,17 @@ function scanToml(text: string, recover = false): { found: ReadonlyMap<string, n
       at += closing.length;
       const path = readKey();
       record(path, line);
-      if (!recover || text.startsWith(closing, at)) {
-        table = path;
+      if (!recover || text.startsWith(closing, at)) table = path;
+      if (recover) {
+        skipValue();
+      } else {
         while (at < text.length && text[at] !== "\n" && text[at] !== "#") at++;
         if (text[at] === "#") skipComment();
-      } else {
-        skipValue();
       }
     } else {
-      record([...table, ...readKey()], line);
+      const path = readKey();
+      record([...table, ...path], line);
+      if (recover && table.length > 0) record(path, line);
       skipBlanks();
       if (text[at] === "=") at++;
       skipValue();

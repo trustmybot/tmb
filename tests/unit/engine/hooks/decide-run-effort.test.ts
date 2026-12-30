@@ -95,11 +95,14 @@ describe("the effort a start asks for", () => {
   test.each([
     ["literal", "'''", "cat <<TOML"],
     ["basic", '"""', String.raw`cat <<TOML # \"""`],
-  ])("allows an ordinary native start with a role model example in a multiline %s string", (_style, quote, command) => {
+  ].flatMap(([style, quote, command]) => [
+    [style, "on its own line", quote, command, ""],
+    [style, "following a nested array", quote, command, '["x"], '],
+  ]))("allows an ordinary native start with a role model example in a multiline %s string %s", (_style, _placement, quote, command, precedingItem) => {
     const task = openTask();
     const checks = [
       "checks = [",
-      quote,
+      precedingItem + quote,
       command,
       "[role_models.host-a.worker]",
       'model = "example"',
@@ -147,9 +150,23 @@ describe("native role model bounds when another setting is invalid", () => {
     expect(runOf(task)).toMatchObject({ role, requestedModel: "allowed", effort: "high" });
   });
 
-  test("refuses a start when a role model table follows malformed TOML", () => {
+  const malformedPrefixes = [
+    ["open array", "bad = [toml"],
+    ["open array with a nested array", 'bad = [\n["x"],'],
+    ["closed nested array", 'bad = [\n["x"]\n]'],
+    ["apparent table header", "[unrelated]"],
+  ] as const;
+  const modelDeclarations = [
+    ["table", '[role_models.host-a.worker]\nmodel = "allowed"'],
+    ["dotted key", 'role_models.host-a.worker.model = "allowed"'],
+    ["quoted dotted key", '"role_models".host-a.worker = { model = "allowed" }'],
+  ] as const;
+
+  test.each(malformedPrefixes.flatMap(([prefixName, prefix]) =>
+    modelDeclarations.map(([declarationName, declaration]) => [prefixName, declarationName, prefix, declaration] as const),
+  ))("refuses a start when %s precedes the role model %s", (_prefixName, _declarationName, prefix, declaration) => {
     const task = openTask();
-    writeFileSync(configFilePath(withStore((store) => store.folder)), 'bad = [toml\n[role_models.host-a.worker]\nmodel = "allowed"\n');
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [prefix, "# [unrelated-comment]", declaration, 'base_branch = "unterminated'].join("\n"));
 
     expect(startRole("worker", task, "wrong", "high")).toMatchObject({
       decision: "deny",
@@ -158,9 +175,14 @@ describe("native role model bounds when another setting is invalid", () => {
     expect(runOf(task)).toBeUndefined();
   });
 
-  test.each(["before", "after"])("refuses real model declarations %s a complete multiline string", (order) => {
+  test.each([
+    ["literal", "'''"],
+    ["basic", '"""'],
+  ].flatMap(([style, quote]) =>
+    ["before", "after"].map((order) => [order, style, quote]),
+  ))("refuses real model declarations %s a complete multiline %s string", (order, _style, quote) => {
     const task = openTask();
-    const checks = ['checks = [', '"""', '[role_models.example.worker]', '"""', ']'].join("\n");
+    const checks = ["checks = [", quote, "[role_models.example.worker]", quote, "]"].join("\n");
     const declaration = '"role_models".host-a.worker = { model = "allowed" }';
     const settings = order === "before" ? [declaration, checks] : [checks, declaration];
     writeFileSync(configFilePath(withStore((store) => store.folder)), [...settings, 'base_branch = "unterminated'].join("\n"));
