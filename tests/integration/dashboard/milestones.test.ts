@@ -130,7 +130,7 @@ describe("the reads", () => {
 
 describe("the Milestones card and a milestone's page", () => {
   test("list open milestones by default and closed ones by the address, with counts and progress in words", async () => {
-    const AFTER_TITLE = `${CARD} h3 > a + a[title="Change Empty on GitHub"]`;
+    const AFTER_TITLE = `${CARD} h3 > a + span > a[title="Change Empty on GitHub"]`;
     const selectors = [CARD, AFTER_TITLE, `${IN_MILESTONES} [role="radio"]`, `${IN_MILESTONES} [aria-checked="true"]`, '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', `${CARD} button`, `${CARD} a[href^="https:"]`, `${IN_MILESTONES} a[href="#/milestones/${milestoneIds.beta}"]`];
     const [open, closed, narrowed] = await render([
       { hash: "#/milestones", texts: [NOTE, "Alpha"], selectors },

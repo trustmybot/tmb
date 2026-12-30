@@ -61,7 +61,7 @@ export function ChangeOnGitHub({ name, href, 'data-tour': tour }: { name: string
       target="_blank"
       rel="noreferrer noopener"
       data-tour={tour}
-      className="tmb-plain-link -my-1.5 -ml-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-chip align-middle text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)"
+      className="tmb-plain-link -my-1.5 -ml-[2px] inline-flex size-[24px] shrink-0 items-center justify-center rounded-chip align-middle text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)"
     >
       <LinkExternalIcon size={12} aria-hidden="true" />
     </a>

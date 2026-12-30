@@ -145,11 +145,16 @@ function MilestoneRow({ milestone, showRepo, wasEdited, busy, error, onEdit, onC
     <div className="space-y-3">
       <div className="grid gap-x-8 gap-y-3 @2xl:grid-cols-2">
         <div className="min-w-0 space-y-1">
-          <h3 className="text-base font-semibold wrap-anywhere text-fg">
+          <h3 className={`text-base font-semibold wrap-anywhere text-fg ${milestone.mirrored ? 'pr-[22px]' : ''}`}>
             <a href={pageHref(`milestones/${encodeURIComponent(milestone.id)}`)} className={ENTITY_LINK}>
               {title}
             </a>
-            {milestone.mirrored && <ChangeOnGitHub name={title} href={remotePage(milestone)} />}
+            {/* It takes no width, so a title that fills its last line never leaves it on a line of its own: the padding holds it. */}
+            {milestone.mirrored && (
+              <span className="-mr-[22px]">
+                <ChangeOnGitHub name={title} href={remotePage(milestone)} />
+              </span>
+            )}
           </h3>
           {showRepo && milestone.repo !== null && <p className="text-xs text-fg-muted">{milestone.repo}</p>}
           <MilestoneDue milestone={milestone} />
