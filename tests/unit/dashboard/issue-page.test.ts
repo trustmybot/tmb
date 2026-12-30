@@ -192,6 +192,15 @@ test("the discussion author filter keeps issue context, clears, and follows navi
     await pick("Any author");
     expect(lines()).toEqual(all);
 
+    setUserName("Human");
+    await draw(id);
+    await pick("Human");
+    expect(lines()).toEqual(["The issue description", "The human note", "The mirrored comment"]);
+    expect([...host.querySelectorAll('[data-filter-menu="author"] [role="menuitemradio"]')].map((option) => option.textContent)).not.toContain("@human");
+    setUserName(null);
+    await draw(id);
+    await pick("Any author");
+
     await pick("User");
     await act(async () => {
       dom.location.hash = `#/issues/${id}?entry=${planner}`;
@@ -253,6 +262,25 @@ describe("who acted on an issue", () => {
     const markup = page(id);
     expect(shown(sidebarOf(markup, "Participants"))).toBe("|Participants|User|Dashboard|");
     expect(container(markup, "Comments").match(/<ol>.*?<\/ol>/s)?.[0]?.split("data-app-logo")).toHaveLength(2);
+  });
+
+  /** An issue mirrored from `login`, with a note of the user's and a mirrored comment of `login`'s. */
+  function writtenBy(login: string): string {
+    const id = mirrored({});
+    comment(HUMAN, id);
+    record.store.mirror.createMirrored({ kind: "tmb", source: "syncer", remote: login }, "comment", { issue_id: id, kind: "comment", body: "Seen.", remote: REMOTE, remote_id: "C1", remote_author: login });
+    return id;
+  }
+
+  test("the user is one participant when git's name for them is their login in another case, and two when it is not", () => {
+    const id = writtenBy("ann-lee");
+    const people = () => [...sidebarOf(page(id), "Participants").matchAll(/<li .*?<\/li>/gs)].map(([line]) => shown(line).split("|").at(-2));
+    setUserName("Ann-Lee");
+    expect(people()).toEqual(["tmb", "Ann-Lee"]);
+    setUserName("Ann Lee");
+    expect(people()).toEqual(["tmb", "Ann Lee", "ann-lee"]);
+    setUserName(null);
+    expect(people()).toEqual(["tmb", "User", "ann-lee"]);
   });
 
   test("a session the record does not hold is none", () => {

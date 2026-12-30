@@ -1,9 +1,9 @@
 import { type ReactNode, useMemo } from 'react';
-import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
 import type { BatchChange, Row } from '../../api/index.ts';
 import {
   applyFilters,
-  authorName,
+  AUTHOR_FIELD,
   BILLING_FIELD,
   billingMark,
   type Changing,
@@ -61,7 +61,7 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
   { key: 'type', label: 'Type', icon: OTHER_TYPE_ICON, values: textValues('type'), noneLabel: 'No type', mark: typeMark },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone', mark: milestoneMark },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
-  { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author'), name: authorName, mark: authorMark },
+  { ...AUTHOR_FIELD, mark: authorMark },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', mark: assigneeMark, defaults: account === null ? [] : startingAssignees(rows, account) },
   intentField(intentsIn(rows)),
   { ...BILLING_FIELD, mark: billingMark },

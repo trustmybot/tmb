@@ -25,7 +25,7 @@ export { billedWords } from './billing.ts';
 export { authorCell, badge, durationText, ENTITY_LINK, hrefFor, modelTokensCell, MUTED_DASH, RUN_COLUMNS, runModelText, RunTokens, Sha, shaCell, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, type TableSort, useOrderedRows } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, BAR_BUTTON, BILLING_FIELD, type ChangeChoice, ChangeMenu, CHIP, CHIP_CLEAR, CLEAR_ALL, facetOptions, fieldParams, type FilterChoice, type FilterField, type FilterWheels, FilterBar, FilteredEmpty, FilterMenu, goChoices, goQuery, intentField, intentName, intentsIn, type ListField, type HeaderButton, ListHeader, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, type ModelOptionsRead, modelValueName, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, removeChosen, type SortChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, AUTHOR_FIELD, BAR_BUTTON, BILLING_FIELD, type ChangeChoice, ChangeMenu, CHIP, CHIP_CLEAR, CLEAR_ALL, facetOptions, fieldParams, type FilterChoice, type FilterField, type FilterWheels, FilterBar, FilteredEmpty, FilterMenu, goChoices, goQuery, intentField, intentName, intentsIn, type ListField, type HeaderButton, ListHeader, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, type ModelOptionsRead, modelValueName, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, removeChosen, type SortChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
 export { AREA_MEANING, CONCEPT_MEANING, HELP, helpKey, PAGE_NAME, tourAt, TRAJECTORY_PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';
@@ -37,7 +37,7 @@ export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoM
 export { RepoFilter } from './RepoFilter.tsx';
 export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, REPO_PARAM, replaceHash, subscribeHash, useHashParam } from './route.ts';
 export { loginAsSpelled, useAccountRead, useAccountReads, useSelectedAccount } from './account.ts';
-export { setUserName, useUserNameRead } from './userName.ts';
+export { isUserLogin, personOf, setUserName, USER, useUserNameRead } from './userName.ts';
 export { PageHelp } from './PageHelp.tsx';
 export { PLANNER_COLUMN, PlannerFact, plannersOf, PlannerTile } from './Planner.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';

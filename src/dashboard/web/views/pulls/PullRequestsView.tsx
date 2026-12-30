@@ -1,8 +1,9 @@
-import { ChecklistIcon, GitPullRequestIcon, LinkIcon, PersonIcon, XCircleIcon } from '@primer/octicons-react';
+import { ChecklistIcon, GitPullRequestIcon, LinkIcon, XCircleIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
+  AUTHOR_FIELD,
   authorOf,
   authorText,
   BILLING_FIELD,
@@ -24,6 +25,7 @@ import {
   matchesSearch,
   NO_VALUE,
   paramValues,
+  personOf,
   PLANNER_COLUMN,
   pullRequestStatus,
   type SortChoice,
@@ -55,13 +57,13 @@ export const PULL_REQUEST_TABS: TabField = { key: 'state', label: 'State', icon:
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
 /** The authors the list starts on when an account is selected: its login as the rows spell it, since logins ignore case, and no author. */
-const startingAuthors = (rows: readonly Row[], account: string): readonly string[] => [loginAsSpelled(rows.flatMap(textValues('author')), account), NO_VALUE];
+const startingAuthors = (rows: readonly Row[], account: string): readonly string[] => [personOf(loginAsSpelled(rows.flatMap(textValues('author')), account)), NO_VALUE];
 
 /** The filters, in the order their buttons stand. */
 const pullRequestFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
   { key: 'failed_check', label: 'Has a failed check', anyName: 'Any checks', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'], mark: (v) => (v === 'yes' ? <StatusCircle status="failed" /> : null) },
   { key: 'linked_to', label: 'Linked to', anyName: 'Any link', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER, mark: linkedMark },
-  { key: 'author', label: 'Author', icon: PersonIcon, multi: 'any', values: textValues('author'), noneLabel: 'No author', mark: authorMark, defaults: account === null ? [] : startingAuthors(rows, account) },
+  { ...AUTHOR_FIELD, multi: 'any', noneLabel: 'No author', mark: authorMark, defaults: account === null ? [] : startingAuthors(rows, account) },
   intentField(intentsIn(rows)),
   { ...BILLING_FIELD, mark: billingMark },
 ];

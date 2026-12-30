@@ -19,6 +19,8 @@ export interface FilterField {
   values: (row: Row) => string[];
   /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one or several, such as its kind or its billings, and any one chosen keeps it. */
   multi?: boolean | 'any';
+  /** The one of `values` that a value in the address stands for, where several name the same choice. */
+  valueNamed?: (inAddress: string) => string;
   name?: (value: string) => string;
   /** Names the choice of every value where "Any" and the label do not read as short plain words, such as "Any link". */
   anyName?: string;
@@ -113,7 +115,7 @@ export function chosenValues(params: URLSearchParams, field: ListField): string[
   }
   const named = params.getAll(field.key).filter((v) => v !== '');
   if (named.includes(ANY_VALUE)) return [];
-  return named.length > 0 ? [...new Set(named)] : [...(field.defaults ?? [])];
+  return named.length > 0 ? [...new Set(field.valueNamed ? named.map(field.valueNamed) : named)] : [...(field.defaults ?? [])];
 }
 
 /** The tab the address opens: the first one when it names none of them. */

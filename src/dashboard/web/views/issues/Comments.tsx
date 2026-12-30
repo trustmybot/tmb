@@ -3,7 +3,7 @@ import { PersonIcon } from '@primer/octicons-react';
 import { type ReactNode, useState } from 'react';
 import type { Actor, Row } from '../../api/index.ts';
 import {
-  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, MARKER, namedAuthor, useListParams,
+  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, isUserLogin, MARKER, namedAuthor, USER, useListParams,
 } from '../../shared/index.ts';
 import { firstLine, Label, type LabelVariant, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Section } from '../tasks/index.ts';
@@ -41,7 +41,8 @@ const writerOf = (row: Row): Author => authorOf(row) ?? namedAuthor('');
 
 function filterAuthorOf(row: Row): Author | null {
   const actor = row['created_by'] as Actor | null | undefined;
-  return actor?.kind === 'tmb' && actor.remote ? namedAuthor(`@${actor.remote}`) : authorOf(row);
+  if (actor?.kind !== 'tmb' || !actor.remote) return authorOf(row);
+  return namedAuthor(isUserLogin(actor.remote) ? USER : `@${actor.remote}`);
 }
 
 const byTime = (a: Row, b: Row) => Date.parse(String(openedAt(a))) - Date.parse(String(openedAt(b))) || (String(a['id']) < String(b['id']) ? -1 : 1);

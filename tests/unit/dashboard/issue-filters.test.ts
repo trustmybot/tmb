@@ -4,7 +4,7 @@
 // the filters a narrow header has no room for go into More, and the filters and sort live in the
 // address so a reload or a copied link restores them. Each issue is a row of two lines behind one hollow
 // circle, whose shape says the status and whose colour the priority.
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ISSUE_STATUS_CATEGORIES, ISSUE_STATUSES, STARTED } from "./engine-values.ts";
@@ -126,6 +126,42 @@ describe("the Issues page's filters", () => {
     } finally {
       setUserName(null);
     }
+  });
+
+  describe("with an author who may be the user by login", () => {
+    let nameUser: (name: string | null) => void;
+    beforeAll(async () => {
+      nameUser = (await import(path.join(WEB, "shared", "index.ts"))).setUserName;
+    });
+    afterEach(() => nameUser(null));
+    const choices = (lists: readonly Field[]) => facets.facetOptions(ROWS, lists, {}, authorIn(lists)).map((o) => [o.value, o.name, o.count]);
+    const authorIn = (lists: readonly Field[]) => lists.find((f) => f.key === "author")!;
+    const at = (address: string, lists: readonly Field[]) => {
+      const author = facets.chosenValues(new URLSearchParams(address), authorIn(lists));
+      return { author, ids: facets.applyFilters(ROWS, lists, { author }).map((r) => r.id) };
+    };
+    const ADDRESSES = ["author=human", "author=octocat", "author=octocat&author=human"];
+
+    test("git's name that is a login in another case makes one choice of both, with the count of both, which either address selects, in Issues and Pull Requests", async () => {
+      const { PULL_REQUEST_FILTERS } = (await import(path.join(WEB, "views", "pulls", "PullRequestsView.tsx"))) as { PULL_REQUEST_FILTERS: readonly Field[] };
+      nameUser("OctoCat");
+      for (const lists of [fields, PULL_REQUEST_FILTERS]) {
+        expect(choices(lists)).toEqual([["human", "OctoCat", 3], ["planner", "planner", 1]]);
+        for (const address of ADDRESSES) expect(at(address, lists)).toEqual({ author: ["human"], ids: ["a", "b", "c"] });
+      }
+    });
+
+    test("another name, or none, leaves two choices, each finding its own rows", () => {
+      for (const name of ["Octo Cat", null]) {
+        nameUser(name);
+        expect(new Set(choices(fields))).toEqual(new Set([["octocat", "octocat", 2], ["human", name ?? "User", 1], ["planner", "planner", 1]]));
+        expect(ADDRESSES.map((address) => at(address, fields))).toEqual([
+          { author: ["human"], ids: ["a"] },
+          { author: ["octocat"], ids: ["b", "c"] },
+          { author: ["octocat", "human"], ids: ["a", "b", "c"] },
+        ]);
+      }
+    });
   });
 
   test("the Billing filter keeps an issue under each billing its agent runs had, any of those chosen, and one with no run only while nothing is chosen", () => {

@@ -14,6 +14,12 @@ export function setUserName(name: string | null): void {
   nameInGit = name;
 }
 
+/** Whether a login on the remote is the user's: git's `user.name` is the same, as logins ignore case. */
+export const isUserLogin = (login: string): boolean => nameInGit !== null && login.toLowerCase() === nameInGit.toLowerCase();
+
+/** The one value that stands for an author in lists and filters: USER for the user's own login too, any other author as stored. */
+export const personOf = (author: string): string => (isUserLogin(author) ? USER : author);
+
 /** Reads the user's name; false until the read has ended, with a name, with none or by failing. */
 export function useUserNameRead(): boolean {
   const { data, isPending } = useSelectedAccount();
