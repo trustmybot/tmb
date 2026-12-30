@@ -1,0 +1,173 @@
+import { spawnSync } from "node:child_process";
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import path from "node:path";
+import type { BotobEnqueueResult, BotobReceiptResult, BotobService, BotobServiceDelivery, BotobServiceUnavailable } from "../../engine/index.ts";
+
+const REQUEST_BYTES = 16 * 1024;
+const MAX_RECIPIENTS = 64;
+const OUTPUT_BYTES = 64 * 1024;
+const TIMEOUT_MS = 5_000;
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const EVENT_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
+const REFERENCE = /^[0-9a-f]{32}$/;
+const DELIVERY: ReadonlySet<string> = new Set<BotobServiceDelivery>([
+  "queued", "waiting_for_idle", "waiting_for_permission", "waiting_for_host", "dispatching",
+  "host_accepted", "host_written", "unsupported_host", "expired", "revoked", "target_changed", "host_refused", "ambiguous",
+]);
+
+type JsonObject = Record<string, unknown>;
+type RequestRecipient = string | { name: string; expected_binding_ref: string };
+type Operation = "service-notify" | "service-receipt";
+
+export type BotobServiceOptions = {
+  readonly executable: string;
+  readonly credentialFile: string;
+  readonly service: string;
+  readonly scope: string;
+  readonly home: string;
+  readonly botobHome: string;
+};
+
+function privateCredential(file: string): string | null {
+  if (process.geteuid === undefined || !path.isAbsolute(file)) return null;
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.uid !== process.geteuid() || (stat.mode & 0o077) !== 0 || stat.size > 33) return null;
+
+    const bytes = Buffer.alloc(34);
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, null);
+      if (count === 0) break;
+      length += count;
+    }
+    if (length !== 32 && (length !== 33 || bytes[32] !== 0x0a)) return null;
+    const credential = bytes.toString("utf8", 0, 32);
+    return REFERENCE.test(credential) ? credential : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function serviceName(name: string): boolean {
+  return NAME.test(name) && name.toLowerCase() !== "btb";
+}
+
+function record(value: unknown): JsonObject | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : null;
+}
+
+function deliveryState(value: unknown): value is BotobServiceDelivery {
+  return typeof value === "string" && DELIVERY.has(value);
+}
+
+function enqueueResult(recipient: string, value: JsonObject, envelope: JsonObject): BotobEnqueueResult | null {
+  const { enqueue: status, delivery } = value;
+  if (status === "target_changed" || status === "not_enrolled") return delivery === undefined ? { recipient, status } : null;
+  if ((status !== "queued" && status !== "duplicate") || !deliveryState(delivery)) return null;
+  const ready = envelope.server_ready;
+  return typeof ready === "boolean" ? { recipient, status, delivery, serverReady: ready } : { recipient, status, delivery };
+}
+
+function receiptResult(recipient: string, value: JsonObject): BotobReceiptResult | null {
+  if (value.status === "unknown" && value.delivery === undefined) return { recipient, status: "unknown" };
+  return value.status === "recorded" && deliveryState(value.delivery)
+    ? { recipient, status: "recorded", delivery: value.delivery }
+    : null;
+}
+
+function unavailable(names: readonly string[], status: BotobServiceUnavailable["status"]): BotobServiceUnavailable[] {
+  return names.map(recipient => ({ recipient, status }));
+}
+
+function serviceBatch<Result>(
+  executable: string, scope: string, env: NodeJS.ProcessEnv, timeout: number, operation: Operation,
+  names: readonly string[], version: number, input: string,
+  parse: (recipient: string, value: JsonObject, envelope: JsonObject) => Result | null,
+): (Result | BotobServiceUnavailable)[] {
+  try {
+    const ended = spawnSync(executable, [operation], {
+      cwd: scope, env, input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"],
+      maxBuffer: OUTPUT_BYTES, timeout, killSignal: "SIGKILL",
+    });
+    if (ended.status !== 0 || ended.error !== undefined) {
+      return unavailable(names, ended.error && !ended.pid ? "not_sent" : "unknown");
+    }
+    const envelope = record(JSON.parse(ended.stdout));
+    if (!envelope || envelope.version !== version) return unavailable(names, "unknown");
+    if (envelope.error !== undefined) {
+      const refused = envelope.error === "unauthorized" && envelope.results === undefined && envelope.server_ready === undefined;
+      return unavailable(names, refused ? "unauthorized" : "unknown");
+    }
+    if (!Array.isArray(envelope.results) || envelope.results.length !== names.length
+        || (envelope.server_ready !== undefined && (operation !== "service-notify" || typeof envelope.server_ready !== "boolean"))) {
+      return unavailable(names, "unknown");
+    }
+    const results: Result[] = [];
+    for (const [index, recipient] of names.entries()) {
+      const value = record(envelope.results[index]);
+      const result = value?.recipient === recipient ? parse(recipient, value, envelope) : null;
+      if (result === null) return unavailable(names, "unknown");
+      results.push(result);
+    }
+    return results;
+  } catch {
+    return unavailable(names, "unknown");
+  }
+}
+
+/** The caller supplies a verified executable, compatible runtime and an owner-approved grant for this scope. */
+export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS): BotobService {
+  const { scope, executable, credentialFile, home, botobHome, service } = options;
+  const env = {
+    PATH: "/usr/bin:/bin",
+    HOME: home,
+    BTB_HOME: botobHome,
+  };
+  const absolutePaths = [scope, executable, credentialFile, home, botobHome].every(path.isAbsolute);
+
+  function run<Result>(
+    operation: Operation, version: number, eventKey: string, targets: readonly RequestRecipient[],
+    parse: (recipient: string, value: JsonObject, envelope: JsonObject) => Result | null,
+  ): readonly (Result | BotobServiceUnavailable)[] {
+    const names = targets.map(target => typeof target === "string" ? target : target.name);
+    if (names.length === 0) return [];
+    if (!absolutePaths || !serviceName(service) || !EVENT_KEY.test(eventKey)
+        || new Set(names).size !== names.length || !names.every(serviceName)
+        || targets.some(target => typeof target !== "string" && !REFERENCE.test(target.expected_binding_ref))) {
+      return unavailable(names, "not_sent");
+    }
+
+    let credential: string | null;
+    try {
+      if (realpathSync(scope) !== scope || !statSync(scope).isDirectory()) return unavailable(names, "not_sent");
+      credential = privateCredential(credentialFile);
+    } catch {
+      return unavailable(names, "not_sent");
+    }
+    if (credential === null) return unavailable(names, "not_sent");
+
+    const encode = (recipients: readonly RequestRecipient[]): string =>
+      JSON.stringify({ version, service, credential, event_key: eventKey, recipients });
+    const results: (Result | BotobServiceUnavailable)[] = [];
+    for (let start = 0; start < names.length;) {
+      let end = Math.min(start + MAX_RECIPIENTS, names.length);
+      let input = encode(targets.slice(start, end));
+      while (Buffer.byteLength(input) > REQUEST_BYTES && end > start) {
+        end -= 1;
+        input = encode(targets.slice(start, end));
+      }
+      if (end === start) return [...results, ...unavailable(names.slice(start), "not_sent")];
+      results.push(...serviceBatch(executable, scope, env, timeout, operation, names.slice(start, end), version, input, parse));
+      start = end;
+    }
+    return results;
+  }
+
+  return {
+    notify: (eventKey, targets) => run("service-notify", 2, eventKey,
+      targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), enqueueResult),
+    receipt: (eventKey, names) => run("service-receipt", 1, eventKey, names, receiptResult),
+  };
+}
