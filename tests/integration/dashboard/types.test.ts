@@ -75,6 +75,18 @@ describe("the route", () => {
     expect(await read()).toEqual({ list: {}, unset: true, own_repos: [], open_issues: { Bug: 2 }, issues: { Bug: { open: 2, closed: 1 } }, in_use: ["Bug"] });
   });
 
+  test("counts a type held in two cases once, as most issues spell it or as the project's list does, and gives each issue that spelling beside its own", async () => {
+    inStore((store) => {
+      store.createIssue(HUMAN, { title: "five", type: "bug", repoId: store.registerRepo(HUMAN, null) });
+    });
+    const counts = { open: 3, closed: 1 };
+    expect(await read()).toMatchObject({ open_issues: { Bug: 3 }, issues: { Bug: counts }, in_use: ["Bug"] });
+    const issues = (await (await request("issues")).json()) as Array<{ title: string; type: string | null; type_spelled: string | null }>;
+    expect(issues.filter(({ type }) => type !== null).map(({ title, type, type_spelled }) => [title, type, type_spelled]).sort()).toEqual([["five", "bug", "Bug"], ["four", "Bug", "Bug"], ["one", "Bug", "Bug"], ["two", "Bug", "Bug"]]);
+    setTypes({ bug: "It is broken." });
+    expect(await read()).toMatchObject({ open_issues: { bug: 3 }, issues: { bug: counts } });
+  });
+
   test("saves the whole list through the engine's setting write, as the user", async () => {
     expect(await post({ list: OWN, read: {} })).toEqual({ status: 200, body: { changed: true } });
     expect(await read()).toMatchObject({ list: OWN, unset: false });

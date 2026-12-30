@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { canStandUnder, checkGranularity, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type LabelledIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { canStandUnder, checkGranularity, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, clearChange, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type LabelledIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
 import { unpriced } from "./usage-amounts.ts";
 
@@ -712,37 +712,6 @@ describe("intervals", () => {
     expect(clearChange(rate, at(0.4, 50, 0.3, 0.6), at(0.8, 50, 0.6, 0.9)).kind).toBe("no_clear_difference");
     expect(clearChange(rate, at(0.4, 9, 0.3, 0.5), at(0.8, 50, 0.6, 0.9)).kind).toBe("too_few");
     expect(clearChange(rate, { value: 0.4, basis: 50, interval: null }, at(0.8, 50, 0.6, 0.9)).kind).toBe("no_clear_difference");
-  });
-});
-
-describe("prompt versions", () => {
-  const run = (version: string | null, of: Partial<PromptRun> = {}): PromptRun => ({ version, role: "worker", host: "claude-code", model: "opus", issueKey: crypto.randomUUID(), outputTokens: 100, durationMs: 1000, amount: null, passedFirst: null, reviews: null, ...of });
-  const runs = (count: number, version: string, of: Partial<PromptRun> = {}) => Array.from({ length: count }, () => run(version, of));
-
-  test("semantic versions in their own order, then names that are none, then no version", () => {
-    const versions = [null, "nightly", "0.1.0", "0.1.0-dev.398.gh651", "0.2.0", "0.1.0-dev.98.gh1", "a build"];
-    expect(versions.toSorted(byVersion)).toEqual(["0.1.0-dev.98.gh1", "0.1.0-dev.398.gh651", "0.1.0", "0.2.0", "a build", "nightly", null]);
-    expect(promptVersionsOf(versions.map((version) => run(version)))[0]!.versions.map((held) => [held.version, held.ordered])).toEqual([["0.1.0-dev.98.gh1", true], ["0.1.0-dev.398.gh651", true], ["0.1.0", true], ["0.2.0", true], ["a build", false], ["nightly", false], [null, false]]);
-  });
-
-  test("each role apart, a rate and an average on the runs that hold them alone, against the version before in the same role", () => {
-    const [reviewer, worker] = promptVersionsOf([
-      ...runs(40, "1.0.0", { passedFirst: false, reviews: 3 }),
-      ...runs(40, "1.1.0", { passedFirst: true, reviews: 1, outputTokens: 50, durationMs: null, host: "codex" }),
-      ...runs(5, "1.1.0"),
-      ...runs(3, "1.1.0", { role: "reviewer" }),
-      run(null),
-    ]);
-    expect(reviewer).toMatchObject({ role: "reviewer", runs: 3, versions: [{ firstPassRate: { value: null, basis: 0, interval: null, change: null } }] });
-    expect(worker!.versions.map((held) => held.runs)).toEqual([40, 45, 1]);
-    expect(worker!.versions[1]).toMatchObject({
-      hosts: ["claude-code", "codex"],
-      firstPassRate: { value: 1, basis: 40, change: { kind: "change", direction: "up", word: "better" } },
-      outputTokens: { value: 50, basis: 45, change: { kind: "change", direction: "down", word: "fewer" } },
-      durationMs: { basis: 5, change: { kind: "too_few" } },
-      reviews: { value: 1, basis: 40, change: { kind: "change", direction: "down", word: "better" } },
-    });
-    expect(worker!.versions[2]!.outputTokens.change).toBeNull();
   });
 });
 

@@ -7,7 +7,7 @@ import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
 import { CostPerMillionCard, PullRequestAmountCard, ReworkAmountCard, RoleAmountCard, TaskAmountCard, TaskTokensAmountCard, UsageOverTimeCard } from './CostCards.tsx';
 import { HostBoxCard, HostPassRateCard, HostShareCard, HostUsageCard } from './HostCards.tsx';
-import { ChangeImpactCard, PivotCard, PivotMenu } from './ExploreCards.tsx';
+import { PivotCard, PivotMenu } from './ExploreCards.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
 import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
@@ -16,7 +16,6 @@ import { MeasureMenu } from './MeasureMenu.tsx';
 import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard, ModelUsageCard } from './ModelCards.tsx';
 import { MAX_PERIODS, modeChanges, periodWords } from './period.ts';
 import { PeriodMenu } from './PeriodMenu.tsx';
-import { PromptCard, PromptsIntro } from './PromptCards.tsx';
 import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
 import { RemoteFailuresCard } from './RemoteFailuresCard.tsx';
 import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
@@ -67,10 +66,6 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'host-tokens': HostUsageCard,
   'host-durations': ({ scope }) => <HostBoxCard scope={scope} measure="durationMs" />,
   'host-pass-rate': HostPassRateCard,
-  'prompt-pass-rate': ({ scope }) => <PromptCard scope={scope} measure="firstPassRate" />,
-  'prompt-tokens': ({ scope }) => <PromptCard scope={scope} measure={byMeasure(scope.measure, { tokens: 'outputTokens', amount: 'amount' })} />,
-  'prompt-durations': ({ scope }) => <PromptCard scope={scope} measure="durationMs" />,
-  'prompt-reviews': ({ scope }) => <PromptCard scope={scope} measure="reviews" />,
   'first-checks': FirstChecksCard,
   'rework-rates': ReworkRatesCard,
   'remote-failures': RemoteFailuresCard,
@@ -96,7 +91,6 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'lead-time': LeadTimeCard,
   waiting: WaitingCard,
   pivot: PivotCard,
-  'change-impact': ChangeImpactCard,
 };
 
 const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
@@ -161,7 +155,7 @@ export function InsightsView({ section }: { section?: string }) {
 function comparedLine(section: InsightSection['key'], { compared, measure }: InsightScope, period: string): string {
   const periods = `the ${compared.length === 2 ? 'two' : compared.length} periods`;
   const second = `Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}`;
-  if (section === 'explore') return `The pivot compares ${periods}; change impact shows ${second}`;
+  if (section === 'explore') return `The pivot compares ${periods}`;
   return `Summary compares ${periods}, and Models each model's ${byMeasure(measure, { tokens: "tokens per run and each task's tokens", amount: 'amount per run' })} in them; every other chart shows ${second}`;
 }
 
@@ -188,7 +182,6 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
   return (
     <>
       {section.key === 'explore' && <PivotMenu />}
-      {section.key === 'prompts' && <PromptsIntro scope={scope} />}
       <CardColumns>
         {cards.map((card, i) => {
           const Card = CARDS[card];

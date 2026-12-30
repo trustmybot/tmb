@@ -57,7 +57,7 @@ export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } fr
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
 export { KpiTile, type KpiTileProps } from './charts/KpiTile.tsx';
 export { ColourMark, Legend, type LegendEntry } from './charts/parts.tsx';
-export { LineChart, type LineChartProps, type LinePoint, shortNames } from './charts/LineChart.tsx';
+export { LineChart, type LineChartProps, type LinePoint } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
 export {
   BAR_GROW_MS,

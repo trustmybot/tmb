@@ -45,8 +45,8 @@ const PERIOD_ROWS = "[data-period-row]";
 const PRESSED_RANGE = '[data-preset-group][aria-pressed="true"]';
 const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-settings-menu-item:nth-of-type(${nth})`;
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
-const SECTIONS = ["Summary", "Work mix", "Models", "Cost", "Hosts", "Prompts", "Quality", "Flow", "Explore"];
-const SECTION_KEYS = ["summary", "work-mix", "models", "cost", "hosts", "prompts", "quality", "flow", "explore"];
+const SECTIONS = ["Summary", "Work mix", "Models", "Cost", "Hosts", "Quality", "Flow", "Explore"];
+const SECTION_KEYS = ["summary", "work-mix", "models", "cost", "hosts", "quality", "flow", "explore"];
 const SECTION_NAV = 'nav[aria-label="Insights sections"]';
 const SECTION_LINKS = `${SECTION_NAV} a`;
 const CURRENT_SECTION = `${SECTION_NAV} a[aria-current="page"]`;
@@ -162,16 +162,15 @@ describe("the Insights page", () => {
         { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/cost?by=day", texts: ["Cost per million tokens", "No amount to show"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/hosts?by=day", texts: ["Share of runs by host", "No data in the last 30 days"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
-        { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone", "Agent runs by the weekday and hour"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
-        { hash: "#/insights/explore?by=day", texts: ["Median output tokens by model ID", "Change impact on output tokens by tmb version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/explore?by=day", texts: ["Median output tokens by model ID"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
       ]),
     );
-    [models, quality, flow] = [steps[2]!, steps[6]!, steps[7]!];
+    [models, quality, flow] = [steps[2]!, steps[5]!, steps[6]!];
   });
 
-  test("the dock lists Live and Insights after Overview, and the section dock names its nine sections, each open at its own address", () => {
+  test("the dock lists Live and Insights after Overview, and the section dock names its eight sections, each open at its own address", () => {
     const text = steps[0]!.text;
     const dock = text.slice(text.lastIndexOf("Overview"));
     const order = ["Overview", "Live", "Insights", "Trajectory", "Code Graph"].map((name) => dock.indexOf(name));
@@ -179,7 +178,7 @@ describe("the Insights page", () => {
     expect(steps[0]!.found[SECTION_LINKS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_SECTION])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 14, 7, 4, 4, 15, 9, 2]);
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 14, 7, 4, 15, 9, 1]);
   });
 
   test("the period is one collapsed button that says the choice in words and shows no option until it opens", () => {
@@ -252,7 +251,7 @@ describe("the Insights page", () => {
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
-    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "task-tokens", "time", "tools"], ["cost"], ["hosts"], ["prompts"], ["outcomes"], ["checks", "throughput"], ["change-impact", "explore"]]);
+    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "task-tokens", "time", "tools"], ["cost"], ["hosts"], ["outcomes"], ["checks", "throughput"], ["explore"]]);
     for (const name of READS) {
       const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);

@@ -38,10 +38,10 @@ type Hash = {
 };
 
 const ROWS: Row[] = [
-  { id: "a", author: "human", title: "Alpha", state: "open", status: "in_progress", status_category: "started", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
-  { id: "b", author: "octocat", title: "Bravo", state: "open", type: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", sub_issue_count: 0, sub_issues_closed: 0 },
-  { id: "c", author: "octocat", title: "Charlie", state: "closed", status: "not_planned", status_category: "not_planned", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
-  { id: "d", author: "planner", title: "Delta", state: "open", type: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
+  { id: "a", author: "human", title: "Alpha", state: "open", status: "in_progress", status_category: "started", type: "bug", type_spelled: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
+  { id: "b", author: "octocat", title: "Bravo", state: "open", type: "feature", type_spelled: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", sub_issue_count: 0, sub_issues_closed: 0 },
+  { id: "c", author: "octocat", title: "Charlie", state: "closed", status: "not_planned", status_category: "not_planned", type: "bug", type_spelled: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "d", author: "planner", title: "Delta", state: "open", type: null, type_spelled: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
 ];
 
 let facets: Facets;
@@ -107,6 +107,15 @@ describe("the Issues page's filters", () => {
     expect(under({ sync: ["conflict"] })).toEqual(["c"]);
     expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["synced"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 1], ["Active", 0], ["Closed", 1]]);
     expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["local"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 2], ["Active", 0], ["Closed", 0]]);
+  });
+
+  test("the Type filter offers a type held in two cases once, and an address in either case finds both", async () => {
+    const rows = [{ ...ROWS[0]!, type: "bug", type_spelled: "Bug" }, { ...ROWS[1]!, type: "Bug", type_spelled: "Bug" }, ROWS[3]!];
+    expect(facets.facetOptions(rows, fields, {}, field("type")).map((o) => [o.value, o.count])).toEqual([["Bug", 2], [facets.NO_VALUE, 1]]);
+    const { issueFilters } = (await import(path.join(WEB, "views", "issues", "IssueList.tsx"))) as unknown as { issueFilters(rows: Row[], account: null): readonly Field[] };
+    const type = issueFilters(rows, null).find(({ key }) => key === "type")!;
+    for (const typed of ["bug", "Bug"]) expect(facets.applyFilters(rows, [type], { type: facets.chosenValues(new URLSearchParams({ type: typed }), type) }).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(facets.chosenValues(new URLSearchParams({ type: facets.NO_VALUE }), type)).toEqual([facets.NO_VALUE]);
   });
 
   test("the Author filter names the user User, and an address that holds the stored value still filters", () => {
@@ -712,7 +721,7 @@ describe("the marks in the filters' menus and on their wheels", () => {
   const MARKED: Row[] = [
     ...STATUSED,
     ...["urgent", "high", "medium", "low"].map((priority) => issue(priority, { priority, remote_url, author: "octocat" })),
-    ...["bug", "feature", "epic"].map((type) => issue(type, { type, remote_url, pending_change: "waiting" })),
+    ...["bug", "feature", "epic"].map((type) => issue(type, { type, type_spelled: type, remote_url, pending_change: "waiting" })),
     issue("rest", { assignees: ["zax"], milestone: "M1", remote_url, pending_change: "conflict" }),
   ];
   let loaded: IssueListView;

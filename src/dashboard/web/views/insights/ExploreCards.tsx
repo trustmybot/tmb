@@ -1,16 +1,13 @@
-// The Explore section: one menu that builds the pivot, kept in the address; the pivot as a chart, its rows the
-// card's table; and what each tmb version changed. Series are named in the legend and periods by number, never by colour alone.
+// The Explore section: one menu that builds the pivot, kept in the address; and the pivot as a chart, its rows the
+// card's table. Series are named in the legend and periods by number, never by colour alone.
 import { GitBranchIcon, NumberIcon, StackIcon, TableIcon } from '@primer/octicons-react';
 import { Sigma } from 'lucide-react';
-import { type InsightChangeImpact, type InsightExplore, type PivotDimension, useApi } from '../../api/index.ts';
+import { type InsightExplore, type PivotDimension, useApi } from '../../api/index.ts';
 import { type Column, DataTable, goQuery, useListParams, useRepoFilter } from '../../shared/index.ts';
 import { BarList, browserTzOffset, ChoiceGroup, ColumnChart, type MenuSetting, SettingsMenu } from '../../ui/index.ts';
 import {
   choicesOf,
   groupChange,
-  type ImpactModel,
-  impactModel,
-  instantDay,
   PIVOT_AGGREGATE_PARAM,
   PIVOT_AGGREGATE_WORDS,
   PIVOT_DIMENSION_WORDS,
@@ -89,44 +86,6 @@ export function PivotCard({ scope }: { scope: InsightScope }) {
             <BarList label={m.label} items={m.items} format={m.format} tipFormat={m.exact} />
           )
         }
-      </InsightCard>
-    </Wide>
-  );
-}
-
-type Version = ImpactModel['versions'][number];
-const versionOf = (row: Record<string, unknown>) => row.held as Version;
-
-function impactColumns({ medianOf, sideBasis, ratioOf }: ImpactModel): Column[] {
-  const side = (key: 'before' | 'after', header: string): Column => ({
-    key,
-    header,
-    align: 'end',
-    emptyLast: true,
-    sortValue: (r) => versionOf(r)[key].median,
-    cell: (r) => (
-      <span className="flex flex-col">
-        <span className="tabular-nums text-fg">{medianOf(versionOf(r)[key])}</span>
-        <span className="text-xs text-fg-muted">on {sideBasis(versionOf(r)[key])}</span>
-      </span>
-    ),
-  });
-  return [
-    { key: 'version', header: 'tmb version', sortValue: (r) => r.order, cell: (r) => <span className="font-mono text-xs">{versionOf(r).version}</span> },
-    { key: 'first', header: 'First run', title: 'When its first run in the period started', sortValue: (r) => versionOf(r).firstRunAt, cell: (r) => instantDay(versionOf(r).firstRunAt) },
-    side('before', 'Median before'),
-    side('after', 'Median after'),
-    { key: 'ratio', header: 'After ÷ before', align: 'end', emptyLast: true, sortValue: (r) => versionOf(r).ratio, cell: (r) => <span className="tabular-nums">{ratioOf(versionOf(r))}</span> },
-  ];
-}
-
-export function ChangeImpactCard({ scope }: { scope: InsightScope }) {
-  const { measure } = pivotOfAddress(useListParams());
-  const q = useExploreRead<InsightChangeImpact>('change-impact', scope, [[PIVOT_MEASURE_PARAM, measure]]);
-  return (
-    <Wide>
-      <InsightCard title={`Change impact on ${PIVOT_MEASURE_WORDS[measure].label.toLowerCase()} by tmb version`} subtitle="The median per run before each version's first run in the period, and from it on" q={q} scope={scope} model={impactModel}>
-        {(m) => <DataTable rows={m.versions.map((held, order) => ({ key: held.version, order, held }))} columns={impactColumns(m)} filter={false} />}
       </InsightCard>
     </Wide>
   );

@@ -11,7 +11,7 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const INSIGHTS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "insights");
-const web = Object.fromEntries(await Promise.all(["mappings", "rework", "remoteFailures", "workMix", "prompts", "explore", "cost"].map(async (name) => [name, await import(path.join(INSIGHTS, `${name}.ts`))])));
+const web = Object.fromEntries(await Promise.all(["mappings", "rework", "remoteFailures", "workMix", "explore", "cost"].map(async (name) => [name, await import(path.join(INSIGHTS, `${name}.ts`))])));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "h" };
@@ -136,7 +136,7 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
     for (const card of [web.rework.reworkRates(quality), web.rework.reviewFailures(quality)]) expect(card.note).toContain("1 review of work not in a pull request yet, left out");
   });
 
-  test("the cost, the pivot, the work mix and the prompts take the same pull requests", () => {
+  test("the cost, the pivot and the work mix take the same pull requests", () => {
     const priced = new Database(record.path);
     priced.run("UPDATE runs SET amount = ? WHERE task_id IS NOT NULL", [JSON.stringify({ lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
     priced.close();
@@ -149,7 +149,6 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
     const mix = queries.insights.insightWorkMix(SCOPE);
     expect(mix.pullRequestReviews).toMatchObject({ runs: 6, notInPullRequest: 1 });
     expect(web.workMix.labelTokens(mix).remarks.join(" ")).toContain("1 of those reviews judged work not in a pull request yet.");
-    expect(queries.insights.insightPrompts(SCOPE)).toMatchObject({ notInPullRequest: 1 });
   });
 });
 
@@ -228,7 +227,6 @@ test("the reads take a fixed number of queries, whatever the number of tasks, re
     quality: () => queries.insights.insightQuality(SCOPE),
     flow: () => queries.insights.insightFlow(record.dir, SCOPE),
     cost: () => queries.insights.insightCost(SCOPE),
-    prompts: () => queries.insights.insightPrompts(SCOPE),
     workMix: () => queries.insights.insightWorkMix(SCOPE),
     explore: () => explored("pivot_group=pull_request"),
   };

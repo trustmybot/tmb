@@ -167,9 +167,6 @@ export type InsightQuality = ReviewQuality & {
   reviewFailures: ReviewFailures;
 };
 
-/** GET /api/insights/prompts: each role's runs by the tmb version they ran on, which stands for its prompts and skills; `historyFrom` is the day of the first run in the scope's repo, null with none, and `notInPullRequest` the period's reviews of work in no pull request yet, which are in no version's. */
-export type InsightPrompts = Sampled & { notInPullRequest: number; amount: UsageAmount; runs: number; historyFrom: string | null; hosts: number; models: number; roles: PromptRole[] };
-
 /**
  * One pull request: from the start of its first task to its opening, and from there to its merge.
  * Null for a time the record does not hold; `merged` is true for a merge the record holds, timed or not.
@@ -426,17 +423,6 @@ export type HostsMix = {
   firstChecks: HostPassRate[];
 };
 
-/** What the Prompts tab measures of a tmb version. */
-export type PromptMeasure = "firstPassRate" | "outputTokens" | "amount" | "durationMs" | "reviews";
-
-/** One measure of a version, and its change from the version before it, null for the first and for a version with no place in the order. */
-export type PromptValue = IntervalValue & { change: MeasureChange | null };
-
-/** One role's runs on one tmb version; `version` is null for runs that recorded none, and `ordered` false for a name with no place in the order. */
-export type PromptVersion = { version: string | null; ordered: boolean; runs: number; hosts: Array<string | null>; models: Array<string | null> } & Record<Exclude<PromptMeasure, "amount">, PromptValue> & { amount: WithTally<PromptValue> };
-
-export type PromptRole = { role: string; runs: number; versions: PromptVersion[] };
-
 export type CompareMeasureKey =
   | "totalTokens"
   | "inputTokens"
@@ -542,12 +528,3 @@ export type PivotResult = {
   /** What the chart draws: the first dimension by period when there are several, else by the second dimension. */
   bars: PivotBar[];
 };
-
-/** The median of the measure over the `runs` that have it. */
-export type ImpactSide = { median: number | null; runs: number };
-
-/** A tmb version, when its first run of the period started, and the runs before and from then on; no ratio on too few runs on either side, or from a median of zero. */
-export type VersionImpact = { version: string; firstRunAt: string; before: ImpactSide; after: ImpactSide; ratio: number | null };
-
-/** GET /api/insights/change-impact: the measure's median before each tmb version's first run in the period and from it on, oldest version first. */
-export type InsightChangeImpact = { measure: PivotMeasure; minSample: number; runs: number; amount: UsageAmount; versions: VersionImpact[] };

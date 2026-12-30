@@ -2,16 +2,17 @@
 // task, counts a review of a whole branch apart, and follows the period and the filters; and the tab
 // shows its charts, the label group the address names, and the way from a tile to an issue.
 import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
+import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { renderSteps } from "./api-fixtures.ts";
-import type { InsightTokens, InsightWorkMix } from "../../../src/dashboard/answers/index.ts";
+import type { InsightCost, InsightExplore, InsightTokens, InsightWorkMix } from "../../../src/dashboard/answers/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -79,6 +80,27 @@ describe("the read", () => {
     expect(mix.taskRuns).toMatchObject({ runs: 4, notMeasured: 1, issues: 3, outputTokens: 900, totalTokens: 1203, durationMs: 4 * HOUR_MS });
     expect(mix.issues.map((issue) => [issue.id, issue.outputTokens])).toEqual([[made.charts, 700], [made.crash, 200], [made.loose, null]]);
     expect(mix.areaByType.cells).toHaveLength(4);
+  });
+
+  test("a type held in two cases counts once in the work mix, the pivot and the cost, as most issues spell it and as the capitalised of a tie", async () => {
+    const db = new Database(projectDbPath(scratch));
+    const setType = (type: string | null, id: string) => db.run("UPDATE issues SET type = ? WHERE id = ?", [type, id]);
+    const readOf = async <T>(route: string) => (await (await fetch(new URL(`api/insights/${route}`, dashboard.url))).json()) as T;
+    const typesRead = async () => {
+      const [mix, pivot, cost] = [await read(), await readOf<InsightExplore>("explore?pivot_measure=runs&pivot_group=type"), await readOf<InsightCost>("cost")];
+      return { mix: tokensBy(mix.types), cells: mix.areaByType.cells.filter(({ area }) => area === "area/dashboard").map(({ type, runs }) => [type, runs]), pivot: pivot.groups.filter((type) => type !== null), cost: cost.tasks.groups.type.map(({ name }) => name).filter((name) => name !== null) };
+    };
+    try {
+      setType("Feature", made.crash);
+      expect(await typesRead()).toEqual({ mix: { Feature: 900, none: null }, cells: [["Feature", 3]], pivot: ["Feature"], cost: ["Feature"] });
+      setType("feature", made.loose);
+      expect(await typesRead()).toEqual({ mix: { feature: 900 }, cells: [["feature", 3]], pivot: ["feature"], cost: ["feature"] });
+      expect(db.query("SELECT type FROM issues WHERE id = ?").get(made.crash)).toEqual({ type: "Feature" });
+    } finally {
+      setType("bug", made.crash);
+      setType(null, made.loose);
+      db.close();
+    }
   });
 
   test("a review of the whole branch is counted apart, with the issues of the work it judged, and says it is in no pull request yet", async () => {

@@ -94,7 +94,7 @@ describe("the reads", () => {
   };
 
   test("every read counts its estimates by how the runs were billed: all of them while it is not known, none once billed by the token", async () => {
-    const reads = ["tokens", "time", "quality", "flow", "work-mix", "models", "hosts", "cost", "summary", "prompts", "explore", "change-impact", "compare"];
+    const reads = ["tokens", "time", "quality", "flow", "work-mix", "models", "hosts", "cost", "summary", "explore", "compare"];
     const counts = async () => Promise.all(reads.map(async (name) => ({ name, sums: sumsIn(await read(name, name === "compare" ? `?days=90&p1_from=${dayAgo(100)}&p1_to=${dayAgo(91)}` : "?days=90")) })));
     for (const { name, sums } of await counts()) {
       expect({ name, priced: sums.some(({ priced }) => priced > 0) }).toEqual({ name, priced: true });

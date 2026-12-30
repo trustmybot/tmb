@@ -9,7 +9,7 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { newId } from "../../../src/engine/platform/index.ts";
-import type { ComparedMeasure, Intent, InsightChecks, InsightCompare, InsightOutcomes, InsightPrompts, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, Intent, InsightChecks, InsightCompare, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -545,7 +545,7 @@ describe("the filters", () => {
     expect(await runsOf("model=Sonnet&model=Opus&role=worker")).toEqual([["worker", 2]]);
     expect(await runsOf("vendor=OpenAI&model_id=opus")).toEqual([]);
     for (const [vendor, model] of [["model=Opus", "model_id=opus"], ["family=Claude", "model_id=opus&model_id=sonnet"], ["vendor=Anthropic", "model_id=opus&model_id=sonnet"]]) {
-      for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "hosts", "prompts", "work-mix", "summary", "flow"]) expect(untimed(await read<object>(`${route}?${vendor}`))).toEqual(untimed(await read<object>(`${route}?${model}`)));
+      for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "hosts", "work-mix", "summary", "flow"]) expect(untimed(await read<object>(`${route}?${vendor}`))).toEqual(untimed(await read<object>(`${route}?${model}`)));
     }
   });
 
@@ -772,7 +772,6 @@ describe("an empty record", () => {
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
       reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0, notInPullRequest: 0 },
     });
-    expect(await readEmpty<InsightPrompts>("prompts")).toEqual({ minSample: 10, amount: unpriced(), runs: 0, historyFrom: null, hosts: 0, models: 0, roles: [], notInPullRequest: 0 });
     expect(await readEmpty<InsightThroughput>("throughput")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), closed: 0 })), notMeasured: 0 });
     expect(await readEmpty<InsightTools>("tools")).toEqual({ minSample: 10, runs: 0, tools: [], other: { tools: 0, calls: 0 }, notMeasured: 0 });
     const outcomes = await readEmpty<InsightOutcomes>("outcomes");

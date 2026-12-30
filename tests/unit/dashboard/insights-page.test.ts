@@ -30,7 +30,6 @@ const { seriesLooks } = await import(path.join(INSIGHTS, "..", "..", "ui", "char
 const flowMap = await import(path.join(INSIGHTS, "flow.ts"));
 const summary = await import(path.join(INSIGHTS, "summary.ts"));
 const { SummaryTiles } = await import(path.join(INSIGHTS, "SummaryCards.tsx"));
-const prompts = await import(path.join(INSIGHTS, "prompts.ts"));
 const models = await import(path.join(INSIGHTS, "models.ts"));
 const hosts = await import(path.join(INSIGHTS, "hosts.ts"));
 const rework = await import(path.join(INSIGHTS, "rework.ts"));
@@ -117,7 +116,7 @@ describe("the sections", () => {
   const at = (path?: string, param: string | null = null) => sections.openSection(path, sections.linkedCard(param)).key;
 
   test("eight, in order, each at its own address", () => {
-    expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["cost", "Cost"], ["hosts", "Hosts"], ["prompts", "Prompts"], ["quality", "Quality"], ["flow", "Flow"], ["explore", "Explore"]]);
+    expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["cost", "Cost"], ["hosts", "Hosts"], ["quality", "Quality"], ["flow", "Flow"], ["explore", "Explore"]]);
     for (const { key } of all) expect(at(key)).toBe(key);
     expect(at()).toBe("summary");
     expect(at("nonsense")).toBe("summary");
@@ -132,10 +131,9 @@ describe("the sections", () => {
       models: ["model-share", "model-changes", "model-tokens", "model-durations", "model-averages", "output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "task-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
       cost: ["cost-per-million", "task-tokens-amount", "usage-over-time", "amount-per-task", "amount-per-pull-request", "rework-amount", "role-amount"],
       hosts: ["host-share", "host-tokens", "host-durations", "host-pass-rate"],
-      prompts: ["prompt-pass-rate", "prompt-tokens", "prompt-durations", "prompt-reviews"],
       quality: ["first-checks", "rework-rates", "remote-failures", "reopen-causes", "task-runs", "rerun-tasks", "review-failures", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
       flow: ["closed-tasks", "backlog", "status-today", "burn-up", "closes-per-day", "run-hours", "slowest-checks", "lead-time", "waiting"],
-      explore: ["pivot", "change-impact"],
+      explore: ["pivot"],
     });
   });
 
@@ -151,6 +149,14 @@ describe("the sections", () => {
   ])("an old link to the section %s opens %s, the section that holds its card", (old, section) => {
     expect(at(undefined, old)).toBe(section);
     expect(all.find((s) => s.key === section)!.cards).toContain(sections.linkedCard(old));
+  });
+
+  test("an old address of Prompts opens Summary, and a link to the change impact card opens Explore at the pivot", () => {
+    expect(at("prompts")).toBe("summary");
+    expect(at(undefined, "prompt-tokens")).toBe("summary");
+    expect(at("prompts", "prompt-tokens")).toBe("summary");
+    expect(at(undefined, "change-impact")).toBe("explore");
+    expect(sections.linkedCard("change-impact")).toBe("pivot");
   });
 
   test("a card's own key opens its section; a name of neither, or of Object's own, opens Summary; the path's section wins over the link's", () => {
@@ -1119,54 +1125,6 @@ describe("failed remote checks", () => {
     const card = createElement(InsightCard, { title: "Failed remote checks", subtitle: "", q: { data: quality, error: null, refetch: () => {} }, scope: { period: { preset: "7" }, filters: filters.NO_FILTERS, today: "2026-12-21" }, model: () => m, children: () => null });
     expect(renderToStaticMarkup(card)).toContain('data-card-state="empty"');
     expect(textOf(renderToStaticMarkup(card))).not.toMatch(/\b0\b/);
-  });
-});
-
-describe("prompts", () => {
-  const none = { value: null, basis: 0, interval: null, change: null };
-  const version = (name: string | null, of: Record<string, unknown> = {}) => ({ version: name, ordered: name !== null, runs: 20, hosts: ["claude-code"], models: ["opus"], firstPassRate: none, outputTokens: none, amount: { ...none, tally: unpriced(20) }, durationMs: none, reviews: none, ...of });
-  const rate = (value: number, basis: number, change: unknown) => ({ value, basis, interval: { low: value - 0.1, high: value + 0.1 }, change });
-  const read = {
-    minSample: 10,
-    amount: unpriced(60),
-    runs: 60,
-    historyFrom: "2026-12-08",
-    hosts: 2,
-    models: 1,
-    roles: [
-      { role: "reviewer", runs: 20, versions: [version("1.0.0-dev.8.gh1")] },
-      {
-        role: "worker",
-        runs: 40,
-        versions: [version("1.0.0-dev.8.gh1", { firstPassRate: rate(0.5, 15, null) }), version("1.0.0-dev.9.gh2", { firstPassRate: rate(0.8, 14, { kind: "change", amount: 30, scale: "points", direction: "up", word: "better" }) }), version(null, { firstPassRate: rate(0.4, 3, null) })],
-      },
-    ],
-  };
-
-  test("a role's versions as points with their runs and tasks counted, few ones marked, and the newest against the one before in words", () => {
-    const m = prompts.promptPanels(read, "firstPassRate");
-    expect(m.sections).toHaveLength(1);
-    const { points, verdict } = m.sections[0];
-    expect(points.map((p: { short: string; counts: number[]; few: boolean }) => [p.short, p.counts, p.few])).toEqual([["8", [20, 15], false], ["9", [20, 14], false], [undefined, [20, 3], true]]);
-    expect(verdict).toBe("1.0.0-dev.9.gh2 against 1.0.0-dev.8.gh1: up 30 pp, better.");
-    expect(points[1].words).toBe("1.0.0-dev.9.gh2: first-time pass rate 80%, 95% interval 70% to 90%, on 14 tasks, of 20 runs; against the version before: up 30 pp, better");
-    expect(points[2]).toMatchObject({ key: "no version", label: "no version" });
-    expect(m.remarks).toEqual(["reviewer: not measured, as no run of this role began a task that was checked."]);
-    expect(m.table.rows).toHaveLength(4);
-  });
-
-  test("a change on too few rows says so, and one whose intervals overlap reads no clear difference", () => {
-    const of = (change: unknown) => prompts.versionChange({ ...none, change });
-    expect(of({ kind: "too_few", before: 3, after: 20 })).toBe("too few to compare");
-    expect(of({ kind: "no_clear_difference" })).toBe("no clear difference");
-    expect(of({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" })).toBe("down 20%");
-    expect(of(null)).toBeNull();
-  });
-
-  test("the text above says that a version stands for its prompts, what else changed and since when", () => {
-    const words = prompts.promptIntro(read).join(" ");
-    for (const part of ["stands for its prompts and skills", "keeps no prompt version yet", "Host and model changed over the same time", "2 hosts and 1 model", "starts on 8 Dec 2026"]) expect(words).toContain(part);
-    expect(prompts.promptIntro(undefined).join(" ")).toContain("stands for its prompts and skills");
   });
 });
 

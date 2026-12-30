@@ -5,6 +5,7 @@ export { type MessageFilters, parseMessageFilters } from "./messages.ts";
 export { PullRequestRefresher } from "./pull-requests.ts";
 export { clampLimit, PAGE_PIN_LISTS, RecordQueries } from "./queries.ts";
 export { DECISION_WAITS, LIVE_ACTIVITY_ROWS, NEEDS_HUMAN_LABEL } from "./attention-queries.ts";
+export { isSameType } from "./issue-types.ts";
 export { TRIAGE_LABEL } from "./insight-queries.ts";
 export { TIP_CACHE_MS, TZ_OFFSET_MAX } from "./record-reader.ts";
 export {
@@ -31,7 +32,7 @@ export {
   PERCENTILE_METHOD,
   TOP_TOOLS,
 } from "./insights.ts";
-export { parsePivot, parsePivotMeasure, PIVOT_AGGREGATES, PIVOT_DIMENSIONS, PIVOT_MEASURES } from "./explore.ts";
+export { parsePivot, PIVOT_AGGREGATES, PIVOT_DIMENSIONS, PIVOT_MEASURES } from "./explore.ts";
 export { parseRunFilters, parseRunSort, type RunFilters } from "./run-filters.ts";
 export { type BindableTask, pullRequestOfTask } from "./pull-request-reads.ts";
 export { parseDeliveries } from "./deliveries.ts";

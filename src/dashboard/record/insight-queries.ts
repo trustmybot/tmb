@@ -25,11 +25,11 @@ import {
   VERDICT_PASS,
   WORKER,
 } from "../../engine/index.ts";
-import type { AmountValue, BoundPullRequest, BurnUp, CheckCommand, ComparedBucket, ComparedPeriod, CompareMeasure, CompareMeasureKey, EscapedPullRequest, ExpensiveTask, ExpensiveTasks, FailedRemoteCheck, FailingChecks, FirstChecks, GateRefusal, GateRefusals, Granularity, InsightChangeImpact, InsightChecks, InsightCompare, InsightCost, InsightExplore, InsightFilterOption, InsightFilterOptions, InsightFlow, InsightHosts, InsightModels, InsightOutcomes, InsightPrompts, InsightQuality, InsightSummary, InsightTaskTokens, InsightThroughput, InsightTime, InsightTokens, InsightTools, InsightWorkMix, Intent, IntervalValue, IssueTokens, LeadTimes, MeasureChange, MedianTime, MilestoneBacklog, MilestoneChoice, ModelTokens, Pivot, PivotMeasure, PullRequestLeadTime, PullRequestReviewsPassed, RecordedRate, RemoteFailures, RerunTasks, ReviewedThing, ReviewFailures, ReviewQuality, Rework, ReworkCause, ReworkRate, Row, StatusToday, StopCause, StoppedRuns, SummaryAmount, SummaryMeasureKey, SummaryPoint, SummaryValue, TaskOutcome, TaskRuns, TasksPastReview, TaskTokens, TimeBucket, TimedRun, Tokens, TokenSpread, UsageAmount, WaitingGroup, WaitingItem, WaitingOnHuman, WaitingPullRequest, WaitingWork, WithTally } from "../answers/index.ts";
+import type { AmountValue, BoundPullRequest, BurnUp, CheckCommand, ComparedBucket, ComparedPeriod, CompareMeasure, CompareMeasureKey, EscapedPullRequest, ExpensiveTask, ExpensiveTasks, FailedRemoteCheck, FailingChecks, FirstChecks, GateRefusal, GateRefusals, Granularity, InsightChecks, InsightCompare, InsightCost, InsightExplore, InsightFilterOption, InsightFilterOptions, InsightFlow, InsightHosts, InsightModels, InsightOutcomes, InsightQuality, InsightSummary, InsightTaskTokens, InsightThroughput, InsightTime, InsightTokens, InsightTools, InsightWorkMix, Intent, IntervalValue, IssueTokens, LeadTimes, MeasureChange, MedianTime, MilestoneBacklog, MilestoneChoice, ModelTokens, Pivot, PullRequestLeadTime, PullRequestReviewsPassed, RecordedRate, RemoteFailures, RerunTasks, ReviewedThing, ReviewFailures, ReviewQuality, Rework, ReworkCause, ReworkRate, Row, StatusToday, StopCause, StoppedRuns, SummaryAmount, SummaryMeasureKey, SummaryPoint, SummaryValue, TaskOutcome, TaskRuns, TasksPastReview, TaskTokens, TimeBucket, TimedRun, Tokens, TokenSpread, UsageAmount, WaitingGroup, WaitingItem, WaitingOnHuman, WaitingPullRequest, WaitingWork, WithTally } from "../answers/index.ts";
 import { type BilledAmount, type HeldAmount, heldAmountOf, taskAmountOf } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, modelCostsOf, pullRequestCostsOf, reworkCostsOf, roleCostsOf, taskCostsOf, type TaskTurns } from "./cost.ts";
-import { changeImpactOf, type ExploredRun, pivotOf } from "./explore.ts";
-import { intentFilter, keepsIntents, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
+import { type ExploredRun, pivotOf } from "./explore.ts";
+import { intentFilter, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
 import { failedRemoteChecks, shownEnding } from "./failed-checks.ts";
 import {
   addDays,
@@ -79,8 +79,6 @@ import {
   rateValue,
   SUMMARY_MEASURES,
   totalValue,
-  type PromptRun,
-  promptVersionsOf,
   usageAmountOf,
   useOfRun,
   wilsonInterval,
@@ -112,6 +110,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { NamedSessions } from "./named-sessions.ts";
+import { typeSpelling } from "./issue-types.ts";
 import { billedName, billedOf, type BillingSource, ranAnotherModel, servedBy, type VendorSource } from "./ran-on.ts";
 import { PULL_REQUEST_STATE_SQL } from "./pull-request-reads.ts";
 import { deliveryOf } from "./deliveries.ts";
@@ -999,64 +998,6 @@ export class InsightQueries {
     };
   }
 
-  /**
-   * Each role's runs by the tmb version they ran on. A task's first check run, and a reviewed pull
-   * request's or task's reviews, count once per role, on the role's first run on that work: a worker
-   * works on a pull request through its tasks. Both are read over the work's whole life, so a rework
-   * after the period, or on a later version, still counts for the version that began the work.
-   */
-  insightPrompts(scope: InsightScope): InsightPrompts {
-    const works = this.work.workBindings();
-    const passedFirst = this.firstCheckPassed(scope.repo);
-    const { things } = reviewedThingsOf(this.reader.allIn(scope.repo, `SELECT v.verdict, v.feature_id, v.task_id, ${REVIEW_WORK} AS bound_work, vt.title AS task_title ${REVIEW_FROM}`, REVIEW_IN_REPO, ["v.carried_from IS NULL"], "ORDER BY v.id"), works);
-    const begun = new Set<string>();
-    const begins = (run: Row, key: string) => {
-      const work = JSON.stringify([run.role, key]);
-      if (begun.has(work)) return false;
-      begun.add(work);
-      return true;
-    };
-    const allRuns = this.reader.allIn(scope.repo, `SELECT r.id, r.role, r.started_at, COALESCE(r.task_id, v.task_id) AS worked_task_id, ${RUN_WORK} AS bound_work${RUN_FROM}`, RUN_IN_REPO, [], "ORDER BY r.started_at, r.id");
-    const outcomes = new Map(
-      allRuns.map((run) => {
-        const task = run.worked_task_id === null ? null : thingKey("task", String(run.worked_task_id));
-        const boundTo = works.pullRequestOf(run.bound_work);
-        const pullRequest = boundTo === null ? null : thingKey("pull_request", boundTo.id);
-        const beginsTask = task !== null && begins(run, task);
-        const beginsPullRequest = pullRequest !== null && begins(run, pullRequest);
-        const thing = (beginsPullRequest ? things.get(pullRequest) : undefined) ?? (beginsTask ? things.get(task) : undefined);
-        return [String(run.id), { passedFirst: beginsTask ? (passedFirst.get(String(run.worked_task_id)) ?? null) : null, reviews: thing?.attempts ?? null }] as const;
-      }),
-    );
-    const window = this.insightWindow(scope);
-    const runs = this.runsInWindow(window, scope.repo, `r.id, r.host, r.tmb_version, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`).map((run): PromptRun => {
-      const { role, model_id: model } = this.reader.dimensionsOf(run, window.models);
-      return {
-        version: (run.tmb_version as string | null) || null,
-        role: role!,
-        host: (run.host as string | null) || null,
-        model,
-        issueKey: issueKeyOf(run),
-        outputTokens: tokensOf(measuredCost(run))?.output ?? null,
-        durationMs: durationMs(run.started_at, run.ended_at),
-        amount: runAmount(run),
-        ...outcomes.get(String(run.id))!,
-      };
-    });
-    const first = allRuns[0]?.started_at;
-    const branchReviews = this.reviewsInWindow(window, scope.repo, `${REVIEW_WORK} AS bound_work`, WHOLE_BRANCH_REVIEWS);
-    return {
-      minSample: MIN_SAMPLE,
-      notInPullRequest: branchReviews.filter((review) => works.pullRequestOf(review.bound_work) === null).length,
-      amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
-      runs: runs.length,
-      historyFrom: typeof first === "string" ? dayAt(first, scope.tzOffset) : null,
-      hosts: new Set(runs.map((run) => run.host)).size,
-      models: new Set(runs.map((run) => run.model)).size,
-      roles: promptVersionsOf(runs),
-    };
-  }
-
   private stoppedRuns(window: InsightWindow, repo: string | undefined): StoppedRuns {
     const runs = this.runsInWindow(window, repo, "r.id, r.task_id, t.title AS task_title, r.role, r.model, r.requested_model, r.started_at, r.ended_at, r.outcome, r.stop_cause");
     const stopped = runs.filter((run) => run.outcome === STOPPED).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)) || String(b.id).localeCompare(String(a.id)));
@@ -1574,9 +1515,10 @@ export class InsightQueries {
   }
 
   private workIssues(repo: string | undefined): LabelledIssue[] {
+    const spelled = typeSpelling(this.reader);
     return this.reader.allIn(repo, "SELECT i.id, i.title, i.type, i.labels FROM issues i", ISSUE_OR_ITS_TASK_IN_REPO, [], "ORDER BY i.id").map((issue) => {
       const labels = parseJson(issue.labels, []);
-      return { id: String(issue.id), title: String(issue.title), type: (issue.type as string | null) || null, labels: Array.isArray(labels) ? labels.map(String) : [] };
+      return { id: String(issue.id), title: String(issue.title), type: issue.type ? spelled(String(issue.type)) : null, labels: Array.isArray(labels) ? labels.map(String) : [] };
     });
   }
 
@@ -1715,19 +1657,13 @@ export class InsightQueries {
     return { periods: windows.map(({ buckets }) => ({ from: buckets[0]!.from, to: buckets.at(-1)!.to })), ...pivotOf(this.reader.db, runs, pivot) };
   }
 
-  /** How the median of `measure` over the runs the filters keep moved at each tmb version's first run in the period. */
-  insightChangeImpact(scope: InsightScope, measure: PivotMeasure): InsightChangeImpact {
-    const window = this.insightWindow({ ...scope, filters: NO_FILTERS, granularity: "day" });
-    return changeImpactOf(this.reader.db, this.exploredRuns(window, scope.repo, this.issuesById(), workIntents(this.reader.db), this.work.workBindings()), measure, (run) => passesFilters(run.dimensions, scope.filters) && keepsIntents(run.intent === null ? [] : [run.intent], scope.filters.intent));
-  }
-
   /** Every issue, whichever repo it is in, as a run may be for an issue of another repo. */
   private issuesById(): ReadonlyMap<string, LabelledIssue> {
     return new Map(this.workIssues(undefined).map((issue) => [issue.id, issue]));
   }
 
   private exploredRuns(window: InsightWindow, repo: string | undefined, issues: ReadonlyMap<string, LabelledIssue>, intents: WorkIntents, works: WorkBindings): ExploredRun[] {
-    const columns = `r.task_id, r.host, r.tmb_version, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, r.billing, ${RUN_WORK} AS bound_work, vt.id AS reviewed_task_id,
+    const columns = `r.task_id, r.host, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, r.billing, ${RUN_WORK} AS bound_work, vt.id AS reviewed_task_id,
       (SELECT path FROM repos WHERE id = COALESCE(t.repo_id, vt.repo_id, f.repo_id)) AS repo_path`;
     return this.runsInWindow(window, repo, columns).map((run): ExploredRun => {
       const tokens = tokensOf(measuredCost(run));
@@ -1736,7 +1672,6 @@ export class InsightQueries {
       const reviewKind = pullRequest === null ? "unbound_review" : "pull_request_review";
       return {
         day: run.day,
-        startedAt: String(run.started_at),
         dimensions,
         host: (run.host as string | null) || null,
         repo: run.repo_path as string | null,
@@ -1744,7 +1679,6 @@ export class InsightQueries {
         issue: issues.get(String(run.intent_issue_id)) ?? null,
         intent: intents.of({ issue: run.intent_issue_id })[0] ?? null,
         work: run.task_id !== null || run.reviewed_task_id !== null ? "task" : dimensions.role === REVIEWER ? reviewKind : "no_task",
-        version: (run.tmb_version as string | null) || null,
         tokens: tokens && { output: tokens.output, total: allTokens(tokens), cacheRead: tokens.cacheRead },
         durationMs: durationMs(run.started_at, run.ended_at),
         toolCalls: typeof run.tool_calls === "number" ? run.tool_calls : null,

@@ -1,6 +1,6 @@
 // Values in order along one axis, each a point with its interval as a whisker and what it rests on
-// printed under it. The points are joined only where the axis is time: a line between two versions
-// would draw values that no version had. A point on too few rows is hollow and says so.
+// printed under it. The points are joined only where the axis is time: a line between two separate
+// things would draw values that neither had. A point on too few rows is hollow and says so.
 import { scaleLinear } from '@visx/scale';
 import { motion } from 'motion/react';
 import { labelStep } from './ColumnChart.tsx';
@@ -60,21 +60,6 @@ export interface LineChartProps {
   name?: string;
   /** A second line on the same axis, such as the total the points climb to: its value at each point, dashed and with square points. Each point's words say both. */
   against?: { name: string; values: readonly (number | null)[] };
-}
-
-const partsOf = (name: string) => name.split(/(?<=[.-])/);
-
-/** Each name without the start all of them share, cut after the first part that tells them all apart. */
-export function shortNames(names: readonly string[]): string[] {
-  const parts = names.map(partsOf);
-  const longest = Math.max(0, ...parts.map((held) => held.length));
-  let shared = 0;
-  while (names.length > 1 && parts.every((held) => shared < held.length - 1 && held[shared] === parts[0]![shared])) shared += 1;
-  for (let end = shared + 1; end <= longest; end++) {
-    const cut = parts.map((held) => held.slice(shared, end).join('').replace(/[.-]$/, ''));
-    if (new Set(cut).size === new Set(names).size) return cut;
-  }
-  return [...names];
 }
 
 function axisTicks(top: number, steps: readonly number[] | undefined): number[] {

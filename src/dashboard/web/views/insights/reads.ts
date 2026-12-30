@@ -39,7 +39,7 @@ export const granularityChoices = ({ period, compared, today }: Pick<InsightScop
     : GRANULARITY_CHOICES;
 
 /** Every read the page makes over its scope; the compare read, of several periods, is named apart by compareRead. */
-export const INSIGHT_READS = ['summary', 'tokens', 'time', 'quality', 'flow', 'throughput', 'task-tokens', 'tools', 'outcomes', 'checks', 'work-mix', 'models', 'hosts', 'prompts', 'cost', 'explore', 'change-impact', 'filters'] as const;
+export const INSIGHT_READS = ['summary', 'tokens', 'time', 'quality', 'flow', 'throughput', 'task-tokens', 'tools', 'outcomes', 'checks', 'work-mix', 'models', 'hosts', 'cost', 'explore', 'filters'] as const;
 export type InsightName = (typeof INSIGHT_READS)[number];
 
 /** The reads that answer a chart over time, the only ones that take a granularity. */

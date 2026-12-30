@@ -1,6 +1,5 @@
 // The Insights page's Explore section, run as `tmb dashboard` over a prepared record: the pivot by one and two
-// dimensions against values computed here, its refusals, the periods, what each tmb version changed, and both cards on
-// the page, restored from their address.
+// dimensions against values computed here, its refusals, the periods, and the card on the page, restored from its address.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -11,7 +10,7 @@ import { gitRepo } from "../../lib/project.ts";
 import { readApi, renderSteps } from "./api-fixtures.ts";
 import type { RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
-import type { InsightChangeImpact, InsightExplore } from "../../../src/dashboard/answers/index.ts";
+import type { InsightExplore } from "../../../src/dashboard/answers/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,20 +19,19 @@ const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const NOW = Date.now();
 const ago = (days: number, minutes = 0) => new Date(NOW - days * 86_400_000 + minutes * 60_000).toISOString();
 const dayBack = (days: number) => ago(days).slice(0, 10);
-const [OLD, NEW, NEWEST] = ["0.1.0-dev.98.gh1", "0.1.0-dev.398.gh651", "0.1.0-dev.400.gh700"];
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const prUrlOf = (branch: string) => `https://github.com/o/r/pull/${Number(branch.split("/")[1]) + 1}`;
-type Seeded = { role: "worker" | "reviewer"; model: string; output: number | null; days: number; version: string | null; branch: string; labels: string[] };
+type Seeded = { role: "worker" | "reviewer"; model: string; output: number | null; days: number; branch: string; labels: string[] };
 const runs: Seeded[] = [
-  // Twelve per role and model, on the old version ten days ago and the new one three days ago.
+  // Twelve per role and model, half ten days ago and half three days ago.
   ...["claude-opus-5", "gpt-6"].flatMap((model, m) =>
     (["worker", "reviewer"] as const).flatMap((role, r) =>
-      Array.from({ length: 12 }, (_, i): Seeded => ({ role, model, output: (m + 1) * 1000 + r * 100 + i * i, days: i < 6 ? 10 : 3, version: i < 6 ? OLD : NEW, branch: `feat/${i % 8}`, labels: i === 0 ? ["area/engine", "area/dashboard"] : ["area/engine"] })),
+      Array.from({ length: 12 }, (_, i): Seeded => ({ role, model, output: (m + 1) * 1000 + r * 100 + i * i, days: i < 6 ? 10 : 3, branch: `feat/${i % 8}`, labels: i === 0 ? ["area/engine", "area/dashboard"] : ["area/engine"] })),
     ),
   ),
-  { role: "worker", model: "gpt-6", output: null, days: 2, version: NEWEST, branch: "feat/0", labels: [] },
-  { role: "worker", model: "gpt-6", output: 7, days: 2, version: null, branch: "feat/0", labels: [] },
+  { role: "worker", model: "gpt-6", output: null, days: 2, branch: "feat/0", labels: [] },
+  { role: "worker", model: "gpt-6", output: 7, days: 2, branch: "feat/0", labels: [] },
 ];
 
 let scratch: string;
@@ -45,7 +43,6 @@ beforeAll(async () => {
   const opened = openProjectStore(scratch, { create: true });
   if (!opened.ok) throw opened.error;
   const store = opened.store;
-  const ids: string[] = [];
   try {
     const branches = new Map([...new Set(runs.map(({ branch }) => branch))].map((name) => [name, store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT })]));
     for (const [name, id] of branches) store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: prUrlOf(name), prHeadCommit: COMMIT });
@@ -61,14 +58,11 @@ beforeAll(async () => {
         ...(output === null ? {} : { cost: [{ model, inputTokens: 1, outputTokens: output, cacheReadTokens: 10, cacheWriteTokens: 0 }] }),
         usage: { usageSource: output === null ? "not_measured" : "transcript", toolCalls: 2 },
       });
-      ids.push(id);
     }
   } finally {
     store.close();
   }
-  // tmb records its own version on each run, so these are written past it.
   const db = new Database(projectDbPath(scratch));
-  for (const [i, { version }] of runs.entries()) db.run("UPDATE runs SET tmb_version = ? WHERE id = ?", [version, ids[i]!]);
   db.run("UPDATE runs SET provider = iif(model = 'gpt-6', 'openai', 'openrouter')");
   db.run("UPDATE models SET family = iif(id = 'gpt-6', 'Mistral', 'Llama'), model = iif(id = 'gpt-6', NULL, 'Scout')");
   db.close();
@@ -82,7 +76,6 @@ afterAll(() => {
 
 const urlOf = (route: string) => new URL(`api/insights/${route}`, dashboard.url);
 const pivot = (query: string) => readApi<InsightExplore>(urlOf(`explore?${query}`));
-const impact = (query: string) => readApi<InsightChangeImpact>(urlOf(`change-impact?${query}`));
 const outputs = (keeps: (run: Seeded) => boolean) => runs.filter(keeps).flatMap(({ output }) => output ?? []).sort((a, b) => a - b);
 const nearestRank = (values: number[], percent: number) => values[Math.max(1, Math.ceil((percent / 100) * values.length)) - 1]!;
 
@@ -163,38 +156,14 @@ describe("the pivot read", () => {
   });
 });
 
-describe("the change impact read", () => {
-  test("a version has the medians before and from its first run on, their ratio and both run counts", async () => {
-    const { versions } = await impact("pivot_measure=outputTokens");
-    expect(versions.map(({ version }) => version)).toEqual([OLD, NEW, NEWEST]);
-    const before = outputs((run) => run.days === 10);
-    const after = outputs((run) => run.days < 10);
-    const sides = [nearestRank(before, 50), nearestRank(after, 50)] as const;
-    expect(versions[1]).toMatchObject({ before: { median: sides[0], runs: before.length }, after: { median: sides[1], runs: after.length }, ratio: sides[1] / sides[0] });
-  });
-
-  test("too few runs on either side leave no ratio, and a filter keeps the moment a version came in", async () => {
-    const { versions } = await impact("");
-    expect(versions[0]).toMatchObject({ before: { median: null, runs: 0 }, ratio: null });
-    expect(versions[2]).toMatchObject({ before: { runs: 48 }, after: { runs: 1 }, ratio: null });
-    const filtered = await impact("role=reviewer&model_id=gpt-6");
-    expect(filtered.versions.map(({ firstRunAt }) => firstRunAt)).toEqual(versions.map(({ firstRunAt }) => firstRunAt));
-    expect(filtered.versions[1]).toMatchObject({ before: { runs: 6 }, after: { runs: 6 }, ratio: null });
-  });
-
-  test("a measure not on the list is refused with 400", async () => {
-    expect((await fetch(urlOf("change-impact?pivot_measure=nothing"))).status).toBe(400);
-  });
-});
-
 describe("the page", () => {
-  const [PIVOT, IMPACT] = ['[data-insights-card="pivot"]', '[data-insights-card="change-impact"]'] as const;
+  const PIVOT = '[data-insights-card="pivot"]';
   const render = (steps: RenderStep[]) => renderSteps(dashboard.url, steps, [], { TZ: "UTC" });
 
   test("an address restores its pivot, and a choice in the menu changes the address", () => {
     const hash = "#/insights/explore?pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model_id&pivot_split=role";
     const [open, table, picked] = render([
-      { hash, texts: ["Median output tokens by model ID and role"], selectors: [`${PIVOT} h3`, `${PIVOT} table`, `${PIVOT} [aria-label="Legend"] li`, `${IMPACT} tbody tr`, '[data-tour="menu-Pivot"]', '[data-tour="menu-Measure"]'] },
+      { hash, texts: ["Median output tokens by model ID and role"], selectors: [`${PIVOT} h3`, `${PIVOT} table`, `${PIVOT} [aria-label="Legend"] li`, '[data-tour="menu-Pivot"]', '[data-tour="menu-Measure"]'] },
       { hash, texts: ["Runs with a value"], press: [`${PIVOT} [data-action="toggle-view"]`], selectors: [`${PIVOT} tbody tr`, `${PIVOT} [data-bar]`] },
       { hash, texts: ["Average output tokens by model ID and role"], press: ['[data-tour="menu-Pivot"]', '[data-setting="pivot-aggregate"] button', '[data-setting="pivot-aggregate"] .tmb-settings-menu-item:nth-of-type(2)'] },
     ]);
@@ -207,7 +176,6 @@ describe("the page", () => {
     expect(rows).toHaveLength(4);
     expect(rows[0]).toMatch(/^gpt-6reviewer2125\d*1212$/);
     expect(open!.found[`${PIVOT} [aria-label="Legend"] li`]).toEqual(["reviewer", "worker"]);
-    expect(open!.found[`${IMPACT} tbody tr`]!.map((row) => /too few to compare$|×$/.exec(row)?.[0])).toEqual(["too few to compare", "×", "too few to compare"]);
     expect(picked!.hash).toContain("pivot_aggregate=average");
     expect(picked!.hash).toContain("pivot_split=role");
   });
@@ -216,6 +184,6 @@ describe("the page", () => {
     const [step] = render([{ hash: `#/insights/explore?compare=1&from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&pivot_group=model_id`, texts: ["Period 2 runs with a value"], press: [`${PIVOT} [data-action="toggle-view"]`], selectors: [`${PIVOT} [aria-label="Legend"] li`, `${PIVOT} th`, "[data-period-line]"] }]);
     expect(step!.found[`${PIVOT} [aria-label="Legend"] li`]!.map((entry) => entry.split(",")[0])).toEqual(["Period 1 (baseline)", "Period 2"]);
     expect(step!.found[`${PIVOT} th`]).toEqual(["Model ID", ...["Period 1", "Period 2"].flatMap((period) => [`${period} median output tokens`, `${period} runs with a value`, `${period} runs`])]);
-    expect(step!.found["[data-period-line]"]![0]).toStartWith("The pivot compares the two periods; change impact shows Period 2:");
+    expect(step!.found["[data-period-line]"]![0]).toBe("The pivot compares the two periods, days in your time zone and weeks from Monday.");
   });
 });

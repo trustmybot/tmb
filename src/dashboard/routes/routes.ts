@@ -10,7 +10,7 @@ import { createMilestone, editMilestone, setMilestoneState } from "../../engine/
 import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { gitUserName, machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -235,7 +235,6 @@ export class DashboardRoutes {
         const scope = this.insightScopeOf(req);
         return q.insights.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
       }),
-      "/api/insights/change-impact": this.read((req) => q.insights.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
       "/api/insights/hosts": this.read((req) => q.insights.insightHosts(this.insightScopeOf(req))),
       "/api/insights/cost": this.read((req) => q.insights.insightCost(this.insightScopeOf(req))),
       "/api/insights/summary": this.read((req) => {
@@ -243,7 +242,6 @@ export class DashboardRoutes {
         const compared = this.namedComparedWith(req, scope.tzOffset);
         return refreshed(() => q.insights.insightSummary(this.context.projectDir, scope, compared));
       }),
-      "/api/insights/prompts": this.read((req) => q.insights.insightPrompts(this.insightScopeOf(req))),
       "/api/insights/filters": this.read((req) => q.insights.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const scope = this.insightScopeOf(req);

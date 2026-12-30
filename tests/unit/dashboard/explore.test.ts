@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { parsePivot, PIVOT_AGGREGATES, PIVOT_DIMENSIONS, PIVOT_MEASURES } from "../../../src/dashboard/record/index.ts";
-import type { InsightChangeImpact, InsightExplore, Pivot, PivotCell } from "../../../src/dashboard/web/api/index.ts";
+import type { InsightExplore, Pivot, PivotCell } from "../../../src/dashboard/web/api/index.ts";
 import { unpriced } from "./usage-amounts.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -101,22 +101,5 @@ describe("the pivot's card", () => {
     expect(explore.pivotModel(read({ cells: [], amount: unpriced(0) })).empty).toBe(true);
     expect(explore.pivotModel(read({ cells: [cell({ value: null, measured: 0 })] }))).toMatchObject({ empty: true, emptyText: "No run in this period has a value for output tokens" });
     expect(explore.pivotModel(read({ pivot: { ...BY_MODEL, measure: "amount" }, cells: [cell({ value: null, measured: 0 })] }))).toMatchObject({ empty: true, emptyText: "No amount to show: nothing here has a price" });
-  });
-});
-
-describe("the change impact card", () => {
-  const impact = (given: Partial<InsightChangeImpact>): InsightChangeImpact => ({ measure: "outputTokens", minSample: 10, runs: 24, amount: unpriced(24), versions: [], ...given });
-  const version = (before: number, after: number, ratio: number | null) => ({ version: "0.2.0", firstRunAt: "2026-12-10T12:00:00.000Z", before: { median: 1000, runs: before }, after: { median: 1500, runs: after }, ratio });
-
-  test("a version's ratio is written with two decimals, and on fewer than ten runs on a side as too few to compare", () => {
-    const held = [version(12, 12, 1.5), version(9, 12, null), version(12, 12, null)];
-    const model = explore.impactModel(impact({ versions: held }));
-    expect(model.empty).toBe(false);
-    expect(held.map(model.ratioOf)).toEqual(["1.50×", "too few to compare", "no ratio from a median of 0"]);
-  });
-
-  test("a record without versions, and a run count, draw nothing and say why", () => {
-    expect(explore.impactModel(impact({}))).toMatchObject({ empty: true, emptyText: "The record holds no tmb version for these runs" });
-    expect(explore.impactModel(impact({ measure: "runs", versions: [version(12, 12, 1)] }))).toMatchObject({ empty: true, emptyText: "A run count has no median per run. Choose another measure." });
   });
 });

@@ -1,9 +1,8 @@
-// The Insights page's Explore section: the pivot a reader builds from the agent runs, and how a measure's
-// median moved at each tmb version's first run. The names a request may give are the keys of the lists here, and SQL
-// aggregates the values: a request's own text never reaches a query.
+// The Insights page's Explore section: the pivot a reader builds from the agent runs. The names a request may
+// give are the keys of the lists here, and SQL aggregates the values: a request's own text never reaches a query.
 import type { Database } from "bun:sqlite";
-import type { ImpactSide, InsightChangeImpact, Intent, Pivot, PivotAggregate, PivotBar, PivotCell, PivotDimension, PivotMeasure, PivotPullRequest, PivotResult, VersionImpact } from "../answers/index.ts";
-import { amountValues, DEFAULT_LABEL_GROUP, type DimensionValues, MIN_SAMPLE, mondayOf, PERCENTILE_FLOOR, PeriodError, byVersion, usageAmountOf, useOfRun, type LabelledIssue, labelGroupOf } from "./insights.ts";
+import type { Intent, Pivot, PivotAggregate, PivotBar, PivotCell, PivotDimension, PivotMeasure, PivotPullRequest, PivotResult } from "../answers/index.ts";
+import { amountValues, DEFAULT_LABEL_GROUP, type DimensionValues, MIN_SAMPLE, mondayOf, PERCENTILE_FLOOR, PeriodError, usageAmountOf, useOfRun, type LabelledIssue, labelGroupOf } from "./insights.ts";
 import type { HeldAmount } from "./amounts.ts";
 
 /** What a run of the pivot was for: a task, its review included, a review of a whole pull request or of work in none yet, or neither. */
@@ -13,7 +12,6 @@ export type RunWork = "task" | "pull_request_review" | "unbound_review" | "no_ta
 export type ExploredRun = {
   /** The local day it started on. */
   day: string;
-  startedAt: string;
   dimensions: DimensionValues;
   host: string | null;
   repo: string | null;
@@ -22,7 +20,6 @@ export type ExploredRun = {
   issue: LabelledIssue | null;
   intent: Intent | null;
   work: RunWork;
-  version: string | null;
   tokens: { output: number; total: number; cacheRead: number } | null;
   durationMs: number | null;
   toolCalls: number | null;
@@ -84,14 +81,12 @@ function oneOf<T extends string>(params: URLSearchParams, name: string, allowed:
   return named;
 }
 
-export const parsePivotMeasure = (params: URLSearchParams): PivotMeasure => oneOf(params, "pivot_measure", PIVOT_MEASURES) ?? DEFAULT_PIVOT.measure;
-
 /**
  * The pivot the parameters name, each part left out taking its default. Throws PeriodError for a name that is in no
  * list and for one dimension given twice. A run counts once, so a run count is a count whatever aggregate is named.
  */
 export function parsePivot(params: URLSearchParams): Pivot {
-  const measure = parsePivotMeasure(params);
+  const measure = oneOf(params, "pivot_measure", PIVOT_MEASURES) ?? DEFAULT_PIVOT.measure;
   const aggregate = oneOf(params, "pivot_aggregate", PIVOT_AGGREGATES) ?? DEFAULT_PIVOT.aggregate;
   const group = oneOf(params, "pivot_group", PIVOT_DIMENSIONS) ?? DEFAULT_PIVOT.group;
   const split = oneOf(params, "pivot_split", PIVOT_DIMENSIONS);
@@ -158,44 +153,5 @@ export function pivotOf(db: Database, periods: ReadonlyArray<readonly ExploredRu
     splits,
     cells,
     bars,
-  };
-}
-
-const IMPACT_SQL = `
-  WITH held AS (
-    SELECT json_extract(value, '$.at') AS at, json_extract(value, '$.version') AS version, json_extract(value, '$.value') AS value FROM json_each(?1)
-  ), versions AS (
-    SELECT version, min(at) AS first FROM held WHERE version IS NOT NULL GROUP BY version
-  ), sides AS (
-    SELECT v.version, v.first, h.at >= v.first AS after, h.value FROM versions v LEFT JOIN held h ON h.value IS NOT NULL
-  ), ranked AS (
-    SELECT *, row_number() OVER (side ORDER BY value) AS place, count(value) OVER side AS measured FROM sides WINDOW side AS (PARTITION BY version, after)
-  )
-  SELECT version, first, after, count(value) AS runs, ${MEDIAN} AS median FROM ranked GROUP BY version, after`;
-
-/**
- * Each tmb version the runs record, oldest first: the measure's median before its first run and from it on, over the
- * runs `keeps` holds. The first run is any run's, so a filter never moves the moment a version came in.
- */
-export function changeImpactOf(db: Database, runs: readonly ExploredRun[], measure: PivotMeasure, keeps: (run: ExploredRun) => boolean): InsightChangeImpact {
-  const kept = runs.filter(keeps);
-  const valueOf = new Map(measuresOf(kept, measure).map((value, i) => [kept[i]!, value]));
-  const held = runs.map((run) => ({ at: Date.parse(run.startedAt), version: run.version, value: valueOf.get(run) ?? null }));
-  const rows = db.query(IMPACT_SQL).all(JSON.stringify(held)) as Array<{ version: string; first: number; after: number | null; runs: number; median: number | null }>;
-  const versions = [...Map.groupBy(rows, (row) => row.version)].map(([version, sides]): VersionImpact => {
-    const sideOf = (after: number): ImpactSide => {
-      const side = sides.find((row) => row.after === after);
-      return { median: side?.median ?? null, runs: side?.runs ?? 0 };
-    };
-    const [before, after] = [sideOf(0), sideOf(1)];
-    const compared = before.runs >= MIN_SAMPLE && after.runs >= MIN_SAMPLE && before.median !== 0;
-    return { version, firstRunAt: new Date(sides[0]!.first).toISOString(), before, after, ratio: compared ? after.median! / before.median! : null };
-  });
-  return {
-    measure,
-    minSample: MIN_SAMPLE,
-    runs: kept.length,
-    amount: usageAmountOf(kept.map((run) => useOfRun(run.amount))),
-    versions: versions.sort((a, b) => byVersion(a.version, b.version)),
   };
 }

@@ -53,11 +53,14 @@ export const ISSUE_TABS: TabField = { key: 'state', label: 'State', icon: IssueO
 /** The assignees the list starts on when an account is selected: its login as the rows spell it, since logins ignore case. */
 const startingAssignees = (rows: readonly Row[], account: string): readonly string[] => [loginAsSpelled(rows.flatMap(listValues('assignees')), account)];
 
+/** An issue's type in the one spelling the record's reads count it by, whatever the case it is stored in. */
+const typeOf = textValues('type_spelled');
+
 /** The filters, in the order their buttons stand. */
-const issueFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
+export const issueFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
   { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status', mark: statusMark(rows) },
   { key: 'priority', label: 'Priority', icon: PriorityIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority', mark: priorityMark },
-  { key: 'type', label: 'Type', icon: OTHER_TYPE_ICON, values: textValues('type'), noneLabel: 'No type', mark: typeMark },
+  { key: 'type', label: 'Type', icon: OTHER_TYPE_ICON, values: typeOf, valueNamed: (named) => rows.flatMap(typeOf).find((type) => type.toLowerCase() === named.toLowerCase()) ?? named, noneLabel: 'No type', mark: typeMark },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone', mark: milestoneMark },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
   { ...AUTHOR_FIELD, mark: authorMark },

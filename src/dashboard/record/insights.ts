@@ -4,7 +4,7 @@
 import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, UNKNOWN_GROUP } from "../../engine/index.ts";
-import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, ClosesPerDay, CompareMeasure, DurationSpread, Granularity, HostsMix, Interval, InsightTools, IntervalValue, Listed, MeasureChange, MeasureSummary, ModelChange, ModelGroup, ModelMeasures, ModelsMix, PerIssue, PromptMeasure, PromptRole, PromptValue, PromptVersion, RoleTokens, RunHours, RunShare, SessionsLeftOut, Spread, SpreadBucket, SummaryMeasure, TimeBucket, TimedRun, UsageAmount, WithTally, WorkMix, WorkName, WorkTally } from "../answers/index.ts";
+import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, ClosesPerDay, CompareMeasure, DurationSpread, Granularity, HostsMix, Interval, InsightTools, IntervalValue, Listed, MeasureChange, MeasureSummary, ModelChange, ModelGroup, ModelMeasures, ModelsMix, PerIssue, RoleTokens, RunHours, RunShare, SessionsLeftOut, Spread, SpreadBucket, SummaryMeasure, TimeBucket, TimedRun, UsageAmount, WithTally, WorkMix, WorkName, WorkTally } from "../answers/index.ts";
 import { type HeldAmount, isEstimate, taskAmountOf } from "./amounts.ts";
 import { DAY_MS, MINUTE_MS } from "../../engine/index.ts";
 
@@ -1005,81 +1005,6 @@ export function modelChangesOf(before: readonly ModelRun[], afters: ReadonlyArra
   });
   models.sort(([a], [b]) => a!.role.localeCompare(b!.role) || byNameNoneLast(a!.host, b!.host) || b!.after.basis - a!.after.basis || a!.slot - b!.slot);
   return afters.map((_, i) => models.map((changes) => changes[i]!));
-}
-
-/** What the Prompts tab measures of a tmb version, and which way each gets better. */
-export const PROMPT_MEASURES = {
-  firstPassRate: { unit: "rate", better: "higher" },
-  outputTokens: { unit: "tokens", better: "none" },
-  amount: { unit: "amount", better: "none" },
-  durationMs: { unit: "duration", better: "lower" },
-  reviews: { unit: "count", better: "lower" },
-} as const satisfies Record<PromptMeasure, Pick<CompareMeasure, "unit" | "better">>;
-
-/**
- * A run as the prompts read counts it, with the tmb version it ran on. `passedFirst` holds whether
- * the task's first check run passed, and `reviews` how many reviews its pull request or task took until
- * the first pass, each on the role's first run on that work alone, so that work counts once per
- * role, under the version that began it.
- */
-export type PromptRun = { version: string | null; role: string; host: string | null; model: string | null; issueKey: string; outputTokens: number | null; durationMs: number | null; amount: HeldAmount | null; passedFirst: boolean | null; reviews: number | null };
-
-/** Whether a version is a semantic version, which has a place in the order of versions. */
-export function isOrderedVersion(version: string | null): version is string {
-  if (version === null) return false;
-  try {
-    return Bun.semver.order(version, version) === 0;
-  } catch {
-    return false;
-  }
-}
-
-/** The order of versions: semantic versions oldest first, then the names that are none, then no version. */
-export function byVersion(a: string | null, b: string | null): number {
-  const ordered = [isOrderedVersion(a), isOrderedVersion(b)];
-  if (ordered[0] !== ordered[1]) return ordered[0] ? -1 : 1;
-  return (ordered[0] ? Bun.semver.order(a!, b!) : 0) || byNameNoneLast(a, b);
-}
-
-/** The runs of each role by the tmb version they ran on, in version order. */
-export function promptVersionsOf(runs: readonly PromptRun[]): PromptRole[] {
-  type Values = Record<PromptMeasure, IntervalValue> & { amount: AmountValue };
-  const valuesOf = (held: readonly PromptRun[]): Values => {
-    const checked = held.filter((run) => run.passedFirst !== null);
-    return {
-      firstPassRate: rateValue(checked.filter((run) => run.passedFirst).length, checked.length),
-      outputTokens: medianValue(issueValues(held, "outputTokens")),
-      amount: medianAmount(held),
-      durationMs: medianValue(issueValues(held, "durationMs")),
-      reviews: meanValue(issueValues(held, "reviews")),
-    };
-  };
-  return [...Map.groupBy(runs, (run) => run.role)]
-    .map(([role, ofRole]) => {
-      let previous: Values | null = null;
-      const versions = [...Map.groupBy(ofRole, (run) => run.version)]
-        .sort(([a], [b]) => byVersion(a, b))
-        .map(([version, held]): PromptVersion => {
-          const values = valuesOf(held);
-          const before = isOrderedVersion(version) ? previous : null;
-          previous = values;
-          const valueOf = (measure: Exclude<PromptMeasure, "amount">): PromptValue => ({ ...values[measure], change: before === null ? null : clearChange(PROMPT_MEASURES[measure], before[measure], values[measure]) });
-          return {
-            version,
-            ordered: isOrderedVersion(version),
-            runs: held.length,
-            hosts: [...new Set(held.map((run) => run.host))].sort(byNameNoneLast),
-            models: [...new Set(held.map((run) => run.model))].sort(byNameNoneLast),
-            firstPassRate: valueOf("firstPassRate"),
-            outputTokens: valueOf("outputTokens"),
-            amount: { ...values.amount, change: before === null ? null : amountChange(before.amount, values.amount) },
-            durationMs: valueOf("durationMs"),
-            reviews: valueOf("reviews"),
-          };
-        });
-      return { role, runs: ofRole.length, versions };
-    })
-    .sort((a, b) => a.role.localeCompare(b.role));
 }
 
 /** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */

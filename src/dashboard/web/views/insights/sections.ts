@@ -1,6 +1,6 @@
 // The Insights page's sections, each at an address of its own, with its icon and the cards it
 // holds. A card stands on exactly one section.
-import { CommandPaletteIcon, CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, TableIcon, WorkflowIcon } from '@primer/octicons-react';
+import { CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, TableIcon, WorkflowIcon } from '@primer/octicons-react';
 import { CircleDollarSign } from 'lucide-react';
 
 export const INSIGHT_SECTIONS = [
@@ -17,14 +17,13 @@ export const INSIGHT_SECTIONS = [
     cards: ['cost-per-million', 'task-tokens-amount', 'usage-over-time', 'amount-per-task', 'amount-per-pull-request', 'rework-amount', 'role-amount'],
   },
   { key: 'hosts', title: 'Hosts', icon: ServerIcon, cards: ['host-share', 'host-tokens', 'host-durations', 'host-pass-rate'] },
-  { key: 'prompts', title: 'Prompts', icon: CommandPaletteIcon, cards: ['prompt-pass-rate', 'prompt-tokens', 'prompt-durations', 'prompt-reviews'] },
   {
     key: 'quality',
     title: 'Quality', icon: ShieldCheckIcon,
     cards: ['first-checks', 'rework-rates', 'remote-failures', 'reopen-causes', 'task-runs', 'rerun-tasks', 'review-failures', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
   },
   { key: 'flow', title: 'Flow', icon: WorkflowIcon, cards: ['closed-tasks', 'backlog', 'status-today', 'burn-up', 'closes-per-day', 'run-hours', 'slowest-checks', 'lead-time', 'waiting'] },
-  { key: 'explore', title: 'Explore', icon: TableIcon, cards: ['pivot', 'change-impact'] },
+  { key: 'explore', title: 'Explore', icon: TableIcon, cards: ['pivot'] },
 ] as const;
 
 /** The cards only Compare Periods shows. */
@@ -37,7 +36,7 @@ export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
 export type InsightSectionKey = InsightSection['key'];
 export type InsightCardKey = InsightSection['cards'][number];
 
-/** The first card of each section the page had before it was split, by the key an older link names it with. */
+/** The card an older link opens by a key no card has now: the first of each section the page had before it was split, and what stands for a card since removed. */
 export const OLD_SECTION_CARD: Readonly<Record<string, InsightCardKey>> = {
   tokens: 'output-tokens',
   time: 'run-duration',
@@ -47,6 +46,7 @@ export const OLD_SECTION_CARD: Readonly<Record<string, InsightCardKey>> = {
   quality: 'first-checks',
   flow: 'lead-time',
   checks: 'slowest-checks',
+  'change-impact': 'pivot',
 };
 
 const holds = (section: InsightSection, card: string) => (section.cards as readonly string[]).includes(card);
@@ -54,7 +54,7 @@ const holds = (section: InsightSection, card: string) => (section.cards as reado
 /** The section that holds `card`. */
 export const sectionOfCard = (card: InsightCardKey): InsightSection => INSIGHT_SECTIONS.find((s) => holds(s, card))!;
 
-/** The card the address's `section` parameter names, by its own key or by an old section's; null for neither. */
+/** The card the address's `section` parameter names, by its own key or by an old one; null for neither. */
 export function linkedCard(param: string | null): InsightCardKey | null {
   if (param === null) return null;
   if (INSIGHT_SECTIONS.some((s) => holds(s, param))) return param as InsightCardKey;

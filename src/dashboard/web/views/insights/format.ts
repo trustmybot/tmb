@@ -7,9 +7,6 @@ import { clockHour, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 
 export { exactCount, shortCount };
 
-/** Round times on a clock, for the axis of a duration. */
-export const ROUND_DURATIONS = [1, 5, 15, 30].map((n) => n * SECOND_MS).concat([1, 2, 5, 10, 15, 30].map((n) => n * MINUTE_MS), [1, 2, 5, 10, 24, 100, 1000].map((n) => n * HOUR_MS));
-
 /** A duration in words: "1 h 5 min", "5 min 20 s", "42 s", "350 ms". */
 export function durationWords(ms: number): string {
   if (ms < SECOND_MS) return `${Math.round(ms)} ms`;

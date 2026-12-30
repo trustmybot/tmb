@@ -1,6 +1,6 @@
 // Explore: the pivot the address names, and its reads' answers as the chart, the table and the words the page
 // shows. The reads aggregate and compare; these only name and lay out.
-import type { BasisWords, ImpactSide, InsightChangeImpact, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount, VersionImpact } from '../../api/index.ts';
+import type { BasisWords, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount } from '../../api/index.ts';
 import { intentName, modelValueName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
 import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
@@ -258,39 +258,6 @@ function pivotTable({ group, split, ...rest }: Pivot, periods: readonly Days[], 
     columns: [PIVOT_DIMENSION_WORDS[group], ...(split === null ? [] : [PIVOT_DIMENSION_WORDS[split]]), ...periods.flatMap((_, place) => headers(place))],
     rows: rows.map((row) => [nameOf(group, row.group), ...(split === null ? [] : [nameOf(split, row.split)]), ...row.cells.flatMap((held): Cell[] => (held === undefined ? ['', '', ''] : [held.value === null && held.measured > 0 ? TOO_FEW : written(held.value), held.measured, held.runs]))]),
   });
-}
-
-export interface ImpactModel extends CardModel {
-  versions: VersionImpact[];
-  medianOf: (side: ImpactSide) => string;
-  sideBasis: (side: ImpactSide) => string;
-  ratioOf: (version: VersionImpact) => string;
-}
-
-export function impactModel(read: InsightChangeImpact): ImpactModel {
-  const { measure, minSample, versions } = read;
-  const { basis, label } = PIVOT_MEASURE_WORDS[measure];
-  const { format, cell } = valueFormat(measure, read.amount);
-  const medianOf = ({ median }: ImpactSide) => (median === null ? 'no runs' : format(median));
-  const ratioOf = ({ before, after, ratio }: VersionImpact) => {
-    if (before.runs < minSample || after.runs < minSample) return TOO_FEW;
-    return ratio === null ? 'no ratio from a median of 0' : `${ratio.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
-  };
-  const emptyText = measure === 'runs' ? 'A run count has no median per run. Choose another measure.' : read.runs > 0 && versions.length === 0 ? 'The record holds no tmb version for these runs' : undefined;
-  return {
-    versions,
-    medianOf,
-    sideBasis: ({ runs }) => sampleWords(runs, basis, minSample),
-    ratioOf,
-    label: `Median ${lowered(label)} before and after each tmb version`,
-    table: {
-      columns: ['tmb version', 'First run', 'Median before', 'Runs before', 'Median after', 'Runs after', 'After ÷ before'],
-      rows: versions.map((held) => [held.version, held.firstRunAt, cell(held.before.median), held.before.runs, cell(held.after.median), held.after.runs, held.ratio ?? ratioOf(held)]),
-    },
-    ...(measure === 'amount' ? amountState(read.amount, minSample) : {}),
-    basis: sampleWords(read.runs, RUNS, minSample),
-    ...(emptyText !== undefined || read.runs === 0 ? { empty: true, emptyText } : { empty: measure === 'amount' && read.amount.totals.length !== 1 }),
-  };
 }
 
 /** The local day of an instant, in words. */

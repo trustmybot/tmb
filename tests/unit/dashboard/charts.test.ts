@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, ScatterPlot, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { figureColumns, sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
 const { shiftInside, textWidth } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
@@ -429,13 +429,6 @@ describe("LineChart", () => {
     expect(markup).toContain('data-count="runs"');
     expect(markup).not.toContain('data-count="tokens"');
     expect(markup).not.toContain(">tokens<");
-  });
-
-  test("a version is shortened to the part that tells it from the others", () => {
-    expect(shortNames(["0.1.0-dev.398.gh651", "0.1.0-dev.467.gh869"])).toEqual(["398", "467"]);
-    expect(shortNames(["1.0.0", "1.0.0-dev.3"])).toEqual(["0", "0-dev"]);
-    expect(shortNames(["0.1.0"])).toEqual(["0"]);
-    expect(shortNames([])).toEqual([]);
   });
 });
 
