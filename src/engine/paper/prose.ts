@@ -86,9 +86,11 @@ function clauseOf(number: InlineNumber, text: string, delimiters: readonly numbe
 /** The operand label each number states: by written order in a "respectively" sentence, else from the number's own clause. */
 function numberLabels(text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): Map<InlineNumber, LabelSpan> {
   const labels = new Map<InlineNumber, LabelSpan>();
-  if (RESPECTIVELY.test(text)) {
+  const respectively = RESPECTIVELY.exec(text);
+  if (respectively) {
+    const precedingNumbers = numbers.filter((number) => numberEnd(number) <= respectively.index);
     const ordered = [...spans].sort((a, b) => a.start - b.start);
-    if (ordered.length === numbers.length) numbers.forEach((number, nth) => labels.set(number, ordered[nth]!));
+    if (ordered.length === precedingNumbers.length) precedingNumbers.forEach((number, nth) => labels.set(number, ordered[nth]!));
     return labels;
   }
   const delimiters = clauseDelimiters(text, numbers, spans);

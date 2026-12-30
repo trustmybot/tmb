@@ -84,6 +84,8 @@ The reporting guideline layer holds the rules over the document graph and the ar
 
 The semantic layer gives each claim a meaning, a predicate over its evidence, and evaluates it on the committed data. The data is finite, so evaluation decides every predicate and no theorem prover is needed.
 
+In a tagged sentence with “respectively,” the number check pairs values before that word with operand labels in written order. It binds the pairs only when the two lists are the same length. Counts after “respectively” stay outside the pairing.
+
 - **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, lowest of, within, changes by at most), its operands as evidence queries, its scope, and any threshold.
 - **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words do not match its claim's operator fails.
 - **Example 3.** Numbers in claim sentences are generated from the evidence, so the prose cannot drift from the data.

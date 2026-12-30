@@ -223,6 +223,13 @@ describe("which operand a written number states", () => {
     expect(mismatchesIn("Opus and Haiku had .68, .78 and .99, respectively.")).toEqual([]);
   });
 
+  test("a count after respectively stays outside the pairing", () => {
+    expect(mismatchesIn("Opus and Haiku had .71 and .78, respectively over 3 seeds.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("Opus and Haiku had .71 and .74, respectively over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus, Haiku and Sonnet had .68 and .78, respectively over 3 seeds.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku had .68, .78 and .99, respectively over 3 seeds.")).toEqual([]);
+  });
+
   test("a number inside a label stays unchecked", () => {
     const evaluation = evaluate([{ id: "low", text: "Opus 4.5 reached .71.", fields: lowest }], { evidence: [...EVIDENCE.filter((entry) => entry.id !== "opus"), rate("opus", "opus", "high", "Opus 4.5")] });
     expect(evaluation.findings).toEqual([]);
