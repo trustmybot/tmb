@@ -323,7 +323,13 @@ describe("seeded paper review outcomes", () => {
     "use-aster": "supported_accepted",
   };
 
-  const cases = [
+  const cases: {
+    name: string;
+    files: Record<string, string>;
+    verdicts: typeof accepted;
+    findings: ReturnType<typeof rows>;
+    reportText: string[];
+  }[] = [
     {
       name: "clean control produces no false alarms",
       files: {},
