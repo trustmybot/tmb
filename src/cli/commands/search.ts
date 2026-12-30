@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { baseBranchOf, baseCommit, baseLayerState, cleanMessageOf, type CodeSearchAnswer, graphDbPath, graphProblem, HandlerError, hasOlderSchema, noGraph, repoOf, resolveRepo, runningName, SEARCHED_KINDS, type SearchedKind, searchWhole, type ShownHit } from "../../engine/index.ts";
 import { count, HUMAN, listed, type Output, ParsedCommand, parseWithJson, UsageError, words } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
-import { asTyped, inRecord, JSON_NOTE, type OpenedRecord, type RecordContext } from "./record.ts";
+import { asTyped, displayTitle, inRecord, JSON_NOTE, type OpenedRecord, type RecordContext } from "./record.ts";
 
 const TYPES = [...SEARCHED_KINDS, "issue"] as const;
 type SearchType = (typeof TYPES)[number];
@@ -132,14 +132,19 @@ function codeLine(hit: NonNullable<CodeSearchAnswer["code"]>[number]): string {
 }
 
 function formatHits(hits: ShownHit[]): string {
-  // A doc names no issue, so its own id leads its line; a pull request's comment or review with no issue is led by its pull request, which `tmb issue show` reads.
-  return hits.map((hit) => `${hit.issueId ?? ("pullRequestId" in hit ? hit.pullRequestId : hit.id)}  ${hit.state.padEnd(6)}  ${hitTitle(hit)}${hit.more === 0 ? "" : `  (+${hit.more} more)`}\n  ${hit.kind === "issue" ? "" : `${hit.kind} ${hit.id}: `}${hitText(hit)}`).join("\n");
+  return hits.map((hit) => {
+    const reference = "ref" in hit && hit.ref !== null ? `  ${hit.ref}` : "";
+    const link = hit.textWithheld === undefined && hit.url ? `  ${hit.url}` : "";
+    const more = hit.more === 0 ? "" : `  (+${hit.more} more)`;
+    const kind = hit.kind === "issue" ? "" : `${hit.kind.replaceAll("_", " ")}: `;
+    return `${hitTitle(hit)}  ${hit.state}${reference}${link}${more}\n  ${kind}${hitText(hit)}`;
+  }).join("\n");
 }
 
 /** The title of what a hit names; for a stranger's issue, who wrote it and that it is left out. */
 function hitTitle(hit: ShownHit): string {
   if (hit.issueWriter !== undefined) return leftOut("title", hit.issueWriter, hit.issueWriter.remoteUrl);
-  return hit.kind === "issue" && hit.textWithheld !== undefined ? leftOut("title", hit, hit.remoteUrl) : hit.title;
+  return hit.kind === "issue" && hit.textWithheld !== undefined ? leftOut("title", hit, hit.remoteUrl) : displayTitle(hit.title, "Untitled result");
 }
 
 /** The hit's matching text; for one whose text is left out, who wrote it and that it is left out. */

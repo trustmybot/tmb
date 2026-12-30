@@ -182,6 +182,24 @@ export class EventLog {
     return this.toNamedEvents(rows);
   }
 
+  workTitleEvents(): StoredEvent[] {
+    return this.toNamedEvents(this.db.query(
+      `SELECT * FROM events WHERE (record_kind = 'task' AND type IN ('created', 'updated') AND json_type(data, '$.title') = 'text')
+        OR (record_kind = 'feature' AND type = 'created')
+        OR (record_kind IN ('task', 'feature') AND type = 'updated' AND json_type(data, '$.spawn_alias') = 'text')
+        ORDER BY id`,
+    ).all() as EventRow[]);
+  }
+
+  /** Record IDs ordered by their append-only creation events. */
+  createdRecordIds(kind: RecordKind): string[] {
+    const stored = storedRecordKinds([kind]);
+    const marks = stored.map(() => "?").join(", ");
+    return this.db.query<{ id: string }, string[]>(
+      `SELECT record_id AS id FROM events WHERE type = 'created' AND record_kind IN (${marks}) ORDER BY events.id`,
+    ).all(...stored).map(({ id }) => id);
+  }
+
   /** The events with these ids, oldest first, each with the account named for it since. */
   eventsById(ids: readonly string[]): StoredEvent[] {
     const rows = this.db

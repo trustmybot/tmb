@@ -208,7 +208,7 @@ describe("a question that waits", () => {
     const listed = () => runList(store, PLANNER, { task_id: task.id }, ctx()).runs[0]!.question;
     expect(brief()).toEqual({ id, runId: run, question: "A or B?", options: ["A", "B"], recommended: "B", askedAt: expect.any(String), next: expect.stringContaining("waits for the planner's question_answer") });
     expect(listed()).toEqual(brief()!);
-    expect(needsAttention(store, 5)).toContain(`- the worker on task ${task.id} ended to wait for an answer to its question "A or B?"; question_answer with id ${id}`);
+    expect(needsAttention(store, 5)).toContain(`- the worker on “${task.brief.title}” ended to wait for an answer to its question "A or B?"; question_answer with id ${id}`);
     expect(startableSpawns(project, 5)).toEqual([]);
     store["log"].db.run("UPDATE runs SET started_at = '2020-01-01T00:00:00.000Z'");
     expect(stalledRuns(store, new Date())).toEqual([]);

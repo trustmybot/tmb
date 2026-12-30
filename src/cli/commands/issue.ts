@@ -1,7 +1,7 @@
 // `tmb issue`: list and show issues. The planner records and changes them, with its tools.
-import { type Comment, type IssueDetail, type IssueList, type IssueProgress, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview, type Shown, type ShownIssue, type ShownSummary } from "../../engine/index.ts";
+import { type Comment, type IssueDetail, type IssueList, type IssueProgress, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview, runningName, type Shown, type ShownIssue, type ShownSummary, type Store } from "../../engine/index.ts";
 import { count, listed, only, parseWithJson, UsageError } from "../program/index.ts";
-import { JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
+import { displayTitle, issueReference, JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
 export class IssueCommand extends RecordCommand {
   readonly name = "issue";
@@ -16,7 +16,8 @@ export class IssueCommand extends RecordCommand {
                             --milestone those in the milestone of that title
   tmb issue show <id>       Show an issue with its notes and decisions, or a pull
                             request the record holds with its reviews and comments;
-                            <id> is a record id or owner/repo#N
+                            <id> is a record ID or owner/repo#N
+                            Find local IDs with ${runningName()} issue list --json
 ${JSON_NOTE}`;
   }
 
@@ -51,8 +52,9 @@ export function leftOut(what: "title" | "text", { remoteAuthor, authorAssociatio
 }
 
 function issueLine(issue: ShownSummary | ShownIssue): string {
-  const title = issue.textWithheld === undefined ? issue.title : leftOut("title", issue, issue.remoteUrl);
-  return `${issue.id}  ${(issue.status ?? issue.state).padEnd(11)}  ${title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
+  const title = issue.textWithheld === undefined ? displayTitle(issue.title, "Untitled issue") : leftOut("title", issue, null);
+  const address = issue.remoteUrl ?? issue.ref;
+  return `${title}  ${issue.status ?? issue.state}${issue.milestone ? `  [${displayTitle(issue.milestone, "Untitled milestone")}]` : ""}${address ? `  ${address}` : ""}`;
 }
 
 function formatList({ issues, total, nextOffset }: IssueList): string {
@@ -64,7 +66,7 @@ function formatList({ issues, total, nextOffset }: IssueList): string {
 /** A comment's writer: the remote account and its role there for one mirrored from the remote, else who recorded it. */
 function commentLine(comment: Shown<Comment>): string {
   const by = comment.remoteAuthor === null && comment.textWithheld === undefined ? who(comment.createdBy) : `${remoteWriter(comment.remoteAuthor, comment.authorAssociation)} on the remote`;
-  return `- ${comment.createdAt} ${comment.kind} by ${by}${comment.author === undefined ? "" : `, author ${comment.author}`} (${comment.id}):\n  ${(comment.textWithheld === undefined ? comment.body : leftOut("text", comment, comment.url)).replace(/\n/g, "\n  ")}`;
+  return `- ${comment.createdAt} ${comment.kind} by ${by}${comment.author === undefined ? "" : `, author ${comment.author}`}${comment.url && comment.textWithheld === undefined ? ` (${comment.url})` : ""}:\n  ${(comment.textWithheld === undefined ? comment.body : leftOut("text", comment, comment.url)).replace(/\n/g, "\n  ")}`;
 }
 
 /** A remote account with its role there; `an unnamed account` when the remote names none. */
@@ -72,10 +74,10 @@ function remoteWriter(login: string | null | undefined, role: string | null | un
   return `${login ?? "an unnamed account"}${role ? ` (${role})` : ""}`;
 }
 
-function formatDetail(detail: IssueDetail | PullRequestDetail): string {
+function formatDetail(detail: IssueDetail | PullRequestDetail, store: Store): string {
   if (isPullRequestDetail(detail)) return formatPullRequestDetail(detail);
   const { issue, comments, newestDecision, intent, progress, pullRequests = [], pullRequestReviews = [] } = detail;
-  const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`, ...(issue.author === undefined ? [] : [`Author: ${issue.author}.`]), ...remoteIssueLines(issue)];
+  const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`, ...(issue.author === undefined ? [] : [`Author: ${issue.author}.`]), ...remoteIssueLines(issue, store)];
   if (issue.textWithheld !== undefined) lines.push("", issue.textWithheld);
   if (issue.body.trim() !== "") lines.push("", issue.body.trimEnd());
   if (intent.parents.length > 0) lines.push("", "Parents, nearest first:", ...intent.parents.flatMap(parentLines));
@@ -87,13 +89,13 @@ function formatDetail(detail: IssueDetail | PullRequestDetail): string {
 }
 
 /** What the remote says of a mirrored issue, one line per fact it gave; none for a local issue. */
-function remoteIssueLines(issue: ShownIssue): string[] {
+function remoteIssueLines(issue: ShownIssue, store: Store): string[] {
   const lines: string[] = [];
   if (issue.remoteAuthor !== undefined) lines.push(`Opened by ${remoteWriter(issue.remoteAuthor, issue.authorAssociation)} on the remote.`);
   if (issue.pinned === true) lines.push("Pinned.");
   if (issue.pinnedComment === true) lines.push("A comment is pinned on it.");
   if (issue.locked === true) lines.push(issue.lockReason === undefined ? "Locked." : `Locked: ${issue.lockReason}.`);
-  const duplicateOf = issue.links.filter((link) => link.kind === "duplicate_of" && link.issueId === issue.id).map((link) => link.targetId);
+  const duplicateOf = issue.links.filter((link) => link.kind === "duplicate_of" && link.issueId === issue.id).map((link) => issueReference(store, link.targetId));
   if (duplicateOf.length > 0) lines.push(`Duplicate of ${duplicateOf.join(", ")}.`);
   if (issue.linkedBranches !== undefined) lines.push(`Linked branches: ${issue.linkedBranches.join(", ")}.`);
   if (issue.reactions !== undefined) lines.push(`Reactions: ${reactionsText(issue.reactions)}.`);
@@ -105,7 +107,7 @@ const reactionsText = (reactions: Record<string, number>): string => Object.entr
 /** A pull request's lines: its address, state and title, then each fact the remote gave, then its reviews among `reviews`, in the order given. */
 function pullRequestLines(pullRequest: Shown<PullRequest>, reviews: readonly Shown<PullRequestReview>[], withText = false): string[] {
   const { url, state, draft, title, commits, additions, deletions, changedFiles, mergeAsLastRead, checks, reactions } = pullRequest;
-  const lines = [`- ${url}  ${state}${draft ? ", draft" : ""}${pullRequest.textWithheld !== undefined ? `  ${leftOut("title", pullRequest, null)}` : title === undefined ? "" : `  ${title}`}`];
+  const lines = [`- ${url}  ${state}${draft ? ", draft" : ""}${pullRequest.textWithheld !== undefined ? `  ${leftOut("title", pullRequest, null)}` : title === undefined ? "" : `  ${displayTitle(title, "Untitled pull request")}`}`];
   if (pullRequest.remoteAuthor !== undefined) lines.push(`  Opened by ${remoteWriter(pullRequest.remoteAuthor, pullRequest.authorAssociation)} on the remote.`);
   const size = [
     ...(commits === undefined ? [] : [`${commits} commits`]),
@@ -124,15 +126,15 @@ function pullRequestLines(pullRequest: Shown<PullRequest>, reviews: readonly Sho
 }
 
 /** A review's reviewer, role, verdict and time; with `withText`, its text below. */
-function reviewLine({ id, remoteAuthor, authorAssociation, state, submittedAt, body, url, textWithheld }: Shown<PullRequestReview>, withText: boolean): string[] {
-  const line = `  - ${remoteWriter(remoteAuthor, authorAssociation)}: ${state}${submittedAt === undefined ? ", not submitted" : ` at ${submittedAt}`} (${id})`;
+function reviewLine({ remoteAuthor, authorAssociation, state, submittedAt, body, url, textWithheld }: Shown<PullRequestReview>, withText: boolean): string[] {
+  const line = `  - ${remoteWriter(remoteAuthor, authorAssociation)}: ${state}${submittedAt === undefined ? ", not submitted" : ` at ${submittedAt}`}${url && textWithheld === undefined ? ` (${url})` : ""}`;
   if (withText && textWithheld !== undefined) return [`${line}:`, `    ${leftOut("text", { remoteAuthor, authorAssociation }, url)}`];
   return withText && body !== undefined ? [`${line}:`, `    ${body.trimEnd().replace(/\n/g, "\n    ")}`] : [line];
 }
 
 /** A pull request read by itself: the notice for text written on the remote, its facts and reviews, its text, its commits and its comments. */
 function formatPullRequestDetail({ pullRequest, pullRequestCommits = [], pullRequestReviews = [], pullRequestComments = [], untrusted }: PullRequestDetail): string {
-  const lines = [`Pull request ${pullRequest.id}:`, ...pullRequestLines(pullRequest, pullRequestReviews, true)];
+  const lines = ["Pull request:", ...pullRequestLines(pullRequest, pullRequestReviews, true)];
   if (pullRequest.textWithheld !== undefined) lines.push("", pullRequest.textWithheld);
   if (pullRequest.body !== undefined && pullRequest.body.trim() !== "") lines.push("", pullRequest.body.trimEnd());
   const commits = pullRequestCommits.flatMap((each) => each.commits);
@@ -144,8 +146,8 @@ function formatPullRequestDetail({ pullRequest, pullRequestCommits = [], pullReq
 
 /** A parent's title, the first line of its body, and the first line of each of its decisions, oldest first: an earlier decision holds until a later one replaces it. */
 function parentLines(parent: IssueDetail["intent"]["parents"][number]): string[] {
-  const { id, ref, title, state, body, decisions } = parent;
-  const lines = [`- ${parent.textWithheld === undefined ? title : leftOut("title", parent, parent.remoteUrl)} (${ref ?? id}, ${state})`];
+  const { ref, title, state, body, decisions } = parent;
+  const lines = [`- ${parent.textWithheld === undefined ? displayTitle(title, "Untitled issue") : leftOut("title", parent, null)} (${ref ? `${ref}, ` : ""}${state})${parent.remoteUrl ? `  ${parent.remoteUrl}` : ""}`];
   const constraint = firstLine(body);
   if (constraint !== "") lines.push(`  ${constraint}`);
   if (decisions.length === 0) return [...lines, "  No decisions."];

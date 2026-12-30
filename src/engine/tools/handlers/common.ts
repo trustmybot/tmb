@@ -7,6 +7,7 @@ import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type RemoteEdit, type RemoteEditJudgment, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task, type TextEditor } from "../../record/index.ts";
+import type { SpawnNamer } from "./spawn-name.ts";
 import { HandlerError } from "../errors.ts";
 
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
@@ -94,12 +95,6 @@ export type OperationContext = {
   /** Told that a call queued a post for the remote, once it is recorded, so a sync can start by itself; it must not wait for one. */
   onPostQueued?: () => void;
 };
-
-/** What a host that names a subagent's start by a plain `task_name` starts: a worker on a task, a reviewer on a task or on a feature branch. */
-export type SpawnNameKind = "task" | "feature";
-
-/** The host's `task_name` for a start of `kind` on the record `id`. */
-export type SpawnNamer = (kind: SpawnNameKind, id: string) => string;
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */
 export type SkillEvalStart = { projectDir: string; skillDir: string; runs?: number; model?: string };

@@ -16,7 +16,7 @@ setDefaultTimeout(30_000);
 useTaskProject();
 
 const OTHER = "host-start-on";
-const spawnName = (kind: string, id: string) => `${kind}_${id.toLowerCase()}`;
+const spawnName = (title: string, suffix = "") => title.toLowerCase() + suffix;
 const TMB = ["/opt/my tmb", "entry"];
 const hostContext = () => ({ ...context(), spawnName, tmbCommand: TMB });
 const roleHosts = (hosts: NonNullable<Settings["role_hosts"]>) => writeSetting(store, HUMAN, "role_hosts", hosts);

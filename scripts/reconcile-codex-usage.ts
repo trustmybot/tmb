@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { startLineOfSpawnName } from "../src/adapters/codex/host.ts";
+import { legacySpawnTarget } from "../src/adapters/codex/host.ts";
 import { readingOfRollout } from "../src/adapters/codex/rollout.ts";
 import { openProjectStore, projectDbPath, SCHEMA_VERSION, Store, type ModelUsage } from "../src/engine/index.ts";
 
@@ -52,26 +52,29 @@ export function reconcile(store: Store, entries: (Evidence | Error)[], apply: bo
       const session = store.sessionOf("codex", parent);
       if (!session || id === parent) return reject("no matching parent session");
       const name = agentPath?.split("/").at(-1);
-      if (!agentPath?.startsWith("/root/") || !name || !startLineOfSpawnName(name)) return reject("invalid spawn name");
-      const line = startLineOfSpawnName(name)!;
-      const [key, target] = line.split("=");
-      const expectedRole = key === "task_id" ? "worker" : "reviewer";
-      if (role !== null && role !== expectedRole) return reject("role mismatch");
+      if (!agentPath?.startsWith("/root/") || !name) return reject("invalid spawn name");
+      if (role !== null && role !== "worker" && role !== "reviewer") return reject("role mismatch");
       const candidates = [];
-      for (let offset = 0; ; offset += 200) {
-        const page = store.pageRuns({ role: expectedRole, state: "ended", limit: 200, offset });
-        candidates.push(...page.runs.filter((run) => {
-          if (run.sessionId !== session.id || run.createdBy.kind !== "agent" || run.createdBy.host !== "codex" || run.stopCause === "not_started") return false;
-          if (key === "task_id" || key === "review_task") return run.taskId === target && run.featureId === null;
-          return key === "feature" && run.featureId === target && run.taskId === null;
-        }));
-        if (offset + 200 >= page.total) break;
+      for (const expectedRole of ["worker", "reviewer"] as const) {
+        const target = legacySpawnTarget(store, expectedRole === "worker" ? "task" : "feature", name);
+        for (let offset = 0; ; offset += 200) {
+          const page = store.pageRuns({ role: expectedRole, state: "ended", limit: 200, offset });
+          candidates.push(...page.runs.filter((run) => {
+            if (run.sessionId !== session.id || run.createdBy.kind !== "agent" || run.createdBy.host !== "codex" || run.stopCause === "not_started") return false;
+            const recordedName = store.runs.spawnName(run.id);
+            if (recordedName !== null) return recordedName === name;
+            if (target?.kind === "task") return run.taskId === target.id && run.featureId === null;
+            return target?.kind === "feature" && run.featureId === target.id && run.taskId === null;
+          }));
+          if (offset + 200 >= page.total) break;
+        }
       }
-      const bound = store.agentRun(expectedRole, "codex", id);
-      if (bound && !candidates.some((run) => run.id === bound.id)) return reject("thread binding conflicts with target");
+      if (candidates.length > 0 && role !== null && !candidates.some((run) => run.role === role)) return reject("role mismatch");
+      const bound = store.agentRun("worker", "codex", id) ?? store.agentRun("reviewer", "codex", id);
+      if (bound && !candidates.some((run) => run.id === bound.id && (role === null || role === run.role))) return reject("thread binding conflicts with target");
       const matching = candidates.filter((run) => {
         const binding = store.boundAgentId(run.id);
-        return (!bound || bound.id === run.id) && (binding === null || binding === id);
+        return (role === null || role === run.role) && (!bound || bound.id === run.id) && (binding === null || binding === id);
       });
       if (matching.length !== 1) return reject("missing or ambiguous ended run");
       const run = matching[0]!;

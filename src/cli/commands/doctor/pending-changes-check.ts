@@ -27,9 +27,9 @@ export function pendingChangesCheck(env: DoctorEnv, store: Store, settings: Sett
 }
 
 /** An edited text by its issue or pull request, without a title, which may be a stranger's. */
-function editNamed(store: Store, edit: RemoteEdit): string {
+function editNamed(store: Store, edit: RemoteEdit, showRecordTitles?: boolean): string {
   const place = placeOfEdit(store, edit);
-  const [on, url] = "issueId" in place ? [`issue ${place.issueId}`, store.getIssue(place.issueId)!.remoteUrl] : [`pull request ${place.pullRequestId}`, store.getPullRequest(place.pullRequestId)!.url];
+  const [on, url] = "issueId" in place ? [showRecordTitles ? "the issue" : `issue ${place.issueId}`, store.getIssue(place.issueId)!.remoteUrl] : [showRecordTitles ? "the pull request" : `pull request ${place.pullRequestId}`, store.getPullRequest(place.pullRequestId)!.url];
   const text = edit.commentId === null ? `${edit.field} of` : `text of a ${store.mirror.rowOf("comment", edit.commentId)!.kind} on`;
   return `${text} ${on}${url === null ? "" : ` (${url})`}`;
 }
@@ -39,7 +39,7 @@ export function openEditsCheck(env: DoctorEnv, store: Store): Finding[] {
   const now = env.now().getTime();
   const stuck = openEdits(store).flatMap((edit) => {
     const openedAt = store.history(edit.id).findLast(({ data }) => data.state === "open")!.at;
-    return now - Date.parse(openedAt) <= DAY_MS ? [] : [`${editNamed(store, edit)}, edited by ${editedBy([edit])}, since ${openedAt}: waits for your answer`];
+    return now - Date.parse(openedAt) <= DAY_MS ? [] : [`${editNamed(store, edit, env.showRecordTitles)}, edited by ${editedBy([edit])}, since ${openedAt}: waits for your answer`];
   });
   if (stuck.length === 0) return [];
   return [

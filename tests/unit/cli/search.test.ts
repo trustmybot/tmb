@@ -39,8 +39,10 @@ describe("tmb search", () => {
     const code = await new SearchCommand({ output: { out: (text) => out.push(text), err: () => undefined }, cwd: () => dir }).run(["walrus"]);
     expect(code).toBe(0);
     const lines = out.join("\n").split("\n");
-    expect(lines.find((line) => line.startsWith(many))).toEndWith("Walrus plan  (+1 more)");
-    expect(lines.find((line) => line.startsWith(one))).toEndWith("Mango");
+    expect(lines).toContain("Walrus plan  open  (+1 more)");
+    expect(lines).toContain("Mango  open");
+    expect(out.join("\n")).not.toContain(many);
+    expect(out.join("\n")).not.toContain(one);
   });
 
   test("a review's hit is led by its pull request when it is on no issue, and a stranger's comes without its text", async () => {
@@ -53,9 +55,10 @@ describe("tmb search", () => {
     const out: string[] = [];
     expect(await new SearchCommand({ output: { out: (text) => out.push(text), err: () => undefined }, cwd: () => dir }).run(["walrus"])).toBe(0);
     const text = out.join("\n");
-    expect(text).toContain(`${pullRequest}  open    https://github.com/o/r/pull/4\n  pull_request_review ${member}: a walrus from a member`);
-    expect(text).toContain(`${pullRequest}  open    https://github.com/o/r/pull/4\n  pull_request_review ${stranger}: (text left out: written by sam, NONE)`);
+    expect(text).toContain("https://github.com/o/r/pull/4  open\n  pull request review: a walrus from a member");
+    expect(text).toContain("https://github.com/o/r/pull/4  open\n  pull request review: (text left out: written by sam, NONE)");
     expect(text).not.toContain("script");
+    for (const id of [pullRequest, member, stranger]) expect(text).not.toContain(id);
   });
 });
 
@@ -94,7 +97,8 @@ describe("tmb search in a project with a code graph", () => {
     expect(out).toContain("concept  Discount rule  (rule, verified)\n  It is never negative.\n  1. src/pricing/discount.sh#applyDiscount");
     expect(out).toContain("area     pricing\n  Prices and discounts.");
     expect(out).toContain("function  applyDiscount  src/pricing/discount.sh:1");
-    expect(out).toContain(`${issue}  open    The discount is wrong`);
+    expect(out).toContain("The discount is wrong  open");
+    expect(out).not.toContain(issue);
   });
 
   test("finds an area by its search words, and shows only its purpose", async () => {
@@ -273,7 +277,8 @@ describe("tmb search and what the code graph says of itself", () => {
     const full = await search("walrus");
     expect(full).toMatchObject({ code: 0, err: `Areas, concepts and code were not searched: ${reason}` });
     expect(headingsOf(full.out)).toEqual(["Issues, notes and decisions:"]);
-    expect(full.out).toContain(issue);
+    expect(full.out).toContain("Walrus plan  open");
+    expect(full.out).not.toContain(issue);
     expect(await search("walrus", "--type", "code")).toEqual({ code: 1, out: "", err: `tmb search: ${reason}` });
   });
 });
@@ -286,7 +291,8 @@ describe("tmb search with no graph built", () => {
     const reason = `This project has no code graph, and nothing is building it. The planner asks the user whether to build it now: \`tmb init\`, run again in ${record.dir}, starts the build in the background. Read the files directly meanwhile.`;
     const full = await search("walrus");
     expect(full).toMatchObject({ code: 0, err: `Areas, concepts and code were not searched: ${reason}` });
-    expect(full.out).toContain(issue);
+    expect(full.out).toContain("Walrus plan  open");
+    expect(full.out).not.toContain(issue);
     expect(Object.keys(JSON.parse((await search("walrus", "--json")).out) as object)).toEqual(["issues"]);
     expect(await search("walrus", "--type", "concept")).toEqual({ code: 1, out: "", err: `tmb search: ${reason}` });
   });

@@ -1,6 +1,6 @@
 // The record commands: the Human's way into the record. Each one parses its call into one
 // operation, the same an agent's tool call runs, and runs it as the Human.
-import { type Actor, HandlerError, type OperationName, openProjectStore, projectElsewhereLine, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
+import { type Actor, HandlerError, type OperationName, oneLineText, openProjectStore, projectElsewhereLine, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
 import { remoteIssueReader, remoteIssueWriter } from "../../syncer/index.ts";
 import { HUMAN, type Output, ParsedCommand } from "../program/index.ts";
 
@@ -9,11 +9,24 @@ export type RecordRequest = {
   readonly operation: OperationName;
   readonly input: Record<string, unknown>;
   readonly json: boolean;
-  readonly format: (result: never) => string;
+  readonly format: (result: never, store: Store) => string;
 };
 
 /** The help's note that every record command takes `--json`. */
-export const JSON_NOTE = "  Add --json for JSON output.";
+export const JSON_NOTE = "  Add --json for JSON output, including record IDs.";
+
+export function displayTitle(title: string | undefined, fallback: string): string {
+  return oneLineText((title ?? "").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")) || fallback;
+}
+
+export function taskTitle(store: Store, id: string): string {
+  return displayTitle(store.getTask(id)?.title, "untitled task");
+}
+
+export function issueReference(store: Store, id: string): string {
+  const issue = store.getIssue(id);
+  return issue?.remoteUrl ?? displayTitle(issue?.title, "untitled issue");
+}
 
 /** What a record command works with: where it writes, and the folder it was typed in. */
 export type RecordContext = { readonly output: Output; cwd(): string };
@@ -26,9 +39,9 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
   protected async execute(request: RecordRequest): Promise<number> {
     return inRecord(this.context, this.name, async ({ store, projectDir, run }) => {
       const result = await run(request.operation, request.input);
-      this.context.output.out(request.json ? JSON.stringify(result, null, 2) : request.format(result as never));
+      this.context.output.out(request.json ? JSON.stringify(result, null, 2) : request.format(result as never, store));
       this.afterRun(store, projectDir, request, result);
-    });
+    }, request.json ? undefined : (error) => recordRefusal(error, request));
   }
 
   /** What a command does once its operation is recorded and its result printed; nothing unless a command adds to it. */
@@ -43,7 +56,7 @@ export type OpenedRecord = { readonly store: Store; readonly projectDir: string;
  * below the project folder, such as one repo of a workspace. Resolves to the exit code: 1 for a record
  * that cannot be opened or a refusal, whose reason is written.
  */
-export async function inRecord(context: RecordContext, command: string, use: (record: OpenedRecord) => Promise<void>): Promise<number> {
+export async function inRecord(context: RecordContext, command: string, use: (record: OpenedRecord) => Promise<void>, formatError = (error: HandlerError) => asTyped(error.message)): Promise<number> {
   const { output } = context;
   const cwd = context.cwd();
   const projectDir = projectRootOf(cwd);
@@ -58,10 +71,26 @@ export async function inRecord(context: RecordContext, command: string, use: (re
     return 0;
   } catch (error) {
     if (!(error instanceof HandlerError)) throw error;
-    output.err(`tmb ${command}: ${asTyped(error.message)}`);
+    output.err(`${runningName()} ${command}: ${formatError(error)}`);
     return 1;
   } finally {
     store.close();
+  }
+}
+
+function recordRefusal(error: HandlerError, { operation, input }: RecordRequest): string {
+  const id = input.id;
+  if (error.code !== "not_found" || typeof id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(id)) return asTyped(error.message);
+
+  switch (operation) {
+    case "task_brief":
+      return `No task matches that ID. Run ${runningName()} task list --state all --json to see task IDs.`;
+    case "issue_get":
+      return `No issue or pull request matches that ID. Run ${runningName()} issue list --state all --json to see issue IDs.`;
+    case "issue_history":
+      return `No history matches that ID. Run ${runningName()} issue list --state all --json to see issue IDs.`;
+    default:
+      return asTyped(error.message);
   }
 }
 

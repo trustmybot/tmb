@@ -1,7 +1,7 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { type ModelChoice, PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
+import { type ModelChoice, PROJECT_DIR_NAME, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -187,35 +187,37 @@ export const SPAWN_AGENT_TOOLS: readonly string[] = ["collaborationspawn_agent",
  */
 export const SPAWN_FIELDS = { role: "agent_type", prompt: "message", model: "model", name: "task_name" } as const;
 
-const RECORD_ID_PART = "[0-7][0-9a-hjkmnp-tv-z]{25}";
-const SPAWN_NAME = new RegExp(`^(task|feature)_(${RECORD_ID_PART})$`, "iu");
-const START_LINE_KEYS = { task: "task_id", feature: "feature" } as const;
+const MAX_TITLE_NAME = 48;
+const normalizedSpawnTitle = (title: string): string => title.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/gu, "_").replace(/^_|_$/gu, "");
 
-/**
- * The `task_name` a spawn carries for a start on the record `id`: `task_<id>` for a worker,
- * or `feature_<id>` for a reviewer, the id in lowercase. The inverse of startLineOfSpawnName.
- */
-export function spawnNameOf(kind: SpawnNameKind, id: string): string {
-  return `${kind}_${id.toLowerCase()}`;
+export function spawnNameOf(title: string, suffix = ""): string {
+  const normalized = normalizedSpawnTitle(title);
+  const firstLetter = normalized.search(/[a-z]/u);
+  if (firstLetter < 0) return "";
+  const limit = MAX_TITLE_NAME - suffix.length;
+  const start = firstLetter < limit ? 0 : firstLetter;
+  return normalized.slice(start, start + limit).replace(/_$/u, "") + suffix;
 }
 
-/**
- * The engine's start line a spawn's `task_name` stands for: `task_<id>` a worker's `task_id=<ID>`,
- * `feature_<id>` a reviewer's `feature=<ID>`, a
- * feature branch named by its record id since a name's `/` cannot be in task_name. Null for any other name.
- */
-export function startLineOfSpawnName(taskName: string): string | null {
-  const match = SPAWN_NAME.exec(taskName.trim());
-  if (match === null) return null;
-  const kind = match[1]!.toLowerCase() as keyof typeof START_LINE_KEYS;
-  return `${START_LINE_KEYS[kind]}=${match[2]!.toUpperCase()}`;
+export function legacySpawnTarget(store: Store, kind: SpawnNameKind, name: string): SpawnCandidate | null {
+  const prefix = kind === "task" ? "work" : "review";
+  const number = Number(new RegExp(`^${prefix}_[a-z0-9_]+_([1-9][0-9]*)$`, "u").exec(name)?.[1]);
+  const id = Number.isSafeInteger(number) ? store.createdRecordIds(kind)[number - 1] :
+    new RegExp(`^${kind}_([0-7][0-9a-hjkmnp-tv-z]{25})$`, "u").exec(name)?.[1]?.toUpperCase();
+  if (id === undefined) return null;
+  const title = kind === "task" ? store.getTask(id)?.title : store.getFeature(id)?.name;
+  if (title === undefined) return null;
+  if (Number.isSafeInteger(number)) {
+    const expected = (value: string) => {
+      const length = 64 - prefix.length - String(number).length - 2;
+      const normalized = normalizedSpawnTitle(value);
+      const readable = normalized.slice(0, length).replace(/_$/u, "") || (kind === "task" ? "task" : "feature");
+      return `${prefix}_${readable}_${number}`;
+    };
+    if (expected(title) !== name && !store.history(id).some(({ data }) => typeof data.title === "string" && expected(data.title) === name)) return null;
+  }
+  return { kind, id, title };
 }
-
-/** How a spawn names its task for tmb, and why, for a denied start's reason. */
-const SPAWN_TASK_NAME =
-  "set `task_name` to `task_<task id in lowercase>` for a worker or `feature_<feature id in lowercase>` for a reviewer, " +
-  "the `spawnName` that task_start and feature_brief give, " +
-  "because Codex encrypts the `message` before tmb's hook sees it";
 
 /** The agent Codex starts when a spawn names no `agent_type` (codex-rs/core/src/agent/role.rs, `DEFAULT_ROLE_NAME`, tag rust-v0.179.0). */
 export const DEFAULT_SUBAGENT = "default";
@@ -232,8 +234,8 @@ export const HOST_NOTE_MAX_BYTES = 410;
 
 /** The planner's line on starting a subagent in Codex, for its session start. */
 export const START_SUBAGENT_NOTE =
-  "Start subagents with spawn_agent: `agent_type` = role, `task_name` = the brief's `spawnName`. " +
-  "Codex encrypts `message`: open it with the brief's `task_id=<id>` or `feature=<name>`, then wait_agent.";
+  "spawn_agent: set `agent_type` to role and `task_name` to the brief's `spawnName`. " +
+  "Begin encrypted `message` with `task_id=<id>` or `feature=<name>`, then the title and work. Use wait_agent.";
 
 /** The planner's lines on asking the user in Codex, for its session start. */
 export const ASK_USER_NOTE =
@@ -242,7 +244,7 @@ export const ASK_USER_NOTE =
   "Claim no card; no Plan mode.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
-export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;
+export const SPAWN_DENY_NOTE = "In Codex, copy the titled `spawnName` from the brief into `task_name`. If the title has no readable name, the planner calls `task_brief` or `feature_brief` with `spawn_alias`.";
 
 /**
  * `codex exec`, one prompt run to its end (`codex exec --help`, 0.179.0), with the sandbox each role runs

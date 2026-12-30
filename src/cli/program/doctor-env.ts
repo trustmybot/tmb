@@ -7,6 +7,7 @@ import type { GhResult, GithubRepo, Program } from "../../engine/index.ts";
 
 export type DoctorEnv = {
   program: Program;
+  showRecordTitles?: boolean;
   version: string;
   /** The installed file this program runs from; null when it runs from source. */
   installed: string | null;

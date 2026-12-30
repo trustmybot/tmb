@@ -184,7 +184,7 @@ describe("on a terminal", () => {
   test("an answer GitHub cannot take now is kept and said so; one it refuses exits 1 and the change stays", async () => {
     keep({ field: "title", value: "Mine", theirs: "Theirs" });
     const refused = await pending(["m"], github({ ok: false, why: "no write access" }).writer);
-    expect(refused).toMatchObject({ code: 1, err: expect.stringContaining(`${refused.command}: issue ${issueId} is mirrored from ${REMOTE} and was not changed: no write access`) });
+    expect(refused).toMatchObject({ code: 1, err: expect.stringContaining(`${refused.command}: issue "Old"  ${URL} is mirrored from ${REMOTE} and was not changed: no write access`) });
     expect(rows()).toEqual([["title", "Mine", "conflict"], ["title", "Mine", "refused"]]);
     const down = await pending(["m"], github({ ok: false, why: "GitHub could not be reached", temporary: true }).writer);
     expect(down.code).toBe(0);
@@ -430,7 +430,9 @@ describe("the posts queued for GitHub", () => {
     const { code, out, questions } = await pending([]);
     expect({ code, questions }).toEqual({ code: 0, questions: [] });
     expect(out).toStartWith("Posts refused: 1. Waiting to be posted on GitHub: 1.\n");
-    expect(out).toMatch(new RegExp(`"Refused"\\n  the issue itself \\(issue ${refused}\\), since \\S+: refused\\n    why: GitHub refused it \\(422\\): too long\\n\\n"Waits"\\n  the issue itself \\(issue ${waits}\\), since \\S+: waits to be posted\\n    why: the next sync posts it\\n$`));
+    expect(out).toMatch(new RegExp(`"Refused"\\n  the issue itself, since \\S+: refused\\n    why: GitHub refused it \\(422\\): too long\\n\\n"Waits"\\n  the issue itself, since \\S+: waits to be posted\\n    why: the next sync posts it\\n$`));
+    expect(out).not.toContain(refused);
+    expect(out).not.toContain(waits);
     expect(JSON.parse((await pending(null, unasked, ["--json"])).out)).toMatchObject([
       { issue: { id: refused, title: "Refused" }, post: { kind: "issue", state: "refused", why: "GitHub refused it (422): too long" } },
       { issue: { id: waits, title: "Waits" }, post: { kind: "issue", state: "waiting" } },

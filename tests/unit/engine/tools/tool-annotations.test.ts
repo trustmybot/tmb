@@ -14,7 +14,6 @@ const READ_ONLY = [
   "issue_search",
   "issue_history",
   "issue_form_list",
-  "task_brief",
   "task_list",
   "task_history",
   "run_list",
@@ -91,6 +90,10 @@ describe("tools/list annotations", () => {
 
   test("openWorldHint is true on exactly the tools that may reach the remote", () => {
     expect(tools.filter((tool) => tool.annotations?.openWorldHint === true).map((tool) => tool.name).sort()).toEqual(Object.keys(OPEN_WORLD).sort());
+  });
+
+  test("task_brief can write a local spawn alias", () => {
+    expect(tools.find((tool) => tool.name === "task_brief")?.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
   });
 
   test("creating an issue stays in the record, so it is not open-world", () => {

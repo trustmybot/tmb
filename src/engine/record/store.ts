@@ -299,6 +299,11 @@ export class Store {
   recentEventKinds(limit: number): string[] { return this.log.recentEventKinds(limit); }
   firstEntryAt(): string | null { return this.log.firstEntryAt(); }
   outsideEvents(afterId: string, kinds: readonly RecordKind[]): StoredEvent[] { return this.log.outsideEvents(afterId, kinds); }
+  workTitleEvents(): StoredEvent[] { return this.log.workTitleEvents(); }
+  setSpawnAlias(actor: Actor, kind: "task" | "feature", id: string, alias: string): void {
+    this.log.update(actor, kind, id, { spawn_alias: alias });
+  }
+  createdRecordIds(kind: RecordKind): string[] { return this.log.createdRecordIds(kind); }
   eventsById(ids: readonly string[]): StoredEvent[] { return this.log.eventsById(ids); }
   newestEventId(): string | null { return this.log.newestEventId(); }
   rebuildProjections(): void { this.log.rebuildProjections(); }
@@ -493,7 +498,7 @@ export class Store {
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
   askGateDecision(actor: Actor, event: string): string { return this.audit.askGateDecision(actor, event); }
-  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void { this.audit.answerGateDecision(actor, id, decision, reason, runId); }
+  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string): void { this.audit.answerGateDecision(actor, id, decision, reason, runId, event); }
   unansweredGateDecisions(askedBefore: string): GateDecision[] { return this.audit.unansweredGateDecisions(askedBefore); }
   hasSessionDecision(sessionId: string, type: string): boolean { return this.audit.hasSessionDecision(sessionId, type); }
   gateDenialsNaming(taskId: string): GateDecision[] { return this.audit.gateDenialsNaming(taskId); }

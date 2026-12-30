@@ -28,7 +28,7 @@ const localIssue = (status?: string): string => {
 };
 
 describe("tmb issue list", () => {
-  test("shows the status, or the state when there is none, in aligned columns", async () => {
+  test("shows the title and status, or state, and keeps links", async () => {
     const working = localIssue("in_progress");
     const plain = localIssue();
     const mirrored = store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "No status", state: "closed", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
@@ -36,8 +36,10 @@ describe("tmb issue list", () => {
     const code = await new IssueCommand({ output: { out: (text) => out.push(text), err: () => undefined }, cwd: () => dir }).run(["list", "--state", "all"]);
     expect(code).toBe(0);
     const lines = out.join("\n").split("\n");
-    expect(lines.find((line) => line.startsWith(working))).toContain(`${working}  in_progress  Show me`);
-    expect(lines.find((line) => line.startsWith(plain))).toContain(`${plain}  backlog      Show me`);
-    expect(lines.find((line) => line.startsWith(mirrored))).toContain(`${mirrored}  closed       No status`);
+    expect(lines).toContain("Show me  in_progress");
+    expect(lines).toContain("Show me  backlog");
+    expect(lines.some((line) => line.startsWith("No status  closed"))).toBe(true);
+    expect(out.join("\n")).toContain("o/r#1");
+    for (const id of [working, plain, mirrored]) expect(out.join("\n")).not.toContain(id);
   });
 });

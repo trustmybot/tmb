@@ -44,14 +44,14 @@ describe("the close gate", () => {
     return withStore((store) => store.getTask(taskId)!.worktree);
   }
 
-  test("denies a close of task A from inside open task B's worktree, naming B and its worktree, and adopts nothing", () => {
+  test("denies a close of task A from inside open task B's worktree, naming B by title, and adopts nothing", () => {
     const a = task("a");
     const b = task("b");
     for (const folder of [b.worktree, path.join(b.worktree, "src")]) {
       const answer = close(a.id, folder);
       expect(answer.decision).toBe("deny");
-      expect(answer.reason).toContain(b.id);
-      expect(answer.reason).toContain(b.worktree);
+      expect(answer.reason).toContain("worktree for “b”");
+      expect(answer.reason).not.toContain(b.id);
       expect(answer.reason).toContain("only the task it was started for");
     }
     expect(worktreeOf(a.id)).toBe(a.worktree);
@@ -75,7 +75,7 @@ describe("the close gate", () => {
     symlinkSync(b.worktree, link);
     const answer = close(a.id, path.join(link, "src"));
     expect(answer.decision).toBe("deny");
-    expect(answer.reason).toContain(b.id);
+    expect(answer.reason).toContain("worktree for “b”");
   });
 
   test("allows a close from a folder in no open task's worktree: the main folder, a done task's, or a sibling sharing a prefix", () => {

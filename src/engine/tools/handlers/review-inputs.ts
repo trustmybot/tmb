@@ -1,3 +1,4 @@
+import { SPAWN_ALIAS_FIELD } from "./spawn-name.ts";
 // The input schemas and result types of the feature branch review operations, and summaryOf,
 // which turns a recorded review into the summary a result shows.
 import { type Actor, type FeatureDependency, PANEL_REPORT, type Review } from "../../record/index.ts";
@@ -180,8 +181,10 @@ export type FeatureBrief = {
   docsOnlyMeans?: string;
   /** The review's tests at the tip; absent where no feature_brief made the brief, and on a branch that takes no review. */
   tests?: ReviewTests;
-  /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */
+  /** The same-host reviewer’s `task_name` on hosts that route by name. A planner may receive it for reading before the review opens. */
   spawnName?: string;
+  spawnNameHelp?: string;
+  reviewInstructions?: string;
   /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
   startOn?: StartOn;
   /** The question that waits on the branch's review, or an answered one the newest run never saw; absent when there is none. */
@@ -269,6 +272,7 @@ export const featureBriefSchema: InputSchema = {
   type: "object",
   properties: {
     feature: FEATURE_FIELD,
+    spawn_alias: SPAWN_ALIAS_FIELD,
     review: { type: "string", enum: ASKED_REVIEWS, description: "The planner's: opens this review at the tip, after its tests; the brief's pick unless you changed it. standard or deep holds at later tips too, until you open the other. standard or deep ends a panel. Left out, the brief is only read." },
     approval: { type: "string", description: "With panel: the user's yes to it, in one line. Ask the user first. Ignored with any other review." },
     from: { type: "integer", description: "Reads on in a list too long for one answer, as answer_cut says: returns only the checklist's items, then panel.notes numbered on, from this entry; next is the from after it. With feature alone.", minimum: 1, maximum: 100_000 },

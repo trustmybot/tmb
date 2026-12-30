@@ -8,7 +8,7 @@ import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { openRecord } from "../../lib/record.ts";
-import { appendOpenTask } from "../../lib/task-fixtures.ts";
+import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -60,7 +60,12 @@ const CLAUDE_CODE: Host = {
 const CODEX: Host = {
   name: "Codex",
   start: (task, model) =>
-    codex.answerHook("pre-tool-use", hook("PreToolUse", { tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, model, message: "" } }), ATTENDED),
+    {
+      const taskName = withStore((store) => codexWorkerName(store, task));
+      const result = codex.answerHook("pre-tool-use", hook("PreToolUse", { tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: taskName, model, message: "" } }), ATTENDED);
+      codex.answerHook("subagent-start", hook("SubagentStart", { ...SUBAGENT, transcript_path: codexWorkerRollout(project, taskName, SUBAGENT.agent_id, SESSION) }), ATTENDED);
+      return result;
+    },
   stop: (file) => codex.answerHook("subagent-stop", hook("SubagentStop", { ...SUBAGENT, agent_transcript_path: file }), ATTENDED),
   transcriptOf: (model) =>
     transcript(

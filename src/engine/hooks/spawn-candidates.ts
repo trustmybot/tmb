@@ -1,10 +1,7 @@
 // The starts a planner may name when its spawn was denied: what the gate would let start now.
-import { featureBriefOf, panelWaitsAt, takesReview, worktreeReady } from "../tools/handlers/index.ts";
+import { featureBriefOf, nameSpawn, panelWaitsAt, type SpawnCandidate, type SpawnNamer, takesReview, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { type Feature, IN_PROGRESS, type Store } from "../record/index.ts";
-
-/** What a start may name: a task for a worker, a feature branch for a reviewer, with the title the record gives it. */
-export type SpawnCandidate = { kind: "task" | "feature"; id: string; title: string };
+import { type Feature, IN_PROGRESS, type Run, type Store } from "../record/index.ts";
 
 /**
  * The brief of a feature branch that waits for a review, null for one that does not. It waits when it takes a review and
@@ -21,27 +18,57 @@ export function briefToReview(store: Store, projectDir: string, feature: Feature
 /** Whether a feature branch waits for a review (briefToReview). */
 export const waitsForReview = (store: Store, projectDir: string, feature: Feature): boolean => briefToReview(store, projectDir, feature) !== null;
 
+export function spawnParentEnded(store: Store, sessionId: string | null): boolean {
+  return sessionId !== null && store.getSession(sessionId)?.endedAt != null;
+}
+
+export function spawnWaitsForReply(store: Store, spawn: SpawnCandidate, host?: string): boolean {
+  return spawn.kind === "task"
+    ? store.questions.shownOn({ taskId: spawn.id }) !== null
+    : store.questions.shownOn({ featureId: spawn.id }, host)?.answer === null;
+}
+
 /**
  * Up to `limit` starts the gate would allow now, workers first: tasks in progress with a ready worktree
- * and no open worker run, then feature branches that wait for a review. Empty when the record cannot be
- * read. Never throws.
+ * and feature branches that wait for review. A named spawn can retry a launch still unbound in its
+ * session or after its previous parent ended. A reviewer sees pending questions only for its own host. Empty when the record cannot be read.
  */
-export function startableSpawns(projectDir: string, limit: number): SpawnCandidate[] {
+export function startableSpawns(projectDir: string, limit: number): SpawnCandidate[];
+export function startableSpawns(projectDir: string, limit: number, namer: SpawnNamer, host: string, hostSessionId: string | undefined): (SpawnCandidate & { name: string })[];
+export function startableSpawns(projectDir: string, limit: number, namer?: SpawnNamer, host?: string, hostSessionId?: string): SpawnCandidate[] {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return [];
   const { store } = opened;
   try {
     const found: SpawnCandidate[] = [];
+    const session = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId)?.id ?? null;
+    const busy = (run: Run): boolean =>
+      namer === undefined || run.sessionId === null || store.boundAgentId(run.id) !== null ||
+      (run.sessionId !== session && !spawnParentEnded(store, run.sessionId));
+    const add = (candidate: SpawnCandidate): void => {
+      if (namer === undefined) {
+        found.push(candidate);
+        return;
+      }
+      const name = nameSpawn(store, namer, candidate);
+      if (name !== undefined) {
+        const named = { ...candidate, name };
+        found.push(named);
+      }
+    };
     for (const task of store.listTasks(IN_PROGRESS)) {
-      if (worktreeReady(task) && store.openRuns("worker", task.id).length === 0 && store.questions.shownOn({ taskId: task.id }) === null) found.push({ kind: "task", id: task.id, title: task.title });
+      if (found.length >= limit) break;
+      const candidate = { kind: "task", id: task.id, title: task.title } as const;
+      if (!worktreeReady(task) || spawnWaitsForReply(store, candidate)) continue;
+      if (!store.openRuns("worker", task.id).some(busy)) add(candidate);
     }
     for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("approved")]) {
       if (found.length >= limit) break;
-      if (!waitsForReview(store, projectDir, feature)) continue;
-      if (store.openRuns("reviewer").some((run) => run.featureId === feature.id) || store.questions.shownOn({ featureId: feature.id }) !== null) continue;
-      found.push({ kind: "feature", id: feature.id, title: feature.name });
+      const candidate = { kind: "feature", id: feature.id, title: feature.name } as const;
+      if (!waitsForReview(store, projectDir, feature) || spawnWaitsForReply(store, candidate, host)) continue;
+      if (!store.openRuns("reviewer").some((run) => (host === undefined || run.host === host) && run.featureId === feature.id && busy(run))) add(candidate);
     }
-    return found.slice(0, limit);
+    return found;
   } catch {
     return [];
   } finally {

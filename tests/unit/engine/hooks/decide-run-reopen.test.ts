@@ -53,13 +53,15 @@ function toolCall(role: string, tool: string, hostAgentId = AGENT) {
 }
 
 describe("a resumed reviewer's run reopens", () => {
-  test("its feature_review finds its own reopened run, the verdict lands on it, and the second stop's whole-transcript cost replaces the first's", () => {
+  test.each(["open", "pr_open", "approved"] as const)("in feature state %s, the verdict lands on its reopened run and the second stop replaces the first's cost", (state) => {
     const { featureId } = seed();
     const runId = reviewerStart();
     const first = stop("reviewer", REVIEW_PROMPT, { cost: [usage("m-1", 10, 5)], usageSource: "transcript", toolCalls: 3, tools: { Read: { calls: 3, resultChars: 30 } } });
     expect(first.reason).toBe(`reviewer run ${runId} ended, stopped`);
     expect(runOf(runId)).toMatchObject({ outcome: "stopped", cost: [usage("m-1", 10, 5)] });
     expect(withStore((store) => openRunsOf(store, "host-a"))).toHaveLength(0);
+
+    withStore((store) => store.updateFeature(PLANNER, featureId, { state }));
 
     // The host resumes the reviewer once its background job ends; its feature_review call reopens the run.
     const reopened = toolCall("reviewer", "mcp__tmb__feature_review");
@@ -143,12 +145,23 @@ describe("a resumed worker's run reopens", () => {
 });
 
 describe("a run that moved on is not reopened", () => {
+  test.each(["merged", "closed", "abandoned"] as const)("a reviewer run in feature state %s", (state) => {
+    const { featureId } = seed();
+    const runId = reviewerStart();
+    stop("reviewer", REVIEW_PROMPT);
+    withStore((store) => store.updateFeature(PLANNER, featureId, { state }));
+
+    expect(toolCall("reviewer", "mcp__tmb__feature_review")).toEqual({ decision: "allow" });
+    expect(runOf(runId)).toMatchObject({ outcome: "stopped", endedAt: expect.any(String) });
+  });
+
   test("a run a newer reviewer run on the same branch superseded", () => {
-    seed();
+    const { featureId } = seed();
     const runId = reviewerStart();
     stop("reviewer", REVIEW_PROMPT);
     const newer = reviewerStart();
     expect(newer).not.toBe(runId);
+    withStore((store) => store.updateFeature(PLANNER, featureId, { state: "pr_open" }));
     expect(toolCall("reviewer", "mcp__tmb__feature_review").reason).toBeUndefined();
     expect(runOf(runId).outcome).toBe("stopped");
   });

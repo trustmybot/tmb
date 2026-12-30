@@ -45,9 +45,18 @@ describe("tmb's own skills", () => {
     const file = readFileSync(path.join(SKILLS_DIR, "tmb-software-planning", "references", "titles.md"), "utf8");
     expect(planning.references).toContainEqual({ path: "references/titles.md", text: file });
     expect(file).toContain("3 to 7 words, 10 at most");
-    const lines = planning.prompt.split("\n");
-    for (const start of ["Parameters: title (as agreed", "| `title` |", "One pull request per feature branch."]) {
-      expect(lines.find((line) => line.startsWith(start)), start).toContain("`references/titles.md`");
+    const acceptance = planning.references?.find(({ path }) => path === "references/acceptance.md")!;
+    const instructions = [
+      ["SKILL.md", planning.prompt, "Parameters: title (as agreed"],
+      ["SKILL.md", planning.prompt, "Parameters: issue_id, kind ("],
+      [acceptance.path, acceptance.text, "| `title` |"],
+      ["SKILL.md", planning.prompt, "One pull request per feature branch."],
+    ] as const;
+    for (const [source, text, start] of instructions) {
+      const line = text.split("\n").find((line) => line.startsWith(start));
+      const target = line?.match(/\[title guide\]\(([^)]+)\)/)?.[1];
+      expect(target, `${source}: ${start}`).toBeDefined();
+      expect(path.posix.join(path.posix.dirname(source), target!)).toBe("references/titles.md");
     }
     expect(planning.prompt).not.toMatch(/title[^\n]*\d+ characters/);
   });

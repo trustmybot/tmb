@@ -146,7 +146,8 @@ function waitingQuestions(store: Store): string[] {
   return store.questions.waiting().flatMap(({ id, runId, question, answer }) => {
     const { role, taskId, featureId } = store.getRun(runId)!;
     if (answer !== null && taskId === null && featureId === null) return [];
-    const on = taskId !== null ? ` on task ${taskId}` : featureId !== null ? ` on feature branch ${store.getFeature(featureId)!.name}` : "";
+    const title = taskId !== null ? store.getTask(taskId)?.title : featureId !== null ? store.getFeature(featureId)?.name : undefined;
+    const on = title === undefined ? "" : ` on “${title}”`;
     const line = question.replace(/\s+/gu, " ").trim();
     const shown = line.length <= QUESTION_SHOWN ? line : `${line.slice(0, QUESTION_SHOWN - 1)}…`;
     const next = answer === null ? `question_answer with id ${id}` : `it is answered; continue the ${role} with \`${[runningName(), "role", "start", role, "--resume", id].join(" ")}\``;
