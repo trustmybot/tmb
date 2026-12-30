@@ -162,7 +162,8 @@ describe("task_close", () => {
     const error = await asyncRefusal(() => OPERATIONS.task_close.run(store, WORKER, { id: started.id }, context()) as Promise<unknown>);
     expect(error.code).toBe("refused");
     expect(error.message).toContain("task_close is refused and nothing was done");
-    expect(error.message).toContain(`the user froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain(`the user froze it at ${at}, because: the release is out`);
+    expect(error.message).not.toContain(freezeId);
     expect(error.message).toContain("`tmb unfreeze`");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.listCheckRuns(started.id)).toEqual([]);

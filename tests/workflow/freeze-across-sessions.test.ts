@@ -34,7 +34,7 @@ describe("a freeze from one session holds in a second", () => {
     expect(froze).toContain(`${runningName()} unfreeze`);
     const freeze = usingStore(openProjectStore(project, { create: false }), (store) => store.activeFreeze());
     expect(freeze).toMatchObject({ id: expect.any(String), reason: REASON, createdBy: { kind: "human" } });
-    const freezeId = freeze!.id;
+    const { id: freezeId, createdAt } = freeze!;
     expect(froze).not.toContain(freezeId);
 
     // Session "second" starts: its context names the freeze, who made it and why.
@@ -50,16 +50,18 @@ describe("a freeze from one session holds in a second", () => {
     const refusal = startSubagent(project, "worker", workerPrompt, "second");
     expect(refusal).not.toBeNull();
     expect(refusal).toContain("the project is frozen, so a worker's start is refused and nothing was done");
-    expect(refusal).toContain(`the user froze it`);
-    expect(refusal).toContain(`(${freezeId})`);
-    expect(refusal).toContain(`because: ${REASON}`);
+    expect(refusal).toContain(`the user froze it at ${createdAt}, because: ${REASON}`);
+    expect(refusal).toContain(`${runningName()} unfreeze`);
+    expect(refusal).not.toContain(freezeId);
 
     // A tool call that changes work is refused too, and nothing is recorded.
     const before = tool(project, "task_list", {}).map((open: any) => open.id);
     const refused = call(project, "task_start", { issue_id: issue.id, kind: "code", intent: "Another task", files: ["src"], criteria: ["SC1: it works"] });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("the project is frozen, so task_start is refused and nothing was done");
-    expect(refused.text).toContain(`(${freezeId})`);
+    expect(refused.text).toContain(`the user froze it at ${createdAt}, because: ${REASON}`);
+    expect(refused.text).toContain(`${runningName()} unfreeze`);
+    expect(refused.text).not.toContain(freezeId);
     expect(tool(project, "task_list", {}).map((open: any) => open.id)).toEqual(before);
 
     // The Human lifts the freeze: a third session is told of none, and its worker start is allowed.

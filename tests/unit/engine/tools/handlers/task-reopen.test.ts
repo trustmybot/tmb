@@ -138,11 +138,14 @@ describe("task_start with reopen: the move", () => {
     moveTo(started.id, "failed");
     const events = store.history(started.id).length;
     const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
+    const at = store.activeFreeze()!.createdAt;
 
     const error = refusal(() => reopen(started.id));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("task_start is refused and nothing was done");
-    expect(error.message).toContain(`(${freezeId}), because: the release is out`);
+    expect(error.message).toContain(`the user froze it at ${at}, because: the release is out`);
+    expect(error.message).toContain("`tmb unfreeze`");
+    expect(error.message).not.toContain(freezeId);
     expect(store.getTask(started.id)!.state).toBe("failed");
     expect(store.history(started.id)).toHaveLength(events);
 
