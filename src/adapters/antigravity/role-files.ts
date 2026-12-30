@@ -195,13 +195,17 @@ export function modelAlias(model: string, _source: ModelSource, effort?: string)
   return alias === undefined ? undefined : `${alias.family}-${effort ?? alias.effort}`;
 }
 
-export function nativeModelPair({ projectDir }: ModelSource, role: string): CommandPair | undefined {
+export function nativeModelPair({ projectDir, sessionModel }: ModelSource, role: string): CommandPair | undefined {
   try {
     const file = new AntigravityRoleFiles().filePath(projectDir, role);
     const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(readFileSync(file, "utf8"))?.[1];
     const data: unknown = frontmatter === undefined ? undefined : Bun.YAML.parse(frontmatter);
     if (!isObject(data) || data.name !== role || typeof data.model !== "string") return undefined;
-    return commandPair({ name: role, model: data.model });
+    if (data.model === INHERIT_MODEL) {
+      if (sessionModel === undefined || MODEL_ALIASES.has(sessionModel)) return undefined;
+      return { model: sessionModel };
+    }
+    return MODEL_ALIASES.has(data.model) ? commandPair({ name: role, model: data.model }) : undefined;
   } catch {
     return undefined;
   }

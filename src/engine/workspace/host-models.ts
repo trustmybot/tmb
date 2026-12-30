@@ -5,6 +5,8 @@ export type ModelSource = {
   folder?: string;
   /** Primary directory reported by the host for an existing session. */
   hostProjectDir?: string;
+  /** Model reported for the parent session of a native subagent start. */
+  sessionModel?: string;
   billing?: "api";
 };
 export type ModelCatalog = { provider: string; models: readonly CatalogModel[] };

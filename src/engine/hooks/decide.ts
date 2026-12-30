@@ -58,6 +58,8 @@ export type TmbEvent = {
   detectedBilling?: Billing;
   /** For an agent starting, or a prompt of the main agent: the model its host was asked to run it on, when the event names one (trustmybot/tmb#834). */
   requestedModel?: string;
+  /** Model the host reports for the session invoking a subagent. */
+  sessionModel?: string;
   /**
    * For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411).
    * For any event of the main agent: the configured agent its host says the session was started as.
@@ -500,7 +502,7 @@ class EventRules {
 
   private nativeStart(): TmbEvent | Decision {
     const event = this.event;
-    const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort } = event;
+    const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort, sessionModel } = event;
     const requiresSettings = event.fromLocalSession || (event.billing ?? ownBillingOf(this.store, this.session)) === API_BILLING;
     const models = requiresSettings ? readSettings(this.store).role_models : readNativeRoleModels(this.store);
     const preference = models?.[host]?.[role];
@@ -510,7 +512,7 @@ class EventRules {
     if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
     if (preference.model === SESSION_MODEL || (preference.choices === undefined && modelRulesOf(host).nativeModelPair === undefined &&
         modelRulesOf(host).needsCommandForModel?.(preference) !== true)) return event;
-    const source = { projectDir, folder, hostProjectDir };
+    const source = { projectDir, folder, hostProjectDir, sessionModel };
     const file = modelRulesOf(host).nativeModelPair?.(source, role);
     const model = requestedModel ?? file?.model;
     const level = effort === null ? undefined : effort ?? file?.effort;
