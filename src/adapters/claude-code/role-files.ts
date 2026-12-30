@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, HandlerError, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, resolveRoleModel, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, HandlerError, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, localSessionOf, OPERATIONS, resolveRoleModel, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
 import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
@@ -185,6 +185,24 @@ function localDisallowedTmbTools(role: RoleRun): string[] {
     .flatMap((tool) => tmbToolNames(tool, { kind: "project" }));
 }
 
+const localModelEnvironment = (server: string): Record<string, string> => ({
+  ANTHROPIC_BASE_URL: server,
+  ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+  ANTHROPIC_API_KEY: "",
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
+  CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(LOCAL_RUN.autoCompactPct),
+  CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(LOCAL_RUN.maxOutputTokens),
+});
+
+function inheritedLocalOverrides(env: NodeJS.ProcessEnv): Record<string, undefined> | undefined {
+  const session = localSessionOf(env);
+  if (session === undefined || env.ANTHROPIC_BASE_URL !== session.server || env.ANTHROPIC_AUTH_TOKEN !== LOCAL_RUN.authToken) return undefined;
+  const planner: Record<string, string> = { ...localModelEnvironment(session.server), [LOCAL_RUN.simpleSystemPromptVar]: "1" };
+  const inherited = Object.keys(planner).filter((name) => env[name] === planner[name]);
+  const blanked = LOCAL_RUN.unsetEnv.filter((name) => env[name] === "");
+  return Object.fromEntries([...inherited, ...blanked].map((name) => [name, undefined]));
+}
+
 /** Shared environment, inline settings, MCP entry, disallowed tools and instruction for a Claude Code run on a local model server. */
 function localSetup(
   role: RoleRun & { readonly server: string },
@@ -194,15 +212,7 @@ function localSetup(
   toolServer: ToolServer,
   extraEnv: Readonly<Record<string, string>> = {},
 ) {
-  const localEnv: Record<string, string> = {
-    ANTHROPIC_BASE_URL: role.server,
-    ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
-    ANTHROPIC_API_KEY: "",
-    CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
-    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(LOCAL_RUN.autoCompactPct),
-    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(LOCAL_RUN.maxOutputTokens),
-    ...extraEnv,
-  };
+  const localEnv = { ...localModelEnvironment(role.server), ...extraEnv };
   const env: Record<string, string | undefined> = {
     ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
     ...localEnv,
@@ -386,7 +396,10 @@ export function roleCommand(
     ...ROLE_RUN.permissions,
     ...(onApi ? [API_RUN.editRule] : []),
   ];
-  if (!onApi) return { argv };
+  if (!onApi) {
+    const env = inheritedLocalOverrides(process.env);
+    return env === undefined ? { argv } : { argv, env };
+  }
   return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...API_RUN.env }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
@@ -484,7 +497,8 @@ export function claudeAlias(model: string, { billing, projectDir, folder = proje
   if (!MODELS.aliases.some((alias) => alias === model)) return undefined;
   if (billing === "api") return model;
   const settings = new SettingsFile().modelEnvironment(folder);
-  const variable = (name: string): string | undefined => settings[name] ?? process.env[name];
+  const env = { ...process.env, ...inheritedLocalOverrides(process.env) };
+  const variable = (name: string): string | undefined => settings[name] ?? env[name];
   const alias = `ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`;
   const selected = variable(alias)?.trim();
   if (selected && selected !== model) return selected;

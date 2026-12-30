@@ -1836,6 +1836,7 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
         stderr: "pipe",
       });
       const status = await child.exited;
+      if (!existsSync(captureFile)) throw new Error(await new Response(child.stderr).text());
       return { status, captured: JSON.parse(readFileSync(captureFile, "utf8")) as { args: string[]; env: Record<string, string> } };
     };
 
@@ -1875,6 +1876,22 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
     expect(hosted.captured.env.ANTHROPIC_API_KEY).toBe("sk-ant-user-secret");
     for (const name of LISTED_SCRUBBED) {
       expect(hosted.captured.env[name]).toBe(`leaked-${name}`);
+    }
+
+    const bounded = { model: "opus", effort: "medium" };
+    withStore((store) => writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...bounded, choices: [bounded] } } }));
+    const hostedFromLocal = await runWithCapture(["worker", `task_id=${task}`], {
+      ...Object.fromEntries(LISTED_SCRUBBED.map((name) => [name, ""])),
+      ...localSessionEnvironment({ server: serverUrl(), model: "qwen3:8b" }),
+      ANTHROPIC_BASE_URL: serverUrl(),
+      ANTHROPIC_AUTH_TOKEN: "tmb-local",
+      ANTHROPIC_API_KEY: "",
+      CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
+    });
+    expect(hostedFromLocal.status).toBe(0);
+    expect(hostedFromLocal.captured.args.join(" ")).toContain("--model opus --effort medium");
+    for (const name of ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT"]) {
+      expect(Object.hasOwn(hostedFromLocal.captured.env, name)).toBe(false);
     }
 
     // Nested local planner started without --effort keeps no TMB_LOCAL_* of the outer local session.
