@@ -43,19 +43,6 @@ function toolCall(cwd: string, tool: string, toolInput: Record<string, unknown>,
   };
 }
 
-const START_LINE = /^(task_id|feature)=(\S+)$/mu;
-const SPAWN_NAME_PREFIX = { task_id: "task", feature: "feature" } as const;
-
-/**
- * The spawn's `task_name` for a prompt: `task_<id>` or `feature_<id>` in lowercase from
- * the start line the prompt holds, else a plain name for the role, as the planner names a subagent with no task.
- */
-function spawnName(role: string, prompt: string): string {
-  const line = START_LINE.exec(prompt);
-  if (line === null) return role.toLowerCase().replace(/[^a-z0-9_]/gu, "_");
-  return `${SPAWN_NAME_PREFIX[line[1] as keyof typeof SPAWN_NAME_PREFIX]}_${line[2]!.toLowerCase()}`;
-}
-
 /** The spawn's `message` as a hook sees it: Codex encrypts it, so no hook can read the prompt in it. */
 function ciphertext(prompt: string): string {
   return `gAAAAA${Buffer.from(new Bun.CryptoHasher("sha256").update(prompt).digest()).toString("base64url")}`;
@@ -96,12 +83,27 @@ export const codexHarness: HostHarness = {
           input: input(project, "PreToolUse", {
             turn_id: "turn-1",
             tool_name: "collaborationspawn_agent",
-            tool_input: { agent_type: event.role, task_name: spawnName(event.role, event.prompt), fork_turns: "none", message: ciphertext(event.prompt) },
+            tool_input: { agent_type: event.role, task_name: event.spawnName ?? event.role, fork_turns: "none", message: ciphertext(event.prompt) },
             tool_use_id: "call-1",
           }),
         };
-      case "after-agent-stop":
-        return { command: wiredCommand("SubagentStop"), input: input(project, "SubagentStop", { turn_id: "turn-2", ...agentFields(event.role), stop_hook_active: false }) };
+      case "after-agent-stop": {
+        const transcript = path.join(project, "agent-rollout.jsonl");
+        if (event.spawnName !== undefined) {
+          const thread_spawn = { agent_path: `/root/${event.spawnName}`, parent_thread_id: "contract" };
+          const meta = { type: "session_meta", payload: { id: AGENT_ID, source: { subagent: { thread_spawn } } } };
+          writeFileSync(transcript, JSON.stringify(meta) + "\n");
+        }
+        return {
+          command: wiredCommand("SubagentStop"),
+          input: input(project, "SubagentStop", {
+            turn_id: "turn-2",
+            ...agentFields(event.role),
+            stop_hook_active: false,
+            ...(event.spawnName === undefined ? {} : { agent_transcript_path: transcript }),
+          }),
+        };
+      }
       case "worker-in-folder":
         // Inside a worker, Codex names the worker and gives its own folder as cwd. Codex sets no variable naming the project,
         // so tmb climbs from that folder to the record, which a test run turns off unless TMB_TEST is cleared (tests/lib/test-flag.ts).

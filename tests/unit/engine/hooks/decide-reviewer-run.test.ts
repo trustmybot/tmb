@@ -51,7 +51,7 @@ describe("the reviewer's run names its target from the start prompt", () => {
     const answer = reviewerStart(`Review the task.\ntask_id=${taskId.toLowerCase()}`);
     expect(answer.decision).toBe("allow");
     expect(openReviewerRuns()[0]).toMatchObject({ role: "reviewer", taskId, featureId: null });
-    expect(answer.reason).toContain(`on task ${taskId}`);
+    expect(answer.reason).toBe("Reviewer started on “task”.");
   });
 
   test("a prompt naming neither opens a run naming nothing, as before", () => {
@@ -59,7 +59,7 @@ describe("the reviewer's run names its target from the start prompt", () => {
     const answer = reviewerStart("Review whatever changed.");
     expect(answer.decision).toBe("allow");
     expect(openReviewerRuns()[0]).toMatchObject({ role: "reviewer", featureId: null, taskId: null });
-    expect(answer.reason).toMatch(/^reviewer run \S+ started$/);
+    expect(answer.reason).toBe("Reviewer started.");
   });
 
   test("an unknown feature name or task id opens a run naming nothing, and is not refused", () => {
