@@ -22,6 +22,8 @@ export interface WheelMenuTrigger {
 interface Opening {
   trigger: (control: WheelMenuTrigger) => ReactNode;
   startsOpen?: boolean;
+  /** Whether the button gives way in a row too narrow for it. */
+  shrinks?: boolean;
   /** Told each time the popover opens. */
   onOpen?: () => void;
   /** The attributes the page finds the menu by. */
@@ -50,7 +52,7 @@ interface WheelsMenuProps extends Opening {
   onClose: (outcome: 'kept' | 'dropped') => void;
 }
 
-export function WheelsMenu({ name, wheels: read, words, longestWords, note, trigger: drawTrigger, startsOpen = false, onOpen, onClose, attributes }: WheelsMenuProps) {
+export function WheelsMenu({ name, wheels: read, words, longestWords, note, trigger: drawTrigger, startsOpen = false, shrinks = false, onOpen, onClose, attributes }: WheelsMenuProps) {
   const [open, setOpen] = useState(startsOpen);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -89,7 +91,7 @@ export function WheelsMenu({ name, wheels: read, words, longestWords, note, trig
     setOpen(true);
   };
   return (
-    <div ref={root} className="tmb-wheel-menu relative shrink-0 font-normal" style={{ '--tmb-wheel-menu-left': `${left}px` } as CSSProperties} data-wheels={wheels?.length ?? 1} {...attributes}>
+    <div ref={root} className={`tmb-wheel-menu relative font-normal ${shrinks ? 'min-w-0' : 'shrink-0'}`} style={{ '--tmb-wheel-menu-left': `${left}px` } as CSSProperties} data-wheels={wheels?.length ?? 1} {...attributes}>
       {drawTrigger({ ref: trigger, open, onClick: () => (open ? close('kept') : setOpen(true)), onKeyDown: onTriggerKey })}
       {open && (
         <WheelPickerWindow name={name} rows={rows} staysOnPress onEnter={() => closeToTrigger('kept')} onClose={() => closeToTrigger('dropped')}>

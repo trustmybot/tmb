@@ -243,12 +243,14 @@ describe("what the user changes there", () => {
       { wait: "Priority saved" },
       { menu: "Priority", pick: "Medium", through: ["Urgent"] },
       { wait: "Priority: Medium" },
+      { menu: "Priority", pick: "Urgent", onDisabled: "Add Note" },
+      { wait: "Priority: Urgent" },
     ]);
     expect(views[0]!.menus["Priority"]).toEqual(["None", "Urgent", "High", "Medium", "Low"]);
     expect(views.slice(0, 2).map(({ writes, focused }) => [writes, focused])).toEqual(Array(2).fill([[], "Priority: None"]));
     expect(views[2]!.focused).toStartWith("Priority: ");
-    expect(views.at(-1)!.writes.map(({ body }) => body["priority"])).toEqual(["low", "medium"]);
-    expect((await detail(id)).issue["priority"]).toBe("medium");
+    expect(views.at(-1)!.writes.map(({ body }) => body["priority"])).toEqual(["low", "medium", "urgent"]);
+    expect((await detail(id)).issue["priority"]).toBe("urgent");
   });
 
   test("a choice made on an issue changed elsewhere is not saved, says so, and shows the issue as it is", async () => {

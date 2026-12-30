@@ -13,7 +13,7 @@ import { printReport } from "../../lib/print-report.ts";
 import { contentOf } from "./manage-card.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type NewIssueAction = { click: string } | { menu: string; pick: string; /** Turned to first, in a wheel. */ through?: string[]; /** The key that ends a wheel, its button when left out. */ end?: "Enter" | "Escape" } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string | string[]> } | { recordEditedElsewhere: string } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
+export type NewIssueAction = { click: string } | { menu: string; pick: string; /** Turned to first, in a wheel. */ through?: string[]; /** The key that ends a wheel, its button when left out. */ end?: "Enter" | "Escape"; /** Ends a wheel by a press on this disabled button, for which a browser sends no click. */ onDisabled?: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string | string[]> } | { recordEditedElsewhere: string } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
 /** `writes` are the changes the page has sent so far, those held included; `running` how many of them have no answer yet; `warnsOnLeave` whether closing the page would ask first. */
 export type NewIssueView = { writes: { path: string; body: Record<string, unknown> }[]; running: number; focused: string | null; warnsOnLeave: boolean; hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
 
@@ -100,7 +100,10 @@ async function main(): Promise<void> {
         offered[action.menu] = names(at);
         await settle();
         if (action.end) wheel.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: action.end }));
-        else at.querySelector("button")!.click();
+        else if (action.onDisabled) {
+          const off = await until(`the disabled button ${action.onDisabled}`, () => all("button").find((b) => text(b) === action.onDisabled && b.disabled));
+          for (const type of ["pointerdown", "pointerup"]) off.dispatchEvent(new Event(type, { bubbles: true }));
+        } else at.querySelector("button")!.click();
       }
     } else if ("type" in action) {
       const at = await until(`the field ${action.type}`, () => fields().find((el) => captionOf(el) === action.type));

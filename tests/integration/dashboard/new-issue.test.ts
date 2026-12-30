@@ -195,11 +195,11 @@ describe("the form", () => {
     const views = await page(one, "#/issues", [
       { click: "New issue" },
       { wait: "What went wrong" },
-      { type: "Title", text: "Not saved by Enter" },
+      { type: "Title (required)", text: "Not saved by Enter" },
       { menu: "Impact", pick: "Cosmetic", end: "Enter" },
       { menu: "Impact", pick: "Nothing chosen", end: "Escape" },
     ]);
-    for (const view of views.slice(-2)) expect(view).toMatchObject({ writes: [], hash: "#/issues?new=1", saveDisabled: false, focused: "Impact: Cosmetic", values: { Title: "Not saved by Enter" } });
+    for (const view of views.slice(-2)) expect(view).toMatchObject({ writes: [], hash: "#/issues?new=1", saveDisabled: false, focused: "Impact: Cosmetic", values: { "Title (required)": "Not saved by Enter" } });
   });
 
   test("a refusal is shown beside the form, which keeps everything typed", async () => {

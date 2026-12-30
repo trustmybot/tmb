@@ -1340,7 +1340,7 @@ describe("flow", () => {
       { id: null, title: null, repo: null, slot: 2, opened: [null, 1], closed: [null, 0], open: [null, 1], issues: 1, notMeasured: 2 },
     ];
     const held = read({ backlog: { buckets, milestones, issues: 3, notMeasured: 2 } });
-    expect(map.backlogMilestones(held)).toEqual([{ value: "m1", name: "v1 (shop)" }, { value: "m2", name: "v1 (project folder)" }, { value: "none", name: "No milestone" }]);
+    expect(map.backlogMilestones(held)).toEqual([{ value: "m1", name: "v1 (shop)", hint: "" }, { value: "m2", name: "v1 (project folder)", hint: "" }, { value: "none", name: "No milestone", hint: "" }]);
     const one: Column & Card = map.backlogTrend(held, { preset: "7" }, "m1");
     expect(one.categories.map((c) => c.values)).toEqual([{}, { opened: 1, closed: 1 }]);
     expect(one.table.rows).toEqual([["2026-12-19", "not measured", "not measured", "not measured"], ["2026-12-20", 1, 1, 0]]);
