@@ -262,7 +262,7 @@ export class FeatureReviewService {
       if (!ruling && openRunsOf(store, actor.host).length === 0) {
         throw new HandlerError(
           "refused",
-          "no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start",
+          `no reviewer run is open. Ask the planner to start a fresh reviewer with ${reviewLine(given.feature)} in its prompt, or read feature_brief for that branch from the configured reviewer host to open a run`,
         );
       }
       const feature = this.requireOpenFeature(given.feature, "it takes no review");

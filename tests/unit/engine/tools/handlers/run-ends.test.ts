@@ -220,6 +220,15 @@ describe("a verdict attaches to the run that reviewed it", () => {
     expect(store.listRunReviews(otherRun)).toEqual([]);
   });
 
+  test("a verdict with no open reviewer run asks the planner to start a fresh reviewer for the branch", async () => {
+    const goal = await featureWithWork("feat/goal");
+    const error = await asyncRefusal(() => reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: [] }, context()));
+
+    expect(error.message).toContain("no reviewer run is open");
+    expect(error.message).toContain("start a fresh reviewer with feature=feat/goal");
+    expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
+  });
+
   test("a verdict is refused when the host's only open run names another feature branch", async () => {
     const goal = await featureWithWork("feat/goal");
     const other = await featureWithWork("feat/other");

@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
-import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -271,7 +271,11 @@ function reopenableRun(store: Store, event: TmbEvent): Run | null {
     const live = run.role === REVIEWER ? REVIEWABLE_TASK_STATES : [IN_PROGRESS];
     if (state === undefined || !live.includes(state)) return null;
   }
-  if (run.featureId !== null && store.getFeature(run.featureId)?.state !== OPEN) return null;
+  if (run.featureId !== null) {
+    const state = store.getFeature(run.featureId)?.state;
+    const live: readonly string[] = run.role === REVIEWER ? OPEN_FEATURE_STATES : [OPEN];
+    if (state === undefined || !live.includes(state)) return null;
+  }
   return run;
 }
 
