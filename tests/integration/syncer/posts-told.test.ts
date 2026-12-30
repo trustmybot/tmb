@@ -5,8 +5,8 @@ import { type Actor, OUTSIDE_CHANGES_HEADING, runTool, type Store } from "../../
 import { MESSAGES_HEADING, PENDING_NEWS_HEADING, plannerTurnOn, readPendingNews } from "../../../src/engine/session/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { routed, takeOutsideChanges } from "../../lib/outside-changes.ts";
-import { IssuesStandIn, refusal, timedOut } from "../../unit/syncer/issues-stand-in.ts";
-import { dir, openedStore, queryRecord, set, setUpEachTest } from "../../unit/syncer/sync-fixtures.ts";
+import { IssuesStandIn, refusal, timedOut } from "../../lib/issues-stand-in.ts";
+import { dir, openedStore, queryRecord, set, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

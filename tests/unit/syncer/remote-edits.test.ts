@@ -8,8 +8,8 @@ import { Folder, remoteIssueReader } from "../../../src/syncer/index.ts";
 import { judgeEdit } from "../../../src/syncer/remote-edits.ts";
 import type { TextVersion } from "../../../src/syncer/text-edits.ts";
 import { runTool } from "../../lib/record.ts";
-import { asksEdits, IssuesStandIn, type RawIssue, refusal } from "./issues-stand-in.ts";
-import { changes, dir, emptySyncRow, item, openedStore, queryRecord, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
+import { asksEdits, IssuesStandIn, type RawIssue, refusal } from "../../lib/issues-stand-in.ts";
+import { changes, dir, emptySyncRow, item, openedStore, queryRecord, REMOTE, set, settings, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

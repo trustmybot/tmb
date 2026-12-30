@@ -1,7 +1,7 @@
 // A repo row keeps its repo's root commit in `root_commit`, taken once, and a rename moves the row's path.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { HUMAN, openTestStore, peek, useStoreFixture, expectRebuildEqual } from "./store-fixtures.ts";
+import { HUMAN, openTestStore, peek, useStoreFixture, expectRebuildEqual } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

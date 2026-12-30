@@ -7,7 +7,7 @@ import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../s
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search, searchSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, expectRebuildEqual } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, expectRebuildEqual } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

@@ -9,7 +9,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, dir, peek, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE, expectRebuildEqual } from "./store-fixtures.ts";
+import { dbPath, dir, peek, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE, expectRebuildEqual } from "../../../lib/store-fixtures.ts";
 import { openedStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);

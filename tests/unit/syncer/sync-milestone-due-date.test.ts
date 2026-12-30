@@ -5,8 +5,8 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { toMilestone } from "../../../src/syncer/github.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { runStepTo } from "../../lib/older-record.ts";
-import { downgradeMilestoneDueOnToV49 } from "../engine/record/store-fixtures.ts";
-import { dir, everyList, recordedAsk, recordFile, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { downgradeMilestoneDueOnToV49 } from "../../lib/store-fixtures.ts";
+import { dir, everyList, recordedAsk, recordFile, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

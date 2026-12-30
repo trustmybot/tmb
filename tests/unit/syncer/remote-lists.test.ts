@@ -2,7 +2,7 @@
 // answers, and the kept row of the last read. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, keepRemoteLists, keptOf, keptRemoteLists, readRemoteLists, REMOTE_LISTS_ROW, type Request } from "../../../src/syncer/index.ts";
-import { recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { recordedAsk, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

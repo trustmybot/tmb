@@ -13,7 +13,7 @@ import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { price, priceFetch } from "../../lib/prices.ts";
 import { executableIn } from "../../lib/stand-in-process.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
-import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
+import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();

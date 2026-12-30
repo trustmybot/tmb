@@ -2,7 +2,7 @@
 // id to a file at each start, so a test sees how often it was asked and that nothing of it stays.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type HookEvent, hookCommand, TMB_HOOKS } from "../../../../src/adapters/codex/hooks-json.ts";
+import { type HookEvent, hookCommand, TMB_HOOKS } from "../../src/adapters/codex/hooks-json.ts";
 
 export type ListedHook = { eventName: string; command: string; enabled: boolean; trustStatus: string };
 

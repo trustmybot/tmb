@@ -15,7 +15,7 @@ import { takeOutsideChanges } from "../../lib/outside-changes.ts";
 import { runStepsFrom } from "../../lib/older-record.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
-import { downgradeGithubFieldsToV51 } from "../../unit/engine/record/store-fixtures.ts";
+import { downgradeGithubFieldsToV51 } from "../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

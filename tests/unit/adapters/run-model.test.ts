@@ -8,7 +8,7 @@ import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { openRecord } from "../../lib/record.ts";
-import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "./task-fixtures.ts";
+import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

@@ -1,7 +1,7 @@
 // The passed checks of pull requests linked to local work: which are kept, and each once.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import type { NewPassedCheck, Store } from "../../../../src/engine/record/index.ts";
-import { expectRebuildEqual, HUMAN, openTestStore, PLANNER, useStoreFixture } from "./store-fixtures.ts";
+import { expectRebuildEqual, HUMAN, openTestStore, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { passedChecksOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);

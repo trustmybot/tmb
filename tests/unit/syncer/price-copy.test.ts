@@ -8,7 +8,7 @@ import { type PriceCopyState } from "../../../src/engine/index.ts";
 import { copyPrices, startPriceCopy } from "../../../src/syncer/index.ts";
 import { forgetAmounts, totals } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch, splitUsage } from "../../lib/prices.ts";
-import { dir, eventCount, setUpEachTest, withStore, dbPath } from "./sync-fixtures.ts";
+import { dir, eventCount, setUpEachTest, withStore, dbPath } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

@@ -11,7 +11,7 @@ import { hostReportOf } from "../../lib/record-rows.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { executableIn, killed, until } from "../../lib/stand-in-process.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
-import { commitWork, context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
+import { commitWork, context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 /** For a test that starts tmb, its hooks and its tool server several times over. */

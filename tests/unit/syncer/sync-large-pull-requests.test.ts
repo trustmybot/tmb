@@ -7,7 +7,7 @@ import { FAILED_CHECKS_ROW, passesAround, PULL_REQUEST_REQUESTS_MAX } from "../.
 import type { NamedPass } from "../../../src/syncer/github.ts";
 import { partsOf, PlaceInRead, PULL_REQUEST_PARTS_ROW } from "../../../src/syncer/pull-request-parts.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
-import { annotationsAnswer, asksAnnotations, dir, graphqlStandIn, pollGivenUp, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, graphqlStandIn, pollGivenUp, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

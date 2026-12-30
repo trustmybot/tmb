@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { QUEUE_FAILURES_ROW } from "../../../src/syncer/queue-failures.ts";
 import { type Answer, type Ask, foldPullRequest, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);

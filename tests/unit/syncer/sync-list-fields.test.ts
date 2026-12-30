@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type Changes, Folder, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { runStepsFrom } from "../../lib/older-record.ts";
-import { downgradeGithubFieldsToV51 } from "../engine/record/store-fixtures.ts";
-import { dir, eventCount, everyList, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { downgradeGithubFieldsToV51 } from "../../lib/store-fixtures.ts";
+import { dir, eventCount, everyList, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

@@ -83,15 +83,15 @@ flowchart LR
 
 ## CI
 
-**The tests of the modules a change touches run on the developer's machine when its review opens, and once in the merge queue. A pull request runs only the fast Linux checks, so CI never slows a parallel session down. After a merge, the integration and workflow tests it can affect run on `dev`, and nothing waits for them. Everything else runs at a version tag.**
+**The tests of the modules a change touches run on the developer's machine when its review opens, and once in the merge queue. A pull request runs only the fast Linux checks, so CI never slows a parallel session down. After a merge, the affected integration, workflow and unit tests run on `dev`, and nothing waits for them. Everything else runs at a version tag.**
 
 | When | What runs |
 |---|---|
-| A review opens, on the developer's machine | The lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs); a deep review also runs the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form) ([Reviews](#reviews)). |
+| A review opens, on the developer's machine | The lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs); a deep review also runs the unit tests of the engine's other parts that the change reaches, the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form) ([Reviews](#reviews)). |
 | A pull request | `test`: typecheck, the component boundary lint, the link lint and the lint tests. It is the one required check. |
-| Its group in the merge queue | `test` with the unit tests of the modules it changes, on the combined result on Linux. The queue refuses a group that fails, so nothing reaches `dev` untested. |
+| Its group in the merge queue | `test` with the unit tests of the modules it changes, on the combined result on Linux. The queue refuses a group that fails, so nothing reaches `dev` before the unit tests of the modules and engine parts it changes pass. Affected unit tests across modules run after the merge, including ones that may have run in the queue. |
 | A push to `dev` | `test`, as on a pull request. |
-| A push to `dev` that changes more than docs, prompts, Markdown or images | `after merge`: the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form), picked by what the push changes, on Linux. It blocks nothing; when it fails, the run's summary names the merged commits and the failed tests. |
+| A push to `dev` that changes more than docs, prompts, Markdown or images | `after merge`: the workflow tests, [part of the integration tests](../../tests/README.md#the-deep-form) and [the affected unit tests across modules](../../tests/README.md#the-form-after-a-merge), picked by what the push changes, on Linux. It blocks nothing. A failed run's summary names the merged commits and the failed tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
 | A push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | The tests that use code-graph, on its newest release ([RELEASE.md](RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)). |
 | Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |
@@ -123,10 +123,10 @@ What each review reads, and the risks that call for a deep one, are in [the revi
 
 | Review | Command |
 |---|---|
-| Standard and deep | `bun run test:changed <base> <tip> --report <path>`: the lint tests and the unit tests of the modules the branch changes. A changed shared test helper adds [no other module's tests](../../tests/README.md#what-a-change-runs), unless the preload in `bunfig.toml` uses it: then all of `tests/unit` runs |
-| Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: the workflow tests, the integration tests of the command line and those of the modules the branch changes ([what the deep form runs](../../tests/README.md#the-deep-form)), and nothing the first command ran |
+| Standard and deep | `bun run test:changed <base> <tip> --report <path>`: the lint tests and the unit tests of the modules the branch changes, each folder of `src/engine` counting as one. A changed shared test helper adds [no other module's tests](../../tests/README.md#what-a-change-runs), unless the preload in `bunfig.toml` uses it: then all of `tests/unit` runs |
+| Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: the workflow tests, the integration tests of the command line and those of the modules the branch changes ([what the deep form runs](../../tests/README.md#the-deep-form)), the unit tests of the engine's other parts that the change reaches, and nothing the first command ran |
 
-At a later tip of the branch, each command runs only the tests that what changed since the last clean run reaches ([Each suite, compared](../flows/3_WORKFLOW.md#feature-branch-review)). The first command then runs only the lint tests and [the unit tests the fix touches directly](../../tests/README.md#a-later-review-round), or, for a changed file that no test touches directly, the tests of the nearest files that import it, and the first round's pick when there are none; the merge queue runs the rest.
+At a later tip of the branch, each command runs only the tests that what changed since the last clean run reaches ([Each suite, compared](../flows/3_WORKFLOW.md#feature-branch-review)). The first command then runs only the lint tests and [the unit tests the fix touches directly](../../tests/README.md#a-later-review-round), or, for a changed file that no test touches directly, the tests of the nearest files that import it, and the first round's pick when there are none. The merge queue runs all those of the changed modules and engine parts, and the run after the merge selects affected unit tests across modules.
 
 A doc review alone runs none of them; the merge queue still runs the first command's tests.
 

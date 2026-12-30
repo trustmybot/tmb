@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import { asyncRefusal, FEATURE, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { asyncRefusal, FEATURE, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 

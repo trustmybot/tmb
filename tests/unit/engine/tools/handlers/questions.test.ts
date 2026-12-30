@@ -14,7 +14,7 @@ import type { QuestionText } from "../../../../../src/engine/tools/handlers/ques
 import { type TaskHistory, taskHistory, taskOrQuestionHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
 import { allDone } from "../../../../lib/checklist.ts";
-import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();

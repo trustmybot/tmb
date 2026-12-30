@@ -1,7 +1,7 @@
 // The runs of a review's suites, kept as events of the feature branch alone: a start and an end each, with no table.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { eventCount, expectRebuildEqual, HUMAN, openTestStore, PLANNER, useStoreFixture } from "./store-fixtures.ts";
+import { eventCount, expectRebuildEqual, HUMAN, openTestStore, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

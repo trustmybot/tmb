@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type SpawnNamer, OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { withWorkerStart, type TaskBrief } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { FEATURE, PLANNER, WORKER, commitWork, context, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, PLANNER, WORKER, commitWork, context, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

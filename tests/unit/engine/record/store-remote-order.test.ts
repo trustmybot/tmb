@@ -2,7 +2,7 @@
 // them by when each was opened on the remote, as the dashboard does (trustmybot/tmb#548).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { HUMAN, openTestStore, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, openTestStore, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

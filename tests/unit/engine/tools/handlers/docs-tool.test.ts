@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { OPERATIONS, taskBrief, taskStart, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { defaultPermissions } from "../../../../../src/engine/gates/index.ts";
 import type { Doc } from "../../../../../src/engine/record/index.ts";
-import { HUMAN, PLANNER, REVIEWER, WORKER, context, expectNothingWritten, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { HUMAN, PLANNER, REVIEWER, WORKER, context, expectNothingWritten, refusal, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

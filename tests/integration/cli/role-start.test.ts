@@ -10,14 +10,14 @@ import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
 import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
+import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { git } from "../../lib/git.ts";
 import { hostRunFile, hostRunSession } from "../../lib/host-runs/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { withRecordAt } from "../../lib/record.ts";
-import { type Replay, type ReplayedStart, withReplayingHost } from "../../lib/replaying-host.ts";
+import { type Replay, type ReplayedStart, withReplayingHost } from "./replaying-host.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { hostReportOf } from "../../lib/record-rows.ts";
 

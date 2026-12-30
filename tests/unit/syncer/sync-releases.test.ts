@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
 import saved from "./fixtures/releases.json";
-import { dir, everyList, openedStore, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, everyList, openedStore, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

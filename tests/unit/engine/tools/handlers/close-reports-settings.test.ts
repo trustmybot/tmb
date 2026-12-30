@@ -10,7 +10,7 @@ import { taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { indexProject } from "../../../../../src/engine/index.ts";
 import { openView } from "../../../../../src/engine/workspace/index.ts";
 import type { Task } from "../../../../../src/engine/record/index.ts";
-import { FEATURE, PLANNER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, PLANNER, context, project, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 
 setDefaultTimeout(30_000);

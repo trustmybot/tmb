@@ -1,7 +1,7 @@
 // A run's usage times never precede its start, and a run never ends before the last usage it holds.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { HostRunReading, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
-import { PLANNER, openTestStore, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, openTestStore, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

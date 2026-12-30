@@ -6,7 +6,7 @@ import { featureBriefSchema } from "../../../../../src/engine/tools/handlers/rev
 import { taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { git } from "../../../../lib/git.ts";
-import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject, featureBriefNow as featureBrief } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject, featureBriefNow as featureBrief } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

@@ -3,7 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
 import { type Ask, Folder, syncProject } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
-import { changes, dir, graphqlStandIn, item, recorded, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, graphqlStandIn, item, recorded, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

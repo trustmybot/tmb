@@ -33,7 +33,7 @@ import {
   spec,
   asyncRefusal, refusal,
   expectNothingWritten,
-} from "./tasks-fixtures.ts";
+} from "../../../../lib/tasks-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 setDefaultTimeout(30_000);

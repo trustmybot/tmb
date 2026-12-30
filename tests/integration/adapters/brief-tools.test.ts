@@ -11,7 +11,7 @@ import { taskClose, taskStart } from "../../../src/engine/tools/handlers/index.t
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { allDone } from "../../lib/checklist.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
-import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject, WORKER } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
+import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject, WORKER } from "../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();

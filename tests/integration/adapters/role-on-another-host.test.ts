@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { defaultRoleModel, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import { hostStartPlan, taskStart } from "../../../src/engine/tools/handlers/index.ts";
-import { context, HUMAN, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
+import { context, HUMAN, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

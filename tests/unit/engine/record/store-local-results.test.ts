@@ -1,7 +1,7 @@
 // How many tasks each build of a local model passed the first time, on each server.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { LOCAL_PROVIDER, type LocalResult, localResults, type Store } from "../../../../src/engine/record/index.ts";
-import { PLANNER, WORKER, openTestStore, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, WORKER, openTestStore, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

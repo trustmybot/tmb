@@ -11,7 +11,7 @@ import { agyTranscript, type AgyResponse, withHome, writeConversation } from "..
 import { forgetAmounts, totals } from "../../lib/older-usage.ts";
 import { price, priceFetch } from "../../lib/prices.ts";
 import { openRecord, withRecordAt } from "../../lib/record.ts";
-import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
+import { appendOpenTask } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

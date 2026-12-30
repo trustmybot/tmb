@@ -6,7 +6,7 @@ import path from "node:path";
 import { PrePushCommand } from "../../../src/cli/commands/pre-push.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { git } from "../../lib/git.ts";
-import { a, PLANNER, scratch, setUpEachTest, withStore, workspace, ZERO } from "../engine/workspace/workspace-fixtures.ts";
+import { a, PLANNER, scratch, setUpEachTest, withStore, workspace, ZERO } from "../../lib/workspace-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

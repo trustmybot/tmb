@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { OPERATIONS, taskBrief, taskDrop, taskHistory, taskList, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
-import { asyncRefusal, commitWork, context, HUMAN, PLANNER, refusal, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { asyncRefusal, commitWork, context, HUMAN, PLANNER, refusal, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

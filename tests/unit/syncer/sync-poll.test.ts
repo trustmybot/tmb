@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { type Answer, type Ask, syncProject } from "../../../src/syncer/index.ts";
-import { batchedAsks, dir, eventCount, everyList, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
+import { batchedAsks, dir, eventCount, everyList, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "../../lib/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
 setDefaultTimeout(30_000);

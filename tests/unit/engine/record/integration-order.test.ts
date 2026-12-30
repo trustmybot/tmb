@@ -2,7 +2,7 @@
 // topological order of their dependencies with readiness and reasons, derived on each read and never stored.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Feature, type IssueLinkStage, type Store, integrationOrder } from "../../../../src/engine/record/index.ts";
-import { HUMAN, peek, snapshot, openTestStore, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { HUMAN, peek, snapshot, openTestStore, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
