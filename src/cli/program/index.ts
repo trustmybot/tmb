@@ -11,3 +11,4 @@ export { type ProcessPorts, Runtime, STOP_SIGNALS } from "./runtime.ts";
 export type { Ask } from "./terminal.ts";
 export { writeUsageError } from "./usage-error.ts";
 export { HUMAN } from "../../engine/index.ts";
+export { setupBotobForTerminal } from "./botob-setup.ts";

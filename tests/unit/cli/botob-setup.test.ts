@@ -1,0 +1,235 @@
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
+import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
+import { openRecord } from "../../lib/record.ts";
+
+setDefaultTimeout(30_000);
+
+const roots: string[] = [];
+const credentialContents = "0123456789abcdef0123456789abcdef\n";
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enabled: true, deliver_requests: true }) {
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), "tmb-botob-setup-"));
+  roots.push(root);
+  const scope = path.join(root, "launch");
+  const unrelated = path.join(root, "outside");
+  const link = path.join(root, "project-link");
+  const managedDir = path.join(root, "botob-releases");
+  for (const dir of [scope, unrelated, managedDir]) mkdirSync(dir, { mode: 0o700 });
+  symlinkSync(scope, link);
+  const record = openRecord({ botob }, scope);
+  record.close();
+  const identity = botobServiceIdentity(managedDir, scope)!;
+  const executable = path.join(managedDir, "release-arm64", "btb");
+  const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
+  const botobHome = path.join(root, "bo-to-b-home");
+  const output: string[] = [];
+  const errors: string[] = [];
+  const calls: unknown[][] = [];
+  const runtime: Parameters<typeof setupBotobForTerminal>[0] = {
+    compiled: true, installed: path.join(root, "tmb-dev"), attended: true,
+    ports: { platform: "darwin", pid: 1 },
+    env: { HOME: root, BTB_HOME: botobHome, PATH: "/untrusted-path", UNRELATED_SECRET: "private" },
+    cwd: () => link,
+    out: line => output.push(line),
+    err: line => errors.push(line),
+  };
+  const updater: Parameters<typeof setupBotobForTerminal>[1] = {
+    active: true,
+    program: { channel: "dev" },
+    options: { stateDir: root },
+  };
+  const ready = {
+    status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "a".repeat(40),
+    supportedSchema: 14, storeSchema: 14, server: { state: "absent" },
+  } as const satisfies BotobRuntime;
+  const empty = { ...ready, status: "empty", storeSchema: null } as const satisfies BotobRuntime;
+  const reports: BotobRuntime[] = [];
+  const ports: NonNullable<Parameters<typeof setupBotobForTerminal>[3]> = {
+    foreground: () => true,
+    inspect: input => {
+      calls.push(["probe", input]);
+      return reports.shift() ?? ready;
+    },
+    helper: dir => {
+      calls.push(["helper", dir]);
+      return helper;
+    },
+    grant: (file, args, options) => {
+      calls.push(["grant", file, args, options]);
+      if (args[0] === "service-enroll") writeFileSync(args[2]!, credentialContents, { flag: "wx", mode: 0o600 });
+      return true;
+    },
+  };
+  const run = (checkOnly = false) => setupBotobForTerminal(runtime, updater, { checkOnly }, ports);
+  return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity };
+}
+
+test("requests the two owner approvals separately through the verified build and canonical project", () => {
+  const f = fixture();
+  f.reports.push(f.empty, f.ready);
+  f.run();
+  const env = { HOME: f.root, BTB_HOME: f.botobHome, PATH: "/usr/bin:/bin" };
+  const probe = ["probe", { enabled: true, stateDir: f.root, home: f.root, botobHome: f.botobHome }];
+  expect(f.calls).toEqual([
+    probe,
+    ["helper", f.managedDir],
+    ["grant", f.executable, ["enrollment-authorize", f.scope, f.helper], { cwd: f.scope, env }],
+    probe,
+    ["grant", f.executable, ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope], { cwd: f.scope, env }],
+  ]);
+  expect(f.output.join("\n")).toContain(f.ready.buildId);
+  expect(f.output.join("\n")).toContain("no store, server absent");
+  expect(f.output.join("\n")).toContain("confirmed the owner's authorization for TMB wake delivery");
+  expect(f.errors).toEqual([]);
+  expect(f.output.join("\n")).not.toContain(credentialContents.trim());
+  expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
+});
+
+test("skips prior approvals while acknowledging that revocation can invalidate them", () => {
+  const f = fixture();
+  f.run();
+  f.calls.length = 0;
+  f.output.length = 0;
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper"]);
+  expect(f.output.join("\n")).toContain("checks whether the authorization still applies");
+  expect(f.output.join("\n")).toContain("does not establish that the service grant is still active");
+  expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
+});
+
+test("leaves setup unconfirmed when enrollment is denied or interrupted", () => {
+  const f = fixture();
+  f.ports.grant = (_, args) => {
+    f.calls.push([args[0]]);
+    return false;
+  };
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "enrollment-authorize"]);
+  expect(f.errors.join("\n")).toContain("did not confirm owner authorization for Codex enrollment");
+  expect(f.output.join("\n")).not.toContain("confirmed the owner's");
+});
+
+test("retries only service approval after the owner accepts enrollment and declines delivery", () => {
+  const f = fixture();
+  f.ports.grant = (_, args) => {
+    f.calls.push([args[0]]);
+    return args[0] === "enrollment-authorize";
+  };
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "enrollment-authorize", "probe", "service-enroll"]);
+  expect(f.output.join("\n")).toContain("confirmed the owner's Codex enrollment authorization");
+  expect(f.errors.join("\n")).toContain("did not confirm authorization for TMB wake delivery");
+  f.calls.length = 0;
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "probe", "service-enroll"]);
+});
+
+test("reports an incompatible schema and server without running grant operations", () => {
+  const f = fixture();
+  f.reports.push({
+    ...f.ready, status: "blocked", storeSchema: 9, reason: "Store schema differs",
+    server: { state: "active", pid: 22, schema: 9, version: "0.1.0", buildId: null },
+  });
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe"]);
+  expect(f.output.join("\n")).toContain("store schema 9, server 0.1.0, build unreported, schema 9, PID 22");
+  expect(f.errors.join("\n")).toContain("Store schema differs");
+});
+
+test("stops before service approval when the runtime changes between prompts", () => {
+  const f = fixture();
+  f.reports.push(f.ready, { ...f.ready, buildId: "b".repeat(40) });
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant", "probe"]);
+  expect(f.errors.join("\n")).toContain("selected runtime is no longer verified");
+});
+
+test("honors the service delivery switch independently of enrollment", () => {
+  const f = fixture({ enabled: true, deliver_requests: false });
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
+  expect(f.output.join("\n")).toContain("confirmed the owner's Codex enrollment authorization");
+  expect(f.errors).toEqual([]);
+});
+
+test("skips BoToB entirely for an opted-out project or a folder with no project", () => {
+  const f = fixture({ enabled: false, deliver_requests: true });
+  f.run();
+  setupBotobForTerminal({ ...f.runtime, cwd: () => f.unrelated }, f.updater, {}, f.ports);
+  expect(f.calls).toEqual([]);
+  expect(f.output).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
+test("skips check-only, unattended, background, host agents, roles, Linux, source and opt-outs", () => {
+  const f = fixture();
+  f.run(true);
+  const withEnv = (name: string) => ({ env: { ...f.runtime.env, [name]: "1" } });
+  const runtimeOverrides: Partial<typeof f.runtime>[] = [
+    withEnv("TMB_UNATTENDED"),
+    withEnv("CLAUDECODE"),
+    withEnv("CODEX_THREAD_ID"),
+    withEnv("TMB_START_ID"),
+    withEnv("TMB_NO_UPDATE"),
+    withEnv("TMB_NO_BOTOB_INSTALL"),
+    { ports: { ...f.runtime.ports, platform: "linux" } },
+    { attended: false },
+    { compiled: false },
+    { installed: null },
+  ];
+  for (const override of runtimeOverrides) {
+    setupBotobForTerminal({ ...f.runtime, ...override }, f.updater, {}, f.ports);
+  }
+  setupBotobForTerminal(f.runtime, { ...f.updater, active: false }, {}, f.ports);
+  setupBotobForTerminal(f.runtime, { ...f.updater, program: { channel: "stable" } }, {}, f.ports);
+  setupBotobForTerminal(f.runtime, f.updater, {}, { ...f.ports, foreground: () => false });
+  expect(f.calls).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
+test("preserves an existing credential and refuses unsafe service state", () => {
+  const f = fixture();
+  const serviceDir = path.dirname(f.identity.credentialFile);
+  mkdirSync(serviceDir, { mode: 0o700 });
+  const target = path.join(f.unrelated, "credential");
+  writeFileSync(target, credentialContents);
+  symlinkSync(target, f.identity.credentialFile);
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
+  expect(f.errors.join("\n")).toContain("existing service credential is unsafe");
+  expect(readFileSync(target, "utf8")).toBe(credentialContents);
+  chmodSync(serviceDir, 0o755);
+  f.calls.length = 0;
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper"]);
+  expect(f.errors.join("\n")).toContain("private managed state");
+});
+
+test("skips service approval if the command leaves the terminal foreground after enrollment", () => {
+  const f = fixture();
+  let foreground = true;
+  f.ports.foreground = () => foreground;
+  f.ports.grant = (_, args) => {
+    f.calls.push([args[0]]);
+    foreground = false;
+    return true;
+  };
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "enrollment-authorize"]);
+});
+
+test("does not report confirmed delivery setup when the private credential is missing", () => {
+  const f = fixture();
+  f.ports.grant = () => true;
+  f.run();
+  expect(f.output.join("\n")).not.toContain("confirmed the owner's authorization for TMB wake delivery");
+  expect(f.errors.join("\n")).toContain("could not verify a private service credential");
+});
