@@ -1,7 +1,7 @@
 // The reads behind the Messages page: the threads of the messages between planner sessions, the user's own to all of them, and one thread as a conversation. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
+import { botobWakeEvidence, type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
 import type { ChangedItem, CheckedBranch, MessageEventKind, MessageParty, MessageThread, MessageThreadDetail, MessageThreads, NamedSession, OfferedThreads, UnreadSession, UserThread } from "../answers/index.ts";
 import { branchCheckSentence, changeSentence, goneCheckSentence, inOneLine } from "./change-sentences.ts";
 import { NamedSessions } from "./named-sessions.ts";
@@ -197,6 +197,7 @@ class ThreadReader {
       thread: this.thread(messages).thread,
       newer_active: this.newerActive(messages[0]!),
       messages: acts.map(({ message, sent, steps }) => {
+        const evidence = botobWakeEvidence(this.store, message.id);
         const readers = readersOf(this.store, message.id);
         const [read, unread] = [readers.read, readers.unread].map((ids) => ids.filter((id) => id !== message.fromSession));
         return {
@@ -207,6 +208,7 @@ class ThreadReader {
           ...(message.aboutEvent === null ? { text: message.body!, changed: null } : this.change(message.aboutEvent)),
           read_by: read!.map((id) => ({ ...this.session(id), read_at: readers.readAt.get(id)! })),
           unread_by: unread!.map((id) => this.unread(id, message, hearing)),
+          ...(evidence.length > 0 ? { botob_delivery: evidence } : {}),
           events: steps.map((step) => {
             const kind = eventKind(step);
             const to = kind === "handed_over" ? (step.heldBy ?? step.to) : undefined;

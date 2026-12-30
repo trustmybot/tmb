@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { endUserNotice, hearingOf, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
+import { dispatchBotobWakes, endUserNotice, hearingOf, MESSAGE_TEXT_MAX, reconcileBotobWakes, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
@@ -198,7 +198,7 @@ export class DashboardRoutes {
       }),
       // What planner sessions and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
-      "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), (session) => hearingOf(this.context.projectDir, session, this.context.sessionWakers), req.params.id!), "none"),
+      "/api/messages/:id": this.read((req) => this.readMessageThread(req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
         GET: this.read((): NoticeLimits => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
@@ -322,12 +322,26 @@ export class DashboardRoutes {
     return { ...(activity && { activity: { projectDir, probe: activity } }), ...(this.connections && { connections: this.connections }) };
   }
 
-  /** Saves the user's notice, then wakes the idle sessions for it: once it is in the record, so that a woken session's hook finds it. */
+  private readMessageThread(id: string) {
+    const signs = this.sessionSigns();
+    const { projectDir, sessionWakers, botobService } = this.context;
+    if (botobService !== undefined) {
+      const messageIds = new Set(this.store.messages.thread(id).map((message) => message.id));
+      if (messageIds.size > 0 && this.store.botobDelivery.pendingReceipts().some((route) => messageIds.has(route.messageId))) {
+        reconcileBotobWakes(this.store, projectDir, signs, botobService);
+      }
+    }
+    return this.queries.messageThread(signs, (session) => hearingOf(projectDir, session, sessionWakers), id);
+  }
+
   private sendNotice({ text, replaces }: Json) {
     const signs = this.sessionSigns();
-    const sent = sendUserNotice(this.store, this.actor, signs, text, replaces);
-    wakeAllFor(this.store, this.context.projectDir, sent.id, signs, this.context.sessionWakers);
-    return sent;
+    const { projectDir, sessionWakers, botobService } = this.context;
+    const dispatch = botobService === undefined ? undefined : { projectDir, provider: botobService };
+    const sent = sendUserNotice(this.store, this.actor, signs, text, replaces, dispatch);
+    const evidence = botobService === undefined ? [] : dispatchBotobWakes(this.store, sent.id, projectDir, signs, botobService);
+    wakeAllFor(this.store, projectDir, sent.id, signs, sessionWakers);
+    return evidence.length === 0 ? sent : { ...sent, botob_delivery: evidence };
   }
 
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `model_id`, `effort`, `billing` and `intent`, each repeated, `~none` for runs that name none. */
