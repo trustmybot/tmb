@@ -642,15 +642,22 @@ function dashboardSettings(value: unknown): DashboardSettings {
   return settings as DashboardSettings;
 }
 
-/** Checks the botob setting: `enabled` alone, true or false. Throws SettingError. */
+/** The keys of the botob setting, each true or false. */
+const BOTOB_KEYS = ["enabled", "deliver_requests"] as const;
+
+/** Checks the botob setting: its two keys, each true or false. Throws SettingError. */
 function botobSettings(value: unknown): BotobSettings {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`botob must be a table of enabled, got ${JSON.stringify(value)}`);
-  const unknown = Object.keys(value).filter((key) => key !== "enabled");
-  if (unknown.length > 0) throw new SettingError(`botob takes enabled, not ${unknown.join(", ")}`, ["botob", unknown[0]!]);
-  const { enabled } = value as Record<string, unknown>;
-  if (enabled === undefined) return {};
-  if (typeof enabled !== "boolean") throw new SettingError(`botob's enabled must be true or false, got ${JSON.stringify(enabled)}`, ["botob", "enabled"]);
-  return { enabled };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`botob must be a table of ${BOTOB_KEYS.join(" and ")}, got ${JSON.stringify(value)}`);
+  const unknown = Object.keys(value).filter((key) => !(BOTOB_KEYS as readonly string[]).includes(key));
+  if (unknown.length > 0) throw new SettingError(`botob takes ${BOTOB_KEYS.join(" and ")}, not ${unknown.join(", ")}`, ["botob", unknown[0]!]);
+  const settings: BotobSettings = {};
+  for (const key of BOTOB_KEYS) {
+    const given = (value as Record<string, unknown>)[key];
+    if (given === undefined) continue;
+    if (typeof given !== "boolean") throw new SettingError(`botob's ${key} must be true or false, got ${JSON.stringify(given)}`, ["botob", key]);
+    settings[key] = given;
+  }
+  return settings;
 }
 
 /** What a kind's key takes, in a refusal's words. */

@@ -295,6 +295,11 @@ export function botobOn(settings: Settings): boolean {
   return settings.botob?.enabled === true;
 }
 
+/** Whether the wake of a request to one named planner session may go through BoToB: only when both keys say true. */
+export function botobDeliversRequests(settings: Settings): boolean {
+  return botobOn(settings) && settings.botob?.deliver_requests === true;
+}
+
 /** The dashboard's Theme settings in force: each the project's value, else its default. */
 export function themeOf(settings: Settings): ThemeValues {
   const defaults = Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) as ThemeValues;

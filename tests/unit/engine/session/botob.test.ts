@@ -197,6 +197,44 @@ describe("the proof", () => {
   });
 });
 
+describe("a proven session while requests go through BoToB", () => {
+  beforeEach(() => {
+    turn();
+    answers.holds = true;
+    turn();
+    writeFileSync(stateFile(), JSON.stringify({ ...state(), proven_at: "2026-01-01T00:00:00.000Z" }));
+    calls = [];
+  });
+  const deliver = (deliver_requests: boolean) => writeSetting(store, { kind: "human" }, "botob", { enabled: true, deliver_requests });
+
+  test("is checked again at each prompt, past the limit of checks: a yes renews its proof", () => {
+    deliver(true);
+    for (let i = 0; i < BOTOB_CHECKS_MAX + 2; i++) expect(turn()).toBe("");
+    expect(calls).toHaveLength(BOTOB_CHECKS_MAX + 2);
+    expect(state().checks).toBe(1);
+    expect(Date.parse(state().proven_at)).toBeGreaterThan(Date.parse("2026-01-01T00:00:00.000Z"));
+  });
+
+  test("loses its proof on a no and on a check that throws, and is then checked as an unproven one is", () => {
+    deliver(true);
+    answers.holds = false;
+    turn();
+    expect(state()).toMatchObject({ checks: 1, proven_at: null });
+    answers.holds = true;
+    turn();
+    expect(standing()!.state).toBe("proven");
+    turn({ client: { ready: () => true, holds: () => { throw new Error("gone"); } } });
+    expect(state()).toMatchObject({ checks: 2, proven_at: null });
+  });
+
+  test("is not checked again with deliver_requests off", () => {
+    deliver(false);
+    turn();
+    expect(calls).toEqual([]);
+    expect(state().proven_at).toBe("2026-01-01T00:00:00.000Z");
+  });
+});
+
 test("the sessions listed are as they were while the setting is off", () => {
   turn();
   writeSetting(store, { kind: "human" }, "botob", { enabled: false });

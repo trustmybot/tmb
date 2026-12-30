@@ -3,6 +3,7 @@
 // at once are read one after the other.
 import { HandlerError } from "../platform/index.ts";
 import { type Actor, isFromUser, type Message, type MessageState, PLANNER_ROLE, type Session, sessionOfActor, type Store } from "../record/index.ts";
+import type { BotobSendOutcome } from "./botob.ts";
 import { addressOf, type ListedSession, listSessions, oneWordName, readHostNames, type SessionNames } from "./addresses.ts";
 import { changeLines, POST_RULES, takeOutsideChanges } from "./outside-changes.ts";
 import { whoseWords } from "./message-news.ts";
@@ -40,6 +41,8 @@ export type ShownMessage = {
   sent_at: string;
   read_by: string[];
   unread_by: string[];
+  /** How the send of a request's wake through BoToB ended; left out on a message that did not go that way. */
+  botob?: BotobSendOutcome;
 };
 /** What an act answers: the message as it is now, and what the caller should know of who it is for and of words that are not its own. */
 export type ActAnswer = ShownMessage & { note?: string };
@@ -119,11 +122,13 @@ export class MessageActs {
     });
   }
 
-  request(text: string, to?: string, issueId?: string): ActAnswer {
+  /** `throughBotob` says whether the wake to the session named goes through BoToB, which is kept with the request; the caller then sends it. */
+  request(text: string, to?: string, issueId?: string, throughBotob: (target: Session) => boolean = () => false): ActAnswer {
     return this.act(to === undefined ? "own" : "all", () => {
       const target = to === undefined ? null : this.sessionNamed(to);
       const message = this.store.messages.create(this.actor, { kind: "request", fromSession: this.me, body: checkedText(text), toSession: target?.id, issueId });
       this.tell(message, target === null ? plannerSessionsNow(this.store, this.me, this.signs).open.map(({ id }) => id) : [target.id]);
+      if (target !== null && throughBotob(target)) this.store.messageRoutes.add(message.id, target.id, "botob");
       return { message, waitsFor: target?.id };
     });
   }
@@ -352,6 +357,7 @@ export class MessageActs {
     const lines = changeLines(this.store, messages);
     return messages.map((message) => {
       const { read, unread } = readersOf(this.store, message.id);
+      const route = this.store.messageRoutes.get(message.id);
       return {
         id: message.id,
         thread: message.threadId,
@@ -367,6 +373,7 @@ export class MessageActs {
         sent_at: message.createdAt,
         read_by: read.map((session) => this.name(session)),
         unread_by: unread.map((session) => this.name(session)),
+        ...(route === null ? {} : { botob: route.outcome === "sending" ? "unknown" : route.outcome }),
       };
     });
   }

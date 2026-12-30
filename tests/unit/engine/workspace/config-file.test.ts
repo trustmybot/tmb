@@ -196,6 +196,7 @@ describe("writes go through tmb", () => {
         "# BoToB: a local messenger planner sessions may join",
         "# [botob] # not set",
         "# enabled = false # not set: true | false",
+        "# deliver_requests = false # not set: true | false",
         "",
         "# Repo defaults: what a repo follows when it sets none",
         "[repo_defaults]",
@@ -682,9 +683,11 @@ describe("botob, a table the user writes by hand", () => {
   const block = (): string => configText().split("\n\n").find((section) => section.startsWith("# BoToB"))!;
 
   test.each([
-    [{ enabled: true }, "enabled = true # true | false"],
-    [{ enabled: false }, "enabled = false # true | false"],
-    [{}, "# enabled = false # not set: true | false"],
+    [{ enabled: true }, "enabled = true # true | false\n# deliver_requests = false # not set: true | false"],
+    [{ enabled: false }, "enabled = false # true | false\n# deliver_requests = false # not set: true | false"],
+    [{ enabled: true, deliver_requests: true }, "enabled = true # true | false\ndeliver_requests = true # true | false"],
+    [{ deliver_requests: false }, "# enabled = false # not set: true | false\ndeliver_requests = false # true | false"],
+    [{}, "# enabled = false # not set: true | false\n# deliver_requests = false # not set: true | false"],
   ])("%j stays its own table with that value through a write, beside the other tables", (botob, line) => {
     const byHand = `[botob]\n${Object.entries(botob).map(([key, value]) => `${key} = ${value}\n`).join("")}`;
     writeFileSync(configFilePath(tmbDir), `${byHand}\n[dashboard]\nfont = "geist"\n\n[repo_defaults]\nissue_remote = "upstream"\n\n[repos.web]\nbase_branch = "main"\n`);
@@ -699,7 +702,7 @@ describe("botob, a table the user writes by hand", () => {
 
   test("unset, it still reads as unset after a write", () => {
     writeSetting(store, HUMAN, "account", ["octo"]);
-    expect(block()).toBe("# BoToB: a local messenger planner sessions may join\n# [botob] # not set\n# enabled = false # not set: true | false");
+    expect(block()).toBe("# BoToB: a local messenger planner sessions may join\n# [botob] # not set\n# enabled = false # not set: true | false\n# deliver_requests = false # not set: true | false");
     expect(readSettings(store).botob).toBeNull();
   });
 });

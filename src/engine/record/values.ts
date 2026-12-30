@@ -211,6 +211,12 @@ export type MessageState = (typeof MESSAGE_STATES)[number];
 /** Why news was delivered to a session. */
 export const DELIVERY_RULES = ["only_open", "named", "doing", "worked", "label", "all", "handed_over", "waits_for_other", "counted"] as const;
 export type DeliveryRule = (typeof DELIVERY_RULES)[number];
+/** The program other than tmb that a request's wake goes through. */
+export const MESSAGE_TRANSPORTS = ["botob"] as const;
+export type MessageTransport = (typeof MESSAGE_TRANSPORTS)[number];
+/** How the send of a request's wake through such a program stands; one left at `sending` by a crash is as good as `unknown`. */
+export const MESSAGE_ROUTE_OUTCOMES = ["sending", "accepted", "not_sent", "unknown"] as const;
+export type MessageRouteOutcome = (typeof MESSAGE_ROUTE_OUTCOMES)[number];
 /** A local issue or comment still to be posted: waiting for the next sync, on its way, or refused by the remote until it is edited. */
 export const LIVE_PENDING_POST_STATES = ["waiting", "sending", "refused"] as const;
 /** The states of a post: the live ones, then how it was settled. */
