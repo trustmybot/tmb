@@ -45,8 +45,14 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
       </ChoiceField>
       <ChoiceField title="Labels" field="labels" {...choice} multi choices={options?.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
         {(labels) => (
-          <span className="flex flex-wrap gap-1">
-            {labels.map((label) => <Label key={label}>{label}</Label>)}
+          <span className="flex flex-wrap gap-1 *:max-w-full">
+            {labels.map((label) => (
+              <Label key={label}>
+                <span className="truncate leading-normal" title={label}>
+                  {label}
+                </span>
+              </Label>
+            ))}
           </span>
         )}
       </ChoiceField>

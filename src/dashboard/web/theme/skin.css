@@ -52,7 +52,18 @@
   --tmb-wheel-picker-height: 9.4rem;
   --tmb-wheel-picker-item: 1.875rem;
   --tmb-wheel-picker-year: 4.25rem;
-  --tmb-filter-menu-width: 24rem;
+  --tmb-filter-menu-width: 25rem;
+  --tmb-menu-pad: 0.5rem;
+  --tmb-menu-row-y: 0.5rem;
+  --tmb-menu-row-x: 0.75rem;
+  --tmb-menu-row-gap: 0.5rem;
+  --tmb-menu-hinted-row-y: 0.75rem;
+  --tmb-menu-hinted-row-x: 1rem;
+  --tmb-menu-hinted-row-gap: 0.75rem;
+  --tmb-menu-between-rows: 0.125rem;
+  --tmb-menu-above-hint: 0.375rem;
+  --tmb-menu-before-count: 0.75rem;
+  --tmb-menu-mark: 16px;
   --tmb-scrollspy-edge: 0.375rem;
   --tmb-scrollspy-top: 5rem;
   --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
@@ -587,13 +598,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
     appearance: none;
   }
   .tmb-select-box:checked,
-  .tmb-select-box:indeterminate {
+  .tmb-select-box:indeterminate,
+  .tmb-select-box:is([data-held="all"], [data-held="some"]) {
     border-color: var(--tmb-teal);
   }
-  .tmb-select-box:checked {
+  .tmb-select-box:checked,
+  .tmb-select-box[data-held="all"] {
     background: var(--tmb-teal);
   }
-  .tmb-select-box:indeterminate::before {
+  .tmb-select-box:indeterminate::before,
+  .tmb-select-box[data-held="some"]::before {
     width: 8px;
     height: 2px;
     background: var(--tmb-teal);
@@ -603,6 +617,74 @@ html[data-tmb-reveal]::view-transition-new(root) {
     .tmb-select-box {
       appearance: auto;
     }
+    .tmb-select-box[data-held] {
+      --tmb-teal: Highlight;
+      forced-color-adjust: none;
+      border-color: CanvasText;
+    }
+  }
+
+  /* Every menu's spacing: its popover, its rows, and the words in them. Rows are roomier in a menu that explains its values. */
+  .tmb-menu {
+    padding: var(--tmb-menu-pad);
+  }
+  .tmb-menu-row {
+    display: flex;
+    align-items: center;
+    gap: var(--tmb-menu-row-gap);
+    width: 100%;
+    padding: var(--tmb-menu-row-y) var(--tmb-menu-row-x);
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-default);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  .tmb-menu > .tmb-menu-row + .tmb-menu-row {
+    margin-top: var(--tmb-menu-between-rows);
+  }
+  .tmb-menu:has(.tmb-menu-hint) > .tmb-menu-row {
+    gap: var(--tmb-menu-hinted-row-gap);
+    padding: var(--tmb-menu-hinted-row-y) var(--tmb-menu-hinted-row-x);
+  }
+  .tmb-menu-row:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: -2px;
+  }
+  .tmb-menu-row:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  /* Level with the first line of the row's name, however many lines follow. */
+  .tmb-menu-mark {
+    flex: none;
+    align-self: flex-start;
+    width: var(--tmb-menu-mark);
+    height: var(--tmb-menu-mark);
+    margin-top: calc((1lh - var(--tmb-menu-mark)) / 2);
+  }
+  .tmb-menu-hint {
+    display: block;
+    margin-top: var(--tmb-menu-above-hint);
+    color: var(--fgColor-muted);
+    font-weight: 400;
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+  .tmb-menu-note {
+    padding: var(--tmb-menu-row-y) var(--tmb-menu-row-x);
+    color: var(--fgColor-muted);
+    font-size: 0.8125rem;
+  }
+  .tmb-menu-count {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--tmb-menu-before-count);
+    color: var(--fgColor-muted);
+    font-weight: 400;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   .tmb-tinted {
@@ -1107,7 +1189,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     min-width: min(var(--tmb-setting-panel-min), var(--tmb-setting-panel-room));
     max-width: min(var(--tmb-setting-panel-max), var(--tmb-setting-panel-room));
     min-height: 0;
-    padding: 0.5rem;
+    padding: var(--tmb-menu-pad);
     border: 1px solid var(--tmb-line-strong);
     border-radius: var(--radius-control);
     background: var(--tmb-popover);
@@ -1154,7 +1236,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-settings-menu-label {
     display: flex;
     flex-direction: column;
-    padding: 0.1rem 0.5rem 0;
+    padding: 0.1rem var(--tmb-menu-row-x) 0;
     font-weight: 600;
     line-height: 1.2;
   }
@@ -1170,24 +1252,17 @@ html[data-tmb-reveal]::view-transition-new(root) {
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
-    gap: 0.125rem;
+    gap: var(--tmb-menu-between-rows);
     min-height: calc(var(--tmb-ctl-h) - 0.5rem);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
   .tmb-settings-menu-item {
-    display: flex;
     flex: none;
-    align-items: center;
-    gap: 0.4rem;
     width: 100%;
-    height: calc(var(--tmb-ctl-h) - 0.5rem);
-    padding: 0 0.5rem;
     border: 1px solid transparent;
-    border-radius: var(--radius-inner);
     color: var(--fgColor-muted);
-    text-align: left;
     white-space: nowrap;
     cursor: pointer;
     transition: color 0.2s, background-color 0.2s, border-color 0.2s;
@@ -1195,25 +1270,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-settings-menu-group .tmb-settings-menu-item:focus-visible {
     outline-offset: -2px;
   }
-  .tmb-settings-menu-item-indicator {
-    display: grid;
-    flex: none;
-    width: 14px;
-  }
   .tmb-settings-menu-item-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .tmb-settings-menu-item-count {
-    flex: none;
-    margin-left: auto;
-    padding-left: 0.75rem;
-    font-weight: 400;
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    color: var(--fgColor-muted);
   }
   .tmb-settings-menu-item:hover {
     color: var(--fgColor-default);

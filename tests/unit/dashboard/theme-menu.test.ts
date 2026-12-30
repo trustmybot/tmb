@@ -163,7 +163,7 @@ describe("an opened setting's panel", () => {
   });
 
   test("sets each count at the right edge in tabular figures", () => {
-    const count = rule(".tmb-settings-menu-item-count");
+    const count = rule(".tmb-menu-count");
     expect(count).toMatch(/margin-left:\s*auto;/);
     expect(count).toMatch(/font-variant-numeric:\s*tabular-nums;/);
   });
@@ -176,15 +176,17 @@ describe("an opened setting's panel", () => {
     expect(rule(".tmb-settings-menu-positioner")).toMatch(/width:\s*max-content;/);
   });
 
-  test("marks the chosen option by a check icon, whether one or several can hold", async () => {
+  test("marks the chosen option by a check where one can hold, and every option by a checkbox where several can", async () => {
     const one = buttons(await group({ label: "Mode", choices: [{ value: "a", label: "A" }, { value: "b", label: "B" }], value: "b", onPick: () => {} }, "ChoiceGroup"));
     const several = buttons(await group({ label: "Model", allLabel: "All", choices: [{ value: "a", label: "A", count: 3 }], chosen: ["a"], onChange: () => {} }, "ChoicesGroup"));
     for (const [open, chosen] of [one, several]) {
       expect(open).toContain('aria-pressed="false"');
       expect(open).not.toContain("<svg");
       expect(chosen).toContain('aria-pressed="true"');
-      expect(chosen).toContain("octicon-check");
     }
+    expect(one[1]).toContain("octicon-check");
+    for (const option of several) expect(option).toContain('data-menu-mark="checkbox"');
+    expect(several.join("")).not.toContain("<svg");
   });
 
   describe("fills only the window", () => {

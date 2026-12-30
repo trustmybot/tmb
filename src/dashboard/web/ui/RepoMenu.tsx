@@ -1,15 +1,12 @@
 // The header's Repo menu: one glass control of the Theme button's height that names the chosen repo
 // in words, and opens a list of "All repos" and each repo, the chosen one marked by a check and
 // aria-checked, never by colour alone.
-import { CheckIcon, ChevronDownIcon, RepoIcon } from '@primer/octicons-react';
+import { ChevronDownIcon, RepoIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { HoverHighlight } from './HoverHighlight.tsx';
+import { MenuMark } from './MenuMark.tsx';
 
 export const ALL_REPOS = 'All repos';
-
-/** A row of a menu that picks one of its choices. */
-export const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]; chosen: string | null; onChoose: (repo: string | null) => void }) {
   const [open, setOpen] = useState(false);
@@ -81,13 +78,13 @@ export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]
         aria-label="Repo"
         hidden={!open}
         onKeyDown={onMenuKey}
-        className="absolute top-full right-0 z-50 mt-1.5 max-h-[60vh] min-w-full overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)"
+        className="tmb-menu absolute top-full right-0 z-50 mt-1.5 max-h-[60vh] min-w-full overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)"
       >
         {entries.map(([key, name, repo]) => {
           const checked = repo === chosen;
           return (
-            <button key={key} type="button" role="menuitemradio" data-hover-highlight-row="" aria-checked={checked} tabIndex={-1} className={`${MENU_ITEM} ${checked ? 'font-semibold' : ''}`} onClick={choose(repo)}>
-              <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${checked ? '' : 'invisible'}`} />
+            <button key={key} type="button" role="menuitemradio" data-hover-highlight-row="" aria-checked={checked} tabIndex={-1} className={`tmb-menu-row whitespace-nowrap ${checked ? 'font-semibold' : ''}`} onClick={choose(repo)}>
+              <MenuMark held={checked ? 'all' : 'none'} multi={false} />
               <span>{name}</span>
             </button>
           );

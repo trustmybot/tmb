@@ -1,11 +1,10 @@
 // A form field's menu, in the Repo menu's look: a glass control naming what is chosen in words, and
-// a list where each chosen value is marked by a check and aria-checked, never by colour alone.
-import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
+// a list where a check marks the one value chosen, or a checkbox on every row those of several, with aria-checked,
+// never colour alone.
+import { ChevronDownIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { HoverHighlight } from './HoverHighlight.tsx';
-
-const ITEM =
-  'flex w-full items-start gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+import { MenuMark } from './MenuMark.tsx';
 
 export interface Choice {
   value: string;
@@ -114,15 +113,15 @@ export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false
         aria-label={label}
         hidden={!open}
         onKeyDown={onMenuKey}
-        className="absolute top-full left-0 z-50 mt-1.5 max-h-72 w-full scroll-mb-(--tmb-dock-clearance) overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)"
+        className="tmb-menu absolute top-full left-0 z-50 mt-1.5 max-h-[min(26rem,60vh)] w-full scroll-mb-(--tmb-dock-clearance) overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)"
       >
-        {entries.length === 0 && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
+        {entries.length === 0 && <p className="tmb-menu-note">No values yet</p>}
         {entries.map((e) => (
-          <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
-            <CheckIcon size={14} aria-hidden="true" className={`mt-0.5 shrink-0 ${e.checked ? '' : 'invisible'}`} />
+          <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} tabIndex={-1} className={`tmb-menu-row ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+            <MenuMark held={e.checked ? 'all' : 'none'} multi={multi} />
             <span className="min-w-0 flex-1 break-words">
               {e.look ?? e.name}
-              {e.hint && <span className="block text-xs font-normal text-fg-muted">{e.hint}</span>}
+              {e.hint && <span className="tmb-menu-hint">{e.hint}</span>}
             </span>
           </button>
         ))}

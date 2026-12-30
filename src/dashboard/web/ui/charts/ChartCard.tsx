@@ -13,8 +13,6 @@ import { ColourMark, Legend, type LegendEntry } from './parts.tsx';
 
 const HEADING_BUTTON =
   'group flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left font-semibold hover:text-fg focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
-const MENU_ITEM =
-  'flex w-full cursor-pointer items-center gap-2 rounded-inner px-2 py-1.5 text-left text-sm text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export type ChartView = 'chart' | 'table';
 
@@ -44,12 +42,12 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
         <KebabHorizontalIcon size={16} aria-hidden="true" />
         <HoverHighlight />
       </button>
-      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={`${title} options`} hidden={!open} className="absolute right-0 z-20 mt-1 w-48 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--tmb-shadow)">
-        <button type="button" role="menuitem" data-hover-highlight-row="" data-action="toggle-view" className={MENU_ITEM} onClick={choose(onToggle)}>
+      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={`${title} options`} hidden={!open} className="tmb-menu absolute right-0 z-20 mt-1 w-48 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--tmb-shadow)">
+        <button type="button" role="menuitem" data-hover-highlight-row="" data-action="toggle-view" className="tmb-menu-row cursor-pointer" onClick={choose(onToggle)}>
           {view === 'table' ? <GraphIcon size={16} aria-hidden="true" /> : <TableIcon size={16} aria-hidden="true" />}
           {view === 'table' ? 'View as chart' : 'View as table'}
         </button>
-        <button type="button" role="menuitem" data-hover-highlight-row="" data-action="download-csv" className={MENU_ITEM} onClick={choose(onDownload)}>
+        <button type="button" role="menuitem" data-hover-highlight-row="" data-action="download-csv" className="tmb-menu-row cursor-pointer" onClick={choose(onDownload)}>
           <DownloadIcon size={16} aria-hidden="true" />
           Download CSV
         </button>

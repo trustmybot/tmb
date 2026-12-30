@@ -1,8 +1,7 @@
-// A menu on a list's header that chooses a change for the selected rows, in the look of the filters' menus: a check marks what every row holds, a dash what
-// only some hold. One value is taken as it is picked; of a list, values are added and removed, and taken together as the menu closes; Escape drops them.
-import { CheckIcon, DashIcon } from '@primer/octicons-react';
+// A menu on a list's header that chooses a change for the selected rows, in the look of the filters' menus: a check marks the value
+// every row holds, or a checkbox on every row those of a list, and a dash what only some hold. One value is taken as it is picked; of a list, values are added and removed, and taken together as the menu closes; Escape drops them.
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
-import { MENU_ITEM } from '../../ui/index.ts';
+import { MenuMark } from '../../ui/index.ts';
 import type { FieldIcon } from './facets.ts';
 import { Mark } from './FilterMenu.tsx';
 import { IconMenu } from './IconMenu.tsx';
@@ -88,15 +87,14 @@ export function ChangeMenu({ buttonKey, name, icon, choices, problem, disabled, 
   return (
     <div ref={root} className="relative shrink-0" data-header-button={buttonKey}>
       <IconMenu state={state} icon={icon} name={name} menuName={name} disabled={disabled}>
-        {!isRead && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">{problem ?? 'Reading the values…'}</p>}
-        {choices?.length === 0 && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
+        {!isRead && <p className="tmb-menu-note">{problem ?? 'Reading the values…'}</p>}
+        {choices?.length === 0 && <p className="tmb-menu-note">No values yet</p>}
         {choices?.map((choice) => {
           const held = heldAfter(choice);
-          const HeldIcon = held === 'some' ? DashIcon : CheckIcon;
           return (
             // A checkbox also where one value is picked, as a radio cannot say that only some rows hold it.
-            <button key={choice.value} type="button" role="menuitemcheckbox" data-hover-highlight-row="" aria-checked={CHECKED[held]} title={choice.hint} tabIndex={-1} className={`${MENU_ITEM} ${held === 'all' ? 'font-semibold' : ''}`} onClick={press(choice)}>
-              <HeldIcon size={14} aria-hidden="true" className={`shrink-0 ${held === 'none' ? 'invisible' : ''}`} />
+            <button key={choice.value} type="button" role="menuitemcheckbox" data-hover-highlight-row="" aria-checked={CHECKED[held]} title={choice.hint} tabIndex={-1} className={`tmb-menu-row whitespace-nowrap ${held === 'all' ? 'font-semibold' : ''}`} onClick={press(choice)}>
+              <MenuMark held={held} multi={'apply' in takes} />
               {isMarked && <Mark>{choice.mark}</Mark>}
               <span className="min-w-0 flex-1 truncate">{choice.name}</span>
             </button>

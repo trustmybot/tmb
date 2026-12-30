@@ -71,7 +71,7 @@ async function main(): Promise<void> {
       items: Array.from(menu?.querySelectorAll('[role="menuitemradio"]') ?? [], (item) => ({
         name: item.textContent ?? "",
         checked: item.getAttribute("aria-checked"),
-        checkShown: !item.querySelector("svg")!.classList.contains("invisible"),
+        checkShown: item.querySelector("[data-menu-mark=check] svg") !== null,
       })),
       focus: active === trigger && trigger !== null ? "trigger" : active?.getAttribute("role") === "menuitemradio" ? `item:${active.textContent}` : (active?.tagName.toLowerCase() ?? "none"),
     };

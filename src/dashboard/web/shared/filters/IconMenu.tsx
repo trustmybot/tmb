@@ -22,7 +22,7 @@ export const BAR_BUTTON = `${BAR_BUTTON_SHAPE} border-transparent text-fg-muted`
 /** The same button while it holds a value in force, which stands beside its icon. */
 const BAR_BUTTON_IN_FORCE = `${BAR_BUTTON_SHAPE} tmb-selected px-2 text-fg`;
 
-export const MENU_POPOVER = 'absolute top-full z-50 mt-1.5 max-h-[60vh] overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)';
+export const MENU_POPOVER = 'tmb-menu absolute top-full z-50 mt-1.5 max-h-[60vh] overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)';
 
 /** The one width every filter's menu is cut to. */
 export const FILTER_MENU_WIDTH = 'max-w-[min(var(--tmb-filter-menu-width),calc(100vw-2rem))]';

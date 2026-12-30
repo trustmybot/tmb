@@ -309,7 +309,7 @@ async function main(): Promise<void> {
             mark: markIn(b),
             role: b.getAttribute("role"),
             checked: b.getAttribute("aria-checked"),
-            checkShown: !(b.querySelector("svg")?.classList.contains("invisible") ?? true),
+            checkShown: b.querySelector("[data-menu-mark][data-held=all]") !== null,
           })),
         },
       ]),

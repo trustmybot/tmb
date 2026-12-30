@@ -6,7 +6,7 @@ import { CpuIcon, KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
-import { Button, ExpandingSearch, HOVER_HIGHLIGHT_ROW, HoverHighlight, MENU_ITEM, SWALLOWED_CLICK } from '../../ui/index.ts';
+import { Button, ExpandingSearch, HOVER_HIGHLIGHT_ROW, HoverHighlight, SWALLOWED_CLICK } from '../../ui/index.ts';
 import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, isNumberField, type ListField, type NumberField, type SharedMark, valueName, type WheelFields } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
@@ -89,7 +89,7 @@ function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[];
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
       <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
         {buttons.map((button) => (
-          <button key={button.key} type="button" role="menuitem" data-hover-highlight-row="" tabIndex={-1} title={button.disabledReason} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
+          <button key={button.key} type="button" role="menuitem" data-hover-highlight-row="" tabIndex={-1} title={button.disabledReason} className="tmb-menu-row whitespace-nowrap" disabled={button.disabled} onClick={pick(button)}>
             <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>

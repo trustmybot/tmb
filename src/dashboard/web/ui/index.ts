@@ -21,6 +21,7 @@ export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } fr
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
 export { clockText, LIVE_CONTROL_NAME, LiveControl, type LiveDetail } from './LiveControl.tsx';
 export { Markdown } from './Markdown.tsx';
+export { MenuMark, type MenuMarkProps } from './MenuMark.tsx';
 export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useRem } from './PageNav.tsx';
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
@@ -32,7 +33,7 @@ export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeri
 export { ARIA_SORT, SortIcon } from './SortIcon.tsx';
 export { CHIP_RADIUS } from './charts/series.ts';
 export { relativeText, RelativeTime, saidTime } from './RelativeTime.tsx';
-export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
+export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
 export { currentSection, drawnInPart, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
 export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, type SettingsTrigger, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';

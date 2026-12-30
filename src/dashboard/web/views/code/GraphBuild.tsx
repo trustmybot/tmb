@@ -65,9 +65,6 @@ export function BuildButton({
   );
 }
 
-const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed disabled:opacity-50';
-
 /** The small menu beside Re-index: its one item rebuilds `repo`'s graph from scratch. */
 export function IndexMenu({ repo, busy }: { repo: string | null; busy: boolean }) {
   const [open, setOpen] = useState(false);
@@ -101,13 +98,13 @@ export function IndexMenu({ repo, busy }: { repo: string | null; busy: boolean }
         <KebabHorizontalIcon size={16} aria-hidden="true" />
         <HoverHighlight />
       </button>
-      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={MENU_LABEL} hidden={!open} onKeyDown={onMenuKey} className="absolute top-full right-0 z-50 mt-1.5 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)">
+      <div id={id} role="menu" data-hover-highlight-host="rows" aria-label={MENU_LABEL} hidden={!open} onKeyDown={onMenuKey} className="tmb-menu absolute top-full right-0 z-50 mt-1.5 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) shadow-(--shadow-floating-small)">
         <button
           type="button"
           role="menuitem"
           data-hover-highlight-row=""
           tabIndex={-1}
-          className={MENU_ITEM}
+          className="tmb-menu-row whitespace-nowrap"
           disabled={disabled}
           onClick={() => {
             close();

@@ -1,13 +1,13 @@
 // One filter's menu, in the header's Repo menu look: a glass control naming the field and how many of
-// its values are chosen in words, opening the values present with how many rows hold each. A chosen
-// value is marked by a check and aria-checked, never by colour alone. While the menu is open what is
+// its values are chosen in words, opening the values present with how many rows hold each. A check
+// marks the one value chosen, or a checkbox on every row those of several, with aria-checked, never colour alone. While the menu is open what is
 // ticked is held in it, and closing it applies the choice once; Escape drops it.
-import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
+import { ChevronDownIcon } from '@primer/octicons-react';
 import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { anyName, type FacetOption, type FilterField, isNumberField, type ListField, sameValues, valueName } from './facets.ts';
 import { FILTER_MENU_WIDTH, IconMenu, MENU_POPOVER } from './IconMenu.tsx';
 import { useMenu, usePopoverLeft } from './useMenu.ts';
-import { HoverHighlight, MENU_ITEM, useOpened } from '../../ui/index.ts';
+import { HoverHighlight, MenuMark, useOpened } from '../../ui/index.ts';
 
 const FILTER_TRIGGER =
   'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
@@ -82,13 +82,13 @@ export function FilterMenu({ field, options, chosen, onChange, iconOnly = false,
   const isMarked = entries.some((e) => markOf(field, e.value) !== null);
   const choices = (
     <>
-      {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
+      {entries.length === (field.multi ? 0 : 1) && <p className="tmb-menu-note">No values yet</p>}
       {entries.map((e) => (
-        <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
-          <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
+        <button key={e.key} type="button" role={role} data-hover-highlight-row="" aria-checked={e.checked} title={e.value === null ? undefined : e.name} tabIndex={-1} className={`tmb-menu-row whitespace-nowrap ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+          <MenuMark held={e.checked ? 'all' : 'none'} multi={Boolean(field.multi)} />
           {isMarked && <Mark>{markOf(field, e.value)}</Mark>}
           <span className="min-w-0 flex-1 truncate">{e.name}</span>
-          {e.count !== undefined && <span className="pl-3 text-xs font-normal text-fg-muted tabular-nums">{e.count}</span>}
+          {e.count !== undefined && <span className="tmb-menu-count">{e.count}</span>}
         </button>
       ))}
     </>

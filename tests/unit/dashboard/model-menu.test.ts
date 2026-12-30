@@ -26,12 +26,12 @@ describe("the Model menu by keyboard", () => {
   test("Enter opens it, and Tab reaches Vendor, then its choices", () => {
     expect(step("focus the button")).toMatchObject({ open: "false", button: "Model: All models" });
     expect(step("Enter opens")).toMatchObject({ open: "true", expanded: [], focus: "Model settings" });
-    expect(step("Tab to Vendor")).toMatchObject({ focus: "Vendor: All vendors", expanded: ["vendor"], choices: ["[check] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Not recorded 1"] });
+    expect(step("Tab to Vendor")).toMatchObject({ focus: "Vendor: All vendors", expanded: ["vendor"], choices: ["[filled] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Not recorded 1"] });
     expect(step("Tab to Anthropic").focus).toBe("Anthropic 7");
   });
 
   test("Space ticks several values, each marked by a check, held in the menu with the focus on the choice", () => {
-    expect(step("Space ticks Anthropic")).toMatchObject({ open: "true", focus: "Anthropic 7", button: "Model: All models", applied: 0, choices: ["All vendors", "[check] Anthropic 7 (pressed)", "OpenAI 4", "Not recorded 1"] });
+    expect(step("Space ticks Anthropic")).toMatchObject({ open: "true", focus: "Anthropic 7", button: "Model: All models", applied: 0, choices: ["All vendors", "[filled] Anthropic 7 (pressed)", "OpenAI 4", "Not recorded 1"] });
     expect(step("Space ticks OpenAI too")).toMatchObject({ focus: "OpenAI 4", button: "Model: All models", applied: 0, filters: { vendor: [] } });
   });
 
@@ -46,8 +46,8 @@ describe("the Model menu by keyboard", () => {
   test("from a tile the arrow keys move through the five settings, Vendor, Family, Model, Model ID and Effort, one open at a time, runs with no effort listed as No effort", () => {
     const moves = ["ArrowDown to Family", "ArrowDown to Model", "ArrowDown to Model ID", "ArrowDown to Effort", "ArrowDown wraps to Vendor"].map(step);
     expect(moves.map((s) => s.expanded)).toEqual([["family"], ["model"], ["model_id"], ["effort"], ["vendor"]]);
-    expect(moves.slice(0, 3).map((s) => s.choices)).toEqual([["[check] All families (pressed)", "Claude 7", "No model recorded 1"], ["[check] All models (pressed)", "Opus 7", "Unknown 2", "No model recorded 1"], ["[check] All model IDs (pressed)", "claude-opus-5-6 7"]]);
-    expect(moves[3]!.choices).toEqual(["[check] All efforts (pressed)", "high 2", "No effort 12"]);
+    expect(moves.slice(0, 3).map((s) => s.choices)).toEqual([["[filled] All families (pressed)", "Claude 7", "No model recorded 1"], ["[filled] All models (pressed)", "Opus 7", "Unknown 2", "No model recorded 1"], ["[filled] All model IDs (pressed)", "claude-opus-5-6 7"]]);
+    expect(moves[3]!.choices).toEqual(["[filled] All efforts (pressed)", "high 2", "No effort 12"]);
   });
 
   test("each setting has an icon of its own", () => {
@@ -64,10 +64,10 @@ describe("the Model menu by keyboard", () => {
 
 describe("the Model menu's held choice", () => {
   test("its settings offer what the held vendor leaves, and drop a held value it excludes", () => {
-    expect(step("tick Claude").choices).toEqual(["All families", "[check] Claude 7 (pressed)", "No model recorded 1"]);
-    expect(step("Family under OpenAI")).toMatchObject({ choices: ["[check] All families (pressed)", "GPT 4"], filters: { vendor: ["Anthropic", "OpenAI"], family: [] } });
-    expect(step("Model under OpenAI").choices).toEqual(["[check] All models (pressed)", "Sol 4"]);
-    expect(step("Model ID under OpenAI").choices).toEqual(["[check] All model IDs (pressed)", "gpt-6.2-sol 4"]);
+    expect(step("tick Claude").choices).toEqual(["All families", "[filled] Claude 7 (pressed)", "No model recorded 1"]);
+    expect(step("Family under OpenAI")).toMatchObject({ choices: ["[filled] All families (pressed)", "GPT 4"], filters: { vendor: ["Anthropic", "OpenAI"], family: [] } });
+    expect(step("Model under OpenAI").choices).toEqual(["[filled] All models (pressed)", "Sol 4"]);
+    expect(step("Model ID under OpenAI").choices).toEqual(["[filled] All model IDs (pressed)", "gpt-6.2-sol 4"]);
   });
 
   test("the button says what is chosen at each level, from the vendor down", () => {
@@ -80,7 +80,7 @@ describe("the Model menu's held choice", () => {
   });
 
   test("a setting's All choice clears it, and Escape drops that and returns the focus to the button", () => {
-    expect(step("All vendors clears them")).toMatchObject({ choices: ["[check] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Not recorded 1"], button: "Model: OpenAI" });
+    expect(step("All vendors clears them")).toMatchObject({ choices: ["[filled] All vendors (pressed)", "Anthropic 7", "OpenAI 4", "Not recorded 1"], button: "Model: OpenAI" });
     expect(step("Escape drops it")).toMatchObject({ open: "false", expanded: [], applied: 2, filters: { vendor: ["OpenAI"] }, focus: "Model: OpenAI" });
   });
 

@@ -191,7 +191,7 @@ async function main(): Promise<void> {
             role: b.getAttribute("role"),
             title: b.getAttribute("title"),
             checked: b.getAttribute("aria-checked"),
-            checkShown: !(b.querySelector("svg")?.classList.contains("invisible") ?? true),
+            checkShown: b.querySelector("[data-menu-mark][data-held=all]") !== null,
           })),
         },
       ]),
