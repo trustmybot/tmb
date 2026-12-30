@@ -36,11 +36,14 @@ function figureOf(cell: Cell): Figure | null {
   return null;
 }
 
-/** Which columns hold figures, beside words for one that is missing, such as "not measured"; the first names its row. */
+/** Whether the cell is a figure and nothing more, not "60% (too few to compare)". */
+const isFigure = (cell: Cell) => figureOf(cell) !== null && (typeof cell === 'number' || (CHANGE_OR_SHARE.exec(cell)?.[0] ?? cell) === cell);
+
+/** Which columns hold figures alone, or words for one that is missing, such as "not measured"; the first names its row. */
 export const figureColumns = ({ columns, rows }: ChartTable): boolean[] =>
   columns.map((_, at) => {
     const cells = rows.map((row) => row[at] ?? '');
-    return at > 0 && cells.some((cell) => figureOf(cell) !== null) && cells.every((cell) => figureOf(cell) !== null || !/\d/.test(String(cell)));
+    return at > 0 && cells.some(isFigure) && cells.every((cell) => isFigure(cell) || !/\d/.test(String(cell)));
   });
 
 const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });

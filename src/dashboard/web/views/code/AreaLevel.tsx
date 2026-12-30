@@ -165,7 +165,9 @@ function GroupHeading({ group: { kind, matches, count }, isSearched }: { group: 
 }
 
 /** The list's room beyond its boxes, taken back by its margin, so that it does not cut their focus outlines. */
-const LIST_BOX: CSSProperties = { gap: BOX_GAP, maxHeight: LIST_MAX_H + 2 * BOX_GAP, padding: `${BOX_GAP}px ${CPAD}px`, margin: `-${BOX_GAP}px -${CPAD}px` };
+const LIST_BOX: CSSProperties = { maxHeight: LIST_MAX_H + 2 * BOX_GAP, padding: `${BOX_GAP}px ${CPAD}px`, margin: `-${BOX_GAP}px -${CPAD}px 0`, scrollPaddingBlock: BOX_GAP };
+/** As wide as the column, not as what a scrollbar leaves of it, so that the line stays on its box. */
+const LIST_ROWS: CSSProperties = { gap: BOX_GAP, width: '100cqi' };
 
 /** Scrolls the list so far that its open box is in view, when it is not. */
 function showOpenBox(list: HTMLElement) {
@@ -212,15 +214,19 @@ function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaCol
       )}
       {boxes.length > 0 && rows.length === 0 && <p data-no-match className={`m-0 text-xs ${MUTED}`}>Nothing here matches.</p>}
       {rows.length > 0 && (
-        <div ref={scroller} data-list className="flex flex-col overflow-y-auto" style={LIST_BOX} onScroll={(event) => onChoose({ scrolled: event.currentTarget.scrollTop })}>
-          {areas.length > 0 && list('Smaller areas', areas)}
-          {groups.map((group) => (
-            <div key={group.kind} data-group={group.kind} className="flex flex-col" style={{ gap: BOX_GAP }}>
-              <GroupHeading group={group} isSearched={isSearched} />
-              {list(CONCEPT_KINDS[group.kind].many, group.boxes)}
+        <div className="@container">
+          <div ref={scroller} data-list className="relative overflow-x-hidden overflow-y-auto" style={LIST_BOX} onScroll={(event) => onChoose({ scrolled: event.currentTarget.scrollTop })}>
+            <div className="flex flex-col" style={LIST_ROWS}>
+              {areas.length > 0 && list('Smaller areas', areas)}
+              {groups.map((group) => (
+                <div key={group.kind} data-group={group.kind} className="flex flex-col" style={{ gap: BOX_GAP }}>
+                  <GroupHeading group={group} isSearched={isSearched} />
+                  {list(CONCEPT_KINDS[group.kind].many, group.boxes)}
+                </div>
+              ))}
+              {left > 0 && <LoadMoreOnScroll key={`${choice.typed} ${shown}`} onMore={() => onChoose({ shown: shown + next })} />}
             </div>
-          ))}
-          {left > 0 && <LoadMoreOnScroll key={`${choice.typed} ${shown}`} onMore={() => onChoose({ shown: shown + next })} />}
+          </div>
         </div>
       )}
       <SearchedWords query={choice.typed} />

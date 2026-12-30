@@ -88,7 +88,7 @@ export function pivotColumns({ pivot: { group, split }, periods, nameOf, valueOf
     return [
       ...names,
       { key: 'value', header: valueName, align: 'end', emptyLast: true, sortValue: (r) => rowOf(r).cells[0]!.value, cell: (r) => <span className="tabular-nums">{valueOf(rowOf(r).cells[0]!)}</span> },
-      { key: 'runs', header: 'Runs', align: 'end', sortValue: (r) => rowOf(r).cells[0]!.measured, cell: (r) => <span className="tabular-nums text-fg-muted">{basisOf(rowOf(r).cells[0]!)}</span> },
+      { key: 'runs', header: 'Runs', sortValue: (r) => rowOf(r).cells[0]!.measured, cell: (r) => <span className="tabular-nums text-fg-muted">{basisOf(rowOf(r).cells[0]!)}</span> },
     ];
   }
   return [

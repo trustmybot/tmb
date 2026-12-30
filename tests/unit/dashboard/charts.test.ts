@@ -777,6 +777,7 @@ describe("the rows as a table and as CSV", () => {
   test("a column of figures stands at the right with its heading, words for a missing one among them, and names and texts at the left", () => {
     const table = { columns: ["Day", "Runs", "Rate", "Covers"], rows: [["1", 3, "60%", "2 of 3 runs"], ["2", "1,204", "not measured", "all"]] };
     expect(figureColumns(table)).toEqual([false, true, true, false]);
+    expect(figureColumns({ columns: ["Version", "Rate"], rows: [["a", "60%"], ["b", "50% (too few to compare)"]] })).toEqual([false, false]);
     const markup = html(createElement(ChartTableView, { caption: "", table }));
     expect([...markup.matchAll(/<td class="([^"]*)"/g)].map((cell) => cell[1]!.includes("text-right"))).toEqual([false, true, true, false, false, true, true, false]);
     expect([...markup.matchAll(/data-sort-target=""[^>]*class="([^"]*)"/g)].map((button) => button[1]!.includes("justify-end"))).toEqual([false, true, true, false]);
