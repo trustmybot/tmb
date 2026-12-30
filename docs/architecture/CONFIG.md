@@ -145,6 +145,7 @@ identity = "shown" # shown | hidden
 # BoToB: a local messenger planner sessions may join
 # [botob] # not set
 # enabled = false # not set: true | false
+# deliver_requests = false # not set: true | false
 
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
@@ -174,7 +175,7 @@ base_branch = "main" # a branch name
 **Every write shows every setting. An unset one is written with its default where unset and the default behave alike everywhere, else it is a commented-out line marked "not set", which still reads as unset.**
 
 - **Written with the default:** `pr_merger`, `wake_from`, `attribution`, `tmb_files`, `role_hosts`, `graph_resolution` and each key of `dashboard`. A default written into the file stays when a later version of tmb changes that default. While code-graph is not loaded, tmb does not know the default of `graph_resolution` and comments it out.
-- **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, a repo its `base_branch`, and `enabled` of `botob` the `[botob]` line above it.
+- **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, a repo its `base_branch`, and a key of `botob` the `[botob]` line above it.
 - **A key of `sync` left out** is commented out with the value in force, because nobody set it. Beside a named preset in the file, writing a key that the preset sets would also make it `custom`; writing any other key leaves the preset as it is.
 - **A repo's own table** shows only what the repo sets.
 
@@ -544,13 +545,14 @@ worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 
 
 ### `botob`
 
-- **Type:** object: `{"enabled"?: boolean}`, in the file one `[botob]` table
-- **Default:** unset, read as off, as `enabled = false` and an empty table are
+- **Type:** object: `{"enabled"?: boolean, "deliver_requests"?: boolean}`, in the file one `[botob]` table
+- **Default:** unset, read as off, as an empty table is. Each key left out reads as `false`
 - **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot turn it on through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
-- **Effect:** Whether tmb asks each planner session that qualifies, once, to take a name in BoToB, a separate local messenger, and shows in `tmb session list` where each stands. Which sessions qualify, and on which hosts: [COMMUNICATION.md](COMMUNICATION.md#an-optional-name-in-botob). Messages between planner sessions never go through it. Off, tmb never runs BoToB's client. One value holds for the workspace, so a repo's policy does not take it. `tmb config` prints it as `botob: on` or `botob: off`.
-- **Example.** `[botob]` with `enabled = true` under it: the setting is on, and stays that table through every write of the file.
+- **Effect:** `enabled`: whether tmb asks each planner session that qualifies, once, to take a name in BoToB, a separate local messenger, and shows in `tmb session list` where each stands. Which sessions qualify, and on which hosts: [COMMUNICATION.md](COMMUNICATION.md#an-optional-name-in-botob). `deliver_requests`: whether the wake of a request to one named session goes out as one fixed line through BoToB, in place of tmb's own wake ([which requests, and what happens when the send fails](COMMUNICATION.md#a-requests-wake-may-go-through-botob)). It works only while `enabled` is on too, and is read at each request and again right before the send. The messages themselves never go through BoToB. With `enabled` off, tmb never runs BoToB's client. One value holds for the workspace, so a repo's policy does not take it. `tmb config` prints it as `botob: on`, `botob: on, delivers requests` or `botob: off`.
+- **Example.** `[botob]` with `enabled = true` under it: the setting is on, and stays that table through every write of the file. With `deliver_requests = true` below it, requests to a named session wake it through BoToB.
+- **Edge case.** `deliver_requests = true` without `enabled = true` does nothing.
 - **Edge case.** `enabled = "yes"`, or another key in the table, is refused at every read of the file, naming the key and its line, until the user fixes it.
-- **Older builds:** a tmb from before this key refuses a config file that sets it, as an unknown setting, so update every tmb on the project first.
+- **Older builds:** a tmb from before `botob`, or from before one of its keys, refuses a config file that sets it, as an unknown setting, so update every tmb on the project first.
 
 ## Repo defaults
 
