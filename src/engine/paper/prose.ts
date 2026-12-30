@@ -65,9 +65,7 @@ const CLAUSE_DELIMITERS = /[,;:()]|[.!?](?=\s|$)/gu;
 const LABEL_PREPOSITIONS = ["for", "of", "in", "on", "at", "by", "with"];
 const PREPOSITION_THEN_LABEL = new RegExp(`^\\s+(?:${LABEL_PREPOSITIONS.join("|")})\\s+`, "iu");
 const RESPECTIVELY = /(?<![\p{L}\p{N}])respectively(?![\p{L}\p{N}])/iu;
-const PARENTHETICAL_RESPECTIVELY = /^\s*,\s*respectively\s*,\s*/iu;
-const CLAUSE_CONJUNCTION = /^(?:and|but|or|nor|yet|so|while|whereas|although|though|because|since|when|after|before|if|unless)\b/iu;
-const LABEL_LIST_PREPOSITION = new RegExp(`\\b(?:${LABEL_PREPOSITIONS.join("|")}|to)\\s+$`, "iu");
+const RESPECTIVELY_BEFORE_LABEL_LIST = /^\s*,\s*respectively\s*,\s*(?:(?:was|were)\s+(?:observed|measured)\s+)?(?:for|on)\s+$/iu;
 
 const TRAILING_COUNT = /\b(?:across|among|from|on|over|using|based\s+on)\s+$/iu;
 const ON_VALUE = /\bon\s+$/iu;
@@ -118,11 +116,8 @@ function numberLabels(text: string, numbers: readonly InlineNumber[], spans: rea
       const nextLabel = ordered.find((span) => numberEnd(number) <= span.start)!;
       const lastValue = paired.findLast((value) => numberEnd(value) <= nextLabel.start)!;
       const bridge = text.slice(numberEnd(lastValue), nextLabel.start);
-      const parenthetical = PARENTHETICAL_RESPECTIVELY.exec(bridge);
-      const continuation = bridge.slice(parenthetical?.[0].length ?? 0);
-      const joinsLabelList = parenthetical && !CLAUSE_CONJUNCTION.test(continuation) && LABEL_LIST_PREPOSITION.test(continuation);
-      const start = joinsLabelList ? numberEnd(lastValue) + parenthetical[0].length : numberEnd(lastValue);
-      return delimiters.some((at) => start <= at && at < nextLabel.start);
+      return !RESPECTIVELY_BEFORE_LABEL_LIST.test(bridge) &&
+        delimiters.some((at) => numberEnd(lastValue) <= at && at < nextLabel.start);
     });
     if (!crossesClause) paired.forEach((number, nth) => labels.set(number, ordered[nth]!));
     return labels;

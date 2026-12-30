@@ -226,6 +226,11 @@ describe("which operand a written number states", () => {
     expect(mismatchesIn("Rates of .68 and .78, respectively, were observed for Opus, Haiku and Sonnet over 3 seeds.")).toEqual([]);
   });
 
+  test.each(["for", "on", "were measured on", "were observed for"])("respectively introduces a values-first label list with %s", (introduction) => {
+    expect(mismatchesIn(`Rates of .71 and .78, respectively, ${introduction} Opus and Haiku.`)).toEqual([".78 for haiku"]);
+    expect(mismatchesIn(`Rates of .71 and .74, respectively, ${introduction} Opus and Haiku over 3 seeds.`)).toEqual([]);
+  });
+
   test("respectively pairs integers coordinated by and on", () => {
     const counts = new Map([["data/rates.csv", "model,effort,rate\nopus,high,7\nhaiku,high,8\nsonnet,high,10"]]);
     const countMismatches = (text: string) => findingsOf(evaluate([{ id: "low", text, fields: lowest }], {}, counts)).map(({ subject }) => subject);
@@ -257,6 +262,16 @@ describe("which operand a written number states", () => {
     expect(mismatchesIn("Opus reported .71 and .78, respectively, while Haiku led.")).toEqual([]);
     expect(mismatchesIn("We saw .71 and .78, respectively, while Opus and Haiku led.")).toEqual([]);
     expect(mismatchesIn("We saw .71 and .78, respectively, Opus and Haiku led.")).toEqual([]);
+  });
+
+  test.each([
+    "The training and validation counts were 3 and 4, respectively, supporting later tests on Opus and Haiku.",
+    "The training and validation counts were 3 and 4, respectively, supporting later tests on Opus and Haiku over 5 seeds.",
+    "The training and validation counts were 3 and 4, respectively, the team ran later tests on Opus and Haiku.",
+    "The training and validation counts were 3 and 4, respectively, were used for later trials on Opus and Haiku over 5 seeds.",
+    "The training and validation counts were 3 and 4, respectively, were measured on later trials for Opus and Haiku.",
+  ])("respectively leaves unrelated values unpaired in %s", (sentence) => {
+    expect(mismatchesIn(sentence)).toEqual([]);
   });
 
   test("a respectively sentence with unequal counts of labels and numbers labels no number", () => {
