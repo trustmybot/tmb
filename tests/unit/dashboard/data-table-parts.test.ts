@@ -1,9 +1,9 @@
 // A long DataTable draws only the rows near the window, over all its rows as searched and sorted, and a list read a
 // page at a time loads the next one as its end comes near. happy-dom lays nothing out, so the rows' heights, the
 // columns' widths, the window's place on the page and what is in reach are the test's own.
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 
 setDefaultTimeout(30_000);
 
@@ -53,7 +53,7 @@ let useApiPages: (path: string, opts: { enabled: boolean }) => { data?: { pages:
 let drawn: { root: ReturnType<typeof createRoot>; box: El };
 
 beforeAll(async () => {
-  GlobalRegistrator.register({ url: "http://127.0.0.1/#/runs" });
+  openPageWindow({ url: "http://127.0.0.1/#/runs" });
   dom.IS_REACT_ACT_ENVIRONMENT = true;
   react = await import("react");
   query = await import("@tanstack/react-query");
@@ -74,7 +74,7 @@ afterEach(async () => {
   dom.location.hash = "#/runs";
 });
 afterAll(async () => {
-  await GlobalRegistrator.unregister();
+  await closePageWindow();
 });
 
 const fire = (type: string) => react.act(async () => void dom.dispatchEvent(new Event(type)));

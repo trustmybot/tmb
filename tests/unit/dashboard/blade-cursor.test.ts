@@ -1,10 +1,10 @@
 // The blade cursor: its shape and colours are the logo's, one attribute both hides the system's cursor on the element
 // under the mouse and shows the drawn blade, no move changes the root, so the browser never works out the whole page anew, the rule that hides outranks every other cursor rule, and the drawn blade follows the mouse alone.
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import tailwind from "bun-plugin-tailwind";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 
 setDefaultTimeout(30_000);
 
@@ -51,10 +51,10 @@ const logo = readFileSync(path.join(WEB, "assets", "trustmybot-mark-dark.svg"), 
 const logoBlades = [...logo.matchAll(/<path d="([^"]+)" fill="(#[0-9a-f]{6})"/g)].map(([, d, fill]) => ({ d: d!, fill: fill! }));
 
 beforeAll(async () => {
-  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  openPageWindow({ url: "http://127.0.0.1/" });
   blade = (await import(path.join(WEB, "ui", "BladeCursor.tsx"))) as BladeModule;
 });
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(closePageWindow);
 
 describe("the blade's drawing", () => {
   test("is the logo's top blade, moved so that its long tip is at 0,0", () => {
