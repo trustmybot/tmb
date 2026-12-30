@@ -217,6 +217,11 @@ export type MessageTransport = (typeof MESSAGE_TRANSPORTS)[number];
 /** How the send of a request's wake through such a program stands; one left at `sending` by a crash is as good as `unknown`. */
 export const MESSAGE_ROUTE_OUTCOMES = ["sending", "accepted", "not_sent", "unknown"] as const;
 export type MessageRouteOutcome = (typeof MESSAGE_ROUTE_OUTCOMES)[number];
+export const BOTOB_ENQUEUE_STATES = ["queued", "duplicate", "target_changed", "not_enrolled", "unauthorized", "unknown", "not_sent"] as const;
+export type BotobEnqueueState = (typeof BOTOB_ENQUEUE_STATES)[number];
+export const BOTOB_WAITING_STATES = ["waiting_for_idle", "waiting_for_permission", "waiting_for_host"] as const;
+export const BOTOB_DELIVERY_STATES = ["queued", ...BOTOB_WAITING_STATES, "dispatching", "host_accepted", "host_written", "unsupported_host", "expired", "revoked", "target_changed", "host_refused", "ambiguous"] as const;
+export type BotobDeliveryState = (typeof BOTOB_DELIVERY_STATES)[number];
 /** A local issue or comment still to be posted: waiting for the next sync, on its way, or refused by the remote until it is edited. */
 export const LIVE_PENDING_POST_STATES = ["waiting", "sending", "refused"] as const;
 /** The states of a post: the live ones, then how it was settled. */
