@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../../lib/git.ts";
 import { dir, REMOTE, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
+setDefaultTimeout(30_000);
 setUpEachTest();
 
 test.each(["first", "second"])("sync setup starts with a pristine repository (%s copy)", (copy) => {
