@@ -2,7 +2,7 @@
 // and its data at one commit through git, write only their out folder, the same bytes each run, and
 // with since list the claims whose fingerprint changed.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultPermissions } from "../../../../../src/engine/index.ts";
@@ -149,6 +149,43 @@ describe("reading at the commit", () => {
     expect(tip.commit).toBe(git(project, "rev-parse", "main"));
     expect(verdictsOf(outOf(tip.commit)).find((held) => held.id === "c_ref")!.status).toBe("supported_accepted");
     expect(typesOf(outOf(tip.commit), "structural")).not.toContain("invalid_registry");
+  });
+
+  test("reads the selected workspace repo despite inherited Git directory and index settings", () => {
+    const selected = path.join(project, "selected");
+    const other = path.join(project, "other");
+    const fetched = gitRepo(selected, { [PAPER]: PAPER_TEXT, [REGISTRY]: registryText(), [DATA]: RATES });
+    writeFileSync(path.join(selected, DATA), "model,rate\nopus,0.7134\nhaiku,0.70\n");
+    git(selected, "add", DATA);
+    git(selected, "commit", "-q", "-m", "local rates");
+    const local = git(selected, "rev-parse", "HEAD");
+    git(selected, "update-ref", "refs/remotes/origin/main", fetched);
+    gitRepo(other, { [PAPER]: "# A different paper\n", [REGISTRY]: "{}", [DATA]: RATES });
+    writeSettings(project, { base_branch: null, repos: { selected: { base_branch: "main" }, other: { base_branch: "main" } } });
+
+    const args = { paper: PAPER, out: "review" };
+    expect(() => paperEvaluate(store, PLANNER, args, context())).toThrow("name the one this works in with repo");
+    const inherited = {
+      GIT_DIR: path.join(other, ".git"),
+      GIT_WORK_TREE: other,
+      GIT_INDEX_FILE: path.join(other, ".git", "index"),
+    };
+    const original = Object.entries(inherited).map(([name]) => [name, process.env[name]] as const);
+    const out = path.join(selected, "review");
+    try {
+      Object.assign(process.env, inherited);
+      expect(paperEvaluate(store, PLANNER, { ...args, repo: "selected" }, context()).commit).toBe(fetched);
+      expect(verdictsOf(out).find(({ id }) => id === "c_ref")?.status).toBe("refuted");
+      expect(paperEvaluate(store, PLANNER, { ...args, repo: "selected", commit: "main" }, context()).commit).toBe(local);
+      expect(verdictsOf(out).find(({ id }) => id === "c_ref")?.status).toBe("supported_accepted");
+      for (const [name, value] of Object.entries(inherited)) expect(process.env[name]).toBe(value);
+      expect(existsSync(path.join(other, "review"))).toBe(false);
+    } finally {
+      for (const [name, value] of original) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   test("refuses a missing paper, registry or data file at the commit by its path", () => {
@@ -323,6 +360,51 @@ describe("the same input", () => {
     expect(filesIn(path.join(project, "review-out"))).toEqual(first);
     const after = git(project, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => !line.includes("review-out/"));
     expect(after.join("\n")).toBe(status);
+  });
+
+  test("refuses linked output files before overwriting an earlier evaluation", () => {
+    const input = { paper: PAPER, out: "review" };
+    paperEvaluate(store, PLANNER, input, context());
+    const out = path.join(project, "review");
+    const target = path.join(project, "own-report.md");
+    const destination = path.join(out, "report.md");
+    writeFileSync(target, "# Our own report\n");
+    writeFileSync(path.join(out, "findings.jsonl"), "previous findings\n");
+    rmSync(destination);
+    symlinkSync(target, destination);
+    const before = filesIn(out);
+
+    for (const tool of [paperEvaluate, paperScan]) {
+      expect(() => tool(store, PLANNER, input, context())).toThrow(/unsafe paper review output.*report\.md/i);
+      expect(filesIn(out)).toEqual(before);
+      expect(readlinkSync(destination)).toBe(target);
+      expect(read(project, "own-report.md")).toBe("# Our own report\n");
+    }
+  });
+
+  test("refuses a dangling output link, a hard link and a directory without changing other outputs", () => {
+    const out = path.join(project, "review");
+    const target = path.join(project, "own-findings.jsonl");
+    mkdirSync(out);
+    writeFileSync(path.join(out, "argument-graph.json"), "previous graph\n");
+    const destination = path.join(out, "findings.jsonl");
+    const scan = () => paperScan(store, PLANNER, { paper: PAPER, out: "review" }, context());
+    symlinkSync(target, destination);
+    expect(scan).toThrow(/unsafe paper review output.*findings\.jsonl/i);
+    expect(readlinkSync(destination)).toBe(target);
+    expect(existsSync(target)).toBe(false);
+
+    rmSync(destination);
+    writeFileSync(target, "own findings\n");
+    linkSync(target, destination);
+    expect(scan).toThrow(/unsafe paper review output.*findings\.jsonl/i);
+    expect(read(project, "own-findings.jsonl")).toBe("own findings\n");
+
+    rmSync(destination);
+    mkdirSync(destination);
+    expect(scan).toThrow(/unsafe paper review output.*findings\.jsonl/i);
+    expect(read(out, "argument-graph.json")).toBe("previous graph\n");
+    expect(existsSync(path.join(out, "summary.json"))).toBe(false);
   });
 
   test("refuses an out folder that is the repo, outside it or in its git folder", () => {

@@ -4,7 +4,7 @@
 // its out folder and returns the summary. No model is called, and the same commit and inputs write the
 // same bytes. Each claim gets a fingerprint, so a later run can list the claims that changed since.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   type ArgumentGraph,
@@ -42,7 +42,7 @@ import { resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
-import { knownBase, noBaseBranch } from "./feature-branches.ts";
+import { noBaseBranch } from "./feature-branches.ts";
 
 /** Code-point order, so the same input sorts the same on every machine and locale. */
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -56,8 +56,7 @@ const DEFAULT_OUT = ".tmb/paper-review/<commit>/";
 
 type PaperReviewInput = {
   dir: string;
-  /** The commit, branch or tag to read. */
-  commit: string;
+  tree: CommitTree;
   /** The paper's Markdown file, its repo path. */
   paper: string;
   /** The registry's repo path; left out, claims.json in the paper's folder. */
@@ -85,7 +84,7 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 type Read = { tree: CommitTree; paper: string; registry: string; markdown: string; registryJson: { ok: true; value: unknown } | { ok: false; reason: string } };
 
 function readAtCommit(input: PaperReviewInput): Read {
-  const tree = readCommitTree(input.dir, input.commit);
+  const { tree } = input;
   const paper = repoPath(input.paper);
   const registry = repoPath(input.registry ?? path.posix.join(path.posix.dirname(paper), "claims.json"));
   const texts = readFilesAt(input.dir, tree.commit, [paper, registry]);
@@ -278,18 +277,31 @@ function isPaperReviewOutFolder(out: string): boolean {
   }
 }
 
-/**
- * Writes a run's files into its out folder, resolved from `dir`. When the folder holds an earlier
- * paper review's run, the files of the other tool's run are removed first, so the folder holds only
- * this run's; any other folder keeps its files. A folder that is the repo itself, resolves outside it
- * or lies in its git folder is refused before anything is touched.
- */
-function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummary>): string {
+function requireSafeOutputFiles(out: string, files: Iterable<string>): void {
+  for (const file of files) {
+    const target = path.join(out, file);
+    const stats = lstatSync(target, { throwIfNoEntry: false });
+    if (stats !== undefined && (!stats.isFile() || stats.nlink !== 1)) {
+      throw new HandlerError("invalid_input", `unsafe paper review output ${target}: move it aside or choose another out folder`);
+    }
+  }
+}
+
+function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummary>): void {
   const out = outFolderIn(dir, result.summary.out, DEFAULT_OUT);
+  requireSafeOutputFiles(out, result.files.keys());
+  const stale = !result.files.has(REPORT_FILE) && isPaperReviewOutFolder(out) ? [VERDICTS_FILE, REPORT_FILE] : [];
+  requireSafeOutputFiles(out, stale);
+
   mkdirSync(out, { recursive: true });
-  if (isPaperReviewOutFolder(out)) for (const file of [VERDICTS_FILE, REPORT_FILE]) if (!result.files.has(file)) rmSync(path.join(out, file), { force: true });
-  for (const [file, text] of result.files) writeFileSync(path.join(out, file), text);
-  return out;
+  const staged = mkdtempSync(path.join(out, ".paper-review-"));
+  try {
+    for (const [file, text] of result.files) writeFileSync(path.join(staged, file), text, { flag: "wx" });
+    for (const file of result.files.keys()) renameSync(path.join(staged, file), path.join(out, file));
+    for (const file of stale) rmSync(path.join(out, file), { force: true });
+  } finally {
+    rmSync(staged, { recursive: true, force: true });
+  }
 }
 
 // --- fingerprints ------------------------------------------------------------------------------
@@ -380,25 +392,25 @@ export const paperEvaluateSchema: InputSchema = {
 
 type Named = { repo?: string; commit?: string; paper: string; registry?: string; vocabulary?: string; out?: string; since?: string };
 
-function targetOf(store: Store, context: OperationContext, named: Named, cutting: string): { dir: string; commit: string } {
+function targetOf(store: Store, context: OperationContext, named: Named): { dir: string; tree: CommitTree } {
   const target = resolveRepo(store, context.projectDir, named.repo);
-  if (named.commit !== undefined) return { dir: target.dir, commit: named.commit };
+  if (named.commit !== undefined) return { dir: target.dir, tree: readCommitTree(target.dir, named.commit) };
   if (target.baseBranch === null) throw new HandlerError("refused", noBaseBranch(target.name));
-  return { dir: target.dir, commit: knownBase(target.dir, null, target.baseBranch, cutting) };
+  return { dir: target.dir, tree: readCommitTree(target.dir, target.baseBranch, { preferOrigin: true }) };
 }
 
 export function paperScan(store: Store, _actor: Actor, input: unknown, context: OperationContext): PaperScanSummary {
   const named = validateInput<Named>("paper_scan", paperScanSchema, input);
-  const { dir, commit } = targetOf(store, context, named, "the paper scan");
-  const result = scanPaper({ dir, commit, paper: named.paper, registry: named.registry, vocabulary: named.vocabulary, out: named.out });
+  const { dir, tree } = targetOf(store, context, named);
+  const result = scanPaper({ dir, tree, paper: named.paper, registry: named.registry, vocabulary: named.vocabulary, out: named.out });
   writePaperReview(dir, result);
   return result.summary;
 }
 
 export function paperEvaluate(store: Store, _actor: Actor, input: unknown, context: OperationContext): PaperEvaluateSummary {
   const named = validateInput<Named>("paper_evaluate", paperEvaluateSchema, input);
-  const { dir, commit } = targetOf(store, context, named, "the paper evaluation");
-  const result = evaluatePaper({ dir, commit, paper: named.paper, registry: named.registry, vocabulary: named.vocabulary, out: named.out, since: named.since });
+  const { dir, tree } = targetOf(store, context, named);
+  const result = evaluatePaper({ dir, tree, paper: named.paper, registry: named.registry, vocabulary: named.vocabulary, out: named.out, since: named.since });
   writePaperReview(dir, result);
   return result.summary;
 }

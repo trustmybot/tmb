@@ -107,6 +107,10 @@ What code cannot decide is listed and counted in the report, never given a verdi
 
 The paper review is its own skill, tmb-paper-review, over its own tools: one scans the structural and reporting guideline layers, one evaluates the semantic layer. It is not part of the doc review.
 
+Both tools read the selected repository independently of inherited Git directory and index settings. With no commit supplied, they use the configured base branch, preferring the last fetched tip from origin when present.
+
+The output folder must resolve inside the selected repository and outside its Git metadata. A run refuses any output file it would overwrite or remove if that path is a symbolic link, a hard link, or another type of non-regular file. It checks these paths before changing existing outputs.
+
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting guidelines, design docs against the code and the user's decisions.
 - **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.
 - **Edge case.** The writing side changes too: the tmb-research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
