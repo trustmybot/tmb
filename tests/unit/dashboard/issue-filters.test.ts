@@ -12,6 +12,7 @@ import { IssueOpenedIcon } from "@primer/octicons-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { IssueListView, OpenedView, SelectStep, SelectView } from "./issue-filters-render.ts";
+import type { SettledLayouts } from "./list-header-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -890,6 +891,17 @@ describe("the header where it is too narrow for every filter", () => {
     expect([moreOpen!.openMenu, moreLeft!.openMenu, moreLeft!.hash]).toEqual(["More filters", null, "#/issues"]);
     expect([chosen!.hash, chosen!.pairs[PAIR]!.name]).toEqual(["#/issues?author=octocat", "Filter by author and assignee. Author: octocat"]);
     expect(chosen!.more ?? []).not.toContain("Author and assignee");
+  });
+
+  test("settles on one layout for a width, whichever layout it had before", async () => {
+    const EARLIER = { oneRow: 1400, twoRows: 560, compactOneRow: 490, compactTwoRows: 390 };
+    const proc = Bun.spawn([process.execPath, path.join(import.meta.dir, "list-header-render.ts"), "380", "640", JSON.stringify(Object.values(EARLIER))], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) throw new Error(err);
+    const settled = JSON.parse(out) as SettledLayouts;
+    expect(Object.entries(settled).filter(([, layouts]) => new Set(layouts).size > 1 || !/ filters$/.test(layouts[0]!))).toEqual([]);
+    const kinds = new Set(Object.values(settled).map(([layout]) => layout!.replace(/, \d.*/, "")));
+    expect([...kinds].sort()).toEqual(["compact, one row", "compact, two rows", "wide, one row", "wide, two rows"]);
   });
 
   test("takes one row while the least it must show fits, then two, and never puts one filter alone into More", async () => {
