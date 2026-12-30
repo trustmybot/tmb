@@ -152,8 +152,8 @@ describe("the page", () => {
   test("the Live control's popover names the project's account and this machine, and Hidden removes both, kept in config.toml across a restart", async () => {
     const machine = hostname().replace(/\.local$/i, "");
     const first = await launch();
-    expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, all: false, logins: [], machine });
-    expect(await (await fetch(new URL("api/identity?account=*", first))).json()).toEqual({ account: null, all: false, logins: [], machine });
+    expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, all: false, logins: [], machine, user: null });
+    expect(await (await fetch(new URL("api/identity?account=*", first))).json()).toEqual({ account: null, all: false, logins: [], machine, user: null });
     const unset = (await browser(first, [{ waitText: machine }])).at(-1)!;
     expect([unset.identity, unset.accounts]).toEqual([["Remote account: No account set", `Machine: ${machine}`], null]);
 
@@ -177,10 +177,10 @@ describe("the page", () => {
     inStore((store) => writeSetting(store, HUMAN, "account", ["octo-cat", "Mona"]));
     const url = await launch();
     const identity = async (query: string) => (await fetch(new URL(`api/identity${query}`, url))).json();
-    expect(await identity("")).toEqual({ account: "octo-cat", all: false, logins: ["octo-cat", "Mona"], machine });
-    expect(await identity("?account=mona")).toEqual({ account: "Mona", all: false, logins: ["octo-cat", "Mona"], machine });
-    expect(await identity("?account=ann")).toEqual({ account: "octo-cat", all: false, logins: ["octo-cat", "Mona"], machine });
-    expect(await identity(`?account=${encodeURIComponent(ALL_ACCOUNTS)}`)).toEqual({ account: null, all: true, logins: ["octo-cat", "Mona"], machine });
+    expect(await identity("")).toEqual({ account: "octo-cat", all: false, logins: ["octo-cat", "Mona"], machine, user: null });
+    expect(await identity("?account=mona")).toEqual({ account: "Mona", all: false, logins: ["octo-cat", "Mona"], machine, user: null });
+    expect(await identity("?account=ann")).toEqual({ account: "octo-cat", all: false, logins: ["octo-cat", "Mona"], machine, user: null });
+    expect(await identity(`?account=${encodeURIComponent(ALL_ACCOUNTS)}`)).toEqual({ account: null, all: true, logins: ["octo-cat", "Mona"], machine, user: null });
     const assignees = async (query: string) => ((await (await fetch(new URL(`api/issues/new${query}`, url))).json()) as { assignees: string[] }).assignees;
     expect([await assignees(""), await assignees("?account=Mona"), await assignees(`?account=${encodeURIComponent(ALL_ACCOUNTS)}`)]).toEqual([["octo-cat"], ["Mona"], ["Mona", "octo-cat"]]);
 
