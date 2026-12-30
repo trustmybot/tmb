@@ -1,12 +1,12 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny or a held turn exit code 2 with the reason on stderr.
-import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, type SpawnNameKind, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, currentSpawn, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnNameKind, type Store, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import { botobPrompt, type HookReply, type HookRun, type Leftover } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { isUserChat, openCardsOf, readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
-import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, targetOfSpawnName, toolName } from "./host.ts";
+import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, legacySpawnTarget, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -14,8 +14,7 @@ const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES.map(toolName);
 
 /**
  * The tmb events Codex's hooks raise: the session start, a subagent's start and stop, and the calls of
- * tmb's tools a worker names its task with and those that need a run open. Codex's PreToolUse fires for
- * no failed spawn, so no start failure. The main agent's prompt, which may claim a run for its session, comes with its turn.
+ * tmb's tools a worker names its task with and those that need a run open. Codex gives no failed-spawn event. Its next attempt uses a fresh name from the brief. The main agent's prompt, which may claim a run for its session, comes with its turn.
  */
 export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"];
 
@@ -28,21 +27,21 @@ function stringField(object: JsonObject, key: string): string | undefined {
 const LISTED_SPAWN_NAMES = 5;
 
 /** The valid `task_name`s a denied spawn may use now, each with its title, or the line saying there are none. */
-function validSpawnNames(projectDir: string): string {
-  const candidates = startableSpawns(projectDir, LISTED_SPAWN_NAMES, spawnNameOf);
+function validSpawnNames(projectDir: string, hostSessionId: string | undefined): string {
+  const candidates = startableSpawns(projectDir, LISTED_SPAWN_NAMES, spawnNameOf, HOST_ID, hostSessionId);
   if (candidates.length === 0) return "No task waits for a worker and no task or feature branch waits for a review now.";
   return `Valid task_name now: ${candidates.map((candidate) => `\`${candidate.name}\` (${candidate.title})`).join("; ")}.`;
 }
 
 const spawnKind = (role: string): SpawnNameKind | null => role === "worker" ? "task" : role === "reviewer" ? "feature" : null;
 
-function spawnTarget(projectDir: string, kind: SpawnNameKind, name: string | undefined, historical = false): SpawnCandidate | null {
+function spawnTarget<T>(projectDir: string, kind: SpawnNameKind, name: string | undefined, read: (store: Store, kind: SpawnNameKind, name: string) => T): T | null {
   if (name === undefined) return null;
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return null;
   const { store } = opened;
   try {
-    return targetOfSpawnName(store, kind, name, historical);
+    return read(store, kind, name);
   } finally {
     store.close();
   }
@@ -219,17 +218,17 @@ export class CodexHookTranslator {
     const effort = local?.effort;
     const projectDir = projectDirOf(input);
     const kind = spawnKind(role);
-    const spawn = kind === null ? undefined : spawnTarget(projectDir, kind, stringField(toolInput, SPAWN_FIELDS.name));
+    const spawn = kind === null ? undefined : spawnTarget(projectDir, kind, stringField(toolInput, SPAWN_FIELDS.name), (store, kind, name) => currentSpawn(store, spawnNameOf, kind, name));
     const action = spawn === undefined ? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "" :
       spawn === null ? "" : `${spawn.kind === "task" ? "task_id" : "feature"}=${spawn.id}`;
     const answer = decide({
       ...eventOf(input, "before-agent-start", action, role),
       runner: role,
-      ...(spawn === undefined ? {} : { spawn }),
+      ...(spawn === undefined ? {} : { spawn, spawnBaseName: spawn?.baseName, spawnLabel: spawn?.name }),
       ...(requestedModel === undefined ? {} : { requestedModel }),
       ...(effort === undefined ? {} : { effort }),
     });
-    return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDirOf(input))}` } : answer);
+    return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDir, hostSessionIdOf(input))}` } : answer);
   }
 
   /** A subagent's edit, denied when its role's tools have no edit right; the main agent's edits are not judged. */
@@ -276,9 +275,9 @@ export class CodexHookTranslator {
     if (role === undefined || agentId === undefined) return "";
     const kind = spawnKind(role);
     const { conflicts, name, parentHostSessionId } = rolloutSpawn(stringField(input, "transcript_path"), agentId);
-    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, true);
-    if (conflicts || (name !== undefined && spawn === null)) return "";
-    decide({ ...eventOf(input, "agent-tool-call", "SubagentStart"), started: true, parentHostSessionId, ...(spawn === undefined ? {} : { spawn }) });
+    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, legacySpawnTarget);
+    if (conflicts) return "";
+    decide({ ...eventOf(input, "agent-tool-call", "SubagentStart"), started: true, parentHostSessionId, ...(spawn === undefined ? {} : { spawn, spawnLabel: name }) });
     return "";
   }
 
@@ -300,12 +299,12 @@ export class CodexHookTranslator {
     const billing = local !== undefined ? null : readBilling;
     const kind = spawnKind(role);
     const { conflicts, name, parentHostSessionId } = rolloutSpawn(transcript, hostAgentIdOf(input));
-    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, true);
-    if (conflicts || (name !== undefined && spawn === null)) return "";
+    const spawn = kind === null ? undefined : spawnTarget(projectDirOf(input), kind, name, legacySpawnTarget);
+    if (conflicts) return "";
     decide({
       ...eventOf(input, "after-agent-stop", role),
       parentHostSessionId,
-      ...(spawn === undefined ? {} : { spawn }),
+      ...(spawn === undefined ? {} : { spawn, spawnLabel: name }),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),

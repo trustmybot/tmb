@@ -345,7 +345,7 @@ describe("the hook all projects share (--shared)", () => {
     mkdirSync(worktree, { recursive: true });
     const planner = { kind: "agent", role: "planner", host: "codex" } as const;
     const task = withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
-    const input = { session_id: "c1", turn_id: "t1", transcript_path: "/none/rollout.jsonl", hook_event_name: "PreToolUse", model: "gpt-6-luna", permission_mode: "default", tool_name: "collaborationspawn_agent", tool_use_id: "u1", tool_input: { agent_type: "worker", task_name: "work_task_1", message: "gAAAAA" } };
+    const input = { session_id: "c1", turn_id: "t1", transcript_path: "/none/rollout.jsonl", hook_event_name: "PreToolUse", model: "gpt-6-luna", permission_mode: "default", tool_name: "collaborationspawn_agent", tool_use_id: "u1", tool_input: { agent_type: "worker", task_name: "task", message: "gAAAAA" } };
     for (const hostArgs of [["--host", "codex", "--shared"], ["--host", "codex"]]) {
       expect(await hook("pre-tool-use", input, standIns().seams, undefined, hostArgs)).toEqual({ code: 0, out: "", err: "" });
     }

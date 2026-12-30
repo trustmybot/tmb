@@ -58,6 +58,19 @@ test("preview and apply repair only named workers and retain run states on repea
   expect(store.history(a.runId)).toEqual(history);
 });
 
+test("a retry rollout repairs only the run that recorded its attempt name", () => {
+  const session = store.openSession({ host: "codex", hostSessionId: "parent", role: "planner" });
+  const { taskId } = taskRun(session);
+  const append = (spawnName: string) => store.appendRun({ ...worker, session }, {
+    role: "worker", taskId, endedAt: "2026-01-03T00:00:00Z", outcome: "finished", spawnName,
+  });
+  const first = append("task");
+  const retry = append("task__attempt_2");
+  const entry = rollout("retry", "parent", taskId, "task__attempt_2");
+  expect(reconcile(store, [entry], true)[0]?.target).toBe(retry);
+  expect(store.getRun(first)?.cost).toBeNull();
+});
+
 test("reject ambiguous runs even when one is measured, mismatches and duplicate inputs", () => {
   const session = store.openSession({ host: "codex", hostSessionId: "parent", role: "planner" });
   const a = taskRun(session);

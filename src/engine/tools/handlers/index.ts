@@ -5,7 +5,7 @@ export { CODE_GRAPH_TITLES, type CodeGraphListing, codeGraphListingOf, codeGraph
 export { adoptWorktree } from "./adopt.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type JudgeEdits, type LocalRoleStart, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./common.ts";
 export { type ShownQuestions } from "./common.ts";
-export { nameSpawn, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, spawnRecord } from "./spawn-name.ts";
+export { nameSpawn, type NamedSpawn, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, currentSpawn, nextSpawnName } from "./spawn-name.ts";
 export { type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./command-plans.ts";
 export * from "./skill-eval.ts";

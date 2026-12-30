@@ -62,7 +62,7 @@ Every review, standard, deep or panel, opens with your `feature_brief` call with
 
 ## Let the reviewer read first
 A fault found by reading costs minutes; found after the tests, it costs their run again. So where the host lets you resume a subagent, start the reviewer before you open the review:
-1. Head its prompt with a `feature=<name>` line, then name the work and say to read first and record no verdict. In Codex, read `feature_brief` for its `spawnName` and pass that as `task_name`. In Claude Code, put the review title in the Agent call's `description`.
+1. Head its prompt with a `feature=<name>` line, then name the work and say to read first and record no verdict. In Codex, read `feature_brief` for its `spawnName` and pass that as `task_name`. After a failed launch read the brief again for the retry name. In Claude Code, put the review title in the Agent call's `description`.
 2. It names a fault that would block: check the finding as you do a verdict's, then fix it in a task on the branch. Open the review only then: one call runs the standard and the deep tests with no stop between.
 3. The review is open and its tests are clean: resume the same reviewer with the same first line and say so. It records the verdict.
 

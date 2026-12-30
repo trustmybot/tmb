@@ -97,7 +97,7 @@ Planned:
 
 ### tmb's own events
 
-Hosts can use work titles for a start's visible label. The gate binds starts and lifecycle events to records as described in [Work titles in agent activity](ADAPTERS.md#work-titles-in-agent-activity).
+Hosts can use work titles for a start's visible label. The gate binds starts and lifecycle events to records as described in [Work titles in agent activity](ADAPTERS.md#work-titles-in-agent-activity). A pending reviewer question holds the review on the host that asked it, so other hosts can still participate in a review panel.
 
 **tmb has few hooks. Each is one tmb event, whatever raised it.**
 

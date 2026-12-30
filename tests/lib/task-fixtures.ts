@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnNameOf } from "../../src/adapters/codex/host.ts";
+import { nameSpawn } from "../../src/engine/index.ts";
 import type { Actor, Store } from "../../src/engine/record/index.ts";
 
 /** Adds a task in progress whose worktree is a folder under `project`; returns its id. */
@@ -11,10 +12,8 @@ export function appendOpenTask(store: Store, project: string, planner: Actor): s
   return store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree });
 }
 
-
 export function codexWorkerName(store: Store, taskId: string): string {
-  const number = store.createdRecordIds("task").indexOf(taskId) + 1;
-  return spawnNameOf("task", store.getTask(taskId)!.title, number);
+  return nameSpawn(store, spawnNameOf, { kind: "task", id: taskId, title: store.getTask(taskId)!.title })!;
 }
 
 export function codexWorkerRollout(project: string, taskName: string, agentId: string, parent: string): string {

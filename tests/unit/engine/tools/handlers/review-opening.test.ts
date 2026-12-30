@@ -31,7 +31,7 @@ const asked = (review: string) => ({ feature: FEATURE, review, ...(review === "p
 const reviewer = (host = A): Actor & { kind: "agent" } => ({ kind: "agent", role: "reviewer", host });
 const feature = () => store.findFeature(FEATURE)!;
 const brief = async (actor: Actor, input: Record<string, unknown> = { feature: FEATURE }) =>
-  (await featureBriefOnGraph(store, actor, input, { ...context(), tmbCommand: ["tmb"], spawnName: (kind, id) => `${kind}_${id.toLowerCase()}` })) as FeatureBrief;
+  (await featureBriefOnGraph(store, actor, input, { ...context(), tmbCommand: ["tmb"], spawnName: (title, suffix = "") => title.toLowerCase() + suffix })) as FeatureBrief;
 const open = (review: string) => brief(PLANNER, asked(review));
 /** Every start line or command the brief hands out. */
 const startsOf = (given: FeatureBrief) => [given.reviewLine, given.spawnName, given.startOn, ...((given.panel as PanelStatus | undefined)?.starts ?? []), ...((given.panel as PanelStatus | undefined)?.replacements ?? [])].filter((each) => each !== undefined);

@@ -150,7 +150,7 @@ Result: a recorded pass in a fraction of the first round's reading.
 
 ## Troubleshooting
 
-Error: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start`
+Error: `no reviewer run is open. Ask the planner to start a fresh reviewer with feature=<name> in its prompt, or read feature_brief for that branch from the configured reviewer host to open a run`
 Cause: your run ended before the call, usually because the turn stopped while a background job ran.
 Solution: report the verdict and every finding to the planner in full and say it was not recorded; the planner starts a new review.
 

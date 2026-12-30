@@ -1,7 +1,7 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { type ModelChoice, PROJECT_DIR_NAME, type SpawnCandidate, type SpawnNameKind, spawnRecord, type Store } from "../../engine/index.ts";
+import { type ModelChoice, PROJECT_DIR_NAME, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -187,31 +187,32 @@ export const SPAWN_AGENT_TOOLS: readonly string[] = ["collaborationspawn_agent",
  */
 export const SPAWN_FIELDS = { role: "agent_type", prompt: "message", model: "model", name: "task_name" } as const;
 
-const SPAWN_PREFIX = { task: "work", feature: "review" } as const;
-const MAX_SPAWN_NAME = 64;
+const MAX_TITLE_NAME = 48;
+const normalizedSpawnTitle = (title: string): string => title.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/gu, "_").replace(/^_|_$/gu, "");
 
-export function spawnNameOf(kind: SpawnNameKind, title: string, number: number): string {
-  const prefix = SPAWN_PREFIX[kind];
-  const prefixLength = prefix.length + String(number).length + 2;
-  const normalized = title.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/gu, "_").replace(/^_|_$/gu, "");
-  const readable = normalized.slice(0, MAX_SPAWN_NAME - prefixLength).replace(/_$/u, "") || (kind === "task" ? "task" : "feature");
-  return `${prefix}_${readable}_${number}`;
+export function spawnNameOf(title: string, suffix = ""): string {
+  const normalized = normalizedSpawnTitle(title);
+  return normalized.slice(0, MAX_TITLE_NAME - suffix.length).replace(/_$/u, "") + suffix;
 }
 
-export function spawnNumberOf(kind: SpawnNameKind, name: string): number | null {
-  if (name.length > MAX_SPAWN_NAME || !name.startsWith(`${SPAWN_PREFIX[kind]}_`)) return null;
-  const number = Number(/^[a-z0-9_]+_([1-9][0-9]*)$/u.exec(name)?.[1]);
-  return Number.isSafeInteger(number) ? number : null;
-}
-
-export function targetOfSpawnName(store: Store, kind: SpawnNameKind, name: string, historical = false): SpawnCandidate | null {
-  const number = spawnNumberOf(kind, name);
-  if (number !== null) return spawnRecord(store, spawnNameOf, kind, number, name, historical);
-  if (!historical) return null;
-  const legacy = new RegExp(`^${kind}_([0-7][0-9a-hjkmnp-tv-z]{25})$`, "u").exec(name)?.[1]?.toUpperCase();
-  if (legacy === undefined) return null;
-  const title = kind === "task" ? store.getTask(legacy)?.title : store.getFeature(legacy)?.name;
-  return title === undefined ? null : { kind, id: legacy, title };
+export function legacySpawnTarget(store: Store, kind: SpawnNameKind, name: string): SpawnCandidate | null {
+  const prefix = kind === "task" ? "work" : "review";
+  const number = Number(new RegExp(`^${prefix}_[a-z0-9_]+_([1-9][0-9]*)$`, "u").exec(name)?.[1]);
+  const id = Number.isSafeInteger(number) ? store.createdRecordIds(kind)[number - 1] :
+    new RegExp(`^${kind}_([0-7][0-9a-hjkmnp-tv-z]{25})$`, "u").exec(name)?.[1]?.toUpperCase();
+  if (id === undefined) return null;
+  const title = kind === "task" ? store.getTask(id)?.title : store.getFeature(id)?.name;
+  if (title === undefined) return null;
+  if (Number.isSafeInteger(number)) {
+    const expected = (value: string) => {
+      const length = 64 - prefix.length - String(number).length - 2;
+      const normalized = normalizedSpawnTitle(value);
+      const readable = normalized.slice(0, length).replace(/_$/u, "") || (kind === "task" ? "task" : "feature");
+      return `${prefix}_${readable}_${number}`;
+    };
+    if (expected(title) !== name && !store.history(id).some(({ data }) => typeof data.title === "string" && expected(data.title) === name)) return null;
+  }
+  return { kind, id, title };
 }
 
 /** The agent Codex starts when a spawn names no `agent_type` (codex-rs/core/src/agent/role.rs, `DEFAULT_ROLE_NAME`, tag rust-v0.179.0). */

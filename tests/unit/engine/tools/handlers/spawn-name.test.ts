@@ -11,14 +11,14 @@ setDefaultTimeout(30_000);
 
 useTaskProject();
 
-const spawnName: SpawnNamer = (kind, title, number) => `${kind}_${title}_${number}`;
+const spawnName: SpawnNamer = (title, suffix = "") => title + suffix;
 const hostContext = () => ({ ...context(), spawnName });
 
 describe("task_start and task_brief", () => {
   test("on a host that names starts, the brief carries the exact spawn name of the worker", () => {
     const started = taskStart(store, PLANNER, spec(), hostContext());
-    expect(started.brief.spawnName).toBe(`task_${started.brief.title}_1`);
-    expect(taskBrief(store, WORKER, { id: started.id }, hostContext()).spawnName).toBe(`task_${started.brief.title}_1`);
+    expect(started.brief.spawnName).toBe(started.brief.title);
+    expect(taskBrief(store, WORKER, { id: started.id }, hostContext()).spawnName).toBe(started.brief.title);
   });
 
   test("on any other host the brief has no spawn name", () => {
@@ -54,7 +54,7 @@ describe("feature_brief", () => {
   test("on a host that names starts, carries the reviewer's spawn name from the feature branch", async () => {
     await landed();
     const brief = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, hostContext())) as FeatureBrief;
-    expect(brief.spawnName).toBe("feature_feat/goal_1");
+    expect(brief.spawnName).toBe(FEATURE);
   });
 
   test("on any other host it carries none", async () => {

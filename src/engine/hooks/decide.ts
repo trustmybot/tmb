@@ -5,7 +5,7 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, reviewLine, type SpawnCandidate, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, nextSpawnName, reviewLine, type SpawnCandidate, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
@@ -76,8 +76,10 @@ export type TmbEvent = {
    * its role, in its session, that names no subagent yet, so its stop ends that run among several open ones.
    */
   started?: boolean;
-  /** A host's named spawn target. Null means the hook had no verified target. */
+  /** A host's resolved spawn target. Null means it uses named spawns, with no verified target here. */
   spawn?: SpawnCandidate | null;
+  spawnLabel?: string;
+  spawnBaseName?: string;
   /** For a prompt of the main agent: the folder its session works in, which must be the task's worktree for it to be the task's worker. */
   folder?: string;
   /** For a prompt of the main agent: the id of tmb's own start of the host, when its start line came from tmb and not from the prompt. */
@@ -237,6 +239,7 @@ function runStart(store: Store, event: TmbEvent, session: string | null): RunSta
     ...(requestedModel === undefined ? {} : { requestedModel }),
     ...(runner === undefined ? {} : { runner }),
     ...(billing === undefined ? {} : { billing }),
+    ...(event.spawnLabel === undefined ? {} : { spawnName: event.spawnLabel }),
     ...(event.resumes === undefined ? {} : { resumedFrom: store.questions.get(event.resumes)!.runId }),
   };
 }
@@ -268,7 +271,7 @@ function reopenableRun(store: Store, event: TmbEvent): Run | null {
   const run = store.agentStoppedRun(role, event.host, event.hostAgentId);
   if (run === null || run.stopCause === "not_started" || store.hasLaterRun(run)) return null;
   if (event.spawn !== undefined && run.sessionId !== existingSession(store, event)) return null;
-  if (event.spawn != null && !runOnSpawn(run, event.spawn)) return null;
+  if (!runMatchesSpawn(store, event, run)) return null;
   // A prompt goes on with an answer in a run of its own; a tool's call comes from the process that asked, whose work goes on.
   if (run.stopCause === INPUT_REQUIRED && event.action === PROMPT) return null;
   if (run.taskId !== null) {
@@ -293,22 +296,25 @@ function runOnSpawn(run: Run, spawn: SpawnCandidate): boolean {
   return spawn.kind === "task" ? run.taskId === spawn.id : run.featureId === spawn.id;
 }
 
-function unresolvedSpawnRuns(store: Store, event: TmbEvent, session: string, target: SpawnCandidate): Run[] {
-  const runs = target.kind === "task" ? store.listTaskRuns(target.id) : store.listFeatureRuns(target.id);
-  return runs.filter((run) =>
-    run.role === event.role && run.host === event.host && run.sessionId === session && run.stopCause !== "not_started" &&
-    !store.history(run.id).some(({ data }) => typeof data.host_agent_id === "string"),
-  );
+function runMatchesSpawn(store: Store, event: TmbEvent, run: Run): boolean {
+  if (event.spawnLabel === undefined) return event.spawn == null || runOnSpawn(run, event.spawn);
+  const name = store.runs.spawnName(run.id);
+  return name === null ? event.spawn != null && runOnSpawn(run, event.spawn) : name === event.spawnLabel;
+}
+
+function unresolvedSpawnRun(store: Store, event: TmbEvent, session: string | null): Run | null {
+  if (session === null || event.hostAgentId === undefined) return null;
+  const runs = store.runs.unresolvedAgentRuns(event.role, event.host, session).filter((run) => runMatchesSpawn(store, event, run));
+  return runs.length === 1 ? runs[0]! : null;
 }
 
 function bindableRun(store: Store, event: TmbEvent, session: string | null): Run | null {
   if (event.started !== true || event.hostAgentId === undefined || session === null) return null;
   if (!keepsRuns(store, event.role)) return null;
   if (store.agentRun(event.role, event.host, event.hostAgentId) !== null) return null;
-  if (event.spawn === null) return null;
   if (event.spawn === undefined) return store.unboundOpenRun(event.role, event.host, session);
-  const runs = unresolvedSpawnRuns(store, event, session, event.spawn);
-  return runs.length === 1 && runs[0]!.endedAt === null ? runs[0]! : null;
+  const run = unresolvedSpawnRun(store, event, session);
+  return run?.endedAt === null ? run : null;
 }
 
 /**
@@ -432,11 +438,14 @@ class EventRules {
       if (event.role !== REVIEWER || feature === null || feature.name !== spawn.title) return deny;
       if (!takesReview(feature)) return `The branch “${spawn.title}” is ${feature.state} and no longer takes reviews.`;
     }
-    const question = store.questions.shownOn(spawn.kind === "task" ? { taskId: spawn.id } : { featureId: spawn.id });
+    const question = store.questions.shownOn(spawn.kind === "task" ? { taskId: spawn.id } : { featureId: spawn.id }, spawn.kind === "feature" ? event.host : undefined);
     if (question !== null) return `“${spawn.title}” is waiting for a user reply.`;
-    const earlier = store.openRuns(event.role, spawn.kind === "task" ? spawn.id : undefined)
-      .some((run) => run.host === event.host && runOnSpawn(run, spawn) && store.boundAgentId(run.id) === null);
-    return earlier ? `A ${event.role} is already starting on “${spawn.title}”.` : null;
+    if (event.spawnBaseName === undefined || event.spawnLabel !== nextSpawnName(store, { ...spawn, name: event.spawnBaseName })) {
+      return `The start name for “${spawn.title}” changed. Read its brief again.`;
+    }
+    const elsewhere = store.openRuns(event.role, spawn.kind === "task" ? spawn.id : undefined)
+      .some((run) => run.host === event.host && runOnSpawn(run, spawn) && store.boundAgentId(run.id) === null && run.sessionId !== this.session);
+    return elsewhere ? `A ${event.role} is already starting on “${spawn.title}” in another session.` : null;
   }
 
   /**
@@ -680,7 +689,8 @@ class EventRules {
     // a start's bind counts, never a stop's naming, and a stop naming something else keeps the rules below.
     const known = event.hostAgentId === undefined ? null : this.store.agentRun(role, event.host, event.hostAgentId);
     if (known !== null) {
-      if ((this.session !== null && known.sessionId !== this.session) || !this.stopNames(target, known)) {
+      if ((this.session !== null && known.sessionId !== this.session) || !runMatchesSpawn(this.store, event, known) ||
+        (event.spawn === undefined && !this.stopNames(target, known))) {
         return { decision: "allow", reason: "the stop conflicts with its bound run, so no run was changed" };
       }
       if (known.endedAt === null) return this.endStoppedRun(role, known);
@@ -691,8 +701,13 @@ class EventRules {
       if (known.stopCause !== "not_started") this.saveServedBy(known.id);
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
     }
-    if (event.spawn !== undefined && (this.session === null || event.hostAgentId === undefined || event.spawn === null ||
-      unresolvedSpawnRuns(this.store, event, this.session, event.spawn).length !== 1)) {
+    if (event.spawn !== undefined) {
+      const run = unresolvedSpawnRun(this.store, event, this.session);
+      if (run?.endedAt === null) return this.endStoppedRun(role, run);
+      if (run !== null && event.spawnLabel !== undefined) {
+        const recordedTarget = run.taskId === null ? { featureId: run.featureId ?? undefined } : { taskId: run.taskId };
+        return this.lateCost(role, recordedTarget, run.id);
+      }
       return { decision: "allow", reason: "The stop has no verified run target, so no run was changed." };
     }
     const own = event.hostAgentId === undefined ? null : this.store.boundAgentRun(role, event.host, event.hostAgentId);
@@ -784,7 +799,7 @@ class EventRules {
    * stop never came is not taken for it. With several such runs nothing tells them apart, and the
    * cost is written to none: never onto another agent's run.
    */
-  private lateCost(role: RoleName, target: { taskId?: string; featureId?: string }): Decision {
+  private lateCost(role: RoleName, target: { taskId?: string; featureId?: string }, runId?: string): Decision {
     const { event } = this;
     const named = target.taskId !== undefined || target.featureId !== undefined;
     const which = named ? ` on ${describeTarget(target)}` : "";
@@ -794,6 +809,7 @@ class EventRules {
     if (newest === null) return { decision: "allow", reason: none };
     const candidates = this.store
       .runsEndedSince(role, newest.startedAt)
+      .filter((run) => runId === undefined || run.id === runId)
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
       .filter((run) => this.session === null || run.sessionId === this.session)
       .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
