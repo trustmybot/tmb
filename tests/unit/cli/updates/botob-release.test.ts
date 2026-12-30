@@ -403,7 +403,7 @@ describe("managed BoToB release staging", () => {
     const executable = path.join(destination, "btb");
     const staged = { status: "staged", version: VERSION, executable } as const;
     expect(await stageBotobRelease(options, run)).toEqual(staged);
-    expect(await readdir(destination)).toEqual(["btb", "release.json"]);
+    expect((await readdir(destination)).sort()).toEqual(["btb", "release.json"]);
     expect((await stat(destination)).mode & 0o777).toBe(0o700);
     expect((await readFile(executable)).equals(nativeHeader())).toBe(true);
     expect(JSON.parse(await readFile(path.join(destination, "release.json"), "utf8"))).toMatchObject({
@@ -446,7 +446,7 @@ describe("managed BoToB release staging", () => {
     const staged = { status: "staged", version: VERSION, executable: path.join(destination, "btb") } as const;
     expect(results).toEqual([staged, staged]);
     expect(await readdir(stateRoot)).toEqual([VERSION + "-arm64"]);
-    expect(await readdir(destination)).toEqual(["btb", "release.json"]);
+    expect((await readdir(destination)).sort()).toEqual(["btb", "release.json"]);
     await expectLiveFilesUntouched();
   });
 });
