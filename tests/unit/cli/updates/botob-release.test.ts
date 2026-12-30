@@ -235,6 +235,33 @@ describe("managed BoToB release staging", () => {
     },
   );
 
+  test("a damaged latest copy must be moved aside before it can be restaged", async () => {
+    const { run, calls } = harness();
+    const chosen = await stageBotobRelease({ ...options, version: VERSION }, run);
+    if (chosen.status !== "staged") throw new Error("Could not stage fixture");
+    await rm(chosen.executable);
+
+    const namedSelection = { version: VERSION, newestWhenChosen: VERSION };
+    const namedCheck = await stageBotobRelease({ ...options, namedSelection }, run);
+    const latestInstall = await stageBotobRelease(options, run);
+    expect(latestInstall).toMatchObject({ status: "problem", version: VERSION });
+    expect(calls.filter(([, args]) => args.some(arg => arg.includes("/assets/")))).toHaveLength(2);
+    for (const result of [namedCheck, latestInstall]) {
+      expect(result).toMatchObject({
+        status: "problem", version: VERSION,
+        reason: expect.stringContaining("move only the affected version-and-architecture directory outside managed BoToB state"),
+      });
+    }
+
+    const moved = path.join(root, "damaged-copy");
+    await rename(path.dirname(chosen.executable), moved);
+    expect(await stageBotobRelease({ ...options, version: VERSION }, run))
+      .toMatchObject({ status: "staged", version: VERSION, executable: chosen.executable });
+    expect((await readFile(chosen.executable)).equals(nativeHeader())).toBe(true);
+    expect(await readdir(moved)).toEqual(["release.json"]);
+    await expectLiveFilesUntouched();
+  });
+
   test("reads a paginated response from the configured GitHub CLI without invoking a shell on its inputs", async () => {
     expect(await stageBotobRelease({
       ...options,

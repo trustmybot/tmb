@@ -126,7 +126,9 @@ test.each(["missing executable", "damaged executable", "invalid metadata"])("doc
   const findings = install.doctor();
   expect(findings).toContainEqual(expect.objectContaining({
     status: "warn", summary: expect.stringContaining(earlier),
-    fix: expect.objectContaining({ say: expect.stringContaining("botob install") }),
+    fix: expect.objectContaining({
+      say: expect.stringContaining("move only the affected version-and-architecture directory outside managed BoToB state"),
+    }),
   }));
   expect(findings.filter(finding => finding.status === "ok").map(finding => finding.summary).join("\n")).not.toContain(earlier);
   expect(install.selection()).toEqual({ version: earlier, newestWhenChosen: latest });

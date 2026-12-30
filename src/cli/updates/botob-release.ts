@@ -256,7 +256,7 @@ function readStagedExecutable(dir: string, version: string, arch: MacArchitectur
     if (!hasArchitecture(file, arch) || hash(file) !== saved.executableSha256) throw new Error("Staged executable changed");
     return executable;
   } catch {
-    throw new ReleaseProblem("The staged BoToB copy failed verification. Inspect its managed staging directory.");
+    throw new ReleaseProblem("The staged BoToB copy failed verification. " + restoreBotobSelection);
   }
 }
 
@@ -270,7 +270,7 @@ function isStoredReleaseMetadata(saved: JsonObject): boolean {
     && isSha256(saved.executableSha256);
 }
 
-export const restoreBotobSelection = "Restore the verified staged files or run `tmb-dev botob install` to select the latest build.";
+export const restoreBotobSelection = "Restore the verified files or move only the affected version-and-architecture directory outside managed BoToB state. Then run `tmb-dev botob install <version>` to verify and stage that release. Omit the version to select the latest. Either command refuses to overwrite a damaged copy.";
 
 export function stagedBotobProblem(stateRoot: string, version: string, arch: string = process.arch): string | null {
   const problem = "The selected staged BoToB copy is missing or damaged.";
