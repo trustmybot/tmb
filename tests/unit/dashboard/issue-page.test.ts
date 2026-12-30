@@ -1,6 +1,5 @@
 // An issue's page over a seeded record: its comments and its tasks, each folded to a summary, then its sidebar.
 import { Database } from "bun:sqlite";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -8,6 +7,7 @@ import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor } from "../../../src/engine/index.ts";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import type { FoldsReport } from "./container-folds-render.ts";
 import { textOf } from "./html-text.ts";
@@ -119,7 +119,6 @@ test("the discussion author filter keeps issue context, clears, and follows navi
     { id: "unknown", kind: "comment", body: "An unattributed comment", opened_at: "2026-12-29T00:00:00Z" },
   ];
 
-  GlobalRegistrator.register({ url: `http://127.0.0.1/#/issues/${id}` });
   type Element = { click(): void; textContent: string; open: boolean; querySelector(selector: string): Element | null; querySelectorAll(selector: string): Iterable<Element> };
   const dom = globalThis as unknown as {
     document: { body: { appendChild(el: Element): void }; createElement(tag: string): Element };
@@ -127,31 +126,37 @@ test("the discussion author filter keeps issue context, clears, and follows navi
     location: { hash: string };
   };
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
-  const { createRoot } = await import("react-dom/client");
-  dom.IS_REACT_ACT_ENVIRONMENT = true;
-  const pendingRead = Object.assign(() => new Promise<Response>(() => {}), { preconnect: fetch.preconnect });
-  const fetchRead = spyOn(globalThis, "fetch").mockImplementation(pendingRead);
-  const host = dom.document.createElement("div");
-  dom.document.body.appendChild(host);
-  const root = createRoot(host as never);
-  const draw = (issueId: string) => act(async () => {
-    const detail = queries.issueDetail(issueId)!;
-    root.render(createElement(QueryClientProvider, { client }, createElement(IssuePage, {
-      id: issueId,
-      detail: { ...detail, changed_on_remote: [], comments: issueId === id ? comments : detail.comments },
-    })));
-  });
-  const lines = () => [...host.querySelectorAll("[data-comment] [data-first-line]")].map((entry) => entry.textContent);
-  const pick = async (name: string) => {
-    const menu = host.querySelector('[data-container="Comments"] [data-filter-menu="author"]');
-    expect(menu).not.toBeNull();
-    await act(async () => menu!.querySelector("button")!.click());
-    const option = [...menu!.querySelectorAll('[role="menuitemradio"]')].find((button) => button.querySelector("span.truncate")?.textContent === name);
-    expect(option).toBeDefined();
-    await act(async () => option!.click());
-  };
+  let root: import("react-dom/client").Root | undefined;
+  let restoreFetch: (() => void) | undefined;
 
+  openPageWindow({ url: `http://127.0.0.1/#/issues/${id}` });
   try {
+    const { createRoot } = await import("react-dom/client");
+    dom.IS_REACT_ACT_ENVIRONMENT = true;
+    const pendingRead = Object.assign(() => new Promise<Response>(() => {}), { preconnect: fetch.preconnect });
+    const fetchRead = spyOn(globalThis, "fetch").mockImplementation(pendingRead);
+    restoreFetch = () => fetchRead.mockRestore();
+    const host = dom.document.createElement("div");
+    dom.document.body.appendChild(host);
+    const mountedRoot = createRoot(host as never);
+    root = mountedRoot;
+    const draw = (issueId: string) => act(async () => {
+      const detail = queries.issueDetail(issueId)!;
+      mountedRoot.render(createElement(QueryClientProvider, { client }, createElement(IssuePage, {
+        id: issueId,
+        detail: { ...detail, changed_on_remote: [], comments: issueId === id ? comments : detail.comments },
+      })));
+    });
+    const lines = () => [...host.querySelectorAll("[data-comment] [data-first-line]")].map((entry) => entry.textContent);
+    const pick = async (name: string) => {
+      const menu = host.querySelector('[data-container="Comments"] [data-filter-menu="author"]');
+      expect(menu).not.toBeNull();
+      await act(async () => menu!.querySelector("button")!.click());
+      const option = [...menu!.querySelectorAll('[role="menuitemradio"]')].find((button) => button.querySelector("span.truncate")?.textContent === name);
+      expect(option).toBeDefined();
+      await act(async () => option!.click());
+    };
+
     await draw(id);
     const all = lines();
     expect(all).toHaveLength(6);
@@ -188,11 +193,13 @@ test("the discussion author filter keeps issue context, clears, and follows navi
     await draw(otherId);
     expect(lines()).toEqual(["Another description", "The other issue's note"]);
   } finally {
-    await act(async () => root.unmount());
-    client.clear();
-    fetchRead.mockRestore();
-    delete dom.IS_REACT_ACT_ENVIRONMENT;
-    await GlobalRegistrator.unregister();
+    try {
+      await act(async () => root?.unmount());
+    } finally {
+      client.clear();
+      restoreFetch?.();
+      await closePageWindow();
+    }
   }
 });
 
