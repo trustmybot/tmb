@@ -1,0 +1,132 @@
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+type Artifact = { data: string; sha256: string };
+declare const TMB_BOTOB_ENROLLMENT_HELPER: Artifact | undefined;
+
+type EnrollmentAddress = { managedDir: string; sessionId: string; scope: string };
+type EnrollmentHandoff = EnrollmentAddress & {
+  executable: string;
+  event: "SessionStart" | "UserPromptSubmit";
+  occurredMs: number;
+};
+type EnrollmentResult = {
+  version: 1;
+  scope: string;
+  sessionId: string;
+  name: string;
+  bindingRef: string;
+  occurredMs: number;
+};
+
+const EXECUTABLE = "tmb-codex-enrollment";
+const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HASH = /^[0-9a-f]{64}$/;
+const ENROLLMENT_BINDING_REFERENCE = /^[0-9a-f]{32}$/;
+const MAX_ARTIFACT_BYTES = 512 * 1024;
+
+const sha256 = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
+const samePath = (value: string): boolean => path.isAbsolute(value) && realpathSync(value) === value;
+
+function privateDirectory(dir: string, create = false): void {
+  if (create) mkdirSync(dir, { mode: 0o700, recursive: true });
+  const info = lstatSync(dir);
+  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) || !samePath(dir)) {
+    throw new Error("The managed enrollment directory is unavailable.");
+  }
+}
+
+function verifiedArtifact(executable: string, expected: string): boolean {
+  const info = lstatSync(executable, { throwIfNoEntry: false });
+  if (!info?.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o700 ||
+      info.size > MAX_ARTIFACT_BYTES) return false;
+  const fd = openSync(executable, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const opened = fstatSync(fd);
+    return opened.isFile() && opened.ino === info.ino && opened.dev === info.dev && sha256(readFileSync(fd)) === expected;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function removeFile(file: string): void {
+  try { unlinkSync(file); } catch { /* Another process may have consumed it. */ }
+}
+
+export function materializeBotobEnrollmentHelper(managedDir: string): string | null {
+  if (process.platform !== "darwin" || typeof TMB_BOTOB_ENROLLMENT_HELPER === "undefined") return null;
+  try {
+    const { data, sha256: expected } = TMB_BOTOB_ENROLLMENT_HELPER;
+    const bytes = Buffer.from(data, "base64");
+    if (!bytes.length || bytes.length > MAX_ARTIFACT_BYTES || !HASH.test(expected) || sha256(bytes) !== expected) return null;
+    privateDirectory(managedDir);
+    const home = path.join(managedDir, "enrollment");
+    privateDirectory(home, true);
+    privateDirectory(path.join(home, "results"), true);
+    const executable = path.join(home, EXECUTABLE);
+    if (verifiedArtifact(executable, expected)) return executable;
+    const temporary = path.join(home, `.helper-${randomUUID()}`);
+    try {
+      writeFileSync(temporary, bytes, { mode: 0o700, flag: "wx" });
+      if (!verifiedArtifact(temporary, expected)) return null;
+      renameSync(temporary, executable);
+      return verifiedArtifact(executable, expected) ? executable : null;
+    } finally {
+      removeFile(temporary);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** The caller has validated the host hook, selected client and project opt-in. Preserve the hook's process lineage on exec. */
+export function botobEnrollmentHandoff(input: EnrollmentHandoff): { helper: string; args: string[] } | null {
+  const { managedDir, executable, scope, sessionId, occurredMs, event } = input;
+  try {
+    const age = Date.now() - occurredMs;
+    if (!SESSION.test(sessionId) || !Number.isSafeInteger(occurredMs) || age < 0 || age > 10_000 ||
+        (event !== "SessionStart" && event !== "UserPromptSubmit") ||
+        !samePath(executable) || path.basename(executable) !== "btb" ||
+        path.dirname(path.dirname(executable)) !== managedDir || !samePath(scope)) return null;
+    const helper = materializeBotobEnrollmentHelper(managedDir);
+    return helper ? { helper, args: [helper, event, sessionId, scope, executable, String(occurredMs)] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Atomically consumes one verified helper result for the requested session and canonical launch directory. */
+export function takeBotobEnrollmentResult({ managedDir, sessionId, scope }: EnrollmentAddress): EnrollmentResult | null {
+  if (!SESSION.test(sessionId)) return null;
+  let taken: string | undefined;
+  try {
+    privateDirectory(managedDir);
+    const home = path.join(managedDir, "enrollment");
+    privateDirectory(home);
+    const dir = path.join(home, "results");
+    privateDirectory(dir);
+    if (!samePath(scope)) return null;
+    const file = path.join(dir, `${sessionId}-${sha256(scope)}.json`);
+    const temporary = path.join(dir, `.taken-${randomUUID()}`);
+    renameSync(file, temporary);
+    taken = temporary;
+    const fd = openSync(taken, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = fstatSync(fd);
+      if (!info.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o077) || info.size > 4096) return null;
+      const value = JSON.parse(readFileSync(fd, "utf8")) as EnrollmentResult;
+      const age = Date.now() - value.occurredMs;
+      if (value.version !== 1 || value.sessionId !== sessionId || value.scope !== scope || value.name !== `codex-${sessionId}` ||
+          typeof value.bindingRef !== "string" || !ENROLLMENT_BINDING_REFERENCE.test(value.bindingRef) ||
+          !Number.isSafeInteger(value.occurredMs) || age < 0 || age > 5 * 60_000) return null;
+      return { version: 1, scope, sessionId, name: value.name, bindingRef: value.bindingRef, occurredMs: value.occurredMs };
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  } finally {
+    if (taken) removeFile(taken);
+  }
+}
