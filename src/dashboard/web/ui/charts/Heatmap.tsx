@@ -5,11 +5,14 @@ import { motion } from 'motion/react';
 import { useId } from 'react';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { BAR_GROW_MS, CHIP_RADIUS, patternId, type SeriesLook, svgId, CELL_GAP, LINE_HEIGHT, SMALL } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 
 /** The lightness steps, from the least to the most. */
 export const STEP_FILLS = ['var(--tmb-chart-heat-1)', 'var(--tmb-chart-heat-2)', 'var(--tmb-chart-heat-3)', 'var(--tmb-chart-heat-4)', 'var(--tmb-chart-heat-5)'] as const;
 const FEW_LOOK: SeriesLook = { key: 'few', label: 'few', pattern: 'hatch', colour: 'var(--tmb-chart-label)' };
 const CELL_HEIGHT = 40;
+/** A cell's height in a card with height to spare. */
+const LARGEST_CELL_HEIGHT = 96;
 const HEAD = 20;
 const FEW_EDGE = 5;
 /** Under this width a row's name stands over its cells instead of beside them. */
@@ -94,7 +97,10 @@ function Plot({ label, rows, columns, cells, stepLabels, fewLabel, width }: Heat
   const wide = width >= WIDE_FROM;
   const left = wide ? NAME_WIDTH : 0;
   const nameLine = wide ? 0 : HEAD;
-  const rowHeight = nameLine + CELL_HEIGHT + CELL_GAP;
+  const spare = useSpareHeight();
+  const taller = Math.min(LARGEST_CELL_HEIGHT - CELL_HEIGHT, Math.floor(spare / Math.max(1, rows.length)));
+  const cellHeight = CELL_HEIGHT + taller;
+  const rowHeight = nameLine + cellHeight + CELL_GAP;
   const height = HEAD + rows.length * rowHeight;
   const cellWidth = (width - left) / Math.max(1, columns.length) - CELL_GAP;
   const xOf = (column: number) => left + column * (cellWidth + CELL_GAP);
@@ -103,7 +109,7 @@ function Plot({ label, rows, columns, cells, stepLabels, fewLabel, width }: Heat
   return (
     <div className="space-y-2">
       <div className="relative">
-        <ChartSvg label={label} width={width} height={height} focusable={cells.length > 0}>
+        <ChartSvg label={label} width={width} height={height} grown={rows.length * taller} focusable={cells.length > 0}>
           <SeriesPatterns prefix={prefix} looks={[FEW_LOOK]} />
           {columns.map((column, c) => (
             <FitText key={column.key} text={column.label} width={cellWidth} x={xOf(c) + cellWidth / 2} y={12} middle className="fill-(--tmb-chart-marker)" />
@@ -113,10 +119,10 @@ function Plot({ label, rows, columns, cells, stepLabels, fewLabel, width }: Heat
             const cellTop = top + nameLine;
             return (
               <g key={row.key} data-heat-row={row.key}>
-                <FitText text={row.label} width={wide ? NAME_WIDTH - CELL_GAP : width} x={0} y={wide ? cellTop + CELL_HEIGHT / 2 + 4 : top + 14} className="fill-(--tmb-chart-marker)" />
+                <FitText text={row.label} width={wide ? NAME_WIDTH - CELL_GAP : width} x={0} y={wide ? cellTop + cellHeight / 2 + 4 : top + 14} className="fill-(--tmb-chart-marker)" />
                 {columns.map((column, c) => {
                   const cell = cellAt.get(JSON.stringify([row.key, column.key]));
-                  const box = { x: xOf(c), y: cellTop, width: cellWidth, height: CELL_HEIGHT };
+                  const box = { x: xOf(c), y: cellTop, width: cellWidth, height: cellHeight };
                   if (cell === undefined) return <rect key={column.key} data-empty-cell="" {...box} rx={CHIP_RADIUS} style={{ fill: 'none', stroke: 'var(--tmb-chart-grid)' }} />;
                   const middle = box.x + cellWidth / 2;
                   const noted = cell.note !== undefined && textWidth(cell.note) <= cellWidth;
@@ -125,12 +131,12 @@ function Plot({ label, rows, columns, cells, stepLabels, fewLabel, width }: Heat
                     <motion.g key={column.key} data-cell="" initial={grow ? { scale: SMALL } : false} animate={{ scale: 1 }} transition={{ duration: BAR_GROW_MS / 1000, ease: 'easeOut' }}>
                       <Mark words={`${row.label}, ${column.label}: ${cell.detail}`} tip={{ x: Math.min(Math.max(middle, width / 4), (3 * width) / 4), y: cellTop }} onShow={show} onHide={hide}>
                         <rect {...box} rx={CHIP_RADIUS} style={{ fill: cell.step === null ? 'transparent' : STEP_FILLS[cell.step - 1], stroke: 'var(--tmb-chart-axis)' }} />
-                        {cell.few && <rect data-few="" x={box.x + CHIP_RADIUS} y={cellTop + CELL_HEIGHT - FEW_EDGE} width={Math.max(cellWidth - 2 * CHIP_RADIUS, 0)} height={FEW_EDGE - 1} className="pointer-events-none" style={{ fill: `url(#${patternId(prefix, 0)})` }} />}
-                        <text x={middle} y={cellTop + (noted ? 15 : 22)} textAnchor="middle" className={`${LABEL_CLASS} pointer-events-none fill-(--tmb-chart-marker) font-semibold`}>
+                        {cell.few && <rect data-few="" x={box.x + CHIP_RADIUS} y={cellTop + cellHeight - FEW_EDGE} width={Math.max(cellWidth - 2 * CHIP_RADIUS, 0)} height={FEW_EDGE - 1} className="pointer-events-none" style={{ fill: `url(#${patternId(prefix, 0)})` }} />}
+                        <text x={middle} y={cellTop + taller / 2 + (noted ? 15 : 22)} textAnchor="middle" className={`${LABEL_CLASS} pointer-events-none fill-(--tmb-chart-marker) font-semibold`}>
                           {value}
                         </text>
                         {noted && (
-                          <text x={middle} y={cellTop + 15 + LINE_HEIGHT} textAnchor="middle" className={`${LABEL_CLASS} pointer-events-none fill-(--tmb-chart-marker)`}>
+                          <text x={middle} y={cellTop + taller / 2 + 15 + LINE_HEIGHT} textAnchor="middle" className={`${LABEL_CLASS} pointer-events-none fill-(--tmb-chart-marker)`}>
                             {cell.note}
                           </text>
                         )}

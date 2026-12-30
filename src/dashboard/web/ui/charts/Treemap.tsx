@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import { useId } from 'react';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, defaultFormat, MAX_LEGEND_ENTRIES, svgId, SMALL } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 import { squarify } from './squarify.ts';
 
 const HEIGHT = 320;
@@ -52,14 +53,16 @@ function Plot({ label, tiles, apartLabel, format = defaultFormat, tipFormat = fo
   const clip = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
-  const cells = squarify(tiles, { x: 0, y: 0, w: width, h: HEIGHT }).map((cell) => ({ ...cell, lines: tileLines(cell.item.label, format(cell.value), cell.w - GAP, cell.h - GAP) }));
+  const grown = useSpareHeight();
+  const height = HEIGHT + grown;
+  const cells = squarify(tiles, { x: 0, y: 0, w: width, h: height }).map((cell) => ({ ...cell, lines: tileLines(cell.item.label, format(cell.value), cell.w - GAP, cell.h - GAP) }));
   const unnamed = cells.filter((cell) => cell.lines.length === 0).map((cell) => cell.item);
   const hasApart = apartLabel !== undefined && cells.some((cell) => cell.item.apart);
 
   return (
     <div className="space-y-2">
       <div className="relative">
-        <ChartSvg label={label} width={width} height={HEIGHT} focusable={cells.length > 0}>
+        <ChartSvg label={label} width={width} height={height} grown={grown} focusable={cells.length > 0}>
           {cells.map(({ item, x, y, w, h, lines }, i) => {
             const box = { x: x + GAP / 2, y: y + GAP / 2, width: Math.max(w - GAP, 0), height: Math.max(h - GAP, 0) };
             return (

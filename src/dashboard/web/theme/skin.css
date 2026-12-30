@@ -69,6 +69,10 @@
   --tmb-menu-before-count: 0.75rem;
   --tmb-menu-mark: 16px;
   --tmb-popover-gap: 0.375rem;
+  --tmb-chart-full-layer: 60;
+  --tmb-chart-full-pad-x: var(--tmb-gutter);
+  --tmb-chart-full-pad-y: 0.875rem;
+  --tmb-chart-full-fade: 0.15s;
   --tmb-scrollspy-edge: 0.375rem;
   --tmb-scrollspy-top: 5rem;
   --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
@@ -341,6 +345,11 @@
   --tmb-page-muted: light-dark(#242a31, #e3e7eb);
 }
 
+/* The page behind a chart card in full screen stays where it is. */
+:root:has(.tmb-chart-full) {
+  overflow: hidden;
+}
+
 /* The digital rain moves in steps, and a repaint between two steps covers only part of the window. A backdrop
    filter at that part's edge blurs in the surface's own text from the last frame, so the surface flashes.
    Over the rain nothing filters its backdrop: a denser fill quiets the glyphs instead. */
@@ -499,6 +508,41 @@ html[data-tmb-reveal]::view-transition-new(root) {
       color-mix(in srgb, var(--tmb-surface-opaque) var(--tmb-surface-share-night), var(--tmb-card-veil))
     );
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
+  }
+
+  /* A chart card in full screen lies over the whole window, plain rather than glass, and scrolls what does not fit.
+     The page's column, a stacking context, comes with it over the docks. */
+  .tmb-column:has(.tmb-chart-full) {
+    z-index: var(--tmb-chart-full-layer);
+  }
+  .tmb-card.tmb-chart-full {
+    position: fixed;
+    inset: 0;
+    z-index: var(--tmb-chart-full-layer);
+    height: 100dvh;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border-radius: 0;
+    background: var(--tmb-popover);
+    box-shadow: none;
+    outline: none;
+    animation: tmb-chart-full-in var(--tmb-chart-full-fade) ease-out;
+  }
+  .tmb-chart-full > header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: var(--tmb-chart-full-pad-y) var(--tmb-chart-full-pad-x);
+    border-radius: 0;
+    background: inherit;
+  }
+  .tmb-chart-full > header + div {
+    padding: var(--tmb-chart-full-pad-y) var(--tmb-chart-full-pad-x) calc(var(--tmb-chart-full-pad-y) + env(safe-area-inset-bottom, 0px));
+  }
+  @keyframes tmb-chart-full-in {
+    from {
+      opacity: 0;
+    }
   }
 
   :root[data-background="static"] .tmb-card .tmb-card {

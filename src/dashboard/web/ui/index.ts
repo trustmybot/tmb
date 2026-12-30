@@ -23,6 +23,7 @@ export { clockText, LIVE_CONTROL_NAME, LiveControl, type LiveDetail } from './Li
 export { Markdown } from './Markdown.tsx';
 export { MenuArrow } from './MenuArrow.tsx';
 export { MenuMark, type MenuMarkProps } from './MenuMark.tsx';
+export { useModalFocus } from './modalFocus.ts';
 export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useRem } from './PageNav.tsx';
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';

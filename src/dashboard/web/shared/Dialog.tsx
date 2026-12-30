@@ -2,8 +2,7 @@
 import { XIcon } from '@primer/octicons-react';
 import { type ReactNode, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { HoverHighlight } from '../ui/index.ts';
-import { useModalFocus } from './modalFocus.ts';
+import { HoverHighlight, useModalFocus } from '../ui/index.ts';
 import { ICON_BUTTON } from './PageHelp.tsx';
 
 interface DialogProps {

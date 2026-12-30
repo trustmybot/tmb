@@ -4,6 +4,7 @@ import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { defaultFormat, type LoneSeries, loneLook, svgId } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 
 const PLOT_HEIGHT = 150;
 const LANE = 16;
@@ -76,6 +77,8 @@ const defaultNoun = (count: number) => (count === 1 ? 'item' : 'items');
 function Plot({ label, buckets, markers: marked, series = { key: 'count', label: 'Count' }, noun = defaultNoun, format = defaultFormat, width }: HistogramProps & { width: number }) {
   const prefix = svgId(useId());
   const grow = useGrowOnce();
+  const grown = useSpareHeight();
+  const plotHeight = PLOT_HEIGHT + grown;
   const { tip, show, hide } = useTip();
   const look = loneLook(series);
   const n = Math.max(1, buckets.length);
@@ -87,14 +90,14 @@ function Plot({ label, buckets, markers: marked, series = { key: 'count', label:
   );
   const lanes = Math.max(-1, ...markers.map((m) => m.lane)) + 1;
   const plotTop = lanes * LANE + ARROW_H + 4;
-  const height = plotTop + PLOT_HEIGHT + AXIS_HEIGHT;
-  const y = scaleLinear<number>({ domain: [0, Math.max(1, ...buckets.map((b) => b.count))], range: [plotTop + PLOT_HEIGHT, plotTop] });
+  const height = plotTop + plotHeight + AXIS_HEIGHT;
+  const y = scaleLinear<number>({ domain: [0, Math.max(1, ...buckets.map((b) => b.count))], range: [plotTop + plotHeight, plotTop] });
   const spacing = Math.max(MIN_TICK_SPACING, ...buckets.map((b) => textWidth(format(b.from)) + TICK_GAP));
   const step = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(width / spacing))));
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height} focusable={buckets.some((b) => b.count > 0)}>
+      <ChartSvg label={label} width={width} height={height} grown={grown} focusable={buckets.some((b) => b.count > 0)}>
         <SeriesPatterns prefix={prefix} looks={[look]} />
         <line x1={0} x2={width} y1={y(0)} y2={y(0)} className="stroke-(--tmb-chart-axis)" />
         {buckets.map((b, i) => {

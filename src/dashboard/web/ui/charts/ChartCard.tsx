@@ -1,16 +1,19 @@
 // The skin's glass card around one chart: title, a one-line subtitle, the chart or its rows as a
-// table, a legend, an optional note, and a menu to view the rows as a table or download them as CSV.
-import { DownloadIcon, GraphIcon, KebabHorizontalIcon, TableIcon } from '@primer/octicons-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+// table, a legend, an optional note, a button that shows the card over the whole page, and a menu to view
+// the rows as a table or download them as CSV.
+import { DownloadIcon, GraphIcon, KebabHorizontalIcon, ScreenFullIcon, ScreenNormalIcon, TableIcon } from '@primer/octicons-react';
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Box, BoxHeader } from '../Box.tsx';
 import { buttonClass } from '../Button.tsx';
 import { HoverHighlight } from '../HoverHighlight.tsx';
+import { useModalFocus } from '../modalFocus.ts';
 import { MoreCues, useOverflow } from '../MoreCue.tsx';
 import { type ChartLink, type ChartTable, csvFileName, downloadCsv, linkWords } from './csv.ts';
 import { ARIA_SORT, SortIcon } from '../SortIcon.tsx';
 import { usePopoverPlace } from '../usePopoverPlace.ts';
 import { type ColumnSort, figureColumns, nextSort, sortedPlaces } from './tableSort.ts';
 import { ColourMark, Legend, type LegendEntry } from './parts.tsx';
+import { SpareHeightProvider, useMeasuredSpareHeight } from './spareHeight.ts';
 
 const HEADING_BUTTON =
   'group flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left font-semibold hover:text-fg focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
@@ -26,18 +29,27 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
   usePopoverPlace(open, trigger, () => menu.current);
   useEffect(() => {
     if (!open) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root.current?.contains(e.target as Node)) setOpen(false);
+    const closeOutside = (e: Event) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', close);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    // Captured, so that the card in full screen finds this Escape handled.
+    document.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', onKey, true);
     };
   }, [open]);
   const choose = (action: () => void) => () => {
     setOpen(false);
+    // The row pressed is hidden now, which would drop the focus.
+    trigger.current?.focus();
     action();
   };
   return (
@@ -68,7 +80,7 @@ const RowLink = ({ words, link }: { words: string; link: ChartLink }) => (
 );
 
 /** A chart's rows as a table that sorts by the heading pressed, up, then down, then back to the chart's own order. */
-export function ChartTableView({ caption, table, captionRef }: { caption: string; table: ChartTable; captionRef?: React.Ref<HTMLTableCaptionElement> }) {
+export function ChartTableView({ caption, table, captionRef }: { caption: string; table: ChartTable; captionRef?: Ref<HTMLTableCaptionElement> }) {
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
   const [sort, setSort] = useState<ColumnSort | null>(null);
@@ -122,8 +134,10 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
 export interface ChartCardProps {
   title: string;
   subtitle: string;
-  /** The rows the chart draws, for the table view and the CSV. */
-  table: ChartTable;
+  /** The rows the chart draws, for the table view and the CSV; null while there is no chart, when `children` say why. */
+  table: ChartTable | null;
+  /** Why there is no chart, such as "loading". */
+  state?: string;
   legend?: readonly LegendEntry[];
   /** What picks what the card draws, above the chart and its table alike. */
   controls?: ReactNode;
@@ -135,10 +149,33 @@ export interface ChartCardProps {
   children: ReactNode;
 }
 
-export function ChartCard({ title, subtitle, table, legend = [], controls, note, footer, initialView = 'chart', children }: ChartCardProps) {
+function FullScreenButton({ ref, isFull, describedBy, onClick }: { ref: Ref<HTMLButtonElement>; isFull: boolean; describedBy: string; onClick: () => void }) {
+  const Icon = isFull ? ScreenNormalIcon : ScreenFullIcon;
+  const name = isFull ? 'Exit full screen' : 'Full screen';
+  return (
+    <button ref={ref} type="button" data-action="full-screen" data-hover-highlight-host="" className={buttonClass('invisible', 'small')} aria-label={name} title={name} aria-describedby={describedBy} onClick={onClick}>
+      <Icon size={16} aria-hidden="true" />
+      <HoverHighlight />
+    </button>
+  );
+}
+
+/**
+ * In full screen the card itself, not a copy, lies over the page as a modal dialog, so all it holds keeps its state;
+ * a stand-in of its height keeps its place in the page.
+ */
+export function ChartCard({ title, subtitle, table, state, legend = [], controls, note, footer, initialView = 'chart', children }: ChartCardProps) {
   const [view, setView] = useState<ChartView>(initialView);
+  const [heldHeight, setHeldHeight] = useState<number | null>(null);
+  const isFull = heldHeight !== null;
+  const titleId = useId();
+  const card = useRef<HTMLDivElement>(null);
+  const fullScreenButton = useRef<HTMLButtonElement>(null);
   const captionRef = useRef<HTMLTableCaptionElement>(null);
   const chosen = useRef(false);
+  const spare = useMeasuredSpareHeight(card, isFull);
+  const leave = () => setHeldHeight(null);
+  useModalFocus(card, { active: isFull, onClose: leave, firstFocus: () => fullScreenButton.current, returnFocus: () => fullScreenButton.current });
   useEffect(() => {
     if (view === 'table' && chosen.current) captionRef.current?.focus();
   }, [view]);
@@ -146,22 +183,29 @@ export function ChartCard({ title, subtitle, table, legend = [], controls, note,
     chosen.current = true;
     setView(view === 'table' ? 'chart' : 'table');
   };
+  const dialog = isFull ? ({ role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, tabIndex: -1 } as const) : {};
   return (
-    <Box hoverHighlight={false} className="min-w-0" data-chart-card="">
-      <BoxHeader className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-fg">{title}</h3>
-          <p className="truncate text-xs text-fg-muted">{subtitle}</p>
+    <>
+      <Box data-chart-card="" data-card-state={state} {...dialog} ref={card} hoverHighlight={false} className={`min-w-0${isFull ? ' tmb-chart-full' : ''}`}>
+        <BoxHeader className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 id={titleId} className="text-sm font-semibold text-fg">{title}</h3>
+            <p className="truncate text-xs text-fg-muted">{subtitle}</p>
+          </div>
+          <div className="flex shrink-0 items-center">
+            {(table || isFull) && <FullScreenButton ref={fullScreenButton} isFull={isFull} describedBy={titleId} onClick={() => (isFull ? leave() : setHeldHeight(card.current!.offsetHeight))} />}
+            {table && <CardMenu title={title} view={view} onToggle={toggle} onDownload={() => downloadCsv(table, csvFileName(title))} />}
+          </div>
+        </BoxHeader>
+        <div className="space-y-3 px-4 py-3">
+          {controls}
+          <SpareHeightProvider value={spare}>{table && view === 'table' ? <ChartTableView caption={`${title}: ${subtitle}`} table={table} captionRef={captionRef} /> : children}</SpareHeightProvider>
+          <Legend entries={legend} />
+          {footer}
+          {note && <p className="text-xs text-fg-muted">{note}</p>}
         </div>
-        <CardMenu title={title} view={view} onToggle={toggle} onDownload={() => downloadCsv(table, csvFileName(title))} />
-      </BoxHeader>
-      <div className="space-y-3 px-4 py-3">
-        {controls}
-        {view === 'table' ? <ChartTableView caption={`${title}: ${subtitle}`} table={table} captionRef={captionRef} /> : children}
-        <Legend entries={legend} />
-        {footer}
-        {note && <p className="text-xs text-fg-muted">{note}</p>}
-      </div>
-    </Box>
+      </Box>
+      {isFull && <div aria-hidden="true" data-chart-card-place="" style={{ height: heldHeight }} />}
+    </>
   );
 }

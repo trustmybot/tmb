@@ -1,9 +1,10 @@
 // Drives the chart building blocks in a DOM of its own process, as theme-menu-render.ts does, and
 // prints what a user would see as JSON.
 //
-// Usage: bun charts-render.ts [motion | calm | card | rows | scatter]
+// Usage: bun charts-render.ts [motion | calm | card | full | rows | scatter]
 // motion: the bars' scale on first show, and through a re-render with new data once they have grown.
 // calm: the same under reduced motion. card: a ChartCard's menu, table view, focus and CSV download.
+// full: a ChartCard's full screen: opening, leaving by Escape and by the button, and the height its chart takes.
 // rows: the rows a long bar list draws as the page scrolls, takes the focus and prints.
 // scatter: the points a scatter plot's links lie over as the mouse and the keys move and its data changes.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -12,6 +13,9 @@ import { printReport } from "../../lib/print-report.ts";
 
 export type MotionReport = { firstShow: string[]; grown: string[]; afterNewData: string[][] };
 export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; byTokens: { sorts: (string | null)[]; arrow: string; first: (string | null)[] }[]; cues: { wide: string[]; scrolled: string[]; atEnd: string[]; fits: string[] }; csv: string | null; fileName: string | null };
+/** A card with its chart, menu and state: `kept` while it is the node it was at the start. */
+export type CardAt = { role: string | null; modal: string | null; name: string | null; button: string | null; focus: string | null; menuOpen: boolean; table: boolean; sorted: string | null; figure: string | null; kept: boolean; places: number; chartHeight: string | null };
+export type FullReport = Record<"start" | "opened" | "menuOpen" | "menuClosed" | "left" | "openedAsTable" | "leftAsTable" | "reopened" | "noChart" | "chartBack", CardAt>;
 /** The rows drawn, by key, and the transform of each one's bar. */
 export type DrawnRows = { keys: string[]; bars: Record<string, string>; height: string | null };
 export type RowsReport = { short: string[]; top: DrawnRows; middle: DrawnRows; back: DrawnRows; focused: DrawnRows; focusKept: boolean; printing: number; ungrown: number; printed: number; places: Record<string, string | null>; noStops: string[]; diverging: DrawnRows; tips: Record<"onBar" | "rowGone" | "onLast" | "otherRowGone", string | null> };
@@ -146,8 +150,75 @@ async function card(): Promise<CardReport> {
   return { before, menuItems, after, byTokens, cues, csv, fileName };
 }
 
+/** The window's height and what the card holds beside its chart, as no layout runs here. */
+const FULL_PX = 900;
+const HEADER_PX = 60;
+
+async function full(): Promise<FullReport> {
+  page.Element.prototype.getBoundingClientRect = function (this: El) {
+    const height = this.tagName === "HEADER" ? HEADER_PX : Number(this.querySelector("svg[role=group]")?.getAttribute("height") ?? 0);
+    return { x: 0, y: 0, top: 0, left: 0, right: 640, bottom: height, width: 640, height };
+  };
+  const Figures = () => {
+    const [figure, pick] = react.useState("tokens");
+    return createElement("button", { type: "button", "data-figure": figure, onClick: () => pick("amount") });
+  };
+  const table = { columns: ["Day", "Tokens"], rows: [["Dec 1", 1200], ["Dec 2", 300]] };
+  const show = (more: object = {}) => act(async () => app.render(createElement(ui.ChartCard, { title: "Tokens", subtitle: "per day", table, controls: createElement(Figures), ...more }, column(days(2)))));
+  await show();
+  const card = document.querySelector("[data-chart-card]")!;
+  Object.defineProperty(card, "clientHeight", { value: FULL_PX });
+  const button = () => card.querySelector("[data-action=full-screen]");
+  const now = (): CardAt => ({
+    role: card.getAttribute("role"),
+    modal: card.getAttribute("aria-modal"),
+    name: document.querySelector(`[id="${card.getAttribute("aria-labelledby")}"]`)?.textContent ?? null,
+    button: button()?.getAttribute("aria-label") ?? null,
+    focus: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName.toLowerCase() ?? null,
+    menuOpen: card.querySelector("[aria-haspopup=menu]")?.getAttribute("aria-expanded") === "true",
+    table: card.querySelector("table") !== null,
+    sorted: card.querySelectorAll("th")[1]?.getAttribute("aria-sort") ?? null,
+    figure: card.querySelector("[data-figure]")!.getAttribute("data-figure"),
+    kept: document.querySelector("[data-chart-card]") === card,
+    places: document.querySelectorAll("[data-chart-card-place]").length,
+    chartHeight: card.querySelector("svg[role=group]")?.getAttribute("height") ?? null,
+  });
+  const press = async (selector: string) => {
+    const pressed = card.querySelector(selector)! as El & { focus(): void };
+    pressed.focus();
+    await act(async () => pressed.click());
+  };
+  const escape = () => act(async () => void document.activeElement!.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+
+  const start = now();
+  await press("[data-action=full-screen]");
+  const opened = now();
+  await press("[aria-haspopup=menu]");
+  const menuOpen = now();
+  await escape();
+  const menuClosed = now();
+  await press("[data-figure]");
+  await escape();
+  const left = now();
+  await press("[aria-haspopup=menu]");
+  await press("[data-action=toggle-view]");
+  await press("[data-action=full-screen]");
+  const openedAsTable = now();
+  await press("th:nth-child(2) button");
+  await press("[data-action=full-screen]");
+  const leftAsTable = now();
+  await press("[aria-haspopup=menu]");
+  await press("[data-action=toggle-view]");
+  await press("[data-action=full-screen]");
+  const reopened = now();
+  await show({ table: null, state: "empty" });
+  const noChart = now();
+  await show();
+  return { start, opened, menuOpen, menuClosed, left, openedAsTable, leftAsTable, reopened, noChart, chartBack: now() };
+}
+
 type Listened = { dispatchEvent(event: unknown): boolean };
-type Drawn = { prototype: { getBoundingClientRect(): unknown } };
+type Drawn = { prototype: { getBoundingClientRect(this: El): unknown } };
 type EventOf = new (type: string, init: object) => unknown;
 const page = globalThis as unknown as Listened & { Element: Drawn; SVGElement: Drawn; MouseEvent: EventOf; KeyboardEvent: EventOf; MutationObserver: new (heard: (changes: { target: El }[]) => void) => { observe(target: unknown, options: object): void } };
 const WINDOW_PX = 900;
@@ -285,7 +356,7 @@ async function scatter(): Promise<ScatterReport> {
   return { rest, hovered, overlap, left, pressed, keys, data: { apart, shifted, hoveredGone, hoveredBack, focused, focusedGone, focusedBack }, pointsRedrawn: redrawnByMoves, boxReads: reads };
 }
 
-const MODES: Record<string, () => Promise<unknown>> = { card, rows, scatter };
+const MODES: Record<string, () => Promise<unknown>> = { card, full, rows, scatter };
 const report = await (MODES[mode] ?? motion)();
 await act(async () => app.unmount());
 await printReport(report);

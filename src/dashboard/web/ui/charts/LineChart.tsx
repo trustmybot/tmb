@@ -6,6 +6,7 @@ import { motion } from 'motion/react';
 import { labelStep } from './ColumnChart.tsx';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { BAR_GROW_MS, BAR_STAGGER_MS, defaultFormat, AXIS_LABEL_GAP, CAP, LINE_HEIGHT, SMALL, Y_TICKS } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 
 const PLOT = 130;
 const TOP = 10;
@@ -122,11 +123,13 @@ const Key = ({ points, fewLabel, overTime, name: valueName = 'the value', agains
 
 function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, steps, overTime = false, name, against, width }: LineChartProps & { width: number }) {
   const grow = useGrowOnce();
+  const grown = useSpareHeight();
+  const plotHeight = PLOT + grown;
   const { tip, show, hide } = useTip();
   const drawn = points.filter((p) => p.value !== null);
   const highest = max ?? Math.max(...drawn.map((p) => Math.max(p.value!, p.interval?.high ?? 0)), ...(against?.values ?? []).map((value) => value ?? 0), 0);
   const ticks = axisTicks(highest > 0 ? highest : 1, steps);
-  const floor = TOP + PLOT;
+  const floor = TOP + plotHeight;
   const y = scaleLinear<number>({ domain: [0, ticks.at(-1)!], range: [floor, TOP] });
   const left = Math.max(...[...ticks.map(format), ...counts].map(textWidth)) + AXIS_LABEL_GAP;
   const slot = (width - left - RIGHT) / Math.max(1, points.length);
@@ -151,7 +154,7 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
   return (
     <div className="space-y-2">
       <div className="relative">
-        <ChartSvg label={label} width={width} height={height} focusable={drawn.length > 0}>
+        <ChartSvg label={label} width={width} height={height} grown={grown} focusable={drawn.length > 0}>
           {ticks.map((tick) => (
             <g key={tick} data-tick={tick}>
               <line x1={left} x2={width - RIGHT} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-(--tmb-chart-axis)' : 'stroke-(--tmb-chart-grid)'} />
@@ -189,7 +192,7 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
               )}
               {point.value !== null && (
                 <Mark words={point.words} tip={{ x: Math.min(Math.max(x(i), width / 3), (2 * width) / 3), y: y(point.interval?.high ?? point.value) }} onShow={show} onHide={hide}>
-                  <rect x={x(i) - Math.min(slot, 40) / 2} y={TOP - 6} width={Math.min(slot, 40)} height={PLOT + 6} style={{ fill: 'transparent' }} />
+                  <rect x={x(i) - Math.min(slot, 40) / 2} y={TOP - 6} width={Math.min(slot, 40)} height={plotHeight + 6} style={{ fill: 'transparent' }} />
                   <motion.g className="pointer-events-none" initial={grow ? { scale: SMALL } : false} animate={{ scale: 1 }} transition={{ duration: BAR_GROW_MS / 1000, delay: (i * BAR_STAGGER_MS) / 1000, ease: 'easeOut' }}>
                     {point.interval && (
                       <path

@@ -9,6 +9,7 @@ import { flushSync } from 'react-dom';
 import { logTicks } from './BoxPlot.tsx';
 import { ChartFrame, ChartSvg, LABEL_CLASS, Mark, steppedTo, textWidth, TipBox } from './parts.tsx';
 import { defaultFormat, AXIS_LABEL_GAP } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 
 const PLOT = 260;
 const TOP = 22;
@@ -136,6 +137,7 @@ interface PointedPlotProps {
   points: readonly PlacedPoint[];
   width: number;
   height: number;
+  grown: number;
   /** The axes and the points, which stay as they are while the link moves over them. */
   children: ReactNode;
 }
@@ -149,7 +151,7 @@ interface PointsInUse {
 }
 
 /** The plot with its links and tooltip: a link at the point the keyboard reached, and over it one at the point under the mouse, where that is another. */
-function PointedPlot({ label, points, width, height, children }: PointedPlotProps) {
+function PointedPlot({ label, points, width, height, grown, children }: PointedPlotProps) {
   const box = useRef<HTMLDivElement>(null);
   const { placeOf, forget } = usePictureBox(box, width, height);
   const find = useMemo(() => pointFinder(points), [points]);
@@ -190,7 +192,7 @@ function PointedPlot({ label, points, width, height, children }: PointedPlotProp
 
   return (
     <div ref={box} className="relative" onPointerDown={onMove} onMouseMove={onMove} onMouseLeave={onMouseLeave}>
-      <ChartSvg label={label} width={width} height={height} focusable={points.length > 0}>
+      <ChartSvg label={label} width={width} height={height} grown={grown} focusable={points.length > 0}>
         {children}
         <g onKeyDown={onKeyDown}>
           {links.map(({ key, label: name, words, href, at, shape }) => (
@@ -209,12 +211,13 @@ function PointedPlot({ label, points, width, height, children }: PointedPlotProp
 }
 
 function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, yFormat = defaultFormat, yLeast = 1, width }: ScatterPlotProps & { width: number }) {
+  const grown = useSpareHeight();
   // A log axis has no zero: a value under its axis's least is drawn at the axis's start, its own figure in the words.
   const [xs, ys] = [points.map((p) => Math.max(p.x, 1)), points.map((p) => Math.max(p.y, yLeast))];
   const xTicks = logTicks(Math.min(...xs), Math.max(...xs, 2)).filter(Number.isInteger);
   const yTicks = logTicks(Math.min(...ys), Math.max(...ys));
   const left = Math.max(...yTicks.map((tick) => textWidth(yFormat(tick)))) + AXIS_LABEL_GAP;
-  const floor = TOP + PLOT;
+  const floor = TOP + PLOT + grown;
   const y = scaleLog<number>({ domain: [yTicks[0]!, yTicks.at(-1)!], range: [floor - SHAPE, TOP + SHAPE] });
   const inner = width - left - RIGHT;
   const spread = Math.min(SPREAD, inner / (2 * xTicks.length));
@@ -230,7 +233,7 @@ function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, 
 
   return (
     <div className="space-y-2">
-      <PointedPlot label={label} points={placed} width={width} height={floor + BOTTOM}>
+      <PointedPlot label={label} points={placed} width={width} height={floor + BOTTOM} grown={grown}>
         <text x={0} y={AXIS_LABEL_GAP + 3} className={LABEL_CLASS}>
           {yLabel}
         </text>

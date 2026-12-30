@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CardReport, MotionReport, RowsReport, ScatterReport } from "./charts-render.ts";
+import type { CardReport, FullReport, MotionReport, RowsReport, ScatterReport } from "./charts-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -16,6 +16,7 @@ const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableVie
 const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { figureColumns, sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
 const { shiftInside, textWidth } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
+const { spareHeightOf } = await import(path.join(WEB, "ui", "charts", "spareHeight.ts"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Series = { key: string; label?: string; slot?: number; other?: boolean; kind?: "status" };
@@ -735,6 +736,44 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     const markup = html(createElement(Legend, { entries: many }));
     expect(markup.match(/data-series=/g)).toHaveLength(MAX_LEGEND_ENTRIES);
     expect(markup).toContain("and 3 more");
+  });
+});
+
+describe("a chart card in full screen", () => {
+  let report: FullReport;
+  beforeAll(async () => void (report = await rendered<FullReport>("full")));
+  const inPage = { role: null, modal: null, button: "Full screen", places: 0, chartHeight: "200", kept: true };
+  const inFull = { role: "dialog", modal: "true", name: "Tokens", button: "Exit full screen", places: 1, kept: true };
+
+  test("opens as a modal dialog named by its title, its chart as tall as the room its card has left, the focus still on the button", () => {
+    expect(report.start).toMatchObject(inPage);
+    expect(report.opened).toMatchObject({ ...inFull, focus: "Exit full screen", chartHeight: "840" });
+  });
+
+  test("Escape closes an open menu first and gives its button the focus, then leaves full screen and gives the focus back", () => {
+    expect(report.menuOpen).toMatchObject({ ...inFull, menuOpen: true });
+    expect(report.menuClosed).toMatchObject({ ...inFull, menuOpen: false, focus: "Tokens options" });
+    expect(report.left).toMatchObject({ ...inPage, focus: "Full screen" });
+  });
+
+  test("what was chosen in it stays on leaving, and the table and its sort go in and out with the card", () => {
+    expect([report.opened.figure, report.left.figure, report.reopened.figure]).toEqual(["tokens", "amount", "amount"]);
+    expect(report.openedAsTable).toMatchObject({ ...inFull, table: true, sorted: "none" });
+    expect(report.leftAsTable).toMatchObject({ role: null, table: true, sorted: "ascending", focus: "Full screen", kept: true });
+    expect(report.reopened).toMatchObject({ ...inFull, table: false });
+  });
+
+  test("a card whose rows go while it is in full screen stays there, with the button to leave", () => {
+    expect(report.noChart).toMatchObject(inFull);
+    expect(report.chartBack).toMatchObject({ ...inFull, figure: "amount" });
+  });
+
+  test("the height left is shared by the rows of charts, those beside each other as one, and is none where the content already fills it", () => {
+    expect(spareHeightOf(900, 400, [{ top: 100, grown: 0 }])).toBe(500);
+    expect(spareHeightOf(900, 900, [{ top: 100, grown: 500 }])).toBe(500);
+    expect(spareHeightOf(900, 400, [{ top: 100, grown: 0 }, { top: 100, grown: 0 }, { top: 300, grown: 0 }])).toBe(250);
+    expect(spareHeightOf(900, 1200, [{ top: 100, grown: 0 }])).toBe(0);
+    expect(spareHeightOf(900, 400, [])).toBe(0);
   });
 });
 

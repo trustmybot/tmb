@@ -5,12 +5,15 @@ import { motion } from 'motion/react';
 import { STEP_FILLS, StepKey } from './Heatmap.tsx';
 import { ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Mark, textWidth, useArrowKeys, useGrowOnce, useTip } from './parts.tsx';
 import { BAR_GROW_MS, CHIP_RADIUS, CELL_GAP, SMALL } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const NAME_WIDTH = 30;
 const HEAD = 18;
 const SMALLEST = 20;
 const LARGEST = 34;
+/** A square's side in a card with height to spare. */
+const LARGEST_GROWN = 72;
 const STRIP_GAP = 12;
 
 export interface CalendarHeatmapDay {
@@ -45,9 +48,12 @@ function Plot({ label, days, stepLabels, width }: CalendarHeatmapProps & { width
   const weeks = Math.ceil((lead + days.length) / DAYS.length);
   const room = width - NAME_WIDTH;
   const perStrip = Math.max(1, Math.min(weeks, Math.floor(room / (SMALLEST + CELL_GAP))));
-  const size = Math.min(LARGEST, room / perStrip - CELL_GAP);
-  const stripHeight = HEAD + DAYS.length * (size + CELL_GAP);
   const strips = Math.ceil(weeks / perStrip);
+  const spare = useSpareHeight();
+  const fitting = room / perStrip - CELL_GAP;
+  const usualSize = Math.min(LARGEST, fitting);
+  const size = Math.min(LARGEST_GROWN, fitting, usualSize + spare / (DAYS.length * Math.max(1, strips)));
+  const stripHeight = HEAD + DAYS.length * (size + CELL_GAP);
   const place = (i: number) => {
     const week = Math.floor((lead + i) / DAYS.length);
     const strip = Math.floor(week / perStrip);
@@ -58,7 +64,7 @@ function Plot({ label, days, stepLabels, width }: CalendarHeatmapProps & { width
   return (
     <div className="space-y-2">
       <div className="relative">
-        <ChartSvg label={label} width={width} height={strips * stripHeight + (strips - 1) * STRIP_GAP} focusable={days.length > 0}>
+        <ChartSvg label={label} width={width} height={strips * stripHeight + (strips - 1) * STRIP_GAP} grown={strips * DAYS.length * (size - usualSize)} focusable={days.length > 0}>
           {Array.from({ length: strips }, (_, strip) =>
             DAYS.map((name, row) => (
               <text key={`${strip} ${name}`} x={0} y={strip * (stripHeight + STRIP_GAP) + HEAD + row * (size + CELL_GAP) + size / 2 + 4} className={LABEL_CLASS}>
