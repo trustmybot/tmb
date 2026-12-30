@@ -1,14 +1,10 @@
 // A run's model from its host's own hooks, start to stop: empty while only a model was asked for, then the
 // transcript's id exactly as written, whatever it is. A message Claude Code marks <synthetic> names no model.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { resolveRoleModel, subagentRolesOf } from "../../../src/engine/index.ts";
-import { hostStartToRun } from "../../../src/engine/tools/handlers/role-start.ts";
-import { hostStartOf } from "../../../src/engine/tools/handlers/start-on.ts";
 import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { openRecord } from "../../lib/record.ts";
@@ -215,57 +211,6 @@ describe("native starts with a model preference", () => {
   });
 });
 
-test("Codex's generated and direct paid starts use the OpenAI catalog from a local planner", () => {
-  const task = openTask();
-  const home = path.join(project, ".codex");
-  mkdirSync(home, { recursive: true });
-  writeFileSync(path.join(home, "config.toml"), 'model_provider = "openrouter"\nmodel_catalog_json = "reseller.json"\n');
-  writeFileSync(path.join(home, "reseller.json"), JSON.stringify({ models: [{ slug: "gpt-6.9-astra" }] }));
-  writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "medium" }] }] }));
-  const pair = { model: "astra", effort: "medium" };
-  writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { ...pair, choices: [pair], billing: "api", max_usd: 2.5 } } } });
-  const previous = process.env.CODEX_HOME;
-  process.env.CODEX_HOME = home;
-  try {
-    withStore((store) => {
-      const local = { server: "http://127.0.0.1:4444", model: "gpt-6.3-astra", effort: "medium" };
-      const prompt = `task_id=${task}`;
-      const brief = hostStartOf(store, { ...PLANNER, host: "codex" }, "worker", ["tmb"], local)!(prompt, project);
-      expect(brief.argv).toEqual(["tmb", "role", "start", "worker", prompt, "--host", "codex"]);
-      const request = { role: "worker", host: brief.host, prompt };
-      for (const options of [{}, { billing: "api" as const, maxUsd: 2 }]) {
-        const plan = hostStartToRun(store, project, { ...request, ...options }, local);
-        expect(plan).toMatchObject({ options: { model: "gpt-6.3-astra", effort: "medium", billing: "api" }, api: { maxUsd: options.maxUsd ?? 2.5 } });
-        expect(plan.local).toBeUndefined();
-        expect(plan.paidProvider).toStartWith("tmb_openai_");
-        expect(plan.argv.join(" ")).toContain("-m gpt-6.3-astra -c model_reasoning_effort=medium");
-      }
-      expect(() => hostStartToRun(store, project, { ...request, model: "gpt-6.9-astra" }, local)).toThrow("openai does not list");
-    });
-  } finally {
-    if (previous === undefined) delete process.env.CODEX_HOME;
-    else process.env.CODEX_HOME = previous;
-  }
-});
-
-test("orders catalog releases by version independent of the provider prefix when dates are unavailable", () => {
-  const home = path.join(project, ".codex");
-  mkdirSync(home, { recursive: true });
-  writeFileSync(path.join(home, "config.toml"), 'model_provider = "openrouter"\nmodel_catalog_json = "reseller.json"\n');
-  writeFileSync(path.join(home, "reseller.json"), JSON.stringify({ models: [
-    { slug: "opus" }, { slug: "claude-opus-4.6" }, { slug: "anthropic/claude-opus-4.7" },
-  ] }));
-  const previous = process.env.CODEX_HOME;
-  process.env.CODEX_HOME = home;
-  try {
-    expect(resolveRoleModel("codex", { model: "opus", effort: "medium" }, { projectDir: project }))
-      .toEqual({ pair: { model: "anthropic/claude-opus-4.7", effort: "medium" } });
-  } finally {
-    if (previous === undefined) delete process.env.CODEX_HOME;
-    else process.env.CODEX_HOME = previous;
-  }
-});
-
 test("refuses a legacy Codex pin missing from the selected provider on both launch paths", () => {
   const task = openTask();
   const home = path.join(project, ".codex");
@@ -284,65 +229,10 @@ test("refuses a legacy Codex pin missing from the selected provider on both laun
     }), ATTENDED);
     expect(JSON.stringify(answer)).toContain("openai does not list");
     expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
-    expect(() => withStore((store) => hostStartToRun(store, project, { role: "worker", host: "codex", prompt: `task_id=${task}` }))).toThrow("openai does not list");
+    expect(() => codex.roleCommand({ name: "worker", configuredModel: true, model: "gpt-6.2-sol", effort: "medium" }, `task_id=${task}`, project, project))
+      .toThrow("openai does not list");
   } finally {
     if (previous === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previous;
-  }
-});
-
-test("a Claude Code user's gateway settings supply and validate the effective alias", () => {
-  const task = openTask();
-  const previous = process.env.CLAUDE_CONFIG_DIR;
-  process.env.CLAUDE_CONFIG_DIR = project;
-  try {
-    const request = { role: "worker", host: "claude-code", prompt: `task_id=${task}` };
-    const pair = { model: "opus", effort: "medium" };
-    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, choices: [pair] } } } });
-    const settings = (model?: string) => writeFileSync(path.join(project, "settings.json"), JSON.stringify({
-      env: { ANTHROPIC_BASE_URL: "https://gateway.invalid", ANTHROPIC_DEFAULT_OPUS_MODEL: model },
-    }));
-    settings("anthropic/claude-opus-4.7");
-    claudeCode.setup(project, ["tmb"]);
-    const native = () => claudeCode.answerHook("pre-tool-use", hook("PreToolUse", {
-      tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: request.prompt },
-    }), ATTENDED);
-    const command = () => withStore((store) => hostStartToRun(store, project, request));
-    expect(command()).toMatchObject({ asked: { model: "anthropic/claude-opus-4.7", effort: "medium" } });
-    settings("anthropic/claude-sonnet-4.7");
-    expect(() => command()).toThrow("outside its allowed choices");
-    expect(JSON.stringify(native())).toContain("outside its allowed choices");
-    settings("anthropic/claude-opus-4.7");
-    expect(native()).toBe("");
-    expect(runOf(task)).toMatchObject({ requestedModel: "anthropic/claude-opus-4.7", effort: "medium" });
-    expect(resolveRoleModel("claude-code", pair, { projectDir: project, billing: "api" })).toEqual({ pair });
-  } finally {
-    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = previous;
-  }
-});
-
-test.skipIf(process.platform === "win32")("Antigravity starts on the installed catalog's newest compatible variant", () => {
-  const task = openTask();
-  const previous = process.env.PATH;
-  const binary = path.join(project, "agy");
-  writeFileSync(binary, '#!/bin/sh\n[ "$1" = models ] || exit 1\nprintf "%s\\n" "  gemini-4-neon-medium" "  gemini-5-neon-medium" "  gemini-6-neon-low"\n');
-  chmodSync(binary, 0o755);
-  process.env.PATH = `${project}${path.delimiter}${previous ?? ""}`;
-  try {
-    const pair = { model: "neon", effort: "medium" };
-    writeSettings(project, { host_roles: { antigravity: "planner" }, role_models: { antigravity: { worker: { ...pair, choices: [pair] } } } });
-    withStore((store) => {
-      const request = { role: "worker", host: "antigravity", prompt: `task_id=${task}` };
-      const preferred = hostStartToRun(store, project, request);
-      expect(preferred.asked).toEqual({ model: "gemini-5-neon-medium", effort: "medium" });
-      expect(hostStartToRun(store, project, { ...request, model: "gemini-5-neon-medium" }).argv).toEqual(preferred.argv);
-      expect(() => hostStartToRun(store, project, { ...request, model: "gemini-6-neon-low" })).toThrow("outside its allowed choices");
-      const worker = subagentRolesOf(store, "antigravity").find(({ name }) => name === "worker")!;
-      expect(antigravity.roleCommand(worker, request.prompt, project).argv.join(" ")).toContain("--model gemini-5-neon-medium --effort medium");
-    });
-  } finally {
-    if (previous === undefined) delete process.env.PATH;
-    else process.env.PATH = previous;
   }
 });
