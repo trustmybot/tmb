@@ -3,7 +3,7 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, BotobSender, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
+import type { ActivityProbe, BotobSender, BotobServiceProvider, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
@@ -227,6 +227,7 @@ export class ToolSession {
     private readonly wiredProgram?: () => string | null,
     /** What a request's wake goes through BoToB with: the command line hands it the installed client. */
     private readonly botob?: BotobSender,
+    private readonly botobService?: BotobServiceProvider,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -338,6 +339,7 @@ export class ToolSession {
         sessionNames: this.sessionNames,
         sessionWakers: this.sessionWakers,
         botob: this.botob,
+        botobService: this.botobService,
         onPostQueued: () => void this.recordRead(),
       });
       if (foldersBefore !== null && foldersBefore !== sharedFolders(store)) {
@@ -587,6 +589,7 @@ export async function serveTools(options: {
   wiredProgram?: () => string | null;
   /** What a request's wake goes through BoToB with; tmb's own wake alone when not given. */
   botob?: BotobSender;
+  botobService?: BotobServiceProvider;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -622,6 +625,7 @@ export async function serveTools(options: {
     options.unrunHooks,
     options.wiredProgram,
     options.botob,
+    options.botobService,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

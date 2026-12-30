@@ -2,7 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubGuardReader, type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, BotobSender, CommandPlans, ProjectConnections, Question, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
+import type { ActivityProbe, BotobSender, BotobServiceProvider, CommandPlans, ProjectConnections, Question, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
@@ -91,6 +91,7 @@ export type OperationContext = {
   sessionNames?: SessionNames;
   sessionWakers?: SessionWakers;
   botob?: BotobSender;
+  botobService?: BotobServiceProvider;
   toolCatalog?: ToolCatalog;
   /** Told that a call queued a post for the remote, once it is recorded, so a sync can start by itself; it must not wait for one. */
   onPostQueued?: () => void;

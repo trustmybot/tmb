@@ -1,0 +1,175 @@
+import { realpathSync } from "node:fs";
+import path from "node:path";
+import { type BotobBinding, type BotobDeliveryState, type BotobEnqueueState, type BotobWakeRoute, isFromUser, type Message, type Session, type Store } from "../record/index.ts";
+import { botobDeliversRequests, projectDbPath, readSettings } from "../workspace/index.ts";
+import type { BotobEnqueueResult, BotobReceiptResult, BotobService } from "./botob-service.ts";
+import { isOpenMainPlanner } from "./botob.ts";
+import { isUntoldOf } from "./message-news.ts";
+import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
+
+export type BotobServiceProvider = (scope: string) => BotobService | undefined;
+export type BotobDispatchContext = { projectDir: string; provider: BotobServiceProvider };
+
+export type BotobWakeEvidence = {
+  sessionId: string;
+  transport: "botob";
+  dispatchClaimed: boolean;
+  enqueue: BotobEnqueueState | null;
+  delivery: BotobDeliveryState | null;
+};
+
+function enabledScope(store: Store, projectDir: string): string | null {
+  try {
+    if (!botobDeliversRequests(readSettings(store))) return null;
+    const scope = realpathSync(projectDir);
+    return realpathSync(store.folder) === realpathSync(path.dirname(projectDbPath(scope))) ? scope : null;
+  } catch {
+    return null;
+  }
+}
+
+function eligibleBinding(store: Store, session: Session, scope: string): BotobBinding | null {
+  if (!isOpenMainPlanner(store, session)) return null;
+  const binding = store.botobDelivery.getBinding(session.id);
+  return binding?.scope === scope && binding.hostSessionId === session.hostSessionId ? binding : null;
+}
+
+function serviceAt(provider: BotobServiceProvider, scope: string): BotobService | undefined {
+  try {
+    return provider(scope);
+  } catch {
+    return undefined;
+  }
+}
+
+function senderIsBound(store: Store, sender: string | null, open: readonly Session[], scope: string): boolean {
+  if (sender === null) return true;
+  const session = open.find(({ id }) => id === sender);
+  return session !== undefined && eligibleBinding(store, session, scope) !== null;
+}
+
+/** Resolve the service before recording any route. Call outside the message transaction. */
+export function availableBotobScope(store: Store, signs: SessionSigns, context: BotobDispatchContext, sender: string | null, recipient?: string): string | null {
+  const scope = enabledScope(store, context.projectDir);
+  if (scope === null) return null;
+  const { open } = plannerSessionsNow(store, sender, signs);
+  if (!senderIsBound(store, sender, open, scope)) return null;
+  const eligible = open.some((session) => session.id !== sender && (recipient === undefined || session.id === recipient)
+    && eligibleBinding(store, session, scope) !== null);
+  return eligible && serviceAt(context.provider, scope) !== undefined ? scope : null;
+}
+
+/** Called in the same write as the TMB message and its deliveries. */
+export function recordBotobWakes(store: Store, message: Message, scope: string, open: readonly Session[], recipients: readonly Session[]): void {
+  if (enabledScope(store, scope) !== scope || !senderIsBound(store, message.fromSession, open, scope)) return;
+  const openIds = new Set(open.map(({ id }) => id));
+  const bindings = recipients.flatMap((session) => {
+    if (!openIds.has(session.id) || session.id === message.fromSession) return [];
+    const binding = eligibleBinding(store, session, scope);
+    return binding === null ? [] : [binding];
+  });
+  for (const matches of Map.groupBy(bindings, ({ name }) => name).values()) {
+    if (matches.length === 1) store.botobDelivery.addRoute(message.id, message.id, matches[0]!);
+  }
+}
+
+export function botobWakeEvidence(store: Store, messageId: string): BotobWakeEvidence[] {
+  return store.botobDelivery.routesForMessage(messageId).map(({ sessionId, claimedAt, enqueue, delivery }) => ({
+    sessionId,
+    transport: "botob",
+    dispatchClaimed: claimedAt !== null,
+    enqueue: enqueue ?? (claimedAt === null ? null : "unknown"),
+    delivery,
+  }));
+}
+
+function bindingMatches(store: Store, route: BotobWakeRoute, scope: string, open: ReadonlyMap<string, Session>): boolean {
+  if (route.scope !== scope) return false;
+  const session = open.get(route.sessionId);
+  if (session === undefined) return false;
+  const binding = eligibleBinding(store, session, scope);
+  return binding?.name === route.name && binding.bindingRef === route.bindingRef;
+}
+
+function wakeStillApplies(store: Store, message: Message, route: BotobWakeRoute): boolean {
+  const pending = message.kind === "notice" ? isFromUser(message) && message.state === "active"
+    : message.kind === "request" && message.state === "submitted" && message.heldBy === null && message.toSession === route.sessionId
+      && store.history(message.id).at(-1)?.type === "created";
+  return pending && isUntoldOf(store, route.sessionId, message.id);
+}
+
+function dispatchableRoutes(store: Store, messageId: string, scope: string, signs: SessionSigns): BotobWakeRoute[] {
+  if (enabledScope(store, scope) !== scope) return [];
+  const message = store.messages.get(messageId);
+  if (message === null) return [];
+  const { open } = plannerSessionsNow(store, message.fromSession, signs);
+  if (!senderIsBound(store, message.fromSession, open, scope)) return [];
+  const byId = new Map(open.map((session) => [session.id, session]));
+  return store.botobDelivery.routesForMessage(messageId).filter((route) => route.claimedAt === null
+    && bindingMatches(store, route, scope, byId) && wakeStillApplies(store, message, route));
+}
+
+function byRecipient<T extends { recipient: string }>(results: readonly T[]): Map<string, T> {
+  const groups = Map.groupBy(results, ({ recipient }) => recipient);
+  return new Map([...groups].flatMap(([name, found]) => found.length === 1 ? [[name, found[0]!] as const] : []));
+}
+
+function notify(store: Store, service: BotobService, eventKey: string, routes: readonly BotobWakeRoute[]): void {
+  let results = new Map<string, BotobEnqueueResult>();
+  try {
+    results = byRecipient(service.notify(eventKey, routes.map(({ name, bindingRef }) => ({ name, bindingRef }))));
+  } catch {
+    // A client exception after a dispatch claim cannot prove the service took nothing.
+  }
+  for (const { messageId, sessionId, name } of routes) {
+    const result = results.get(name);
+    const delivery = result && "delivery" in result ? result.delivery : undefined;
+    try {
+      store.botobDelivery.settleEnqueue(messageId, sessionId, result?.status ?? "unknown", delivery);
+    } catch {
+      // A failed write leaves the claim intact for receipt reconciliation.
+    }
+  }
+}
+
+/** Dispatch newly recorded routes after commit. A route claimed by any process never gets another submission. */
+export function dispatchBotobWakes(store: Store, messageId: string, projectDir: string, signs: SessionSigns, provider: BotobServiceProvider): BotobWakeEvidence[] {
+  const scope = enabledScope(store, projectDir);
+  if (scope === null || dispatchableRoutes(store, messageId, scope, signs).length === 0) return botobWakeEvidence(store, messageId);
+  const service = serviceAt(provider, scope);
+  if (service === undefined) return botobWakeEvidence(store, messageId);
+  const claimed = store.transaction(() => dispatchableRoutes(store, messageId, scope, signs).flatMap(({ sessionId }) => {
+    const claim = store.botobDelivery.claimDispatch(messageId, sessionId);
+    return claim === null ? [] : [claim];
+  }));
+  if (claimed.length !== 0) notify(store, service, claimed[0]!.eventKey, claimed);
+  return botobWakeEvidence(store, messageId);
+}
+
+/** Look up receipts for already claimed routes, without a submission or legacy wake. */
+export function reconcileBotobWakes(store: Store, projectDir: string, signs: SessionSigns, provider: BotobServiceProvider): void {
+  const scope = enabledScope(store, projectDir);
+  if (scope === null) return;
+  const { open } = plannerSessionsNow(store, null, signs);
+  const byId = new Map(open.map((session) => [session.id, session]));
+  const eligible = store.botobDelivery.pendingReceipts().filter((route) => bindingMatches(store, route, scope, byId));
+  if (eligible.length === 0) return;
+  const service = serviceAt(provider, scope);
+  if (service === undefined) return;
+  for (const [eventKey, routes] of Map.groupBy(eligible, (route) => route.eventKey)) {
+    if (enabledScope(store, projectDir) !== scope) return;
+    const current = new Map(plannerSessionsNow(store, null, signs).open.map((session) => [session.id, session]));
+    const matching = routes.filter((route) => bindingMatches(store, route, scope, current));
+    if (matching.length === 0) continue;
+    let results: Map<string, BotobReceiptResult>;
+    try {
+      results = byRecipient(service.receipt(eventKey, matching.map(({ name }) => name)));
+    } catch {
+      continue;
+    }
+    for (const { messageId, sessionId, name } of matching) {
+      const result = results.get(name);
+      if (result?.status === "recorded") store.botobDelivery.recordReceipt(messageId, sessionId, result.delivery);
+    }
+  }
+}
