@@ -60,6 +60,10 @@ describe("the push gate of a project below its repo's top", () => {
       // The brief names where the worker works: the project's folder inside the worktree (trustmybot/tmb#218).
       expect(task.brief.projectFolder).toBe(path.join(task.worktree, "pkg"));
       expect((await callJson(client, "task_brief", { id: task.id })).projectFolder).toBe(path.join(task.worktree, "pkg"));
+      const sibling = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add a package guide", files: ["guide.md"], criteria: ["SC1: guide exists"] });
+      commitFile(sibling.worktree, "pkg/guide.md", "A package guide.\n", "add guide");
+      expect((await callJson(client, "task_close", { ...closing(sibling), role: "worker" })).outsideSpec).toEqual([]);
+      git(task.worktree, "merge", "feat/greet");
       commitFile(task.worktree, "pkg/src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
       commitFile(task.worktree, "README.md", "the monorepo, greeted\n", "touch the repo's top");
       const closed = await callJson(client, "task_close", { ...closing(task), role: "worker" });

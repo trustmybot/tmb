@@ -5,14 +5,14 @@ import path from "node:path";
 import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } from "../../gates/index.ts";
 import { type Git, gitFailure, readLock, runGit, SYSTEM_GIT, takeLock } from "../../platform/index.ts";
 import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
-import type { Actor, Store, Task } from "../../record/index.ts";
+import { type Actor, DONE, type Store, type Task } from "../../record/index.ts";
 import { type Finding, reviewChange } from "../../rules/index.ts";
 import { IN_PROGRESS, type OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
 import { changesAtClose } from "./changed-files.ts";
 import { HandlerError } from "../errors.ts";
 import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
-import { type PushOutcome, undoRebase } from "./fold.ts";
+import { branchRef, isAncestor, type PushOutcome, undoRebase } from "./fold.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport } from "./main-folder.ts";
 import {
   CALLER_SYMBOLS_SHOWN,
@@ -202,7 +202,36 @@ function refuseNonDocsFiles(task: Task, base: string, head: string): void {
 }
 
 
-/** The files the task's work changed from its base commit that none of its declared files covers, relative to the project as the spec's are. */
+/** Advances the scope comparison through consecutive recorded sibling folds shared by both branches. */
+function scopeComparisonBase(store: Store, task: Task, base: string, head: string): string {
+  const feature = task.featureId === null ? null : store.getFeature(task.featureId);
+  if (feature === null) return base;
+  const worktree = task.worktree!;
+  const shared = runGit(worktree, ["merge-base", "--all", head, branchRef(feature.name)]);
+  if (!shared.ok || shared.stdout === base || shared.stdout.includes("\n")) return base;
+
+  // A fold's starting tip proves which range it added. A gap could include unrecorded changes.
+  const foldsFrom = new Map<string, string[]>();
+  for (const sibling of store.listFeatureTasks(feature.id)) {
+    const commit = sibling.commitSha;
+    if (sibling.id === task.id || sibling.repo !== task.repo || sibling.state !== DONE || commit === null) continue;
+    const fold = store.history(sibling.id).findLast(({ data }) => data.state === DONE && data.cause === "folded" && data.commit_sha === commit);
+    const from = fold?.data.from;
+    if (typeof from === "string" && from !== commit) foldsFrom.set(from, [...(foldsFrom.get(from) ?? []), commit]);
+  }
+
+  let comparison = base;
+  while (comparison !== shared.stdout) {
+    const integrated = (foldsFrom.get(comparison) ?? []).filter(
+      (commit) => isAncestor(worktree, comparison, commit) && isAncestor(worktree, commit, shared.stdout),
+    );
+    if (integrated.length !== 1) break;
+    comparison = integrated[0]!;
+  }
+  return comparison;
+}
+
+/** The changed paths that none of the task's declared files covers, relative to the project folder. */
 function filesOutsideSpec(task: Task, base: string, head: string, repoDir: string): string[] {
   const declared = specOf(task).files;
   const prefix = projectPrefix(repoDir);
@@ -220,7 +249,7 @@ function filesOutsideSpec(task: Task, base: string, head: string, repoDir: strin
  * (trustmybot/tmb#98). `repoDir` is the task's repo, `projectDir` the project whose record and graphs tmb keeps.
  */
 export async function closeFindings(store: Store, task: Task, head: string, repoDir: string, projectDir: string): Promise<CloseFindings> {
-  const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, task.baseCommit, head, repoDir);
+  const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, scopeComparisonBase(store, task, task.baseCommit, head), head, repoDir);
   const graph: TestGraph = { projectDir, repo: repoOfRow(store, projectDir, task).name };
   const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, repoDir, graph);
   const stale = task.baseCommit === null ? [] : staleDocs(task, task.baseCommit, head);

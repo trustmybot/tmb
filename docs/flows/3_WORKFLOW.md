@@ -65,6 +65,8 @@ flowchart TD
     W --> U["Backup push"]
 ```
 
+The close compares undeclared paths against the last consecutive sibling fold recorded after the task's starting commit that both the task and feature branch contain. It reports changes the task made to a sibling's paths, too. When there is no such fold, the report compares against the task's starting commit.
+
 - **Example 1.** The feature branch has not moved since the task was cut. The branch moves to the task's commit, and the task's worktree and branch are removed. What keeps a worktree is in [3_GIT.md](3_GIT.md#closing-a-task).
 - **Example 2.** Another task was merged first. The later task is rebased onto the new tip and every check runs again, so a concurrent merge is never lost.
 - **Example 3.** The rebase hits a conflict, or a check fails after it. The close is refused, and the task stays in progress until the clash is settled.

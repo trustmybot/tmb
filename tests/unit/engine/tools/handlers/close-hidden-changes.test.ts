@@ -109,6 +109,69 @@ describe("a docs task changes ordinary files alone", () => {
   });
 });
 
+describe("the close's outside-spec report after integrating a sibling", () => {
+  test.each(["merge", "rebase"])("omits a completed sibling's changes after a %s", async (integration) => {
+    const task = startTask("code", ["task.txt"]);
+    const sibling = taskStart(store, PLANNER, spec({ files: ["sibling"] }), context());
+    commitFiles(task.worktree, { "task.txt": "task\n" });
+    commitFiles(sibling.worktree, { "sibling/file.txt": "sibling\n" });
+    expect((await close(sibling.id)).outsideSpec).toEqual([]);
+    git(task.worktree, integration, FEATURE);
+
+    const closed = await close(task.id);
+    expect(closed.outsideSpec).toEqual([]);
+    expect(closed.brief.spec.files).toEqual(["task.txt"]);
+  });
+
+  test("reports its own changes on shared paths, including renames and deletions", async () => {
+    const task = startTask("code", ["task.txt"]);
+    const sibling = taskStart(store, PLANNER, spec({ files: ["sibling"] }), context());
+    commitFiles(sibling.worktree, {
+      "sibling/edited.txt": "sibling\n",
+      "sibling/removed.txt": "sibling\n",
+      "sibling/old.txt": "sibling\n",
+      "sibling/untouched.txt": "sibling\n",
+    });
+    await close(sibling.id);
+    git(task.worktree, "merge", FEATURE);
+    git(task.worktree, "mv", "sibling/old.txt", "sibling/new.txt");
+    git(task.worktree, "rm", "-q", "sibling/removed.txt");
+    commitFiles(task.worktree, { "task.txt": "task\n", "sibling/edited.txt": "task edit\n", "extra/nested/file.txt": "extra\n" });
+
+    expect((await close(task.id)).outsideSpec).toEqual([
+      "extra/nested/file.txt",
+      "sibling/edited.txt",
+      "sibling/new.txt",
+      "sibling/old.txt",
+      "sibling/removed.txt",
+    ]);
+  });
+
+  test("reports commits on the feature branch with no recorded fold from the task's base", async () => {
+    const task = startTask("code", ["task.txt"]);
+    git(project, "checkout", "-q", FEATURE);
+    commitFiles(project, { "manual.txt": "manual branch update\n" });
+    const sibling = taskStart(store, PLANNER, spec({ files: ["sibling.txt"] }), context());
+    commitFiles(sibling.worktree, { "sibling.txt": "sibling\n" });
+    await close(sibling.id);
+    git(task.worktree, "merge", FEATURE);
+    commitFiles(task.worktree, { "task.txt": "task\n" });
+
+    expect((await close(task.id)).outsideSpec).toEqual(["manual.txt", "sibling.txt"]);
+  });
+
+  test("keeps a docs task's guard when it integrates a sibling's code", async () => {
+    const task = startTask("docs", ["docs/task.md"]);
+    const sibling = taskStart(store, PLANNER, spec({ files: ["sibling.ts"] }), context());
+    commitFiles(sibling.worktree, { "sibling.ts": "export const sibling = true;\n" });
+    await close(sibling.id);
+    git(task.worktree, "merge", FEATURE);
+    commitFiles(task.worktree, { "docs/task.md": "A page\n" });
+
+    expect((await asyncRefusal(() => close(task.id))).message).toContain("sibling.ts");
+  });
+});
+
 describe("the close's lists name a submodule git's settings hide", () => {
   for (const [setting, hide] of HIDES) {
     test(`a moved one is outside the spec and a change the changelog misses, with ${setting}`, async () => {
