@@ -21,7 +21,7 @@ import {
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
-import { configuredRoleModel, repoTopOf, type RoleModelPair, WAKE_FILE } from "../../engine/index.ts";
+import { configuredRoleModel, type ModelSource, repoTopOf, type RoleModelPair, runGit, WAKE_FILE } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -174,6 +174,22 @@ function unlistServer(settings: JsonObject, enabled: readonly unknown[]): boolea
 export type SetupResult = { settingsFile: string; hooksAdded: string[]; hooksRemoved: string[]; serverEnabled: boolean; serverDisabled: boolean };
 export type RemoveResult = { settingsFile: string; hooksRemoved: string[]; serverDisabled: boolean; fileDeleted: boolean };
 
+function checkoutRoot(folder: string): string | null {
+  const top = runGit(folder, ["rev-parse", "--show-toplevel"]);
+  return top.ok ? top.stdout : null;
+}
+
+/** A repo in a workspace and a linked worktree can supply settings for its own checkout. */
+function settingsFolder(projectDir: string, folder: string): string {
+  const projectTop = checkoutRoot(projectDir);
+  const folderTop = path.resolve(folder) === path.resolve(projectDir) ? projectTop : checkoutRoot(folder);
+  if (folderTop === null || folderTop === projectTop) return projectTop ?? projectDir;
+  const main = repoTopOf(folderTop) ?? folderTop;
+  if (projectTop !== null) return main === repoTopOf(projectTop) ? folderTop : projectTop;
+  const relative = path.relative(projectDir, main);
+  return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ? projectDir : folderTop;
+}
+
 /** tmb's hooks and enabled tool server in the Human's own settings file for the project. */
 export class SettingsFile {
   userSettings(): JsonObject {
@@ -186,11 +202,12 @@ export class SettingsFile {
   }
 
   /** A worktree shares its main checkout's local overrides. */
-  modelEnvironment(folder: string): Record<string, string> {
+  modelEnvironment({ projectDir, folder = projectDir, hostProjectDir = projectDir }: ModelSource): Record<string, string> {
     const user = this.userSettings().env;
-    const local = this.path(folder);
+    const directory = settingsFolder(hostProjectDir, folder);
+    const local = this.path(directory);
     const project = path.join(path.dirname(local), "settings.json");
-    const root = repoTopOf(folder);
+    const root = repoTopOf(directory);
     const files = new Set([project, local, ...(root === null ? [] : [this.path(root)])]);
     const envOf = (file: string): unknown => {
       try {

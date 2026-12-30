@@ -1,5 +1,5 @@
 export type CatalogModel = { id: string; efforts?: readonly string[]; effort?: string; releasedAt?: number };
-export type ModelSource = { projectDir: string; folder?: string; billing?: "api" };
+export type ModelSource = { projectDir: string; folder?: string; hostProjectDir?: string; billing?: "api" };
 export type ModelCatalog = { provider: string; models: readonly CatalogModel[] };
 
 // What the engine is told about each host and its models, by the host's adapter when it loads: the host's name, the models

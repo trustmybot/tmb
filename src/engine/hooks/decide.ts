@@ -32,6 +32,8 @@ export type TmbEvent = {
   type: TmbEventType;
   fromLocalSession?: true;
   projectDir: string;
+  /** The folder the host reports as its project when it differs from the tmb project or current folder. */
+  hostProjectDir?: string;
   /** The host's id, as its adapter names it. */
   host: string;
   /** The host's own id for the session the event came from, when the host gives one (trustmybot/tmb#63). */
@@ -445,7 +447,7 @@ class EventRules {
 
   private nativeStart(): TmbEvent | Decision {
     const event = this.event;
-    const { host, role, projectDir, folder, requestedModel, effort } = event;
+    const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort } = event;
     const preference = readSettings(this.store).role_models?.[host]?.[role];
     if (preference === undefined) return event;
     const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and an allowed pair.`;
@@ -453,7 +455,7 @@ class EventRules {
     if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
     if (preference.model === SESSION_MODEL || (preference.choices === undefined && modelRulesOf(host).nativeModelPair === undefined &&
         modelRulesOf(host).needsCommandForModel?.(preference) !== true)) return event;
-    const source = { projectDir, ...(folder === undefined ? {} : { folder }) };
+    const source = { projectDir, folder, hostProjectDir };
     const file = modelRulesOf(host).nativeModelPair?.(source, role);
     const model = requestedModel ?? file?.model;
     const level = effort === null ? undefined : effort ?? file?.effort;

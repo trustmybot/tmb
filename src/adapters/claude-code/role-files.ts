@@ -493,10 +493,10 @@ export function nativeModelPair({ projectDir, folder }: ModelSource, role: strin
   }
 }
 
-export function claudeAlias(model: string, { billing, projectDir, folder = projectDir }: ModelSource): string | { error: string } | undefined {
+export function claudeAlias(model: string, source: ModelSource): string | { error: string } | undefined {
   if (!MODELS.aliases.some((alias) => alias === model)) return undefined;
-  if (billing === "api") return model;
-  const settings = new SettingsFile().modelEnvironment(folder);
+  if (source.billing === "api") return model;
+  const settings = new SettingsFile().modelEnvironment(source);
   const env = { ...process.env, ...inheritedLocalOverrides(process.env) };
   const variable = (name: string): string | undefined => settings[name] ?? env[name];
   const alias = `ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`;

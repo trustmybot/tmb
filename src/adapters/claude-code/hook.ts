@@ -26,8 +26,7 @@ function stringField(object: JsonObject, key: string): string | undefined {
  * cwd follows the session into subfolders; from there tmb looks up to the folder holding its record.
  */
 function projectDirOf(input: JsonObject): string {
-  const projectDir = process.env.CLAUDE_PROJECT_DIR;
-  const start = projectDir && projectDir.trim() !== "" ? projectDir : (stringField(input, "cwd") ?? process.cwd());
+  const start = stringField(process.env, "CLAUDE_PROJECT_DIR") ?? stringField(input, "cwd") ?? process.cwd();
   return projectRootOf(start);
 }
 
@@ -190,7 +189,13 @@ export class HookTranslator {
     if (!tool) return "";
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
     const facts = this.startFacts(tool.roleField, role, toolInput, run);
-    const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), folder: stringField(input, "cwd"), ...(run.localSession === undefined ? {} : { fromLocalSession: true as const }), ...facts };
+    const event = {
+      ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role),
+      folder: stringField(input, "cwd"),
+      hostProjectDir: stringField(process.env, "CLAUDE_PROJECT_DIR"),
+      ...(run.localSession === undefined ? {} : { fromLocalSession: true as const }),
+      ...facts,
+    };
     return denyOutput(decide(event));
   }
 
