@@ -136,7 +136,41 @@ describe("session start", () => {
     expect(text.isWellFormed()).toBe(true);
   });
 
-  test("when opening and role alone are over the budget, keeps opening, head and role whole and still includes the state's cut line", () => {
+  for (const [host, budgetUnit] of [["codex", "bytes"], ["claude-code", "characters"]] as const) {
+    test(`preserves open work as the combined ${host} role and state budget grows`, () => {
+      const titles = ["Resume café 中文 🚀", "Retake α 👩🏽‍💻", "Resume 東京 🇯🇵", "Finish naïve résumé"];
+      withStore((store) => {
+        for (const title of titles) store.createIssue(HUMAN, { title });
+      });
+      const role = namingProgram(plannerRole).trimEnd();
+      const size = (text: string) => budgetUnit === "bytes" ? Buffer.byteLength(text) : text.length;
+      const start = (budget: number) => handleEvent({
+        type: "session-start",
+        projectDir: project,
+        unattended: false,
+        host,
+        texts: { withRole: true, budget, budgetUnit, hostNote: "Résumé 中文 🚀" },
+      }).context;
+      const full = start(size(role) + 2_000).slice(role.length).trim();
+      const headings = new Set(full.split("\n").filter((line) => line.startsWith("#")));
+      const previouslyShown = new Set<string>();
+      for (const remaining of [0, 1, 18, 19, 20, 21, 22, ...Array.from({ length: 42 }, (_, index) => 30 + 24 * index)]) {
+        const budget = size(role) + 1 + remaining;
+        const text = start(budget);
+        expect(size(text)).toBeLessThanOrEqual(budget);
+        expect(text.isWellFormed()).toBe(true);
+        expect(text).toStartWith(role);
+        const state = text.slice(role.length).trim();
+        if (remaining >= 20) expect(state).toMatch(/Open work (?:omitted|in the record)/);
+        for (const line of state.split("\n").filter((line) => line.startsWith("#"))) expect(headings.has(line)).toBe(true);
+        for (const fact of previouslyShown) expect(state).toContain(fact);
+        for (const fact of [...titles, "Résumé 中文 🚀", OPEN_WORK_HEADING]) if (state.includes(fact)) previouslyShown.add(fact);
+      }
+      for (const title of titles) expect(previouslyShown.has(title)).toBe(true);
+    });
+  }
+
+  test("when the role cannot fit, keeps the opening and unattended section whole within the budget", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
     const opening = "Local planner instruction that must never be dropped.";
     const budget = 5_000;
@@ -147,14 +181,13 @@ describe("session start", () => {
       texts: { withRole: true, budget, budgetUnit: "bytes", opening },
     }).context;
     expect(text).toStartWith(`${opening}\n\n## Unattended run`);
-    expect(text).toContain(namingProgram(plannerRole));
-    expect(text).toContain(`…cut to fit tmb's budget of ${budget} bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.`);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(budget);
+    expect(text).not.toContain(namingProgram(plannerRole));
   });
 
-  test("when the text before the state leaves less room than the cut line needs, still gives the cut line", () => {
+  test("when the role leaves little room, fits a compact open work omission", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
     const roleBytes = Buffer.byteLength(namingProgram(plannerRole), "utf8");
-    // Leave 50 bytes after the role — positive, but smaller than the cut line.
     const budget = roleBytes + 50;
     const text = handleEvent({
       type: "session-start",
@@ -163,7 +196,8 @@ describe("session start", () => {
       texts: { withRole: true, budget, budgetUnit: "bytes" },
     }).context;
     expect(text).toContain(namingProgram(plannerRole));
-    expect(text).toContain(`…cut to fit tmb's budget of ${budget} bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.`);
+    expect(text).toContain("Open work omitted.");
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(budget);
   });
 
   // trustmybot/tmb#268: the doctor heading names the program that runs, as the line under it does.

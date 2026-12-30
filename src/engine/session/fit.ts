@@ -1,5 +1,4 @@
-// Fitting a session start's text to the host's budget: the list sizes tried, longest first,
-// and the first text within the budget, cut with a note when none is.
+// Fitting a session start's text to the host's budget, in bytes or characters.
 import { OPEN_WORK_MAX } from "./open-work.ts";
 import { PROJECT_MAP_MAX_DIRS } from "./project-map.ts";
 import { STALLED_RUNS_MAX } from "./stalled-runs.ts";
@@ -54,22 +53,15 @@ export function sliceToSize(text: string, limit: number, unit: TextUnit = "chara
   return text.slice(0, end);
 }
 
-/** The line appended when tmb cuts a session-start text to its budget. */
-export function cutNote(budget: number, unit: TextUnit = "characters"): string {
-  return `\n\n…cut to fit tmb's budget of ${budget} ${unit} for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.\n`;
+/** The notice stays the same size as the budget grows, including across digit boundaries. */
+export function cutNote(): string {
+  return "…cut to fit tmb's budget; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.";
 }
 
-/**
- * The first text, longest first, within the budget. When even the shortest is over, tmb cuts it
- * at the budget without splitting a character and says so, so the host never cuts it and the agent
- * knows which tools list the rest. When the budget is shorter than that note, the answer is empty:
- * the budget is a hard limit.
- */
+/** The first whole candidate that fits, or an omission notice within the budget. */
 export function fitted(texts: readonly string[], budget: number | undefined, unit: TextUnit = "characters"): string {
-  const fit = budget === undefined ? texts[0] : texts.find((text) => textSize(text, unit) <= budget);
-  if (fit !== undefined || budget === undefined) return fit ?? "";
-  const note = cutNote(budget, unit);
-  const noteSize = textSize(note, unit);
-  if (noteSize > budget) return "";
-  return `${sliceToSize(texts.at(-1)!, budget - noteSize, unit).trimEnd()}${note}`;
+  if (budget === undefined || texts.length === 0) return texts[0] ?? "";
+  const fit = texts.find((text) => textSize(text, unit) <= budget);
+  if (fit !== undefined) return fit;
+  return [joined([cutNote()]), "State omitted.\n"].find((text) => textSize(text, unit) <= budget) ?? "";
 }

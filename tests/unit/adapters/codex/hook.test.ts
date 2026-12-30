@@ -159,7 +159,7 @@ describe("the session start", () => {
       expect(localText).toContain(endSentence);
       expect(localText).toContain(wholeRole);
       expect(localText.indexOf(endSentence)).toBeLessThan(localText.indexOf("# You are bro"));
-      expect(localText).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(localText).toMatch(/…and \d+ older open issues; issue_list shows them all\.|Open work omitted\.|…cut to fit tmb's budget; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(localText).not.toContain(START_SUBAGENT_NOTE);
       expect(localText).not.toContain("spawn_agent");
     }
@@ -209,7 +209,7 @@ describe("the session start", () => {
       expect(text).toContain(wholeRole);
       expect(text).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}`);
       expect(text.indexOf(wholeRole)).toBeLessThan(text.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
-      expect(text).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text).toMatch(/…and \d+ older open issues; issue_list shows them all\.|Open work omitted\.|…cut to fit tmb's budget; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(text).not.toContain("\uFFFD");
       expect(text.isWellFormed()).toBe(true);
     }
@@ -226,7 +226,7 @@ describe("the session start", () => {
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
       expect(text).toContain(reviewerBody);
-      expect(text).toMatch(/…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text).toMatch(/Open work omitted\.|…cut to fit tmb's budget; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(text.isWellFormed()).toBe(true);
     } finally {
       rmSync(reviewerProject, { recursive: true, force: true });

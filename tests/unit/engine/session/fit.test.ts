@@ -1,10 +1,9 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { cutNote as engineCutNote, fitted, sliceToSize, textSize } from "../../../../src/engine/session/fit.ts";
+import { cutNote, fitted, joined, sliceToSize, textSize } from "../../../../src/engine/session/fit.ts";
 
 setDefaultTimeout(30_000);
 
 const long = "x".repeat(500);
-const cutNote = (budget: number, unit: "characters" | "bytes" = "characters"): string => engineCutNote(budget, unit);
 
 describe("fitted", () => {
   test("gives the first text that fits, longest first", () => {
@@ -16,28 +15,17 @@ describe("fitted", () => {
     expect(fitted(["aaaa", "bb"], undefined)).toBe("aaaa");
   });
 
-  test("cuts the shortest text and appends the note when none fits", () => {
-    const budget = 300;
-    const shortest = "y".repeat(400);
-    const answer = fitted([long, shortest], budget);
-    expect(answer.endsWith(cutNote(budget))).toBe(true);
-    expect(answer.length).toBeLessThanOrEqual(budget);
-    expect(answer.startsWith("yyy")).toBe(true);
-    expect(answer).toContain("feature_list");
-  });
-
-  test("a budget of exactly the note's length gives the note", () => {
-    const budget = 144;
-    expect(cutNote(budget).length).toBe(budget);
-    expect(fitted([long], budget)).toBe(cutNote(budget));
-  });
-
-  test("a budget shorter than the note gives the empty string", () => {
-    const budget = 143;
-    expect(cutNote(budget).length).toBeGreaterThan(budget);
-    expect(fitted([long], budget)).toBe("");
-    expect(fitted([long], 95)).toBe("");
-    expect(fitted([long], 0)).toBe("");
+  test("keeps headings whole and uses a smaller omission notice when needed", () => {
+    const section = joined(["## Reviewer 📋", long]);
+    const note = joined([cutNote()]);
+    for (const unit of ["characters", "bytes"] as const) {
+      expect(fitted([section], textSize(section, unit) - 1, unit)).toBe(note);
+      expect(fitted([section], textSize(section, unit), unit)).toBe(section);
+      expect(fitted([section], textSize(note, unit), unit)).toBe(note);
+      expect(fitted([section], textSize(note, unit) - 1, unit)).toBe("State omitted.\n");
+      expect(fitted([section], "State omitted.\n".length - 1, unit)).toBe("");
+      expect(fitted([section], 0, unit)).toBe("");
+    }
   });
 
   test("measures and cuts in UTF-8 bytes when unit is bytes, without splitting a character", () => {
@@ -58,12 +46,5 @@ describe("fitted", () => {
     expect(sliceToSize("a🚀b", 2, "characters")).toBe("a");
     expect(sliceToSize("a🚀b", 3, "characters")).toBe("a🚀");
 
-    const multiByte = "中文🚀".repeat(40);
-    const budget = 200;
-    const answer = fitted([multiByte], budget, "bytes");
-    expect(answer.endsWith(cutNote(budget, "bytes"))).toBe(true);
-    expect(Buffer.byteLength(answer, "utf8")).toBeLessThanOrEqual(budget);
-    expect(answer).not.toContain("\uFFFD");
-    expect(answer.isWellFormed()).toBe(true);
   });
 });

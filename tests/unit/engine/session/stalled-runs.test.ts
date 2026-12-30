@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ActivityProbe, handleEvent, PENDING_NEWS_HEADING } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { cutNote, OPEN_WORK_HEADING, OPEN_WORK_MAX, STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
+import { OPEN_WORK_HEADING, OPEN_WORK_MAX, STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -182,23 +182,26 @@ describe("the planner's session start", () => {
     expect(text).toContain("- …and 2 more; run_list with state stale shows them all.");
   });
 
-  test("shrinks only once the open work is down to none, and the runs left out are counted", () => {
+  test("preserves named issues and runs as the budget grows and counts the runs left out", () => {
     const issues = OPEN_WORK_MAX + 3;
     const stalled = STALLED_RUNS_MAX + 2;
     for (let count = 0; count < issues; count++) store.createIssue(actor, { title: `Issue ${count}` });
     for (let count = 0; count < stalled; count++) open(200);
     const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
     const listed = (text: string) => ["Issue ", "run "].map((kind) => text.split("\n").filter((line) => line.startsWith("- ") && line.includes(kind) && !line.startsWith("- …")).length);
-    let text = fittedTo();
-    expect(listed(text)).toEqual([20, 5]);
-    // Each budget is one character short of the text before it, so the next size is the first that fits.
-    for (const [shownIssues, shownRuns] of [[10, 5], [5, 5], [2, 5], [1, 5], [0, 5], [0, 2], [0, 1], [0, 0]] as const) {
-      text = fittedTo(text.length - 1);
-      expect(listed(text)).toEqual([shownIssues, shownRuns]);
-      expect(text).toContain(HEADING);
-      expect(text).toContain(`- …and ${stalled - shownRuns} more; run_list with state stale shows them all.`);
-      expect(text).not.toContain("…cut to fit");
+    const full = fittedTo();
+    expect(listed(full)).toEqual([20, 5]);
+    let shown = [0, 0];
+    for (let budget = 0; budget <= full.length + 53; budget += 53) {
+      const text = fittedTo(budget);
+      const [shownIssues, shownRuns] = listed(text) as [number, number];
+      expect(text.length).toBeLessThanOrEqual(budget);
+      expect(shownIssues).toBeGreaterThanOrEqual(shown[0]!);
+      expect(shownRuns).toBeGreaterThanOrEqual(shown[1]!);
+      if (text.includes(HEADING)) expect(text).toContain(`- …and ${stalled - shownRuns} more; run_list with state stale shows them all.`);
+      shown = [shownIssues, shownRuns];
     }
+    expect(shown).toEqual([20, 5]);
   });
 
   test("when no version fits, comes once before the news and the other lists, with as many runs as fit whole", () => {
@@ -219,16 +222,14 @@ describe("the planner's session start", () => {
     expect(places).not.toContain(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
 
-    // At the budget that just holds the part with `shown` runs all of them are named; one character less names fewer.
-    const before = text.slice(0, places[0]);
-    for (const shown of [3, 2, 1, 0]) {
-      // Three digits in the note, as in each of these budgets.
-      const exact = before.length + part(shown).length + cutNote(999).length;
-      expect(exact).toBeLessThan(1_000);
-      expect(fittedTo(exact)).toBe(`${before}${part(shown)}${cutNote(exact)}`);
-      const smaller = fittedTo(exact - 1);
-      if (shown === 0) expect(smaller).not.toContain(HEADING);
-      else expect(smaller).toContain(`${before}${part(shown - 1)}`);
+    let shown = 0;
+    for (let limit = 200; limit <= budget; limit += 17) {
+      const text = fittedTo(limit);
+      const named = lines.filter((line) => text.includes(line)).length;
+      expect(text.length).toBeLessThanOrEqual(limit);
+      expect(named).toBeGreaterThanOrEqual(shown);
+      if (named > 0) expect(text).toContain(part(named));
+      shown = named;
     }
   });
 
