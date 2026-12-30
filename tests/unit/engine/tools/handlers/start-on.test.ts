@@ -308,6 +308,14 @@ describe("a role on the user's own API key", () => {
     expect(plan()).toMatchObject({ argv: ["m1", "-", "-", "-", "undefined"], api: undefined, asked: undefined });
   });
 
+  test("refuses an explicit API start when the settings cannot be read", () => {
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    writeFileSync(configFilePath(store.folder), "not = [toml");
+    expect(() => hostStartPlan(store, project, { role: "worker", prompt: `task_id=${id}`, host: PAID, billing: "api" }))
+      .toThrow(/does not parse as TOML/);
+    expect(store.listTaskRuns(id)).toEqual([]);
+  });
+
   test("a local planner can start an API role through the brief or directly", () => {
     const { id } = taskStart(store, ON_PAID, spec(), hostContext());
     const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };

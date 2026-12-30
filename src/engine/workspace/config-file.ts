@@ -61,7 +61,7 @@ function hostRoleModelsRead(stored: unknown): unknown {
   const old = entries.filter(([, value]) => isRolePair(value));
   if (old.length === 0) return stored;
   const host = oldRoleModelsHost();
-  if (host === null) throw new SettingError(`role_models maps roles straight to pairs, as files did before one table per host, and no host is loaded to read them as its own: write [role_models.<host>] tables, one per host (${old.map(([role]) => role).join(", ")})`);
+  if (host === null) throw new SettingError(`role_models maps roles straight to pairs, as files did before one table per host, and no host is loaded to read them as its own: write [role_models.<host>] tables, one per host (${old.map(([role]) => role).join(", ")})`, ["role_models"]);
   const own = Object.fromEntries(old);
   const given = (stored as Record<string, unknown>)[host];
   const hostMap = typeof given === "object" && given !== null && !Array.isArray(given) ? given : {};

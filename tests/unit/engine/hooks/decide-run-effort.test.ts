@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configFilePath, decide, registerHostModels, SESSION_MODEL, writeSetting } from "../../../../src/engine/index.ts";
+import { configFilePath, decide, registerHostModels, SESSION_MODEL, type TmbEvent, writeSetting } from "../../../../src/engine/index.ts";
 import type { Run } from "../../../../src/engine/record/index.ts";
 import { createRecord, event, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
@@ -77,6 +77,26 @@ describe("the effort a start asks for", () => {
     writeFileSync(configFilePath(withStore((store) => store.folder)), "not = [toml");
     expect(start(task).decision).toBe("allow");
     expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
+  test.each([
+    { fromLocalSession: true },
+    { billing: "api" },
+  ] satisfies Partial<TmbEvent>[])("refuses a constrained native start with unreadable settings (%j)", (context) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), "not = [toml");
+    expect(decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${task}`, ...context }))).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test("refuses a native start when the supplied role model configuration is invalid", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), '[role_models.host-a.worker]\nmodel = 1\n');
+    expect(start(task)).toMatchObject({ decision: "deny", reason: expect.stringContaining("model") });
+    expect(runOf(task)).toBeUndefined();
   });
 });
 
