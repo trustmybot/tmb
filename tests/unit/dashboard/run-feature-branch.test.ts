@@ -5,12 +5,14 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
+import { RUN_SQL } from "../../../src/dashboard/record/work-reader.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const STARTED = "2026-01-01T10:00:00.000Z";
 
@@ -67,6 +69,20 @@ describe("a run's feature branch", () => {
     const none = { feature_id: null, feature_name: null };
     expect(agentRun(taskOnNone)).toMatchObject(none);
     expect(checkRun(taskOnNone)).toMatchObject(none);
+  });
+
+  test("is the one its first review judged when a reviewer's run names none and holds two reviews", () => {
+    const runId = store.appendRun(REVIEWER, { role: "reviewer", startedAt: STARTED });
+    for (const featureId of [runsFeature, tasksFeature]) store.appendReview(REVIEWER, { featureId, commitSha: COMMIT, verdict: "pass", findings: [], runId });
+    expect(queries.runs(50).filter((r) => r["id"] === runId)).toMatchObject([{ feature_id: runsFeature, feature_name: "feat/run" }]);
+  });
+
+  test("is read for all runs without searching the reviews once per run", () => {
+    const plan = db.query<{ id: number; parent: number; detail: string }, []>(`EXPLAIN QUERY PLAN ${RUN_SQL}`).all();
+    const perRow = new Set(plan.filter(({ detail }) => detail.startsWith("CORRELATED")).map(({ id }) => id));
+    for (const { id, parent } of plan) if (perRow.has(parent)) perRow.add(id);
+    expect(plan.filter(({ detail }) => /\breviews\b/.test(detail))).not.toEqual([]);
+    expect(plan.filter(({ id, detail }) => perRow.has(id) && /\breviews\b/.test(detail))).toEqual([]);
   });
 });
 
