@@ -56,7 +56,7 @@ export function LabelTiles({ model }: { model: LabelTokensModel }) {
 export function LabelTokensCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightWorkMix>('work-mix', scope);
   return (
-    <div className="min-w-0 space-y-2 md:col-span-2">
+    <div className="min-w-0 space-y-2">
       <LabelGroupControl scope={scope} />
       <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens by label', amount: 'Amount by label' })} subtitle="Agent runs by the labels their issue has now" q={q} scope={scope} model={(read) => labelTokens(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <LabelTiles key={m.group} model={m} />}

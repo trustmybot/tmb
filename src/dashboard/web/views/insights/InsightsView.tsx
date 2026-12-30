@@ -1,6 +1,7 @@
 import { notifyManager, useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useRef } from 'react';
 import { queryHref, useHashParam } from '../../shared/index.ts';
+import { CardColumns, cardSides } from '../../ui/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
 import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
@@ -20,7 +21,7 @@ import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCar
 import { RemoteFailuresCard } from './RemoteFailuresCard.tsx';
 import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
-import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
+import { CARD_SIDES, CardAnchor, scrollToCard, Section } from './Section.tsx';
 import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard, TOKEN_KIND_CARDS } from './sections.ts';
 import { HeadlinesCard } from './SummaryCards.tsx';
 import { TaskTokensCard } from './TaskTokensCard.tsx';
@@ -169,11 +170,11 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
   if (section.key === 'summary') {
     return (
       <div className="grid min-w-0 grid-cols-1 gap-6">
-        <CardAnchor card="headline-measures">
+        <CardAnchor card="headline-measures" side="both">
           <HeadlinesCard scope={scope} />
         </CardAnchor>
         {comparing ? (
-          <CardAnchor card="compare-periods">
+          <CardAnchor card="compare-periods" side="both">
             <CompareResults scope={scope} />
           </CardAnchor>
         ) : (
@@ -183,20 +184,21 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
     );
   }
   const cards = section.cards.filter((card) => (comparing || !COMPARE_CARDS.has(card)) && (scope.measure === 'tokens' || !TOKEN_KIND_CARDS.has(card)));
+  const sides = cardSides(cards.map((card) => CARD_SIDES[card]));
   return (
     <>
       {section.key === 'explore' && <PivotMenu />}
       {section.key === 'prompts' && <PromptsIntro scope={scope} />}
-      <CardGrid>
-        {cards.map((card) => {
+      <CardColumns>
+        {cards.map((card, i) => {
           const Card = CARDS[card];
           return (
-            <CardAnchor key={card} card={card}>
+            <CardAnchor key={card} card={card} side={sides[i]!}>
               <Card scope={scope} />
             </CardAnchor>
           );
         })}
-      </CardGrid>
+      </CardColumns>
     </>
   );
 }

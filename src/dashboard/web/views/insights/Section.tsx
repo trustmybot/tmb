@@ -1,6 +1,18 @@
-// The open section of the Insights page: its heading, and its cards in one column under 768 px, two from there.
+// The open section of the Insights page: its heading, and where a link to each of its cards lands.
 import type { ReactNode } from 'react';
+import { CardPlace, type CardSide, scrollToStacked } from '../../ui/index.ts';
 import type { InsightCardKey, InsightSectionKey } from './sections.ts';
+
+/** The cards with a side of their own; the others take the left and the right in turn. */
+export const CARD_SIDES: Readonly<Partial<Record<InsightCardKey, CardSide>>> = {
+  'label-tokens': 'both',
+  'model-share': 'both',
+  'model-changes': 'both',
+  'model-averages': 'both',
+  'host-share': 'both',
+  pivot: 'both',
+  'change-impact': 'both',
+};
 
 const HEADING_ID = 'insights-section-heading';
 
@@ -28,15 +40,16 @@ export function Section({ id, title, children }: { id: InsightSectionKey; title:
   );
 }
 
-export const CardGrid = ({ children }: { children: ReactNode }) => <div className="grid min-w-0 items-start gap-6 md:grid-cols-2">{children}</div>;
-
 const cardId = (card: InsightCardKey) => `insights-${card}`;
 
-/** Where a link to `card` lands. It draws no box, so a card that is several, one per role, fills the grid as they would alone. */
-export const CardAnchor = ({ card, children }: { card: InsightCardKey; children: ReactNode }) => (
-  <div id={cardId(card)} data-insights-card={card} className="contents *:scroll-mt-4">
+/** Where a link to `card` lands. A card may be several, one per role. */
+export const CardAnchor = ({ card, side, children }: { card: InsightCardKey; side: CardSide; children: ReactNode }) => (
+  <CardPlace side={side} id={cardId(card)} data-insights-card={card} className="*:scroll-mt-4">
     {children}
-  </div>
+  </CardPlace>
 );
 
-export const scrollToCard = (card: InsightCardKey) => document.getElementById(cardId(card))?.firstElementChild?.scrollIntoView?.({ block: 'start' });
+export function scrollToCard(card: InsightCardKey) {
+  const box = document.getElementById(cardId(card))?.firstElementChild;
+  if (box) scrollToStacked(box);
+}

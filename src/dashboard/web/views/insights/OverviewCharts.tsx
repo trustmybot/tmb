@@ -1,5 +1,6 @@
 // The two Insights charts the Overview shows small, over the default period and no filters, each linking to its card there.
 import { pageHref } from '../../shared/index.ts';
+import { CardPlace } from '../../ui/index.ts';
 import { DAYS_PARAM, DEFAULT_PRESET } from './period.ts';
 import { defaultScope, SECTION_PARAM } from './reads.ts';
 import { type InsightCardKey, sectionOfCard, sectionPath } from './sections.ts';
@@ -15,9 +16,9 @@ const cardLink = (card: InsightCardKey, text: string) => (
 export function OverviewCharts() {
   const scope = defaultScope();
   return (
-    <div data-overview-charts="" className="grid min-w-0 items-start gap-6 md:grid-cols-2">
+    <CardPlace side="left" data-overview-charts="">
       <TokensCard scope={scope} action={cardLink('output-tokens', 'Open Tokens in Insights')} />
       <ThroughputCard scope={scope} action={cardLink('closed-tasks', 'Open Closed Tasks in Insights')} />
-    </div>
+    </CardPlace>
   );
 }

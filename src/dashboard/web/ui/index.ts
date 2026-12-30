@@ -5,6 +5,7 @@ export { BladeCursor } from './BladeCursor.tsx';
 export { Blankslate } from './Blankslate.tsx';
 export { Box, BoxHeader, BoxRow } from './Box.tsx';
 export { Button, buttonClass } from './Button.tsx';
+export { CardColumns, CardPlace, type CardSide, cardSides, cardTops, scrollToStacked } from './CardColumns.tsx';
 export { type Choice, ChoiceMenu } from './ChoiceMenu.tsx';
 export { CodeBlock } from './CodeBlock.tsx';
 export { CopyButton } from './CopyButton.tsx';

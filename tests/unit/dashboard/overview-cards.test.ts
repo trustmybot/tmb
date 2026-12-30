@@ -280,9 +280,7 @@ describe("the Overview's layout", () => {
 
   test("puts the two cards side by side above 860px and stacks them at 860px and narrower", () => {
     const source = readFileSync(path.join(WEB, "views", "overview", "Overview.tsx"), "utf8");
-    const grid = /<div data-overview-live="" className="([^"]+)">\s*<NeedsAttention[^>]*\/>\s*<LiveActivity/.exec(source);
-    expect(grid).not.toBeNull();
-    expect(grid![1]).toContain("min-[861px]:grid-cols-2");
-    expect(grid![1]).not.toMatch(/(^|\s)grid-cols-2/);
+    const place = /<CardPlace side="left" data-overview-live="" className="([^"]+)">\s*<NeedsAttention[^>]*\/>\s*<LiveActivity/.exec(source);
+    expect(place?.[1]).toBe("max-[861px]:*:col-span-full");
   });
 });

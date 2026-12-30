@@ -15,7 +15,7 @@ const DURATION_TICKS = [1, 10, 100, SECOND_MS, 5 * SECOND_MS, 15 * SECOND_MS, 30
 
 const useModels = (scope: InsightScope) => useInsight<InsightModels>('models', scope);
 
-export const Wide = ({ children }: { children: ReactNode }) => <div className="min-w-0 space-y-2 md:col-span-2">{children}</div>;
+export const Wide = ({ children }: { children: ReactNode }) => <div className="min-w-0 space-y-2">{children}</div>;
 
 /** One chart per role and host, each under its own heading. */
 export function Sections<T>({ sections, children }: { sections: readonly ModelSection<T>[]; children: (section: ModelSection<T>) => ReactNode }) {
