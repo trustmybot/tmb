@@ -3,7 +3,7 @@ import { ChecklistIcon, CodeIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, t
 import { CircleDollarSign, Coins } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
-import { Badge, capitalized, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, pullRequestStatus, RowFigure, RowFigures, type RowParts, RowPlanner, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
+import { Badge, capitalized, ENTITY_LINK, hasRuns, hrefFor, Named, NamedLink, plannersOf, pullRequestStatus, RowFigure, RowFigures, type RowParts, RowPlanner, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 import { AMOUNT_COLUMN, TOKENS_COLUMN } from './taskColumns.ts';
 
@@ -29,9 +29,12 @@ export const kindMark = (kind: string) => <KindShape kind={kind} />;
 export const issueMark = () => <IssueOpenedIcon size={14} aria-hidden="true" />;
 export const deliveryMark = (delivery: string) => (delivery === 'none' ? <GitPullRequestIcon size={14} aria-hidden="true" /> : <DeliveryShape status={pullRequestStatus({ state: delivery })} />);
 
+/** What makes a fact of a wide list take only the room its line has left, up to its whole width, so the facts after it stay on that line. */
+const GIVES_WAY = '@min-[48rem]:max-w-max @min-[48rem]:min-w-16 @min-[48rem]:flex-1';
+
 /** One part of the second line: its icon, which names it to a screen reader, and its words, one element or one text. */
-export const TaskFact = ({ name, icon: FactIcon, children }: { name: string; icon: Icon; children: ReactNode }) => (
-  <span title={name} className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
+export const TaskFact = ({ name, icon: FactIcon, givesWay = false, children }: { name: string; icon: Icon; givesWay?: boolean; children: ReactNode }) => (
+  <span title={name} className={`inline-flex min-w-0 items-center gap-1 wrap-anywhere ${givesWay ? GIVES_WAY : ''}`}>
     <FactIcon size={14} aria-label={name} className="shrink-0" />
     {children}
   </span>
@@ -48,10 +51,8 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
         </TaskFact>
       )}
       {present(task['issue_id']) && (
-        <TaskFact name="Issue" icon={IssueOpenedIcon}>
-          <a href={hrefFor('issue', task['issue_id'])} className={ENTITY_LINK} onClick={(e) => e.stopPropagation()}>
-            {String(task['issue_title'] ?? task['issue_id'])}
-          </a>
+        <TaskFact name="Issue" icon={IssueOpenedIcon} givesWay>
+          <NamedLink href={hrefFor('issue', task['issue_id'])} name={String(task['issue_title'] ?? task['issue_id'])} className={`${ENTITY_LINK} min-w-0 @min-[48rem]:truncate`} />
         </TaskFact>
       )}
       {pullRequest === null && <TaskPullRequest pullRequest={null} />}
