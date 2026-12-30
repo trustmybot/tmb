@@ -691,6 +691,14 @@ describe("intervals", () => {
     expect(mean.high).toBeGreaterThan(20.5);
   });
 
+  test("a bootstrap interval of a median, a mean and a weighted mean keeps its exact ends", () => {
+    const held = Array.from({ length: 60 }, (_, i) => ({ issueKey: `issue ${i % 7}`, value: ((i * 37) % 61) / 7 }));
+    const weighted = held.map((v, i) => ({ ...v, weight: (i % 4) + 0.1 }));
+    expect(bootstrapInterval(held, "median")).toEqual({ low: 4, high: 4.857142857142857 });
+    expect(bootstrapInterval(held, "mean")).toEqual({ low: 3.985221674876846, high: 4.57142857142857 });
+    expect(bootstrapInterval(weighted, "mean")).toEqual({ low: 3.625872004852898, high: 4.965884861407248 });
+  });
+
   test("it resamples issues, so runs alike within few issues give a wider interval than as many runs apart", () => {
     const width = ({ low, high }: { low: number; high: number }) => high - low;
     expect(width(bootstrapInterval(values(40, (i) => String(Math.floor(i / 10))), "median")!)).toBeGreaterThan(width(bootstrapInterval(values(40, String), "median")!));

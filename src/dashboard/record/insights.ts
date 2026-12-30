@@ -361,22 +361,37 @@ export function bootstrapInterval(values: readonly IssueValue[], estimate: Estim
   const issueAt = new Map([...new Set(values.map((v) => v.issueKey))].sort().map((key, i) => [key, i]));
   if (issueAt.size < 2) return null;
   const sorted = values.map(({ issueKey, value, weight = 1 }) => ({ issue: issueAt.get(issueKey)!, value, weight })).sort((a, b) => a.value - b.value);
+  const issues = Uint32Array.from(sorted, (v) => v.issue);
+  const amounts = Float64Array.from(sorted, (v) => v.value);
+  const weights = Float64Array.from(sorted, (v) => v.weight);
+  const valuesPerIssue = new Uint32Array(issueAt.size);
+  for (const issue of issues) valuesPerIssue[issue]! += 1;
   const random = seededRandom(BOOTSTRAP_SEED);
   const drawn = new Uint32Array(issueAt.size);
+  const medianOfDrawn = (count: number): number => {
+    let at = 0;
+    for (let below = drawn[issues[0]!]!; below < count / 2; below += drawn[issues[at]!]!) at += 1;
+    return amounts[at]!;
+  };
+  const meanOfDrawn = (): number => {
+    let total = 0;
+    let sum = 0;
+    for (let i = 0; i < issues.length; i++) {
+      const weight = drawn[issues[i]!]! * weights[i]!;
+      total += weight;
+      sum += weight * amounts[i]!;
+    }
+    return total === 0 ? 0 : sum / total;
+  };
   const estimates = Array.from({ length: BOOTSTRAP_RESAMPLES }, () => {
     drawn.fill(0);
-    for (let i = 0; i < drawn.length; i++) drawn[Math.floor(random() * drawn.length)]! += 1;
     let count = 0;
-    let weights = 0;
-    let sum = 0;
-    for (const { issue, value, weight } of sorted) {
-      count += drawn[issue]!;
-      weights += drawn[issue]! * weight;
-      sum += drawn[issue]! * weight * value;
+    for (let i = 0; i < drawn.length; i++) {
+      const issue = Math.floor(random() * drawn.length);
+      drawn[issue]! += 1;
+      count += valuesPerIssue[issue]!;
     }
-    if (estimate === "mean") return weights === 0 ? 0 : sum / weights;
-    let below = 0;
-    return sorted.find(({ issue }) => (below += drawn[issue]!) >= count / 2)!.value;
+    return estimate === "mean" ? meanOfDrawn() : medianOfDrawn(count);
   });
   return { low: percentile(estimates, INTERVAL_PERCENTILES.low)!, high: percentile(estimates, INTERVAL_PERCENTILES.high)! };
 }

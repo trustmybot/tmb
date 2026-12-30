@@ -86,7 +86,8 @@ export const withPullRequests = (tasks: readonly Row[], boundTo: ReadonlyMap<str
 // branch its first review judged, or that review's task's branch.
 export const RUN_FROM = `
 FROM runs r LEFT JOIN tasks t ON t.id = r.task_id
-LEFT JOIN reviews v ON v.id = (SELECT id FROM reviews WHERE run_id = r.id ORDER BY id LIMIT 1)
+LEFT JOIN (SELECT run_id, min(id) AS id FROM reviews WHERE run_id IS NOT NULL GROUP BY run_id) first_review ON first_review.run_id = r.id
+LEFT JOIN reviews v ON v.id = first_review.id
 LEFT JOIN tasks vt ON vt.id = v.task_id
 LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id)`;
 /** The issue of a run's task, or of the task its review judged; null for a run on no task, a review of a whole feature branch included. */
