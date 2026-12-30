@@ -353,7 +353,8 @@ describe("task_start", () => {
     const error = await asyncRefusal(async () => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("task_start is refused and nothing was done");
-    expect(error.message).toContain(`the user froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain(`the user froze it at ${at}, because: the release is out`);
+    expect(error.message).not.toContain(freezeId);
     expect(error.message).toContain("`tmb unfreeze`");
     expectNothingWritten();
 

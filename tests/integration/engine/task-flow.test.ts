@@ -83,15 +83,24 @@ describe("task commands", () => {
     expect(started.worktree).toBe(path.join(project, ".tmb", "worktrees", started.branch.slice(4)));
     expect(git(started.worktree, "rev-parse", "HEAD")).toBe(git(project, "rev-parse", FEATURE));
 
-    expect(tmb(["task", "list"], project)).toContain(`${started.id}  ${started.branch}  Add the work file`);
+    const inProgress = tmb(["task", "list"], project);
+    expect(inProgress).toContain(`Add the work file  ${started.branch}`);
+    expect(inProgress).not.toContain(started.id);
     expect(tmbJson<any[]>(["task", "list"], project).map((task) => task.id)).toEqual([started.id]);
     const brief = tmb(["task", "brief", started.id], project);
     expect(brief).toContain(`Worktree: ${started.worktree}`);
     expect(brief).toContain(`Feature branch: ${FEATURE}`);
     expect(brief).toContain("Kind: code");
     expect(brief).toContain(`- test -f ${WORK_FILE}`);
-    expect(brief).toContain(`task_id=${started.id}`);
-    expect(tmbJson(["task", "brief", started.id], project).checks).toEqual([`test -f ${WORK_FILE}`, "true"]);
+    expect(brief).toContain("Issue: Build the thing");
+    expect(brief).not.toContain(started.id);
+    expect(brief).not.toContain(issue.id);
+    expect(tmbJson(["task", "brief", started.id], project)).toMatchObject({
+      id: started.id,
+      issueId: issue.id,
+      startLine: `task_id=${started.id}`,
+      checks: [`test -f ${WORK_FILE}`, "true"],
+    });
 
     // A second task on a file the first holds starts too; the planner is told which open task shares it.
     const sharing = tool(project, "task_start", { issue_id: issue.id, kind: "code", intent: "Other", files: ["src"], criteria: ["SC1"] });
@@ -113,8 +122,10 @@ describe("task commands", () => {
     expect(tmbJson<any[]>(["task", "list"], project).map((task) => task.title)).toEqual(["Other"]);
     expect(tmbJson(["task", "brief", started.id], project)).toMatchObject({ state: "done", commitSha: head });
     expect(tmbJson<any[]>(["task", "list", "--state", "done"], project)).toMatchObject([{ id: started.id, state: "done", commitSha: head }]);
-    expect(tmb(["task", "list", "--state", "all"], project)).toContain(`${started.id}  done    ${started.branch}  Add the work file`);
-    expect(tmb(["task", "list", "--state", "all"], project)).toContain(`done at: ${head}`);
+    const all = tmb(["task", "list", "--state", "all"], project);
+    expect(all).toContain(`Add the work file  done  ${started.branch}`);
+    expect(all).toContain(`done at: ${head}`);
+    expect(all).not.toContain(started.id);
     const badState = run(["task", "list", "--state", "closed"], project);
     expect(badState.status).toBe(1);
     expect(badState.stderr).toContain("state");
@@ -139,8 +150,14 @@ describe("task commands", () => {
 
     const next = tool(project, "task_start", { issue_id: issue.id, kind: "code", intent: "Second try", files: ["src"], criteria: ["SC1"], replaces: old.id });
     expect(next.brief.replaces).toBe(old.id);
-    expect(tmb(["task", "brief", old.id], project)).toContain(`Replaced by: ${next.id}`);
-    expect(tmb(["task", "brief", next.id], project)).toContain(`Replaces task: ${old.id}`);
+    const original = tmb(["task", "brief", old.id], project);
+    expect(original).toContain("Replaced by: Second try");
+    expect(original).not.toContain(next.id);
+    const replacement = tmb(["task", "brief", next.id], project);
+    expect(replacement).toContain("Replaces task: First try");
+    expect(replacement).not.toContain(old.id);
+    expect(tmbJson(["task", "brief", old.id], project)).toMatchObject({ id: old.id, replacedBy: [next.id] });
+    expect(tmbJson(["task", "brief", next.id], project)).toMatchObject({ id: next.id, replaces: old.id });
     withStore(project, (store) => expect(store.history(old.id).at(-1)!.actor).toEqual({ kind: "agent", role: "planner", host: "test" }));
   });
 

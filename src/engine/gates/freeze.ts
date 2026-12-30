@@ -15,7 +15,7 @@ function who(actor: Actor): string {
 export function frozenRefusal(freeze: ActiveFreeze, doing: string): string {
   const reason = freeze.reason.replace(/\s+/g, " ").trim();
   return (
-    `the project is frozen, so ${doing} is refused and nothing was done: ${who(freeze.createdBy)} froze it at ${freeze.createdAt} (${freeze.id}), because: ${reason}. ` +
+    `the project is frozen, so ${doing} is refused and nothing was done: ${who(freeze.createdBy)} froze it at ${freeze.createdAt}, because: ${reason}. ` +
     `Only the user lifts the freeze, with \`${runningName()} unfreeze\`; then try again.`
   );
 }

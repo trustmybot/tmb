@@ -6,7 +6,7 @@ import path from "node:path";
 import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson, writeBaseBranch } from "./entry-points-harness.ts";
 import { CHECKSUM_LINE_PREFIX } from "../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
-import { runningName } from "../../../src/engine/index.ts";
+import { type IssueList, runningName, type ShownHit } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,15 +27,27 @@ describe("command line", () => {
     } finally {
       await client.close();
     }
-    expect(tmb(["issue", "list"], project)).toContain(`${id}  backlog      Command line issue  [Level 1]`);
+    const listed = tmb(["issue", "list"], project);
+    expect(listed).toContain("Command line issue  backlog  [Level 1]");
+    expect(listed).not.toContain(id);
+    expect(tmbJson<IssueList>(["issue", "list"], project)).toMatchObject({
+      issues: [{ id, title: "Command line issue", status: "backlog", milestone: "Level 1" }],
+      total: 1,
+    });
     expect(tmbJson(["issue", "list", "--state", "closed"], project)).toEqual({ issues: [], total: 0 });
     const shown = tmbJson(["issue", "show", id], project);
     expect(shown.issue.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
     expect(shown.newestDecision.body).toBe("Pick the plain way");
     expect(tmb(["issue", "show", id], project)).toContain("Newest decision by planner: Pick the plain way");
 
-    expect(tmb(["search", "plain"], project)).toContain(id);
-    expect(tmbJson(["search", "plain"], project).issues[0].issueId).toBe(id);
+    const found = tmb(["search", "plain"], project);
+    expect(found).toContain("Command line issue");
+    expect(found).toContain("Pick the plain way");
+    expect(found).not.toContain(id);
+    expect(tmbJson<{ issues: ShownHit[] }>(["search", "plain"], project).issues[0]).toMatchObject({
+      issueId: id,
+      title: "Command line issue",
+    });
     expect(tmbJson<any[]>(["history", id], project).map((event) => event.data.state ?? "created")).toEqual(["created"]);
 
     // The planner writes issues, notes, features and tasks with its tools; the Human reads them.
