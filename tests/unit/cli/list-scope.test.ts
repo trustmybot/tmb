@@ -98,7 +98,8 @@ describe("the commands pass the filters through", () => {
     expect(firstBrief.text).not.toContain("The repeated task");
 
     const history = await run(HistoryCommand, [repeated]);
-    expect(history).toMatchObject({ code: 0, text: expect.stringContaining("issue: api 1") });
+    expect(history.code).toBe(0);
+    expect(history.text).toContain("issue: api 1");
     expect(history.text).not.toContain(apiIssue);
     const jsonHistory = await run(HistoryCommand, [repeated, "--json"]);
     expect(JSON.parse(jsonHistory.text)).toMatchObject([{ recordId: repeated, data: { issue_id: apiIssue } }]);
