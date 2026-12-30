@@ -1,7 +1,7 @@
 // `tmb session`: list the open planner sessions by their addresses, and give one a new address, the user's alone. The planner's
 // sessions send each other messages with the tool session_message.
 import { activityProbeOf, HOST_ADAPTERS, sessionNamesOf } from "../../adapters/index.ts";
-import { type ListedSession, listSessions, type ProjectConnections, readHostNames, renameSession, signsOf } from "../../engine/index.ts";
+import { type BotobStanding, type ListedSession, listSessions, type ProjectConnections, readHostNames, renameSession, signsOf, withBotob } from "../../engine/index.ts";
 import { listed, parseWithJson, ParsedCommand, UsageError } from "../program/index.ts";
 import { JSON_NOTE, inRecord, type RecordContext } from "./record.ts";
 
@@ -51,13 +51,19 @@ ${JSON_NOTE}`;
         return;
       }
       readHostNames(store, sessionNamesOf(this.adapters), store.sessions.plannerSessions().map(({ host }) => host));
-      const sessions = listSessions(store, null, signsOf(projectDir, { activity: activityProbeOf(this.adapters), connections: this.connections }));
+      const sessions = withBotob(store, listSessions(store, null, signsOf(projectDir, { activity: activityProbeOf(this.adapters), connections: this.connections })));
       if (request.json) output.out(JSON.stringify(sessions, null, 2));
       else output.out(sessions.length === 0 ? "No planner session is open." : sessions.map(sessionLine).join("\n"));
     });
   }
 }
 
-function sessionLine({ address, shown_name, host, state }: ListedSession): string {
-  return `${address}  ${host}  ${state === "at_work" ? "at work" : "idle"}${shown_name === null ? "" : `  ${JSON.stringify(shown_name)}`}`;
+/** The session's standing with BoToB, which has none while the setting is off. */
+function botobText(standing: BotobStanding | undefined): string {
+  if (standing === undefined) return "";
+  return `  BoToB: ${standing.state === "proven" ? `proven ${standing.proven_at}` : standing.state === "asked" ? "asked, not proven" : "not asked"}`;
+}
+
+function sessionLine({ address, shown_name, host, state, botob }: ListedSession & { botob?: BotobStanding }): string {
+  return `${address}  ${host}  ${state === "at_work" ? "at work" : "idle"}${shown_name === null ? "" : `  ${JSON.stringify(shown_name)}`}${botobText(botob)}`;
 }

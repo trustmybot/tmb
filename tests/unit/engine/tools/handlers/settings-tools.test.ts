@@ -164,6 +164,29 @@ describe("wake_from, which only the user sets, in the file (trustmybot/tmb#1198)
   });
 });
 
+describe("botob, which only the user sets, in the file", () => {
+  const file = () => readFileSync(configFilePath(store.folder), "utf8");
+
+  test("settings_get shows it, and a settings_set of another key keeps it", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.botob).toBeNull();
+    writeFileSync(configFilePath(store.folder), "[botob]\nenabled = true\n");
+    expect(settingsGet(store, PLANNER, {}, context()).settings.botob).toEqual({ enabled: true });
+    expect(settingsSet(store, PLANNER, { base_branch: "main" }, context()).changed).toEqual(["base_branch"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.botob).toEqual({ enabled: true });
+  });
+
+  test("settings_set refuses it, for the workspace and for a repo, and writes nothing", () => {
+    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
+    const before = file();
+    for (const input of [{ botob: { enabled: true } }, { botob: {} }, { base_branch: "main", botob: { enabled: true } }, { repos: { web: { base_branch: "main", botob: { enabled: true } } } }]) {
+      const error = refusal(() => settingsSet(store, PLANNER, input, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain("botob");
+    }
+    expect(file()).toBe(before);
+  });
+});
+
 describe("settings_set: pr_merger (trustmybot/tmb#570)", () => {
   test("unset, it reads as null; settings_set changes it and settings_get shows it", () => {
     expect(settingsGet(store, PLANNER, {}, context()).settings.pr_merger).toBeNull();

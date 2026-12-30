@@ -4,7 +4,7 @@ import type { LocalSession } from "./team/index.ts";
 import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, sessionWake, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow, repoOfPost } from "./session/index.ts";
 export { commitsLeft, type ComparedCommits, holdsBaseCommit, type IndexLine, type IndexOutcome, namedCommits, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry, rememberCompared, storeStart } from "./session/index.ts";
-import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/index.ts";
+import type { ActivityProbe, BotobPrompt, ProjectConnections, TextUnit } from "./session/index.ts";
 
 /**
  * A host-neutral event, raised by a host adapter. `unattended` is true when no one can answer
@@ -32,7 +32,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
-  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; botob?: BotobPrompt; budget?: number; budgetUnit?: TextUnit }
   | { type: "session-wake"; projectDir: string; host: string; hostSessionId?: string; budget?: number; budgetUnit?: TextUnit }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: SessionReader }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
@@ -110,6 +110,7 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { sessionWakeFile } from "./hooks/index.ts";
+export { type BotobClient, type BotobPrompt, type BotobStanding, withBotob } from "./session/index.ts";
 export { type Hearing, hearingOf, WAKE_FILE, wakeAllFor, wakeForComments, type WokenFor, wokenBy } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, type SessionWakers, signsOf } from "./session/index.ts";
 export { type ChangeFacts, changeFacts, isHolderGone, type MessageStep, messageSteps, readersOf } from "./session/index.ts";
@@ -139,7 +140,7 @@ export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type Rep
 export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type IssueSyncPush, type SyncFilter, type SyncInForce, type SyncState, SYNC_VALUES, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
-export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
+export { botobOn, hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./session/index.ts";

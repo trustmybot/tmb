@@ -2,14 +2,14 @@
 // with a note on stderr.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
+import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, type HookRun, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
+import { hasProject, hostRole, listsSource, LOCAL_SESSION_VARIABLES, markMissingProjectSkills, openProjectStore, pushGateOffLine, readSettings, ROLE_START_VARIABLES, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
 import { briefSyncedAt, FLOOR_MS, LISTS, listsSynced, pollRunsOrIsDue, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, unreadReason } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
+import { botobClient, HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -98,7 +98,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
               return this.doctorLine(projectDir, adapter);
             },
           }
-        : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice() };
+        : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice(), ...this.botobRun(adapter) };
     const reply = adapter.answerHook(event, stdinText, run);
     const { stdout, stderr, exitCode } = typeof reply === "string" ? { stdout: reply, stderr: "", exitCode: 0 } : reply;
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
@@ -138,6 +138,22 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     }
     const said = lines.filter((line): line is string => line !== null);
     return said.length === 0 ? null : said.join("\n");
+  }
+
+  /** What the environment says for an optional name in BoToB, any variable of a role start or a local planner session counting as one; nothing on a host with no such name. */
+  private botobRun(adapter: HostAdapter): Pick<HookRun, "botob"> {
+    if (adapter.botob === undefined) return {};
+    const { env } = this.runtime;
+    const { session, surface } = adapter.botob;
+    return {
+      botob: {
+        client: botobClient(env, session),
+        startNamed: [...ROLE_START_VARIABLES, ...LOCAL_SESSION_VARIABLES].some((name) => env[name] !== undefined && env[name] !== ""),
+        otherHostSession: HOST_ADAPTERS.some(({ id, botob }) => id !== adapter.id && botob !== undefined && env[botob.session] !== undefined),
+        session: env[session],
+        ...(surface === undefined ? {} : { surface: env[surface] }),
+      },
+    };
   }
 
   /** What `updateNotice` has the planner say; a run no one answers in, or that tmb started for a role, would use it up unread. Never throws. */

@@ -290,6 +290,11 @@ export function attributionOn(settings: Settings): boolean {
   return settings.attribution ?? DEFAULT_ATTRIBUTION;
 }
 
+/** Whether planner sessions may join BoToB: only when the setting says `enabled = true`. */
+export function botobOn(settings: Settings): boolean {
+  return settings.botob?.enabled === true;
+}
+
 /** The dashboard's Theme settings in force: each the project's value, else its default. */
 export function themeOf(settings: Settings): ThemeValues {
   const defaults = Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) as ThemeValues;

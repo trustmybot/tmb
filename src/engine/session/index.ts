@@ -29,6 +29,7 @@ export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./messa
 export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages, wokenBy } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor, wakeForComments, type WokenFor } from "./wake.ts";
+export { BOTOB_CHECKS_MAX, botobAddress, type BotobClient, type BotobPrompt, type BotobStanding, botobTurn, withBotob } from "./botob.ts";
 export { plannerTurnOn, reviewsHere, wokenTurnOn } from "./turn-context.ts";
 export { type AskedGroup, isModelQuestion, type MayAsk, mayAsk, pickedGroups, SETUP_LIMITS, type SetupGroup, type SetupGroupName, setupGroups } from "./onboard-setup.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";

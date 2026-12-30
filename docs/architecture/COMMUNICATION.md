@@ -287,6 +287,37 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 - **Edge case 1, Planned (trustmybot/tmb#1146).** Another program on the computer calls the service. It answers only programs of the same user, and listens on this computer alone.
 - **Edge case 2.** The syncer sends local issues or comments to GitHub. A message is never one of them, whatever the [`sync`](CONFIG.md#sync) setting names.
 
+## An optional name in BoToB
+
+**BoToB is a separate local messenger for AI agents, with a client named `btb`. With [`botob`](CONFIG.md#botob-1) on, tmb asks each main planner session that qualifies, once, to take a name there. bro2bro stays the only transport between planner sessions: tmb sends nothing through BoToB, reads nothing from it, and routes nothing by it.** While the setting is off or absent, tmb never runs the client, adds no text and writes no file.
+
+- **The name.** `tmb-` and the session's id in the record, in lower case. A resume keeps it. A fork and a clear are new sessions with names of their own, and no two projects share one. It is not the session's [address](#3-every-session-has-a-name).
+- **Who qualifies.** A session for which all of this holds, and nothing of it is unknown:
+  - Someone can answer in the run, and the environment names no role that tmb started, for this session or another, and no local planner session.
+  - Its host is Claude Code or Codex, in the `planner` role.
+  - The record holds it as open, a planner's, with no parent. It claimed no run and did not start in a task's or a review's worktree.
+  - Its prompt names no agent, as one started with `--agent` does.
+  - The host's own session variable, when set, names this session, and no session variable of another supported host is set, as in a Codex session started from a Claude Code shell.
+  - It runs on a supported surface, which [its adapter judges](ADAPTERS.md#an-optional-name-in-botob).
+- **Asked.** At a prompt, when `btb` is on the PATH in a version tmb was checked with (0.1.0), tmb makes the file `.tmb/botob/<the session's record id>.json` and adds one instruction to that turn: run `btb join <name>` once. Only the hook that made the file asks, so repeated and simultaneous hooks ask once. When the text does not fit the turn, tmb neither asks nor makes the file. A refusal or a failure ends it there: no retry, no other name, no `--replace`, and no step outside a sandbox or a permission.
+- **Proven.** `btb join` exits with 0 before the name is confirmed, so an ask, and a join, is an attempt alone. At later prompts tmb runs `btb history <name>` as that session and discards its output. The client exits with 0 there only for the session that holds the confirmed name, and only that proves it. tmb checks at most 5 times per session, each within 2 seconds. Anything else leaves the session asked and not proven, and tmb never asks it again.
+- **Shown.** `tmb session list` says for each session: not asked, asked but not proven, or proven and when. With `--json` it is the field `botob`.
+- **Edge case 1.** The client is missing, or in another version. tmb asks nothing, and looks again at the next prompt.
+- **Edge case 2.** The client hangs. tmb stops it after 2 seconds, and the turn goes on. A client that hangs on its version costs that at every prompt until the session is asked.
+- **Edge case 3.** Another session holds the name. The join fails, and the session stays not proven.
+- **Edge case 4.** The session's file cannot be read. The session counts as asked and not proven.
+
+| Host and surface | Name in BoToB |
+|---|---|
+| Claude Code, command line and desktop app | Supported, when the agent's shell command runs with the Bash sandbox off |
+| Claude Code with the Bash sandbox on | Blocked: the sandbox hides processes, so the client says the session is not live |
+| Claude Code headless (`sdk-cli`, `sdk-ts`) | Blocked: the client refuses the entry point |
+| Codex, command line and desktop app | Supported, when the agent's command may write the client's data folder |
+| Codex with its default sandbox | Expected blocked, not run: the data folder is outside the writable folders |
+| Codex `exec`, subagent and review threads | Blocked: the client refuses them |
+
+**The table's evidence is offline: simulated hosts and client 0.1.0 on macOS. No real chat has joined end to end.** [botob-client.test.ts](../../tests/integration/adapters/botob-client.test.ts) runs the installed client that way for the supported surfaces and those the client refuses. It covers neither sandbox.
+
 ## When the syncer runs
 
 **The syncer reads the remote after a session starts, when the planner reads the issues, when the dashboard reads a page's data and when a write [queues a post](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), at most once in two minutes, and never holds the work up for it. The user's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).

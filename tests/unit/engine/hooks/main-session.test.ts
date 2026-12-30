@@ -665,3 +665,40 @@ describe("a local planner session", () => {
     expect(session().amount).toEqual({ lines: [], missing: [{ model: "gpt-oss:20b", day: usedAt.slice(0, 10), why: "no_price" }] });
   });
 });
+
+describe("the optional name in BoToB", () => {
+  let clientCalls: number;
+  const client = { ready: () => (clientCalls++, true), holds: () => (clientCalls++, true) };
+  const asked = (folder: string, extra: { hostSessionId?: string; prompt?: string; runner?: string; budget?: number; updateNotice?: () => string } = {}) =>
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: "hi", botob: { client, attended: true, startNamed: false, otherHostSession: false, supportedSurface: () => true }, ...extra }).context;
+
+  beforeEach(() => {
+    clientCalls = 0;
+    writeSetting(store, HUMAN, "botob", { enabled: true });
+  });
+
+  test("is asked for in a planner's turn after the update notice, and both count against the turn's budget", () => {
+    const notice = "A newer build is ready.";
+    expect(asked(project, { updateNotice: () => notice, budget: 200 })).toBe(notice);
+    expect(clientCalls).toBe(0);
+    const told = asked(project, { updateNotice: () => notice, budget: 2_000 });
+    expect(told).toStartWith(`${notice}\n\nThe user turned on \`botob\``);
+    expect(told).toContain(`btb join tmb-${session().id.toLowerCase()}\``);
+    expect(told.length).toBeLessThanOrEqual(2_000);
+  });
+
+  test("is not asked for in a session that claimed a run or started in a task's or a review's worktree, nor of a created role", async () => {
+    const task = startTask();
+    start(task.worktree);
+    expect(asked(task.worktree)).not.toContain("btb");
+    expect(asked(task.worktree, { prompt: `task_id=${task.id}` })).not.toContain("btb");
+    expect(asked(task.worktree)).not.toContain("btb");
+    await branchToReview();
+    const { worktree } = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as { worktree: string };
+    handleEvent({ type: "session-start", projectDir: project, unattended: false, host: HOST, hostSessionId: "in-review", folder: worktree });
+    expect(asked(worktree, { hostSessionId: "in-review" })).not.toContain("btb");
+    roleCreate(store, PLANNER, { name: "tester", purpose: "Tests.", prompt: "You test.", permissions: [] });
+    expect(asked(project, { hostSessionId: "tester", runner: "tester" })).not.toContain("btb");
+    expect(clientCalls).toBe(0);
+  });
+});
