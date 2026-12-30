@@ -235,6 +235,7 @@ describe("which operand a written number states", () => {
     expect(mismatchesIn("Across 3 and 4 trials, respectively, Opus and Haiku posted rates of .71 and .74.")).toEqual([]);
     expect(mismatchesIn("Across 3 and 4 trials, respectively, Opus and Haiku posted rates.")).toEqual([]);
     expect(mismatchesIn("Across 3 and 4 trials, Opus and Haiku posted rates, respectively.")).toEqual([]);
+    expect(mismatchesIn("Opus reported .71 and .78, respectively, while Haiku led.")).toEqual([]);
   });
 
   test("a respectively sentence with unequal counts of labels and numbers labels no number", () => {

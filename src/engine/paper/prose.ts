@@ -91,12 +91,7 @@ function numberLabels(text: string, numbers: readonly InlineNumber[], spans: rea
   const respectively = RESPECTIVELY.exec(text);
   if (respectively) {
     const ordered = [...spans].sort((a, b) => a.start - b.start);
-    const firstLabel = ordered[0];
-    if (!firstLabel) return labels;
-    const earlierNumber = numbers.findLast((number) => numberEnd(number) <= firstLabel.start);
-    if (earlierNumber && clauseDelimiters(text, numbers, spans).some((at) => numberEnd(earlierNumber) <= at && at < firstLabel.start)) {
-      return labels;
-    }
+    if (ordered.length === 0) return labels;
 
     const beforeRespectively = numbers.filter((number) => numberEnd(number) <= respectively.index);
     const countStart = numbers.findIndex((number, index) => {
@@ -108,7 +103,16 @@ function numberLabels(text: string, numbers: readonly InlineNumber[], spans: rea
     const paired = beforeRespectively.length === ordered.length ? beforeRespectively
       : countStart >= 0 ? numbers.slice(0, countStart)
       : numbers;
-    if (paired.length === ordered.length) paired.forEach((number, nth) => labels.set(number, ordered[nth]!));
+    if (paired.length !== ordered.length) return labels;
+
+    const delimiters = clauseDelimiters(text, numbers, spans);
+    const crossesClause = paired.some((number, nth) => {
+      if (numberEnd(number) > ordered[nth]!.start) return false;
+      const nextLabel = ordered.find((span) => numberEnd(number) <= span.start)!;
+      const lastValue = paired.findLast((value) => numberEnd(value) <= nextLabel.start)!;
+      return delimiters.some((at) => numberEnd(lastValue) <= at && at < nextLabel.start);
+    });
+    if (!crossesClause) paired.forEach((number, nth) => labels.set(number, ordered[nth]!));
     return labels;
   }
   const delimiters = clauseDelimiters(text, numbers, spans);
