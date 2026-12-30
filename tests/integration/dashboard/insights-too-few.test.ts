@@ -136,12 +136,12 @@ test("Tokens per task draws a column per task that ended, each a link to its tas
   expect(both!.found[`${CARD} a[href^="#/tasks/"]`]).toHaveLength(2);
 });
 
-test("Escapes to CI lists the pull requests it counts, each with its link, our verdict and the failed check", () => {
+test("Escapes to CI lists the pull requests it counts, each with its link, the day of our review and the failed check, and its heading says our review had passed", () => {
   const CARD = cardAt("remote-failures");
   const [page] = render([{ hash: "#/insights/quality?days=7", texts: ["Escapes to CI"], selectors: [CARD, `${CARD} [data-escape]`, `${CARD} [data-escape] a[href^="#/pulls/"]`, `${CARD} a[href="https://github.com/o/r/runs/1"]`] }]);
-  expect(page!.found[CARD]![0]).toContain("Escapes to CI: 1 pull request");
+  expect(page!.found[CARD]![0]).toContain("Escapes to CI: 1 pull request our local review had passed");
   expect(page!.found[`${CARD} [data-escape]`]).toHaveLength(1);
-  expect(page!.found[`${CARD} [data-escape]`]![0]).toMatch(/Local review: pass/);
+  expect(page!.found[`${CARD} [data-escape]`]![0]).toMatch(/Reviewed \d{1,2} \w{3} \d{4}\. Failed: lint$/);
   expect(page!.found[`${CARD} [data-escape] a[href^="#/pulls/"]`]).toEqual(["Charts #12"]);
   expect(page!.found[`${CARD} a[href="https://github.com/o/r/runs/1"]`]).toEqual(["lint"]);
 });
