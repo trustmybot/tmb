@@ -289,67 +289,22 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 ## An optional name in BoToB
 
-**BoToB is a separate local messenger for AI agents, with a client named `btb`. With [`botob`](CONFIG.md#botob-1) on, tmb asks each main planner session that qualifies, once, to take a name there. Every message between planner sessions stays in the record and is told by tmb. One thing alone may go through BoToB, with a second key: [the wake of a request to one named session](#a-requests-wake-may-go-through-botob).** While `enabled` is off or absent, tmb never runs the client, adds no text and writes no file.
+**TMB owns every message, recipient, claim, handover and authorization decision. BoToB can wake an eligible planner.** The model never needs to run a join command. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
-- **The name.** `tmb-` and the session's id in the record, in lower case. A resume keeps it. A fork and a clear are new sessions with names of their own, and no two projects share one. It is not the session's [address](#3-every-session-has-a-name).
-- **Who qualifies.** A session for which all of this holds, and nothing of it is unknown:
-  - Someone can answer in the run, and the environment names no role that tmb started, for this session or another, and no local planner session.
-  - Its host is Claude Code or Codex, in the `planner` role.
-  - The record holds it as open, a planner's, with no parent. It claimed no run and did not start in a task's or a review's worktree.
-  - Its prompt names no agent, as one started with `--agent` does.
-  - The host's own session variable, when set, names this session, and no session variable of another supported host is set, as in a Codex session started from a Claude Code shell.
-  - It runs on a supported surface, which [its adapter judges](ADAPTERS.md#an-optional-name-in-botob).
-- **Asked.** At a prompt, when `btb` is on the PATH in a version tmb was checked with (0.1.0), tmb makes the file `.tmb/botob/<the session's record id>.json` and adds one instruction to that turn: run `btb join <name>` once. Only the hook that made the file asks, so repeated and simultaneous hooks ask once. When the text does not fit the turn, tmb neither asks nor makes the file. A refusal or a failure ends it there: no retry, no other name, no `--replace`, and no step outside a sandbox or a permission.
-- **Proven.** `btb join` exits with 0 before the name is confirmed, so an ask, and a join, is an attempt alone. At later prompts tmb runs `btb history <name>` as that session and discards its output. The client exits with 0 there only for the session that holds the confirmed name, and only that proves it. tmb checks an unproven session at most 5 times, each within 2 seconds. Anything else leaves the session asked and not proven, and tmb never asks it again. While requests go through BoToB, a proven session is checked again at each of its prompts, and these checks are not counted: a yes renews the proof, anything else clears it. A session whose proof was cleared has all 5 checks again.
-- **Shown.** `tmb session list` says for each session: not asked, asked but not proven, or proven and when. With `--json` it is the field `botob`.
-- **Edge case 1.** The client is missing, or in another version. tmb asks nothing, and looks again at the next prompt.
-- **Edge case 2.** The client hangs. tmb stops it after 2 seconds, and the turn goes on. A client that hangs on its version costs that at every prompt until the session is asked.
-- **Edge case 3.** Another session holds the name. The join fails, and the session stays not proven.
-- **Edge case 4.** The session's file cannot be read. The session counts as asked and not proven.
+After setup, a trusted [Codex lifecycle event](ADAPTERS.md#an-optional-name-in-botob) can enroll an open, user-started main planner in its exact launch directory. The native helper returns the host session, name, directory and binding reference through a private, single-use result. A later eligible hook consumes a fresh matching result. A saved binding describes the last verification. BoToB still checks the actual recipient at submission.
 
-| Host and surface | Name in BoToB |
-|---|---|
-| Claude Code, command line | Supported, when the agent's shell command runs with the Bash sandbox off. One real chat was asked in its first turn, joined, and was proven at its next prompt |
-| Claude Code, desktop app | Supported, on offline evidence, when the agent's shell command runs with the Bash sandbox off |
-| Claude Code in auto mode | Not automatic: its safety check denied `btb join` until the user allowed that command |
-| Claude Code with the Bash sandbox on | Blocked: the sandbox hides processes, so the client says the session is not live |
-| Claude Code headless (`sdk-cli`, `sdk-ts`) | Blocked: the client refuses the entry point |
-| Codex, command line and desktop app | Supported, on offline evidence, when the agent's command may write the client's data folder |
-| Codex with its default sandbox | Expected blocked, not run: the data folder is outside the writable folders |
-| Codex `exec`, subagent and review threads | Blocked: the client refuses them |
-
-**One real chat has joined end to end, on Claude Code's command line with client 0.1.0. The rest of the table's evidence is offline: simulated hosts and that client on macOS.** [botob-client.test.ts](../../tests/integration/adapters/botob-client.test.ts) runs the installed client that way for the supported surfaces and those the client refuses. It covers neither sandbox. In the real chat, auto mode refused the join, and the agent did not try again on its own, as the ask says.
+A worker, reviewer, subagent, automated launch or unknown role cannot enroll. Missing host evidence, a blocked process check or an incompatible runtime leaves the planner on ordinary TMB communication. Claude Code has no verified automatic route in this integration. An existing alias does not qualify a session.
 
 ### A request's wake may go through BoToB
 
-**With `deliver_requests` on beside `enabled`, tmb wakes the session a request names by one message through BoToB, in place of [its own wake](#7-a-message-is-saved-first-then-delivered). The message is a fixed line that says a request waits. The request itself stays in the record, and the recipient's turn gets it from tmb as always.**
+With both switches on, a directed request from a verified main planner and a human Dashboard Broadcast can use Normal service notifications. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
 
-- **Which.** The `request` action with a `to`, and nothing else: no request to all, notice, answer, hand-over, claim or end. For all of these the present wake is unchanged.
-- **Between whom.** Two different open main planner sessions of one record, both proven. The sender's own tool server must be one that someone can answer in, with no variable of a role tmb started, of a local planner session or of another host's session. tmb checks the sender's name with the client just before the request is written. It cannot check the recipient's from there, so it takes the last stored proof. When any of this does not hold, the request takes the present wake.
-- **In this order.**
-  1. The client confirms the sender's name, before any write.
-  2. One write keeps the request and its route, a row of [`message_routes`](TRAJECTORY.md#message_routes) at `sending`.
-  3. tmb reads the settings, the request and both sessions again. When something changed, as when the request was claimed meanwhile, it sends nothing.
-  4. It runs `btb send <the recipient's name>` once, as the sender's session, with the fixed line on standard input, and stops it after 5 seconds. It discards what the client prints.
-  5. It keeps the outcome. Nothing is ever sent a second time.
+1. Before committing a route, TMB checks project scope, open sessions, bindings and service availability. Recipients without a service route retain their ordinary TMB wake behavior.
+2. TMB records each selected recipient and expected binding with the message. It claims each dispatch once and sends an opaque event key and conditional targets. Request text and instructions stay in TMB.
+3. Once a route is recorded, TMB suppresses a second wake for that recipient and message. If a submission times out, a receipt lookup can resolve the uncertainty without sending again. A crash after the claim can leave a wake unconfirmed. The message remains available on the recipient's next turn.
+4. The response and thread can include `botob_delivery` for each routed recipient. A dispatch claim records intent, enqueue describes service acceptance, and delivery describes the transport receipt. Only TMB's `read_by` records who read the message.
 
-| Outcome | When | tmb's own wake |
-|---|---|---|
-| `accepted` | The client exits with 0: it took the message | None |
-| `not_sent` | The client certainly took nothing: tmb did not run it, or it could not start | As without BoToB |
-| `unknown` | Any other end, exit 1 included, which the client uses both for a refusal and for a message it saved. Also a send that a crash cut off | None, as the session may be woken already |
-
-- **Shown.** The answer to such a request, and `session_message list` with or without a thread, give the outcome in the field `botob`. Other messages have no such field. Accepted is not read: who read the request stays in `read_by`.
-- **Example.** A planner asks the idle session "Schema" for a review. The client takes the line, "Schema" starts a turn, tmb's prompt hook adds the request to it, and "Schema" claims it with `session_message`.
-- **Edge case 1.** The send is refused or hangs. The outcome is `unknown`, nobody is woken, and "Schema" hears the request at its next turn.
-- **Edge case 2.** tmb stops between the write and the send. The row stays at `sending`, shows as `unknown`, and nothing sends it later. The request is told at the recipient's next turn, once.
-- **Edge case 3.** The line arrives after the request was claimed, answered or ended. The turn has nothing new to tell, and the line changes no claim.
-- **Edge case 4.** The setting is turned off between the write and the send. Nothing is sent, and the present wake follows.
-- **Limit: delivery is not known.** Client 0.1.0 gives a message's id only in its text for people, which tmb does not read. So tmb keeps no id, and never says that a message was delivered.
-- **Limit: a message may come late.** tmb sets no deadline, so the client's own of 24 hours holds.
-- **Limit: the client offers a reply of its own.** Client 0.1.0 adds a line with its own reply command to every message. The fixed line asks the agent not to answer there, and nothing enforces it.
-- **Limit: a Codex session may get a notice alone.** Client 0.1.0 gives a Codex session it reaches through Codex's queue only a notice to run `btb read`, not the fixed line itself. It repeats the notice while the message is unread, up to 5 times. This is read from the client's source, not seen in a run.
-- **Evidence.** The installed client took the line from a process below a simulated Claude Code session and handed it to another one, once. In one run with a real Claude Code chat on the command line, a message with no content, sent with `btb send` by hand, woke the idle chat. tmb's prompt hook ran in that turn, and the agent did not answer in BoToB. **Not tried yet:** a send from tmb's tool server to a live chat.
+For example, a Broadcast may reach two bound planners through the service while a third retains its ordinary route. If a binding changes before submission, the service can reject that target. TMB never redirects the wake to the new holder.
 
 ## When the syncer runs
 

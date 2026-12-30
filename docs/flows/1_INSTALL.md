@@ -187,6 +187,14 @@ flowchart TD
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
 ```
 
+### Authorize BoToB for a project
+
+With [BoToB enabled](../architecture/CONFIG.md#botob-1), run `tmb-dev update` from the project root in an interactive macOS terminal using a build that includes enrollment setup. An older updater can install the new program without asking for access. In that case run the updated command once to finish setup. Background updates and `--check` never request approval.
+
+BoToB asks the owner to approve the dedicated Codex helper for that exact directory. With request delivery enabled, a separate prompt asks to authorize the service for current and future eligible planners there. Check the directory and helper before approving. Declining the second grant can leave enrollment available without service wakes. A stored credential alone cannot prove an active grant.
+
+The [planner integration](../architecture/COMMUNICATION.md#an-optional-name-in-botob) checks the selected executable, capabilities, build identity, store schema and running server. A mismatched server or a store that needs migration blocks use. Keep the earlier build and pending work intact. Coordinate recovery with BoToB before changing a shared store. TMB never opens its database or replaces the standalone client.
+
 ### An open session looks for updates
 
 **While a session is open and in use, the installed program looks for a newer build by itself, and the update mode says what it does with one.** The look runs in a process of its own: no session waits for it, and it prints nothing.

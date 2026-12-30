@@ -2449,9 +2449,15 @@ One row per design document, so the planner finds the design whether it lives in
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
 - **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
+#### `botob_bindings` and `botob_wake_routes`
+
+Schema 78 adds two tables in TMB's own record. A rebuild preserves both. Each binding ties a TMB session to its host session, name, binding reference, canonical directory and verification time. Each [wake route](COMMUNICATION.md#a-requests-wake-may-go-through-botob) snapshots that target for a message and recipient. A Broadcast can have several rows. Each event key, scope and target name is unique.
+
+The claim time precedes any enqueue or delivery outcome. For example, a crash after claiming can leave both outcomes empty. Reading the route cannot authorize a second submission.
+
 #### `message_routes`
 
-**One row per request whose wake goes through BoToB instead of tmb's own way** ([COMMUNICATION.md](COMMUNICATION.md#a-requests-wake-may-go-through-botob)). A request with no row takes tmb's own wake. The row is written in the transaction that creates the request, before anything is sent. Like `deliveries` it is not folded from events, and a rebuild leaves it alone. The upgrade to version 77 made the table empty.
+Schema 77 recorded one legacy route per directed request. These rows preserve earlier outcomes across rebuilds. They cannot establish a current binding.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
