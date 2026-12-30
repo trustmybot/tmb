@@ -33,8 +33,12 @@ describe("a freeze from one session holds in a second", () => {
     expect(froze).toContain("Froze the project: starting a task and closing one are refused");
     expect(froze).toContain(`${runningName()} unfreeze`);
     const freeze = usingStore(openProjectStore(project, { create: false }), (store) => store.activeFreeze());
-    expect(freeze).toMatchObject({ id: expect.any(String), reason: REASON, createdBy: { kind: "human" } });
-    const { id: freezeId, createdAt } = freeze!;
+    expect(freeze).not.toBeNull();
+    const { id: freezeId, createdAt, reason, createdBy } = freeze!;
+    expect(typeof freezeId).toBe("string");
+    expect(freezeId).not.toBeEmpty();
+    expect(reason).toBe(REASON);
+    expect(createdBy.kind).toBe("human");
     expect(froze).not.toContain(freezeId);
 
     // Session "second" starts: its context names the freeze, who made it and why.
