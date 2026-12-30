@@ -29,7 +29,7 @@ const LISTED_SPAWN_NAMES = 5;
 /** The valid `task_name`s a denied spawn may use now, each with its title, or the line saying there are none. */
 function validSpawnNames(projectDir: string, hostSessionId: string | undefined): string {
   const candidates = startableSpawns(projectDir, LISTED_SPAWN_NAMES, spawnNameOf, HOST_ID, hostSessionId);
-  if (candidates.length === 0) return "No task waits for a worker and no task or feature branch waits for a review now.";
+  if (candidates.length === 0) return "No task or feature branch has a launch name available now.";
   return `Valid task_name now: ${candidates.map((candidate) => `\`${candidate.name}\` (${candidate.title})`).join("; ")}.`;
 }
 

@@ -6,7 +6,7 @@ import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
 import { docOf, IN_PROGRESS, type ReviewPick, type TaskDoc } from "./common.ts";
-import { nameSpawn, type SpawnNamer } from "./spawn-name.ts";
+import { nameSpawn, spawnNameHelp, type SpawnNamer } from "./spawn-name.ts";
 
 export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
@@ -58,6 +58,7 @@ export type TaskBrief = {
   startLine: string;
   /** The `task_name` to spawn the worker with, on a host that names a start by it; absent on any other. */
   spawnName?: string;
+  spawnNameHelp?: string;
   /** The command that starts the worker on another host, in place of a subagent; absent when the worker is the caller's own subagent. */
   startOn?: StartOn;
   /** Why the task was abandoned; null unless it is. */
@@ -189,7 +190,7 @@ export function withWorkerStart(store: Store, brief: TaskBrief, spawnName: Spawn
   if (hostStart !== null) return { ...brief, startOn: hostStart(brief.startLine, brief.worktree) };
   if (spawnName === undefined) return brief;
   const name = nameSpawn(store, spawnName, { kind: "task", id: brief.id, title: brief.title });
-  return name === undefined ? brief : { ...brief, spawnName: name };
+  return name === undefined ? { ...brief, spawnNameHelp: spawnNameHelp("task") } : { ...brief, spawnName: name };
 }
 
 export function briefOf(store: Store, task: Task, projectDir: string | null, tmbCommand?: readonly string[]): TaskBrief {

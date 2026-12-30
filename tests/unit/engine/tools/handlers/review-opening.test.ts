@@ -218,6 +218,7 @@ describe("opening a review", () => {
     expect(reading.spawnName).toBe("feat_goal");
     const early = await brief(reviewer());
     const opened = await open("standard");
+    expect(opened.spawnName).toBe("feat_goal");
     const read = await brief(reviewer());
     expect(read.worktree).toBe(opened.worktree);
     store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id, spawnName: opened.spawnName });

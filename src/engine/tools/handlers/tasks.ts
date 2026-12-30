@@ -26,6 +26,7 @@ import { moveIssues } from "./issue-status.ts";
 import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, requireInProgressToClose, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
+import { saveSpawnAlias } from "./spawn-name.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
 import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
 import { reworkMove } from "./rework-cause.ts";
@@ -298,8 +299,18 @@ export class TaskService {
   }
 
   brief(input: unknown): TaskBrief {
-    const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return withWorkerStart(this.store, briefOf(this.store, requireTask(this.store, id), this.projectDir(), this.context?.tmbCommand), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand, this.context?.localSession));
+    const { store, actor } = this;
+    const { id, spawn_alias } = validateInput<{ id: string; spawn_alias?: string }>("task_brief", taskBriefSchema, input);
+    const task = requireTask(store, id);
+    const brief = briefOf(store, task, this.projectDir(), this.context?.tmbCommand);
+    const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
+    if (spawn_alias !== undefined) {
+      if (task.state !== IN_PROGRESS || brief.worktree === null || task.kind === "docs" || hostStart !== null) {
+        throw new HandlerError("refused", "spawn_alias applies to a task ready for a local worker launch");
+      }
+      saveSpawnAlias(store, actor, this.context?.spawnName, { kind: "task", id: task.id, title: task.title }, spawn_alias);
+    }
+    return withWorkerStart(store, brief, this.context?.spawnName, hostStart);
   }
 
   list(input: unknown): TaskSummary[] {

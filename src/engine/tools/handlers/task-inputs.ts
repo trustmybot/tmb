@@ -4,6 +4,7 @@ import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROV
 import { REWORK_CAUSES } from "../../record/index.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
+import { SPAWN_ALIAS_FIELD } from "./spawn-name.ts";
 import type { CriterionMark } from "./task-checklist.ts";
 
 /** Who writes a task: a worker writes code, the planner writes docs. The planner names it at start. */
@@ -122,7 +123,7 @@ export type AreaWarning = { area: string; feature: string; message: string };
 
 export const taskBriefSchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The task's id.", pattern: RECORD_ID } },
+  properties: { id: { type: "string", description: "The task's id.", pattern: RECORD_ID }, spawn_alias: SPAWN_ALIAS_FIELD },
   required: ["id"],
   additionalProperties: false,
 };

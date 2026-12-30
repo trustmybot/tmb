@@ -300,6 +300,9 @@ export class Store {
   firstEntryAt(): string | null { return this.log.firstEntryAt(); }
   outsideEvents(afterId: string, kinds: readonly RecordKind[]): StoredEvent[] { return this.log.outsideEvents(afterId, kinds); }
   workTitleEvents(): StoredEvent[] { return this.log.workTitleEvents(); }
+  setSpawnAlias(actor: Actor, kind: "task" | "feature", id: string, alias: string): void {
+    this.log.update(actor, kind, id, { spawn_alias: alias });
+  }
   createdRecordIds(kind: RecordKind): string[] { return this.log.createdRecordIds(kind); }
   eventsById(ids: readonly string[]): StoredEvent[] { return this.log.eventsById(ids); }
   newestEventId(): string | null { return this.log.newestEventId(); }

@@ -192,7 +192,11 @@ const normalizedSpawnTitle = (title: string): string => title.normalize("NFKD").
 
 export function spawnNameOf(title: string, suffix = ""): string {
   const normalized = normalizedSpawnTitle(title);
-  return normalized.slice(0, MAX_TITLE_NAME - suffix.length).replace(/_$/u, "") + suffix;
+  const firstLetter = normalized.search(/[a-z]/u);
+  if (firstLetter < 0) return "";
+  const limit = MAX_TITLE_NAME - suffix.length;
+  const start = firstLetter < limit ? 0 : firstLetter;
+  return normalized.slice(start, start + limit).replace(/_$/u, "") + suffix;
 }
 
 export function legacySpawnTarget(store: Store, kind: SpawnNameKind, name: string): SpawnCandidate | null {
@@ -240,7 +244,7 @@ export const ASK_USER_NOTE =
   "Claim no card; no Plan mode.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
-export const SPAWN_DENY_NOTE = "In Codex, copy the titled `spawnName` from the brief into `task_name`.";
+export const SPAWN_DENY_NOTE = "In Codex, copy the titled `spawnName` from the brief into `task_name`. If the title has no readable name, the planner calls `task_brief` or `feature_brief` with `spawn_alias`.";
 
 /**
  * `codex exec`, one prompt run to its end (`codex exec --help`, 0.179.0), with the sandbox each role runs

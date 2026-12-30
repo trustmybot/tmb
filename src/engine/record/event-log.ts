@@ -185,7 +185,9 @@ export class EventLog {
   workTitleEvents(): StoredEvent[] {
     return this.toNamedEvents(this.db.query(
       `SELECT * FROM events WHERE (record_kind = 'task' AND type IN ('created', 'updated') AND json_type(data, '$.title') = 'text')
-        OR (record_kind = 'feature' AND type = 'created') ORDER BY id`,
+        OR (record_kind = 'feature' AND type = 'created')
+        OR (record_kind IN ('task', 'feature') AND type = 'updated' AND json_type(data, '$.spawn_alias') = 'text')
+        ORDER BY id`,
     ).all() as EventRow[]);
   }
 

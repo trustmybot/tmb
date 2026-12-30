@@ -1049,7 +1049,7 @@ describe("a subagent's start", () => {
     adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name), RUN);
     const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "worker", message: CIPHER }), RUN) as { stderr: string };
     expect(reply.stderr).not.toContain(taskName(task));
-    expect(reply.stderr).toContain("No task waits for a worker");
+    expect(reply.stderr).toContain("No task or feature branch has a launch name available now");
   });
 
   test("a denied spawn lists at most five names", () => {
@@ -1094,6 +1094,26 @@ describe("a subagent's start", () => {
     withStore((store) => store.updateFeature(PLANNER, feature, { state: "abandoned" }, { reason: "closed work" }));
     const denied = adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: "feat_x__attempt_2", message: CIPHER }), RUN);
     expect(denied).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("feat/x") });
+  });
+
+  test("uses stored aliases to route all-non-Latin work and a retry", () => {
+    const worktree = path.join(project, ".tmb", "worktrees", "non-latin");
+    mkdirSync(worktree, { recursive: true });
+    const { task, feature } = withStore((store) => {
+      const issueId = store.createIssue(PLANNER, { title: "登录" });
+      const task = store.appendTask(PLANNER, { issueId, title: "修复登录", state: "in_progress", worktree, spec: "{}" });
+      const feature = store.createFeature(PLANNER, { name: "修复登录", baseBranch: "main", baseCommit: "0".repeat(40) });
+      store.setSpawnAlias(PLANNER, "task", task, "Fix login");
+      store.setSpawnAlias(PLANNER, "feature", feature, "Fix login");
+      return { task, feature };
+    });
+    const start = (role: string, name: string) => adapter.answerHook("pre-tool-use", spawn({ agent_type: role, task_name: name, message: CIPHER }), RUN);
+    expect(start("reviewer", "fix_login")).toMatchObject({ exitCode: 2 });
+    expect(start("worker", "fix_login")).toBe("");
+    expect(start("reviewer", "fix_login_2")).toBe("");
+    expect(start("worker", "fix_login__attempt_2")).toBe("");
+    expect(withStore((store) => store.openRuns("worker").map(({ taskId }) => taskId))).toEqual([task]);
+    expect(withStore((store) => store.openRuns("reviewer").map(({ featureId }) => featureId))).toEqual([feature]);
   });
 
   test("rejects a renamed, wrong-role or frozen start without exposing record IDs", () => {
@@ -1176,7 +1196,7 @@ describe("two workers open in one session", () => {
     const worktree = path.join(project, ".tmb", "worktrees", "non-latin");
     mkdirSync(worktree, { recursive: true });
     const existing = withStore((store) => store.appendTask(PLANNER, {
-      issueId: store.createIssue(PLANNER, { title: "Export activity" }), title: "导出审查", state: "in_progress", worktree, spec: "{}",
+      issueId: store.createIssue(PLANNER, { title: "Export activity" }), title: "导出审查 2", state: "in_progress", worktree, spec: "{}",
     }));
     expect(taskName(existing)).toBe("export_activity");
     withStore((store) => store.updateTask(PLANNER, existing, { title: "Export review" }));
@@ -1351,6 +1371,8 @@ describe("the adapter's spawn name", () => {
     expect(adapter.spawnName("Café / menus?!")).toBe("cafe_menus");
     expect(adapter.spawnName("fix/Café")).toBe("fix_cafe");
     expect(adapter.spawnName("🚀")).toBe("");
+    expect(adapter.spawnName("修复登录 2", "_2")).toBe("");
+    expect(adapter.spawnName(`${"2".repeat(47)} A`, "_2")).toBe("a_2");
     expect(adapter.spawnName("Very long title ".repeat(12), "_2")).toMatch(/^[a-z0-9_]{1,48}_?$/u);
   });
 });
