@@ -43,6 +43,19 @@ describe("settings_get", () => {
     expect(view.detected.checks).toEqual(["cargo test"]);
   });
 
+  test("keeps explicit checks and exposes additional scripts as candidates", () => {
+    writeFileSync(path.join(project, "bun.lock"), "");
+    writeFileSync(path.join(project, "package.json"), JSON.stringify({ scripts: { test: "exit 1", "test:agent": "exit 1" } }));
+    settingsSet(store, PLANNER, { checks: ["bun run test:agent"] }, context());
+    const view = settingsGet(store, PLANNER, {}, context());
+    expect(view.settings.checks).toEqual(["bun run test:agent"]);
+    expect(view.detected.checks).toContain("bun run test");
+    expect(view.detected.checks).not.toContain("bun run test:agent");
+    expect(view.detected.check_candidates).toContainEqual({
+      command: "bun run test:agent", source: "package.json", missing_tools: [],
+    });
+  });
+
   test("shows the label list in force: tmb's default while unset, the project's once set", () => {
     const unset = settingsGet(store, PLANNER, {}, context());
     expect(unset.settings.labels).toBeNull();

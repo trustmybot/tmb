@@ -1,11 +1,10 @@
-// Suggests the checks a project already runs, from the files its stack leaves behind.
-// A suggestion only: the Human confirms or replaces it in .tmb/config.toml, or the planner with settings_set.
 import { readdirSync, readFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 import { shellQuote } from "./pre-push-hook.ts";
+import { workflowChecks, type WorkflowDirectory } from "./check-discovery-workflows.ts";
 
 /** package.json scripts offered as checks, in the order they are run. */
-const PACKAGE_SCRIPTS = ["lint", "typecheck", "test"] as const;
+const PACKAGE_SCRIPTS = ["lint", "typecheck", "test", "format:check", "fmt:check"] as const;
 
 /** Lockfiles and the tool that runs scripts for each, in order of precedence. */
 const LOCKFILE_TOOLS: readonly [lockfile: string, tool: string][] = [
@@ -17,11 +16,34 @@ const LOCKFILE_TOOLS: readonly [lockfile: string, tool: string][] = [
 ];
 
 /** Marker files and the check each stack runs, in the order they are offered after package.json's. */
-const STACK_CHECKS: readonly [markers: string[], check: string][] = [
-  [["pyproject.toml", "setup.cfg"], "pytest"],
-  [["Cargo.toml"], "cargo test"],
-  [["go.mod"], "go test ./..."],
+const STACK_CHECKS: readonly [markers: string[], test: string, candidates: string[]][] = [
+  [["pyproject.toml", "setup.cfg"], "pytest", ["ruff check .", "ruff format --check ."]],
+  [["Cargo.toml"], "cargo test", ["cargo fmt --check", "cargo clippy"]],
+  [["go.mod"], "go test ./...", ["go vet ./..."]],
 ];
+const JS_TOOLS: readonly [markers: string[], check: string][] = [
+  [["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc", ".eslintrc.json", ".eslintrc.js", ".eslintrc.yml", ".eslintrc.yaml"], "eslint ."],
+  [[".prettierrc", ".prettierrc.json", ".prettierrc.js", ".prettierrc.yml", ".prettierrc.yaml", "prettier.config.js", "prettier.config.mjs", "prettier.config.cjs"], "prettier --check ."],
+];
+
+const TOOL_INSTALLATION: Record<string, string> = {
+  bun: "Install Bun and add it to PATH.",
+  npm: "Install Node.js with npm and add npm to PATH.",
+  pnpm: "Install this project's version of pnpm and add it to PATH.",
+  yarn: "Install this project's version of Yarn and add it to PATH.",
+  pytest: "Install the project's Python test dependencies and activate its environment.",
+  ruff: "Install Ruff in the project's Python environment and activate it.",
+  cargo: "Install the Rust toolchain with rustup and add Cargo to PATH.",
+  "cargo-fmt": "Install the rustfmt component with rustup component add rustfmt.",
+  "cargo-clippy": "Install the Clippy component with rustup component add clippy.",
+  go: "Install Go and add it to PATH.",
+  eslint: "Install the project's ESLint dependency and make its executable available on PATH.",
+  prettier: "Install the project's Prettier dependency and make its executable available on PATH.",
+  make: "Install Make and add it to PATH.",
+};
+
+export type CheckCandidate = { command: string; source: string; missing_tools: { tool: string; help: string }[] };
+export type CheckDiscovery = { checks: string[]; check_candidates: CheckCandidate[] };
 
 const MAX_DEPTH = 8;
 const MAX_DIRECTORIES = 2_000;
@@ -38,7 +60,7 @@ function directoryEntries(dir: string): Dirent[] {
   }
 }
 
-function packageChecks(file: string, runner: string): string[] {
+function packageScripts(file: string): string[] {
   let manifest: unknown;
   try {
     manifest = JSON.parse(readFileSync(file, "utf8"));
@@ -47,16 +69,10 @@ function packageChecks(file: string, runner: string): string[] {
   }
   const scripts = (manifest as { scripts?: unknown } | null)?.scripts;
   if (typeof scripts !== "object" || scripts === null || Array.isArray(scripts)) return [];
-  const names = Object.entries(scripts)
-    .filter(([name, body]) => !/[^a-zA-Z0-9:._-]/.test(name) && typeof body === "string" && body.trim() !== "")
+  return Object.entries(scripts)
+    .filter(([name, body]) => /^[a-zA-Z0-9][a-zA-Z0-9:._-]*$/.test(name) && typeof body === "string" && body.trim() !== "")
     .map(([name]) => name)
     .sort();
-  return PACKAGE_SCRIPTS.flatMap((base) => {
-    const prefix = `${base}:`;
-    return names
-      .filter((name) => name === base || (name.startsWith(prefix) && name.length > prefix.length))
-      .map((name) => `${runner} run ${name}`);
-  });
 }
 
 function canVisitDirectory(entry: Dirent): boolean {
@@ -73,10 +89,35 @@ function checkInDirectory(relative: string, check: string): string {
   return `${changeDirectory} && ${check}`;
 }
 
-/** The checks suggested by manifests in the project, with root checks first. */
+/** Commands to use as defaults. Other discoveries require approval and a dry run. */
 export function detectChecks(projectDir: string): string[] {
-  const checks: string[] = [];
+  return discoverChecks(projectDir).checks;
+}
+
+/** Reads project files and looks up executables. It never starts a check or installs tools. */
+export function discoverChecks(projectDir: string, hasTool: (tool: string) => boolean = (tool) => Bun.which(tool) !== null): CheckDiscovery {
+  const checks = new Set<string>();
+  const candidates = new Map<string, CheckCandidate>();
+  const directories = new Map<string, WorkflowDirectory>();
+  const toolAvailability = new Map<string, boolean>();
   let visited = 0;
+
+  function add(relative: string, command: string, source: string, isDefault = false): void {
+    const fullCommand = checkInDirectory(relative, command);
+    if (checks.has(fullCommand) || candidates.has(fullCommand)) return;
+    const [tool, subcommand] = command.split(" ");
+    const tools = [tool!];
+    if (tool === "cargo" && (subcommand === "fmt" || subcommand === "clippy")) tools.push(`cargo-${subcommand}`);
+    const missing_tools = tools.filter((name) => {
+      if (!toolAvailability.has(name)) toolAvailability.set(name, hasTool(name));
+      return !toolAvailability.get(name);
+    }).map((name) => ({ tool: name, help: TOOL_INSTALLATION[name]! }));
+    if (isDefault && relative === "" && missing_tools.length === 0) {
+      checks.add(fullCommand);
+    } else {
+      candidates.set(fullCommand, { command: fullCommand, source, missing_tools });
+    }
+  }
 
   function visit(relative: string, depth: number, inheritedRunner: string): void {
     visited++;
@@ -86,19 +127,48 @@ export function detectChecks(projectDir: string): string[] {
 
     const files = new Set(entries.filter((entry) => entry.isFile()).map(({ name }) => name));
     const runner = LOCKFILE_TOOLS.find(([lockfile]) => files.has(lockfile))?.[1] ?? inheritedRunner;
-    const localChecks = files.has("package.json") ? packageChecks(path.join(dir, "package.json"), runner) : [];
-    for (const [markers, check] of STACK_CHECKS) {
-      if (markers.some((marker) => files.has(marker))) localChecks.push(check);
+    const scripts = files.has("package.json") ? packageScripts(path.join(dir, "package.json")) : [];
+    const checkScripts = new Set<string>();
+    directories.set(relative, { files, scripts: checkScripts });
+    for (const base of PACKAGE_SCRIPTS) {
+      for (const name of scripts) {
+        if (name !== base && !(name.startsWith(`${base}:`) && name.length > base.length + 1)) continue;
+        checkScripts.add(name);
+        add(relative, `${runner} run ${name}`, path.join(relative, "package.json"), name === "test" || name === "typecheck");
+      }
     }
-    for (const check of localChecks) checks.push(checkInDirectory(relative, check));
+    for (const [markers, test, extras] of STACK_CHECKS) {
+      const marker = markers.find((name) => files.has(name));
+      if (marker === undefined) continue;
+      const source = path.join(relative, marker);
+      add(relative, test, source, true);
+      for (const command of extras) add(relative, command, source);
+    }
+    for (const [markers, check] of JS_TOOLS) {
+      const marker = markers.find((name) => files.has(name));
+      if (marker !== undefined) add(relative, check, path.join(relative, marker));
+    }
 
     if (depth >= MAX_DEPTH) return;
-    const directories = entries.filter(canVisitDirectory).map(({ name }) => name).sort();
-    for (const name of directories) {
+    const children = entries.filter(canVisitDirectory).map(({ name }) => name).sort();
+    for (const name of children) {
       if (visited >= MAX_DIRECTORIES) break;
       visit(path.join(relative, name), depth + 1, runner);
     }
   }
+
   visit("", 0, "npm");
-  return checks;
+  const github = directoryEntries(projectDir).find((entry) => entry.name === ".github" && entry.isDirectory());
+  const workflows = github === undefined ? undefined : directoryEntries(path.join(projectDir, ".github"))
+    .find((entry) => entry.name === "workflows" && entry.isDirectory());
+  if (workflows !== undefined) {
+    const folder = ".github/workflows";
+    const files = directoryEntries(path.join(projectDir, folder))
+      .filter((entry) => entry.isFile() && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ya?ml$/.test(entry.name))
+      .map(({ name }) => `${folder}/${name}`).sort();
+    for (const { relative, command, source } of workflowChecks(projectDir, files, directories)) {
+      add(relative, command, source);
+    }
+  }
+  return { checks: [...checks], check_candidates: [...candidates.values()] };
 }

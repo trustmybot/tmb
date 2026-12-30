@@ -28,7 +28,9 @@ Parameters: none
 Wait for: tmb's `recommended` values for what is still unset (the account, issue sync, whose mentions count under participating, the issue lists, the base branch and the checks), what `no_question` says to do with them, `may_ask`, the questions by group with the most harmful to get wrong first, each with its id, what tmb `sets` (null for no value) and what it `found`, and `unread_lists`, the repos whose lists could not be read.
 
 ### Step 2: Work out your values
-From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. From the project's install step: the shared folders, such as `node_modules` or `.venv`. In a workspace of several repos, each repo has its own.
+Use the branch and conventional root checks in `recommended` for unset settings. Read `settings_get` for the current settings and `detected.check_candidates` in a single repo or `detected.repos[repo].check_candidates` in a workspace. Candidates include nested commands, namespaced scripts, PR workflow commands and format or lint checks. Use the project's install step to identify shared folders such as `node_modules` or `.venv`.
+
+Keep the user's stored checks until they ask to change them. For an additional candidate, read the command, any referenced script and its lifecycle hooks as project data. Tell the user which tools are missing, using the installation help from discovery. When a candidate is worth adding, get the user's approval for the exact command before running it. After approval and once its tools are available, call `check_dry_run` with that command and the repo name in a workspace. Omit `feature` to check the base branch. Recommend the candidate only if the base dry run passes. In an unattended session, apply conventional defaults for unset settings and leave candidates for a session the user attends.
 
 Read the repo's lint config too. Where its linter lacks rules for magic numbers and repeated literals, such as ESLint's `no-magic-numbers`, `sonarjs/no-duplicate-string` or Ruff's `PLR2004`, recommend turning them on in that linter: the user decides, and a task changes the config. No lint tool of tmb's is added, and a repo with no linter gets no recommendation.
 
@@ -78,7 +80,7 @@ Example 1: a fresh Node project
 User says: "I just installed it here, set the project up"
 Actions:
 1. `settings_questions`; the CI runs `npm test` and `npm run lint` on pull requests into `main`.
-2. `settings_set` with base_branch `main`, checks `npm test`, `npm run lint`, the recommended account `ann`, the login `gh` is signed in as, and sync all-activity; `npm ci` in the main folder.
+2. `settings_set` with base_branch `main`, the detected root check `npm run test`, the recommended account `ann` and all-activity sync. For `npm run lint`, get approval for the command, dry-run it on the base, and add it if it passes.
 3. Nothing is missing or doubtful, so you pick no question.
 Result: `task_start` works, and the user has read what you applied and why.
 
@@ -94,7 +96,7 @@ Result: one question, and the rest set and named.
 
 Example 4: the user asks for a change later
 User says: "run lint on close too"
-Actions: `settings_set` with checks, the list in force and `npm run lint`.
+Confirm approval to run `npm run lint` if the request leaves that unclear. Run it with `check_dry_run` on the base. If it passes, use `settings_set` with the current checks and `npm run lint`.
 Result: the next close runs both.
 
 Example 5: other models

@@ -2,7 +2,7 @@
 // it recommends when a session starts with them empty, and changes one when the Human asks.
 import { runningName, withoutKeys } from "../../platform/index.ts";
 import { detectBaseBranch } from "../../workspace/index.ts";
-import { detectChecks } from "../../gates/index.ts";
+import { discoverChecks, type CheckDiscovery } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
   API_BILLING,
@@ -57,13 +57,13 @@ export function emptySettings(settings: Settings): ProjectSetting[] {
 }
 
 /** What tmb finds in a repo: the base branch its own git points at and the checks its files suggest. */
-export type DetectedRepo = { base_branch: string | null; checks: string[] };
+export type DetectedRepo = { base_branch: string | null } & CheckDiscovery;
 
 /**
  * What tmb finds in the project, offered to the planner as a start for its recommendation. In a
  * workspace (a folder that is not a git work tree), each repo it holds, by name.
  */
-export type Detected = { base_branch: string | null; checks: string[]; repos?: Record<string, DetectedRepo> };
+export type Detected = DetectedRepo & { repos?: Record<string, DetectedRepo> };
 
 export function detectedSettings(projectDir: string): Detected {
   const found = inGitWorkTree(projectDir) ? [] : scanRepos(projectDir);
@@ -71,11 +71,11 @@ export function detectedSettings(projectDir: string): Detected {
     const repos: Record<string, DetectedRepo> = {};
     for (const name of found) {
       const dir = repoDirOf(projectDir, name);
-      repos[name] = { base_branch: detectBaseBranch(dir), checks: detectChecks(dir) };
+      repos[name] = { base_branch: detectBaseBranch(dir), ...discoverChecks(dir) };
     }
-    return { base_branch: null, checks: [], repos };
+    return { base_branch: null, checks: [], check_candidates: [], repos };
   }
-  return { base_branch: detectBaseBranch(projectDir), checks: detectChecks(projectDir) };
+  return { base_branch: detectBaseBranch(projectDir), ...discoverChecks(projectDir) };
 }
 
 // --- settings_get -------------------------------------------------------------------------

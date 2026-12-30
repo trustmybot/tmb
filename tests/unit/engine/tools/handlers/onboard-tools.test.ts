@@ -62,12 +62,23 @@ describe("settings_questions", () => {
     ]);
   });
 
+  test("leaves lint and namespaced tests out of recommendations and requests approval before a base dry run", async () => {
+    writeFileSync(path.join(project, "bun.lock"), "");
+    writeFileSync(path.join(project, "package.json"), JSON.stringify({ scripts: { lint: "exit 1", "test:prompts": "exit 1" } }));
+    const result = await onboardQuestions(store, PLANNER, {}, context());
+    expect(result.recommended.checks).not.toContain("bun run lint");
+    expect(result.recommended.checks).not.toContain("bun run test:prompts");
+    expect(result.no_question).toContain("detected.check_candidates in settings_get");
+    expect(result.no_question).toContain("Get the user's approval for the exact commands before calling check_dry_run on the base");
+    expect(readSettings(store).checks).toBeNull();
+  });
+
   test("says that the planner is to name the shared folders", async () => {
     const [workspace] = (await onboardQuestions(store, PLANNER, {}, context())).may_ask!;
     expect(workspace).toEqual({
       group: "workspace",
       questions: [
-        { id: "checks", question: "Which commands must pass before work is accepted?", sets: ["cargo test"], found: ["the project already runs it"] },
+        { id: "checks", question: "Which commands must pass before work is accepted?", sets: ["cargo test"], found: ["the project files identify a conventional root check"] },
         { id: "shared_folders", question: "Which folders should each copy of the code share?", sets: null, found: [expect.stringContaining("install step")] },
       ],
     });

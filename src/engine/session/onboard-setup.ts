@@ -62,7 +62,7 @@ function bearing(question: Question): string[] {
   const { kind } = onboardQuestionOf(question.id)!;
   const recommended = question.options.filter((option) => option.recommended);
   if (kind === "account" && recommended.length === 0) return [`gh is signed in as several logins: ${question.options.filter((option) => !option.clears && option.value !== "none").map((option) => option.value).join(", ")}`];
-  if (kind === "checks" && recommended.length === 0) return ["the project's files name no command"];
+  if (kind === "checks" && recommended.length === 0) return ["no available automatic checks were found"];
   if (kind === "shared_folders") return ["tmb detects no folder: the repo's install step says which it fills"];
   return [...new Set(recommended.flatMap((option) => option.reason ?? []))];
 }

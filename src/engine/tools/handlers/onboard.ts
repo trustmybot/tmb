@@ -180,8 +180,9 @@ function noQuestionText(empty: readonly ProjectSetting[], defaults: readonly str
   if (mentionsReason !== undefined) lines.push(`Its mentions_from is so because ${mentionsReason}.`);
   if (empty.length > 0) {
     lines.push(
-      "Change the base branch and the checks where what you read of the project says otherwise, " +
-        "and add the shared folders you name from the repo's own toolchain: the folders its install step fills, such as node_modules or .venv, as paths inside the repo. " +
+      "Use the conventional checks in recommended. For additional checks, see detected.check_candidates in settings_get. " +
+        "Get the user's approval for the exact commands before calling check_dry_run on the base, and recommend a candidate only when the dry run passes. " +
+        "Confirm the base branch and name the shared folders the repo's install step fills, such as node_modules or .venv, as paths inside the repo. " +
         "Then install the dependencies in the main folder.",
     );
   }

@@ -242,6 +242,23 @@ describe("init, on the disk", () => {
       expect(existsSync(path.join(workspace, "tools", "c", ".git", "hooks", "pre-push"))).toBe(true);
     });
 
+    test("registers only root defaults and reports additional checks without running them", async () => {
+      const repo = makeWorkspaceRepo(scratch, workspace, "candidate", "trunk");
+      writeFileSync(path.join(repo, "bun.lock"), "");
+      mkdirSync(path.join(repo, "app"), { recursive: true });
+      writeFileSync(path.join(repo, "package.json"), JSON.stringify({
+        scripts: { test: "touch executed", lint: "touch executed", "test:prompts": "touch executed", "test:agent": "touch executed", "test:container": "touch executed" },
+      }));
+      writeFileSync(path.join(repo, "app", "package.json"), JSON.stringify({ scripts: { test: "touch executed" } }));
+      await runInit(workspaceOptions());
+      const repos = withRecordOf(workspace, (record) => record.settings().repos!);
+      expect(repos.candidate?.checks).toEqual(["bun run test"]);
+      expect(repos.a?.checks).toEqual(["touch checked-in-a"]);
+      expect(initLogLines(workspace).join("\n")).toContain("5 additional check candidates for candidate");
+      expect(existsSync(path.join(repo, "executed"))).toBe(false);
+      expect(existsSync(path.join(repo, "app", "executed"))).toBe(false);
+    });
+
     test("tmb remove deletes the hook from every registered repo", async () => {
       const sink = { isTTY: false, write: () => true };
       const ports = { env: {}, stdin: { isTTY: false }, stdout: sink, stderr: sink, cwd: () => workspace, main: "/src/main.ts", execPath: process.execPath, pid: 1, ppid: 1, platform: process.platform } as unknown as ProcessPorts;

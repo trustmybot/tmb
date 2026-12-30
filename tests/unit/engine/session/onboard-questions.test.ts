@@ -78,7 +78,7 @@ describe("onboard's questionnaire", () => {
     const checks = byId("checks");
     expect(checks.kind).toBe("pick_several");
     expect(checks.options.map((option) => option.value)).toEqual(["cargo test", "none"]);
-    expect(checks.options[0]).toMatchObject({ recommended: true, reason: "the project already runs it" });
+    expect(checks.options[0]).toMatchObject({ recommended: true, reason: "the project files identify a conventional root check" });
     expect(checks.options[1]!.clears).toBe(true);
   });
 

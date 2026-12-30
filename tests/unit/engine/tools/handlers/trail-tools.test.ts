@@ -9,7 +9,7 @@ import path from "node:path";
 import { featureStart, issueCreate, OPERATIONS, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/tools/handlers/dry-run.ts";
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
-import { projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
+import { discoverChecks, projectDbPath, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Run, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
@@ -333,6 +333,23 @@ describe("check_dry_run", () => {
     expect(store.newestEventId()).toBe(eventsBefore);
     expect(extraWorktrees()).toEqual([]);
     expect(dryRunFolders()).toEqual([]);
+  });
+
+  test("reports passing and failing lint candidates only when explicitly dry-run on the base", async () => {
+    writeFileSync(path.join(project, "bun.lock"), "");
+    writeFileSync(path.join(project, "package.json"), JSON.stringify({ scripts: { "lint:pass": "echo clean", "lint:fail": "exit 3" } }));
+    git(project, "add", "bun.lock", "package.json");
+    git(project, "commit", "-qm", "Add fixture lint scripts");
+    const { checks, check_candidates } = discoverChecks(project);
+    expect(checks).toEqual([]);
+    expect(check_candidates.map(({ command }) => command)).toEqual(["bun run lint:fail", "bun run lint:pass"]);
+
+    const passed = await checkDryRun(store, PLANNER, { commands: ["bun run lint:pass"] }, context());
+    const failed = await checkDryRun(store, PLANNER, { commands: ["bun run lint:fail"] }, context());
+    expect(passed).toMatchObject({ passed: true, tip: { baseBranch: "main" } });
+    expect(failed).toMatchObject({ passed: false, tip: { baseBranch: "main" } });
+    expect(failed.results.at(-1)).toMatchObject({ command: "bun run lint:fail", status: "failed" });
+    expect(readSettings(store).checks).toEqual(["echo project check"]);
   });
 
   test("checks a feature branch's tip, runs every command after a failure, and removes its worktree", async () => {

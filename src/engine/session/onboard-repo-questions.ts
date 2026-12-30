@@ -35,11 +35,11 @@ export function baseBranchQuestion(dir: string, repo: string | null, stored: str
 }
 
 export function checksQuestion(dir: string, repo: string | null, stored: string[] | null): Question {
-  const detected = detectChecks(dir);
+  const checks = detectChecks(dir);
   const options: QuestionOption[] = (stored ?? []).map((check) => ({ value: check, label: check, detail: "Runs today", stored: true as const }));
-  for (const check of detected) {
+  for (const check of checks) {
     if (stored?.includes(check)) continue;
-    options.push({ value: check, label: check, detail: "The project's own files name it", recommended: true, reason: "the project already runs it" });
+    options.push({ value: check, label: check, detail: "A conventional check at the project root", recommended: true, reason: "the project files identify a conventional root check" });
   }
   options.push({
     value: "none",

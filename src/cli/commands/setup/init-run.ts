@@ -15,7 +15,7 @@ import {
   cleanMessageOf,
   detectBaseBranch,
   detectBaseBranchWithEvidence,
-  detectChecks,
+  discoverChecks,
   emptySettings,
   feedbackAtInit,
   gitFailure,
@@ -600,8 +600,14 @@ export class InitRun extends SetupRun {
       const detected = detectBaseBranchWithEvidence(repoDirOf(projectDir, name));
       // A scanned repo is a git work tree, so a base branch is always found; the fallback keeps the type honest.
       const base = detected?.branch ?? FALLBACK_BASE_BRANCH;
-      repos[name] = { base_branch: base, checks: detectChecks(repoDirOf(projectDir, name)) };
+      const { checks, check_candidates } = discoverChecks(repoDirOf(projectDir, name));
+      repos[name] = { base_branch: base, checks };
       out(`  Added repo ${name}: base branch ${base}, from ${detected?.from ?? "the fallback"}.`);
+      if (check_candidates.length > 0) {
+        out(`    ${check_candidates.length} additional check candidates for ${name} are available through settings_get.`);
+        const missing = new Map(check_candidates.flatMap(({ missing_tools }) => missing_tools.map(({ tool, help }) => [tool, help] as const)));
+        for (const [tool, help] of missing) out(`    Missing ${tool}. ${help}`);
+      }
     }
     // A folder that is no repo is recorded and left alone: no hook, no task, no graph.
     for (const name of scan.folders) {

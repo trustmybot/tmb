@@ -57,7 +57,7 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 **Init never waits for input, on a terminal or not. It sets up the installed hosts and preserves existing roles by default.** Use `--host <id>` to configure a single host. Two other flags affect setup. `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
 
 - **Example 1.** The user runs init in a repo. Init creates the record, wires the host, adds the push hook and has [a background process build the code graph](#when-init-builds-the-code-graph). The build installs the pinned tool of each detected language the machine has no copy of, such as the TypeScript compiler, and asks nothing: a language's own toolchain is never installed. Init names no missing tool that this build installs; one it cannot install, such as with installs off in the machine's `tools.json`, gets a line naming the fix. Its [log](#init-shows-little-and-leaves-the-rest-to-the-planner) says how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
-- **Example 2.** The folder is not a git work tree and holds repos. It becomes a multi-repo workspace: init records every top-level folder, repo or not, and finds repos up to two folders down. Here init also sets each repo's base branch and the checks found in it. Later steps never scan or guess ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
+- **Example 2.** The folder is not a git work tree and holds repos. It becomes a multi-repo workspace: init records every top-level folder, repo or not, and finds repos up to two folders down. Here init sets each repo's base branch and its available conventional root checks. Later steps never scan or guess ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
 - **Example 3.** The folder is not a git work tree and holds no repo. Init runs `git init`, and the folder is a project of one repo.
 - **Example 4.** With Claude Code and Codex installed, init configures both. Choose one for your session and follow its [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session). Running init later adds newly installed hosts.
 - **Edge case.** No supported host is installed. Init stops and changes nothing.
@@ -157,7 +157,7 @@ The models and how a host is billed are never listed. [The models are asked abou
 - **Example 1.** A new project has one `gh` login, five local models and three hosts. The plain call lays out no card. The planner sets the branch, the login, all activity, the lists and the checks, and says so.
 - **Example 2.** Origin's default is `main`, and the last pull requests merged into `dev`. The planner asks for the base branch alone.
 - **Example 3.** A workspace's repos are signed in as two logins. The planner asks which login is the user's, and sets the rest.
-- **Edge case 1.** The project's files name no check, and its CI runs `make verify`. The planner sets that and asks nothing.
+- **Edge case 1.** The project's files name no check, and its CI runs `make verify`. The planner asks for approval to run `make verify` on the base and recommends it if the dry run passes.
 - **Edge case 2.** Nobody can answer, as in an unattended run. Setup asks nothing, and the planner names each value it left open.
 - **Edge case 3.** The setting is stored. It is not listed and gets no recommendation; the user changes it by asking.
 
@@ -318,15 +318,15 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 ## The repo's checks
 
-**The checks are the commands that must pass before a task closes. tmb hardcodes no toolset: it finds a repo's checks at onboarding and stores them as a setting.**
+**The checks are the commands that must pass before a task closes. Setup finds conventional defaults and candidates, and the project stores its active checks in settings.**
 
 ```mermaid
 flowchart TD
-    A[Onboarding needs a repo's checks] --> B["Detect: read the manifests and lockfiles; run nothing"]
+    A[Onboarding needs a repo's checks] --> B["Read project files and look up executables"]
     B --> C{Who sets them?}
-    C -- "the planner, at the first session" --> D[Planner reads what it needs, applies the checks it recommends, shows them]
+    C -- "the planner, at the first session" --> D[Planner applies defaults and can propose candidates for approval]
     C -- "the user, in the config file" --> E["The user keeps, replaces or clears them in .tmb/config.toml"]
-    C -- "init, in a multi-repo workspace" --> F[Each repo gets the checks found in it]
+    C -- "init, in a multi-repo workspace" --> F[Each repo gets its available root defaults]
     D --> S[Stored as a setting, per repo in a multi-repo workspace]
     E --> S
     F --> S
@@ -336,9 +336,9 @@ flowchart TD
 
 | Rule | Example |
 |---|---|
-| **Detect runs nothing.** It reads the files a stack leaves behind, in the repo's top folder only, and suggests commands. | A package manifest has lint, typecheck and test scripts. Detect suggests them, run with the tool the lockfile names. A Python, Rust or Go project gets its usual test command. The list is in the [reference](../reference/README.md#onboarding-by-itself). |
-| **A suggestion, never the rule.** | The planner works out what it recommends from the suggestion and the project. The user confirms or replaces it. |
-| **The repo is the source of truth.** tmb suggests only commands the repo already defines. | Teammates, CI and editors enforce the same rules without tmb. |
+| **Detection reads project data.** It reads manifests, lockfiles and simple PR workflow steps and looks up executables. | With a Bun lockfile and root scripts named `test` and `lint`, the available default is `bun run test`. The lint script is a candidate. See the [reference](../reference/README.md#onboarding-by-itself) for coverage and limits. |
+| **Approve a candidate before running it.** The planner runs an approved command with `check_dry_run` on the base branch and recommends it only if the dry run passes. | A nested lint script with outdated rules stays a candidate when it fails on the base. |
+| **Missing tools come with installation help.** | When Ruff is missing, the format and lint candidates identify it and say where to install it. |
 | **A new detection never overwrites a stored list.** The checks change only when the user or the planner changes them. | A repo's stack changed. It keeps its stored checks until someone changes them. |
 | **One list per repo.** | A project of one repo has one list. In a multi-repo workspace each repo has its own, and the project-wide list is not read ([3_GIT.md](3_GIT.md#multi-repo-workspaces)). |
 | **Rules against special-cased code are recommended, not run by tmb.** The planner reads the repo's lint config. Where it lacks rules for magic numbers and repeated literals, the planner recommends turning them on in that linter, and the user decides. tmb adds no lint tool of its own ([3_TASKS.md](3_TASKS.md#guarding-against-special-cased-code)). | An ESLint repo without `no-magic-numbers` gets a recommendation to turn that rule on. The user says yes, and a task adds it to the repo's ESLint config, so the existing lint check now runs it. A repo with no linter gets no recommendation. |
