@@ -479,6 +479,18 @@ describe("the Issues list and the selected account", () => {
     expect([loaded!.empty, loaded!.emptyDescription, loaded!.emptyActions]).toEqual(["No open issues match these filters", "Filters in force: Assignee: bob.", ["Clear filters"]]);
   });
 
+  test("the author filter still selects User and planner issues and clears to the full list", async () => {
+    const rows = ISSUES.map((row, i) => ({ ...row, author: ["human", "planner", null, "human"][i] }));
+    const [all, user, planner, cleared] = await render("views/issues/IssueList.tsx", "IssueList", { rows, account: null }, "#/issues", [
+      { menu: "author", item: "User" },
+      { menu: "author", item: "planner" },
+      { menu: "author", item: "Any author" },
+    ]);
+    expect(titles(user!)).toEqual(["Issue 4", "Issue 1"]);
+    expect(titles(planner!)).toEqual(["Issue 2"]);
+    expect(titles(cleared!)).toEqual(titles(all!));
+  });
+
   test("with no account set the list is unfiltered", async () => {
     const [loaded] = await list("#/issues", [], null);
     expect([assignee(loaded!), titles(loaded!)]).toEqual([UNFILTERED, ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
