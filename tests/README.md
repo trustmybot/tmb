@@ -75,11 +75,11 @@ One more folder runs beside the layers:
 | When | Layers |
 |---|---|
 | Every standard review of a feature branch in this repo, as it opens | On the developer's machine: Lint and the Unit tests of [the modules it changes](#what-a-change-runs), by `test:changed`. A later round runs only [the tests its fix touches directly](#a-later-review-round) |
-| Every deep review of a feature branch in this repo, as it opens | On the developer's machine: what a standard review runs, then Workflow simulation, the Integration tests of the command line and those of the modules it changes, by [`test:changed --deep`](#the-deep-form) |
+| Every deep review of a feature branch in this repo, as it opens | On the developer's machine: what a standard review runs, then Workflow simulation, the Integration tests of the command line and those of the modules it changes, and the Unit tests of the engine's other parts that the change reaches, by [`test:changed --deep`](#the-deep-form) |
 | Every pull request | On Linux: the static checks and Lint |
-| Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows at the rc. |
+| Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows after the merge, or at the rc. |
 | Every push to `dev` | On Linux: the static checks and Lint |
-| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the Integration tests of the command line and those of the modules it changes, by [`test:changed --deep`](#the-deep-form). A run still going after 50 minutes is stopped, and the job summary names each test file that was stuck |
+| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the Integration tests of the command line and those of the modules it changes, and the affected Unit tests across modules, by [`test:changed --deep --after-merge`](#the-form-after-a-merge). A run still going after 50 minutes is stopped, and the job summary names each test file that was stuck |
 | Every push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | On Linux: the type check and the Unit, Integration and Workflow simulation tests that use code-graph, on its newest release ([RELEASE.md](../docs/contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)) |
 | Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
@@ -89,7 +89,7 @@ One more folder runs beside the layers:
 
 ## What a change runs
 
-**A review tests the modules a branch changes on the developer's machine, the merge queue tests them once more, and so can you: `bun run test:changed <base ref>`.** The pull request itself does not run them. A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. Without `--deep` it never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine. With both commits, `bun run test:changed <base> <tip> --report <path>`, it picks the tests from the tip's files whatever is checked out, runs those that exist there without stopping at a failure, and writes their JUnit XML report, so a checkout of either commit reports the same tests: a command for `pr_tests` ([CONFIG.md](../docs/architecture/CONFIG.md#pr_tests)). A test file that did not load is in that report once, as a failing test named `the test file did not load`, whatever bun's version.
+**A review tests the modules a branch changes on the developer's machine, the merge queue tests them once more, and so can you: `bun run test:changed <base ref>`.** The pull request itself does not run them. A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. Each folder directly under `src/engine` is a module of its own, tested by `tests/unit/engine/<part>` and the test files directly under `tests/unit/engine`, which run with any part. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. Without `--deep` it never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine. With both commits, `bun run test:changed <base> <tip> --report <path>`, it picks the tests from the tip's files whatever is checked out, runs those that exist there without stopping at a failure, and writes their JUnit XML report, so a checkout of either commit reports the same tests: a command for `pr_tests` ([CONFIG.md](../docs/architecture/CONFIG.md#pr_tests)). A test file that did not load is in that report once, as a failing test named `the test file did not load`, whatever bun's version.
 
 The table says what the command without `--deep` runs. A file that is not code is any but `.ts` and `.tsx`.
 
@@ -97,6 +97,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 |---|---|
 | Anything, or nothing | All of `tests/lint` |
 | A file in a module | Of that module's unit tests, those that import it, directly or not (`bun test --changed`), and every one that imports no file of the module, itself or through helpers under `tests/`, as such a test starts or reads its module by path |
+| A file directly under `src/engine`, or in a part of it with no tests folder | The same, with all of `src/engine` and `tests/unit/engine` as the module |
 | A shell script of a module (`.sh`, `.ps1`), which no test imports | All of that module's unit tests, with a line that says why |
 | A file under `src/dashboard` | All of `tests/unit/dashboard`, whose tests build their import paths as they run |
 | A file of a module deleted or moved | All of that module's unit tests, with a line that says why |
@@ -104,11 +105,12 @@ The table says what the command without `--deep` runs. A file that is not code i
 | `src/syncer` | Also the three tests that try every order of kept and sent changes: `pending-changes-orders`, `pending-posts-orders` and `close-random-orders` in `tests/unit/syncer`. They take minutes, so no other row selects them, not even one that runs all of `tests/unit`: only this one, a change to one of them, or to a file under `tests/` that no other unit test uses. A line names those left out. `bun test` with no file named runs them |
 | A file that is not code, in any folder but `tests/lib` | Also the unit tests of any module that name its path from the repo's top in a string, themselves or through other files under `tests/`. A leading `../` counts, and so does a path joined from several strings, with at most one middle segment a variable: `path.join(REPO_ROOT, "prompts", "roles", host, "ROLE.md")`. A comment does not. When a file under `src/` imports the changed file, the names of the values built from it count too: every export of that file, and each exported constant under `src/` built from one of those, through any number of constants. A line counts them |
 | A helper or fixture under `tests/unit` | The tests beside it |
-| A helper under `tests/lib`, changed, moved or deleted | The unit tests that use it in the modules the change touches: they import it or name its file in a string, themselves or through other files under `tests/`. When the change touches no module, those of its users that are in `tests/unit/lib`, if any. A file there that is not code counts as used with any file beside it. A line counts the users that run and those in other modules left out, which run at a version tag |
+| A helper under `tests/lib`, changed, moved or deleted | The unit tests that use it in the modules the change touches: they import it or name its file in a string, themselves or through other files under `tests/`. When the change touches no module, those of its users that are in `tests/unit/lib`, if any. A file there that is not code counts as used with any file beside it. A line counts the users that run and those in other modules left out, which run at a version tag, and after the merge when they import it |
 | A file under `tests/lib` that `bunfig.toml`'s preload uses | All of `tests/unit`, with a line that says why |
 | `package.json`, `bun.lock`, `bunfig.toml`, a tsconfig, or a file directly under `src` | All of `tests/unit`, with a line that says why |
 
-- **Example.** A change in `src/engine` runs engine unit tests only, though the CLI imports the engine.
+- **Example.** A change in `src/engine/tools` runs unit tests of `tests/unit/engine/tools` and those directly under `tests/unit/engine`. The other parts' and the CLI's, which import the tools, run in [the deep form](#the-deep-form) and [after the merge](#the-form-after-a-merge).
+- **Edge case.** A test of one part that imports only other parts of the engine still counts as one that imports its module: it runs when it imports the changed file, directly or not.
 - **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
 - **Edge case.** A docs page that no unit test names changes. The review and the merge queue run the lint tests and no unit test.
 - **Example.** A skill's text changes. A test that names `SKILLS`, which the engine builds from the skill files, is selected, though it never names the skill's path.
@@ -117,7 +119,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 
 ### A later review round
 
-**In a later round of a review, the command with both commits and without `--deep` runs only `tests/lint` and the unit tests that the fix touches directly.** tmb then names the branch's last clean commit as `<base>`, and the script can tell, since that commit is not in `origin/dev` while a first round's base is. A line says that the pick is narrow and from which commit. The merge queue runs the wide pick, the table above, on the combined result.
+**In a later round of a review, the command with both commits and without `--deep` runs only `tests/lint` and the unit tests that the fix touches directly.** tmb then names the branch's last clean commit as `<base>`, and the script can tell, since that commit is not in `origin/dev` while a first round's base is. A line says that the pick is narrow and from which commit. The merge queue runs the wide pick, the table above, on the combined result, and [the run after the merge](#the-form-after-a-merge) runs the affected unit tests across modules.
 
 | Changed since the last clean commit | Runs |
 |---|---|
@@ -131,7 +133,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 | A file that the tip holds as its merge base with `origin/dev` does, such as one that only a merge of `dev` changed | Nothing |
 | What runs all of `tests/unit` in the table above | All of `tests/unit` |
 
-- **Example.** A fix changes `src/engine/gates/pr-tests.ts`. A test that imports only `src/engine/gates/index.ts` does not run, and the merge queue runs it.
+- **Example.** A fix changes `src/engine/gates/pr-tests.ts`. A test in `tests/unit/engine/gates` that imports only `src/engine/gates/index.ts` does not run, and the merge queue runs it. Such a test of another part or module runs after the merge.
 - **Example.** A fix changes a file that no unit test imports or names. One file imports it, and two tests import that one: those two run, and not the tests of the files further out.
 - **Edge case.** `origin/dev` cannot be read, as in a clone without it. The pick is the wide one.
 - **Edge case.** The narrow run is not clean. tmb runs the same narrow command in a checkout of the base commit in `dev` too and compares the two. That comparison can refuse the branch, as for a test that fails on the tip and passed on the base. Only when it finds nothing does tmb run the wide pick, from that base, and that result decides.
@@ -148,7 +150,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 
 ### The deep form
 
-**`bun run test:changed <base> <tip> --deep --report <path>` runs the Integration tests of the changed modules, those of the command line and Workflow simulation, and nothing else.** These tests start the whole program, so imports cannot narrow them and the folder decides. It takes both commits. A deep review runs the command without `--deep` first, then this one, so no test file runs twice.
+**`bun run test:changed <base> <tip> --deep --report <path>` runs the Integration tests of the changed modules, those of the command line, Workflow simulation and the Unit tests of the engine's other parts, and nothing else.** Integration and workflow tests start the whole program, so imports cannot narrow them and the folder decides. It takes both commits. A deep review runs the command without `--deep` first, then this one, so no test file runs twice.
 
 | Changed | Runs |
 |---|---|
@@ -159,9 +161,22 @@ The table says what the command without `--deep` runs. A file that is not code i
 
 A line names the folders left out, which run at a version tag.
 
+It also runs the unit tests that the command without `--deep` would add if the engine were one module: those of its other parts that the change reaches. In [a later review round](#a-later-review-round) that command's pick is narrow, and so is what this one adds to it. A line says how many files that is.
+
 - **Example.** A change in `src/syncer` runs `tests/integration/syncer` and what always runs, and leaves out the folders of the adapters, the dashboard and the engine.
 - **Edge case.** A break in one module that only another module's Integration test sees shows at the version tag, unless a command line or workflow test sees it too.
 - **Edge case.** A change under `prompts/` adds no folder. `tests/integration/adapters` holds tests that read the shipped prompts: they run at the version tag, or when `src/adapters` changes too.
+
+### The form after a merge
+
+**`bun run test:changed <base> <tip> --deep --after-merge --report <path>` runs the deep form's integration and workflow selection, the wide unit pick for the push, and unit tests across modules that import a changed file, directly or through other files.** The wide pick and the import search use the diff from the start of the push to its final commit. Tests in other parts of the engine also qualify by the deep form's rule that treats the engine as one module. The selector reports how many unit test files each rule adds. The static checks and lint tests run in [`ci`](../.github/workflows/ci.yml).
+
+A queue build can test several changes together before `dev` receives separate squash commits. The push diff and the final commit's parent cannot establish which unit tests that build ran. The after-merge selection includes affected unit tests even if they may already have run in the queue.
+
+- **Example.** A change in `src/engine/record` selects affected tests in `tests/unit/engine/record` as well as the tools and command-line unit tests that import the changed file through their dependencies.
+- **Example.** One change edits `src/engine/tools`, then another restores it and edits `src/engine/record`. The combined queue diff can omit the tools edit. After the merge, tools unit tests that import the changed record file still run.
+- **Edge case.** A changed helper under `tests/lib` runs the unit tests of every module that import it.
+- **Edge case.** A test that builds the path it imports as it runs, as many in `tests/unit/dashboard` do, is not found by import. It runs when its own module changes, or at a version tag. The three order tests follow the [same selection rules](#what-a-change-runs) after a merge.
 
 ## Rules for every test
 

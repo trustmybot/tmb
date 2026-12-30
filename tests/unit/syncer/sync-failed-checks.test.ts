@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, FailedCheck } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { CHECK_FIELDS_ROW, FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
-import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pollGivenUp, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pollGivenUp, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 import { passedChecksOf } from "../../lib/record-rows.ts";
 

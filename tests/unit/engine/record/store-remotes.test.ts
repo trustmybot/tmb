@@ -6,7 +6,7 @@ import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../s
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, openTestStore, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
+import { dbPath, openTestStore, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

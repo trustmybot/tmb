@@ -14,7 +14,7 @@ import {
   spec,
   refusal,
   commitWork,
-} from "./tasks-fixtures.ts";
+} from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

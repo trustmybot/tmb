@@ -1,4 +1,4 @@
-import { edgeOpacity } from "../../src/dashboard/web/views/code/graphStyle.ts";
+import { edgeOpacity } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 
 /** The opacity of `sharing` edges overlaid, each drawn at edgeOpacity(sharing). */
 export function bundleOpacity(sharing: number): number {

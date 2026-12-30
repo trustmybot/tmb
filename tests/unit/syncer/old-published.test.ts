@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Folder } from "../../../src/syncer/index.ts";
 import { writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { openRecord } from "../../lib/record.ts";
-import { changes } from "./sync-fixtures.ts";
+import { changes } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

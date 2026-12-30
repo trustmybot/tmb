@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Database } from "bun:sqlite";
 import { failedChecksOfTask, type LinkedTask, pageFailedCheckWork, type Store } from "../../../../src/engine/record/index.ts";
 import type { LinkCandidate, TaskLinkCandidate } from "../../../../src/engine/record/pull-request-links.ts";
-import { dbPath, openTestStore, PLANNER, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, openTestStore, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

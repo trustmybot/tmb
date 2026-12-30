@@ -5,12 +5,12 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { DEFAULT_LABEL_LIST, keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
-import { emptyRepo } from "../../../lib/project.ts";
-import { LOGINS, olderSessionQuestions, severalLogins, type Shown, signedIn as signedInTo } from "../../../lib/setup-questions.ts";
-import { configFilePath, registerHostModels } from "../../../../src/engine/workspace/index.ts";
-import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, questionUi, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
+import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
+import { DEFAULT_LABEL_LIST, keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../../src/engine/index.ts";
+import { emptyRepo } from "../../../../lib/project.ts";
+import { LOGINS, olderSessionQuestions, severalLogins, type Shown, signedIn as signedInTo } from "../../../../lib/setup-questions.ts";
+import { configFilePath, registerHostModels } from "../../../../../src/engine/workspace/index.ts";
+import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, questionUi, refusal, setUpEachTest, store, WORKER } from "../../../../lib/onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -182,7 +182,7 @@ describe("settings_questions", () => {
     const DEFAULTS = [/account/i, /issue sync/i, /whose mentions count/i, /issue lists/i];
     /** The one line of a doc that holds `mark`. */
     const line = (file: string, mark: string): string => {
-      const found = readFileSync(path.resolve(import.meta.dir, "../../../..", file), "utf8").split("\n").filter((each) => each.includes(mark));
+      const found = readFileSync(path.resolve(import.meta.dir, "../../../../..", file), "utf8").split("\n").filter((each) => each.includes(mark));
       expect(found, `${file}: ${mark}`).toHaveLength(1);
       return found[0]!;
     };

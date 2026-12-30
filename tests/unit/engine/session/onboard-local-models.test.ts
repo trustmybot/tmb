@@ -6,7 +6,7 @@ import { olderSessionQuestions, type Shown } from "../../../lib/setup-questions.
 import { hostStartPlan, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { hostStartOf } from "../../../../src/engine/tools/handlers/start-on.ts";
 import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE, MAX_EXCLUDED_NAMED, type OnboardInputs, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
-import { ADVICE, context, HUMAN, PLANNER, project, questionUi, setUpEachTest, store } from "./onboard-fixtures.ts";
+import { ADVICE, context, HUMAN, PLANNER, project, questionUi, setUpEachTest, store } from "../../../lib/onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

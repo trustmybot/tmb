@@ -4,15 +4,15 @@ import { afterEach, beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureStart, issueCreate, OPERATIONS, taskList, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
-import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { writeSetting } from "../../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { git } from "../../../../lib/git.ts";
-import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
-import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { featureStart, issueCreate, OPERATIONS, taskList, toolCatalog } from "../../src/engine/tools/handlers/index.ts";
+import type { FeatureBrief } from "../../src/engine/tools/handlers/review-inputs.ts";
+import { writeSetting } from "../../src/engine/index.ts";
+import type { Actor, Store } from "../../src/engine/record/index.ts";
+import { git } from "./git.ts";
+import { gitRepo, OWN_IDENTITY } from "./project.ts";
+import { openCopiedProjectStore } from "./record.ts";
 
-export { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
+export { refusal, asyncRefusal } from "./refusal.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };

@@ -859,7 +859,7 @@ process.exit(first ? 1 : status!);
         expect(run).toMatchObject({ code: 0, ran: ["a", "direct", "lint", "named"] });
         const lines = run.output.split("\n").filter((line) => line.startsWith(NARROW));
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(/narrow pick: [0-9a-f]{40} is not in origin\/dev.*The merge queue runs the rest\./);
+        expect(lines[0]).toMatch(/narrow pick: [0-9a-f]{40} is not in origin\/dev.*The merge queue runs all those of the changed modules and engine parts, and the run after a merge runs the affected unit tests across modules\./);
       });
 
       test.each<[string, () => void]>([
@@ -1164,12 +1164,174 @@ process.exit(first ? 1 : status!);
       });
     });
 
+    describe("in the engine, whose folders are modules of their own", () => {
+      /** Part record, which part tools imports, which module cli imports; a part with no tests, and one test beside the parts. */
+      function parts(): void {
+        write("src/engine/index.ts", `export { call } from "./tools/call.ts";\n`);
+        write("src/engine/record/store.ts", "export const store = 1;\n");
+        write("src/engine/record/alone.ts", "export const alone = 1;\n");
+        write("src/engine/tools/call.ts", `import { store } from "../record/store.ts";\nexport const call = store;\n`);
+        write("src/engine/explain/text.ts", "export const text = 1;\n");
+        write("src/cli/main.ts", `import { call } from "../engine/index.ts";\nexport const main = call;\n`);
+        write("tests/unit/engine/explain/notes.md", "no test here\n");
+        const engine = (test: string, name: string, file: string, value: string) => stub(`tests/unit/engine/${test}.test.ts`, name, `import { ${value} } from "${"../".repeat(test.split("/").length + 2)}src/engine/${file}.ts";`, `${value};`);
+        engine("record/store", "record", "record/store", "store");
+        engine("record/alone", "record-alone", "record/alone", "alone");
+        engine("tools/call", "tools", "tools/call", "call");
+        engine("tools/entry", "tools-entry", "index", "call");
+        engine("beside", "beside", "record/alone", "alone");
+        stub("tests/unit/engine/record/by-path.test.ts", "record-by-path");
+        stub("tests/unit/engine/tools/by-path.test.ts", "tools-by-path");
+        stub("tests/unit/engine/tools/helped.test.ts", "tools-helped", `import { text } from "../../../../src/engine/explain/text.ts";\nimport { helper } from "../../../lib/helper.ts";`, "text; helper;");
+        stub("tests/unit/engine/record/helped.test.ts", "record-helped", `import { alone } from "../../../../src/engine/record/alone.ts";\nimport { helper } from "../../../lib/helper.ts";`, "alone; helper;");
+        stub("tests/unit/cli/main.test.ts", "cli-unit", `import { main } from "../../../src/cli/main.ts";`, "main;");
+        stub("tests/unit/cli/other.test.ts", "cli-other");
+        stub("tests/unit/cli/helped.test.ts", "cli-helped", `import { helper } from "../../lib/helper.ts";`, "helper;");
+      }
+      const edit = (file: string) => write(file, `${readFileSync(path.join(repo, file), "utf8")}// changed\n`);
+      const editStore = () => edit("src/engine/record/store.ts");
+      const editCall = () => edit("src/engine/tools/call.ts");
+      const DEEP = ["integration", "workflow"];
+      const TOOLS = ["beside", "lint", "tools", "tools-by-path", "tools-entry"];
+      const RECORD = ["beside", "lint", "record", "record-by-path"];
+
+      function picked(change: () => void, ...flags: string[]) {
+        const { tip } = compared(change, parts, { flags });
+        return { ran: tip.tests!.map((key) => key.split(" > ")[1]!).sort(), output: tip.output };
+      }
+
+      test.each<[string, () => void, string[]]>([
+        ["one file of a part: that part and the tests beside the parts", editCall, TOOLS],
+        ["a part that another imports: that part, not the other", editStore, RECORD],
+        ["a deleted file of a part: all of that part", () => rmSync(path.join(repo, "src/engine/record/alone.ts")), ["lint", "record", "record-by-path"]],
+        ["a file directly under src/engine: the whole engine", () => edit("src/engine/index.ts"), ["lint", "record-by-path", "tools-by-path", "tools-entry"]],
+        ["a part with no tests: the whole engine", () => edit("src/engine/explain/text.ts"), ["lint", "record-by-path", "tools-by-path", "tools-helped"]],
+        ["a shared helper and a part: its users in that part", () => (editCall(), edit("tests/lib/helper.ts")), [...TOOLS, "tools-helped"].sort()],
+        ["a part and a file directly under src/engine: each test once", () => (editCall(), edit("src/engine/index.ts")), ["beside", "lint", "record-by-path", "tools", "tools-by-path", "tools-entry"]],
+      ])("the first pick runs, for %s", (_what, change, ran) => {
+        // Each run sorts what bun printed, so a test that ran twice stands twice.
+        const working = changed(() => {
+          parts();
+          git(repo, "add", "-A");
+          git(repo, "commit", "-qm", "parts");
+          change();
+        }, "HEAD");
+        expect(working.ran).toEqual(ran);
+        const between = picked(change);
+        expect(between.ran.filter((name) => !name.includes("did not load"))).toEqual(ran);
+      });
+
+      test("a part whose file was deleted runs once beside the whole engine", () => {
+        const run = changed(() => {
+          parts();
+          write("src/engine/tools/old.ts", "export const old = 1;\n");
+          git(repo, "add", "-A");
+          git(repo, "commit", "-qm", "parts");
+          rmSync(path.join(repo, "src/engine/tools/old.ts"));
+          edit("src/engine/index.ts");
+        }, "HEAD");
+        expect(run.ran).toEqual(["beside", "lint", "record-by-path", "tools", "tools-by-path", "tools-entry", "tools-helped"]);
+      });
+
+      test("--deep adds the engine's other parts that the change reaches, none of the first pick and no other module's, and counts them", () => {
+        const { ran, output } = picked(editStore, "--deep");
+        expect(ran).toEqual([...DEEP, "tools", "tools-by-path", "tools-entry"].sort());
+        expect(output).toContain("the other parts of src/engine that the change reaches add 3 unit test files.");
+        expect(output).not.toContain("the other modules");
+      });
+
+      test("--deep adds the other parts' tests of a deleted file, and their users of a changed helper", () => {
+        const { ran } = picked(() => (rmSync(path.join(repo, "src/engine/tools/call.ts")), edit("tests/lib/helper.ts")), "--deep");
+        expect(ran).toEqual([...DEEP, "record", "record-alone", "record-by-path", "record-helped"].sort());
+      });
+
+      test("--after-merge runs affected unit tests across modules and counts what it adds", () => {
+        const { ran, output } = picked(editStore, "--deep", "--after-merge");
+        expect(ran).toEqual([...DEEP, "beside", "cli-unit", "record", "record-by-path", "tools", "tools-by-path", "tools-entry"].sort());
+        expect(output).toContain("the other parts of src/engine that the change reaches add 3 unit test files.");
+        expect(output).toContain("the wide pick adds 3 unit test files after the merge");
+        expect(output).toContain("transitive imports add 1 more unit test files.");
+      });
+
+      test("--after-merge runs affected tests for both changes in a single push", () => {
+        const twoMerges = () => {
+          editCall();
+          git(repo, "commit", "-qam", "tools");
+          editStore();
+        };
+        const { ran, output } = picked(twoMerges, "--deep", "--after-merge");
+        expect(ran).toEqual([...DEEP, "beside", "cli-unit", "record", "record-by-path", "tools", "tools-by-path", "tools-entry"].sort());
+        expect(output).toContain("the wide pick adds 6 unit test files after the merge");
+      });
+
+      test.each([false, true])("after-merge covers tools omitted by a cumulative queue build (separate pushes: %s)", (separatePushes) => {
+        const restoreToolsAndEditRecord = () => {
+          git(repo, "restore", "--source=HEAD^", "--", "src/engine/tools/call.ts");
+          editStore();
+        };
+        const addBothChanges = () => {
+          editCall();
+          git(repo, "commit", "-qam", "tools");
+          restoreToolsAndEditRecord();
+        };
+        const tools = "tests/unit/engine/tools/call.test.ts > tools";
+        const queue = compared(addBothChanges, parts).tip;
+        expect(queue.code).toBe(0);
+        expect(queue.tests!.map((key) => key.split(" > ")[1]!).sort()).toEqual(RECORD);
+        expect(queue.tests).not.toContain(tools);
+
+        const partsThenTools = () => {
+          parts();
+          git(repo, "add", "-A");
+          git(repo, "commit", "-qm", "parts");
+          editCall();
+        };
+        const options = { flags: ["--deep", "--after-merge"] };
+        const { tip } = separatePushes
+          ? compared(restoreToolsAndEditRecord, partsThenTools, options)
+          : compared(addBothChanges, parts, options);
+        expect(tip.code).toBe(0);
+        expect(tip.tests).toContain(tools);
+      });
+
+      test("--after-merge adds the users of a changed helper in every module", () => {
+        expect(picked(() => edit("tests/lib/helper.ts"), "--deep", "--after-merge").ran).toEqual([...DEEP, "cli-helped", "record-helped", "tools-helped"].sort());
+      });
+
+      test("--after-merge leaves out order tests reached by import unless the order-test rules select them", () => {
+        const before = () => {
+          parts();
+          stub("tests/unit/syncer/pending-changes-orders.test.ts", "orders", `import { store } from "../../../src/engine/record/store.ts";`, "store;");
+        };
+        const options = { flags: ["--deep", "--after-merge"] };
+        const orders = "tests/unit/syncer/pending-changes-orders.test.ts > orders";
+        const importer = compared(editStore, before, options).tip;
+        expect(importer.code).toBe(0);
+        expect(importer.tests).not.toContain(orders);
+        const syncerChanged = compared(() => write("src/syncer/store.ts", "export {};\n"), before, options).tip;
+        expect(syncerChanged.code).toBe(0);
+        expect(syncerChanged.tests).toContain(orders);
+      });
+
+      test("a later review round's --deep adds only what its narrow pick leaves to the other parts", () => {
+        git(repo, "update-ref", "refs/remotes/origin/dev", "base");
+        try {
+          expect(picked(editStore).ran).toEqual(["lint", "record"]);
+          expect(picked(editStore, "--deep").ran).toEqual(DEEP);
+          expect(picked(editStore, "--deep", "--after-merge").ran).toEqual([...DEEP, "beside", "cli-unit", "record", "record-by-path", "tools", "tools-by-path", "tools-entry"].sort());
+        } finally {
+          git(repo, "update-ref", "-d", "refs/remotes/origin/dev");
+        }
+      });
+    });
+
     test("a report takes both commits, and an unknown option or tip is an error", () => {
       const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: "utf8" });
       for (const [args, says] of [
         [["base", "--report", "out.xml"], "--report takes both commits"],
         [["base", "main", "--report"], "--report"],
         [["base", "--deep"], "--deep takes both commits, such as: bun run test:changed <base> <tip> --deep"],
+        [["base", "main", "--after-merge"], "--after-merge goes with --deep"],
         [["base", "main", "main"], "at most two commits"],
         [["base", "no-such-ref"], "the tip ref 'no-such-ref' does not resolve"],
         [["base", "--wrong"], "--wrong"],

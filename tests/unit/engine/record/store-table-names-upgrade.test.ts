@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
-import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
+import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
 import { gateDecisionsOf, writeGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);

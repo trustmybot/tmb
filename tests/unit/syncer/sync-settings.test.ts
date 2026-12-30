@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import type { RepoPolicy, SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { type Answer, foldPullRequest, remoteIssueReader, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
 import { keepRemoteLists, keptRemoteLists } from "../../../src/syncer/index.ts";
-import { annotationsAnswer, asksAnnotations, dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { runTool, syncOf, syncRowOf, unsetSetting } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 

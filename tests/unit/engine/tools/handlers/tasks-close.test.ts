@@ -21,7 +21,7 @@ import {
   asyncRefusal,
   commitWork,
   FEATURE,
-} from "./tasks-fixtures.ts";
+} from "../../../../lib/tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 

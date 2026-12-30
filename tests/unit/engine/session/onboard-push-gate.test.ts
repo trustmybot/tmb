@@ -7,7 +7,7 @@ import { onboardAnswer, onboardQuestions, type OperationContext, settingsSet } f
 import { pushGateOffLine, readSettings, writeSetting } from "../../../../src/engine/index.ts";
 import { emptyRepo } from "../../../lib/project.ts";
 import type { Shown } from "../../../lib/setup-questions.ts";
-import { type CardLayout, context, HUMAN, PLANNER, project, questionUi, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
+import { type CardLayout, context, HUMAN, PLANNER, project, questionUi, refusal, setUpEachTest, store } from "../../../lib/onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

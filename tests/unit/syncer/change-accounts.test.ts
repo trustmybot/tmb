@@ -6,7 +6,7 @@ import { accountOfChange } from "../../../src/syncer/change-accounts.ts";
 import { ALL_BUT_TIMELINE, detailsQuery, toDetails, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type BackfillOptions, type Changes, Folder, listBackfills, readDetails, type RemoteDetails, runBackfill, syncProject } from "../../../src/syncer/index.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
-import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

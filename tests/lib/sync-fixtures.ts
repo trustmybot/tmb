@@ -4,13 +4,13 @@ import { afterEach, beforeEach } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { FailedCheck, Store, SyncRow } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, type Changes, LISTS, type Request, type SyncOptions, syncProject } from "../../../src/syncer/index.ts";
-import { readGhOutput } from "../../../src/syncer/transport.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
+import type { FailedCheck, Store, SyncRow } from "../../src/engine/index.ts";
+import { type Answer, type Ask, type Changes, LISTS, type Request, type SyncOptions, syncProject } from "../../src/syncer/index.ts";
+import { readGhOutput } from "../../src/syncer/transport.ts";
+import { openRecord, type TestRecord } from "./record.ts";
 
 export const REMOTE = "github.com/trustmybot/tmb";
-export const recorded = (name: string): string => readFileSync(join(import.meta.dir, "fixtures", `${name}.txt`), "utf8");
+export const recorded = (name: string): string => readFileSync(join(import.meta.dir, "../unit/syncer/fixtures", `${name}.txt`), "utf8");
 export const onePage = (raw: string): string => raw.replace(/^Link:.*\r\n/m, "");
 
 export let dir: string;

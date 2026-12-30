@@ -10,7 +10,7 @@ import { HookCommand } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { type Ask, FLOOR_MS, LISTENER_ROW, syncProject } from "../../../src/syncer/index.ts";
-import { everyList, onePage, recorded, type Recording, recordedAsk } from "../../unit/syncer/sync-fixtures.ts";
+import { everyList, onePage, recorded, type Recording, recordedAsk } from "../../lib/sync-fixtures.ts";
 import { usingStore } from "../../lib/record.ts";
 import { wireRoleHook } from "../../lib/wired-project.ts";
 

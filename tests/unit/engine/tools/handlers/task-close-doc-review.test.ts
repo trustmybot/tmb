@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OPERATIONS, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
-import { asyncRefusal, FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { asyncRefusal, FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 

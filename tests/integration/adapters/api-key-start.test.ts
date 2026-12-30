@@ -14,7 +14,7 @@ import { withRecordAt } from "../../lib/record.ts";
 import { hostReportOf } from "../../lib/record-rows.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { askToolServer } from "../../lib/tool-server.ts";
-import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
+import { appendOpenTask } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

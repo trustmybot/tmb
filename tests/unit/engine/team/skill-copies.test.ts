@@ -9,7 +9,7 @@ import { exactFilesHash, filesHash, placeCopies } from "../../../../src/engine/t
 import { excludeLines, git } from "../../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 import { addTestCase, skillText, writeSkillFolder } from "../../../lib/skill-folder.ts";
-import { installSkill, removeSkill } from "../../../lib/skill-yes.ts";
+import { installSkill, removeSkill } from "./skill-yes.ts";
 
 setDefaultTimeout(30_000);
 

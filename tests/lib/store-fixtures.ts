@@ -4,10 +4,10 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { EventLog } from "../../../../src/engine/record/event-log.ts";
-import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
-import { copyEmptyRecord } from "../../../lib/record.ts";
+import { EventLog } from "../../src/engine/record/event-log.ts";
+import { type Actor, type Store, openStore } from "../../src/engine/record/index.ts";
+import { PROJECTION_TABLES } from "../../src/engine/record/schema.ts";
+import { copyEmptyRecord } from "./record.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };

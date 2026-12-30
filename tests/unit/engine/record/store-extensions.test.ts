@@ -10,7 +10,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertValues } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, eventCount } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, eventCount } from "../../../lib/store-fixtures.ts";
 import { usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);

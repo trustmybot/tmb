@@ -9,7 +9,7 @@ import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { openRecord } from "../../lib/record.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { appendOpenTask } from "./task-fixtures.ts";
+import { appendOpenTask } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

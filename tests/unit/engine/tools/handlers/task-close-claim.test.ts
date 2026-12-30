@@ -12,7 +12,7 @@ import { claimClose } from "../../../../../src/engine/tools/handlers/task-close.
 import { TaskService } from "../../../../../src/engine/tools/handlers/tasks.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { asyncRefusal, commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

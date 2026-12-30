@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test }
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { type Answer, type Request, type SyncOptions, syncProject } from "../../../src/syncer/index.ts";
 import { routeOutsideChanges, runTool, takeOutsideChanges, takePendingNews, wakeForComments } from "../../lib/record.ts";
-import { IssuesStandIn } from "./issues-stand-in.ts";
-import { dir, rawPullFields, recordedAsk, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { IssuesStandIn } from "../../lib/issues-stand-in.ts";
+import { dir, rawPullFields, recordedAsk, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

@@ -1,7 +1,7 @@
 // The syncer's fold of a remote milestone whose title another milestone already has: a local row is adopted, or steps aside with any other.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Folder, type RemoteMilestone, syncProject } from "../../../src/syncer/index.ts";
-import { changes, dir, eventCount, everyList, item, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, eventCount, everyList, item, recordedAsk, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

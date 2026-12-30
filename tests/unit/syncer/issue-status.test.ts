@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Folder } from "../../../src/syncer/index.ts";
 import { statusFromGithub, toIssue } from "../../../src/syncer/github.ts";
-import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
