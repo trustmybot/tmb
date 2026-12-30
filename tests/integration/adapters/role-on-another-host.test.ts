@@ -1,6 +1,6 @@
 // A worker on another host, from the settings to the host's own command: role_hosts and role_models set, task_start
 // asked by a planner on one host, and the tmb command it answers with, which runs what the other host's real adapter builds.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
@@ -10,6 +10,7 @@ import { hostStartOf } from "../../../src/engine/tools/handlers/start-on.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
+import { useParentClimb } from "../../lib/test-flag.ts";
 import { defaultRoleModel, readSettings, resolveRoleModel, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import { hostStartPlan, hostStartToRun, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
@@ -217,77 +218,125 @@ test("a Claude Code user's gateway settings supply and validate the effective al
   }
 });
 
-test("Claude Code gateway settings match at the checkout root and from nested working directories", () => {
-  writeSettings(project, { host_roles: { "claude-code": "planner" } });
-  const pair = { model: "opus", effort: "medium" };
-  writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair] } } });
-  const { id, brief } = taskStart(store, { kind: "agent", role: "planner", host: "claude-code" }, spec(), context());
-  const request = { role: "worker", host: "claude-code", prompt: `task_id=${id}` };
-  claudeCode.setup(project, ["tmb"]);
-  const worktree = brief.worktree!;
-  const gateway = { ANTHROPIC_BASE_URL: "https://gateway.invalid", ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-4-6" };
-  writeFileSync(path.join(project, "settings.json"), JSON.stringify({ env: gateway }));
-  const writeShared = (folder: string, model: string) => {
-    const settingsDir = path.join(folder, ".claude");
+describe("Claude Code gateway settings in nested directories", () => {
+  useParentClimb();
+
+  test("a Claude Code gateway alias from a nested primary directory is validated for native starts", () => {
+    const pair = { model: "opus", effort: "medium" };
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, choices: [pair] } } } });
+    const task = openTask();
+    claudeCode.setup(project, ["tmb"]);
+
+    const nested = path.join(project, "src", "nested");
+    const settingsDir = path.join(nested, ".claude");
     mkdirSync(settingsDir, { recursive: true });
-    writeFileSync(path.join(settingsDir, "settings.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: model } }));
-  };
-  writeShared(project, "claude-sonnet-4-7");
-  writeShared(worktree, "claude-sonnet-4-8");
-  const nested = path.join(project, "src", "nested");
-  const worktreeNested = path.join(worktree, "src", "nested");
-  const unrelated = path.join(project, "unrelated-repo");
-  for (const cwd of [nested, worktreeNested, unrelated]) writeShared(cwd, "claude-opus-4-9");
-  git(unrelated, "init", "--quiet");
-  const file = path.join(project, ".claude", "settings.local.json");
-  const local = JSON.parse(readFileSync(file, "utf8"));
-  const configure = (alias: string) => writeFileSync(file, JSON.stringify({
-    ...local, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: alias },
-  }));
-  const command = () => hostStartToRun(store, project, request);
-  const native = (cwd = project) => {
+    writeFileSync(path.join(settingsDir, "settings.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-sonnet-4-7" } }));
+    const prompt = `task_id=${task}`;
     const previous = process.env.CLAUDE_PROJECT_DIR;
-    process.env.CLAUDE_PROJECT_DIR = project;
-    try {
+    const native = (primary?: string) => {
+      if (primary === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+      else process.env.CLAUDE_PROJECT_DIR = primary;
       return claudeCode.answerHook("pre-tool-use", JSON.stringify({
-        session_id: "session-1", cwd, hook_event_name: "PreToolUse",
-        tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: request.prompt },
+        session_id: "session-1", cwd: nested, hook_event_name: "PreToolUse",
+        tool_name: "Agent", tool_input: { subagent_type: "worker", prompt, model: "opus" },
       }), { unattended: false });
+    };
+    try {
+      const denied = native(nested);
+      expect(denied).toContain("claude-sonnet-4-7");
+      expect(denied).toContain("outside its allowed choices");
+      const command = hostStartToRun(store, project, { role: "worker", host: "claude-code", prompt });
+      expect(command.argv.join(" ")).toContain("--model opus --effort medium");
+      expect(native()).toBe(denied);
+      expect(store.listTaskRuns(task)).toHaveLength(0);
+      expect(native(project)).toBe("");
+      expect(store.listTaskRuns(task)[0]).toMatchObject({ requestedModel: "opus", effort: "medium" });
     } finally {
       if (previous === undefined) delete process.env.CLAUDE_PROJECT_DIR;
       else process.env.CLAUDE_PROJECT_DIR = previous;
     }
-  };
+  });
 
-  expect(() => command()).toThrow("outside its allowed choices");
-  for (const cwd of [project, nested, worktree, worktreeNested, unrelated]) {
-    expect(JSON.stringify(native(cwd))).toContain("outside its allowed choices");
-  }
+  test("Claude Code gateway settings follow the primary directory and linked checkout local precedence", () => {
+    writeSettings(project, { host_roles: { "claude-code": "planner" } });
+    const pair = { model: "opus", effort: "medium" };
+    writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair] } } });
+    const { id, brief } = taskStart(store, { kind: "agent", role: "planner", host: "claude-code" }, spec(), context());
+    const request = { role: "worker", host: "claude-code", prompt: `task_id=${id}` };
+    claudeCode.setup(project, ["tmb"]);
+    const worktree = brief.worktree!;
+    const gateway = { ANTHROPIC_BASE_URL: "https://gateway.invalid", ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-4-6" };
+    writeFileSync(path.join(project, "settings.json"), JSON.stringify({ env: gateway }));
+    const writeShared = (folder: string, model: string) => {
+      const settingsDir = path.join(folder, ".claude");
+      mkdirSync(settingsDir, { recursive: true });
+      writeFileSync(path.join(settingsDir, "settings.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: model } }));
+    };
+    writeShared(project, "claude-sonnet-4-7");
+    writeShared(worktree, "claude-sonnet-4-8");
+    const nested = path.join(project, "src", "nested");
+    const worktreeNested = path.join(worktree, "src", "nested");
+    const unrelated = path.join(project, "unrelated-repo");
+    for (const cwd of [nested, worktreeNested, unrelated]) writeShared(cwd, "claude-opus-4-9");
+    git(unrelated, "init", "--quiet");
+    const file = path.join(project, ".claude", "settings.local.json");
+    const local = JSON.parse(readFileSync(file, "utf8"));
+    const configure = (alias: string) => writeFileSync(file, JSON.stringify({
+      ...local, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: alias },
+    }));
+    const command = () => hostStartToRun(store, project, request);
+    const native = (cwd = project, primary = project) => {
+      const previous = process.env.CLAUDE_PROJECT_DIR;
+      process.env.CLAUDE_PROJECT_DIR = primary;
+      try {
+        return claudeCode.answerHook("pre-tool-use", JSON.stringify({
+          session_id: "session-1", cwd, hook_event_name: "PreToolUse",
+          tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: request.prompt },
+        }), { unattended: false });
+      } finally {
+        if (previous === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+        else process.env.CLAUDE_PROJECT_DIR = previous;
+      }
+    };
 
-  const worker = subagentRolesOf(store, "claude-code").find(({ name }) => name === "worker")!;
-  writeShared(worktree, "claude-opus-4-7");
-  expect(command().asked).toEqual({ model: "claude-opus-4-7", effort: "medium" });
-  expect(resolveRoleModel("claude-code", pair, { projectDir: path.dirname(project), folder: worktreeNested }))
-    .toEqual({ pair: { model: "claude-opus-4-7", effort: "medium" } });
-  expect(claudeCode.roleCommand(worker, request.prompt, worktreeNested, project).argv.join(" ")).toContain("--model claude-opus-4-7 --effort medium");
-  expect(claudeCode.resume.command(worker, "session-1", "continue", worktreeNested, project).argv.join(" ")).toContain("--model claude-opus-4-7 --effort medium");
+    expect(() => command()).toThrow("outside its allowed choices");
+    for (const cwd of [project, nested, worktree, worktreeNested, unrelated]) {
+      expect(JSON.stringify(native(cwd))).toContain("outside its allowed choices");
+    }
 
-  configure("claude-opus-4-8");
-  expect(command().asked).toEqual({ model: "claude-opus-4-8", effort: "medium" });
-  expect(native(worktreeNested)).toBe("");
-  expect(store.listTaskRuns(id)[0]).toMatchObject({ requestedModel: "claude-opus-4-8", effort: "medium" });
+    const worker = subagentRolesOf(store, "claude-code").find(({ name }) => name === "worker")!;
+    writeShared(worktree, "claude-opus-4-7");
+    expect(command().asked).toEqual({ model: "claude-opus-4-7", effort: "medium" });
+    expect(command().argv.join(" ")).toContain("--model claude-opus-4-7 --effort medium");
+    expect(native(worktreeNested)).toContain("claude-sonnet-4-7");
+    expect(resolveRoleModel("claude-code", pair, { projectDir: path.dirname(project), folder: worktreeNested }))
+      .toEqual({ pair: { model: "claude-opus-4-9", effort: "medium" } });
+    expect(claudeCode.roleCommand(worker, request.prompt, worktreeNested, project).argv.join(" ")).toContain("--model claude-opus-4-9 --effort medium");
+    expect(claudeCode.resume.command(worker, "session-1", "continue", worktreeNested, project).argv.join(" ")).toContain("--model claude-opus-4-9 --effort medium");
 
-  for (const alias of ["", "opus"]) {
-    configure(alias);
-    expect(() => command()).toThrow("configured Claude Code provider");
-    expect(JSON.stringify(native())).toContain("configured Claude Code provider");
-  }
+    writeFileSync(path.join(worktreeNested, ".claude", "settings.local.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-sonnet-4-9" } }));
+    const launch = () => claudeCode.roleCommand(worker, request.prompt, worktreeNested, project).argv.join(" ");
+    expect(launch()).toContain("--model claude-sonnet-4-9 --effort medium");
+    expect(native(worktreeNested, worktreeNested)).toContain("claude-sonnet-4-9");
 
-  writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair], billing: "api", max_usd: 2.5 } } });
-  const paid = command();
-  expect(paid).toMatchObject({ asked: pair, api: { maxUsd: 2.5 } });
-  const inline = JSON.parse(paid.argv[paid.argv.indexOf("--settings") + 1]!);
-  expect(inline.env).toMatchObject({ ANTHROPIC_BASE_URL: "", ANTHROPIC_DEFAULT_OPUS_MODEL: "" });
+    configure("claude-opus-4-8");
+    expect(command().asked).toEqual({ model: "claude-opus-4-8", effort: "medium" });
+    expect(launch()).toContain("--model claude-opus-4-8 --effort medium");
+    expect(native(worktreeNested, worktreeNested)).toBe("");
+    expect(store.listTaskRuns(id)[0]).toMatchObject({ requestedModel: "claude-opus-4-8", effort: "medium" });
+
+    for (const alias of ["", "opus"]) {
+      configure(alias);
+      expect(() => command()).toThrow("configured Claude Code provider");
+      expect(JSON.stringify(native())).toContain("configured Claude Code provider");
+    }
+
+    writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair], billing: "api", max_usd: 2.5 } } });
+    const paid = command();
+    expect(paid).toMatchObject({ asked: pair, api: { maxUsd: 2.5 } });
+    const inline = JSON.parse(paid.argv[paid.argv.indexOf("--settings") + 1]!);
+    expect(inline.env).toMatchObject({ ANTHROPIC_BASE_URL: "", ANTHROPIC_DEFAULT_OPUS_MODEL: "" });
+  });
 });
 
 test.skipIf(process.platform === "win32")("Antigravity starts on the installed catalog's newest compatible variant", () => {
