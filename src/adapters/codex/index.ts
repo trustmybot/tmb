@@ -3,7 +3,7 @@
 // Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, configuredRoleModel, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SESSION_MODEL, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ActivityTarget, configuredRoleModel, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, resolveRoleModel, type RoleModelPair, type SessionReading, SESSION_MODEL, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { ApiKeyRule, AskHuman, BotobVariables, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
@@ -106,6 +106,14 @@ export class CodexAdapter implements HostAdapter {
     const { model, model_reasoning_effort } = this.parts.userWide.config.settings();
     return configuredRoleModel(model, model_reasoning_effort);
   }
+  setupModelFilter(projectDir: string): ((pair: RoleModelPair) => boolean) | undefined {
+    const { model_provider } = this.parts.userWide.config.settings();
+    const provider = typeof model_provider === "string" ? model_provider : "openai";
+    const source = { projectDir };
+    if (codexModelCatalog(source)?.provider !== provider) return undefined;
+    return (pair) => "pair" in resolveRoleModel(HOST_ID, pair, source);
+  }
+
   readonly roleCommand = roleCommand;
   readonly apiKey: ApiKeyRule = {
     ...API_KEY,

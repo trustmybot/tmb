@@ -3,7 +3,7 @@
 // Then the default pairs on every host: what init writes, what onboarding asks, and what a role starts on.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { askUserQuestion, type AskUserQuestionLayout } from "../../../src/adapters/claude-code/ask-user-question.ts";
@@ -133,6 +133,65 @@ describe("the default pairs tmb init writes", () => {
     const role = subagentRolesOf(store, "codex").find(({ name }) => name === "worker")!;
     expect(adapterById("codex")!.roleCommand(role, "task_id=fixture", project, project).argv.join(" "))
       .toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
+  });
+
+  test("replaces an unavailable Codex family with a recommendation the catalog supports", async () => {
+    availableCodexModels();
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.1-astra"\nmodel_reasoning_effort = "medium"\n');
+    await init(["codex"]);
+    expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex! });
+    for (const role of subagentRolesOf(store, "codex")) {
+      expect(adapterById("codex").roleCommand(role, "task_id=fixture", project, project).argv.join(" "))
+        .toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
+    }
+  });
+
+  test("skips incompatible efforts in the Codex recommendations and fills only missing roles", async () => {
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.2-sol"\nmodel_reasoning_effort = "high"\n');
+    writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [
+      { slug: "gpt-6.2-sol", supported_reasoning_levels: [{ effort: "low" }] },
+      { slug: "gpt-6-luna", supported_reasoning_levels: [{ effort: "medium" }] },
+    ] }));
+    const worker = { model: "sol", effort: "high", choices: [{ model: "sol", effort: "high" }] };
+    writeSetting(store, { kind: "human" }, "role_models", { codex: { worker } });
+    await init(["codex"]);
+    expect(readSettings(store).role_models).toEqual({ codex: { worker, reviewer: { model: "luna", effort: "medium" } } });
+    const reviewer = subagentRolesOf(store, "codex").find(({ name }) => name === "reviewer")!;
+    expect(adapterById("codex").roleCommand(reviewer, "task_id=fixture", project, project).argv.join(" "))
+      .toContain("-m gpt-6-luna -c model_reasoning_effort=medium");
+  });
+
+  test("keeps the user's unversioned Codex preference when the catalog supports it", async () => {
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.1-astra"\nmodel_reasoning_effort = "high"\n');
+    writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [
+      { slug: "gpt-6.2-astra", supported_reasoning_levels: [{ effort: "high" }] },
+    ] }));
+    await init(["codex"]);
+    const pair = { model: "astra", effort: "high" };
+    expect(readSettings(store).role_models).toEqual({ codex: { worker: pair, reviewer: pair } });
+    const worker = subagentRolesOf(store, "codex").find(({ name }) => name === "worker")!;
+    expect(adapterById("codex").roleCommand(worker, "task_id=fixture", project, project).argv.join(" "))
+      .toContain("-m gpt-6.2-astra -c model_reasoning_effort=high");
+  });
+
+  test.each([false, true])("keeps a third-party Codex preference when only the OpenAI cache is available (project uses OpenAI: %s)", async (openAiProject) => {
+    availableCodexModels();
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model_provider = "custom"\nmodel = "custom-sage"\n');
+    if (openAiProject) {
+      const dir = path.join(project, ".codex");
+      mkdirSync(dir);
+      writeFileSync(path.join(dir, "config.toml"), 'model_provider = "openai"\n');
+    }
+    await init(["codex"]);
+    const pair = { model: "custom-sage" };
+    expect(readSettings(store).role_models).toEqual({ codex: { worker: pair, reviewer: pair } });
+  });
+
+  test("leaves missing Codex preferences unset when the catalog supports no recommendation", async () => {
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.1-astra"\n');
+    writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-5.4" }] }));
+    await init(["codex"]);
+    expect(readSettings(store).role_models?.codex).toBeUndefined();
   });
 
   test("keeps numeric-only GPT defaults separate from Codex's named tiers", async () => {

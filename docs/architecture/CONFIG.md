@@ -513,11 +513,11 @@ worker = { model = "sol", effort = "medium", billing = "api", max_usd = 2.5 }
 
 #### The default models
 
-**`tmb init` fills the worker and reviewer model preferences for every configured host where the role has no stored preference.** It uses the user's configured model and effort when available. Codex reads `model` and `model_reasoning_effort` from its user `config.toml` under `CODEX_HOME` or `~/.codex`. Claude Code reads `model` and `effortLevel` from its user `settings.json` under `CLAUDE_CONFIG_DIR` or `~/.claude`. Init stores an unversioned family keyword, such as `astra` or `opus`, and leaves effort unset if the host settings omit it.
+**`tmb init` picks defaults for the worker and reviewer of each host where the role has no stored preference.** It prefers the user's configured model and effort. Codex reads `model` and `model_reasoning_effort` from its user `config.toml` under `CODEX_HOME` or `~/.codex`. Claude Code reads `model` and `effortLevel` from its user `settings.json` under `CLAUDE_CONFIG_DIR` or `~/.claude`. Init stores an unversioned family keyword, such as `astra` or `opus`, and leaves effort unset if the host settings omit it.
 
-When the configured model is unavailable, or the host has no readable model preference, init uses the adapter's first recommendation.
+When the user's provider catalog rules out the configured family or effort, init uses the adapter's first compatible recommendation. When availability is unknown, it keeps a readable user preference. Without a readable preference, init picks the first recommendation the catalog allows, or the first recommendation when availability is unknown. If a known catalog supports none of the recommendations, init leaves the missing preference unset.
 
-| Host | Fallback for the worker and reviewer |
+| Host | First recommendation for the worker and reviewer |
 |---|---|
 | Claude Code | `opus` at `medium` effort |
 | Codex | `sol` at `medium` effort |

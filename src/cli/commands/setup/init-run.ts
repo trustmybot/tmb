@@ -387,9 +387,15 @@ export class InitRun extends SetupRun {
     for (const adapter of adapters) {
       const unset = SUBAGENT_ROLES.filter(({ name }) => models[adapter.id]?.[name] === undefined);
       if (unset.length === 0) continue;
+      const supports = adapter.setupModelFilter?.(this.projectDir);
       const configured = adapter.defaultRoleModel?.();
+      const preferred = configured !== undefined && (supports === undefined || supports(configured)) ? configured : undefined;
+      const advice = adapter.recommendModels;
+      const available = supports === undefined || advice === undefined ? advice : {
+        choices: (role: string) => advice.choices(role).filter((choice) => choice.server !== undefined || supports(choice)),
+      };
       const added = unset.flatMap(({ name }) => {
-        const pair = configured ?? defaultRoleModel(adapter.recommendModels, name);
+        const pair = preferred ?? defaultRoleModel(available, name);
         return pair === undefined ? [] : [[name, pair] as const];
       });
       if (added.length === 0) continue;
