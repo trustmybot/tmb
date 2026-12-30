@@ -1,7 +1,6 @@
 // What the dashboard tests share: `tmb dashboard` run over a prepared record in a git repository,
 // and the API reads and changes made against it. Each test file calls startServer before its
 // tests and stopServer after them.
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { expect } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -9,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { type SeededIds, seedRecord } from "./record.ts";
+import { closePageWindow } from "../../lib/page-window.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 const ROOT = REPO_ROOT;
@@ -82,21 +82,8 @@ export async function startServer(): Promise<void> {
   base = await startDashboard(scratch);
 }
 
-/**
- * Removes happy-dom from the globals once the page's own work has stopped. Happy-dom's pending
- * timers and requests are aborted first: unregister takes `window` away before it closes the
- * window, so a task left pending would otherwise run without it. Callers unmount React and clear
- * their queries before this, so nothing schedules new work after it.
- */
-export async function stopDom(): Promise<void> {
-  if (!GlobalRegistrator.isRegistered) return;
-  const happyDOM = (globalThis as unknown as { happyDOM?: { abort(): Promise<void> } }).happyDOM;
-  await happyDOM?.abort();
-  await GlobalRegistrator.unregister();
-}
-
 export async function stopServer(): Promise<void> {
-  await stopDom();
+  await closePageWindow();
   globalThis.fetch = realFetch;
   child?.kill("SIGTERM");
   rmSync(scratch, { recursive: true, force: true });

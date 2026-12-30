@@ -1,9 +1,9 @@
 // A long list draws the rows near the window alone, each at its place on a page as long as with every row; what a reader
 // or a selection does with the list goes on over the rows that are not drawn. happy-dom lays nothing out, so the rows'
 // heights and the window's place on the page are the test's own.
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 
 setDefaultTimeout(30_000);
 
@@ -58,11 +58,11 @@ beforeAll(async () => {
   rowsInView = (await import(path.join(SHARED, "RowsInView.tsx"))) as Rows;
   ({ ListRows } = (await import(path.join(SHARED, "ListRows.tsx"))) as { ListRows: never });
   ({ useSelection } = await import(path.join(SHARED, "selection.ts")));
-  GlobalRegistrator.register({ url: "http://127.0.0.1/#/tasks" });
+  openPageWindow({ url: "http://127.0.0.1/#/tasks" });
   react = await import("react");
   ({ createRoot } = (await import("react-dom/client")) as never);
 });
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(closePageWindow);
 
 /** The height of a row, which no two neighbours share. */
 const heightOf = (id: string) => 50 + (Number(id.slice(1)) % 5) * 20;
