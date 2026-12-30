@@ -1,8 +1,8 @@
 // The Runs page's four lists, one shown at a time: the tab in the address, the reads each one makes, the runs'
 // filters carried over to Sessions and Days, and the gate decisions with their events in words, page by page.
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 
 setDefaultTimeout(30_000);
 
@@ -53,7 +53,7 @@ function answer({ pathname, searchParams }: URL): unknown {
 
 beforeAll(async () => {
   realFetch = globalThis.fetch;
-  GlobalRegistrator.register({ url: "http://127.0.0.1/#/runs" });
+  openPageWindow({ url: "http://127.0.0.1/#/runs" });
   dom.IS_REACT_ACT_ENVIRONMENT = true;
   class EndObserver {
     constructor(seen: (entries: { isIntersecting: boolean }[]) => void) {
@@ -81,7 +81,7 @@ afterEach(async () => {
   await react.act(async () => page.root.unmount());
 });
 afterAll(async () => {
-  await GlobalRegistrator.unregister();
+  await closePageWindow();
   globalThis.fetch = realFetch;
 });
 

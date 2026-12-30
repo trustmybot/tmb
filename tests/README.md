@@ -68,6 +68,7 @@ One more folder runs beside the layers:
 | [tool-server.ts](lib/tool-server.ts) | Tool calls on a built tmb's tool server, with no package installed |
 | [driver.ts](lib/driver.ts) | The plain scripts' shared runner ([below](#rules-for-every-test)) |
 | [pinned-tools.ts](lib/pinned-tools.ts) | The language tools at their pins |
+| [page-window.ts](lib/page-window.ts) | happy-dom's window opened and closed in the shared test process, so that React still draws in the test files after it |
 
 ## When each layer runs
 

@@ -8,7 +8,8 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
-import { WEB, api, type ApiFailure, base, type GraphRead, ids, onceBuilt, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { WEB, api, type ApiFailure, base, type GraphRead, ids, onceBuilt, post, projectDir, realFetch, startServer, stopServer, token } from "./server.ts";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 import { takeMessages } from "../../lib/record.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import type { FileResult } from "../../../src/dashboard/answers/index.ts";
@@ -139,11 +140,11 @@ describe("every page shows its data", () => {
       client.clear();
       client = undefined;
     }
-    await stopDom();
+    await closePageWindow();
   }
 
   beforeAll(async () => {
-    GlobalRegistrator.register({ url: base });
+    openPageWindow({ url: base });
     // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
     const app = path.join(WEB, "App.tsx");
     const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, react] = await Promise.all([
