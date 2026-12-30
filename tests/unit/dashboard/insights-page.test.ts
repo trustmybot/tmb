@@ -1971,7 +1971,7 @@ describe("summary", () => {
   });
 
   test("what waits on the user is as of now: no line, no too few to compare and no baseline", () => {
-    const waiting = value({ key: "waitingOnHuman", name: "Waiting on the user", unit: "count", better: "lower", period: { value: 2, basis: 2, interval: null }, series: null, change: { kind: "no_baseline" } });
+    const waiting = value({ key: "waitingOnHuman", name: "Waiting on you", unit: "count", better: "lower", period: { value: 2, basis: 2, interval: null }, series: null, change: { kind: "no_baseline" } });
     const text = textOf(tiles([waiting], before), " ");
     for (const words of ["Waiting on you", "As of now, whatever the period", "no baseline"]) expect(text).toContain(words);
     expect(text).not.toMatch(/few|the user/);

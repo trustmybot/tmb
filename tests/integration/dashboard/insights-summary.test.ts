@@ -187,7 +187,7 @@ describe("the Summary tab", () => {
 
   test("seven tiles in both modes, with the comparison under them only in Compare Periods", () => {
     const [single, compared] = render([
-      { hash: `#/insights/summary?${PERIOD}&repo=shop&by=day`, texts: ["As of now, whatever the period"], selectors: [TILE, `${TILE} [data-sparkline]`, "[data-compare]"] },
+      { hash: `#/insights/summary?${PERIOD}&repo=shop&by=day`, texts: ["Waiting on you", "As of now, whatever the period"], selectors: [TILE, `${TILE} [data-sparkline]`, "[data-compare]"] },
       { hash: `#/insights/summary?${PERIOD}&${BASELINE}&repo=shop&role=worker&by=day&compare=1`, texts: ["Output tokens, both periods", "no baseline"], selectors: [TILE, `${TILE} [data-change]`, "[data-compare]", "[data-filters-ignored]"] },
     ]);
     expect(single!.found[TILE]).toHaveLength(7);

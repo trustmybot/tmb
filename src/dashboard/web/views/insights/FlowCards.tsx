@@ -12,7 +12,6 @@ import { BACKLOG_SPLITS, backlogByMilestone, backlogMilestones, type BacklogSpli
 import { dayWords, localToday } from './period.ts';
 import { BACKLOG_MILESTONE_PARAM, type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
 import { More, Remarks } from './Section.tsx';
-import { WAITING_ON_YOU } from './summary.ts';
 
 /** The read whatever the milestone: what every card but the burn-up draws, and the milestones there are to pick. */
 const useFlow = (scope: InsightScope) => useInsight<InsightFlow>('flow', { ...scope, milestone: null });
@@ -88,7 +87,7 @@ export function LeadTimeCard({ scope }: { scope: InsightScope }) {
 export function WaitingCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
   return (
-    <InsightCard title={WAITING_ON_YOU} subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
+    <InsightCard title="Waiting on you" subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
       {(m) => <WaitingList model={m} />}
     </InsightCard>
   );
