@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DOCTOR_HEADING, handleEvent, HOST_NOTE_HEADING, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { AWAITING_REVIEW_HEADING, DOCTOR_HEADING, handleEvent, HOST_NOTE_HEADING, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, reviewerRole, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { areaLine, BROKEN_CONCEPTS_MAX } from "../../../../src/engine/session/project-map.ts";
@@ -154,14 +154,16 @@ describe("session start", () => {
       const full = start(size(role) + 2_000).slice(role.length).trim();
       const headings = new Set(full.split("\n").filter((line) => line.startsWith("#")));
       const previouslyShown = new Set<string>();
-      for (const remaining of [0, 1, 18, 19, 20, 21, 22, ...Array.from({ length: 42 }, (_, index) => 30 + 24 * index)]) {
-        const budget = size(role) + 1 + remaining;
+      for (const remaining of [0, 1, 13, 14, 15, 18, 19, 20, 21, 22, ...Array.from({ length: 42 }, (_, index) => 30 + 24 * index)]) {
+        const budget = size(role) + 2 + remaining;
         const text = start(budget);
         expect(size(text)).toBeLessThanOrEqual(budget);
         expect(text.isWellFormed()).toBe(true);
         expect(text).toStartWith(role);
         const state = text.slice(role.length).trim();
-        if (remaining >= 20) expect(state).toMatch(/Open work (?:omitted|in the record)/);
+        if (remaining < 14) expect(state).toBe("");
+        if (remaining >= 14 && remaining < 19) expect(state).toBe("Work omitted.");
+        if (remaining >= 19) expect(state).toMatch(/Open work (?:omitted|in the record)/);
         for (const line of state.split("\n").filter((line) => line.startsWith("#"))) expect(headings.has(line)).toBe(true);
         for (const fact of previouslyShown) expect(state).toContain(fact);
         for (const fact of [...titles, "Résumé 中文 🚀", OPEN_WORK_HEADING]) if (state.includes(fact)) previouslyShown.add(fact);
@@ -169,6 +171,62 @@ describe("session start", () => {
       for (const title of titles) expect(previouslyShown.has(title)).toBe(true);
     });
   }
+
+  test("fits whole reviewer assignments in queue order and counts what is left out", () => {
+    const base = gitRepo(project, { ".gitignore": RECORD_IGNORE });
+    const tip = git(project, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "Reviewable work");
+    const names = Array.from({ length: 38 }, (_, index) => `feat/review-${index}-${"résumé-東京-🚀-".repeat(9)}work`);
+    for (const name of names) git(project, "branch", name, tip);
+    withStore((store) => {
+      writeSetting(store, HUMAN, "host_roles", { codex: "reviewer", "claude-code": "reviewer" });
+      const issueId = store.createIssue(HUMAN, { title: "Review the changes" });
+      for (const [index, name] of names.entries()) {
+        const featureId = store.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: base });
+        store.appendTask(HUMAN, { issueId, title: name, state: "done", featureId, baseCommit: base, commitSha: tip, branch: `tmb/review-${index}` });
+      }
+    });
+
+    for (const [host, budgetUnit] of [["codex", "bytes"], ["claude-code", "characters"]] as const) {
+      const role = namingProgram(reviewerRole).trimEnd();
+      const size = (text: string) => budgetUnit === "bytes" ? Buffer.byteLength(text) : text.length;
+      const start = (remaining?: number) => {
+        const budget = remaining === undefined ? undefined : size(role) + 2 + remaining;
+        const text = handleEvent({
+          type: "session-start",
+          projectDir: project,
+          unattended: false,
+          host,
+          refreshed: "Refreshed host files.",
+          texts: { withRole: true, budget, budgetUnit },
+        }).context;
+        if (budget !== undefined) expect(size(text)).toBeLessThanOrEqual(budget);
+        expect(text).toStartWith(role);
+        expect(text.isWellFormed()).toBe(true);
+        return text.slice(role.length).trim();
+      };
+      const rows = (state: string) => state.split("\n").filter((line) => line.startsWith("- "));
+      const full = start();
+      const allRows = rows(full);
+      expect(allRows).toHaveLength(names.length);
+      expect(allRows[0]).toContain(names[0]!);
+
+      const firstRowSize = size(`${AWAITING_REVIEW_HEADING}\n\n${allRows[0]}\n\n${names.length - 1} more reviews omitted.\n`);
+      expect(start(15)).toBe("Work omitted.");
+      expect(start(firstRowSize - 1)).not.toContain(AWAITING_REVIEW_HEADING);
+      expect(rows(start(firstRowSize))).toEqual(allRows.slice(0, 1));
+
+      const partial = start(4_672);
+      const shown = rows(partial);
+      expect(shown.length).toBeGreaterThan(1);
+      expect(shown.length).toBeLessThan(names.length);
+      expect(shown).toEqual(allRows.slice(0, shown.length));
+      expect(partial).toContain(`${names.length - shown.length} more reviews omitted.`);
+      for (const line of partial.split("\n").filter((line) => line.startsWith("#"))) expect(line).toBe(AWAITING_REVIEW_HEADING);
+
+      expect(rows(start(size(full) - 1))).toEqual(allRows);
+      expect(start(size(full) + 1)).toBe(full);
+    }
+  }, 60_000);
 
   test("when the role cannot fit, keeps the opening and unattended section whole within the budget", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));

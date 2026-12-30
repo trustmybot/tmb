@@ -102,7 +102,7 @@ export const UNATTENDED_VARIABLE = "TMB_UNATTENDED";
  * oldest first within each.
  * A branch whose newest review at the tip failed waits for rework, not for a review.
  */
-function awaitingReview(store: Store, projectDir: string): string {
+function awaitingReview(store: Store, projectDir: string): string[] {
   const lines: string[] = [];
   // A branch whose pull request is open takes fix tasks, and its new tip waits for a review too (trustmybot/tmb#168).
   for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("approved")]) {
@@ -110,8 +110,35 @@ function awaitingReview(store: Store, projectDir: string): string {
     if (brief === null) continue;
     lines.push(`- ${reviewLine(feature.name)} at ${brief.tip.slice(0, 12)}: ${brief.groups.length} task${brief.groups.length === 1 ? "" : "s"} onto ${brief.baseBranch}`);
   }
+  return lines;
+}
+
+function fitReviewerState(lines: readonly string[], hostFiles: string, budget: number | undefined, unit: TextUnit): string {
   const list = lines.length === 0 ? "No feature branch waits for a review now." : lines.join("\n");
-  return `${AWAITING_REVIEW_HEADING}\n\nThis host is set up as the project's reviewer; another agent plans and writes.\n\n${list}`;
+  const queue = joined([AWAITING_REVIEW_HEADING, "This host is set up as the project's reviewer; another agent plans and writes.", list]);
+  const complete = joined([queue, hostFiles]);
+  if (budget === undefined || textSize(complete, unit) <= budget) return complete;
+
+  const compact = joined([AWAITING_REVIEW_HEADING, list]);
+  for (const state of [queue, compact]) {
+    if (textSize(state, unit) <= budget) return fitted([joined([state, cutNote()]), state], budget, unit);
+  }
+
+  const omitted = (shown: number) => {
+    const count = lines.length - shown;
+    return `${count}${shown === 0 ? "" : " more"} review${count === 1 ? "" : "s"} omitted.`;
+  };
+  if (lines.length === 0) return fitted([complete], budget, unit);
+
+  let shown = 0;
+  let size = textSize(AWAITING_REVIEW_HEADING, unit) + 2;
+  for (const line of lines) {
+    size += textSize(line, unit) + 1;
+    if (size + textSize(omitted(shown + 1), unit) + 2 > budget) break;
+    shown++;
+  }
+  const partial = shown === 0 ? "" : joined([AWAITING_REVIEW_HEADING, lines.slice(0, shown).join("\n")]);
+  return fitted([joined([partial, omitted(shown)]), joined([WORK_OMITTED])], budget, unit);
 }
 
 /**
@@ -134,17 +161,19 @@ function unopenedLine(error: StoreOpenError): string {
 }
 
 /** The reviewer host's state: the branches waiting for review. Opens its session and its run, so the verdict it records has one. Never throws. */
-function reviewerState(projectDir: string, host: string, hostSessionId: string | undefined, launchFolder: string | null): string {
+function reviewerState(options: SessionStartOptions, hostFiles: string, budget: number | undefined, unit: TextUnit): string {
+  const { projectDir, host, hostSessionId, launchFolder } = options;
+  const errorState = (line: string) => fitted([joined([line, hostFiles]), joined([line])], budget, unit);
   const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return unopenedLine(opened.error);
+  if (!opened.ok) return errorState(unopenedLine(opened.error));
   try {
     const session = startedSession(opened.store, host, hostSessionId, launchFolder);
     const state = awaitingReview(opened.store, projectDir);
     // A host may raise a session start again on resume, clear or compact: one run per session.
-    ensureHostReviewerRun(opened.store, host, session ?? undefined);
-    return state;
+    ensureHostReviewerRun(opened.store, host!, session ?? undefined);
+    return fitReviewerState(state, hostFiles, budget, unit);
   } catch (error) {
-    return `tmb could not read the record: ${oneLine(error)}`;
+    return errorState(`tmb could not read the record: ${oneLine(error)}`);
   } finally {
     opened.store.close();
   }
@@ -397,6 +426,7 @@ type SessionStartOptions = {
   readonly cleared: boolean;
 };
 
+const WORK_OMITTED = "Work omitted.";
 const OPEN_WORK_OMITTED = "Open work omitted.";
 
 type StatePart = {
@@ -469,7 +499,7 @@ class SessionStart {
     const remaining = wholeBudget === undefined ? undefined : wholeBudget - textSize(prelude, unit) - (prelude === "" ? 0 : 1);
     const budget = remaining === undefined ? undefined : Math.max(0, remaining);
     const state = reviewer
-      ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget, unit)
+      ? reviewerState(this.options, this.hostFilesSection(), budget, unit)
       : this.plannerState(budget, texts, unit);
     // When the prelude exhausts the budget, even the smallest state notice needs more room.
     if (wholeBudget !== undefined && textSize(prelude, unit) > wholeBudget) {
@@ -580,7 +610,10 @@ class SessionStart {
         messages: messages ?? [], events: [...(pending ?? []), ...(outside ?? [])],
       };
     };
-    if (!add(workPart, workPart.compact)) return selected();
+    if (!add(workPart, workPart.compact)) {
+      sent = fitted([joined([WORK_OMITTED])], budget, unit);
+      return selected();
+    }
 
     // Admit compact facts first, then spend the remaining room on more complete versions.
     for (const part of [host, freeze, doctorPart, settings, graph, remoteMap, credit, setup, files, stalledPart]) {
