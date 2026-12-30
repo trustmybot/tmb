@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { type CatalogModel, type ModelCatalog, type ModelSource } from "../../engine/index.ts";
 import { isObject } from "../common/index.ts";
+import { codexModelFamily, MODEL_OFFERS } from "./host.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { foldersRead, projectRootOverride } from "./project-hooks.ts";
 import { UserWideWiring } from "./user-wide.ts";
@@ -32,7 +33,7 @@ function readCatalog(file: string): readonly CatalogModel[] | undefined {
   }
 }
 
-export function codexModelCatalog({ projectDir, folder = projectDir, billing }: ModelSource): ModelCatalog | undefined {
+function catalogSource({ projectDir, folder = projectDir, billing }: ModelSource): { provider: string; catalogFile?: string; usesDefaultCatalog: boolean } {
   const wiring = new UserWideWiring();
   const folders = foldersRead(folder).reverse();
   if (projectRootOverride(folder, projectDir) !== null && !folders.includes(projectDir)) folders.unshift(projectDir);
@@ -41,10 +42,20 @@ export function codexModelCatalog({ projectDir, folder = projectDir, billing }: 
   const providerSetting = sources.findLast(({ data }) => typeof data.model_provider === "string")?.data.model_provider;
   const provider = billing === "api" ? "openai" : typeof providerSetting === "string" ? providerSetting : "openai";
   const configured = sources.findLast(({ data }) => typeof data.model_catalog_json === "string");
-  if (billing === "api" && typeof providerSetting === "string" && providerSetting !== "openai") return undefined;
-  const catalogFile = configured === undefined
+  const useConfigured = configured !== undefined && billing !== "api";
+  const catalogFile = !useConfigured
     ? provider === "openai" ? path.join(wiring.folder(), "models_cache.json") : undefined
     : path.resolve(configured.dir, configured.data.model_catalog_json as string);
+  return { provider, catalogFile, usesDefaultCatalog: provider === "openai" && !useConfigured };
+}
+
+export function codexModelCatalog(source: ModelSource): ModelCatalog | undefined {
+  const { provider, catalogFile } = catalogSource(source);
   const models = catalogFile === undefined ? undefined : readCatalog(catalogFile);
   return models === undefined ? undefined : { provider, models };
+}
+
+export function codexModelFallback(family: string, source: ModelSource, effort?: string): string | undefined {
+  if (!catalogSource(source).usesDefaultCatalog) return undefined;
+  return MODEL_OFFERS.find((offer) => codexModelFamily(offer.model) === family && (effort === undefined || offer.effort === effort))?.model;
 }

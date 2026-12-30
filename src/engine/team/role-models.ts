@@ -137,9 +137,9 @@ export function registerCommandPair(id: string, pair: (role: RoleRun) => Command
   commandPairs.set(id, pair);
 }
 
-/** The model and effort host `id`'s command names for `role`; none while no adapter registered them. */
-export function commandPairOf(id: string, role: RoleRun): CommandPair {
-  return commandPairs.get(id)?.(role) ?? {};
+/** The model and effort host `id`'s command names for `role`; the fallback when no adapter registered them. */
+export function commandPairOf(id: string, role: RoleRun, fallback: CommandPair = {}): CommandPair {
+  return commandPairs.get(id)?.(role) ?? fallback;
 }
 
 const roleCommands = new Map<string, RoleCommand>();
@@ -207,7 +207,9 @@ type ModelResolution = { pair: RoleModelPair } | { error: string };
 function latestModels(models: readonly CatalogModel[]): CatalogModel[] {
   return [...models].sort((a, b) => {
     const byDate = (b.releasedAt ?? 0) - (a.releasedAt ?? 0);
-    return byDate || releaseId(b).localeCompare(releaseId(a), "en", { numeric: true });
+    if (byDate !== 0) return byDate;
+    const versioned = (entry: CatalogModel): number => Number(releaseId(entry).slice(releaseId(entry).lastIndexOf("/") + 1) !== roleModelFamilyOf(entry.id));
+    return versioned(b) - versioned(a) || releaseId(b).localeCompare(releaseId(a), "en", { numeric: true });
   });
 }
 
@@ -220,30 +222,41 @@ export function resolveRoleModel(host: string, requested: RoleModelPair, source:
   const catalog = rules.modelCatalog?.(source);
   const { model, effort } = requested;
   const alias = rules.modelAlias?.(model, source, effort);
-  const exact = catalog?.models.find((entry) => entry.id === (alias ?? model));
-  const family = isRoleModelFamily(model) && exact === undefined && roleModelFamilyOf(model) === model && !rules.knownModels?.includes(model);
-  if (catalog === undefined && family && alias === undefined && (rules.modelCatalog !== undefined || rules.modelAlias !== undefined)) {
+  const family = alias === undefined && isRoleModelFamily(model) && roleModelFamilyOf(model) === model && !rules.knownModels?.includes(model);
+  const fallback = catalog === undefined && family ? rules.modelFallback?.(model, source, effort) : undefined;
+  if (catalog === undefined && family && fallback === undefined && (rules.modelCatalog !== undefined || rules.modelAlias !== undefined)) {
     return { error: `model discovery is unavailable for ${host}; refresh the provider catalog to resolve the family "${model}", or name a full model ID` };
   }
-  const matches = family ? latestModels(catalog?.models.filter((entry) => roleModelFamilyOf(entry.id) === model) ?? []) : [];
-  const latest = matches[0];
-  const release = latest === undefined ? [] : matches.filter((entry) => releaseId(entry) === releaseId(latest));
-  const found = exact ?? release.find((entry) => entry.effort === effort) ?? latest;
-  if (family && exact === undefined && effort === undefined && found?.effort !== undefined) {
-    const variants = release.flatMap((entry) => entry.effort ?? []);
-    return { error: `${host} requires an effort for "${model}"; select ${variants.join(", ")}` };
+  if (catalog === undefined && rules.modelCatalog === undefined && rules.modelAlias === undefined &&
+      rules.knownModels !== undefined && !rules.knownModels.includes(model)) {
+    return { error: `${host} does not know the model "${model}"; it knows ${rules.knownModels.join(", ")}` };
+  }
+  const matches = family
+    ? latestModels(catalog?.models.filter((entry) => roleModelFamilyOf(entry.id) === model) ?? [])
+    : catalog?.models.filter((entry) => entry.id === (alias ?? model)) ?? [];
+  const supports = (entry: CatalogModel): boolean => {
+    const fixed = entry.effort ?? rules.modelVariantEffort?.(entry.id);
+    if (effort === undefined) return !family || fixed === undefined;
+    return (fixed === undefined || fixed === effort) && (entry.efforts === undefined || entry.efforts.includes(effort));
+  };
+  const found = matches.find(supports);
+  const incompatible = found === undefined ? matches[0] : undefined;
+  if (incompatible !== undefined) {
+    const fixed = incompatible.effort ?? rules.modelVariantEffort?.(incompatible.id);
+    if (effort === undefined) {
+      const variants = matches.filter((entry) => releaseId(entry) === releaseId(incompatible)).flatMap((entry) => entry.effort ?? []);
+      return { error: `${host} requires an effort for "${model}"; select ${variants.join(", ")}` };
+    }
+    const detail = fixed === undefined ? `it takes ${incompatible.efforts?.join(", ") || "no effort override"}` : `it would run at "${fixed}"`;
+    return { error: `${host} does not run "${incompatible.id}" at the effort "${effort}"; ${detail}` };
   }
   if (catalog !== undefined && found === undefined) {
     return { error: `${catalog.provider} does not list the ${family ? "family" : "model"} "${model}" in its model catalog` };
   }
-  const resolved = found?.id ?? alias ?? model;
+  const resolved = found?.id ?? alias ?? fallback ?? model;
   const fixedEffort = found?.effort ?? rules.modelVariantEffort?.(resolved);
-  if (effort !== undefined && (
-    (fixedEffort !== undefined && fixedEffort !== effort) ||
-    (found?.efforts !== undefined && !found.efforts.includes(effort))
-  )) {
-    const detail = fixedEffort === undefined ? `it takes ${found?.efforts?.join(", ") || "no effort override"}` : `it would run at "${fixedEffort}"`;
-    return { error: `${host} does not run "${resolved}" at the effort "${effort}"; ${detail}` };
+  if (effort !== undefined && fixedEffort !== undefined && fixedEffort !== effort) {
+    return { error: `${host} does not run "${resolved}" at the effort "${effort}"; it would run at "${fixedEffort}"` };
   }
   const selectedEffort = effort ?? fixedEffort;
   return { pair: { model: resolved, ...(selectedEffort === undefined ? {} : { effort: selectedEffort }) } };

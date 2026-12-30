@@ -55,10 +55,22 @@ function roleStart(args: string[], env: Record<string, string | undefined>, inpu
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+function installedAgyModels(): void {
+  const file = path.join(project, "replaying-host", "agy");
+  const script = readFileSync(file, "utf8");
+  writeFileSync(file, script.replace("#!/bin/sh\n", `#!/bin/sh
+if [ "$1" = models ]; then
+  printf '%s\\n' gemini-4-hydrogen-low gemini-4-neon-low gemini-4-neon-medium gemini-helium-medium gemini-helium-xhigh
+  exit 0
+fi
+`));
+}
+
 /** Runs the role on the stand-in of `host`; returns the command's end and what the stand-in saw. */
 function onHost({ id, program, start, stop }: Host, args: string[], over: Partial<Replay> = {}, input = PIPED) {
   const told = path.join(project, "told.json");
   const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, { ...process.env, HOME: project, CODEX_HOME: path.join(project, ".codex") });
+  if (id === "antigravity") installedAgyModels();
   const ended = roleStart(args, env, input);
   if (!existsSync(told)) throw new Error(ended.stderr);
   return { ...ended, seen: JSON.parse(readFileSync(told, "utf8")) as ReplayedStart };
@@ -527,9 +539,11 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
     mkdirSync(home, { recursive: true });
     writeFileSync(path.join(home, "config.toml"), 'model_provider = "openrouter"\nmodel_catalog_json = "catalog.json"\n');
     writeFileSync(path.join(home, "catalog.json"), JSON.stringify({ data: [
+      { id: "opus", created: 10 },
       { id: "anthropic/claude-opus-4.6", created: 10 },
       { id: "anthropic/claude-sonnet-4.6", created: 15 },
       { id: "anthropic/claude-opus-4.7", created: 20 },
+      { id: "anthropic/claude-opus-4.8", created: 30, supported_reasoning_levels: [{ effort: "low" }] },
     ] }));
     const { status, seen } = workerOn(codex, task, ["--model", "opus", "--effort", "medium"]);
     expect(status).toBe(0);
@@ -572,6 +586,7 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
     const told = path.join(project, "told.json");
     const refused = (host: Host, ...flags: string[]) => {
       const env = withReplayingHost(project, host.program, { host: host.id, output: "", hooks: [], exitCode: 0, told }, { ...process.env, CODEX_HOME: path.join(project, ".codex") });
+      if (host.id === "antigravity") installedAgyModels();
       const { status, stdout, stderr } = roleStart(["worker", `task_id=${task}`, "--host", host.id, ...flags], env);
       expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
       return stderr;

@@ -11,6 +11,7 @@ export type HostModelRules = {
   knownModels?: readonly string[];
   modelCatalog?: (source: ModelSource) => ModelCatalog | undefined;
   modelAlias?: (family: string, source: ModelSource, effort?: string) => string | undefined;
+  modelFallback?: (family: string, source: ModelSource, effort?: string) => string | undefined;
   modelVariantEffort?: (model: string) => string | undefined;
   needsCommandForModel?: (pair: { model: string; effort?: string }) => boolean;
   nativeModelPair?: (source: ModelSource, role: string) => { model?: string; effort?: string } | undefined;

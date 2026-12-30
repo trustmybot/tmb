@@ -14,7 +14,7 @@ import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, ses
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { tmbHookStates } from "./hooks-trust.ts";
 import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, codexModelFamily, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks } from "./host.ts";
-import { codexModelCatalog } from "./model-catalog.ts";
+import { codexModelCatalog, codexModelFallback } from "./model-catalog.ts";
 import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, interactiveCommand, nativeModelPair, roleCommand } from "./role-files.ts";
@@ -24,7 +24,7 @@ import { codexLeftovers } from "./sandbox.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 import { wakeSession } from "./wake.ts";
 
-registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, nativeModelPair, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
+registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, modelFallback: codexModelFallback, nativeModelPair, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
 registerCommandPair(HOST_ID, commandPair);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
 registerSkillFile(HOST_ID, (projectDir, name) => path.join(projectDir, FILES.skillsDir, name, FILES.skillFile));

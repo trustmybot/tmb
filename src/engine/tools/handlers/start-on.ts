@@ -84,12 +84,12 @@ export function hostStartOf(
 ): HostStart | null {
   if (actor.kind !== "agent") return null;
   const settings = readSettings(store);
+  if (actor.role === role) return null;
   if (localSession !== undefined) {
-    if (actor.role === role) return null;
     roleHostOf(store, role, actor.host);
     const pair = localSessionPair(settings.role_models, actor.host, role, localSession);
     const configured = settings.role_models?.[actor.host]?.[role];
-    if (configured?.choices !== undefined && configured.server !== undefined) {
+    if (configured?.billing !== undefined || (configured?.choices !== undefined && configured.server !== undefined)) {
       return (startLine, folder, review) =>
         startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), "--host", actor.host], tmbCommand, configured);
     }

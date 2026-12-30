@@ -8,7 +8,7 @@
 import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, reviewLine, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore, billingOf, hostRole, readSettings, modelRulesOf } from "../workspace/index.ts";
-import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, resolveRoleModel, selectRoleModel, startsByCommand, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, resolveRoleModel, selectRoleModel, SESSION_MODEL, startsByCommand, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
@@ -451,7 +451,8 @@ class EventRules {
     const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and an allowed pair.`;
     const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });
     if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
-    if (preference.choices === undefined && modelRulesOf(host).needsCommandForModel?.(preference) !== true) return event;
+    if (preference.model === SESSION_MODEL || (preference.choices === undefined && modelRulesOf(host).nativeModelPair === undefined &&
+        modelRulesOf(host).needsCommandForModel?.(preference) !== true)) return event;
     const source = { projectDir, ...(folder === undefined ? {} : { folder }) };
     const file = modelRulesOf(host).nativeModelPair?.(source, role);
     const model = requestedModel ?? file?.model;

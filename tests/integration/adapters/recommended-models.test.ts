@@ -127,6 +127,29 @@ const agentFiles = () =>
   Object.fromEntries([".claude", ".codex", ".agents"].flatMap((dir) => readdirSync(path.join(project, dir, "agents")).map((name) => [`${dir}/${name}`, readFileSync(path.join(project, dir, "agents", name), "utf8")])));
 
 describe("the default pairs tmb init writes", () => {
+  test("uses the Codex recommendation with no cache while storing a family", async () => {
+    await init(["codex"]);
+    expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex });
+    const role = subagentRolesOf(store, "codex").find(({ name }) => name === "worker")!;
+    expect(adapterById("codex")!.roleCommand(role, "task_id=fixture", project, project).argv.join(" "))
+      .toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
+  });
+
+  test("keeps numeric-only GPT defaults separate from Codex's named tiers", async () => {
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-5.4"\nmodel_reasoning_effort = "high"\n');
+    await init(["codex"]);
+    expect(readSettings(store).role_models).toEqual({ codex: {
+      worker: { model: "gpt", effort: "high" }, reviewer: { model: "gpt", effort: "high" },
+    } });
+    const role = subagentRolesOf(store, "codex").find(({ name }) => name === "worker")!;
+    const command = () => adapterById("codex")!.roleCommand(role, "task_id=fixture", project, project).argv.join(" ");
+    expect(command).toThrow('model discovery is unavailable for codex');
+    writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [
+      { slug: "gpt-5.4" }, { slug: "gpt-6.2-sol" },
+    ] }));
+    expect(command()).toContain("-m gpt-5.4 -c model_reasoning_effort=high");
+  });
+
   test("read Codex Astra and Claude Opus from the configured homes and persist their families and efforts", async () => {
     const codex = path.join(process.env.CODEX_HOME!, "config.toml");
     const claude = path.join(process.env.CLAUDE_CONFIG_DIR!, "settings.json");

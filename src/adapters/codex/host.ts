@@ -140,7 +140,7 @@ export const FILES = {
 export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
 
 export const codexModelFamily = (model: string): string | undefined =>
-  /^gpt-(?:[0-9]+(?:\.[0-9]+)*-)([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.exec(model)?.[1];
+  /^gpt-\d+(?:\.\d+)*(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.test(model) ? "gpt" : /^gpt-(?:[0-9]+(?:\.[0-9]+)*-)([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.exec(model)?.[1];
 
 registerRoleModelFamily(codexModelFamily);
 

@@ -22,7 +22,6 @@ import {
   HOST_ID,
   HOST_NAME,
   MODEL_ALIASES,
-  MODEL_IDS,
   INHERIT_MODEL,
   MODEL_FAMILY,
   MODEL_OFFERS,
@@ -40,7 +39,7 @@ import { effortOfModel, plainPair, sessionReadingOf } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => MODEL_IDS.includes(model) ? effortOfModel(model) ?? undefined : undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => effortOfModel(model) ?? undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
 registerCommandPair(HOST_ID, commandPair);
 
 function onboardPair(pair: RoleModel): RoleModel {

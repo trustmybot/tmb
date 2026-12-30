@@ -176,14 +176,18 @@ export type RemoveResult = { settingsFile: string; hooksRemoved: string[]; serve
 
 /** tmb's hooks and enabled tool server in the Human's own settings file for the project. */
 export class SettingsFile {
-  defaultRoleModel(): RoleModelPair | undefined {
+  userSettings(): JsonObject {
     const file = path.join(hostFolder(process.env, "CLAUDE_CONFIG_DIR", ".claude"), "settings.json");
     try {
-      const { model, effortLevel } = readJsonObject(file);
-      return configuredRoleModel(model, effortLevel);
+      return readJsonObject(file);
     } catch {
-      return undefined;
+      return {};
     }
+  }
+
+  defaultRoleModel(): RoleModelPair | undefined {
+    const { model, effortLevel } = this.userSettings();
+    return configuredRoleModel(model, effortLevel);
   }
 
   path(projectDir: string): string {

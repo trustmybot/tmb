@@ -278,7 +278,7 @@ export class CodexRoleFiles extends MarkedFiles<SubagentRole> {
         return agentFileText(role, this.codexModels);
       }
       const resolved = resolveRoleModel(HOST_ID, { model: role.model, ...(role.effort === undefined ? {} : { effort: role.effort }) }, { projectDir });
-      if ("error" in resolved) return agentFileText({ ...role, model: SESSION_MODEL }, this.codexModels);
+      if ("error" in resolved) return agentFileText(role, this.codexModels);
       return agentFileText({ ...role, ...resolved.pair, resolvedModel: true }, this.codexModels);
     };
   }

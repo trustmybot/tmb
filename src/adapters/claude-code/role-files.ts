@@ -3,9 +3,9 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, HandlerError, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, resolveRoleModel, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
 import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
-import { API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
 
@@ -355,6 +355,15 @@ export function roleCommand(
       parts.resumes,
     );
   }
+  if (role.configuredModel && !role.resolvedModel && role.model !== undefined && role.model !== SESSION_MODEL) {
+    const selection = resolveRoleModel(HOST_ID, { model: role.model, ...(role.effort === undefined ? {} : { effort: role.effort }) }, {
+      projectDir: projectDir ?? folder ?? process.cwd(),
+      ...(folder === undefined ? {} : { folder }),
+      ...(role.billing === undefined ? {} : { billing: role.billing }),
+    });
+    if ("error" in selection) throw new HandlerError("refused", selection.error);
+    role = { ...role, ...selection.pair, resolvedModel: true };
+  }
   const { model, effort } = commandPair(role);
   const onApi = role.billing !== undefined;
   const inline = onApi ? signInsBlanked([...LOCAL_RUN.unsetEnv, ...API_RUN.blankedEnv], API_RUN.env) : {};
@@ -474,9 +483,15 @@ export function nativeModelPair({ projectDir, folder }: ModelSource, role: strin
 export function claudeAlias(model: string, { billing }: ModelSource): string | undefined {
   if (!MODELS.aliases.some((alias) => alias === model)) return undefined;
   if (billing === "api") return model;
-  const selected = process.env[`ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`];
+  const { env } = new SettingsFile().userSettings();
+  const settingsEnv = isObject(env) ? env : {};
+  const variable = (name: string): string | undefined => {
+    const value = settingsEnv[name];
+    return typeof value === "string" ? value : process.env[name];
+  };
+  const selected = variable(`ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`);
   if (selected) return selected;
-  if (process.env.ANTHROPIC_BASE_URL || process.env.CLAUDE_CODE_API_BASE_URL || process.env.CLAUDE_CODE_USE_BEDROCK === "1" ||
-      process.env.CLAUDE_CODE_USE_VERTEX === "1" || process.env.CLAUDE_CODE_USE_FOUNDRY === "1") return undefined;
+  if (variable("ANTHROPIC_BASE_URL") || variable("CLAUDE_CODE_API_BASE_URL") ||
+      ["BEDROCK", "VERTEX", "FOUNDRY"].some((provider) => variable(`CLAUDE_CODE_USE_${provider}`) === "1")) return undefined;
   return model;
 }
