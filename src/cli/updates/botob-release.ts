@@ -41,11 +41,14 @@ export type BotobReleaseOptions = {
   checkOnly?: boolean;
   platform?: NodeJS.Platform;
   arch?: string;
+  version?: string;
+  newestWhenChosen?: string;
 };
 
 export type BotobReleaseResult =
   | { status: "available"; version: string }
-  | { status: "staged"; version: string; executable: string }
+  | { status: "staged"; version: string; executable: string; newestWhenChosen?: string }
+  | { status: "held"; version: string }
   | { status: "skipped"; reason: string }
   | { status: "problem"; reason: string; version?: string };
 
@@ -62,8 +65,12 @@ function jsonObject(value: unknown): JsonObject {
 }
 
 function taggedVersion(tag: unknown): string | null {
-  if (typeof tag !== "string" || !tag.startsWith("v") || tag.length > 120) return null;
-  const version = tag.slice(1);
+  return typeof tag === "string" && tag.startsWith("v") ? botobVersionOf(tag) : null;
+}
+
+export function botobVersionOf(text: string): string | null {
+  if (text.length > 120) return null;
+  const version = text.startsWith("v") ? text.slice(1) : text;
   const parsed = SEMVER.exec(version);
   if (!parsed || parsed[0] !== version) return null;
   const prerelease = parsed[4]?.split(".") ?? [];
@@ -93,7 +100,7 @@ function matchingAsset(assets: readonly JsonObject[], name: string, limit: numbe
   return { id: asset.id, size: asset.size, digest: typeof digest === "string" ? digest.slice(7) : null };
 }
 
-function newestPlatformRelease(list: Buffer, archiveName: string): Release | null {
+function platformReleases(list: Buffer, archiveName: string) {
   const pages: unknown = JSON.parse(list.toString("utf8"));
   if (!Array.isArray(pages) || !pages.every(Array.isArray)) throw new Error("Invalid release listing");
   const matches = [];
@@ -107,15 +114,17 @@ function newestPlatformRelease(list: Buffer, archiveName: string): Release | nul
   }
   matches.sort((left, right) => compareReleaseVersions(right.version, left.version)
     || right.version.localeCompare(left.version, "en"));
-  const newest = matches[0];
-  if (!newest) return null;
-  const commit = newest.release.target_commitish;
+  return matches;
+}
+
+function releaseMetadata(match: ReturnType<typeof platformReleases>[number], archiveName: string): Release {
+  const commit = match.release.target_commitish;
   if (typeof commit !== "string" || !OBJECT_ID.test(commit)) throw new Error("Release commit is not pinned");
   return {
-    version: newest.version,
+    version: match.version,
     commit,
-    archive: matchingAsset(newest.assets, archiveName, MAX_ARCHIVE),
-    checksums: matchingAsset(newest.assets, CHECKSUM_FILE, MAX_JSON),
+    archive: matchingAsset(match.assets, archiveName, MAX_ARCHIVE),
+    checksums: matchingAsset(match.assets, CHECKSUM_FILE, MAX_JSON),
   };
 }
 
@@ -342,17 +351,31 @@ export async function stageBotobRelease(options: BotobReleaseOptions, run: RunCo
     return { status: "problem", reason: "Could not list BoToB releases. Check network access and GitHub CLI sign-in for the release repository." };
   }
 
-  let release: Release | null;
+  let release: Release;
+  let newestWhenChosen: string | undefined;
   try {
-    release = newestPlatformRelease(list, archiveName);
+    const matches = platformReleases(list, archiveName);
+    const newest = matches[0];
+    const match = options.version === undefined ? newest : matches.find(release => release.version === options.version);
+    if (!match) {
+      const reason = options.version === undefined
+        ? "No published BoToB release includes this platform's archive."
+        : "The requested BoToB release is not published for this platform.";
+      return { status: "problem", reason, version: options.version };
+    }
+    release = releaseMetadata(match, archiveName);
+    if (options.version !== undefined) newestWhenChosen = newest?.version;
   } catch {
     return { status: "problem", reason: "BoToB release metadata could not be verified. Check the published release and its assets." };
   }
-  if (!release) return { status: "problem", reason: "No published BoToB release includes this platform's archive." };
+  if (options.version === undefined && options.newestWhenChosen !== undefined
+      && compareReleaseVersions(release.version, options.newestWhenChosen) <= 0) {
+    return { status: "held", version: release.version };
+  }
   if (options.checkOnly) return { status: "available", version: release.version };
   try {
     const executable = await stageRelease(gh, release, { stateRoot: options.stateRoot, arch, archiveName, env: githubEnv }, run);
-    return { status: "staged", version: release.version, executable };
+    return { status: "staged", version: release.version, executable, ...(newestWhenChosen === undefined ? {} : { newestWhenChosen }) };
   } catch (error) {
     return {
       status: "problem",

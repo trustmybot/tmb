@@ -3,7 +3,7 @@
 // (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { formatBytes, keptBuilds, lastBotobUpdate, type LastLook, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
+import { BOTOB_RELEASES_DIR, botobSelectionLine, formatBytes, keptBuilds, lastBotobUpdate, type LastLook, readBotobSelection, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
@@ -177,9 +177,13 @@ export function updateCheck(env: DoctorEnv): Finding[] {
     }));
   }
   if (env.program.channel === "dev") {
+    const selection = readBotobSelection(path.join(env.stateDir, BOTOB_RELEASES_DIR));
+    if (selection) findings.push(finding("BoToB selection", { status: "ok", summary: botobSelectionLine(selection) }));
     const botob = lastBotobUpdate(env.stateDir);
     if (botob?.status === "staged" && typeof botob.version === "string") {
       findings.push(finding("BoToB update", { status: "ok", summary: `last verified and staged BoToB ${botob.version} at ${botob.at}; activation is separate` }));
+    } else if (botob?.status === "held" && typeof botob.version === "string") {
+      findings.push(finding("BoToB update", { status: "ok", summary: `last found BoToB ${botob.version} at ${botob.at}. The named selection still applies.` }));
     } else if (botob?.status === "problem" && typeof botob.reason === "string") {
       findings.push(finding("BoToB update", { status: "warn", summary: `the last managed release check at ${botob.at} failed: ${botob.reason}`, fix: { say: "`tmb-dev update` looks again now" } }));
     }

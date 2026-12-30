@@ -176,6 +176,36 @@ describe("managed BoToB release staging", () => {
     }
   });
 
+  test("stages the named build from one listing and returns the latest platform version", async () => {
+    const version = "0.1.0-dev.21.gh21";
+    const build = fixtureRelease(version);
+    const { run, calls } = harness({
+      build,
+      pages: [[build.release, fixtureRelease("0.2.0", { archiveName: "btb-darwin-x64.tar.gz" }).release], [fixtureRelease().release]],
+    });
+    expect(await stageBotobRelease({ ...options, version }, run)).toMatchObject({
+      status: "staged", version, newestWhenChosen: VERSION,
+    });
+    expect(calls.filter(([, args]) => args.some(arg => arg.includes("releases?")))).toHaveLength(1);
+    expect(await stageBotobRelease({ ...options, version: "0.0.1" }, run)).toMatchObject({
+      status: "problem", reason: expect.stringContaining("not published"),
+    });
+    expect(calls.at(-1)?.[1][1]).toContain("releases?");
+  });
+
+  test("holds a named selection until a release strictly outranks its threshold", async () => {
+    const samePrecedence = fixtureRelease(VERSION + "+other");
+    const held = harness({ build: samePrecedence });
+    expect(await stageBotobRelease({ ...options, newestWhenChosen: VERSION }, held.run))
+      .toEqual({ status: "held", version: VERSION + "+other" });
+    expect(held.calls).toHaveLength(1);
+    const latest = fixtureRelease("0.1.0");
+    const available = harness({ build: latest });
+    expect(await stageBotobRelease({ ...options, checkOnly: true, newestWhenChosen: VERSION }, available.run))
+      .toEqual({ status: "available", version: "0.1.0" });
+    expect(available.calls).toHaveLength(1);
+  });
+
   test("reads a paginated response from the configured GitHub CLI without invoking a shell on its inputs", async () => {
     expect(await stageBotobRelease({
       ...options,

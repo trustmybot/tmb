@@ -815,7 +815,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 | `TMB_LOCAL_SERVER`, `TMB_LOCAL_MODEL`, `TMB_LOCAL_EFFORT` | Set by `tmb role start planner --server`, never by hand, and read by that session's tool server, hooks and `tmb` commands: the local server, the model and, when one was named, the effort that every role it starts runs on ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
 | `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
-| `TMB_NO_BOTOB_INSTALL=1` | Skips all [managed BoToB release checks, downloads and probes](../flows/1_INSTALL.md#managed-botob-releases). |
+| `TMB_NO_BOTOB_INSTALL=1` | Skips all [managed BoToB release checks, downloads and probes](../flows/1_INSTALL.md#managed-botob-releases), including when running `tmb-dev botob install`. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |
