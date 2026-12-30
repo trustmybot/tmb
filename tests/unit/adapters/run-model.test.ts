@@ -248,6 +248,24 @@ test("Codex's generated and direct paid starts use the OpenAI catalog from a loc
   }
 });
 
+test("orders catalog releases by version independent of the provider prefix when dates are unavailable", () => {
+  const home = path.join(project, ".codex");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, "config.toml"), 'model_provider = "openrouter"\nmodel_catalog_json = "reseller.json"\n');
+  writeFileSync(path.join(home, "reseller.json"), JSON.stringify({ models: [
+    { slug: "opus" }, { slug: "claude-opus-4.6" }, { slug: "anthropic/claude-opus-4.7" },
+  ] }));
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  try {
+    expect(resolveRoleModel("codex", { model: "opus", effort: "medium" }, { projectDir: project }))
+      .toEqual({ pair: { model: "anthropic/claude-opus-4.7", effort: "medium" } });
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+  }
+});
+
 test("refuses a legacy Codex pin missing from the selected provider on both launch paths", () => {
   const task = openTask();
   const home = path.join(project, ".codex");

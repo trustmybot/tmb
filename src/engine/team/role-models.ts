@@ -204,17 +204,17 @@ export function selectRoleModel(preference: RoleModel, requested: RoleModelPair 
 
 type ModelResolution = { pair: RoleModelPair } | { error: string };
 
-function latestModels(models: readonly CatalogModel[]): CatalogModel[] {
-  return [...models].sort((a, b) => {
-    const byDate = (b.releasedAt ?? 0) - (a.releasedAt ?? 0);
-    if (byDate !== 0) return byDate;
-    const versioned = (entry: CatalogModel): number => Number(releaseId(entry).slice(releaseId(entry).lastIndexOf("/") + 1) !== roleModelFamilyOf(entry.id));
-    return versioned(b) - versioned(a) || releaseId(b).localeCompare(releaseId(a), "en", { numeric: true });
-  });
+function releaseId({ id, effort }: CatalogModel): string {
+  const slug = id.slice(id.lastIndexOf("/") + 1);
+  return effort !== undefined && slug.endsWith(`-${effort}`) ? slug.slice(0, -effort.length - 1) : slug;
 }
 
-function releaseId({ id, effort }: CatalogModel): string {
-  return effort !== undefined && id.endsWith(`-${effort}`) ? id.slice(0, -effort.length - 1) : id;
+function latestModels(models: readonly CatalogModel[], family: string): CatalogModel[] {
+  return [...models].sort((a, b) => {
+    const byDate = (b.releasedAt ?? 0) - (a.releasedAt ?? 0);
+    const [left, right] = [releaseId(a), releaseId(b)] as const;
+    return byDate || Number(left === family) - Number(right === family) || right.localeCompare(left, "en", { numeric: true });
+  });
 }
 
 export function resolveRoleModel(host: string, requested: RoleModelPair, source: ModelSource): ModelResolution {
@@ -232,7 +232,7 @@ export function resolveRoleModel(host: string, requested: RoleModelPair, source:
     return { error: `${host} does not know the model "${model}"; it knows ${rules.knownModels.join(", ")}` };
   }
   const matches = family
-    ? latestModels(catalog?.models.filter((entry) => roleModelFamilyOf(entry.id) === model) ?? [])
+    ? latestModels(catalog?.models.filter((entry) => roleModelFamilyOf(entry.id) === model) ?? [], model)
     : catalog?.models.filter((entry) => entry.id === (alias ?? model)) ?? [];
   const supports = (entry: CatalogModel): boolean => {
     const fixed = entry.effort ?? rules.modelVariantEffort?.(entry.id);
