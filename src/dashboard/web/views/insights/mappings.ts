@@ -930,9 +930,15 @@ export function stopCauses(read: InsightOutcomes, scope?: DrillScope): StackedMo
   };
 }
 
-/** One bar per check command, slowest first: its median time, with its p90 marked where it rests on enough runs for one. */
-export function slowestChecks(read: InsightChecks): BarListModel {
-  const items = read.commands.map((c) => ({
+/** How many commands are shown when none ran often enough to be ranked. */
+const SLOWEST_WITH_FEW_RUNS = 5;
+
+/** One bar per check command, slowest first: its median time, with its p90 marked where it rests on enough runs for one. Only a command with enough runs is ranked; with none, the slowest few stand marked as too few. */
+export function slowestChecks(read: InsightChecks): ListedModel {
+  const enough = read.commands.filter((c) => c.runs >= read.minSample);
+  const shown = enough.length > 0 ? enough : read.commands.slice(0, SLOWEST_WITH_FEW_RUNS);
+  const leftOut = read.commands.length - shown.length;
+  const items = shown.map((c) => ({
     key: c.command,
     label: c.command,
     value: c.p50Ms,
@@ -940,15 +946,16 @@ export function slowestChecks(read: InsightChecks): BarListModel {
     basis: `on ${percentileBasis(sampleWords(c.runs, RUNS, read.minSample), RUNS.few, { name: '90th', value: c.p90Ms, count: c.runs, minSample: read.minSample })}`,
   }));
   const lead = (name: string) => {
-    const slowest = read.commands.find((c) => c.command === name)!;
+    const slowest = shown.find((c) => c.command === name)!;
     return `${name} is the slowest check command, ${durationWords(slowest.p50Ms)} at the median${slowest.p90Ms === null ? '' : ` and ${durationWords(slowest.p90Ms)} at the 90th percentile`} over ${plural(slowest.runs, 'run')}.`;
   };
   return {
     items,
+    more: leftOut === 0 ? undefined : `${enough.length > 0 ? `${plural(leftOut, 'command')} with fewer than ${plural(read.minSample, 'run')} left out` : `No command has ${plural(read.minSample, 'run')}; these are the ${shown.length} slowest of ${exactCount(read.commands.length)}`}. The table has every command.`,
     empty: items.length === 0,
-    label: items.length === 0 ? 'No timed check command' : `Check command times. ${leadWords(read.commands.map((c) => ({ name: c.command, count: c.runs })), read.minSample, lead)}`,
+    label: items.length === 0 ? 'No timed check command' : `Check command times. ${leadWords(shown.map((c) => ({ name: c.command, count: c.runs })), read.minSample, lead)}`,
     table: { columns: ['Command', 'Runs', 'Median', 'p90'], rows: read.commands.map((c) => [c.command, c.runs, durationWords(c.p50Ms), highCell(c.p90Ms, durationWords)]) },
-    basis: sampleWords(sum(read.commands.map((c) => c.runs)), TIMED_COMMAND_RUNS, read.minSample),
+    basis: sampleWords(sum(shown.map((c) => c.runs)), TIMED_COMMAND_RUNS, read.minSample),
     note: notMeasuredNote(read.notMeasured, 'command run'),
   };
 }

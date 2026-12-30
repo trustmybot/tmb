@@ -7,6 +7,7 @@ import { DRAWN_FIRST } from '../rowsNear.ts';
 import { useEvenRows } from './evenRows.ts';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, type RowGrowth, SeriesPatterns, textWidth, type Tip, useGrowsAt, useRowGrowth, useTip } from './parts.tsx';
 import type { ChartLink } from './csv.ts';
+import { fitApart } from './tellApart.ts';
 import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, type SeriesLook, svgId, AXIS_HEIGHT } from './series.ts';
 
 const BASIS_LINE = 14;
@@ -56,6 +57,8 @@ export interface BarListProps {
   max?: number;
   /** Labels in the monospace font, as for commands. */
   mono?: boolean;
+  /** A label too long for its row keeps the part that tells it from the others, as for commands that differ in a path. */
+  tellApart?: boolean;
   /** Each value is a change in percent, drawn from a zero line in the middle: more to the right, fewer to the left. */
   diverging?: boolean;
   /** In the diverging form, the percent its axis reaches either way, so that lists side by side share one scale; the largest change when left out. */
@@ -121,6 +124,7 @@ const stopsOf = (items: readonly BarListItem[], isStop: (item: BarListItem) => b
 
 interface PlainPlan extends SharedPlan {
   look: SeriesLook;
+  fitLabel: (label: string, width: number) => string;
   x: (value: number) => number;
   row: number;
   whiskerLine: number;
@@ -130,13 +134,13 @@ interface PlainPlan extends SharedPlan {
 }
 
 const PlainRow = memo(function PlainRow({ item, place, isWhole, plan }: PlacedRow<PlainPlan>) {
-  const { prefix, width, mono, growth, show, hide, look, x, row, whiskerLine, valueLabel, format, tipFormat } = plan;
+  const { prefix, width, mono, growth, show, hide, look, fitLabel, x, row, whiskerLine, valueLabel, format, tipFormat } = plan;
   const grows = useGrowsAt(growth, place, isWhole);
   const order = turnOf(place, isWhole);
   const top = place * row;
   const text = rowText(item, format, valueLabel);
   const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${tipEnd(item)}`;
-  const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
+  const shown = fitLabel(item.label, width - textWidth(text) - LABEL_GAP);
   const whiskerY = top + BAR_TOP + BAR_HEIGHT + WHISKER_LINE / 2;
   const linked = item.link !== undefined && item.value > 0;
   const name = (
@@ -205,7 +209,7 @@ const PlainRow = memo(function PlainRow({ item, place, isWhole, plan }: PlacedRo
   );
 });
 
-function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, tipFormat = format, mono = false, max: end, width }: BarListProps & { width: number }) {
+function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, tipFormat = format, mono = false, tellApart = false, max: end, width }: BarListProps & { width: number }) {
   const prefix = svgId(useId());
   const growth = useRowGrowth();
   const { tip, show, hide } = useTip();
@@ -220,6 +224,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
       show,
       hide,
       look: loneLook(series),
+      fitLabel: tellApart ? fitApart(items.map((item) => item.label)) : fitText,
       x: scaleLinear<number>({ domain: [0, max], range: [0, width - 1] }),
       row: (items.some((i) => i.basis) ? ROW + BASIS_LINE : ROW) + whiskerLine,
       whiskerLine,
@@ -227,7 +232,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
       format,
       tipFormat,
     };
-  }, [items, series, valueLabel, format, tipFormat, mono, end, width, prefix, growth, show, hide]);
+  }, [items, series, valueLabel, format, tipFormat, mono, tellApart, end, width, prefix, growth, show, hide]);
   const stops = useMemo(() => stopsOf(items, (item) => Boolean(item.href || item.value > 0 || item.interval)), [items]);
 
   return (

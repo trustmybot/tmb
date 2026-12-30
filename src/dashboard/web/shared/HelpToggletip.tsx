@@ -61,9 +61,9 @@ const now = () => performance.now();
 
 /**
  * Explains one word: by a small trigger beside it, named "About" the word, or by the word itself, `children`,
- * with the text as its description. The panel opens below.
+ * with the text as its description, a paragraph for each string of it. The panel opens below.
  */
-export function HelpToggletip({ term, text, children }: { term: string; text: string; children?: ReactNode }) {
+export function HelpToggletip({ term, text, children }: { term: string; text: string | readonly string[]; children?: ReactNode }) {
   const id = useId();
   const panelId = `${id}-panel`;
   const headingId = `${id}-heading`;
@@ -148,7 +148,9 @@ export function HelpToggletip({ term, text, children }: { term: string; text: st
         className={`${PANEL} font-normal sm:left-0 ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
       >
         {!isWord && <h2 id={headingId} className="text-sm font-semibold">{term}</h2>}
-        <p className={isWord ? '' : 'text-fg-muted'}>{text}</p>
+        {[text].flat().map((paragraph) => (
+          <p key={paragraph} className={isWord ? '' : 'text-fg-muted'}>{paragraph}</p>
+        ))}
       </div>
     </div>
   );
