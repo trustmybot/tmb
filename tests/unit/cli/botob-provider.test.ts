@@ -153,6 +153,45 @@ test("requalifies runtime before an operation and never uses a stale adapter", (
   expect(receipts).toEqual([]);
 });
 
+test.each([
+  ["executable", "/staged/other/btb"],
+  ["version", "0.1.0-dev.23.gh23"],
+  ["buildId", "3".repeat(40)],
+] as const)("declines both notifications when the selected %s changes after qualification", (field, value) => {
+  const resolve = provider()!;
+  const managed = resolve(project.dir)!;
+  if (observed.status !== "ready") throw new Error("Expected fixture runtime");
+  observed = { ...observed, [field]: value };
+
+  const targets = [{ name: "first", bindingRef }, { name: "second", bindingRef }];
+  expect(managed.notify("event", targets)).toEqual([
+    { recipient: "first", status: "not_sent" },
+    { recipient: "second", status: "not_sent" },
+  ]);
+  expect(probes).toHaveLength(2);
+  expect(launches).toEqual([]);
+  expect(notifications).toEqual([]);
+
+  expect(resolve.receiptLookup!(project.dir)!.receipt("event", ["first"])).toEqual([
+    { recipient: "first", status: "recorded", delivery: "host_accepted" },
+  ]);
+  expect(receipts).toEqual([["event", ["first"]]]);
+  expect(launches).toEqual([expect.objectContaining({ executable: observed.executable })]);
+  expect(notifications).toEqual([]);
+});
+
+test("submits both notifications when the verified build stays selected", () => {
+  const managed = provider()!(project.dir)!;
+  const targets = [{ name: "first", bindingRef }, { name: "second", bindingRef }];
+  expect(managed.notify("event", targets)).toEqual([
+    { recipient: "first", status: "unknown" },
+    { recipient: "second", status: "unknown" },
+  ]);
+  expect(probes).toHaveLength(2);
+  expect(launches).toEqual([expect.objectContaining({ executable })]);
+  expect(notifications).toEqual([["event", targets]]);
+});
+
 test("disabled directions and unbound senders do not probe", async () => {
   project.set("botob", { enabled: false, deliver_requests: false });
   expect(await call(request())).not.toHaveProperty("botob_delivery");
