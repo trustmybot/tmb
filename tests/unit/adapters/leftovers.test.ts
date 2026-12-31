@@ -6,11 +6,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById, writeInitProblems } from "../../../src/adapters/index.ts";
 import { leftoversTexts } from "../../../src/adapters/common/index.ts";
-import { handleEvent } from "../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { restoreEnv, setEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
-import { existingRecord, openRecord } from "../../lib/record.ts";
+import { existingRecord, handleEvent, openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 isolateCodexHome();
