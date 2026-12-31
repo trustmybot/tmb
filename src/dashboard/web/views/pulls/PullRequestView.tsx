@@ -30,7 +30,7 @@ import {
   time,
 } from '../../shared/index.ts';
 import { DescriptionList, firstLine, Label, Markdown, RelativeTime } from '../../ui/index.ts';
-import { SidebarGroup, SidebarSection, useRemoteEdits } from '../issues/index.ts';
+import { IssueStatusCircle, SidebarGroup, SidebarSection, useRemoteEdits } from '../issues/index.ts';
 import { Muted, Section, TasksSection } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
@@ -76,16 +76,18 @@ function ShipsElsewhere({ share: { elsewhere, in_no_pull_request: unbound } }: {
 
 type LinkedIssue = { key: string; name: ReactNode; share: IssueTaskShare | undefined };
 
-const issueName = ({ id, title, state }: TitledState) => (
-  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-    <a href={hrefFor('issue', id)} className={`${ENTITY_LINK} min-w-0 break-words`}>
-      {title}
+const issueName = (issue: IssueTaskShare['issue']) => (
+  <span className="flex items-start gap-2">
+    <span className="flex h-[1lh] shrink-0 items-center">
+      <IssueStatusCircle issue={issue} />
+    </span>
+    <a href={hrefFor('issue', issue.id)} className={`${ENTITY_LINK} min-w-0 break-words`}>
+      {issue.title}
     </a>
-    <Badge value={state} />
   </span>
 );
 
-/** Issues by name and state, each with how many of its tasks are here and where the rest are. */
+/** Issues by name and status, each with how many of its tasks are here and where the rest are. */
 const IssueList = ({ issues, state }: { issues: readonly LinkedIssue[]; state: string }) => (
   <ul className="space-y-3">
     {issues.map(({ key, name, share }) => (

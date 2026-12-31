@@ -2,7 +2,7 @@
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
 import type { Database } from "bun:sqlite";
 import { remoteEditsOfPullRequest, type Store } from "../../engine/index.ts";
-import type { BoundPullRequest, DescriptionAndSize, IssueOfPullRequest, PullRequestDetail, PullRequestOpener, PullRequestRow, TitledState } from "../answers/index.ts";
+import type { BoundPullRequest, DescriptionAndSize, IssueOfPullRequest, PullRequestDetail, PullRequestIssue, PullRequestOpener, PullRequestRow } from "../answers/index.ts";
 import { failedRemoteChecks } from "./failed-checks.ts";
 import { NUMBERED_ISSUES_SQL } from "./intents.ts";
 
@@ -42,8 +42,10 @@ export const pullRequestRows = (db: Database, repo: string | null, openerOf: Ope
 
 /** Whether pull request `p` closes issue `i`, `c` being a number of its `closes`. */
 const CLOSES_ISSUE_SQL = "i.remote = p.remote AND i.remote_url LIKE '%/issues/' || c.value";
+/** The columns of issue `i` that make a PullRequestIssue. */
+export const PULL_REQUEST_ISSUE_COLUMNS = "i.id, i.title, i.state, i.status, i.status_category, i.priority";
 const CLOSED_ISSUES_SQL = `
-SELECT c.value AS number, i.id, i.title, i.state FROM pull_requests p JOIN json_each(p.closes) c
+SELECT c.value AS number, ${PULL_REQUEST_ISSUE_COLUMNS} FROM pull_requests p JOIN json_each(p.closes) c
 LEFT JOIN issues i ON ${CLOSES_ISSUE_SQL}
 WHERE p.id = ? ORDER BY c.value`;
 
@@ -97,7 +99,7 @@ export function pullRequestDetail(
 ): PullRequestDetailWithoutPlanners | null {
   const found = db.query(`${PULL_REQUEST_SQL} WHERE p.id = ?`).get(id) as StoredRow | null;
   if (found === null) return null;
-  const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (TitledState | Record<keyof TitledState, null>)>;
+  const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (PullRequestIssue | Record<keyof PullRequestIssue, null>)>;
   return {
     pull_request: { ...shaped(openerOf)(found), ...(db.query("SELECT body, additions, deletions, changed_files, commit_count FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
     failed_checks: failedRemoteChecks(store, { pullRequestIds: [id], ranOn: ["pull_request", "merge_queue"] }),

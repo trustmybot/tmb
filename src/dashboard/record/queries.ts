@@ -19,7 +19,7 @@ import {
   shownPending,
   ticksToConfirm,
 } from "../../engine/index.ts";
-import type { BoundPullRequest, CheckRun, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, MessageThreadDetail, MessageThreads, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
+import type { BoundPullRequest, CheckRun, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, MessageThreadDetail, MessageThreads, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
 import { type WorkIntents, workIntents } from "./intents.ts";
 import { failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, shownEnding } from "./failed-checks.ts";
 import { type DimensionValues, NO_MODEL_LEVELS } from "./insights.ts";
@@ -27,7 +27,7 @@ import { type HearingReader, type MessageFilters, messageThread, messageThreads 
 import { NamedSessions } from "./named-sessions.ts";
 import { NOT_RECORDED, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { workBillings } from "./work-billings.ts";
-import { closedIssuesByPullRequest, closingPullRequests, type OpenerReader, PULL_REQUEST_STATE_SQL, pullRequestDetail, pullRequestRows } from "./pull-request-reads.ts";
+import { closedIssuesByPullRequest, closingPullRequests, type OpenerReader, PULL_REQUEST_ISSUE_COLUMNS, PULL_REQUEST_STATE_SQL, pullRequestDetail, pullRequestRows } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 import { CHOSEN_ID, dayAt, dimensionColumns, durationMs, ISSUE_IN_REPO, LISTED, parseJson, PROJECT_FOLDER, RecordReader, TASK_IN_REPO } from "./record-reader.ts";
@@ -505,7 +505,7 @@ export class RecordQueries {
     const here = (task: Row) => boundTo.get(String(task.id))?.id === pullRequest.id;
     const issueIds = [...new Set([...closedIssues, ...ofIssues.filter(here).map((task) => String(task.issue_id))])].sort();
     const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
-    const issues = new Map(this.reader.all("SELECT i.id, i.title, i.state FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))", JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue]));
+    const issues = new Map(this.reader.all(`SELECT ${PULL_REQUEST_ISSUE_COLUMNS} FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue as PullRequestIssue]));
     return {
       ...this.asPullRequestTasks(this.reader.all(`${TASK_LIST_WITH_SPEC_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(new NamedSessions(this.reader.store))), closings),
       issue_tasks: issueIds.map((id) => {
@@ -515,9 +515,8 @@ export class RecordQueries {
           const other = boundTo.get(String(task.id)) ?? null;
           if (other !== null && other.id !== pullRequest.id) elsewhere.set(other.id, { ...other, tasks: (elsewhere.get(other.id)?.tasks ?? 0) + 1 });
         }
-        const issue = issues.get(id)!;
         return {
-          issue: { id, title: String(issue.title), state: String(issue.state) },
+          issue: issues.get(id)!,
           here: tasks.filter(here).length,
           total: tasks.length,
           elsewhere: [...elsewhere.values()].sort(byOpening),
