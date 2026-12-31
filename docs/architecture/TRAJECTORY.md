@@ -1416,7 +1416,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 79` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 80` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1425,7 +1425,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings` and `botob_wake_routes`, verified enrollment and per-recipient BoToB service wakes, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1527,6 +1527,8 @@ erDiagram
     sessions ||--o| botob_bindings : "enrolled as"
     messages ||--o{ botob_wake_routes : "woken for by"
     sessions ||--o{ botob_wake_routes : "woken by"
+    events ||--o{ botob_comment_routes : "woken for by"
+    sessions ||--o{ botob_comment_routes : "woken by"
     sessions |o--o{ runs : "started"
     sessions |o--o{ tasks : "started"
     sessions |o--o{ gate_decisions : "asked in"
@@ -2530,6 +2532,26 @@ One service wake route per message and recipient. The caller saves the snapshot 
 - **Example.** For a Broadcast, each recipient has a separate row, with the same event key for all recipients of that event. Binding changes leave those rows as recorded.
 - **Edge case.** If the process stops after claiming a route, the claim remains. Receipt lookup can advance the recorded delivery state. The route cannot be claimed again, and final delivery evidence stays as recorded.
 
+#### `botob_comment_routes`
+
+One service wake route per comment on the remote and session, for a [comment's wake through BoToB](COMMUNICATION.md#a-comments-wake-may-go-through-botob). The route is written and claimed in one transaction before the send, under the same state rules as `botob_wake_routes`. Version 80 adds this table empty. It is not folded from events, and its rows survive a projection rebuild. UNIQUE on `event_key` with `scope` and `name`.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `event_id` | TEXT | NOT NULL | FK → `events.id`. The event that made the comment. PK with `session_id` |
+| `session_id` | TEXT | NOT NULL | FK → `sessions.id`. The session picked |
+| `name` | TEXT | NOT NULL | The BoToB name pinned at route selection |
+| `binding_ref` | TEXT | NOT NULL | The binding reference pinned at route selection |
+| `scope` | TEXT | NOT NULL | The canonical directory of the pinned enrollment |
+| `event_key` | TEXT | NOT NULL | The opaque key of the send: the event's id, the same for each recipient |
+| `claimed_at` | TEXT | nullable | When a process claimed the only submission attempt. CHECK: set wherever `enqueue` or `delivery` is |
+| `enqueue` | TEXT | nullable | The submission result, with the values of [`botob_wake_routes.enqueue`](../contributing/ENUMS.md#botob_wake_routesenqueue--submission-evidence) |
+| `delivery` | TEXT | nullable | The latest confirmed delivery state, with the values of [`botob_wake_routes.delivery`](../contributing/ENUMS.md#botob_wake_routesdelivery--delivery-evidence) |
+| `created_at`, `updated_at` | TEXT | NOT NULL | When the route was created and last updated |
+
+- **Example.** A comment left untold for 10 minutes wakes a second bound session. It gets its own row, with the same event key.
+- **Edge case.** BoToB refuses the wake. The row stays with the refusal, and nothing wakes that session for that comment again.
+
 #### `sync_state`
 
 One row per remote repository and list. It is not folded from events: a poll that finds nothing writes no event. A lost row costs one full pass.
@@ -2745,6 +2767,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_deliveries_message` | `deliveries` | `message_id` | no |
 | `idx_botob_wake_routes_session` | `botob_wake_routes` | `session_id, message_id` | no |
 | `idx_botob_wake_routes_claimed` | `botob_wake_routes` | `claimed_at` | no |
+| `idx_botob_comment_routes_session` | `botob_comment_routes` | `session_id, event_id` | no |
+| `idx_botob_comment_routes_claimed` | `botob_comment_routes` | `claimed_at` | no |
 | `idx_pending_posts_issue` | `pending_posts` | `issue_id` | yes |
 | `idx_pending_posts_comment` | `pending_posts` | `comment_id` | yes |
 | `idx_remote_edits_issue` | `remote_edits` | `issue_id, field` | yes |

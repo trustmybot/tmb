@@ -4,7 +4,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type BotobBinding, type Message, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { EVENTS_SQL, PLANNER, dbPath, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { EVENTS_SQL, PLANNER, dbPath, downgradeBotobCommentRoutesToV79, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -212,4 +212,63 @@ test("a rebuild keeps verified binding and route evidence while replaying the re
   expect(routes.routesForMessage(id)).toEqual(evidence);
   expect(routes.pendingReceipts()).toEqual(evidence);
   expect(store.messages.get(id)?.body).toBe("TMB keeps this content");
+});
+
+/** The event of a new comment, and the routes for comments with both recipients bound. */
+function commentSetup() {
+  const { store, first, second } = setup();
+  const issueId = store.createIssue(PLANNER, { title: "Import" });
+  const comment = store.appendComment(PLANNER, { issueId, kind: "note", body: "TMB keeps this comment" });
+  return { store, first, second, eventId: store.history(comment)[0]!.id, routes: store.botobDelivery.comments };
+}
+
+test("version 79 upgrades to an empty table of comment routes, with bindings, message routes and events as they were", () => {
+  const { store, first, request } = setup();
+  const id = request([first]);
+  store.botobDelivery.claimDispatch(id, first.sessionId);
+  const kept = store.botobDelivery.routesForMessage(id);
+  store.close();
+  stores.delete(store);
+  const db = new Database(dbPath);
+  try {
+    downgradeBotobCommentRoutesToV79(db);
+    db.run("PRAGMA user_version = 79");
+  } finally {
+    db.close();
+  }
+  const events = peek((held) => held.query(EVENTS_SQL).all());
+
+  const upgraded = open();
+  expect(peek((held) => held.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
+  expect(peek((held) => held.query("SELECT * FROM botob_comment_routes").all())).toEqual([]);
+  expect(peek((held) => held.query(EVENTS_SQL).all())).toEqual(events);
+  expect(upgraded.botobDelivery.getBinding(first.sessionId)).toEqual(first);
+  expect(upgraded.botobDelivery.routesForMessage(id)).toEqual(kept);
+});
+
+test("a comment and a session have one route and one claim across connections, and a later recipient shares the event key", () => {
+  const { store, first, second, eventId, routes } = commentSetup();
+  const another = open().botobDelivery.comments;
+  expect(routes.addRoute(eventId, eventId, first)).toBe(true);
+  expect(another.addRoute(eventId, eventId, first)).toBe(false);
+  expect(another.addRoute(eventId, "another-key", second)).toBe(false);
+  expect(another.claimDispatch(eventId, first.sessionId)).toMatchObject({ eventId, eventKey: eventId, claimedAt: expect.any(String), enqueue: null });
+  expect(routes.claimDispatch(eventId, first.sessionId)).toBeNull();
+  expect(routes.addRoute(eventId, eventId, second)).toBe(true);
+  expect(routes.routesFor(eventId).map(({ sessionId }) => sessionId)).toEqual([first.sessionId, second.sessionId].sort());
+  expect(store.botobDelivery.pendingReceipts()).toEqual([]);
+});
+
+test("a rebuild keeps the comment routes and what became of them", () => {
+  const { store, first, second, eventId, routes } = commentSetup();
+  for (const recipient of [first, second]) {
+    routes.addRoute(eventId, eventId, recipient);
+    routes.claimDispatch(eventId, recipient.sessionId);
+  }
+  routes.settleEnqueue(eventId, first.sessionId, "queued", "waiting_for_idle");
+  const kept = routes.routesFor(eventId);
+  store.rebuildProjections();
+  expect(routes.routesFor(eventId)).toEqual(kept);
+  expect(routes.pendingReceipts()).toHaveLength(2);
+  expect(peek((held) => held.query("PRAGMA foreign_key_check").all())).toEqual([]);
 });
