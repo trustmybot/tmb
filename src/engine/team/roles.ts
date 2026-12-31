@@ -9,6 +9,7 @@ import { type ProjectRole, type RoleChange, SHIPPED_ROLES, type Store } from "..
 import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
+import { rewriteRoleLinks } from "./role-links.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
 import { FORMER_CREATOR, keptFormerCreatorFile } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
@@ -120,7 +121,11 @@ const FORMER_SKILL_FRAGMENTS: Readonly<Record<string, string>> = {
 };
 const CURRENT_SKILL_NAME = FORMER_SKILLS[FORMER_CREATOR];
 const CURRENT_SKILL_PATH = String.raw`${CURRENT_SKILL_NAME}/[^\s<>()\[\]\x60"']*`;
-const FORMER_SKILL_PATH = String.raw`${FORMER_CREATOR}/(SKILL|references/(?:patterns|templates|checklist|evaluation))\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_.-])(?:#([\p{L}\p{N}_%.-]*[\p{L}\p{N}_%-]|))?`;
+const FORMER_SKILL_FILES = String.raw`(SKILL|references/(?:patterns|templates|checklist|evaluation))`;
+const FORMER_SKILL_PATH = String.raw`${FORMER_CREATOR}/${FORMER_SKILL_FILES}\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_.-])(?:#([\p{L}\p{N}_%./:-]*[\p{L}\p{N}_%/-]|))?`;
+const FORMER_CREATOR_DESTINATION = new RegExp(String.raw`^(\/?)${FORMER_CREATOR}/${FORMER_SKILL_FILES}\\?\.md(?:#([\s\S]*))?$`, "u");
+const CREATOR_DIRECTORY = new RegExp(`(?:^|/)(${CURRENT_SKILL_NAME}|${FORMER_CREATOR})/`, "u");
+const FORMER_SKILL_DIRECTORY = new RegExp(`(^|/)(${Object.keys(FORMER_SKILLS).join("|")})(?=/|$)`, "u");
 
 const FORMER_NAMES: Readonly<Record<string, string>> = { ...FORMER_SKILLS, ...FORMER_TOOLS };
 const FORMER_NAMES_ALTERNATION = Object.keys(FORMER_NAMES)
@@ -132,14 +137,32 @@ const PROMPT_NAME_PATTERN = new RegExp(
   "gu",
 );
 
+function currentCreatorPath(formerPath: string, fragment?: string): string {
+  const file = path.posix.basename(formerPath);
+  const destination = FORMER_SKILL_FRAGMENTS[`${file}#${fragment?.toLowerCase()}`] ?? FORMER_SKILL_REFERENCES[file];
+  return `${CURRENT_SKILL_NAME}/${destination}`;
+}
+
 function currentNamesIn(text: string, keepFormerCreator: boolean): string {
-  return text.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, fragment: string | undefined, name: string | undefined) => {
-    if (formerPath !== undefined && !keepFormerCreator) {
-      const file = path.posix.basename(formerPath);
-      const destination = FORMER_SKILL_FRAGMENTS[`${file}#${fragment?.toLowerCase()}`] ?? FORMER_SKILL_REFERENCES[file];
-      return `${CURRENT_SKILL_NAME}/${destination}`;
-    }
+  const prose = (value: string) => value.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, fragment: string | undefined, name: string | undefined) => {
+    if (formerPath !== undefined && !keepFormerCreator) return currentCreatorPath(formerPath, fragment);
     return name === undefined || (keepFormerCreator && name === FORMER_CREATOR) ? match : FORMER_NAMES[name]!;
+  });
+  const destination = (value: string) => {
+    const hash = value.indexOf("#");
+    const file = hash === -1 ? value : value.slice(0, hash);
+    const creator = CREATOR_DIRECTORY.exec(file);
+    if (creator !== null) {
+      if (creator[1] !== FORMER_CREATOR || keepFormerCreator) return value;
+      return value.slice(0, creator.index) + value.slice(creator.index).replace(FORMER_CREATOR_DESTINATION, (_match, separator: string, formerPath: string, fragment: string | undefined) =>
+        separator + currentCreatorPath(formerPath, fragment?.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1")));
+    }
+    return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) =>
+      keepFormerCreator && name === FORMER_CREATOR ? match : separator + FORMER_SKILLS[name]!) + (hash === -1 ? "" : value.slice(hash));
+  };
+  return rewriteRoleLinks(text, prose, destination, (value) => {
+    const trimmed = value.trim();
+    return CREATOR_DIRECTORY.test(trimmed) ? value.replace(trimmed, () => destination(trimmed)) : prose(value);
   });
 }
 

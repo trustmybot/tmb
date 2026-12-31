@@ -243,6 +243,7 @@ describe("tmb's own skills", () => {
         ["SKILL.md", [
           "SKILL.md", "SKILL.md#", "SKILL.md#creating-installing-and-evaluating-a-skill",
           "SKILL.md#instructions", "SKILL.md#examples", "SKILL.md#troubleshooting", "SKILL.md#custom.section",
+          "SKILL.md#custom:section", "SKILL.md#custom/section",
         ]],
         ["references/skills.md", [
           "SKILL.md#phase-1-create", "SKILL.md#step-1-decide-it-is-a-skill-at-all", "SKILL.md#step-2-write-the-use-cases",
@@ -324,6 +325,57 @@ describe("tmb's own skills", () => {
       }
       const expected = [...paths.map(({ after }) => after), "Use the tmb-prompt-engineering skill.", unrelated].join("\n");
       expect(role.prompt.split("\n\n")[0]).toBe(expected);
+      expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
+    } finally {
+      project.close();
+    }
+  });
+
+  test("stored role prompt migration treats each Markdown destination as a whole", () => {
+    const project = openRecord();
+    try {
+      const former = ".agents/skills/tmb-skill-creator";
+      const current = ".agents/skills/tmb-prompt-engineering";
+      const oldLink = `[Old](${former}/SKILL.md#custom(nested(section))).`;
+      const escapedOldLink = String.raw`[Escaped old](${former}/SKILL\.md#step\-8-walk-the-checklist)`;
+      const currentLinks = [
+        `[Balanced](${current}/references/(tmb-skill-creator).md)`,
+        String.raw`[Escaped](${current}/references/\(team_role_change\).md)`,
+        `[Angle](<${current}/references/notes team_role_change.md> "My notes")`,
+        `[Custom old](${former}/references/(tmb-skill-creator).md)`,
+        `[Similar filename](${former}/SKILL.md(backup))`,
+      ].join(" ");
+      const codePath = `\`\`${current}/references/notes team_role_change.md\`\``;
+      const oldCode = `\`${former}/SKILL.md#custom/section\``;
+      const prose = "Use tmb-planning and `team_role_change`.";
+      const keepRef = `[notes]: <${current}/references/notes team_role_change.md>`;
+      const oldRef = `[guide]: <${former}/SKILL.md#custom:section> "Guide"`;
+      const prompt = [
+        `${oldLink} ${escapedOldLink} ${currentLinks}`,
+        `Read ${codePath} and ${oldCode}. ${prose}`,
+        "[notes] and [guide].",
+        "",
+        keepRef,
+        oldRef,
+      ].join("\n");
+      const expected = [
+        `[Old](${current}/SKILL.md). [Escaped old](${current}/references/skills.md#authoring-checks) ${currentLinks}`,
+        `Read ${codePath} and \`${current}/SKILL.md\`. Use tmb-software-planning and \`team_role_permission_set\`.`,
+        "[notes] and [guide].",
+        "",
+        keepRef,
+        `[guide]: <${current}/SKILL.md> "Guide"`,
+      ].join("\n");
+
+      project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
+      const written = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!.prompt;
+      const migrated = written.split('\n\nPass `role: "author"`')[0]!;
+      expect(migrated).toBe(expected);
+      const rendered = Bun.markdown.html(migrated);
+      expect(rendered).toContain(`href="${current}/references/(tmb-skill-creator).md"`);
+      expect(rendered).toContain(`href="${current}/references/(team_role_change).md"`);
+      expect(rendered).toContain(`href="${current}/references/notes%20team_role_change.md"`);
+      expect(rendered).toContain(`href="${current}/SKILL.md" title="Guide"`);
       expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
     } finally {
       project.close();

@@ -118,6 +118,22 @@ describe("roleSkillsText with a former skill name", () => {
     expect(roleSkillsText(project, host, { prompt: "Edit code using my-tmb-skill-creator or tmb-skill-creator_extra." })).toBe("");
   });
 
+  test("keeps the host's retained creator destination and migrates adjacent instructions", () => {
+    const host = "test-creator-link-collision";
+    const directory = ".agents/skills/tmb-skill-creator";
+    const skillFile = path.join(project, directory, "SKILL.md");
+    mkdirSync(path.dirname(skillFile), { recursive: true });
+    writeFileSync(skillFile, "Custom skill.");
+    registerSkillFile(host, undefined, () => skillFile);
+
+    const link = `[Creator](${directory}/SKILL.md#custom:section)`;
+    const prompt = `Read ${link}, then call \`team_role_change\`.`;
+    withStore((store) => store.createRole(PLANNER, { name: "author", purpose: "Authors prompts.", prompt }));
+    const role = withStore((store) => subagentRolesOf(store, host).find(({ name }) => name === "author")!);
+    expect(role.prompt).toStartWith(`Read ${link}, then call \`team_role_permission_set\`.\n`);
+    expect(roleSkillsText(project, host, role)).toContain(`- tmb-skill-creator: ${skillFile}`);
+  });
+
   test("a created role whose stored prompt names a former skill gets the current skill's file listed, while the stored prompt stays unchanged", () => {
     const host = "test-codex-renames";
     const fileOf = (dir: string, name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
