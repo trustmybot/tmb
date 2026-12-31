@@ -1,10 +1,12 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { TaskBrief, TaskCloseResult } from "../../src/engine/index.ts";
+import type { ToolAnswer } from "../lib/tmb-processes.ts";
 import { startWorkerContext, workerContext, workerContextProcesses, type WorkerContextMode } from "../lib/worker-context.ts";
 
 setDefaultTimeout(30_000);
+
+type CloseReceipt = Extract<ToolAnswer<"task_close">, { checks: unknown }>;
 
 function runHandoff(mode: WorkerContextMode) {
   const processes = workerContextProcesses();
@@ -14,13 +16,13 @@ function runHandoff(mode: WorkerContextMode) {
 
     const worker = workerContext(processes, run);
     const handoff = worker.brief();
-    const brief = JSON.parse(handoff) as TaskBrief;
-    expect(brief).toMatchObject({ id: run.id, projectFolder: run.worktree, state: "in_progress" });
+    const brief = JSON.parse(handoff) as ToolAnswer<"task_brief">;
+    expect(brief).toMatchObject({ id: run.id, projectFolder: run.worktree, state: "in_progress", checks: ["bun test ./shipping.test.ts"] });
     const legacyHint = "The legacyQuote route is assembled from legacy-quote.json.";
-    if (mode === "scoped") {
-      expect(scope?.freshness.commit).toBe(run.base);
-      expect(scope?.draft.files).toEqual(expect.arrayContaining(["shipping.ts", "checkout.ts", "quote.ts"]));
-      expect(scope?.unresolvedAnchors).toEqual(["legacyQuote"]);
+    expect(scope.freshness.commit).toBe(run.base);
+    expect(scope.draft.files).toEqual(expect.arrayContaining(["shipping.ts", "checkout.ts", "quote.ts"]));
+    expect(scope.unresolvedAnchors).toEqual(["legacyQuote"]);
+    if (mode !== "baseline") {
       expect(brief).toMatchObject({
         scopeEvidenceStatus: "current",
         spec: { scopeEvidence: { base: run.base, source: "code_graph_scope", anchors: ["shippingFeeCents"], gaps: [legacyHint] } },
@@ -48,9 +50,10 @@ function runHandoff(mode: WorkerContextMode) {
       { item: 1, done: true, note: "The boundary tests pass for checkout, quote and the configured legacy route." },
       { item: 2, done: true, note: "Both callers use shippingFeeCents and shipping.test.ts passed." },
     ];
-    const closed = JSON.parse(worker.close(checklist)) as TaskCloseResult;
+    const closed = JSON.parse(worker.close(checklist)) as CloseReceipt;
     expect(closed).toMatchObject({
-      brief: { state: "done", commitSha: commit, spec: { checklist } },
+      brief: { id: run.id, state: "done", commitSha: commit, spec: { checklist } },
+      checkRunId: expect.any(String),
       checks: [{ command: "bun test ./shipping.test.ts", status: "passed" }],
       outsideSpec: [],
       cleanupProblems: [],
@@ -60,6 +63,7 @@ function runHandoff(mode: WorkerContextMode) {
     expect(processes.git(run.project, "rev-parse", "main")).toBe(run.base);
     const report = worker.report();
     expect(report).toMatchObject({
+      total: { calls: 10, responseBytes: report.source.responseBytes + report.tools.responseBytes },
       handoff: { calls: 1, responseBytes: Buffer.byteLength(handoff) },
       followupLookups: { calls: 0, requestBytes: 0, responseBytes: 0 },
       source: { calls: 5, responseBytes: Buffer.byteLength(legacyRoute + sources.map(({ source }) => source).join("") + testSource + shippingSource) },
@@ -80,20 +84,29 @@ function runHandoff(mode: WorkerContextMode) {
   }
 }
 
-test("matched baseline and scoped Worker handoffs handle the legacy graph gap and land the same checked change", () => {
+test("matched Worker handoffs cover the graph gap and compact replies reduce received bytes", () => {
   const baseline = runHandoff("baseline");
   const scoped = runHandoff("scoped");
+  const compact = runHandoff("compact");
 
-  expect(scoped.baseTree).toBe(baseline.baseTree);
-  expect(scoped.landedTree).toBe(baseline.landedTree);
-  expect(scoped.acceptance).toEqual(baseline.acceptance);
-  expect(scoped.report.source).toEqual(baseline.report.source);
-  expect(scoped.report.checkInvocations).toEqual(baseline.report.checkInvocations);
+  for (const comparison of [scoped, compact]) {
+    expect(comparison.baseTree).toBe(baseline.baseTree);
+    expect(comparison.landedTree).toBe(baseline.landedTree);
+    expect(comparison.acceptance).toEqual(baseline.acceptance);
+    expect(comparison.report.source).toEqual(baseline.report.source);
+    expect(comparison.report.checkInvocations).toEqual(baseline.report.checkInvocations);
+  }
 
-  console.info("Worker handoff comparison (UTF-8 payload bytes, requests and responses)", {
-    baseline: baseline.report,
-    scoped: scoped.report,
-  });
-  const handoffDelta = scoped.report.handoff.responseBytes - baseline.report.handoff.responseBytes;
-  console.info(`Scoped minus baseline brief response bytes: ${handoffDelta}. The scoped brief carries graph provenance and freshness. Both modes needed the same source reads and checks.`);
-});
+  const baselineInitial = baseline.report.handoff.responseBytes;
+  const scopedInitial = scoped.report.handoff.responseBytes;
+  const compactInitial = compact.report.handoff.responseBytes;
+  const baselineTotal = baseline.report.total.responseBytes;
+  const scopedTotal = scoped.report.total.responseBytes;
+  const compactTotal = compact.report.total.responseBytes;
+  console.info(`Received UTF-8 payload bytes (brief / total): baseline ${baselineInitial} / ${baselineTotal}, scoped ${scopedInitial} / ${scopedTotal}, compact ${compactInitial} / ${compactTotal}.`);
+  console.info(`Compact deltas (brief / total): from baseline ${compactInitial - baselineInitial} / ${compactTotal - baselineTotal}, from scoped ${compactInitial - scopedInitial} / ${compactTotal - scopedTotal}.`);
+  expect(compactInitial).toBeLessThan(baselineInitial);
+  expect(compactTotal).toBeLessThan(baselineTotal);
+  expect(compactInitial).toBeLessThan(scopedInitial);
+  expect(compactTotal).toBeLessThan(scopedTotal);
+}, 90_000);

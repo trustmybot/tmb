@@ -47,9 +47,10 @@ for (const [name, total] of Object.entries(totals)) {
 `,
 };
 
-export type WorkerContextMode = "baseline" | "scoped";
+const MODES = ["baseline", "scoped", "compact"] as const;
+export type WorkerContextMode = typeof MODES[number];
 type Processes = ReturnType<typeof tmbProcesses>;
-type Run = { id: string; project: string; worktree: string; base: string };
+type Run = { mode: WorkerContextMode; id: string; project: string; worktree: string; base: string };
 type Transfer = { kind: "brief" | "lookup" | "source" | "tool" | "verify"; requestBytes: number; responseBytes: number };
 type Scope = ScopeResult & { freshness: { commit: string } };
 
@@ -81,10 +82,8 @@ export function startWorkerContext(processes: Processes, mode: WorkerContextMode
   const project = processes.setUpProject(CHECK, FILES);
   const { id: issueId } = processes.tool<{ id: string }>(project, "issue_create", { title: "Offer free shipping from €50.00" });
   const { baseCommit: base } = processes.tool<{ baseCommit: string }>(project, "feature_start", { name: FEATURE });
-  const scope = mode === "scoped"
-    ? processes.tool<Scope>(project, "code_graph_scope", { objective: INTENT, anchors: ANCHORS, feature: FEATURE })
-    : undefined;
-  const scopeEvidence = scope === undefined ? undefined : {
+  const scope = processes.tool<Scope>(project, "code_graph_scope", { objective: INTENT, anchors: ANCHORS, feature: FEATURE });
+  const scopeEvidence = mode === "baseline" ? undefined : {
     base: scope.freshness.commit,
     source: "code_graph_scope",
     anchors: ANCHORS.filter((anchor) => !scope.unresolvedAnchors.includes(anchor)),
@@ -98,7 +97,7 @@ export function startWorkerContext(processes: Processes, mode: WorkerContextMode
     criteria: CRITERIA,
     ...(scopeEvidence === undefined ? {} : { scope_evidence: scopeEvidence }),
   });
-  const run: Run = { id, project, worktree, base };
+  const run: Run = { mode, id, project, worktree, base };
   const manifest = path.join(processes.scratch, "run.json");
   writeFileSync(manifest, JSON.stringify(run));
   return { manifest, run, scope, scopeEvidence };
@@ -106,6 +105,7 @@ export function startWorkerContext(processes: Processes, mode: WorkerContextMode
 
 export function workerContext(processes: Processes, run: Run) {
   const transcript = path.join(path.dirname(run.project), "transfer.jsonl");
+  const replyOptions = run.mode === "compact" ? { compact: true } : {};
 
   function transfers(): Transfer[] {
     if (!existsSync(transcript)) return [];
@@ -127,7 +127,7 @@ export function workerContext(processes: Processes, run: Run) {
 
   return {
     brief() {
-      return tool(transfers().some(({ kind }) => kind === "brief") ? "lookup" : "brief", "task_brief", { id: run.id });
+      return tool(transfers().some(({ kind }) => kind === "brief") ? "lookup" : "brief", "task_brief", { id: run.id, ...replyOptions });
     },
     read(file: string) {
       if (!Object.hasOwn(FILES, file)) throw new Error(`Unknown fixture file: ${file}`);
@@ -151,7 +151,7 @@ export function workerContext(processes: Processes, run: Run) {
       return measure("tool", { message }, processes.git(run.worktree, "rev-parse", "HEAD"));
     },
     close(checklist: unknown) {
-      return tool("tool", "task_close", { id: run.id, checklist });
+      return tool("tool", "task_close", { id: run.id, checklist, ...replyOptions });
     },
     report() {
       const entries = transfers();
@@ -165,6 +165,7 @@ export function workerContext(processes: Processes, run: Run) {
       const changedFiles = processes.git(run.project, "diff", "--name-only", run.base, FEATURE).split("\n").filter(Boolean);
       const landed = brief.commitSha !== null && brief.commitSha === processes.git(run.project, "rev-parse", FEATURE);
       return {
+        total: volume(["brief", "lookup", "source", "tool", "verify"]),
         handoff: volume(["brief"]),
         followupLookups: volume(["lookup"]),
         source: volume(["source"]),
@@ -188,16 +189,19 @@ export function workerContext(processes: Processes, run: Run) {
 
 if (import.meta.main) {
   const [manifest, action, first, second] = process.argv.slice(2);
-  const starting = manifest === "start" && (action === "baseline" || action === "scoped");
+  const starting = manifest === "start";
+  const mode = MODES.find((candidate) => action === candidate);
   const processes = workerContextProcesses(starting || !manifest ? undefined : path.dirname(path.resolve(manifest)));
   let keep = false;
   try {
-    if (starting) {
-      const started = startWorkerContext(processes, action);
+    if (!manifest || (starting && mode === undefined)) {
+      throw new Error("Usage: worker-context.ts start <baseline|scoped|compact> | <manifest> <brief|read|graph|verify|commit|close|report>");
+    }
+    if (starting && mode !== undefined) {
+      const started = startWorkerContext(processes, mode);
       keep = true;
       console.log(started.manifest);
     } else {
-      if (!manifest) throw new Error("Usage: worker-context.ts start <baseline|scoped> | <manifest> <brief|read|graph|verify|commit|close|report>");
       const worker = workerContext(processes, JSON.parse(readFileSync(manifest, "utf8")) as Run);
       switch (action) {
         case "brief": process.stdout.write(worker.brief()); break;
