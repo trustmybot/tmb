@@ -535,3 +535,39 @@ test.each(["user-prompt-submit", "session-end"])("a main session's totals at its
     store.close();
   }
 });
+
+test.each(["user-prompt-submit", "session-end"])("a session recorded with copied requests keeps its amount at its %s while its own count passes only some counters", (event) => {
+  createRecord();
+  const session_id = "edited-chat";
+  const model = "claude-opus-5-6";
+  const timestamp = "2026-12-21T10:00:00.000Z";
+  const transcript_path = path.join(project, `${session_id}.jsonl`);
+  const usage = { input_tokens: 137, output_tokens: 0, cache_read_input_tokens: 30, service_tier: "standard" };
+  writeFileSync(transcript_path, JSON.stringify({ type: "assistant", sessionId: session_id, timestamp, message: { id: "own", model, usage } }));
+  const input = JSON.stringify({ cwd: project, session_id, transcript_path });
+  adapter.answerHook("session-start", input, ATTENDED);
+
+  const sessionAfter = (write: (store: Store) => void = () => {}) => {
+    const { store } = openRecord({}, project);
+    try {
+      write(store);
+      return store.sessionOf("claude-code", session_id)!;
+    } finally {
+      store.close();
+    }
+  };
+  const tokens = { inputTokens: 107, outputTokens: 0, cacheReadTokens: 100_010, cacheWriteTokens: 0 };
+  const price = { vendor: "anthropic", model, cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, currency: "USD", validFrom: "2026-12-01T00:00:00Z", validFromBasis: "published" as const, fetchedAt: timestamp, source: "https://example.test/prices" };
+  const before = sessionAfter((store) => {
+    store.sessions.recordUsage("claude-code", session_id, [{ model, ...tokens, parts: [{ firstUsedAt: timestamp, tier: "standard", region: null, promptOver: null, promptUpTo: null, ...tokens }] }]);
+    store.prices.addPrices({ prices: [{ ...price, kind: "input", amount: 4 }, { ...price, kind: "cache_read", amount: 0.2 }], days: [] });
+  });
+  expect(before.amount!.lines).toHaveLength(1);
+  expect(before.amount!.missing).toEqual([]);
+
+  adapter.answerHook(event, input, ATTENDED);
+  const after = sessionAfter();
+  expect(after.endedAt !== null).toBe(event === "session-end");
+  expect(after.cost).toEqual(before.cost);
+  expect(after.amount).toEqual(before.amount);
+});
