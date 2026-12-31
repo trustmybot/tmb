@@ -46,6 +46,8 @@ const CONVERSATIONS: Row[] = [
 ];
 let inNoConversation = 0;
 let conversations = CONVERSATIONS;
+const DAYS: Row[] = [{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
+let days = DAYS;
 
 let react: typeof import("react");
 let createRoot: (box: El) => { render(node: unknown): void; unmount(): void };
@@ -64,7 +66,7 @@ function answer({ pathname, searchParams }: URL): unknown {
   if (route === "run-list") return RUN_LIST;
   if (route === "insights/filters") return { vendor: [], family: [], model: [], model_id: [], effort: [], intents: [] };
   if (route === "run-totals") return { runs: 1, conversations: 1, runsInNoConversation: inNoConversation, days: 1, checks: 0, failedChecks: 0, gateDecisions: GATES.length };
-  if (route === "run-measures/days") return [{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
+  if (route === "run-measures/days") return days;
   if (route === "run-measures/conversations") return conversations;
   if (route === "gate-decisions") {
     const offset = Number(searchParams.get("offset"));
@@ -95,6 +97,7 @@ beforeEach(() => {
   reads = [];
   inNoConversation = 0;
   conversations = CONVERSATIONS;
+  days = DAYS;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://127.0.0.1/");
     reads.push(url);
@@ -192,6 +195,28 @@ describe("the runs' filters", () => {
 test.each(["conversations", "days", "gates"])("the heading row of %s stays at the top while the page scrolls", async (list) => {
   await open(`#/runs?list=${list}`, "tbody td");
   for (const head of Array.from(page.box.querySelectorAll("thead th"))) expect(head.getAttribute("class")).toContain("sticky top-0");
+});
+
+test.each(["conversations", "days"])("Tokens sorts %s by the total of the models it shows, one not measured last both ways", async (list) => {
+  const used = (model: string, input: number, output: number) => ({ model, input, output, cacheRead: 999_999_999 - input, cacheWrite: 0 });
+  const tokens = [
+    [used("opus", 50_000_000, 182_712), used("sonnet", 300_000, 100_000)],
+    [],
+    [used("haiku", 9_000_000, 0)],
+    [used("opus", 50_000_000, 82_712), used("sonnet", 50_000, 25_000), used("haiku", 25_000, 0)],
+    [used("sonnet", 100_000_000, 1), used("opus", 1, 0)],
+  ];
+  conversations = tokens.map((each, at) => ({ ...CONVERSATIONS[0], id: `t${at}`, name: `Chat ${at}`, tokens: each }));
+  days = tokens.map((each, at) => ({ ...DAYS[0], day: `2026-01-0${at + 1}`, tokens: each }));
+  await open(`#/runs?list=${list}`, "tbody td");
+  const at = texts("thead th").indexOf("Tokens");
+  const seen: Record<string, (string | null)[]> = {};
+  for (let turn = 0; turn < 2; turn++) {
+    await press(Array.from(page.box.querySelectorAll("[data-sort-target]")).find((head) => head.textContent === "Tokens")!);
+    seen[page.box.querySelectorAll("thead th")[at]!.getAttribute("aria-sort")!] = texts(`tbody td:nth-child(${at + 1})`);
+  }
+  const ascending = ["9,000,000", "50,182,712", "50,582,712", "100,000,002"];
+  expect(seen).toEqual({ ascending: [...ascending, "not measured"], descending: [...ascending.toReversed(), "not measured"] });
 });
 
 describe("the conversations", () => {

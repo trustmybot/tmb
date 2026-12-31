@@ -7,7 +7,7 @@ import {
   Badge,
   branchPlace,
   capitalized,
-  type Column,
+  type ColumnOf,
   DataTable,
   deliveryWords,
   endingStatus,
@@ -34,7 +34,7 @@ import { IssueStatusCircle, SidebarGroup, SidebarSection, useRemoteEdits } from 
 import { Muted, Section, TasksSection } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
-const FAILED_CHECK_COLUMNS: Column[] = [
+const FAILED_CHECK_COLUMNS: ColumnOf<PullRequestDetail['failed_checks'][number]>[] = [
   {
     key: 'name',
     header: 'Check',
@@ -279,7 +279,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
           <TasksSection tasks={tasks} usage={detail.tasks_usage} workOf={({ issue }) => (issue === null ? null : <TaskIssue issue={issue} />)} none="No task is recorded for this pull request." />
           {failed.length > 0 ? (
             <Section title="Failed Checks" total={`${exactCount(failed.length)} failed`}>
-              <DataTable rows={failed as unknown as Row[]} columns={FAILED_CHECK_COLUMNS} filter={false} compact />
+              <DataTable rows={failed} columns={FAILED_CHECK_COLUMNS} filter={false} compact />
             </Section>
           ) : null}
         </div>

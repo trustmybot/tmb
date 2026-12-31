@@ -66,11 +66,19 @@ export const RunTokens = ({ run }: { run: Row }) => (
 
 export const runTokensCell = (r: Row) => <RunTokens run={r} />;
 
+const perModelIn = (r: Row, key: string) => (Array.isArray(r[key]) ? (r[key] as ModelTokens[]) : []);
+
+/** The input + output total of tokens per model, null when none was measured. */
+export const modelTokenTotal = (key: string) => (r: Row): number | null => {
+  const perModel = perModelIn(r, key);
+  return perModel.length === 0 ? null : perModel.reduce((sum, t) => sum + t.input + t.output, 0);
+};
+
 /** Tokens per model as one input + output total, with each model's split in the title, or "not measured". */
 export const modelTokensCell = (key: string) => (r: Row) => {
-  const perModel = Array.isArray(r[key]) ? (r[key] as ModelTokens[]) : [];
-  if (perModel.length === 0) return <TokenFigure total={null} />;
-  const total = perModel.reduce((sum, t) => sum + t.input + t.output, 0);
+  const perModel = perModelIn(r, key);
+  const total = modelTokenTotal(key)(r);
+  if (total === null) return <TokenFigure total={null} />;
   const split = perModel.map((t) => `${t.model}: input ${count(t.input)}, output ${count(t.output)}, ${cacheText(t)}`).join('\n');
   return <span title={split}>{count(total)}</span>;
 };

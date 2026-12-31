@@ -4,12 +4,13 @@
 import { ArrowDownIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@primer/octicons-react';
 import type { ComparedMeasure, InsightCompare, MeasureChange } from '../../api/index.ts';
 import { useApi } from '../../api/index.ts';
-import { type Column, DataTable, useRepoFilter } from '../../shared/index.ts';
+import { type ColumnOf, DataTable, useRepoFilter } from '../../shared/index.ts';
 import { browserTzOffset, Box, BoxHeader, Button, ColumnChart, Flash, periodColour } from '../../ui/index.ts';
 import {
   betterWords,
   changeLook,
   compareRead,
+  type CompareRow,
   compareRows,
   NO_CLEAR_DIFFERENCE,
   noDataWords,
@@ -73,11 +74,11 @@ const measureOf = (row: Record<string, unknown>) => row.measureRow as ComparedMe
 const periodCell = (periods: number) => `ml-auto flex flex-col gap-1 ${periods > 3 ? 'w-40 whitespace-normal' : periods === 3 ? 'w-72 whitespace-normal' : ''}`;
 
 /** Two periods have their change in a column of its own, which sorts; more have each change under its period's value, so that the table keeps to its card. */
-export const columnsOf = (read: InsightCompare): Column[] => [
+export const columnsOf = (read: InsightCompare): ColumnOf<CompareRow>[] => [
   {
     key: 'measure',
     header: 'Measure',
-    sortValue: (r) => r.order,
+    sortValue: (r) => r.order as number,
     cell: (r) => (
       <span className="flex flex-col">
         <span className="text-fg">{measureOf(r).name}</span>
@@ -85,7 +86,7 @@ export const columnsOf = (read: InsightCompare): Column[] => [
       </span>
     ),
   },
-  ...read.periods.map((_, place): Column => ({
+  ...read.periods.map((_, place): ColumnOf<CompareRow> => ({
     key: periodKey(place),
     header: periodLabel(place),
     title: periodTitle(place),
@@ -98,7 +99,7 @@ export const columnsOf = (read: InsightCompare): Column[] => [
       </span>
     ),
   })),
-  ...(read.periods.length > 2 ? [] : [{ key: 'change', header: 'Change', title: 'From Period 1 to Period 2', cell: (r) => <ChangeCell measure={measureOf(r)} place={1} /> } satisfies Column]),
+  ...(read.periods.length > 2 ? [] : [{ key: 'change', header: 'Change', title: 'From Period 1 to Period 2', cell: (r) => <ChangeCell measure={measureOf(r)} place={1} /> } satisfies ColumnOf<CompareRow>]),
 ];
 
 /** The comparison card and the output tokens chart, over the compare read. */

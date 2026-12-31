@@ -1,8 +1,8 @@
 // The file level of the Code Graph: the files around the file, then a table of its functions and
 // types, one readable row each, with the unnamed callbacks inside a function folded into its row.
 import { useMemo } from 'react';
-import type { FileResult, FileSymbol, Row } from '../../api/index.ts';
-import { type Column, DataTable, REPO_PARAM, useHashParam } from '../../shared/index.ts';
+import type { FileResult, FileSymbol } from '../../api/index.ts';
+import { type ColumnOf, DataTable, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { DepGraph } from './DepGraph.tsx';
 import { folderOf } from './folders.ts';
 import { AreaLink, ConceptsInText } from './PassingConcepts.tsx';
@@ -40,7 +40,9 @@ export function symbolRows(symbols: FileSymbol[]): SymbolRow[] {
   return top === undefined ? [...rows.values()] : [...rows.values(), top];
 }
 
-const COLUMNS: Column[] = [
+type ShownSymbol = { row: SymbolRow; href: string | null; name: string; kind: string; lines: string; callsOut: number; unresolved: number };
+
+const COLUMNS: ColumnOf<ShownSymbol>[] = [
   {
     key: 'name',
     header: 'Name',
@@ -72,7 +74,7 @@ export const filePath = (data: FileResult, at: GraphAddress) => pathOf(at, { fil
 export function FileLevel({ data, at = currentAddress() }: { data: FileResult; at?: GraphAddress }) {
   const repo = useHashParam(REPO_PARAM);
   const path = filePath(data, at);
-  const rows: Row[] = useMemo(() => symbolRows(data.symbols), [data.symbols]).map((row) => ({
+  const rows: ShownSymbol[] = useMemo(() => symbolRows(data.symbols), [data.symbols]).map((row) => ({
     row,
     href: row.symbol === null ? null : pathHref(followed(path, { file: data.path, fn: row.symbol.qualifiedName })),
     name: row.symbol?.name ?? '',

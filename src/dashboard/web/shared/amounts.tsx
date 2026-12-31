@@ -217,11 +217,11 @@ function compareAmounts(a: Row, b: Row): number {
 }
 
 /** An Amount column, whose heading explains the sources, a row with no amount of tmb's own last in both directions. */
-export const amountColumn = ({ title, ...more }: Pick<Column, 'cell'> & { title: string }): Column => ({
+export const amountColumn = ({ title, ...more }: Pick<Column, 'cell'> & { title: string }): Column & Required<Pick<Column, 'compare'>> => ({
   key: 'amount',
   header: 'Amount',
   align: 'end',
-  sortValue: (r) => (totalsIn(r).length > 0 ? totalsIn(r) : null),
+  sortValue: (r) => (totalsIn(r).length > 0 ? true : null),
   compare: compareAmounts,
   emptyLast: true,
   title: `${title}. ${AMOUNT_SOURCES_HELP}`,
