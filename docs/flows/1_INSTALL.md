@@ -200,11 +200,15 @@ flowchart TD
 
 ### Authorize BoToB for a project
 
-With [BoToB enabled](../architecture/CONFIG.md#botob-1), `tmb-dev update` from the project root in an interactive macOS terminal reports the verified runtime and why setup is paused. TMB requires BoToB's `integration_no_migrate_v1` capability, introduced in dev.23, to protect the store during grants, enrollment, notifications and any server they start. When the selected build provides that capability, setup remains paused in TMB while rollout is pending. A shared store requires a coordinated switch to a single verified build across its writers.
+With [BoToB enabled](../architecture/CONFIG.md#botob-1), run `tmb-dev update` from the project root in an interactive macOS terminal. Compare the staged build with the active build for this BoToB data home. Staging a newer release or choosing an older one leaves the active build in place. Background updates and `--check` never request approval.
 
-When TMB enables setup, it requires separate approvals for the dedicated Codex helper and for service delivery in the exact project directory. A stored credential alone cannot prove an active grant. Background updates and `--check` skip owner prompts.
+1. **Prepare the shared home.** Before the first activation or a build change, pause all writers, stop the previous server and back up the whole data home. Align every caller on the same verified build. TMB cannot stop independent clients. If the schema is older, use BoToB’s supported upgrade procedure separately and verify the result before continuing. TMB never opens BoToB’s database or replaces a standalone client.
+2. **Confirm the switch.** Check the home, executable, version and build. Confirm only after the other writers have stopped. TMB requires an absent server for the switch and either an empty home or a compatible store. Declining leaves the previous choice active. The active record applies to this data home across projects. A later update can stage another release without changing it.
 
-The runtime report describes the selected executable and build, store schema and running server. It can also explain when required capabilities are missing. A mismatched server or a store that needs migration blocks use. Keep the earlier build and pending work intact. Coordinate recovery with BoToB before changing a shared store. TMB never opens its database or replaces the standalone client.
+3. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to send service wakes for this directory. Confirming the build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
+4. **Verify the route.** Use an eligible main chat in its original directory. Check the last verification with `tmb session list` and inspect [per-recipient delivery evidence](../architecture/COMMUNICATION.md#a-requests-wake-may-go-through-botob). An ordinary TMB wake alone does not confirm BoToB delivery.
+
+**If setup stops**, keep the earlier build, backup and pending work intact. Check the reported store schema and server identity before retrying. A matching schema alone cannot identify the server. Coordinate recovery through BoToB before switching builds or restoring a backup. Never retry an uncertain notification just to check its status.
 
 ### An open session looks for updates
 
