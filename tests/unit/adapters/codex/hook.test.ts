@@ -787,6 +787,25 @@ describe("what the command line reads from Codex's input", () => {
   });
 });
 
+// The tool server refuses a subagent's session_message on this answer (tests/unit/engine/tools/tool-call-session.test.ts).
+describe("whether a tool call's _meta shows a subagent", () => {
+  const THREAD = "01a2902c-9a10-7c31-8f7e-5b1d2c3e4f60";
+  const turn = (thread_source: string) => ({ "x-codex-turn-metadata": { thread_source, model: "gpt-6-luna" } });
+
+  test.each<[string, unknown, boolean]>([
+    ["a subagent's turn", { sessionId: SESSION, threadId: THREAD, ...turn("subagent") }, true],
+    ["a thread other than the session, with no thread_source", { sessionId: SESSION, threadId: THREAD }, true],
+    ["the main thread", { sessionId: SESSION, threadId: SESSION, ...turn("user") }, false],
+    ["a user's thread whose id differs", { sessionId: SESSION, threadId: THREAD, ...turn("user") }, false],
+    ["the session alone", { sessionId: SESSION }, false],
+    ["a thread and no session", { threadId: THREAD }, false],
+    ["neither", { progressToken: 1 }, false],
+    ["nothing", undefined, false],
+  ])("%s", (_, meta, shown) => {
+    expect(adapter.isSubagentCall(meta)).toBe(shown);
+  });
+});
+
 // Inside a subagent codex-cli 0.179.0 adds agent_type, the agent file's name, and agent_id, its thread id.
 const AGENT_ID = "019b4c2e-5f1a-7d30-a8e1-3c4d5e6f7a8b";
 const inSubagent = (role: string) => ({ agent_type: role, agent_id: AGENT_ID });

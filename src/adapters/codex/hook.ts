@@ -454,15 +454,15 @@ const TURN_METADATA = "x-codex-turn-metadata";
 
 /**
  * Whether a subagent made the tool call with this `_meta`. Its `sessionId` is the main session's, so the turn's
- * `thread_source` tells, else a `threadId` of its own.
+ * `thread_source` tells, else a `threadId` other than it. A call that names no session tells nothing.
  */
 export function isSubagentMeta(meta: unknown): boolean {
   if (!isObject(meta)) return false;
   const turn = meta[TURN_METADATA];
   const source = isObject(turn) ? stringField(turn, "thread_source") : undefined;
   if (source !== undefined) return source === "subagent";
-  const thread = stringField(meta, "threadId");
-  return thread !== undefined && thread !== sessionIdOfMeta(meta);
+  const [thread, session] = [stringField(meta, "threadId"), sessionIdOfMeta(meta)];
+  return thread !== undefined && session !== null && thread !== session;
 }
 
 /** What Codex gives tmb's session start hook on stdin for the session that made the tool call with this `_meta`, in `folder`. */
