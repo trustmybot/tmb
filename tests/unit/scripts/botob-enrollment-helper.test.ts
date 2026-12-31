@@ -1,6 +1,7 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildEnrollmentHelper, enrollmentHelperDefine, verifyEnrollmentHelper } from "../../../scripts/botob-enrollment-helper.ts";
@@ -165,7 +166,7 @@ test.skipIf(process.platform !== "darwin")("native fixture requires the exact ca
         }
     }
   `);
-  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", fixture, "-o", runner]);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", "-lsqlite3", fixture, "-o", runner]);
   expect(built.stderr.toString("utf8")).toBe("");
   expect(built.exitCode).toBe(0);
   const run = (advertised: string, grant: string, store: string) => {
@@ -246,7 +247,7 @@ function nativeGuardFixture() {
         }
     }
   `);
-  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", fixture, "-o", runner]);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", "-lsqlite3", fixture, "-o", runner]);
   expect(built.stderr.toString("utf8")).toBe("");
   expect(built.exitCode).toBe(0);
   const root = path.join(scratch, "managed");
@@ -389,6 +390,192 @@ test.skipIf(process.platform !== "darwin")("native rollout proof binds only the 
   const another = path.join(sessions, `rollout-fixture-${unrelatedId}.jsonl`);
   write(another);
   expect(run("rollout", root, another)).toBe(2);
+});
+
+/** `state` holds one live row that `accepts` takes; it is left the same. */
+function expectLiveRowRequired(state: Database, accepts: () => boolean) {
+  for (const archived of ["1", "2", "4294967296", "NULL", "'0'", "x'30'", "0.0"]) {
+    state.exec(`UPDATE threads SET archived = ${archived}`);
+    expect([archived, accepts()]).toEqual([archived, false]);
+  }
+  state.exec("UPDATE threads SET archived = 0");
+  expect(accepts()).toBe(true);
+  state.exec("ALTER TABLE threads RENAME COLUMN archived TO other");
+  expect(accepts()).toBe(false);
+  state.exec("ALTER TABLE threads RENAME COLUMN other TO archived");
+  expect(accepts()).toBe(true);
+}
+
+test.skipIf(process.platform !== "darwin")("native rollout proof accepts only the paginated page Codex maps now", () => {
+  const { scratch, root, run } = nativeGuardFixture();
+  const sessions = path.join(root, "sessions");
+  mkdirSync(sessions, { mode: 0o700 });
+  const pageId = sessionId.replace(/^5/, "b");
+  const forkId = sessionId.replace(/^5/, "a");
+  const first = path.join(sessions, `rollout-first-${sessionId}.jsonl`);
+  const later = path.join(sessions, `rollout-later-${sessionId}_${pageId}.jsonl`);
+  const thirdId = sessionId.replace(/^5/, "c");
+  const third = path.join(sessions, `rollout-third-${sessionId}_${thirdId}.jsonl`);
+  const fork = path.join(sessions, `rollout-fork-${forkId}.jsonl`);
+  const base = { id: sessionId, session_id: sessionId, cwd: scratch, thread_source: "user", originator: "Codex Desktop", source: "vscode", history_mode: "paginated" };
+  const basedOn = (thread_id: unknown) => ({ ...base, history_base: { thread_id, end_ordinal_exclusive: 4, end_byte_offset: 900 } });
+  const laterBase = basedOn(sessionId);
+  const write = (file: string, payload: Record<string, unknown>) =>
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload }) + "\n", { mode: 0o600 });
+  const accepts = (file: string) => run("rollout", root, file) === 0;
+  write(first, base);
+  write(later, laterBase);
+  write(fork, { ...base, id: forkId, forked_from_id: sessionId });
+  expect([first, later].map(accepts)).toEqual([false, false]);
+  expect(readdirSync(root).filter(name => name.startsWith("state_5"))).toEqual([]);
+
+  const stateFile = path.join(root, "state_5.sqlite");
+  const state = new Database(stateFile);
+  try {
+    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path, cwd TEXT, archived, archived_at INTEGER)");
+    expect(accepts(later)).toBe(false);
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, first);
+    expect([first, later, fork].map(accepts)).toEqual([true, false, false]);
+    state.query("UPDATE threads SET rollout_path = ?").run(later);
+    const files = [stateFile, `${stateFile}-wal`, `${stateFile}-shm`];
+    const snapshot = () => files.map(file => [statSync(file).ino, statSync(file).mtimeMs, readFileSync(file).toString("base64")]);
+    const before = snapshot();
+    expect([first, later, fork].map(accepts)).toEqual([false, true, false]);
+    expect(snapshot()).toEqual(before);
+
+    // A history base names the rollout page before, so another page there is no other conversation.
+    write(third, basedOn(pageId));
+    expect(accepts(third)).toBe(false);
+    state.query("UPDATE threads SET rollout_path = ?").run(third);
+    expect([first, later, third].map(accepts)).toEqual([false, false, true]);
+    unlinkSync(later);
+    expect(accepts(third)).toBe(true);
+    write(third, { ...basedOn(pageId), id: forkId });
+    expect(accepts(third)).toBe(false);
+    for (const history of [base, laterBase, basedOn(pageId)]) {
+      write(fork, { ...history, id: forkId, forked_from_id: sessionId });
+      state.query("UPDATE threads SET rollout_path = ?").run(fork);
+      expect(accepts(fork)).toBe(false);
+    }
+    write(later, laterBase);
+    state.query("UPDATE threads SET rollout_path = ?").run(later);
+
+    write(first, { ...base, history_mode: undefined });
+    expect(accepts(first)).toBe(false);
+    write(later, base);
+    expect(accepts(later)).toBe(true);
+    for (const changed of [
+      { id: pageId }, { session_id: forkId }, { thread_id: pageId }, { agent_role: "worker" }, { thread_source: "subagent" }, { cwd: root },
+      { history_mode: undefined }, { history_mode: "legacy" }, { history_mode: "future" },
+      { history_base: { thread_id: pageId } }, { history_base: { thread_id: "first" } }, { history_base: { thread_id: [sessionId] } }, { history_base: {} }, { history_base: "other" },
+    ]) {
+      write(later, { ...laterBase, ...changed });
+      expect([changed, accepts(later)]).toEqual([changed, false]);
+    }
+    write(later, laterBase);
+
+    for (const suffix of ["", "-wal", "-shm"]) {
+      chmodSync(stateFile + suffix, 0o666);
+      expect(accepts(later)).toBe(false);
+      chmodSync(stateFile + suffix, 0o600);
+    }
+    expect(accepts(later)).toBe(true);
+
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, first);
+    expect(accepts(later)).toBe(false);
+    state.exec("DELETE FROM threads");
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, Buffer.from(later));
+    expect(accepts(later)).toBe(false);
+    state.query("UPDATE threads SET rollout_path = ?").run(later);
+    expect(accepts(later)).toBe(true);
+    expectLiveRowRequired(state, () => accepts(later));
+    // Apple's SQLite refuses writes once a hard link to an open database is removed, so no write follows.
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const link = path.join(scratch, `link${suffix}`);
+      linkSync(stateFile + suffix, link);
+      expect(accepts(later)).toBe(false);
+      unlinkSync(link);
+    }
+    expect(accepts(later)).toBe(true);
+  } finally {
+    state.close();
+  }
+  for (const name of readdirSync(root).filter(name => name.startsWith("state_5"))) unlinkSync(path.join(root, name));
+  write(first, { ...base, history_mode: "legacy" });
+  expect(accepts(first)).toBe(true);
+  writeFileSync(stateFile, "not a database", { mode: 0o600 });
+  expect([first, later].map(accepts)).toEqual([false, false]);
+});
+
+test.skipIf(process.platform !== "darwin")("native rollout proof holds a conversation without pages to its session and live row, once Codex has state", () => {
+  const { scratch, root, run } = nativeGuardFixture();
+  const sessions = path.join(root, "sessions");
+  mkdirSync(sessions, { mode: 0o700 });
+  const rollout = path.join(sessions, `rollout-first-${sessionId}.jsonl`);
+  const sibling = path.join(sessions, `rollout-second-${sessionId}.jsonl`);
+  const archived = path.join(root, "archived_sessions", path.basename(rollout));
+  const base = { id: sessionId, cwd: scratch, thread_source: "user", originator: "Codex Desktop", source: "vscode" };
+  const write = (file: string, payload: Record<string, unknown>) =>
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload }) + "\n", { mode: 0o600 });
+  const accepts = () => run("rollout", root, rollout) === 0;
+  const modes = [{}, { history_mode: "legacy" }];
+  const expectSessionChecked = (meta: object) => {
+    write(rollout, { ...base, ...meta, session_id: sessionId.replace(/^5/, "6") });
+    expect(accepts()).toBe(false);
+    write(rollout, { ...base, ...meta, session_id: sessionId });
+    expect(accepts()).toBe(true);
+  };
+  for (const meta of modes) expectSessionChecked(meta);
+
+  write(sibling, base);
+  const stateFile = path.join(root, "state_5.sqlite");
+  const state = new Database(stateFile);
+  try {
+    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path, cwd TEXT, archived, archived_at INTEGER)");
+    expect(accepts()).toBe(false);
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, rollout);
+    for (const meta of modes) {
+      state.query("UPDATE threads SET rollout_path = ?").run(rollout);
+      expectSessionChecked(meta);
+      write(rollout, { ...base, ...meta });
+      expect(accepts()).toBe(true);
+      expectLiveRowRequired(state, accepts);
+      for (const mapped of [sibling, archived, "", "/" + "a".repeat(2_000)]) {
+        state.query("UPDATE threads SET rollout_path = ?").run(mapped);
+        expect([mapped, accepts()]).toEqual([mapped, false]);
+      }
+      state.exec("UPDATE threads SET rollout_path = CAST(x'2fff' AS TEXT)");
+      expect(accepts()).toBe(false);
+    }
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, sibling);
+    state.query("UPDATE threads SET rollout_path = ?").run(rollout);
+    expect(accepts()).toBe(false);
+    state.exec("DELETE FROM threads WHERE rowid = (SELECT max(rowid) FROM threads)");
+    expect(accepts()).toBe(true);
+    chmodSync(stateFile, 0o666);
+    expect(accepts()).toBe(false);
+    chmodSync(stateFile, 0o600);
+    state.exec("PRAGMA journal_mode = DELETE");
+    expect(accepts()).toBe(true);
+    state.exec("BEGIN EXCLUSIVE");
+    expect(accepts()).toBe(false);
+    state.exec("ROLLBACK; DROP TABLE threads");
+    expect(accepts()).toBe(false);
+  } finally {
+    state.close();
+  }
+  const removeState = () => {
+    for (const name of readdirSync(root).filter(name => name.startsWith("state_5"))) unlinkSync(path.join(root, name));
+  };
+  removeState();
+  expect(accepts()).toBe(true);
+  symlinkSync(path.join(root, "gone.sqlite"), stateFile);
+  expect(accepts()).toBe(false);
+  removeState();
+  for (const contents of ["", "not a database"]) {
+    writeFileSync(stateFile, contents, { mode: 0o600 });
+    expect([contents, accepts()]).toEqual([contents, false]);
+  }
 });
 
 test.skipIf(process.platform !== "darwin")("native publishes scoped results without letting an older attempt replace them", () => {

@@ -8,6 +8,7 @@ import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf,
 import type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { requestUserInput } from "./ask-user.ts";
+import { isCurrentUserRollout } from "./botob-rollout.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
@@ -408,6 +409,8 @@ export class CodexAdapter implements HostAdapter {
   botobHookEvidence(event: string, stdinText: string) {
     return this.parts.hooks.botobHookEvidence(event, stdinText);
   }
+
+  readonly provesBotobSession = isCurrentUserRollout;
 
   userFolder(env: Readonly<Record<string, string | undefined>>, home: string): string | null {
     const folder = env[USER_FOLDER.variable] ?? path.join(home, USER_FOLDER.name);
