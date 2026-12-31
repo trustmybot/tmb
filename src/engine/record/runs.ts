@@ -485,7 +485,7 @@ export class RunRepository {
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NOT NULL AND id IN (
            SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
-         ) ORDER BY id DESC LIMIT 1`,
+         ) ORDER BY started_at DESC, id DESC LIMIT 1`,
       )
       .get(role, host, hostAgentId) as RunRow | null;
     if (row === null) return null;
@@ -496,17 +496,22 @@ export class RunRepository {
 
   /**
    * The newest run of `role` that names the subagent `hostAgentId` of `host`, open or ended: one its start
-   * was bound to (bindRunAgent) or its stop ended. Null when no run names it.
+   * was bound to (bindRunAgent) or its stop ended. Newest by its start, as a follow-up turn's own run is written only at the
+   * turn's stop. Null when no run names it.
    */
   agentRun(role: RoleName, host: string, hostAgentId: string): Run | null {
-    const row = this.log.db
+    return this.agentRuns(role, host, hostAgentId).at(-1) ?? null;
+  }
+
+  /** Every run agentRun may give, by its start, oldest first: a subagent has more than one when it was given follow-up turns. */
+  agentRuns(role: RoleName, host: string, hostAgentId: string): Run[] {
+    return (this.log.db
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND id IN (
            SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
-         ) ORDER BY id DESC LIMIT 1`,
+         ) ORDER BY started_at, id`,
       )
-      .get(role, host, hostAgentId) as RunRow | null;
-    return row === null ? null : toRun(row);
+      .all(role, host, hostAgentId) as RunRow[]).map(toRun);
   }
 
   /**
@@ -685,7 +690,7 @@ export class RunRepository {
 
   /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */
   hasLaterRun(run: Run): boolean {
-    return this.log.db.query("SELECT 1 FROM runs WHERE role = ? AND id > ? AND task_id IS ? AND feature_id IS ? LIMIT 1").get(run.role, run.id, run.taskId, run.featureId) !== null;
+    return this.log.db.query("SELECT 1 FROM runs WHERE role = ? AND (started_at, id) > (?, ?) AND task_id IS ? AND feature_id IS ? LIMIT 1").get(run.role, run.startedAt, run.id, run.taskId, run.featureId) !== null;
   }
 
   /**

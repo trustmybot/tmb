@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openCardsOf, readRollout, totalBefore, watchThread } from "../../../../src/adapters/codex/rollout.ts";
+import { openCardsOf, readRollout, totalBefore, turnTimesOf, watchThread } from "../../../../src/adapters/codex/rollout.ts";
 import { ASK_WAIT_MS, holdReason } from "../../../../src/adapters/codex/host.ts";
 import type { UsagePart } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
@@ -205,6 +205,40 @@ describe("the part of a resumed thread's rollout from a time on", () => {
     expect(totalBefore(rollout(FIRST[0]!, totals("11:00:04", 30, 2)), SINCE)).toEqual({});
     expect(totalBefore(path.join(folder, "absent.jsonl"), SINCE)).toBeNull();
     expect(totalBefore(null, SINCE)).toBeNull();
+  });
+
+  test("ends at a given time: nothing written after it counts, for tokens, tool calls, model and effort", () => {
+    const second = [at("11:00:00", "turn_context", { model: "m", effort: "high" }), call("11:00:02", "c2"), output("11:00:03", "c2"), totals("11:00:04", 130, 7), at("11:00:05", "event_msg", { type: "task_complete", turn_id: "t2" })];
+    const third = [at("12:00:00", "turn_context", { model: "n", effort: "max" }), call("12:00:01", "c3"), totals("12:00:02", 190, 12)];
+    const file = rollout(...FIRST, ...second, ...third);
+    const UNTIL = "2026-12-01T11:00:05.000Z";
+    const part = readRollout(file, SINCE, UNTIL);
+    expect(part).toEqual(readRollout(rollout(...FIRST, ...second), SINCE));
+    expect(part).toMatchObject({ model: "m", effort: "high", usage: [{ model: "m", inputTokens: 30, outputTokens: 2 }], tools: { toolCalls: 1 } });
+    expect(readRollout(file, undefined, UNTIL)).toMatchObject({ model: "m", effort: "high", usage: [{ model: "m", inputTokens: 130, outputTokens: 7 }], tools: { toolCalls: 2 } });
+    expect(readRollout(file, undefined, "2026-12-01T11:00:04.000Z").usage).toMatchObject([{ inputTokens: 130, outputTokens: 7 }]);
+    expect(readRollout(file, "2026-12-01T12:00:00.000Z", UNTIL)).toMatchObject({ usage: null, tools: { toolCalls: 0 } });
+  });
+});
+
+describe("the times of a turn", () => {
+  const mark = (time: string, type: string, turn_id: string) => JSON.stringify({ timestamp: `2026-12-01T${time}Z`, type: "event_msg", payload: { type, turn_id } });
+  const TURNS = [mark("10:00:00", "task_started", "t1"), mark("10:05:00", "task_complete", "t1"), mark("10:10:00", "task_started", "t2")];
+
+  test("are those of the turn that is named, else of the last one, with no end while it has none", () => {
+    const file = rollout(...TURNS);
+    expect(turnTimesOf(file, "t1")).toEqual({ startedAt: "2026-12-01T10:00:00.000Z", endedAt: "2026-12-01T10:05:00.000Z" });
+    expect(turnTimesOf(file, "t2")).toEqual({ startedAt: "2026-12-01T10:10:00.000Z" });
+    expect(turnTimesOf(file, undefined)).toEqual({ startedAt: "2026-12-01T10:10:00.000Z" });
+    expect(turnTimesOf(rollout(...TURNS, mark("10:15:00", "task_complete", "t2")), undefined)).toEqual({ startedAt: "2026-12-01T10:10:00.000Z", endedAt: "2026-12-01T10:15:00.000Z" });
+  });
+
+  test("are unknown for a turn the rollout does not name, a start with no time, no turn and no file", () => {
+    expect(turnTimesOf(rollout(...TURNS), "t3")).toBeNull();
+    expect(turnTimesOf(rollout(JSON.stringify({ type: "event_msg", payload: { type: "task_started", turn_id: "t1" } })), "t1")).toBeNull();
+    expect(turnTimesOf(rollout(turn({ model: "m" })), undefined)).toBeNull();
+    expect(turnTimesOf(path.join(folder, "absent.jsonl"), "t1")).toBeNull();
+    expect(turnTimesOf(undefined, "t1")).toBeNull();
   });
 });
 
