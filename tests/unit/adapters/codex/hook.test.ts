@@ -439,7 +439,7 @@ describe("the session start", () => {
           conclusion: "failure",
           endedAt: null,
           url: `https://ci.example/runs/${n}`,
-          failures: Array.from({ length: 3 }, (_, k) => `测试失败详情_${n}_${k}_${"测".repeat(70)}`),
+          failures: Array.from({ length: 3 }, (_, k) => `测试失败详情_${n}_${k}_${"𠮷".repeat(70)}`),
         })),
       );
       store.appendComment(human, { issueId, kind: "note", body: noteBody });

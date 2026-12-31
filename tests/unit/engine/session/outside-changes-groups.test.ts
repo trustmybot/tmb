@@ -325,6 +325,18 @@ describe("a line told to several sessions", () => {
     ask(a);
   });
 
+  test("a shortened shared notice keeps the claim instruction and its event ID", () => {
+    failOnDev(JOBS, 3, { failures: ["x".repeat(79), "y".repeat(79), "z".repeat(79)] });
+    routeOutsideChanges(store, a, signs);
+    const full = readOutsideChanges(store, a).fit().text;
+    const budget = textSize(full.slice(0, full.indexOf("\n- ") + 1), "bytes") + 400;
+    const shortened = takeFor(store, a, undefined, budget, "bytes");
+    expect(textSize(shortened, "bytes")).toBeLessThanOrEqual(budget);
+    expect(shortened).toContain("cut to fit");
+    expect(changeIn(shortened)).toBe(changeIn(full));
+    expect(shortened).toContain("also told to 2 other sessions");
+  });
+
   test("a claim holds the whole group for the others, whichever event their line named, and what is read later is claimed by itself", () => {
     failOnDev(["unit", "lint"], 3);
     const early = ask(a);

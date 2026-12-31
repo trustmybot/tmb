@@ -177,6 +177,10 @@ Claude Code's prompt cache matches from the start of the assembled prompt and st
 
 In tmb three hook commands inject context. At session start the role is one hook's text and the record's sections another's, with the list of changes made outside the chat last. The prompt-submit hook adds that list only when it has something new, and Claude Code places it after the user's message, at the very tail. Review holds both to this order.
 
+Codex uses the same `PreToolUse` hook for listener renewal and TMB gates. The adapter parses the hook input once and only interprets gate arguments for the named spawn, edit and lifecycle tools or the TMB tool-call wrapper. Ordinary tools in open sessions renew the listener through the same hook. Codex's sandbox governs shell commands.
+
+Outside-change context keeps the remote author and role, the author's post link when available, and any claim instructions on the item, including when the item is shortened. The section sets out the trust rules once. When a host byte budget cuts a telling, the omitted changes remain queued. The 20-line summary names retrieval tools and leaves overflow failures queued for a later telling.
+
 ## See also
 
 - [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md) — how to write and grade the layer 6 prompts.
