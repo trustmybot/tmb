@@ -95,12 +95,12 @@ After [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project), an eli
 |---|---|
 | The event's `transcript_path` | It is a canonical path under the Codex folder's `sessions`, and its name holds the conversation ID. The page ID never selects a conversation, and tmb never looks for another file in its place |
 | The first header | Its `id` is the event's conversation, it is a user's main session in this project, and no other ID in it disagrees. A `history_base` must name the conversation's own first page |
-| `threads.rollout_path` in `state_5.sqlite` in the Codex folder | For a paginated conversation, exactly one row has the conversation's ID and holds exactly the event's path |
+| `threads.rollout_path` in `state_5.sqlite` in the Codex folder | Exactly one row has the conversation's ID and holds exactly the event's path. Only a conversation without pages is also accepted when the state gives no such single row |
 
 - **When it is checked.** Before the runtime check, again before the handoff, when the helper takes the handoff, and before each of the helper's later steps up to enrollment.
 - **Reading Codex's state.** The connection is read-only and waits at most 250 ms for a lock. It reads what Codex has committed to the live write-ahead log. tmb opens no state file that is a link, belongs to another user or can be written by others. SQLite would create a missing `-wal` or `-shm` file, so a database in WAL mode without both is not opened.
 - **Refusals.** With a missing, unreadable, busy or ambiguous mapping, a paginated conversation does not enroll. The next prompt tries again. That includes a Codex set to keep its SQLite files outside its own folder.
-- **Conversations without pages** need no mapping, so they enroll as before. The one exception is a first file that Codex's state says a later page has replaced.
+- **Conversations without pages** need no mapping, so they enroll when Codex's state is missing, unreadable, busy or ambiguous. A mapping that tmb can read must hold exactly the event's path: a later page, another file of the same conversation or an archived copy refuses the event's file.
 - **Edge case.** `history_base` names a rollout, not always a conversation. A page that builds on another later page, or a paginated fork that builds on its parent's rollout, is refused.
 
 A subagent can share its main session's identifier. The conditional service path also checks the individual tool call's thread identity and origin. Claude and other hosts lack an equivalent verified path here.

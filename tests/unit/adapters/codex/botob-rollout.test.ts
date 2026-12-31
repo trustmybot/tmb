@@ -210,11 +210,35 @@ describe("a conversation without pages", () => {
     expect(accepts(first)).toBe(true);
   });
 
-  test("is refused once Codex maps a later page of it", () => {
-    writeRollout(first);
-    mapTo(path.join(home, "archived", path.basename(first)));
-    expect(accepts(first)).toBe(true);
-    mapTo(later);
-    expect(accepts(first)).toBe(false);
+  describe.each<[string, object]>([["no mode", {}], ["the legacy mode", { history_mode: "legacy" }]])("with %s", (_name, meta) => {
+    test("refuses a header that names another session, mapped or not", () => {
+      writeRollout(first, { ...meta, session_id: other });
+      expect(accepts(first)).toBe(false);
+      mapTo(first);
+      expect(accepts(first)).toBe(false);
+      writeRollout(first, { ...meta, session_id: conversation });
+      expect(accepts(first)).toBe(true);
+    });
+
+    test("accepts only the exact path of a known mapping", () => {
+      writeRollout(first, meta);
+      mapTo(first);
+      expect(accepts(first)).toBe(true);
+      const sibling = path.join(home, "sessions", `rollout-2026-12-31T04-00-00-${conversation}.jsonl`);
+      writeRollout(sibling, meta);
+      for (const mapped of [sibling, path.join(home, "archived_sessions", path.basename(first)), later, ""]) {
+        mapTo(mapped);
+        expect([mapped, accepts(first)]).toEqual([mapped, false]);
+      }
+    });
+
+    test("needs no mapping when the state has no single row for it", () => {
+      writeRollout(first, meta);
+      openState();
+      expect(accepts(first)).toBe(true);
+      mapTo(later);
+      writer!.query("INSERT INTO threads VALUES (?, ?)").run(conversation, first);
+      expect(accepts(first)).toBe(true);
+    });
   });
 });

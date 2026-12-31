@@ -169,6 +169,8 @@ static NSString *mappedRollout(NSString *home, NSString *session) {
             if (text && length <= PATH_MAX) {
                 mapped = [[NSString alloc] initWithBytes:text length:(NSUInteger)length encoding:NSUTF8StringEncoding];
             }
+            // A mapping that can be no path is still known, so it must differ from every rollout.
+            if (!mapped) mapped = @"";
             if (sqlite3_step(query) != SQLITE_DONE) mapped = nil;
         }
     }
@@ -178,18 +180,16 @@ static NSString *mappedRollout(NSString *home, NSString *session) {
 }
 
 static BOOL currentHistory(NSDictionary *header, NSString *home, NSString *session, NSString *file, NSString *rolloutId) {
-    id mode = header[@"history_mode"], base = header[@"history_base"], root = header[@"session_id"];
+    id mode = header[@"history_mode"], base = header[@"history_base"];
     if (base == NSNull.null) base = nil;
     NSString *mapped = mappedRollout(home, session);
     if ([mode isEqual:@"paginated"]) {
-        if (root && root != NSNull.null && ![root isEqual:session]) return NO;
         if (base && ([rolloutId isEqual:session] || ![base isKindOfClass:NSDictionary.class] ||
             ![base[@"thread_id"] isEqual:session])) return NO;
         return [mapped isEqual:file];
     }
-    NSString *current = mapped ? rolloutIdOf(mapped, session) : nil;
     return (!mode || mode == NSNull.null || [mode isEqual:@"legacy"]) && !base &&
-        [rolloutId isEqual:session] && (!current || [current isEqual:session]);
+        [rolloutId isEqual:session] && (!mapped || [mapped isEqual:file]);
 }
 
 static BOOL mainRollout(NSString *home, NSString *session, NSString *scope, NSString *file) {
@@ -205,7 +205,7 @@ static BOOL mainRollout(NSString *home, NSString *session, NSString *scope, NSSt
     for (NSString *field in @[@"parent_thread_id", @"agent_id", @"agent_nickname", @"agent_role"]) {
         if (header[field] && header[field] != NSNull.null) return NO;
     }
-    for (NSString *field in @[@"thread_id", @"root_thread_id"]) {
+    for (NSString *field in @[@"session_id", @"thread_id", @"root_thread_id"]) {
         id identity = header[field];
         if (identity && identity != NSNull.null && ![identity isEqual:session]) return NO;
     }

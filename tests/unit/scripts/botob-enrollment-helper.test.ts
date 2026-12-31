@@ -472,6 +472,51 @@ test.skipIf(process.platform !== "darwin")("native rollout proof accepts only th
   expect([first, later].map(accepts)).toEqual([true, false]);
 });
 
+test.skipIf(process.platform !== "darwin")("native rollout proof holds a conversation without pages to its session and known mapping", () => {
+  const { scratch, root, run } = nativeGuardFixture();
+  const sessions = path.join(root, "sessions");
+  mkdirSync(sessions, { mode: 0o700 });
+  const rollout = path.join(sessions, `rollout-first-${sessionId}.jsonl`);
+  const sibling = path.join(sessions, `rollout-second-${sessionId}.jsonl`);
+  const archived = path.join(root, "archived_sessions", path.basename(rollout));
+  const base = { id: sessionId, cwd: scratch, thread_source: "user", originator: "Codex Desktop", source: "vscode" };
+  const write = (file: string, payload: Record<string, unknown>) =>
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload }) + "\n", { mode: 0o600 });
+  const accepts = () => run("rollout", root, rollout) === 0;
+  const modes = [{}, { history_mode: "legacy" }];
+  const expectSessionChecked = (meta: object) => {
+    write(rollout, { ...base, ...meta, session_id: sessionId.replace(/^5/, "6") });
+    expect(accepts()).toBe(false);
+    write(rollout, { ...base, ...meta, session_id: sessionId });
+    expect(accepts()).toBe(true);
+  };
+  for (const meta of modes) expectSessionChecked(meta);
+
+  write(sibling, base);
+  const state = new Database(path.join(root, "state_5.sqlite"));
+  try {
+    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path)");
+    expect(accepts()).toBe(true);
+    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, rollout);
+    for (const meta of modes) {
+      state.query("UPDATE threads SET rollout_path = ?").run(rollout);
+      expectSessionChecked(meta);
+      write(rollout, { ...base, ...meta });
+      expect(accepts()).toBe(true);
+      for (const mapped of [sibling, archived, "", "/" + "a".repeat(2_000)]) {
+        state.query("UPDATE threads SET rollout_path = ?").run(mapped);
+        expect([mapped, accepts()]).toEqual([mapped, false]);
+      }
+      state.exec("UPDATE threads SET rollout_path = CAST(x'2fff' AS TEXT)");
+      expect(accepts()).toBe(false);
+    }
+    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, sibling);
+    expect(accepts()).toBe(true);
+  } finally {
+    state.close();
+  }
+});
+
 test.skipIf(process.platform !== "darwin")("native publishes scoped results without letting an older attempt replace them", () => {
   const { run } = nativeGuardFixture();
   const { address, file } = resultFixture();

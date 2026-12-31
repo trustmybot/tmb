@@ -77,7 +77,7 @@ function mappedRollout(codexHome: string, conversation: string): string | null {
 function isUserMain(header: JsonObject, conversation: string, projectDir: string): boolean {
   return header.id === conversation && header.thread_source === "user" &&
     ["parent_thread_id", "agent_id", "agent_nickname", "agent_role"].every((field) => header[field] == null) &&
-    ["thread_id", "root_thread_id"].every((field) => header[field] == null || header[field] === conversation) &&
+    ["session_id", "thread_id", "root_thread_id"].every((field) => header[field] == null || header[field] === conversation) &&
     typeof header.cwd === "string" && realpathSync(header.cwd) === projectDir &&
     ((header.originator === "codex-tui" && header.source === "cli") ||
       (header.originator === "Codex Desktop" && header.source === "vscode"));
@@ -85,7 +85,6 @@ function isUserMain(header: JsonObject, conversation: string, projectDir: string
 
 /** Whether the page continues the conversation's own first page, or starts its history with no base. */
 function hasOwnHistory(header: JsonObject, conversation: string, rolloutId: string): boolean {
-  if (header.session_id != null && header.session_id !== conversation) return false;
   if (header.history_base == null) return true;
   return rolloutId !== conversation && isObject(header.history_base) && header.history_base.thread_id === conversation;
 }
@@ -99,9 +98,8 @@ export function isCurrentUserRollout({ rollout, hostSessionId }: BotobHookEviden
     if (header === null || !isUserMain(header, hostSessionId, projectDir)) return false;
     const mapped = mappedRollout(codexHome, hostSessionId);
     if (header.history_mode === "paginated") return hasOwnHistory(header, hostSessionId, rolloutId) && mapped === rollout;
-    const replacedByPage = mapped !== null && ![null, hostSessionId].includes(rolloutIdOf(mapped, hostSessionId));
     return (header.history_mode == null || header.history_mode === "legacy") && header.history_base == null &&
-      rolloutId === hostSessionId && !replacedByPage;
+      rolloutId === hostSessionId && (mapped === null || mapped === rollout);
   } catch {
     return false;
   }
