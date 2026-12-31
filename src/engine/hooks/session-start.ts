@@ -594,7 +594,7 @@ class SessionStart {
     const fittingList = (render: (max: number) => string, max: number): string => {
       for (let count = max; count >= 0; count--) {
         const text = render(count).trim();
-        if (cost(text) <= room()) return text;
+        if (size(text) <= room()) return text;
       }
       return "";
     };
