@@ -1,11 +1,11 @@
 // `tmb dashboard`: serve the record as a local web page.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, HOST_ADAPTERS, sessionWakersOf, subscriptionVendorsOf } from "../../adapters/index.ts";
+import { activityProbeOf, HOST_ADAPTERS, subscriptionVendorsOf } from "../../adapters/index.ts";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { listed, managedBotobProvider, noArguments, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
+import { listed, noArguments, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { BUILD_FLAG, buildGraphs, type GraphBuildOptions } from "./graph-build.ts";
 
@@ -49,13 +49,8 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     const projectDir = projectRootOf(project ?? this.runtime.cwd());
     // The Human's change to a mirrored issue is written to its remote first, through the syncer.
     // A page's reads bring the remote's changes in first, at most once a floor, as the planner's reads do.
-    const updater = this.runtime.updater();
-    const connections = connectionsOf(updater);
-    const botobService = managedBotobProvider({
-      projectDir, stateDir: updater.options.stateDir, env: this.runtime.env,
-      installedDev: this.runtime.compiled && updater.program.channel === "dev",
-    });
-    const dashboard = startDashboard({ projectDir, port, subscriptionVendors: subscriptionVendorsOf(HOST_ADAPTERS), remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onRecordRead: syncTrigger(), botobService });
+    const connections = connectionsOf(this.runtime.updater());
+    const dashboard = startDashboard({ projectDir, port, subscriptionVendors: subscriptionVendorsOf(HOST_ADAPTERS), remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), onRecordRead: syncTrigger() });
     this.runtime.out(`tmb dashboard for ${projectDir}: ${dashboard.url}`);
     this.runtime.out("Press Ctrl+C to stop.");
     await this.runtime.untilStopped();

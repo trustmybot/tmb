@@ -4,13 +4,12 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { dispatchBotobWakes, endUserNotice, hearingOf, MESSAGE_TEXT_MAX, reconcileBotobWakes, sendUserNotice, wakeAllFor, withBotobDispatch } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
-import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
+import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { gitUserName, machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -93,11 +92,10 @@ type Handler = (req: RouteRequest) => Response | Promise<Response>;
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read, which may be
  * an older one where `mayBeOlder` says so of the change; one to a
  * milestone, always that; a pin names the list in its path, not an issue; a code graph build or update
- * names its repo in the body, a new issue or milestone has no id yet, a setting names no record, `answers` name
- * their records in the body, each with what the engine checks it by, and a notice only ends, which the engine
- * refuses once it is over.
+ * names its repo in the body, a new issue or milestone has no id yet, a setting names no record, and `answers` name
+ * their records in the body, each with what the engine checks it by.
  */
-type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly answers: true } | { readonly notice: true };
+type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly answers: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -205,15 +203,6 @@ export class DashboardRoutes {
         const { projectDir, activity } = this.context;
         return q.attention.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
       }),
-      // What the conversations with a planner and the user tell each other, never from the remote.
-      "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
-      "/api/messages/:id": this.read((req) => this.readMessageThread(req.params.id!), "none"),
-      // The user's notice to every conversation with a planner, and its end.
-      "/api/broadcasts": {
-        GET: this.read((): NoticeLimits => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
-        POST: this.write((_, body) => this.sendNotice(body), { create: true }),
-      },
-      "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/conversations": this.read((req) => q.conversationMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insights.insightTokens(this.insightScopeOf(req))),
@@ -315,31 +304,6 @@ export class DashboardRoutes {
     return { ...(activity && { activity: { projectDir, probe: activity } }), ...(this.connections && { connections: this.connections }) };
   }
 
-  private readMessageThread(id: string) {
-    const signs = this.sessionSigns();
-    const { projectDir, sessionWakers, botobService } = this.context;
-    if (botobService !== undefined) {
-      const messageIds = new Set(this.store.messages.thread(id).map((message) => message.id));
-      if (messageIds.size > 0 && this.store.botobDelivery.pendingReceipts().some((route) => messageIds.has(route.messageId))) {
-        reconcileBotobWakes(this.store, projectDir, signs, botobService, { messageIds });
-      }
-    }
-    return this.queries.messageThread(signs, (session) => hearingOf(projectDir, session, sessionWakers), id);
-  }
-
-  private sendNotice({ text, replaces }: Json) {
-    const signs = this.sessionSigns();
-    const { projectDir, sessionWakers, botobService } = this.context;
-    const answer = withBotobDispatch(botobService, (provider) => {
-      const dispatch = provider === undefined ? undefined : { projectDir, provider };
-      const sent = sendUserNotice(this.store, this.actor, signs, text, replaces, dispatch);
-      const evidence = provider === undefined ? [] : dispatchBotobWakes(this.store, sent.id, projectDir, signs, provider);
-      return evidence.length === 0 ? sent : { ...sent, botob_delivery: evidence };
-    });
-    wakeAllFor(this.store, projectDir, answer.id, signs, sessionWakers);
-    return answer;
-  }
-
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `model_id`, `effort`, `billing` and `intent`, each repeated, `~none` for runs that name none. */
   private filtersOf(req: Request): InsightFilters {
     const params = new URL(req.url).searchParams;
@@ -408,7 +372,7 @@ export class DashboardRoutes {
   }
 
   /**
-   * A new issue, milestone or notice, a change to one or a pin, run through the engine's operation, a code
+   * A new issue or milestone, a change to one or a pin, run through the engine's operation, a code
    * graph build or update, or a setting; a change to an issue or a milestone is refused when it moved on since
    * the page read it.
    */
@@ -421,7 +385,6 @@ export class DashboardRoutes {
         if ("pin" in options) return json(await change(req.params.list!, body));
         if ("build" in options || "create" in options || "setting" in options || "answers" in options) return json(await change("", body));
         const id = req.params.id!;
-        if ("notice" in options) return json(await change(id, body));
         const kind = "milestone" in options ? "milestone" : "issue";
         const held = "milestone" in options ? this.store.milestones.getMilestone(id) : this.store.getIssue(id);
         if (!held) throw new HandlerError("not_found", `no ${kind} ${id} in the record`);
