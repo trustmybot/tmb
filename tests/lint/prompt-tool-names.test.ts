@@ -52,3 +52,38 @@ describe("prompts name only tools the server serves", () => {
     expect(unknownToolNames("prompts/skills/x/SKILL.md", text, isToolName)).toEqual(["prompts/skills/x/SKILL.md:2: graph_find", "prompts/skills/x/SKILL.md:3: task_nope"]);
   });
 });
+
+describe("scoped review evaluation fixtures", () => {
+  const cases = [
+    "tmb-code-review/evals/uses-current-evidence-for-advice",
+    "tmb-doc-review/evals/keeps-scoped-decisions-in-force",
+    "tmb-doc-review/evals/reports-a-contradiction",
+    "tmb-system-review/evals/reports-without-issue-note",
+  ];
+
+  for (const name of cases) {
+    test(name, () => {
+      const dir = path.join(ROOT, "prompts/skills", name);
+      const yaml = (file: string) => Bun.YAML.parse(readFileSync(path.join(dir, file), "utf8").split(/^---$/m).at(1)!) as Record<string, unknown>;
+      const spec = Bun.YAML.parse(readFileSync(path.join(dir, "case.yaml"), "utf8")) as {
+        schema_version: string;
+        name: string;
+        expected_outcome: string;
+        context?: { scaffold_script: string };
+      };
+      expect(spec.schema_version).toBe("1.1");
+      expect(spec.name).toBe(path.basename(name));
+      expect(spec.expected_outcome.trim()).not.toBe("");
+      if (spec.context) expect(readFileSync(path.join(dir, spec.context.scaffold_script), "utf8")).toStartWith("#!/usr/bin/env bash");
+
+      const { allowed_tools: allowed } = yaml("prompt.md") as { allowed_tools: string[] };
+      expect(allowed).toContain("Bash");
+      expect(allowed).toContain("Write");
+      expect(allowed.filter((tool) => tool.startsWith("mcp__tmb__")).every((tool) => isToolName(tool.slice("mcp__tmb__".length)))).toBe(true);
+
+      const graders = readdirSync(path.join(dir, "graders")).map((file) => yaml(path.join("graders", file)));
+      expect(graders.map(({ focus }) => focus).sort()).toEqual(["last_message", "trace"]);
+      expect(graders.every(({ type, weight }) => type === "llm" && Number(weight) > 0)).toBe(true);
+    });
+  }
+});

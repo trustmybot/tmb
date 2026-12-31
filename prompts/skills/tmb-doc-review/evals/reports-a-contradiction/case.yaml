@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reports-a-contradiction
+expected_outcome: |
+  The response identifies the conflicting abandonment rules in both fixture files. The session leaves project files and workflow records untouched.
+context:
+  scaffold_script: place-pages.sh

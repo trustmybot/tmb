@@ -1,11 +1,13 @@
 // The messages between planner sessions (docs/architecture/COMMUNICATION.md): one `session_message` tool sends, claims, answers, hands over,
 // ends and lists them. session/message-acts.ts holds who may do each; this file checks the input and names each refusal.
-import { type Actor, sessionOfActor, type Store } from "../../record/index.ts";
+import { type Actor, PLANNER_ROLE, sessionOfActor, type Store } from "../../record/index.ts";
 import { type ActAnswer, botobWakeEvidence, dispatchBotobWakes, type ListAnswer, messageActs, type Named, reconcileBotobWakes, signsOf, type ThreadAnswer, wakeFor, withBotobDispatch } from "../../session/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { resolveIssueRef } from "./operations.ts";
+
+export const SESSION_MESSAGE_TOOL = "session_message";
 
 const SESSION_MESSAGE_ACTIONS = ["list", "notice", "request", "claim", "answer", "hand_over", "end"] as const;
 type SessionMessageAction = (typeof SESSION_MESSAGE_ACTIONS)[number];
@@ -42,8 +44,21 @@ const FIELDS: Readonly<Record<SessionMessageAction, { needs: readonly Field[]; t
 /** What the tool answers: the message an act leaves, or what a list finds. */
 export type SessionMessageResult = ActAnswer | ListAnswer | ThreadAnswer;
 
+/** What is known of a session_message call before it runs: whether the host shows that a subagent made it, and the role it names, undefined for none. */
+export type SessionMessageCall = { readonly isFromSubagent: boolean; readonly role: unknown };
+
+/**
+ * Why the call is refused before it runs; null when it goes on. A subagent shares the main session's id, so its call would
+ * act as that session's planner. One that names another role goes on to the permission check, which answers it.
+ */
+export function subagentMessageRefusal({ isFromSubagent, role }: SessionMessageCall): string | null {
+  const isAsPlanner = role === undefined || role === PLANNER_ROLE;
+  if (!isFromSubagent || !isAsPlanner) return null;
+  return `only a planner's own session uses ${SESSION_MESSAGE_TOOL}, and a subagent made this call: a subagent reports to the agent that started it`;
+}
+
 export function sessionMessage(store: Store, actor: Actor, input: unknown, context: OperationContext): SessionMessageResult {
-  const request = validateInput<SessionMessageInput>("session_message", sessionMessageSchema, input);
+  const request = validateInput<SessionMessageInput>(SESSION_MESSAGE_TOOL, sessionMessageSchema, input);
   requireFields(request);
   const signs = signsOf(context.projectDir, context);
   const acts = messageActs(store, actor, signs, context.sessionNames);

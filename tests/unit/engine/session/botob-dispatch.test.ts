@@ -7,6 +7,7 @@ import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { type ActAnswer, botobWakeEvidence, type BotobService, type BotobServiceProvider, dispatchBotobWakes, endUserNotice, reconcileBotobWakes, sendUserNotice, takeMessages, type ThreadAnswer, wakeAllFor, wakeFor } from "../../../../src/engine/session/index.ts";
 import { writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore, openedStore } from "../../../lib/record.ts";
+import { bindSession, nameOf, refOf } from "./botob-fixtures.ts";
 import { connectionsOf } from "./connections-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -31,15 +32,8 @@ const wakers = () => (hostSessionId: string) => void legacy.push(hostSessionId);
 const actor = (name: Name): Actor => ({ kind: "agent", role: "planner", host: "host-a", session: ids[name] });
 const reopen = (): Store => openedStore(openCopiedProjectStore(project));
 const allow = (settings = { enabled: true, deliver_requests: true }) => writeSetting(store, HUMAN, "botob", settings);
-const nameOf = (name: Name) => "bound-" + name;
-const refOf = (name: Name) => "reference-" + name;
 
-function bind(name: Name, overrides: { name?: string; bindingRef?: string; scope?: string; verifiedAt?: string } = {}): void {
-  expect(store.botobDelivery.saveBinding({
-    sessionId: ids[name], hostSessionId: name, name: nameOf(name), bindingRef: refOf(name), scope: project,
-    verifiedAt: "2026-12-30T10:00:00.000Z", ...overrides,
-  })).toBe(true);
-}
+const bind = (name: Name, overrides?: Parameters<typeof bindSession>[4]): void => bindSession(store, ids[name], name, project, overrides);
 
 const service: BotobService = {
   notify: (...args) => (notifications.push(args), notify(...args)),

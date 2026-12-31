@@ -123,7 +123,9 @@ export class DashboardRoutes {
     private readonly onRecordRead?: RecordReadListener,
     /** Reads the sessions whose tool server runs on this machine: the command line hands it the updater's leases. */
     private readonly connections?: ConnectionReader,
-  ) {}
+  ) {
+    this.queries.sessionSigns = this.sessionSigns();
+  }
 
   private userName(): string | null {
     this.user ??= { name: gitUserName(this.context.projectDir) };

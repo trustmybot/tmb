@@ -1,13 +1,13 @@
 ---
 name: tmb-doc-review
-description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the user's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the user asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the user. Do NOT use for whether a design meets the goal, its feasibility, alternatives or cost (use tmb-system-review instead), for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
+description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the user's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the user asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, reporting by default and recording when authorized. Do NOT use for whether a design meets the goal, its feasibility, alternatives or cost (use tmb-system-review instead), for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Reviewing docs, prompts and skills
 
-The design docs are where the user and the planner agree, and code follows them, but they drift from what the user means, from the code and from themselves. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it.
+The design docs are where the user and the planner agree, and code follows them, but they drift from what the user means, from the code and from themselves. Model checkers can expose counterexamples. Read the relevant pages for textual contradictions, retired names and stale claims.
 
 Most of that reading needs no model: tmb's scan reports the automated check findings, at each `task_close`. Pick the smallest scope that answers the question; only an audit starts agents.
 
@@ -43,8 +43,9 @@ Take the first row that fits:
 | A deep review of any other branch, before its reviewer starts | The rules the branch changed, by the planner: Step 3 on every page that states one, changed or not; no model checker | None |
 | The user asks for the docs as a whole ("audit the docs", "are the docs consistent") | Audit: Phases 4 and 6 | Up to 4 |
 
-Never start an audit on your own: it reads every page with agents, and the close and the review's brief already cover each change as it lands (Phase 3).
-A focused check or an audit is **report-only** when the user asks for a report, or tmb's tools are not loaded: every finding goes to a report file (Step 14) and nothing is recorded or asked. Read-only tool calls (`doc`, `issue_search`, `issue_get`, the code graph) still run.
+Run a full audit only when asked. A focused consistency check or audit returns findings in the response by default (Step 14). Use the supplied evidence and targeted reads, including `doc`, `issue_search`, `issue_get` and the code graph when available. A plain focused check uses text evidence. Run a formal checker when authorized, such as when the user asks to model a rule.
+
+Stay within the user's authorization for each action. Requests to write a report file, record findings, resolve a choice or fix docs authorize that work within the requested scope. Tool availability and a finding's severity do not grant authorization.
 
 ### Phase 2: A refused close
 
@@ -65,18 +66,18 @@ Commit, then call `task_close` again.
 
 ### Phase 3: A feature branch's review
 
-The reviewer runs this phase when the review range changes a doc, prompt or skill page; in a deep review the planner runs it first, on the rules the branch changed. With `docsOnly`, it is the whole review. The brief carries the scan's findings, so run no scan, model checker or agent.
+Review changed docs, prompts and skills here. In a deep review the planner goes first. With `docsOnly`, this is the whole review. Use the brief's scan findings without repeating scans or starting agents or model checkers.
 
 #### Step 3: Judge each changed claim
 For each claim a changed line makes:
 1. Find the other pages that state the same fact.
    Call MCP tool: `code_graph_find`
-   Parameters: query (the claim's key terms)
-   Wait for: the pages and symbols that hold them
+   Parameters: query (the claim's key terms), feature for the review tip or task_id for the task commit.
+   Compare the actual layer commit (`freshness.feature.commit` or `freshness.task.commit`, or `freshness.commit` for a base lookup) with the revision under review. For a mismatch, missing or incomplete evidence, search and read the relevant pages and code at that revision using Git.
 2. Read the decisions on each issue the line or its task cites.
    Call MCP tool: `issue_get`
    Parameters: id
-   Wait for: the issue's decisions, the newest one in force
+   Wait for: the decisions in force at the reviewed revision. Apply Step 5's scoped supersession rule.
 3. Judge three things: whether another page now says otherwise (a contradiction), whether a rule the change adds leaves a case unsaid that a reader meets (a gap), and whether the line departs from a decision (drift).
 
 A contradiction, gap or drift that this range introduced is blocking. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", while the architecture page still says "checks run before the rebase": a blocking contradiction.
@@ -88,7 +89,7 @@ Write down the commit you check (`git rev-parse HEAD`): each finding cites lines
 #### Step 4: Check the toolchain, when a checker runs
 Only an audit, or a focused check where Step 6 picks a checker, needs it; a question the text lenses answer installs nothing. Read `references/toolchain.md` and run its "Check" commands. A pass prints a version for Java, Quint, Apalache, TLC and Alloy.
 Look before you install: a checker is missing only when neither PATH nor the tools folder holds it. The tools folder is `$MODEL_TOOLS`, by default `$HOME/.cache/model-tools`; an earlier install may have put a JDK under its `jdk/` and Quint at `node_modules/.bin/quint`. Apalache lives apart from it, under `~/.quint`.
-A missing one: install it into the tools folder as that page says, never into the project, then check again. When you cannot install it, say which checker is missing: a focused check stops its formal runs but still reports what reading found, each finding marked as not confirmed by a checker; an audit goes on and marks its formal runs incomplete in the report.
+Install a missing checker in the tools folder only when authorized. For a read-only review or when a required checker or scratch writes are unavailable, continue with text evidence and mark formal checks incomplete.
 
 #### Step 5: Find the design docs and the decisions behind them
 Call MCP tool: `doc`
@@ -113,14 +114,14 @@ Model only a rule a reader could get wrong and a check could break, 1-5 rules pe
 | A count, a list or a term two pages must state alike | No model: the text lenses (`references/audit.md`) |
 | A goal, a reason, a trade-off | No model: ask the user, or recommend tmb-system-review when the question is whether the design meets the goal |
 
-A rule in one of the three checker rows gets its model and its run even when reading already shows it broken, unless its checker cannot be installed (Step 4): the checker's trace is the evidence the issue and the user act on, and it finds the breaks reading misses.
+Use the applicable checker when its tools and scratch writes are available and authorized (Step 4).
 
 #### Step 7: Write each model
 Read `references/models.md` for each checker's template. Work in a scratch folder outside the project. Each model holds one comment per rule citing its page, heading and decision; only the states and steps the docs describe; each rule as an invariant or assertion named for what it says, such as `doneIsFinal`. Model each page's version of a rule as its own predicate, so Step 9 can tell which pages disagree.
 A step the docs do not mention is a gap, not a guess.
 
 #### Step 8: Run the checkers
-Run the commands in `references/toolchain.md`, "Run". A parse or type error is your model's fault: fix it and run again. A pass holds only within the model and up to the bound you gave: name both. It says nothing about performance or a requirement the docs never state.
+Run the commands in `references/toolchain.md`, "Run". A parse or type error is your model's fault: fix it and run again. Interpret a pass by the checker and its coverage (see `references/models.md`). Report the model, bound and whether the check explored the bound or sampled traces. It says nothing about performance or a requirement the docs never state.
 Your answer to the user, whether the rules hold or break, names in that message the command you ran and its bound: the steps, samples or scope.
 
 #### Step 9: Read each result
@@ -136,7 +137,7 @@ Stop after three rounds of model fixes on one rule: quote the rule and report it
 
 ### Phase 6: A full audit
 
-Only on the user's ask. An audit that will record findings, or one the user did not clearly ask for: before you start, tell the user how many agents it will start (Step 11) and wait for their go. A report-only audit, or one whose request already asks for the audit and its report, does not stop to ask: it states the agent count in its report.
+For an audit with authorization to record findings, confirm the agent count before starting unless the user already approved it. For a report-only audit, give the count before starting agents and include it in the report.
 You are the orchestrator. `rules_scan` reads every line and `rules_merge` joins the findings; at most 4 judgment agents compare claims, each claim held by exactly one of them. You alone write the vocabulary, the batches and the report.
 
 #### Step 10: Write the key vocabulary and scan
@@ -144,7 +145,7 @@ Read `references/audit.md`, sections 1-3. Start from the vocabulary the project 
 Call MCP tool: `rules_scan`
 Parameters: commit (the checked commit, or the scratch commit when you added keys), vocabulary (the committed page, or `rules-vocabulary.md` in the scratch commit), out (a scratch folder)
 Wait for: the summary; `linesInScope` must equal `linesWritten`. When many claims are untabled, add keys or aliases and scan again, as section 3 says.
-When the commit you check is not the one tmb's code graph indexes, check code claims by reading that commit's source; else use `code_graph_find` and `code_graph_symbol`.
+For code claims, use the revision check in Step 3. Read the checked commit's source when the graph cannot establish a claim at that revision.
 
 #### Step 11: Split the claims into batches
 Follow `references/audit.md`, section 4: at most 4 batches, split along the code graph's areas (`code_graph_area_list`) so one agent holds the pages and tables of the parts that talk about each other, each table and each page in exactly one batch, written to `batches.md`. Never one agent per lens or per chunk: two agents holding one claim judge it twice.
@@ -160,28 +161,33 @@ Re-read each item's lines at the checked commit, drop one that does not hold wit
 
 ### Phase 7: With the user
 
-#### Step 14: Sort and record the findings
+#### Step 14: Sort and report the findings
 Sort each finding: a **fix** has one reading the code or a decision already proves (a Planned mark on built code, a retired name, a broken count); a **question** has two defensible readings.
-Report-only (defined at the top of this skill): write the report file from the template in `references/audit.md`, section 7, with each fix, each question with its options, and the coverage counts. Stop there.
-When not report-only, record before you ask:
+Report each fix and question with its evidence, options where relevant and the coverage. Put the report in the response unless the user authorized writing it to a file. Use the audit report template in [Audit](references/audit.md#7-the-report).
+
+Record findings only when authorized. Use these rules for recording:
 - An audit records each question as its own issue.
-- A focused check records each contradiction or dead end it proved, with a checker's trace or the quoted lines; a gap or undecided point found in the same run goes in that issue. When every rule it modelled holds, it records nothing: it names what the page leaves undecided as questions in its answer, and records them only on the user's yes.
+- A focused check records each contradiction or dead end it proved, with a checker's trace or the quoted lines; a gap or undecided point found in the same run goes in that issue. When every rule it checked holds, report any undecided points in the response. Record them only with the user's authorization.
 Call MCP tool: `issue_create`
 Parameters: title (what the docs disagree on, in the user's terms), type `bug`, body (the story, the quoted lines with their pages, the model and its command if any)
 Wait for: the issue's id.
 The fixes go in one issue, as a list.
 Write each story as Given / When / Then in the docs' own words, never the checker's syntax: "Given a task in review. When the user abandons it. Then it is abandoned; but the permissions page gives abandon to the planner alone."
 
-#### Step 15: Ask the user
-Ask with options only about an issue Step 14 recorded; open points a focused check named without recording stay named in its answer, not asked. Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
+#### Step 15: Resolve a choice when requested
+If the user wants to settle a finding, reuse their explicit choice. For an unresolved choice, give the context and 2-4 options, each naming the page it changes. Batch questions on one subject and ask once.
+
+For an authorized decision on an existing issue, record the user's choice.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `decision`, body (the user's answer in clean prose, and the date)
-Wait for: the decision recorded. The fix is then a docs task: tmb-software-planning, then tmb-docs.
+Wait for: the decision recorded.
+
+For an authorized fix, use tmb-software-planning and tmb-docs. When a choice is needed to carry out that fix, settle it with the user first.
 
 ### Phase 8: Keep them checked
 
 #### Step 16: Commit the models as checks
-A model the user has settled goes under `docs/models/` with the doc fix it proves, in a `code` task (tmb-software-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
+When authorized to keep a settled model as a project check, add it under `docs/models/` with the doc fix it proves, in a `code` task (tmb-software-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
 Call MCP tool: `settings_get`
 Wait for: the current checks.
 Call MCP tool: `settings_set`
@@ -194,14 +200,14 @@ Each model's citing lines name its pages. When a docs task changes one, run Phas
 ## Examples
 
 Example 1: a focused contradiction
-User says: "Check the task lifecycle docs for contradictions."
-Actions: Step 5 finds the tasks and permissions pages; a Quint model with `onlyPlannerAbandons`; `quint run` finds a task in review abandoned by the user; `issue_create` with the story and one question.
-Result: one issue, one decision, then a docs task for the page that loses.
+The user asks to check the task lifecycle docs for contradictions. The task page lets the user abandon a task before it is done. The permissions page reserves abandonment to the planner. Cite both lines in the response and explain which rule needs a decision.
+
+If the user also asks to file the contradiction, create an issue with both lines. If they authorize a fix and confirm which rule holds, use the docs task workflow.
 
 Example 2: a full audit, report-only
 User says: "Audit all the docs and give me a report; don't file anything."
 Actions: the request already asks for the report, so the audit starts without asking; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 automated check findings; four agents judge four batches; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
-Result: a report file stating the four agents it started, with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
+Result: a response stating the four agents it started, with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
 
 Example 3: a refused close
 User says: "The close says the doc review finds defects."
@@ -221,7 +227,7 @@ Solution: Step 2: fix each line, or mark a line that is right with `<!-- doc-rev
 
 Error: `Unable to locate a Java Runtime`
 Cause: no JDK; Apalache, TLC and Alloy run on Java.
-Solution: install one as `references/toolchain.md` says, or report the formal lenses incomplete.
+Solution: install it only when authorized, or report the formal lenses incomplete.
 
 Error: `QNT101` on a name such as `fail` or `to`
 Cause: Quint reserves built-in names.

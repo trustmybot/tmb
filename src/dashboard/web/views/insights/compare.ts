@@ -134,10 +134,12 @@ export function valueTip(read: Pick<InsightCompare, 'measures'>, measure: Compar
 }
 
 /** The key of the period at `place` in a row and a chart. */
-export const periodKey = (place: number) => `period${place + 1}`;
+export const periodKey = (place: number): `period${number}` => `period${place + 1}`;
+
+export type CompareRow = { key: string; measure: string; order: number; measureRow: ComparedMeasure; change: number | null; [period: `period${number}`]: number | null };
 
 /** The table's rows, each with the values its columns show and sort by: the token measures, or in their place the amount ones. */
-export function compareRows(read: InsightCompare, measure: UsageMeasure = DEFAULT_MEASURE): Array<Record<string, unknown>> {
+export function compareRows(read: InsightCompare, measure: UsageMeasure = DEFAULT_MEASURE): CompareRow[] {
   return read.measures.filter(({ unit }) => unit !== (measure === 'tokens' ? 'amount' : 'tokens')).map((m, order) => ({
     key: m.key,
     measure: m.name,

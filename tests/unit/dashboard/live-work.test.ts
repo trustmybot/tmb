@@ -126,7 +126,7 @@ describe("the Live read", () => {
   });
 
   test("two sessions of one name on one app are told by the address, and each has its own start to be told by without one", () => {
-    const starts = ["2026-12-20T10:00:00.000Z", "2026-12-20T11:00:00.000Z"];
+    const starts = ["2026-12-20T10:00:00.000Z", "2026-12-20T10:10:00.000Z"];
     starts.forEach((at, index) => {
       setSystemTime(new Date(at));
       const id = store.openSession({ host: "codex", hostSessionId: `twin-${index}`, role: "planner" });

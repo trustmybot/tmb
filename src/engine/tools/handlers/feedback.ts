@@ -36,6 +36,7 @@ export const feedbackDraftSchema: InputSchema = {
     },
     command: { type: "string", description: "The failing tmb command or tool, as `task_close` or `tmb init`." },
     error: { type: "string", description: "tmb's error, exactly, with any stack it showed." },
+    github_query: { type: "string", description: "Only when the user requested or authorized GitHub duplicate lookup: a short, public-safe excerpt of the error. GitHub receives this text. Omit by default.", pattern: NOT_BLANK },
     draft_id: { type: "string", description: "A draft already written, to ask its question again: give it with as_text alone. Without it, summary and what_happened are needed.", pattern: NOT_BLANK },
     as_text: AS_TEXT_FIELD,
   },
@@ -60,7 +61,7 @@ export type FeedbackDraftResult = {
   next: string;
 };
 
-type DraftInput = { summary?: string; what_happened?: string; command?: string; error?: string; draft_id?: string; as_text?: boolean };
+type DraftInput = { summary?: string; what_happened?: string; command?: string; error?: string; github_query?: string; draft_id?: string; as_text?: boolean };
 
 /** The searches that did not run, as the question does not name them. */
 function skippedNext(draft: Draft): string {
@@ -103,7 +104,7 @@ export type FeedbackSendResult =
  * last shown as, never by another draft's.
  */
 function choiceOf(env: FeedbackEnv, draft: Draft, given: string | Record<string, unknown>, context: OperationContext): string {
-  const questionnaire = feedbackQuestionnaire(env, draft);
+  const questionnaire = feedbackQuestionnaire(env, draft, true);
   const question = questionnaire.questions[0]!;
   try {
     const entries = Object.entries(typeof given === "string" ? { [question.id]: given } : given).map(([key, answer]) => [key === question.question ? question.id : key, answer] as const);
@@ -135,18 +136,20 @@ export class FeedbackService {
     return this.shown(env, openDraft(env, "feedback_draft", draft_id), as_text);
   }
 
-  private async written(env: FeedbackEnv, { summary, what_happened, command, error }: DraftInput): Promise<Draft> {
+  private async written(env: FeedbackEnv, { summary, what_happened, command, error, github_query }: DraftInput): Promise<Draft> {
     if (summary === undefined || what_happened === undefined) {
       throw new HandlerError("invalid_input", `feedback_draft needs ${[...(summary === undefined ? ["summary"] : []), ...(what_happened === undefined ? ["what_happened"] : [])].join(", ")}`);
     }
-    return draftReport(env, { summary, whatHappened: what_happened, command: command ?? null, error: error ?? null }, { store: this.store, projectDir: this.context.projectDir });
+    return draftReport(env, { summary, whatHappened: what_happened, command: command ?? null, error: error ?? null }, { store: this.store, projectDir: this.context.projectDir, mcp: { githubQuery: github_query ?? null } });
   }
 
   private async shown(env: FeedbackEnv, draft: Draft, asText: boolean | undefined): Promise<FeedbackDraftResult> {
     const form =
       draft.form.source === "default branch"
         ? `It follows ${env.repo.owner}/${env.repo.name}'s bug form as it stands on the default branch.`
-        : `tmb could not read ${env.repo.owner}/${env.repo.name}'s bug form (${draft.form.fallbackReason}); it used the copy built into it. Tell the user so.`;
+        : draft.form.fallbackReason === null
+          ? "tmb used its built-in copy of the bug form."
+          : `tmb could not read ${env.repo.owner}/${env.repo.name}'s bug form (${draft.form.fallbackReason}); it used the copy built into it. Tell the user so.`;
     const search_skipped = draft.searchSkipped.map(skippedLine);
     if (this.context.unattended === true) {
       return {
@@ -162,17 +165,17 @@ export class FeedbackService {
       };
     }
     const next =
-      "Show the user the whole report first, word for word, in your message, and offer to change the sentence on what happened: on a change, draft again with their words. " +
+      "If the user asked for a draft only, show it and stop. Otherwise, show the user the whole report first, word for word, in your message, and offer to change the sentence on what happened: on a change, draft again with their words. " +
       skippedNext(draft) +
       "Then ask the question in ask as it is written, and pass the user's answer to feedback_send; never answer for them.";
     return withQuestions<FeedbackDraftResult>(
       {
-        questionnaire: feedbackQuestionnaire(env, draft),
+        questionnaire: feedbackQuestionnaire(env, draft, true),
         answer: {
           draft_id: draft.id,
           report: draftText(draft),
           file: draftReportFile(env.stateDir, draft.id),
-          route: routeLine(env).line,
+          route: routeLine(env, true).line,
           form,
           sendable: true,
           matches: draft.matches,

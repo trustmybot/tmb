@@ -65,8 +65,13 @@ export function cleanText(text: string, paths: CleanPaths): string {
   // Credentials in a URL: scheme://user:password@host.
   out = out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${REMOVED}@`);
   out = withoutKeys(out);
-  // An authorization header's value.
-  out = out.replace(/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{12,}/g, `$1 ${REMOVED}`);
+  out = out.replace(/(\b(?:proxy-)?authorization[ \t]*:[ \t]*)(?:bearer|basic|token)[ \t]+[a-z0-9._~+/=-]+/gi, `$1${REMOVED}`);
+  out = out.replace(/\b(bearer|basic|token)\s+[a-z0-9._~+/=-]{12,}/gi, (match, scheme: string, start: number, input: string) => {
+    const startsWord = start === 0 || /\s/.test(input.charAt(start - 1));
+    const namesAuthentication = /^(?:basic|bearer)[ \t]+(?:authentication|authorization)$/i.test(match);
+    const describesStatus = /^[ \t]+(?:(?:is|was)[ \t]+)?(?:fails?|failed|failure|denied|required|disabled|unsupported)(?![a-z0-9._~+/=-])/i.test(input.slice(start + match.length));
+    return startsWord && namesAuthentication && describesStatus ? match : scheme + " " + REMOVED;
+  });
   // name=value and name: value where the name says it is a secret.
   out = out.replace(
     /\b([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth)[A-Za-z0-9_.-]*)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)/gi,

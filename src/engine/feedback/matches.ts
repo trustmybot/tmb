@@ -2,6 +2,7 @@
 // the same failure in the project record's earlier reports and in the open issues on tmb's repo,
 // so the Human can add to one instead of filing it again. A search that cannot run never blocks
 // a new report: the draft says it was skipped and why.
+import { findBareIds } from "../platform/index.ts";
 import { postRow, type Store, TEXT_WITHHELD } from "../record/index.ts";
 import type { FeedbackEnv, FoundIssue } from "./environment.ts";
 import { textOrNull } from "./form.ts";
@@ -100,11 +101,22 @@ function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim() || "no reason given";
 }
 
+function containsPrivateSearchText(text: string, paths: CleanPaths): boolean {
+  const hasAuthorizationHeader = /(?:^|[^\w-])(?:proxy-)?authorization[\s"'`]*:/i.test(text);
+  return hasAuthorizationHeader || /[\r\n]|[\\/]|<project>|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(text) ||
+    cleanText(text, paths) !== text || findBareIds(text).length > 0;
+}
+
 /**
  * Looks for the same failure in the record's earlier reports and, with gh signed in, in the open
  * issues on the repo. Never throws: a search that cannot run is listed as skipped, with why.
  */
-export function findMatches(env: FeedbackEnv, signature: Signature | null, store: Store | null): MatchSearch {
+export function findMatches(
+  env: FeedbackEnv,
+  signature: Signature | null,
+  store: Store | null,
+  githubQuery?: { text: string | null; paths: CleanPaths },
+): MatchSearch {
   if (signature === null) {
     const reason = "the report names no error to match on";
     return { matches: [], skipped: [{ where: "record", reason }, { where: "github", reason }] };
@@ -119,6 +131,20 @@ export function findMatches(env: FeedbackEnv, signature: Signature | null, store
       skipped.push({ where: "record", reason: `the record could not be read: ${reasonOf(error)}` });
     }
   }
+  const query = githubQuery === undefined ? signature.errorLine : githubQuery.text;
+  if (query === null) {
+    skipped.push({ where: "github", reason: "a GitHub search was not requested" });
+    return { matches, skipped };
+  }
+  const normalizedQuery = query.replace(/"/g, " ").replace(/\s+/g, " ").trim();
+  if (githubQuery !== undefined && (
+    !normalizedQuery || containsPrivateSearchText(query, githubQuery.paths) ||
+    containsPrivateSearchText(normalizedQuery, githubQuery.paths)
+  )) {
+    skipped.push({ where: "github", reason: "the search query must be a public error excerpt without paths, secrets, or private identifiers" });
+    return { matches, skipped };
+  }
+  const text = normalizedQuery.slice(0, SEARCH_TEXT_MAX);
   let signedIn = false;
   try {
     signedIn = env.github.signedIn();
@@ -128,7 +154,6 @@ export function findMatches(env: FeedbackEnv, signature: Signature | null, store
   if (!signedIn) skipped.push({ where: "github", reason: "the GitHub CLI (gh) is not installed or not signed in" });
   else {
     try {
-      const text = signature.errorLine.replace(/"/g, " ").replace(/\s+/g, " ").trim().slice(0, SEARCH_TEXT_MAX);
       for (const issue of env.github.searchIssues(env.repo, text, GITHUB_MATCH_LIMIT).slice(0, GITHUB_MATCH_LIMIT)) {
         if (matches.some((match) => match.url === issue.url)) continue;
         matches.push(issueMatch(issue, "github", null));

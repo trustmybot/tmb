@@ -20,7 +20,7 @@ import type { BoundPullRequest, FailedRemoteCheck, Intent, LinkedTask, ModelToke
 import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type PriceReader, shownAmountOf, taskAmountOf } from "./amounts.ts";
 import { workIntents, type WorkRef } from "./intents.ts";
 import { failedRemoteChecks } from "./failed-checks.ts";
-import { NamedSessions } from "./named-sessions.ts";
+import type { NamedSessions } from "./named-sessions.ts";
 import { type RanOnRow, runRanOn } from "./ran-on.ts";
 import { workBillings } from "./work-billings.ts";
 import { taskBindings } from "./pull-request-reads.ts";
@@ -406,7 +406,7 @@ export class WorkReader {
 
   /** The newest `limit` of the runs that meet the conditions, every run without any. */
   newestRuns(limit: number, repo?: string, kept: { conditions: string[]; params: string[] } = { conditions: [], params: [] }): Row[] {
-    return this.withAmounts(this.reader.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit).map(runRow(new NamedSessions(this.reader.store))));
+    return this.withAmounts(this.reader.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit).map(runRow(this.reader.namedSessions())));
   }
 
   /** The done tasks, each with when it was last marked done, null when no event tells. */

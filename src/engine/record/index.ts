@@ -167,7 +167,7 @@ export type { Conversation, HostConversation } from "./conversations.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";
 export type { MessageRoute } from "./message-routes.ts";
 export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type BotobDeliveryState, type BotobEnqueueState, type MessageRouteOutcome } from "./values.ts";
-export type { BotobBinding, BotobWakeRoute } from "./botob-delivery.ts";
+export type { BotobBinding, BotobCommentRoute, BotobRoute, BotobWakeRoute } from "./botob-delivery.ts";
 export type { SessionWork, WorkItem } from "./session-work.ts";
 export type { Message, MessageChanges, NewMessage, RequestClaim } from "./messages.ts";
 export { isFromUser } from "./messages.ts";

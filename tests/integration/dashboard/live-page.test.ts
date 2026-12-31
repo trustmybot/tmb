@@ -53,3 +53,23 @@ test("a conversation says how it is billed, a worker's own session what its own 
   expect(runs.find(({ id }) => id === run)).toMatchObject(ranOn);
   expect(tasks.find(({ id }) => id === taskId)?.run_ran_on).toEqual(ranOn);
 });
+
+test("a conversation in use shows its name alone beside one of its name with no end that went quiet, which shows its address", async () => {
+  const opened = openProjectStore(projectDir(), { create: false });
+  if (!opened.ok) throw opened.error;
+  const { store } = opened;
+  const open = (address: string) => {
+    const session = store.openSession({ host: "codex", hostSessionId: address, role: "planner" });
+    store.sessions.setHostName({ kind: "human" }, session, "area/botob");
+    store.sessions.setName({ kind: "human" }, session, address, "tmb");
+    return session;
+  };
+  const quiet = store.backdated(new Date(Date.now() - 36 * 60 * 60_000).toISOString(), () => open("codex-15"));
+  const used = open("codex-21");
+  store.close();
+
+  const { conversations } = await api<LiveWork>("live");
+  const shown = (session: string) => conversations.find(({ session_ids }) => session_ids.includes(session));
+  expect(shown(quiet)).toMatchObject({ live: false, address: "codex-15", told_by: "address" });
+  expect(shown(used)).toMatchObject({ live: true, address: "codex-21", told_by: "name" });
+});

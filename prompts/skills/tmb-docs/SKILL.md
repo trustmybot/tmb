@@ -37,10 +37,10 @@ Parameters: id (the docs task tmb-software-planning started)
 Wait for: its intent, files, criteria and worktree. Work in that worktree, never in the main folder: the main folder may hold the user's own changes.
 
 ### Step 3: Find every place the fact lives
-Read the code and the docs the change touches, then find each page that already states the fact.
+Read the code and the docs the change touches in the worktree. To find other pages that state the fact:
 Call MCP tool: `code_graph_find`
-Parameters: query (the fact's key terms)
-Wait for: the pages and symbols that hold them
+Parameters: query (the fact's key terms), task_id (from Step 2)
+Compare `freshness.task.commit` with the worktree's HEAD. For uncommitted changes, a mismatch, or missing or incomplete results, search and read the relevant source and docs in the worktree.
 A page you know states the fact and the graph misses:
 Call MCP tool: `code_graph_feedback`
 Parameters: lookup `code_graph_find`, query, detail (the page it missed)

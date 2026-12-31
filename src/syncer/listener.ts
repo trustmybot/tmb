@@ -11,6 +11,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import {
   type ActivityProbe,
+  type BotobServiceProvider,
   emptySyncRow,
   githubRepoOf,
   isCompiledEntry,
@@ -33,6 +34,7 @@ import {
   type Store,
   type SyncRow,
   wakeForComments,
+  withoutSessionMarkers,
   type WokenFor,
   workingRepos,
   workspaceRepos,
@@ -113,6 +115,8 @@ export type RunListenerOptions = {
   signs?: { activity?: ActivityProbe; connections?: ProjectConnections };
   /** The commands that wake a host's idle session; without them only a session whose host watches a wake file is woken. */
   wakers?: SessionWakers;
+  /** Delivers the wakes of the sessions bound in BoToB, while the project has that on; without it each is woken by its host's own way. */
+  botob?: BotobServiceProvider;
   /** Ends the listener when it aborts, as a termination signal does. */
   signal?: AbortSignal;
   /** Where the listener says what it did, one line at a time. */
@@ -236,7 +240,7 @@ const listenerRowOf = (store: Store, remote: string): SyncRow | undefined => sto
 /**
  * Starts the project's listener when none is running: when the row shows a live listener, only
  * its lease moves, unless an older build runs it: that one is stopped and replaced. Otherwise `tmb sync listen` is spawned detached, with the command of the build
- * running the hook and this process's environment, and the row names its pid, its lease and when it started. Nothing starts while sync
+ * running the hook and this process's environment without the markers of its session, and the row names its pid, its lease and when it started. Nothing starts while sync
  * is off or origin is not on GitHub. Never throws.
  */
 export function startListener(projectDir: string, options: ListenerControlOptions): ListenerStart {
@@ -258,7 +262,7 @@ export function startListener(projectDir: string, options: ListenerControlOption
       let pid: number | null;
       let why = "it gave no pid";
       try {
-        pid = (options.spawn ?? spawnDetached)(command, { cwd: projectDir, logFile });
+        pid = (options.spawn ?? spawnDetached)(command, { cwd: projectDir, logFile, env: withoutSessionMarkers(process.env) });
       } catch (error) {
         pid = null;
         why = error instanceof Error ? error.message : String(error);
@@ -503,7 +507,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const wakeSessions = (): void => {
     if (ended) return;
     try {
-      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.wakers));
+      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.wakers, options.botob));
     } catch (error) {
       log(`sessions not woken: ${error instanceof Error ? error.name : "unknown error"}`);
     }

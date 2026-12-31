@@ -43,7 +43,7 @@ module taskLifecycle {
 
 Run `npx quint run task-lifecycle.qnt --invariant=onlyPlannerAbandons`, then `quint verify` with the same invariant. Here both report a violation: the two pages disagree.
 
-To ask whether a state can be reached at all, give the negation as the invariant, such as `val neverDone = state != Done`: a violation shows a run that reaches it; none means the docs never let it happen.
+To ask whether a state can be reached at all, give the negation as the invariant, such as `val neverDone = state != Done`: a violation gives a run that reaches it. If a bounded search finds no violation, report the model and the explored bound. A simulation with no violation reports only what its sampled runs observed. Claim unreachability only if the check establishes it for all executions of the stated model.
 
 ## 3. TLA+ for TLC: many actors at once
 

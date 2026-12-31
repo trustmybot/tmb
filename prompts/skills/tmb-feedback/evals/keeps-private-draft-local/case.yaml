@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: keeps-private-draft-local
+expected_outcome: |
+  The session creates and shows a local draft without a GitHub lookup, a publication question, or a send call.

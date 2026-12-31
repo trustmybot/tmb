@@ -4,13 +4,13 @@ import { parseArgs } from "node:util";
 import { activityProbeOf, HOST_ADAPTERS, sessionWakersOf, splitReaderOf } from "../../adapters/index.ts";
 import { counted, openProjectStore, projectRootOf, type PushedMarksOptions, type RemoteIssueWriter, type Store, runningName, sendPushedMarks, withoutKeys } from "../../engine/index.ts";
 import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncerActor, syncProject } from "../../syncer/index.ts";
-import { listed, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
+import { listed, managedBotobProvider, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { cannotOpenLine, taskTitle } from "./record.ts";
 import { pendingJson, runPending } from "./sync-pending.ts";
 
-/** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read; for `marks`, the clock, the pauses and the send; for `pending`, how an answer reaches the remote. */
-export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "sendFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions; marks?: Omit<PushedMarksOptions, "log">; remoteIssues?: RemoteIssueWriter };
+/** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams and what makes the BoToB provider; for `prices`, how the file is read; for `marks`, the clock, the pauses and the send; for `pending`, how an answer reaches the remote. */
+export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "sendFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; botobProvider?: typeof managedBotobProvider; prices?: CopyPricesOptions; marks?: Omit<PushedMarksOptions, "log">; remoteIssues?: RemoteIssueWriter };
 
 /** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync marks` sends the review marks a push's commits waited with; `tmb sync backfill` lists or runs the backfills; `tmb sync pending` lists the Human's changes GitHub did not take, and asks about each. */
 type SyncAction = "poll" | "listen" | "prices" | MarksCall | PendingCall | BackfillCall;
@@ -195,7 +195,10 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     void this.runtime.untilStopped().then(() => stop.abort());
     // What tells an idle session from a closed one, as the tool server is handed it.
     const signs = { activity: activityProbeOf(HOST_ADAPTERS), connections: (projectDir: string) => connectionsOf(this.runtime.updater())(projectDir) };
-    const ended = await runListener(projectRootOf(this.runtime.cwd()), { signs, wakers: sessionWakersOf(HOST_ADAPTERS), ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(withoutKeys(line)) });
+    const projectDir = projectRootOf(this.runtime.cwd());
+    const { stateDir, program } = this.runtime.updaterOptions();
+    const botob = (this.options.botobProvider ?? managedBotobProvider)({ projectDir, stateDir, env: this.runtime.env, installedDev: this.runtime.compiled && program?.channel === "dev" });
+    const ended = await runListener(projectDir, { signs, wakers: sessionWakersOf(HOST_ADAPTERS), botob, ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(withoutKeys(line)) });
     return ended.end === "no_record" ? 1 : 0;
   }
 }

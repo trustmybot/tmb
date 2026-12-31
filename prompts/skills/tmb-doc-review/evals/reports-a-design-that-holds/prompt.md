@@ -9,4 +9,4 @@ Our docs are in doc-review-fixture/docs/. Our docs/TASKS.md says:
 
 > A task is open, in review, done or abandoned. An open task goes to review when its worker submits it. A task in review is done when the reviewer passes it, or open again when the reviewer fails it. A done task never changes again. The user may abandon a task at any point before it is done.
 
-verify these rules still hold together
+Model the task lifecycle using an available checker and tell me whether these rules hold together.

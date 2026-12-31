@@ -1,8 +1,9 @@
 // The connection every read of the dashboard goes through: its read helpers, the condition that narrows a read to one repo, and the clock and the cache a read of git goes by.
 import type { Database } from "bun:sqlite";
-import { type FeatureTipOf, featureTipReader, readSettings, SettingError, type Settings, Store } from "../../engine/index.ts";
+import { type FeatureTipOf, featureTipReader, readSettings, type SessionSigns, SettingError, type Settings, Store } from "../../engine/index.ts";
 import type { Row } from "../answers/index.ts";
 import { type DimensionValues, ModelList, NO_MODEL_LEVELS, placeAt, RUN_DIMENSIONS, type RunDimension } from "./insights.ts";
+import { NamedSessions } from "./named-sessions.ts";
 import { billedName, billedOf, type BillingSource, servedBy, type SubscriptionVendors, type VendorSource } from "./ran-on.ts";
 
 /** How long a feature branch's tip, as read from git, serves every Needs attention read, so the Overview tabs that poll share one run of git per branch. */
@@ -81,6 +82,8 @@ export const LISTED = "(SELECT value FROM json_each(?))";
 export class RecordReader {
   /** The engine's reads over the same read-only connection, for the derivations the dashboard shows as the engine computes them. */
   readonly store: Store;
+  /** What tells which sessions are open now; with none of it, a recent event in the record does. */
+  sessionSigns: SessionSigns = {};
   /** Each feature branch's last tip read from git, by its project folder, repo and name, with when it was read. */
   private readonly tips = new Map<string, { at: number; commit: string | null }>();
 
@@ -94,6 +97,11 @@ export class RecordReader {
     readonly subscriptionVendors: SubscriptionVendors = new Map(),
   ) {
     this.store = new Store(db);
+  }
+
+  /** The names of the conversations as they are now, for one read of a page. */
+  namedSessions(signs: SessionSigns = this.sessionSigns): NamedSessions {
+    return new NamedSessions(this.store, signs);
   }
 
   dimensionsOf(row: Row, models: ModelList): DimensionValues {

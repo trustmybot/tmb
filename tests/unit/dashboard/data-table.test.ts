@@ -66,7 +66,7 @@ describe("DataTable", () => {
   test("the figures of Conversations and Days are number columns", async () => {
     const { CONVERSATION_MEASURE_COLUMNS, DAY_MEASURE_COLUMNS } = await import(path.join(path.dirname(DATA_TABLE), "..", "views", "runs", "RunsView.tsx"));
     const numbers = (of: { key: string; align?: string }[]) => of.filter(({ align }) => align === "end").map(({ key }) => key);
-    expect(numbers(CONVERSATION_MEASURE_COLUMNS)).toEqual(["sessions", "runs", "unmeasured", "tokens"]);
+    expect(numbers(CONVERSATION_MEASURE_COLUMNS)).toEqual(["sessions", "runs", "unmeasured", "tokens", "amount"]);
     expect(numbers(DAY_MEASURE_COLUMNS)).toEqual(["runs", "unmeasured", "tokens", "duration_ms"]);
   });
 

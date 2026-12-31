@@ -23,7 +23,7 @@ Copy this list into your working notes and tick each item as you finish it. An i
 - [ ] For each material question: a counterexample sought, the cheapest experiment named (Step 7)
 - [ ] Each finding marked defect, risk or question, with its evidence (Step 8)
 - [ ] The report gives the verdict, the mode, the revision and what was not tested (Step 9)
-- [ ] What changes the scope noted on the issue (Step 10)
+- [ ] What changes the scope noted on the issue when recording is authorized (Step 10)
 ```
 
 ### Phase 1: Route and size the review
@@ -56,15 +56,17 @@ CRITICAL: a review is independent only when it ran in a fresh, separate context 
 ### Phase 2: Gather the evidence
 
 #### Step 3: Read the goal as the issue states it
+When the design serves a recorded issue:
 Call MCP tool: `issue_get`
 Parameters: id (the issue the design serves)
 Wait for: its text, the notes and the decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the user.
-Write down the goal, each item of the issue's checklist, and the cost and quality criteria the user agreed. A criterion nobody stated is an open question, not an assumption.
+Use the supplied goal and design evidence when there is no issue. Identify the goal, any issue checklist, and the cost and quality criteria the user agreed. A criterion nobody stated is an open question, not an assumption.
 
 #### Step 4: Map the design as built
+Read the relevant design and implementation. For a gap in the evidence, try a targeted lookup:
 Call MCP tool: `code_graph_scope`
-Parameters: objective (the design's behaviour in plain words), anchors (the symbols or files it names)
-Wait for: the files, symbols and tests that carry it. Read the design docs it names with `doc`.
+Parameters: objective (the design's behaviour), anchors (its symbols or files), task_id or feature if reviewing one.
+Compare the returned layer commit to the revision under review (see tmb-doc-review, Step 3). Search and read source at that revision for missing, incomplete or mismatched results. Read the relevant design docs.
 
 #### Step 5: Reuse recorded evidence first
 Check runs, close attempts (`task_history`), benchmark outputs and earlier system reviews already recorded count when their revision, inputs, environment and assumptions still match what you judge. A new commit alone does not reopen an earlier review: reassess only the conclusions a changed requirement, dependency, input, assumption or implementation touches, and keep the rest. Rerun only what is missing, stale or challenged, and say which you reused and which you reran.
@@ -108,6 +110,7 @@ A clean result is allowed: say what you tested and why nothing material turned u
 Open with the verdict: whether the design meets the goal, at what cost, and under which assumptions. Then the findings, most consequential first, then what you did not test, and the revision or evidence you judged. Label the mode: a Focused review is a self-assessment; an Independent one names the fresh context that ran it. The planner carries this status and the material findings into tmb-software-planning's delivery report, then returns to the step the review interrupted.
 
 #### Step 10: Record what changes scope
+For a report-only request, return the findings in the report. When recording is authorized, you have `issue.note`, and there are scope-changing findings:
 Call MCP tool: `issue_note`
 Parameters: issue_id (the issue), kind `note`, body (the findings that change the scope or the plan)
 Wait for: the note on the issue. A finding is never recorded as a decision: the user decides.
