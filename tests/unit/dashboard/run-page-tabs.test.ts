@@ -276,7 +276,8 @@ describe("the conversations", () => {
       ["on a subscription", amount([usd(3)], { estimates: 1, estimatedConversations: 1 }), "USD 3.00 est. estimate", "An estimate: 1 of 1 priced run and 1 of 1 priced conversation are estimates"],
       ["priced in part", amount([usd(3)], { partial: true }), "USD 3.00 partial", "Some of the tokens have no price"],
       ["without a price for the conversation's own usage", amount([usd(3)], { pricedConversations: 0 }), "USD 3.00 partial", "Some of the tokens have no price"],
-      ["with a run not priced", amount([usd(3)], { runs: 3, priced: 2 }), "USD 3.00 2 of 3 runs, 1 not priced", "2 of 3 runs have an amount"],
+      ["with a run not priced", amount([usd(3)], { runs: 3, priced: 2 }), "USD 3.00 1 not priced", "2 of 3 runs have an amount"],
+      ["priced in part with runs not priced", amount([usd(3)], { partial: true, runs: 483, priced: 467 }), "USD 3.00 partial, 16 not priced", "467 of 483 runs have an amount\nSome of the tokens have no price"],
       ["in two currencies", amount([usd(5, "CNY"), usd(3)]), "CNY 5.00 USD 3.00", "CNY 5.00, USD 3.00"],
       ["with nothing priced", amount([], { priced: 0, pricedConversations: 0 }), "not priced", null],
     ])("of one %s says so behind the money icon, and its session's the same", async (_, held, words, title) => {
@@ -290,6 +291,7 @@ describe("the conversations", () => {
         const said = cell.querySelector("[data-amount]")?.getAttribute("title") ?? null;
         if (title === null) expect(said).toBeNull();
         else expect(said).toContain(title);
+        for (const note of Array.from(cell.querySelectorAll("[data-amount-note]"))) expect(note.getAttribute("title")).toBe(said);
       }
     });
 

@@ -108,15 +108,32 @@ export const exactAmountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) =>
 /** How a chart writes values in one currency, to the cent: "USD 4.85". */
 export const moneyFormat = (currency: string) => (value: number) => moneyText({ currency, low: value, high: value }, shortFigure);
 
-/** The amount of several runs together, marked when any of them is an estimate, with how many of them are priced and how many are left out when not all are; `inline` flows as text, for a line cut where it does not fit. */
-export function TaskAmount({ amount, stacked = false, inline = false }: { amount: SummedAmount; stacked?: boolean; inline?: boolean }) {
-  const { totals, runs, priced } = amount;
+const sumTitle = (amount: SummedAmount) => [sumSourceWords(amount) ?? '', ...gapNotes(amount)].filter(Boolean);
+
+const leftOutWords = (amount: SummedAmount, hasCoverage: boolean): string[] => {
+  const { runs, priced } = amount;
   const left = runs - priced;
-  return <AmountFigure totals={totals} estimate={estimatesIn(amount) > 0} leftOut={[...(isPartial(amount) ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={[sumSourceWords(amount) ?? '', ...gapNotes(amount)].filter(Boolean)} />;
+  return [...(isPartial(amount) ? ['partial'] : []), ...(left > 0 ? [...(hasCoverage ? [`${priced} of ${runs} runs`] : []), `${left} not priced`] : [])];
+};
+
+/** The amount of several runs together, marked when any of them is an estimate, with how many of them are priced and how many are left out when not all are; `inline` flows as text, for a line cut where it does not fit, and `bare` leaves out what TaskAmountNote says elsewhere. */
+export function TaskAmount({ amount, stacked = false, inline = false, bare = false }: { amount: SummedAmount; stacked?: boolean; inline?: boolean; bare?: boolean }) {
+  return <AmountFigure totals={amount.totals} estimate={estimatesIn(amount) > 0} leftOut={bare ? [] : leftOutWords(amount, true)} stacked={stacked} inline={inline} title={sumTitle(amount)} />;
+}
+
+/** What an amount leaves out, on one short line for a table that has the count of runs in a column of its own: "partial, 16 not priced". Its hover text is the figure's. */
+export function TaskAmountNote({ amount }: { amount: SummedAmount | null | undefined }) {
+  const words = amount && amount.totals.length > 0 ? leftOutWords(amount, false) : [];
+  if (!amount || words.length === 0) return null;
+  return (
+    <span data-amount-note title={amountTitle(amount.totals, sumTitle(amount))} className="whitespace-nowrap">
+      <LeftOut stacked>{words.join(', ')}</LeftOut>
+    </span>
+  );
 }
 
 /** The same in a list's cell, or "not priced" when none of the runs is. */
-export const TaskAmountOrNone = ({ amount }: { amount: SummedAmount | null | undefined }) => (amount && amount.totals.length > 0 ? <TaskAmount amount={amount} stacked /> : NOT_PRICED);
+export const TaskAmountOrNone = ({ amount, bare }: { amount: SummedAmount | null | undefined; bare?: boolean }) => (amount && amount.totals.length > 0 ? <TaskAmount amount={amount} stacked bare={bare} /> : NOT_PRICED);
 
 const PANEL_GAP_PX = 4;
 const PANEL_MARGIN_PX = 12;

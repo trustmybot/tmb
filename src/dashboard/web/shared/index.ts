@@ -1,6 +1,6 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
 export { ESTIMATE_MARK, estimatesIn, sumSourceWords } from './amountSource.ts';
-export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
+export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountNote, TaskAmountOrNone } from './amounts.tsx';
 export { AppLogo, AppName } from './AppLogo.tsx';
 export { agentAuthor, type Author, AuthorCell, AuthorChip, AuthorLine, AuthorName, authorName, authorOf, authorText, isPlanner, namedAuthor, PLANNER, recorderOf, runAuthor } from './Author.tsx';
 export { Avatar } from './Avatar.tsx';

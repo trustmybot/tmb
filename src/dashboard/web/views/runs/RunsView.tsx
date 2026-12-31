@@ -46,6 +46,7 @@ import {
   type TabField,
   tabCounts,
   type TableSort,
+  TaskAmountNote,
   TaskAmountOrNone,
   textValues,
   time,
@@ -103,11 +104,12 @@ const figureColumns = (unmeasuredHiddenBelow: Column['hideBelow']): readonly Col
 const AMOUNT_COLUMN: ReturnType<typeof amountColumn> = amountColumn({
   title: "What the same tokens as under Tokens cost at the vendors' list prices, per currency",
   cell: (r) => (
-    // A long table keeps the widths of its first rows, so without a width of its own the column could cut a later amount's first digits off.
-    <span className="block min-w-[9.5rem]">
+    // A long table keeps the widths of its first rows, so without a width of its own the column could cut the start of a later amount or its note off.
+    <span className="flex min-w-40 flex-col items-end">
       <RowFigure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
-        <TaskAmountOrNone amount={(r as unknown as SessionMeasures).amount} />
+        <TaskAmountOrNone amount={(r as unknown as SessionMeasures).amount} bare />
       </RowFigure>
+      <TaskAmountNote amount={(r as unknown as SessionMeasures).amount} />
     </span>
   ),
 });
