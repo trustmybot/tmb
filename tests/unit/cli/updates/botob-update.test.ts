@@ -1,13 +1,15 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
 import { LookForUpdateCommand } from "../../../../src/cli/commands/look-for-update.ts";
 import { PlaceCodeGraphCommand } from "../../../../src/cli/commands/place-code-graph.ts";
+import { BotobCommand } from "../../../../src/cli/commands/botob.ts";
 import { UpdateCommand } from "../../../../src/cli/commands/update.ts";
 import { type ProcessPorts, Runtime } from "../../../../src/cli/program/runtime.ts";
+import { openRecord } from "../../../lib/record.ts";
 import { type BotobReleaseOptions, type BotobReleaseResult, isStateFolderEntry, lastBotobUpdate, type LookOutcome, PLACE_BOTOB_VARIABLE, readJson, setUpdateMode, Updater, type UpdaterOptions } from "../../../../src/cli/updates/index.ts";
 
 setDefaultTimeout(30_000);
@@ -15,13 +17,62 @@ setDefaultTimeout(30_000);
 let root: string;
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "tmb-botob-update-"));
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-update-")));
 });
 
 afterEach(() => rmSync(root, { force: true, recursive: true }));
 
 const version = "1.0.0-dev.1";
 const botobVersion = "0.1.0-dev.22.gh22";
+
+const buildId = "a".repeat(40);
+
+/** A client that answers the two probes for the release folder it is in; a `server` file in HOME stands for a running server. */
+function compileClient(): string {
+  const source = path.join(root, "client.c");
+  const client = path.join(root, "client");
+  writeFileSync(source, `
+    #include <stdio.h>
+    #include <stdlib.h>
+    #include <string.h>
+    #include <unistd.h>
+    int main(int argc, char **argv) {
+      if (argc != 3 || strcmp(argv[2], "--json")) return 1;
+      if (!strcmp(argv[1], "capabilities")) {
+        puts("{\\"version\\":1,\\"result\\":\\"capabilities\\",\\"capabilities\\":[\\"enrollment\\",\\"integration_enrollment\\",\\"enrollment_binding_references\\",\\"service_notifications\\",\\"service_notification_directories\\",\\"service_receipts\\",\\"integration_no_migrate_v1\\"]}");
+        return 0;
+      }
+      if (strcmp(argv[1], "runtime")) return 1;
+      *strrchr(argv[0], '/') = 0;
+      char *version = strrchr(argv[0], '/') + 1;
+      *strrchr(version, '-') = 0;
+      char server[4096];
+      snprintf(server, sizeof server, "%s/server", getenv("HOME"));
+      const char *state = access(server, F_OK) ? "absent" : "unknown";
+      printf("{\\"version\\":1,\\"result\\":\\"runtime\\",\\"client\\":{\\"version\\":\\"%s\\",\\"build_id\\":\\"${buildId}\\",\\"supported_schema\\":14},"
+        "\\"store\\":{\\"state\\":\\"present\\",\\"schema\\":14},\\"server\\":{\\"state\\":\\"%s\\"},"
+        "\\"compatibility\\":{\\"client_store\\":\\"compatible\\",\\"server_store\\":\\"not_applicable\\"}}", version, state);
+      return 0;
+    }
+  `);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", process.arch === "arm64" ? "arm64" : "x86_64", source, "-o", client]);
+  expect(built.stderr.toString()).toBe("");
+  return client;
+}
+
+function stageClient(stateRoot: string, release: string, client: string): string {
+  const folder = path.join(stateRoot, `${release}-${process.arch}`);
+  const executable = path.join(folder, "btb");
+  if (existsSync(folder)) return executable;
+  mkdirSync(folder, { mode: 0o700 });
+  copyFileSync(client, executable);
+  chmodSync(executable, 0o700);
+  writeFileSync(path.join(folder, "release.json"), JSON.stringify({
+    version: release, commit: buildId, arch: process.arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null,
+    executableSha256: createHash("sha256").update(readFileSync(client)).digest("hex"),
+  }), { mode: 0o600 });
+  return executable;
+}
 
 function fixture(options: {
   outcome?: LookOutcome;
@@ -31,6 +82,7 @@ function fixture(options: {
   compiled?: boolean;
   platform?: NodeJS.Platform;
   botobProblem?: string;
+  client?: string;
 } = {}) {
   const name = options.name ?? "tmb-dev";
   const target = path.join(root, name);
@@ -81,6 +133,10 @@ function fixture(options: {
     calls.push(request);
     if (options.botobProblem) return { status: "problem", version: botobVersion, reason: options.botobProblem };
     if (request.checkOnly) return { status: "available", version: botobVersion };
+    if (options.client) {
+      const release = request.version ?? botobVersion;
+      return { status: "staged", version: release, executable: stageClient(request.stateRoot, release, options.client), ...(request.version ? { newestWhenChosen: botobVersion } : {}) };
+    }
     const executable = path.join(request.stateRoot, botobVersion, "btb");
     mkdirSync(path.dirname(executable), { recursive: true });
     writeFileSync(executable, "staged candidate", { mode: 0o700 });
@@ -90,6 +146,7 @@ function fixture(options: {
     calls, out, err, runtime, target, stateDir,
     update: (args: string[] = []) => new UpdateCommand(runtime, graph, stage).run(args),
     look: () => new LookForUpdateCommand(runtime, graph, stage).run([]),
+    install: (named: string) => new BotobCommand(runtime, stage).run(["install", named]),
     place: (args: string[] = []) => new PlaceCodeGraphCommand(runtime, graph, stage).run(args),
   };
 }
@@ -184,7 +241,7 @@ test.each([false, true])("installation stages independently with project integra
   expect(readFileSync(path.join(live, "btb"), "utf8")).toBe("standalone");
   expect(readFileSync(path.join(live, "btb.sqlite3"), "utf8")).toBe("live store");
   expect(lastBotobUpdate(run.stateDir)).toMatchObject({ status: "staged", version: botobVersion });
-  expect(run.out.join("")).toContain("Activation is separate");
+  expect(run.out.join("")).toContain("TMB activates it automatically");
 });
 
 test.skipIf(process.platform === "win32")("self-replacement hands off the check once to the newly installed program", async () => {
@@ -225,4 +282,100 @@ test.skipIf(process.platform === "win32")("the installer requests managed stagin
   expect(out).toContain("Could not stage managed BoToB");
   expect(err).toBe("");
   expect(existsSync(path.join(root, ".local", "bin", "tmb-dev"))).toBe(true);
+});
+
+describe.skipIf(process.platform !== "darwin")("activation after an update", () => {
+  const earlier = "0.1.0-dev.21.gh21";
+  const project = (enabled: boolean) => openRecord({ botob: { enabled } }, root).close();
+  const activeVersion = () => readJson<{ version: string }>(path.join(root, ".btb.tmb-active.json"))?.version;
+  const services = (stateDir: string) => existsSync(path.join(stateDir, "botob-releases", "services"));
+
+  test.each(["look", "update", "place"] as const)("%s activates the first selected build with nobody at a terminal and asks for no grant", async (command) => {
+    project(true);
+    const run = fixture({ client: compileClient(), env: { [PLACE_BOTOB_VARIABLE]: "1", TMB_UNATTENDED: "1" } });
+    await run[command]();
+    expect(activeVersion()).toBe(botobVersion);
+    expect(services(run.stateDir)).toBe(false);
+    if (command === "look") expect([...run.out, ...run.err]).toEqual([]);
+    else expect(run.out.join("")).toContain(`BoToB ${botobVersion} is now active`);
+    expect(updateCheck(run.runtime.doctorEnvironment(root))).toContainEqual(expect.objectContaining({
+      status: "ok", summary: expect.stringContaining(`BoToB ${botobVersion} became active`),
+    }));
+  });
+
+  test("a build chosen by name replaces a newer active one, and a running server only delays it", async () => {
+    project(true);
+    const run = fixture({ client: compileClient() });
+    await run.update();
+    writeFileSync(path.join(root, "server"), "");
+    expect(await run.install(earlier)).toBe(0);
+    expect(activeVersion()).toBe(botobVersion);
+    expect(run.err.join("")).toContain(`BoToB ${earlier} is not active yet`);
+    expect(updateCheck(run.runtime.doctorEnvironment(root))).toContainEqual(expect.objectContaining({
+      status: "warn", summary: expect.stringContaining(`BoToB ${earlier} was not active`),
+    }));
+    rmSync(path.join(root, "server"));
+    expect(await run.install(earlier)).toBe(0);
+    expect(activeVersion()).toBe(earlier);
+  });
+
+  describe("a waiting result recorded after another process activated the build", () => {
+    const lastActivation = (stateDir: string) => path.join(stateDir, "botob-releases", "last-activation.json");
+    const doctor = (run: ReturnType<typeof fixture>) => updateCheck(run.runtime.doctorEnvironment(root)).filter(({ check }) => check === "BoToB activation");
+    const recordWaiting = (stateDir: string, botobHome: string) => writeFileSync(lastActivation(stateDir), JSON.stringify({
+      status: "waiting", version: botobVersion, botobHome, at: new Date().toISOString(), reason: "A writer holds the shared-home lock.",
+    }));
+
+    test("does not warn for the home where the selected build is active", async () => {
+      project(true);
+      const run = fixture({ client: compileClient() });
+      await run.update();
+      recordWaiting(run.stateDir, path.join(root, ".btb"));
+      const recorded = readFileSync(lastActivation(run.stateDir), "utf8");
+      expect(doctor(run)).toEqual([expect.objectContaining({ status: "ok", summary: `BoToB ${botobVersion} is active for ${path.join(root, ".btb")}` })]);
+      expect(readFileSync(lastActivation(run.stateDir), "utf8")).toBe(recorded);
+    });
+
+    test("still warns for another home, a pin of another build and an unreadable pin", async () => {
+      project(true);
+      const run = fixture({ client: compileClient() });
+      await run.update();
+      recordWaiting(run.stateDir, path.join(root, "other"));
+      expect(doctor(run)).toEqual([expect.objectContaining({ status: "warn" })]);
+
+      recordWaiting(run.stateDir, path.join(root, ".btb"));
+      const pinFile = path.join(root, ".btb.tmb-active.json");
+      const pin = readFileSync(pinFile, "utf8");
+      for (const contents of [pin.replace(buildId, "b".repeat(40)), "{}"]) {
+        writeFileSync(pinFile, contents);
+        expect(doctor(run)).toEqual([expect.objectContaining({ status: "warn" })]);
+      }
+    });
+  });
+
+  test("an interrupted writer's lock keeps the switch pending, and doctor says how to recover without touching it", async () => {
+    project(true);
+    const lock = path.join(root, ".btb.tmb-writer.lock");
+    mkdirSync(lock, { mode: 0o700 });
+    const run = fixture({ client: compileClient() });
+    await run.update();
+    expect(activeVersion()).toBeUndefined();
+    expect(updateCheck(run.runtime.doctorEnvironment(root))).toContainEqual(expect.objectContaining({
+      status: "warn", summary: expect.stringContaining("If a writer was interrupted, stop every writer for this home"),
+    }));
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  test("a disabled project, no project, a role start and a check only stage or report", async () => {
+    const client = compileClient();
+    await fixture({ client }).update();
+    project(false);
+    await fixture({ client }).update();
+    rmSync(path.join(root, ".tmb"), { recursive: true });
+    project(true);
+    await fixture({ client }).update(["--check"]);
+    await fixture({ client, env: { TMB_START_ID: "start" } }).update();
+    expect(activeVersion()).toBeUndefined();
+    expect(lastBotobUpdate(path.join(root, "state"))).toMatchObject({ status: "staged", version: botobVersion });
+  });
 });
