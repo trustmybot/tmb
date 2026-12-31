@@ -1,4 +1,4 @@
-// Schema version 78: a version 77 record gets a conversation for each chain of planner sessions a clear linked and for each other planner
+// Schema version 79: a version 78 record gets a conversation for each chain of planner sessions a clear linked and for each other planner
 // session, written with events, so that a rebuild gives the same rows. No session, cost, message, delivery or older event is lost.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -20,7 +20,7 @@ const AT = "2026-12-01T00:00:00.000Z";
 const COST = [{ model: "claude-opus-5-6", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }];
 type Row = Record<string, string | null>;
 
-/** Writes rows and events as version 77 did, whose columns today's projection no longer fills. */
+/** Writes rows and events as version 78 did, whose columns today's projection no longer fills. */
 class Older {
   constructor(private readonly db: Database) {}
 
@@ -57,12 +57,12 @@ class Older {
   }
 }
 
-/** Opens a version 77 record that `write` filled, checking that everything but the conversations is as it was. */
+/** Opens a version 78 record that `write` filled, checking that everything but the conversations is as it was. */
 function upgraded(write: (older: Older) => void): Store {
   const db = new Database(dbPath, { create: true });
   try {
-    for (const step of SCHEMA_STEPS.slice(0, 77)) runStep(db, step);
-    db.run("PRAGMA user_version = 77");
+    for (const step of SCHEMA_STEPS.slice(0, 78)) runStep(db, step);
+    db.run("PRAGMA user_version = 78");
     write(new Older(db));
   } finally {
     db.close();

@@ -520,7 +520,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is
 | `tmb` | A name tmb gave, as the host gave none |
 | `user` | The user gave it |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a conversation with no name. Until version 78 it was a column of `sessions`.
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a conversation with no name. Until version 79 it was a column of `sessions`.
 
 ### `messages.kind` — what a message between sessions is
 
@@ -583,6 +583,40 @@ Owned by the code (`src/engine/record/values.ts`). A request whose wake is tmb's
 | `unknown` | It may have taken the message, so nobody is woken again |
 
 Owned by the code (`src/engine/record/values.ts`), which checks it when a send's end is kept.
+
+### `botob_wake_routes.enqueue` — submission evidence
+
+| Value | Meaning |
+|---|---|
+| `queued` | BoToB recorded the wake for this binding |
+| `duplicate` | BoToB had already recorded this wake for the binding |
+| `target_changed` | The binding is different or no longer eligible |
+| `not_enrolled` | The recipient has no eligible enrollment |
+| `unauthorized` | BoToB rejected the service credential |
+| `unknown` | Submission may have reached BoToB |
+| `not_sent` | No submission reached BoToB |
+
+Owned by the code (`src/engine/record/values.ts`). NULL means no submission response has been recorded. If a claim exists, the result is uncertain until evidence arrives.
+
+### `botob_wake_routes.delivery` — delivery evidence
+
+| Value | Meaning |
+|---|---|
+| `queued` | The wake is queued |
+| `waiting_for_idle` | The host session is still working |
+| `waiting_for_permission` | The host needs permission |
+| `waiting_for_host` | The host endpoint is unavailable |
+| `dispatching` | BoToB started its single delivery attempt |
+| `host_accepted` | The host reported acceptance |
+| `host_written` | The host interface reported the signal was written |
+| `unsupported_host` | No compatible host route exists |
+| `expired` | The wake expired before delivery |
+| `revoked` | The grant was revoked |
+| `target_changed` | The binding changed or became ineligible |
+| `host_refused` | The host refused the attempt |
+| `ambiguous` | BoToB could not establish how the attempt ended |
+
+Owned by the code (`src/engine/record/values.ts`). NULL means no delivery evidence. Host acceptance and writing describe the transport outcome. Reading and claiming are recorded separately in TMB.
 
 ### An amount's source — whose figure an amount of money is
 

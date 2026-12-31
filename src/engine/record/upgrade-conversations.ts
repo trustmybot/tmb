@@ -1,4 +1,4 @@
-// Schema version 78: a `conversations` table, one row per conversation the user has with a planner, above the sessions its host keeps
+// Schema version 79: a `conversations` table, one row per conversation the user has with a planner, above the sessions its host keeps
 // of it. The address, the shown name and the labels move there from `sessions`, whose rows name their conversation in its place. The
 // sessions that `continues_id` links are one conversation, with what its newest session holds; every other planner session has its own.
 // `sessions.apart` says whether a session is in use on its own, which nothing says of an older one.

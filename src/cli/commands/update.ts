@@ -2,7 +2,7 @@
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
 import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, stageBotobRelease, updateBotob, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
-import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
+import { listed, ParsedCommand, type Runtime, setupBotobForTerminal, UsageError } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build; or the update mode to set, null to show it. */
 type UpdateOptions = { readonly checkOnly: boolean } | { readonly mode: string | null };
@@ -74,6 +74,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     if (!staged) {
       out(`${name} ${version} is the newest on the ${updater.channel} channel.`);
       await this.updateCodeGraph(updater, checkOnly);
+      if (checked.outcome === "current") setupBotobForTerminal(this.runtime, updater, { checkOnly });
       return 0;
     }
     if (checkOnly) {
@@ -91,6 +92,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       for (const line of waitingLines(waiting)) out(line);
       const unused = unusedBuildsLine(updater);
       if (unused !== null) out(unused);
+      setupBotobForTerminal(this.runtime, updater, { checkOnly });
       return 0;
     }
     if (!applied.byAnother) await updateBotob(updater, this.runtime, {}, this.stageBotob);

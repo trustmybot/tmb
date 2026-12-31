@@ -3,7 +3,7 @@
 import path from "node:path";
 import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
-import type { AskHuman, BotobVariables, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
+import type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, transcriptOf } from "./activity.ts";
 import { HOST_CONVERSATION_VARIABLE, registerAppChats } from "./app-chats.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
@@ -95,7 +95,6 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   readonly sessionIdVariable = "CLAUDE_CODE_SESSION_ID";
   readonly conversationIdVariable = HOST_CONVERSATION_VARIABLE;
-  readonly botob: BotobVariables = { session: this.sessionIdVariable, surface: "CLAUDE_CODE_ENTRYPOINT" };
 
   /**
    * Claude Code sets CLAUDE_CODE_SESSION_ID in the stdio servers it starts. It is the id at spawn

@@ -8,7 +8,7 @@ import type { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { runStep, SCHEMA_STEPS } from "../../../../src/engine/record/schema.ts";
 import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
 import { upgradeUserNotices } from "../../../../src/engine/record/upgrade-user-notices.ts";
-import { besidesConversation, dbPath, downgradeConversationsToV77, downgradeMessagesToV68, EVENTS_SQL, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesConversation, dbPath, downgradeConversationsToV78, downgradeMessagesToV68, EVENTS_SQL, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -81,7 +81,7 @@ test("a record from before the user's notices opens with every message, thread a
   s.close();
   const old = new Database(dbPath);
   try {
-    downgradeConversationsToV77(old);
+    downgradeConversationsToV78(old);
   } finally {
     old.close();
   }

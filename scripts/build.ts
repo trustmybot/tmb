@@ -9,6 +9,7 @@ import tailwind from "bun-plugin-tailwind";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { enrollmentHelperDefine } from "./botob-enrollment-helper.ts";
 import { withoutCompileLeftovers } from "./compile-leftovers.ts";
 import { settleDarwinSignature } from "./darwin-signature.ts";
 
@@ -65,6 +66,10 @@ const NO_RUNTIME_CONFIG = { autoloadBunfig: false, autoloadDotenv: false, autolo
 export function compileOptions(spec: CompileSpec): Bun.BuildConfig {
   const define: Record<string, string> = { TMB_GIT_SHA: JSON.stringify(spec.gitSha) };
   if (spec.version) define.TMB_VERSION = JSON.stringify(spec.version);
+  const helper = process.env.TMB_BOTOB_ENROLLMENT_HELPER_FILE;
+  if (helper && spec.target?.startsWith("darwin-") && spec.version?.includes("-dev.")) {
+    define.TMB_BOTOB_ENROLLMENT_HELPER = enrollmentHelperDefine(helper);
+  }
   return {
     entrypoints: [path.join(root, "src", "cli", "index.ts")],
     compile: { outfile: spec.outfile, ...NO_RUNTIME_CONFIG, ...(spec.target ? { target: `bun-${spec.target}` as Bun.Build.CompileTarget } : {}) },

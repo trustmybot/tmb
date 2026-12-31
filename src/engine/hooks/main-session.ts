@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { type ActivityProbe, type BotobPrompt, botobTurn, endWakeFile, goOnInHostConversation, joinHostConversation, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
+import { type ActivityProbe, endWakeFile, goOnInHostConversation, joinHostConversation, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
@@ -18,8 +18,8 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. `botob` is what a host that supports an optional name in BoToB says of the session. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; botob?: BotobPrompt; budget?: number; budgetUnit?: TextUnit };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
 /** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838), and `billing` is how the file says the session is billed. */
 export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null; billing?: Billing | null };
 
@@ -335,11 +335,9 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     const unit = prompt.budgetUnit ?? "characters";
     const notice = (asSubagent ? null : prompt.updateNotice?.()) ?? "";
     const after = (text: string, budget: number | undefined): number | undefined => (budget === undefined || text === "" ? budget : Math.max(0, budget - textSize(text, unit) - 2));
-    const afterNotice = after(notice, prompt.budget);
-    const botob = botobTurn(store, own, prompt.botob, prompt.runner, afterNotice, unit);
-    const remaining = after(botob, afterNotice);
+    const remaining = after(notice, prompt.budget);
     const turn = remaining !== undefined && remaining <= 0 ? "" : plannerTurnOn(store, { host: session.host, session: own, signs: signsOf(session.projectDir, prompt) }, remaining, unit);
-    return [notice, botob, turn].filter((text) => text !== "").join("\n\n");
+    return [notice, turn].filter((text) => text !== "").join("\n\n");
   });
 }
 

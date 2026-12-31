@@ -2,8 +2,8 @@
 // and whom it is delivered to. Each act and its deliveries are one write, so nothing is told before it is in the record, and two claims
 // at once are read one after the other.
 import { HandlerError } from "../platform/index.ts";
-import { type Actor, isFromUser, type Message, type MessageState, PLANNER_ROLE, type Session, sessionOfActor, type Store } from "../record/index.ts";
-import type { BotobSendOutcome } from "./botob.ts";
+import { type Actor, isFromUser, type Message, type MessageRouteOutcome, type MessageState, PLANNER_ROLE, type Session, sessionOfActor, type Store } from "../record/index.ts";
+import { availableBotobScope, botobWakeEvidence, recordBotobWakes, type BotobDispatchContext, type BotobWakeEvidence } from "./botob-dispatch.ts";
 import { addressOf, type ListedSession, listSessions, oneWordName, readHostNames, type SessionNames } from "./addresses.ts";
 import { changeLines, POST_RULES, takeOutsideChanges } from "./outside-changes.ts";
 import { whoseWords } from "./message-news.ts";
@@ -41,11 +41,13 @@ export type ShownMessage = {
   sent_at: string;
   read_by: string[];
   unread_by: string[];
-  /** How the send of a request's wake through BoToB ended; left out on a message that did not go that way. */
-  botob?: BotobSendOutcome;
+  /** Historical outcome for a request sent by the legacy client. */
+  botob?: Exclude<MessageRouteOutcome, "sending">;
+  botob_delivery?: BotobWakeEvidence[];
 };
 /** What an act answers: the message as it is now, and what the caller should know of who it is for and of words that are not its own. */
 export type ActAnswer = ShownMessage & { note?: string };
+type MessageAct = { message: Message; waitsFor?: string; lead?: string };
 /** One change to a message after it was sent. */
 type Step = { at: string; by: string; state?: unknown; held_by?: string; to?: string; why?: unknown };
 export type ThreadAnswer = { note: string; messages: (ShownMessage & { steps: Step[] })[] };
@@ -122,13 +124,20 @@ export class MessageActs {
     });
   }
 
-  /** `throughBotob` says whether the wake to the session named goes through BoToB, which is kept with the request; the caller then sends it. */
-  request(text: string, to?: string, issueId?: string, throughBotob: (target: Session) => boolean = () => false): ActAnswer {
-    return this.act(to === undefined ? "own" : "all", () => {
+  /** Records the service route with the request when the named recipient qualifies. */
+  request(text: string, to?: string, issueId?: string, service?: BotobDispatchContext): ActAnswer {
+    const body = checkedText(text);
+    this.readNames(to === undefined ? "own" : "all");
+    const preflightTarget = service !== undefined && to !== undefined ? this.sessionNamed(to, false) : null;
+    const scope = preflightTarget !== null && service !== undefined
+      ? availableBotobScope(this.store, this.signs, service, this.me, preflightTarget.id) : null;
+    return this.writeAct(() => {
       const target = to === undefined ? null : this.sessionNamed(to);
-      const message = this.store.messages.create(this.actor, { kind: "request", fromSession: this.me, body: checkedText(text), toSession: target?.id, issueId });
+      const message = this.store.messages.create(this.actor, { kind: "request", fromSession: this.me, body, toSession: target?.id, issueId });
       this.tell(message, target === null ? plannerSessionsNow(this.store, this.me, this.signs).open.map(({ id }) => id) : [target.id]);
-      if (target !== null && throughBotob(target)) this.store.messageRoutes.add(message.id, target.id, "botob");
+      if (target !== null && scope !== null && target.id === preflightTarget?.id) {
+        recordBotobWakes(this.store, message, scope, plannerSessionsNow(this.store, this.me, this.signs).open, [target]);
+      }
       return { message, waitsFor: target?.id };
     });
   }
@@ -244,8 +253,12 @@ export class MessageActs {
   }
 
   /** Runs one act in a write of its own, once this session has an address, and shows the message it left. */
-  private act(needed: "own" | "all", work: () => { message: Message; waitsFor?: string; lead?: string }): ActAnswer {
+  private act(needed: "own" | "all", work: () => MessageAct): ActAnswer {
     this.readNames(needed);
+    return this.writeAct(work);
+  }
+
+  private writeAct(work: () => MessageAct): ActAnswer {
     return this.store.transaction(() => {
       addressOf(this.store, this.me);
       const { message, waitsFor, lead } = work();
@@ -318,7 +331,7 @@ export class MessageActs {
   }
 
   /** The session `to` names: an open one by its address or the name its host shows, else a closed one by its address. */
-  private sessionNamed(to: string): Session {
+  private sessionNamed(to: string, saveAddress = true): Session {
     const { open, closed } = plannerSessionsNow(this.store, this.me, this.signs);
     const word = oneWordName(to);
     const hasAddress = ({ name }: Session): boolean => name !== null && oneWordName(name) === word;
@@ -329,7 +342,7 @@ export class MessageActs {
     const found = matching[0] ?? closed.find(hasAddress);
     if (found === undefined) throw new HandlerError("not_found", `no session is called ${JSON.stringify(to)}; the open ones are ${open.map(({ id }) => this.name(id)).join(", ")}`);
     if (found.id === this.me) throw refused(`${JSON.stringify(to)} is this session itself; name another one`);
-    addressOf(this.store, found.id);
+    if (saveAddress) addressOf(this.store, found.id);
     return found;
   }
 
@@ -359,6 +372,7 @@ export class MessageActs {
     return messages.map((message) => {
       const { read, unread } = readersOf(this.store, message.id);
       const route = this.store.messageRoutes.get(message.id);
+      const evidence = botobWakeEvidence(this.store, message.id);
       return {
         id: message.id,
         thread: message.threadId,
@@ -375,6 +389,7 @@ export class MessageActs {
         read_by: read.map((session) => this.name(session)),
         unread_by: unread.map((session) => this.name(session)),
         ...(route === null ? {} : { botob: route.outcome === "sending" ? "unknown" : route.outcome }),
+        ...(evidence.length === 0 ? {} : { botob_delivery: evidence }),
       };
     });
   }

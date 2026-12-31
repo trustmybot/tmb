@@ -39,14 +39,25 @@ test("rename gives a new address, and a taken one is refused naming who has it",
   expect(run("rename", "release-desk")).rejects.toBeInstanceOf(UsageError);
 });
 
-test("list says where each session stands with BoToB while its setting is on", async () => {
+test("list shows only a verified binding snapshot for the current project while enabled", async () => {
   record.set("botob", { enabled: true });
   const { id } = record.store.sessionOf("host-a", "two")!;
-  const put = (proven_at: string | null) => writeFileSync(path.join(record.store.folder, "botob", `${id}.json`), JSON.stringify({ asked_at: "2026-01-02T03:04:05.000Z", checks: 1, proven_at }));
-  mkdirSync(path.join(record.store.folder, "botob"));
-  put(null);
-  expect((await run("list")).out).toBe('billing-work  host-a  at work  "Billing work"  BoToB: not asked\nhost-a  host-a  at work  BoToB: asked, not proven');
-  put("2026-01-02T03:05:00.000Z");
-  expect((await run("list")).out).toEndWith("BoToB: proven 2026-01-02T03:05:00.000Z");
-  expect(JSON.parse((await run("list", "--json")).out).map(({ botob }: { botob: object }) => botob)).toEqual([{ state: "not_asked" }, { state: "proven", proven_at: "2026-01-02T03:05:00.000Z" }]);
+  const verifiedAt = "2026-01-02T03:05:00.000Z";
+  const proofDir = path.join(record.store.folder, "botob");
+  mkdirSync(proofDir);
+  writeFileSync(path.join(proofDir, `${id}.json`), JSON.stringify({ asked_at: verifiedAt, checks: 1, proven_at: verifiedAt }));
+
+  const listed = async () => JSON.parse((await run("list", "--json")).out) as { address: string; botob?: object }[];
+  expect((await listed())[1]).not.toHaveProperty("botob");
+
+  const binding = { sessionId: id, hostSessionId: "two", name: "example-binding", bindingRef: "private-reference" };
+  expect(record.store.botobDelivery.saveBinding({ ...binding, scope: path.join(record.dir, "another-project"), verifiedAt: "2026-01-02T03:04:59.000Z" })).toBe(true);
+  expect((await listed())[1]).not.toHaveProperty("botob");
+  expect(record.store.botobDelivery.saveBinding({ ...binding, scope: record.dir, verifiedAt })).toBe(true);
+  expect((await run("list")).out).toEndWith(`BoToB: verified at ${verifiedAt}`);
+  expect((await listed()).map(({ botob }) => botob)).toEqual([undefined, { state: "verified", verified_at: verifiedAt }]);
+
+  record.set("botob", { enabled: false, deliver_requests: true });
+  expect((await listed())[1]).not.toHaveProperty("botob");
+  expect((await run("list")).out).not.toContain("BoToB");
 });

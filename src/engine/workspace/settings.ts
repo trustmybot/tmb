@@ -290,12 +290,12 @@ export function attributionOn(settings: Settings): boolean {
   return settings.attribution ?? DEFAULT_ATTRIBUTION;
 }
 
-/** Whether planner sessions may join BoToB: only when the setting says `enabled = true`. */
+/** Whether trusted planner enrollment is enabled. Requires `enabled = true`. */
 export function botobOn(settings: Settings): boolean {
   return settings.botob?.enabled === true;
 }
 
-/** Whether the wake of a request to one named planner session may go through BoToB: only when both keys say true. */
+/** Whether directed requests and human Broadcasts may wake planners through BoToB. Both keys must be true. */
 export function botobDeliversRequests(settings: Settings): boolean {
   return botobOn(settings) && settings.botob?.deliver_requests === true;
 }

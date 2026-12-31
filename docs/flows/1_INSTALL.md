@@ -97,9 +97,9 @@ At a first contact the planner sets the base branch, the checks, the shared fold
 **On macOS arm64 and x64, an installed `tmb-dev` uses the signed-in GitHub CLI (`gh`) to check for the newest published BoToB build for its architecture, including prereleases.** It checks at installation and during manual or `auto` updates, even when tmb itself has no newer build or its channel is unreachable. A failed check leaves tmb and its code-graph update independent. The installer and `tmb-dev update` report staging or failure, and `tmb-dev doctor` shows the last recorded staging result after a background check.
 
 - **Verification.** tmb checks the published archive checksum, platform, version and build commit. Only the downloaded candidate runs, by absolute path, with `capabilities --json` and `runtime --json` in a fresh temporary working directory and home, including a temporary BoToB data folder. The probes must leave no state and show no store or server.
-- **Staging.** Verified builds go in `botob-releases` under the program's state folder. A staged build is available for later activation. It leaves standalone BoToB and its running server and store alone. Project integration is controlled separately by [the BoToB setting](../architecture/CONFIG.md#botob-1).
+- **Staging.** Verified builds go in `botob-releases` under the program's state folder. Staging leaves standalone BoToB and its running server and store alone. The selected build is available for [project runtime checks](#authorize-botob-for-a-project).
 - **Example.** `tmb-dev update --check` reports which BoToB build is available without downloading or running it. Set `TMB_NO_BOTOB_INSTALL=1` in the install and update environment to skip managed BoToB checks, downloads and probes. `TMB_NO_UPDATE=1` also skips them.
-- **Choose an older build.** Run `tmb-dev botob install 0.1.0-dev.21.gh21` to verify, stage and select that release for managed updates. The choice survives restarts and ordinary checks until a release newer than the latest platform version at the time of selection appears. Naming the same build again records a new threshold. Run `tmb-dev botob install` to return to the latest. Both commands respect the opt-out and leave activation separate. A missing release or a verification failure preserves the previous selection.
+- **Choose an older build.** Run `tmb-dev botob install 0.1.0-dev.21.gh21` to verify, stage and select that release for managed updates. The choice survives restarts and ordinary checks until a release newer than the latest platform version at the time of selection appears. Naming the same build again records a new threshold. Run `tmb-dev botob install` to return to the latest. Both commands respect the managed update opt-out. Project use still requires owner setup and runtime compatibility. A missing release or a verification failure preserves the previous selection.
 - **Recover a damaged copy.** When a named copy is missing or damaged, update checks and doctor report the problem and keep the choice. If the directory for the release you want is damaged, restore its verified files or move only that `<version>-<architecture>` directory out of `botob-releases` and outside the program's state folder. Then run `tmb-dev botob install <version>` to verify and stage that release. Omit the version to select the latest. Either command refuses to overwrite a damaged copy, including a damaged copy of the latest release.
 - **Edge case.** Without network access or a `gh` sign-in with release access, the current tmb remains usable. Previously staged copies stay in place. Stable, RC, pinned and source builds do not manage BoToB releases.
 
@@ -197,6 +197,22 @@ flowchart TD
     J --> K["The next open of the record upgrades it"]
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
 ```
+
+### Authorize BoToB for a project
+
+With [BoToB enabled](../architecture/CONFIG.md#botob-1), run `tmb-dev update` from the project root in an interactive macOS terminal. Compare the staged build with the active build for this BoToB data home. Staging a newer release or choosing an older one leaves the active build in place. Background updates and `--check` never request approval.
+
+1. **Prepare the shared home.** Before the first activation or a build change, pause all writers, stop the previous server and back up the whole data home. Align every caller on the same verified build. TMB cannot stop independent clients. If the schema is older, use BoToB’s supported upgrade procedure separately and verify the result before continuing. TMB never opens BoToB’s database or replaces a standalone client.
+2. **Confirm the switch.** Check the home, executable, version and build. Confirm only after the other writers have stopped. TMB requires an absent server for the switch and either an empty home or a compatible store. Declining leaves the previous choice active. The active record applies to this data home across projects. A later update can stage another release without changing it.
+
+3. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to send service wakes for this directory. Confirming the build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
+4. **Verify the route.** Use an eligible main chat in its original directory. Check the last verification with `tmb session list` and inspect [per-recipient delivery evidence](../architecture/COMMUNICATION.md#a-requests-wake-may-go-through-botob). An ordinary TMB wake alone does not confirm BoToB delivery.
+
+**If setup stops**, keep the earlier build, backup and pending work intact. Check the reported store schema and server identity before retrying. A matching schema alone cannot identify the server. Coordinate recovery through BoToB before switching builds or restoring a backup. Never retry an uncertain notification just to check its status.
+
+**Unsafe enrollment approval record.** Setup expects an empty regular file owned by the current user with permissions `0600` and one link. If setup reports an unsafe record, it preserves the file and skips service authorization. Verify the record before retrying. Leave it intact while you investigate.
+
+**Writer lock after an interruption.** An interrupted writer can leave an empty lock directory next to the BoToB data home, with `.tmb-writer.lock` appended to the home path. TMB leaves an existing lock in place. Remove that empty directory manually only after stopping all writers for that home and verifying that none is still using the lock. Then retry setup. Keep the data home and active-build record intact.
 
 ### An open session looks for updates
 
