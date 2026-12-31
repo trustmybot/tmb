@@ -310,9 +310,9 @@ function runMatchesSpawn(store: Store, event: TmbEvent, run: Run): boolean {
   return name === null ? event.spawn != null && runOnSpawn(run, event.spawn) : name === event.spawnLabel;
 }
 
-/** Whether the event's spawn is that of the subagent `run` names: a later run it took by a follow-up turn holds the name of another start, so its first run tells. */
+/** Whether the event's spawn is that of the subagent `run` names: the run of a follow-up turn holds no name or another start's, so its first run tells. */
 function agentMatchesSpawn(store: Store, event: TmbEvent, run: Run): boolean {
-  const first = event.hostAgentId === undefined ? null : store.firstAgentRun(event.role, event.host, event.hostAgentId);
+  const first = event.hostAgentId === undefined ? undefined : store.agentRuns(event.role, event.host, event.hostAgentId)[0];
   return runMatchesSpawn(store, event, first ?? run);
 }
 
@@ -691,8 +691,7 @@ class EventRules {
    * A created role's run names its task only when the task was in progress at its start, so a stop
    * naming a task with no open run on it ends, by the same rules, its role's one open run that names no task.
    * A stop of a subagent whose newest run ended ends nothing, but for a follow-up turn's: one that began after that end, for
-   * which the host raises no start. It ends the open run the turn is of (followUpRun), else reopens the subagent's own run and
-   * ends it again, as a resume does, and when that run may not reopen only brings its cost up to date.
+   * which the host raises no start. It ends the open run the turn is of (refusedStartRun), else a run opened for the turn (openTurnRun).
    */
   private runStop(role: RoleName): Decision {
     const { event } = this;
@@ -708,12 +707,11 @@ class EventRules {
         return { decision: "allow", reason: "the stop conflicts with its bound run, so no run was changed" };
       }
       const followsUp = event.turn !== undefined && known.endedAt !== null && Date.parse(event.turn.startedAt) > Date.parse(known.endedAt);
-      const taken = followsUp ? this.followUpRun(known, event.turn!.startedAt) : null;
-      this.readOwnPart(taken ?? known);
-      if (taken !== null) return this.endStoppedRun(role, taken);
-      if (known.endedAt === null || (followsUp && this.reopen() !== null)) return this.endStoppedRun(role, known);
+      const run = followsUp ? (this.refusedStartRun(known, event.turn!.startedAt) ?? this.openTurnRun(known, event.turn!.startedAt)) : known;
+      this.readOwnPart(run);
+      if (run.endedAt === null) return this.endStoppedRun(role, run);
       const { cost, effort } = this.event;
-      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (followsUp || known.cost === null || this.readsMore(cost, known.cost))) {
+      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (known.cost === null || this.readsMore(cost, known.cost))) {
         this.store.setRunCost(this.actor, known.id, cost, this.stopUsage(), transcriptModel(this.event), event.hostAgentId, effort);
         this.run = known.id;
       }
@@ -774,21 +772,35 @@ class EventRules {
    * planner gave its work to the subagent of the run `ended`: the one open run on the same work, of the same role, host and
    * session, that names no subagent and started after `ended` and before the turn. Null when there is none, or several.
    */
-  private followUpRun(ended: Run, turnStartedAt: string): Run | null {
+  private refusedStartRun(ended: Run, turnStartedAt: string): Run | null {
     if (ended.sessionId === null || (ended.taskId === null && ended.featureId === null)) return null;
     const runs = this.store.runs
       .unresolvedAgentRuns(ended.role, this.event.host, ended.sessionId)
       .filter((run) => run.endedAt === null && run.taskId === ended.taskId && run.featureId === ended.featureId)
-      .filter((run) => run.id > ended.id && Date.parse(run.startedAt) < Date.parse(turnStartedAt));
+      .filter((run) => Date.parse(run.startedAt) > Date.parse(ended.startedAt) && Date.parse(run.startedAt) < Date.parse(turnStartedAt));
     return runs.length === 1 ? runs[0]! : null;
   }
 
-  /** Narrows the stop to `run`'s part of a file that holds all the subagent's turns: a later run than its first takes what was written since that run's start, so nothing counts on two runs. */
+  /** Opens a run for a follow-up turn no start opened one for, on the work of the run `ended`, which it resumes. The turn's work was done, so no state of the task or branch refuses it, and no other run ends. */
+  private openTurnRun(ended: Run, startedAt: string): Run {
+    const { role, taskId, featureId, runner, effort, billing } = ended;
+    return this.store.getRun(this.store.appendRun(this.actor, { role, taskId, featureId, runner, effort, billing, startedAt, resumedFrom: ended.id }))!;
+  }
+
+  /**
+   * Narrows the stop to `run`'s part of a file that holds all the subagent's turns, so nothing counts on two runs: a later run
+   * than its first takes what was written since that run's start, and after the end of the run before it, which a second start may
+   * have ended while its agent was still in a turn.
+   */
   private readOwnPart(run: Run): void {
     const { event } = this;
     if (event.readSince === undefined || event.hostAgentId === undefined) return;
-    const first = this.store.firstAgentRun(run.role, event.host, event.hostAgentId);
-    if (first !== null && first.id !== run.id) this.event = { ...event, ...event.readSince(run.startedAt) };
+    const startedAt = Date.parse(run.startedAt);
+    const previous = this.store.agentRuns(run.role, event.host, event.hostAgentId).findLast((each) => each.id !== run.id && Date.parse(each.startedAt) <= startedAt);
+    if (previous === undefined) return;
+    // The end may be the time of the last usage the previous run holds, so its own part begins a millisecond later.
+    const afterPrevious = previous.endedAt === null ? startedAt : Date.parse(previous.endedAt) + 1;
+    this.event = { ...event, ...event.readSince(new Date(Math.max(startedAt, afterPrevious)).toISOString()) };
   }
 
   /** True for a claimed session's own later reading that holds more tokens than its ended run's: its transcript goes on after the stop that ended the run. */

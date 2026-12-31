@@ -485,7 +485,7 @@ export class RunRepository {
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NOT NULL AND id IN (
            SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
-         ) ORDER BY id DESC LIMIT 1`,
+         ) ORDER BY started_at DESC, id DESC LIMIT 1`,
       )
       .get(role, host, hostAgentId) as RunRow | null;
     if (row === null) return null;
@@ -496,26 +496,22 @@ export class RunRepository {
 
   /**
    * The newest run of `role` that names the subagent `hostAgentId` of `host`, open or ended: one its start
-   * was bound to (bindRunAgent) or its stop ended. Null when no run names it.
+   * was bound to (bindRunAgent) or its stop ended. Newest by its start, as a follow-up turn's own run is written only at the
+   * turn's stop. Null when no run names it.
    */
   agentRun(role: RoleName, host: string, hostAgentId: string): Run | null {
-    return this.runNaming(role, host, hostAgentId, "DESC");
+    return this.agentRuns(role, host, hostAgentId).at(-1) ?? null;
   }
 
-  /** The oldest run agentRun may give: a subagent has a later one when a follow-up turn of it ended a run no start of it was bound to. */
-  firstAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null {
-    return this.runNaming(role, host, hostAgentId, "ASC");
-  }
-
-  private runNaming(role: RoleName, host: string, hostAgentId: string, order: "ASC" | "DESC"): Run | null {
-    const row = this.log.db
+  /** Every run agentRun may give, by its start, oldest first: a subagent has more than one when it was given follow-up turns. */
+  agentRuns(role: RoleName, host: string, hostAgentId: string): Run[] {
+    return (this.log.db
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND id IN (
            SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
-         ) ORDER BY id ${order} LIMIT 1`,
+         ) ORDER BY started_at, id`,
       )
-      .get(role, host, hostAgentId) as RunRow | null;
-    return row === null ? null : toRun(row);
+      .all(role, host, hostAgentId) as RunRow[]).map(toRun);
   }
 
   /**
@@ -694,13 +690,13 @@ export class RunRepository {
 
   /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */
   hasLaterRun(run: Run): boolean {
-    return this.log.db.query("SELECT 1 FROM runs WHERE role = ? AND id > ? AND task_id IS ? AND feature_id IS ? LIMIT 1").get(run.role, run.id, run.taskId, run.featureId) !== null;
+    return this.log.db.query("SELECT 1 FROM runs WHERE role = ? AND (started_at, id) > (?, ?) AND task_id IS ? AND feature_id IS ? LIMIT 1").get(run.role, run.startedAt, run.id, run.taskId, run.featureId) !== null;
   }
 
   /**
    * Opens again a run a subagent's stop ended, when the host resumes that subagent (trustmybot/tmb#736):
    * it is running again, with no end, outcome or stop cause.
-   * Its cost and usage so far stay until the next stop, whose reading of all the run's turns replaces them. The reopen is an event of the run
+   * Its cost and usage so far stay until the next stop, whose whole-transcript reading replaces them. The reopen is an event of the run
    * that names the subagent.
    */
   reopenRun(actor: Actor, id: string, hostAgentId: string): void {

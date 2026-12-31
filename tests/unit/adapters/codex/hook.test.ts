@@ -1245,7 +1245,7 @@ describe("a reviewer given follow-up turns after a second start Codex refused", 
     return [first, spawnAt("10:10:00", "feat_x__attempt_2")];
   }
 
-  test("each stop ends the second run, and each run holds its own turns' tokens", () => {
+  test("the first follow-up's stop ends the second run, the next gets its own, and each holds its own turn's tokens", () => {
     const [first, second] = refusedSecondStart();
     expect(runOf(second)).toMatchObject({ endedAt: null, model: null });
     expect(typeof runOf(second).requestedModel).toBe("string");
@@ -1259,8 +1259,11 @@ describe("a reviewer given follow-up turns after a second start Codex refused", 
     turnBegins("t3", "10:20:00", "10:24:00", 135);
     hookAt("10:25:00", "SubagentStop", "t3");
     expect(openCount()).toBe(0);
-    expect(runOf(second).endedAt).toBe(at("10:25:00"));
-    expect(outputOf(second)).toEqual([35]);
+    expect(runOf(second).endedAt).toBe(at("10:15:00"));
+    expect(outputOf(second)).toEqual([30]);
+    const third = withStore((store) => store.agentRun("reviewer", "codex", AGENT_ID)!);
+    expect(third).toMatchObject({ featureId: feature, resumedFrom: second, startedAt: at("10:20:00"), endedAt: at("10:25:00") });
+    expect(outputOf(third.id)).toEqual([5]);
     expect(runOf(first).endedAt).toBe(at("10:05:00"));
     expect(outputOf(first)).toEqual([100]);
   });
@@ -1274,6 +1277,10 @@ describe("a reviewer given follow-up turns after a second start Codex refused", 
     expect(runOf(second).endedAt).toBe(at("10:15:01"));
     expect(outputOf(second)).toEqual([30]);
     expect(outputOf(first)).toEqual([100]);
+    const runs = () => withStore((store) => store.agentRuns("reviewer", "codex", AGENT_ID));
+    const ended = runs();
+    hookAt("21:00:00", "SubagentStop", "t2");
+    expect(runs()).toEqual(ended);
   });
 });
 
