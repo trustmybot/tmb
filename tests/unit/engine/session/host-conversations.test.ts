@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, type HostConversation, registerHostConversations } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { groupPastSessions, listSessions, messageActs } from "../../../../src/engine/session/index.ts";
+import { groupPastSessions, joinSubagentConversation, listSessions, messageActs } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -166,11 +166,11 @@ describe("an earlier session that the user resumes on its own in a terminal, whe
   const run = (hostSessionId: string): string => store.appendRun(planner(hostSessionId), { role: "worker" });
 
   /** A chat that an edit took from "a" to "b", with the address, a label and a request that "a" claimed before the edit. */
-  function editedChat(): string {
+  function editedChat({ shown }: { shown: string | null } = { shown: "Billing" }): string {
     say(chat("chat-1", "a"));
     start("a", 0);
     store.sessions.setName(HUMAN, idOf("a"), "billing", "user");
-    store.sessions.setHostName(HUMAN, idOf("a"), "Billing");
+    if (shown !== null) store.sessions.setHostName(HUMAN, idOf("a"), shown);
     store.setSessionAreas(HUMAN, idOf("a"), ["area/billing"]);
     start("other", 1);
     const held = claimed("a", "billing");
@@ -234,6 +234,65 @@ describe("an earlier session that the user resumes on its own in a terminal, whe
       turn("b", minute + 1);
     }
     expect(listSessions(store, idOf("other"), {}).map(({ address }) => address)).toContain("billing-2");
+  });
+
+  /** The chat's "b", resumed in a terminal after the app closed it and cleared there into "t", which the host does not list, with what "t" got. */
+  function clearedInTerminal(): { chatsClaim: string; claim: string; untold: string } {
+    const chatsClaim = editedChat({ shown: null });
+    end("b", 8);
+    inTerminal(() => start("b", 10));
+    end("b", 11, true);
+    inTerminal(() => start("t", 11, true));
+    expect(conversationOf("t")).toMatchObject({ name: "billing", sessionId: idOf("t"), sessionIds: ["a", "b", "t"].map(idOf) });
+    return { chatsClaim, claim: claimed("t", "billing"), untold: request("billing") };
+  }
+
+  function expectTakenBack(current: string, sessions: string[], { chatsClaim, claim, untold }: ReturnType<typeof clearedInTerminal>): void {
+    expect(conversationOf(current)).toMatchObject({ hostConversationId: "chat-1", name: "billing", areas: ["area/billing"], sessionId: idOf(current), sessionIds: sessions.map(idOf), isOpen: true });
+    expect(conversationOf("t")).toMatchObject({ hostConversationId: null, name: null, areas: [], sessionIds: [idOf("t")], isOpen: true });
+    expect([sessionOf(current).endedAt, sessionOf("t").endedAt]).toEqual([null, null]);
+    expect([chatsClaim, claim].map((id) => store.conversations.isSamePlanner(holder(id), idOf(current)))).toEqual([true, true]);
+    expect(store.conversations.isSamePlanner(store.messages.get(untold)!.toSession, idOf(current))).toBe(true);
+  }
+
+  test.each([
+    ["at its start", (minute: number) => start("b", minute)],
+    ["at a prompt", (minute: number) => turn("b", minute)],
+  ])("and cleared there: the chat's session takes the conversation back %s, and the terminal's goes on in one of its own", (_, goOn) => {
+    const work = clearedInTerminal();
+    expect(goOn(12)).toContain(work.untold);
+    expectTakenBack("b", ["a", "b"], work);
+    for (const minute of [14, 16]) {
+      const news = request("billing");
+      expect(inTerminal(() => turn("t", minute))).not.toContain(news);
+      expect(turn("b", minute + 1)).toContain(news);
+      expectTakenBack("b", ["a", "b"], work);
+    }
+    end("b", 18);
+    expect(conversationOf("b")).toMatchObject({ name: "billing", isOpen: false });
+    expect(conversationOf("t")).toMatchObject({ sessionIds: [idOf("t")], isOpen: true });
+  });
+
+  test("and cleared there, then edited in the app: the edit's session takes the conversation, and the terminal's goes on in one of its own", () => {
+    const work = clearedInTerminal();
+    say(chat("chat-1", "a", "b", "c"));
+    expect(start("c", 12)).toContain(work.untold);
+    expectTakenBack("c", ["a", "b", "c"], work);
+    const news = request("billing");
+    expect(inTerminal(() => turn("t", 13))).not.toContain(news);
+    expect(turn("c", 14)).toContain(news);
+    expectTakenBack("c", ["a", "b", "c"], work);
+  });
+
+  test("and cleared there, then edited in an app that lists the edit's session late: the old one's end does not end the terminal's", () => {
+    const work = clearedInTerminal();
+    start("c", 12);
+    say(chat("chat-1", "a", "b", "c"));
+    end("b", 12.1);
+    expect(sessionOf("t").endedAt).toBeNull();
+    expect(conversationOf("t").name).toBe("billing");
+    expect(turn("c", 13)).toContain(work.untold);
+    expectTakenBack("c", ["a", "b", "c"], work);
   });
 
   test("joins the chat again once the host names it as current, with what it got since", () => {
@@ -318,20 +377,28 @@ describe("a session whose environment names a conversation that does not list it
     expect(sessionOf("a").endedAt).toBe(at(4));
   });
 
-  test("is neither ended nor moved by an event of the session the host still names as current", () => {
+  test("is neither ended nor moved by the late end or a late subagent's event of the session the host still names as current", () => {
     const { held } = closedChat();
     named = "chat-1";
     start("b", 5);
+    const newest = store.newestEventId();
     end("a", 6);
-    turn("a", 7);
+    joinSubagentConversation(store, idOf("a"), chat("chat-1", "a"));
+    expect(store.newestEventId()).toBe(newest);
     expectGoesOn("b", ["a", "b"], held);
-    start("a", 8);
-    turn("a", 9);
-    expectGoesOn("b", ["b"], held);
-    expect(conversationOf("a").id).not.toBe(conversationOf("b").id);
+  });
+
+  test("goes on in a conversation of its own once the session the host names as current takes a prompt, and joins again once it is named itself", () => {
+    const { held } = closedChat();
+    named = "chat-1";
+    start("b", 5);
+    turn("a", 7);
+    expectGoesOn("a", ["a"], held);
+    expectAlone("b");
+    expect(sessionOf("b").endedAt).toBeNull();
     say(chat("chat-1", "a", "b"));
     turn("b", 10);
-    expectGoesOn("b", ["b"], held);
+    expectGoesOn("b", ["a", "b"], held);
   });
 
   test("goes on through two clears in a row, whether the host lists the first new session by then or not", () => {

@@ -24,16 +24,20 @@ function saidOf(host: string, hostSessionId: string): HostConversation | null {
   return said?.hostSessionIds.includes(hostSessionId) === true ? said : null;
 }
 
-/** Joins the planner's session `id` with the others of the conversation its host names now; nothing for any other session, or when the host does not say. Never throws. */
-export function joinHostConversation(store: Store, id: string): void {
+function joinSaidConversation(store: Store, id: string, { isInUse }: { isInUse: boolean }): void {
   try {
     const session = store.getSession(id);
     if (session === null || session.conversationId === null) return;
     const said = saidOf(session.host, session.hostSessionId);
-    if (said !== null) store.conversations.joinListed(TMB, session.host, said);
+    if (said !== null) store.conversations.joinListed(TMB, session.host, said, { isCurrentInUse: isInUse && said.currentHostSessionId === session.hostSessionId });
   } catch {
     // A host's hook must not fail over it; the session's next prompt asks again.
   }
+}
+
+/** Joins the planner's session `id`, which need not be in use now, with the others of the conversation its host names now; nothing for any other session, or when the host does not say. Never throws. */
+export function joinHostConversation(store: Store, id: string): void {
+  joinSaidConversation(store, id, { isInUse: false });
 }
 
 /** What the host says of the conversation a subagent's event comes from: null when it does not say, or when the session is no planner's or its conversation has its host's id already, which asks nothing. Never throws. */
@@ -56,7 +60,7 @@ export function joinSubagentConversation(store: Store, id: string, said: HostCon
       if (session === null || session.conversationId === null) return;
       const { host, role, billing } = session;
       if (store.sessionOf(host, said.currentHostSessionId) === null) store.openSession({ host, hostSessionId: said.currentHostSessionId, role, billing });
-      store.conversations.joinListed(TMB, host, said);
+      store.conversations.joinListed(TMB, host, said, { isCurrentInUse: false });
     });
   } catch {
     // The event is judged as one of a session in no shared conversation.
@@ -76,11 +80,12 @@ function joinNamedConversation(store: Store, id: string): void {
 }
 
 /**
- * Joins as `joinHostConversation` does for a session that is in use now, else by the conversation its environment names. One an older answer
- * of its host's had ended is open again once the host names it as current. Never throws.
+ * Joins the planner's session `id`, which starts or takes a prompt now, with the others of the conversation its host names, else by the one
+ * its environment names. One that the host names as current has the conversation at once, and is open again when an older answer of its
+ * host's had ended it. Never throws.
  */
 export function goOnInHostConversation(store: Store, id: string): void {
-  joinHostConversation(store, id);
+  joinSaidConversation(store, id, { isInUse: true });
   joinNamedConversation(store, id);
   try {
     const session = store.getSession(id);
@@ -110,7 +115,7 @@ export function groupPastSessions(store: Store): void {
       for (const { host, bySession } of said) {
         for (const { id, hostSessionId } of newestFirst.filter((session) => session.host === host)) {
           const conversation = bySession.get(hostSessionId);
-          if (conversation !== undefined && store.conversations.ofSession(id)?.hostConversationId === null) store.conversations.joinListed(TMB, host, conversation);
+          if (conversation !== undefined && store.conversations.ofSession(id)?.hostConversationId === null) store.conversations.joinListed(TMB, host, conversation, { isCurrentInUse: false });
         }
       }
     });

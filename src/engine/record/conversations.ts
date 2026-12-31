@@ -101,7 +101,7 @@ export function leaveUntold(log: EventLog, conversationId: string, leftBy: strin
 }
 
 /**
- * Gives a session that its user resumed on its own a conversation of its own, with the name its host shows and `changes` in the same event.
+ * Gives a session in use on its own a conversation of its own, with the name its host shows and `changes` in the same event.
  * The address, the labels, the open requests and notices it held or was sent, and what it was not told of stay with the sessions it leaves.
  */
 export function splitOff(log: EventLog, actor: Actor, id: string, changes: Record<string, unknown> = {}): void {
@@ -250,9 +250,15 @@ export class ConversationRepository {
    * the conversation with the host's id; else that of the newest other session listed with an address, else of the newest one, but never one
    * with another id of the host's, which leaves a new one. Only the session the host names as current stays open, or, when the record has
    * none of that name, the newest: each other ends when the one after it started, or now when none did, but never before its own last start
-   * or resume. A list that lacks an open session of the conversation which started after the listed current one is behind, and changes nothing.
+   * or resume.
+   *
+   * An open session of the conversation that the host does not list is in use on its own when it was started or resumed after the last
+   * listed session before the current one started, or after the current one when none is before it: the current one may be new from an edit
+   * made while the other was open already. With `isCurrentInUse`, which says that the listed current session itself starts or takes a prompt
+   * now, each such session is split off, once the current one is in the conversation to take what it held. Without it the list may be
+   * behind, and changes nothing while there is one.
    */
-  joinListed(actor: Actor, host: string, { id: hostConversationId, hostSessionIds, currentHostSessionId }: HostConversation): boolean {
+  joinListed(actor: Actor, host: string, { id: hostConversationId, hostSessionIds, currentHostSessionId }: HostConversation, { isCurrentInUse }: { isCurrentInUse: boolean }): boolean {
     if (hostConversationId.trim() === "") throw new Error(`${host} gave a conversation with no id`);
     return this.log.transaction(() => {
       const listed = this.log.db
@@ -266,8 +272,10 @@ export class ConversationRepository {
       const [newest] = shared;
       if (newest === undefined) return false;
       const held = this.idAtHost(host, hostConversationId);
-      const { started_at: listedUntil } = current ?? newest;
-      if (held !== null && membersOf(this.log, held).some((member) => member.ended_at === null && member.started_at > listedUntil && !hostSessionIds.includes(member.host_session_id))) return false;
+      const { started_at: listedUntil } = current === undefined ? newest : (listed.find(({ started_at }) => started_at < current.started_at) ?? current);
+      const unlistedInUse = (conversationId: string): Member[] =>
+        membersOf(this.log, conversationId).filter((member) => member.ended_at === null && !hostSessionIds.includes(member.host_session_id) && lastStartOf(this.log, member) > listedUntil);
+      if (!isCurrentInUse && held !== null && unlistedInUse(held).length > 0) return false;
       const free = shared.filter((session) => session.host_conversation_id === null);
       const target = held ?? (free.find(({ name }) => name !== null) ?? free[0])?.conversation_id ?? createConversation(this.log, host, newest.host_name);
       if (held === null) this.log.update(actor, "conversation", target, { host_conversation_id: hostConversationId });
@@ -276,7 +284,8 @@ export class ConversationRepository {
       if (isNewlyNamed) this.log.update(actor, "session", current.id, { apart: 0 });
       const joining = shared.filter(({ conversation_id }) => conversation_id !== target).map(({ id }) => id);
       this.move(actor, joining, target);
-      const parting = own.filter(({ apart }) => apart !== 1);
+      const unlisted = isCurrentInUse ? unlistedInUse(target).map(({ id }) => ({ id, conversation_id: target })) : [];
+      const parting = [...own.filter(({ apart }) => apart !== 1), ...unlisted];
       for (const { id, conversation_id } of parting) {
         if (conversation_id === target) splitOff(this.log, current === undefined ? actor : sessionActor({ ...current, host }), id);
         else this.log.update(actor, "session", id, { apart: 1 });

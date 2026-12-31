@@ -2140,7 +2140,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `billing` | TEXT | nullable | As [`runs.billing`](#runs), for the session itself |
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
 | `conversation_id` | TEXT | nullable | FK → `conversations.id`, checked when its transaction ends. The conversation the session is a transcript file of. Written with the row of a planner's session, and changed when it joins another one, when it is split off as [in use on its own](COMMUNICATION.md#3-every-session-has-a-name), and to NULL when it claims a run. NULL for a session that is no planner's |
-| `apart` | INTEGER | nullable | 1 while the session is [in use on its own](COMMUNICATION.md#3-every-session-has-a-name), apart from the conversation its host may list it in. 0 once its host named it as the current session. NULL when neither was said since it was last started or resumed, and on a session from before version 78. When it was last resumed is the time of its last event that cleared `ended_at`. CHECK `apart IN (0, 1)` |
+| `apart` | INTEGER | nullable | 1 while the session is [in use on its own](COMMUNICATION.md#3-every-session-has-a-name), apart from the conversation its host may list it in. 0 once its host named it as the current session. NULL when neither was said since it was last started or resumed, and on a session from before version 79. When it was last resumed is the time of its last event that cleared `ended_at`. CHECK `apart IN (0, 1)` |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.

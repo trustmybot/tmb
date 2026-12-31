@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { messageSteps, readersOf } from "../../../../src/engine/session/message-reads.ts";
-import { expectRebuildEqual, HUMAN, openTestStore, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -223,7 +223,9 @@ describe("the current session", () => {
 });
 
 describe("a conversation as its host lists it", () => {
-  const listed = (s: Store, current: string, ...hostSessionIds: string[]): boolean => s.conversations.joinListed(PLANNER, HOST, { id: "chat-1", hostSessionIds, currentHostSessionId: current });
+  const says = (current: string, hostSessionIds: string[]) => ({ id: "chat-1", hostSessionIds, currentHostSessionId: current });
+  const listed = (s: Store, current: string, ...hostSessionIds: string[]): boolean => s.conversations.joinListed(PLANNER, HOST, says(current, hostSessionIds), { isCurrentInUse: false });
+  const inUse = (s: Store, current: string, ...hostSessionIds: string[]): boolean => s.conversations.joinListed(PLANNER, HOST, says(current, hostSessionIds), { isCurrentInUse: true });
 
   test("splits off a session resumed on its own, whichever way, keeps it out by the list alone, and a rebuild gives the same rows", () => {
     const { s, open, end, conversation } = setUp();
@@ -250,6 +252,46 @@ describe("a conversation as its host lists it", () => {
     open("b", 20, true);
     expect(conversation(b)).not.toBe(chat);
     expectRebuildEqual(s);
+  });
+
+  test.each([
+    ["the old session", "b", ["a", "b"]],
+    ["a new one after an edit", "c", ["a", "b", "c"]],
+  ])("splits off an open session it does not list only once %s is in use, which takes what that one held, and a rebuild gives the same rows", (_, current, hostSessionIds) => {
+    const { s, open, end, conversation, join } = setUp();
+    const [a, b] = [open("a", 0, true), open("b", 5, true)];
+    listed(s, "b", "a", "b");
+    s.sessions.setName(HUMAN, b, "billing", "user");
+    const chat = conversation(b);
+    end("b", 6);
+    const t = open("t", 10, true);
+    join(t, b);
+    const { id: request } = s.messages.create(PLANNER, { kind: "request", fromSession: a, body: "Review it" });
+    s.messages.claim(PLANNER, request, t);
+    const asking = open(current, 12, true);
+
+    const newest = s.newestEventId();
+    expect(listed(s, current, ...hostSessionIds)).toBe(false);
+    expect(s.newestEventId()).toBe(newest);
+    expect(inUse(s, current, ...hostSessionIds)).toBe(true);
+    expect(s.conversations.get(chat)).toMatchObject({ name: "billing", sessionId: asking, sessionIds: [...new Set([a, b, asking])] });
+    expect(conversation(t)).not.toBe(chat);
+    expect(s.getSession(t)!.endedAt).toBeNull();
+    expect(peek((db) => db.query("SELECT apart FROM sessions WHERE id IN (?, ?) ORDER BY apart").all(asking, t))).toEqual([{ apart: 0 }, { apart: 1 }]);
+    expect(s.messages.get(request)!.heldBy).toBe(asking);
+    expectRebuildEqual(s);
+    expect(inUse(s, current, ...hostSessionIds)).toBe(false);
+  });
+
+  test("ends an open session it does not list that started before the last listed one before the current", () => {
+    const { s, open, join } = setUp();
+    const [t, a] = [open("t", 0, true), open("a", 5, true)];
+    listed(s, "a", "a");
+    s.endSession(HOST, "a");
+    join(t, a);
+    open("b", 10, true);
+    expect(inUse(s, "b", "a", "b")).toBe(true);
+    expect(s.getSession(t)!.endedAt).not.toBeNull();
   });
 
   test("ends a session at the start of the one after it, but not before it was last resumed", () => {
