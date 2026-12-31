@@ -769,8 +769,9 @@ describe("tests of each strategy's own", () => {
    */
   function holdDeepUntilWaitedFor(count: number) {
     const go = path.join(scratch, "go");
-    const held = `n=0; while [ ! -e '${go}' ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done`;
-    writeSetting(store, HUMAN, "pr_tests", { ...suite("standard"), deep: { ...suite("deep"), command: `${suite("deep").command}; ${held}` } });
+    const wait = path.join(scratch, "wait-for-openings");
+    writeFileSync(wait, `#!/bin/sh\nn=0; while [ ! -e '${go}' ] && [ $n -lt 200 ]; do /bin/sleep 0.1; n=$((n+1)); done\n`, { mode: 0o755 });
+    writeSetting(store, HUMAN, "pr_tests", { ...suite("standard"), deep: { ...suite("deep"), command: `${suite("deep").command}; "${wait}"` } });
     const sleep = Bun.sleep;
     let waiting = 0;
     // A waiting call sleeps between its looks, and nothing else in these calls does.
