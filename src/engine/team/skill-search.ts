@@ -3,6 +3,7 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { rankByTopic } from "../../topic-search.ts";
 import type { Store } from "../record/index.ts";
+import { hostsSetUp, readSettings } from "../workspace/index.ts";
 import { copiesOf, heldFolders, rolesOf } from "./project-skills.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
 import { projectSkillFilesOf } from "./role-skills.ts";
@@ -72,6 +73,7 @@ function availableSkills(store: Store, root: string, host: string, role: string)
     if (header !== undefined && files.hasMark(header.text)) matches.set(name, { name, description: header.description, path: file });
   }
 
+  let configuredHosts: string[] | undefined;
   for (const extension of store.listExtensions({ kind: "skill" })) {
     const { name, state } = extension;
     if (state !== "installed" || !rolesOf(extension).includes(role) || name.length > SKILL_NAME_MAX || !SKILL_NAME.test(name) || matches.has(name)) continue;
@@ -82,16 +84,20 @@ function availableSkills(store: Store, root: string, host: string, role: string)
     const header = skillHeader(root, file, name);
     if (header === undefined || files.hasMark(header.text)) continue;
     if (copies === null) {
-      const targets = new Map([...hosts.values()].map((hostFiles) => {
+      const targets = new Map<string, { folder: string; relative: string; file: string; hasMark: typeof files.hasMark }>();
+      for (const id of (configuredHosts ??= hostsSetUp(readSettings(store)))) {
+        const hostFiles = hosts.get(id);
+        if (hostFiles === undefined) continue;
         const candidate = hostFiles.file(root, name);
         const folder = path.dirname(candidate);
+        if (targets.has(folder)) continue;
         const relative = path.relative(root, folder).split(path.sep).join("/");
-        return [folder, { folder, relative, file: candidate, hostFiles }] as const;
-      }));
+        targets.set(folder, { folder, relative, file: candidate, hasMark: hostFiles.hasMark });
+      }
       const held = heldFolders(extension, [...targets.values()], (folder, candidate) => {
         const target = targets.get(folder)!;
         const candidateHeader = candidate === file ? header : skillHeader(root, candidate, name);
-        return candidateHeader === undefined || target.hostFiles.hasMark(candidateHeader.text) ? null : hashOnDisk(folder);
+        return candidateHeader === undefined || target.hasMark(candidateHeader.text) ? null : hashOnDisk(folder);
       });
       if (!held.includes(folder)) continue;
     }

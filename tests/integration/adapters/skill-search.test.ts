@@ -7,7 +7,7 @@ import type { Transport } from "@modelcontextprotocol/server";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claude } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { installSkill, readSkillInstall, SKILLS } from "../../../src/engine/index.ts";
+import { configFilePath, installSkill, readSkillInstall, SKILLS } from "../../../src/engine/index.ts";
 import { toolServer, ToolSession } from "../../../src/engine/tools/server.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
@@ -112,6 +112,7 @@ test("a connected session sees install, edits, attachment changes and removal", 
 });
 
 test("finds an approved legacy copy despite a same-name directory on another host", async () => {
+  project.set("host_roles", { codex: "planner", "claude-code": "planner" });
   const name = "check-levees";
   const description = "Inspect flood protection maps.";
   const file = codex.projectSkills.skillFile(project.dir, name);
@@ -158,6 +159,66 @@ test("finds an approved legacy copy despite a same-name directory on another hos
   expect(await search(client, name, { role: "worker" })).toEqual({
     matches: [{ name, description: "Edited levee skill.", path: file }],
   });
+});
+
+test.each([{ first: claude, second: codex }, { first: codex, second: claude }])(
+  "chooses $first.id before $second.id for identical approved legacy copies",
+  async ({ first, second }) => {
+    put(configFilePath(project.store.folder), `[host_roles]\n${first.id} = "planner"\n${second.id} = "planner"\n`);
+    const name = "check-culverts";
+    const description = "Inspect culverts on drainage maps.";
+    const file = first.projectSkills.skillFile(project.dir, name);
+    const folder = path.dirname(file);
+    put(file, content(name, description));
+    put(path.join(folder, "evals", "check", "prompt.md"), "Inspect a culvert.");
+    put(path.join(folder, "evals", "check", "case.yaml"), "name: check");
+    const hosts = [first.projectSkills, second.projectSkills];
+    const roles = ["worker"];
+    const shown = readSkillInstall(project.store, hosts, project.dir, name, roles);
+    const { skill } = installSkill(project.store, hosts, project.dir, name, roles, shown, HUMAN);
+    project.store.setExtensionAttachments(skill.id, [{ roles, sha256: shown.hash }], HUMAN);
+
+    expect(await search(await connect(first.id), name, { role: "worker" })).toEqual({
+      matches: [{ name, description, path: file }],
+    });
+    expect(await search(await connect(second.id), name, { role: "worker" })).toEqual({ matches: [] });
+  },
+);
+
+test("legacy discovery counts a shared folder once and ignores unconfigured folders", async () => {
+  project.set("host_roles", { codex: "planner", antigravity: "planner" });
+  const name = "check-floodplains";
+  const description = "Inspect floodplain maps.";
+  const file = codex.projectSkills.skillFile(project.dir, name);
+  const folder = path.dirname(file);
+  put(file, content(name, description));
+  put(path.join(folder, "evals", "check", "prompt.md"), "Inspect the floodplain.");
+  put(path.join(folder, "evals", "check", "case.yaml"), "name: check");
+  const hosts = [codex.projectSkills, antigravity.projectSkills];
+  const roles = ["worker"];
+  const shown = readSkillInstall(project.store, hosts, project.dir, name, roles);
+  const { skill } = installSkill(project.store, hosts, project.dir, name, roles, shown, HUMAN);
+  project.store.setExtensionAttachments(skill.id, [{ roles, sha256: shown.hash }], HUMAN);
+
+  const claudeFile = claude.projectSkills.skillFile(project.dir, name);
+  put(claudeFile, content(name, "Unrelated floodplain skill."));
+  const changed = "Compare floodplain maps.";
+  put(file, content(name, changed));
+  const codexClient = await connect(codex.id);
+  const antigravityClient = await connect(antigravity.id);
+  const claudeClient = await connect(claude.id);
+  const expected = { matches: [{ name, description: changed, path: file }] };
+  expect(await search(codexClient, name, { role: "worker" })).toEqual(expected);
+  expect(await search(antigravityClient, name, { role: "worker" })).toEqual(expected);
+  expect(await search(claudeClient, name, { role: "worker" })).toEqual({ matches: [] });
+
+  project.set("host_roles", { codex: "planner" });
+  expect(await search(antigravityClient, name, { role: "worker" })).toEqual(expected);
+
+  rmSync(path.dirname(claudeFile), { recursive: true });
+  project.set("host_roles", {});
+  expect(await search(codexClient, name, { role: "worker" })).toEqual({ matches: [] });
+  expect(await search(antigravityClient, name, { role: "worker" })).toEqual({ matches: [] });
 });
 
 test("finds an installed skill with a large YAML header", async () => {
