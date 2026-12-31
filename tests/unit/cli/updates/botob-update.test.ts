@@ -319,6 +319,53 @@ describe.skipIf(process.platform !== "darwin")("activation after an update", () 
     expect(activeVersion()).toBe(earlier);
   });
 
+  describe("a waiting result recorded after another process activated the build", () => {
+    const lastActivation = (stateDir: string) => path.join(stateDir, "botob-releases", "last-activation.json");
+    const doctor = (run: ReturnType<typeof fixture>) => updateCheck(run.runtime.doctorEnvironment(root)).filter(({ check }) => check === "BoToB activation");
+    const recordWaiting = (stateDir: string, botobHome: string) => writeFileSync(lastActivation(stateDir), JSON.stringify({
+      status: "waiting", version: botobVersion, botobHome, at: new Date().toISOString(), reason: "A writer holds the shared-home lock.",
+    }));
+
+    test("does not warn for the home where the selected build is active", async () => {
+      project(true);
+      const run = fixture({ client: compileClient() });
+      await run.update();
+      recordWaiting(run.stateDir, path.join(root, ".btb"));
+      const recorded = readFileSync(lastActivation(run.stateDir), "utf8");
+      expect(doctor(run)).toEqual([expect.objectContaining({ status: "ok", summary: `BoToB ${botobVersion} is active for ${path.join(root, ".btb")}` })]);
+      expect(readFileSync(lastActivation(run.stateDir), "utf8")).toBe(recorded);
+    });
+
+    test("still warns for another home, a pin of another build and an unreadable pin", async () => {
+      project(true);
+      const run = fixture({ client: compileClient() });
+      await run.update();
+      recordWaiting(run.stateDir, path.join(root, "other"));
+      expect(doctor(run)).toEqual([expect.objectContaining({ status: "warn" })]);
+
+      recordWaiting(run.stateDir, path.join(root, ".btb"));
+      const pinFile = path.join(root, ".btb.tmb-active.json");
+      const pin = readFileSync(pinFile, "utf8");
+      for (const contents of [pin.replace(buildId, "b".repeat(40)), "{}"]) {
+        writeFileSync(pinFile, contents);
+        expect(doctor(run)).toEqual([expect.objectContaining({ status: "warn" })]);
+      }
+    });
+  });
+
+  test("an interrupted writer's lock keeps the switch pending, and doctor says how to recover without touching it", async () => {
+    project(true);
+    const lock = path.join(root, ".btb.tmb-writer.lock");
+    mkdirSync(lock, { mode: 0o700 });
+    const run = fixture({ client: compileClient() });
+    await run.update();
+    expect(activeVersion()).toBeUndefined();
+    expect(updateCheck(run.runtime.doctorEnvironment(root))).toContainEqual(expect.objectContaining({
+      status: "warn", summary: expect.stringContaining("Writer lock after an interruption"),
+    }));
+    expect(existsSync(lock)).toBe(true);
+  });
+
   test("a disabled project, no project, a role start and a check only stage or report", async () => {
     const client = compileClient();
     await fixture({ client }).update();

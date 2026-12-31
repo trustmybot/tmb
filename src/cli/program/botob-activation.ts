@@ -1,3 +1,5 @@
+import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { botobOn, readProjectSettings, takeLock } from "../../engine/index.ts";
 import { botobStateRoot, readJson, writeJson } from "../updates/index.ts";
@@ -20,6 +22,18 @@ const lastActivationFile = (stateDir: string) => path.join(botobStateRoot(stateD
 
 export function lastBotobActivation(stateDir: string): LastActivation | null {
   return readJson<LastActivation>(lastActivationFile(stateDir));
+}
+
+/** The BoToB home of this environment when the selected build is already active there; else null. Reads the selection and the pin only, and runs no client. */
+export function homeOfActiveSelection(env: NodeJS.ProcessEnv, stateDir: string, ports: RuntimePorts = {}): string | null {
+  try {
+    const named = env.BTB_HOME ?? path.join(env.HOME || homedir(), ".btb");
+    const botobHome = existsSync(named) ? realpathSync(named) : path.join(realpathSync(path.dirname(named)), path.basename(named));
+    const selected = selectedBotobPin({ stateDir, botobHome }, ports);
+    return selected !== null && sameBotobPin(selected, readBotobPin(botobHome)) ? botobHome : null;
+  } catch {
+    return null;
+  }
 }
 
 function keepActivation(stateDir: string, activation: LastActivation): void {
@@ -64,7 +78,7 @@ function switchBuild(input: ActivationInput, pin: BotobPin, ports: RuntimePorts)
       publishBotobPin(pin);
       return { status: "activated", version: pin.version };
     });
-    if (switched === undefined) throw new ActivationWait("A writer holds the shared-home lock.");
+    if (switched === undefined) throw new ActivationWait("A writer holds the shared-home lock. If a writer was interrupted, follow \"Writer lock after an interruption\" in TMB's install guide, docs/flows/1_INSTALL.md.");
     return switched;
   } finally {
     releaseSelection();
