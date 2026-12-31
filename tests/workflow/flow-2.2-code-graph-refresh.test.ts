@@ -2,6 +2,10 @@
 // The code graph driven as separate processes: the dashboard's build and an agent's graph tools over
 // stdio. The graph is current after a change lands on the base branch, with no one running an index.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { graphDbPath } from "../../src/engine/graph/index.ts";
+import { closing } from "../lib/checklist.ts";
 import { RULES } from "../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING } from "../../src/engine/session/project-map.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
@@ -87,6 +91,75 @@ describe("the code graph over the tool server", () => {
       expect(concepts.concepts[0]).toMatchObject({ name: "Cart discount", status: "broken" });
 
       expect(await callJson(client, "code_graph_feedback", { lookup: "code_graph_find", query: "tax", detail: "not there yet" })).toEqual({ recorded: true });
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("graph evidence at task integration", () => {
+  test.each(["sequential", "parallel"] as const)("reports a sibling caller and diffs only the integrated task after a %s start", async (order) => {
+    const project = setUpProject("true", FILES);
+    const base = git(project, "rev-parse", "main");
+    const client = await connect(project);
+    try {
+      const issue = await callJson(client, "issue_create", { title: "Discount changes" });
+      await callJson(client, "feature_start", { name: "feat/discount" });
+      const start = (file: string, checks: string[] = []) => callJson(client, "task_start", {
+        issue_id: issue.id, kind: "code", intent: `Change ${file}`, files: [file], criteria: ["SC1: changed"], checks,
+      });
+      const close = (task: Parameters<typeof closing>[0]) =>
+        callJson(client, "task_close", { ...closing(task), role: "worker" });
+      const a = await start("sibling.ts");
+      const checkFile = path.join(project, ".tmb", "allow-fold");
+      const firstB = order === "parallel" ? await start("discount.ts", [`test -f '${checkFile}'`]) : null;
+      const aHead = commitFile(a.worktree, "sibling.ts", 'import { applyDiscount } from "./discount";\nexport function siblingTotal(sum: number) { return applyDiscount(sum); }\n', "add sibling caller");
+      await close(a);
+      const b = firstB ?? await start("discount.ts");
+      const bHead = commitFile(b.worktree, "discount.ts", FILES["discount.ts"].replace("0.9", "0.8"), "change discount");
+
+      const active = await callJson(client, "code_graph_diff", { task_id: b.id, role: "worker" });
+      expect(active.base.commit).toBe(order === "parallel" ? base : aHead);
+      expect(active.candidate.commit).toBe(bHead);
+      if (order === "parallel") {
+        expect(await callRefused(client, "task_close", { ...closing(b), role: "worker" })).toContain("rebased onto");
+        expect(git(b.worktree, "rev-parse", "HEAD")).toBe(bHead);
+        expect(git(project, "rev-parse", "feat/discount")).toBe(aHead);
+        writeFileSync(checkFile, "");
+      }
+
+      const closed = await close(b);
+      expect(closed.fold).toMatchObject({ from: aHead, rebased: order === "parallel" });
+      expect(closed.callers).toEqual([expect.objectContaining({
+        symbol: "applyDiscount",
+        callers: [{ path: "cart.ts", tests: [] }, { path: "sibling.ts", tests: [] }],
+      })]);
+      const diff = await callJson(client, "code_graph_diff", { task_id: b.id, role: "reviewer" });
+      expect(diff.base.commit).toBe(aHead);
+      expect(diff.candidate.commit).toBe(closed.fold.to);
+      expect(diff.added.items).toEqual([]);
+      const explicit = await callJson(client, "code_graph_diff", { task_id: b.id, base, candidate: closed.fold.to, role: "reviewer" });
+      expect(explicit.added.items).toEqual([expect.objectContaining({ qualifiedName: "siblingTotal" })]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a missing graph leaves the close successful with a caller diagnostic", async () => {
+    const project = setUpProject("true", FILES);
+    const client = await connect(project);
+    try {
+      const issue = await callJson(client, "issue_create", { title: "Discount changes" });
+      await callJson(client, "feature_start", { name: "feat/discount" });
+      const task = await callJson(client, "task_start", {
+        issue_id: issue.id, kind: "code", intent: "Change discount", files: ["discount.ts"], criteria: ["SC1: changed"],
+      });
+      commitFile(task.worktree, "discount.ts", FILES["discount.ts"].replace("0.9", "0.8"), "change discount");
+      rmSync(graphDbPath(project));
+      const closed = await callJson(client, "task_close", { ...closing(task), role: "worker" });
+      expect(closed.brief.state).toBe("done");
+      expect(closed.callers).toBeNull();
+      expect(closed.notes).toEqual(expect.arrayContaining([expect.stringMatching(/could not tell.*graph/)]));
     } finally {
       await client.close();
     }

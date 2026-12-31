@@ -401,9 +401,6 @@ export class TaskService {
       return closeResult(store, context.projectDir, id, runs, { fold: null, push: null, cleanupProblems: [], ...findings });
     }
 
-    // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.
-    const findings = await closeFindings(store, task, head, dir, context.projectDir);
-
     // Fold: fast-forward the feature branch to the task's commit. When the feature moved past the task's
     // base, the task is rebased onto its tip first, so the checks run once, on the commit the fold adds.
     requireHeadAt(worktree, head);
@@ -417,6 +414,7 @@ export class TaskService {
       // it recorded the task closed. Only another task recording the commit makes it not the task's own.
       const runs = [await checkCommit(store, actor, task, head, commands, context)];
       if (store.listTasks().some((other) => other.id !== id && other.commitSha === head)) throw alreadyOnFeature();
+      const findings = await closeFindings(store, task, head, dir, context.projectDir, null);
       return this.finishFold(task, head, feature.name, runs, findings, spec);
     }
     let folded = head;
@@ -435,7 +433,9 @@ export class TaskService {
     }
 
     const fold: { undo?: () => void } = {};
+    let findings: CloseFindings;
     try {
+      findings = await closeFindings(store, task, folded, dir, context.projectDir, { from });
       store.transaction(() => {
         this.requireUnchanged(task);
         requireHeadAt(worktree, folded);

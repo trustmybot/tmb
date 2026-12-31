@@ -444,6 +444,28 @@ describe("code_graph_diff", () => {
     expect(added(answer)).toContain("addTax");
   });
 
+  test("a closed task uses its recorded fold range even after the feature advances", async () => {
+    const { taskId, taskCommit } = featureAndTask();
+    const originalBase = store.getTask(taskId)!.baseCommit!;
+    git(project, "checkout", "-q", "feat/tax");
+    const sibling = commit(project, { "src/pricing/sibling.ts": "export function addSibling() {}\n" }, "sibling");
+    git(project, "cherry-pick", taskCommit);
+    const folded = git(project, "rev-parse", "HEAD");
+    store.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: folded, foldedFrom: sibling });
+    commit(project, { "src/pricing/later.ts": "export function addLater() {}\n" }, "later");
+    git(project, "checkout", "-q", "main");
+
+    const implicit = await diff({ task_id: taskId });
+    expect(implicit.base.commit).toBe(sibling);
+    expect(implicit.candidate.commit).toBe(folded);
+    expect(added(implicit)).toEqual(["addTax"]);
+
+    const explicit = await diff({ task_id: taskId, base: `${originalBase}..${folded}` });
+    expect(explicit.base.commit).toBe(originalBase);
+    expect(explicit.candidate.commit).toBe(folded);
+    expect(added(explicit)).toEqual(["addSibling", "addTax"]);
+  });
+
   test("a base or candidate the caller gives wins over the view's", async () => {
     const { taskCommit } = featureAndTask();
     const tip = git(project, "rev-parse", "feat/tax");

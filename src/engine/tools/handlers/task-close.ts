@@ -16,6 +16,7 @@ import { type PushOutcome, undoRebase } from "./fold.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport } from "./main-folder.ts";
 import {
   CALLER_SYMBOLS_SHOWN,
+  type CallersReport,
   callersNotes,
   changelogUntouched,
   closeReportNotes,
@@ -126,7 +127,17 @@ export type TaskCloseResult = {
 };
 
 /** What a close found beyond its checks; it reports both and refuses neither. */
-export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "changelogUntouched" | "staleDocs" | "callers" | "mainFolder" | "notes">;
+type ImpactEvidence = {
+  from: string;
+  to: string;
+  status: "available" | "incomplete" | "unavailable";
+  callers?: SymbolCallers[];
+  gaps?: string[];
+};
+
+export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "changelogUntouched" | "staleDocs" | "callers" | "mainFolder" | "notes"> & {
+  impactEvidence?: ImpactEvidence;
+};
 
 function gitIn(worktree: string, args: readonly string[]): string {
   const result = runGit(worktree, args);
@@ -213,21 +224,32 @@ function filesOutsideSpec(task: Task, base: string, head: string, repoDir: strin
 }
 
 /**
- * What a close checks beyond the checks, on the task's own commit before any rebase: the files it
+ * What a close checks beyond the checks, on the range it integrates: the files it
  * touched outside its declared ones, a changelog it left untouched, the docs that still name a path it removed, the outside callers of the symbols it changed,
  * and the main folder against the task's start. None refuses: a task often has good reason to touch
  * one more file, and a clash with another task is found by git when the work is merged
  * (trustmybot/tmb#98). `repoDir` is the task's repo, `projectDir` the project whose record and graphs tmb keeps.
  */
-export async function closeFindings(store: Store, task: Task, head: string, repoDir: string, projectDir: string): Promise<CloseFindings> {
-  const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, task.baseCommit, head, repoDir);
+export async function closeFindings(
+  store: Store,
+  task: Task,
+  head: string,
+  repoDir: string,
+  projectDir: string,
+  integration?: { from: string } | null,
+): Promise<CloseFindings> {
+  const base = integration?.from ?? task.baseCommit;
+  const outsideSpec = base === null ? [] : filesOutsideSpec(task, base, head, repoDir);
   const graph: TestGraph = { projectDir, repo: repoOfRow(store, projectDir, task).name };
-  const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, repoDir, graph);
-  const stale = task.baseCommit === null ? [] : staleDocs(task, task.baseCommit, head);
-  const callers =
-    task.baseCommit === null
-      ? { callers: null, why: "the task records no base commit to compare its commit with", unread: [] }
-      : await downstreamCallers(store, task, task.baseCommit, head, projectDir);
+  const changelog = base === null ? false : changelogUntouched(task, base, head, repoDir, graph);
+  const stale = base === null ? [] : staleDocs(task, base, head);
+  const why = integration === null
+    ? "the task's earlier fold does not record its integration base"
+    : base === null ? "the task records no base commit to compare its commit with" : null;
+  const callers: CallersReport = why !== null || base === null
+    ? { callers: null, why, unread: [] }
+    : await downstreamCallers(store, task, base, head, projectDir, { requireBaseCommit: integration !== undefined });
+  const impactEvidence = task.kind === "code" && integration ? impactOfCallers(integration.from, head, callers) : undefined;
   const mainFolder = mainFolderReport(repoDir, task.mainSnapshot);
   const notes = [
     ...(outsideSpec.length === 0 ? [] : [`The commit changed files outside the task's declared files, for the planner or the reviewer to check: ${outsideSpec.join(", ")}.`]),
@@ -242,7 +264,19 @@ export async function closeFindings(store: Store, task: Task, head: string, repo
     callers: callers.callers?.slice(0, CALLER_SYMBOLS_SHOWN) ?? null,
     mainFolder,
     notes,
+    ...(impactEvidence === undefined ? {} : { impactEvidence }),
   };
+}
+
+function impactOfCallers(from: string, to: string, report: CallersReport): ImpactEvidence {
+  if (report.callers === null) return { from, to, status: "unavailable", gaps: [report.why ?? "the caller graph could not be read"] };
+  const callers = report.callers.slice(0, CALLER_SYMBOLS_SHOWN);
+  const gaps = [
+    ...(report.unread.length > 0 ? [`The graph does not read ${report.unread.length} changed files`] : []),
+    ...(report.callers.length > callers.length ? [`The report omits ${report.callers.length - callers.length} changed or removed symbols with callers`] : []),
+    ...(callers.some(({ moreCallers }) => moreCallers > 0) ? ["The report omits additional callers for some symbols"] : []),
+  ];
+  return { from, to, status: gaps.length > 0 ? "incomplete" : "available", callers, ...(gaps.length === 0 ? {} : { gaps }) };
 }
 
 /** Once the close is recorded: lets go of the main folder's copy. */
@@ -311,7 +345,8 @@ export function closeResult(
   rest: Pick<TaskCloseResult, "fold" | "push" | "cleanupProblems"> & Partial<Pick<TaskCloseResult, "cleanedUp">> & CloseFindings,
 ): TaskCloseResult {
   const last = runs[runs.length - 1]!;
-  return { brief: briefOf(store, requireTask(store, id), projectDir), checkRunId: last.id, checks: last.results, checkRunIds: runs.map((run) => run.id), cleanedUp: [], ...rest };
+  const { impactEvidence: _impactEvidence, ...outcome } = rest;
+  return { brief: briefOf(store, requireTask(store, id), projectDir), checkRunId: last.id, checks: last.results, checkRunIds: runs.map((run) => run.id), cleanedUp: [], ...outcome };
 }
 
 /** Every check a task's close runs; refuses when there is none, since a task never closes unchecked. */

@@ -6,7 +6,7 @@ import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
 import { isDocsFile, lacksBaseGraph, noGraph, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, notReadNote, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { changesAtClose, CLOSE_READ_MAX_OUTPUT_BYTES } from "./changed-files.ts";
@@ -225,7 +225,12 @@ export const CALLERS_READ_TOO_LONG = "the graph took too long";
  * The bound on the callers read, the opener of each graph view and the monotonic clock in
  * milliseconds (`performance.now` when left out), each of which a test may replace.
  */
-export type CallersReadOptions = { boundMs?: number; open?: typeof openView; now?: () => number };
+export type CallersReadOptions = {
+  boundMs?: number;
+  open?: typeof openView;
+  now?: () => number;
+  requireBaseCommit?: boolean;
+};
 
 /**
  * `work`'s result, or `onTimeout()`'s once `ms` pass first. The timer is cleared when `work`
@@ -260,7 +265,7 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
   const deadline = now() + boundMs;
   const read = { abandoned: false };
   const tooLate = () => read.abandoned || now() >= deadline;
-  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, tooLate), boundMs, () => {
+  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, tooLate, options.requireBaseCommit === true), boundMs, () => {
     read.abandoned = true;
     return { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   });
@@ -272,7 +277,7 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
  * opened late is closed by the finally blocks without being read, and the report is that the graph
  * took too long.
  */
-async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, tooLate: () => boolean): Promise<CallersReport> {
+async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, tooLate: () => boolean, requireBaseCommit: boolean): Promise<CallersReport> {
   const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
@@ -286,8 +291,9 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
     const atHead = await open(projectDir, store, { taskId: task.id });
     try {
       if (tooLate()) return abandoned;
-      // A layer left to a newer reader may be of another commit, whose spans the task's lines would not match.
-      if (atHead.freshness.newerReader !== null && atHead.freshness.task?.commit !== head) return { callers: null, why: atHead.freshness.newerReader, unread: [] };
+      if (atHead.freshness.task?.commit !== head) {
+        return { callers: null, why: atHead.freshness.newerReader ?? `the task's graph does not match the checked commit ${head}`, unread: [] };
+      }
       const feature = baseSide(store, task);
       const atBase = feature === null ? null : await open(projectDir, store, feature);
       try {
@@ -297,7 +303,16 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
         const found: SymbolCallers[] = [];
         const unread: string[] = [];
         let stopped = false;
+        let mismatch: string | null = null;
         const readAll = () => {
+          if (requireBaseCommit && layerRow(baseDb, baseLayer)?.commit_sha !== base) {
+            mismatch = atBase?.freshness.newerReader ?? `the graph does not match the integration base ${base}`;
+            return;
+          }
+          if (layerRow(atHead.db, atHead.layer)?.commit_sha !== head) {
+            mismatch = `the task's graph does not match the checked commit ${head}`;
+            return;
+          }
           for (const file of changed) {
             if (tooLate()) {
               stopped = true;
@@ -320,6 +335,7 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
         if (atBase === null) atHead.db.transaction(readAll).deferred();
         else atBase.db.transaction(() => atHead.db.transaction(readAll).deferred()).deferred();
         if (stopped || tooLate()) return abandoned;
+        if (mismatch !== null) return { callers: null, why: mismatch, unread: [] };
         if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
         return { callers: found, why: null, unread };
       } finally {

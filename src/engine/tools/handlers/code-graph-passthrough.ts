@@ -4,7 +4,7 @@
 // the graph brought forward first, its freshness, the issues on each symbol card, and the misses.
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { BASE_LAYER, GraphSession, graphDbPath, type JsonValue, PROGRAM_NAME, type Tool, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
-import { type Actor, isConsultant, type Store } from "../../record/index.ts";
+import { type Actor, DONE, IN_PROGRESS, isConsultant, type Store } from "../../record/index.ts";
 import { type GraphView, resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
@@ -165,13 +165,14 @@ const DIFF_TOOL = "code_graph_diff";
 /**
  * code_graph_diff's input with both sides filled from the view, so an agent never types a commit id:
  * with `feature`, where the branch leaves its base branch (the merge-base feature_brief reviews from)
- * against its tip; with `task_id`, the task's base commit against its commit. A base or candidate the
+ * against its tip; with `task_id`, the task's integrated range or its working range while open. A base or candidate the
  * caller gives wins. Both sides are always commits, so the diff never reads the main folder's working
  * tree or index: `cached`, and a side left open, are refused.
  */
 function diffSides(store: Store, view: GraphView, target: { task_id?: string; feature?: string }, input: Record<string, unknown>): Record<string, unknown> {
   if (input.cached !== undefined) throw new HandlerError("refused", `${DIFF_TOOL} compares two commits as tmb holds them, never the main folder's index; leave cached out and name feature, task_id, or base and candidate`);
-  const sides = viewSides(store, view, target);
+  const suppliedRange = typeof input.base === "string" && input.base.includes("..");
+  const sides = input.base !== undefined && (input.candidate !== undefined || suppliedRange) ? null : viewSides(store, view, target);
   const base = input.base ?? sides?.base;
   // "A..B" or "A...B" alone names both sides, as git diff reads it.
   const range = typeof base === "string" && base.includes("..");
@@ -182,7 +183,7 @@ function diffSides(store: Store, view: GraphView, target: { task_id?: string; fe
   return { ...input, base, ...(candidate === undefined ? {} : { candidate }) };
 }
 
-/** The two commits the view names: a feature branch's merge-base with its base branch and its tip, or a task's base commit and commit; null with neither named. */
+/** The two commits the view names: a feature branch's merge-base with its base branch and its tip, or a task's integrated or working range; null with neither named. */
 function viewSides(store: Store, view: GraphView, target: { task_id?: string; feature?: string }): { base: string; candidate: string } | null {
   if (target.feature !== undefined) {
     const feature = store.findFeature(target.feature);
@@ -195,8 +196,12 @@ function viewSides(store: Store, view: GraphView, target: { task_id?: string; fe
   if (task === null) throw new HandlerError("not_found", `no task ${target.task_id}`);
   // An open task's commit is its worktree's HEAD, as the view read it; one folded into a feature branch keeps the commit it closed on.
   const candidate = view.freshness.task?.commit ?? task.commitSha;
-  if (task.baseCommit === null || candidate === null) throw new HandlerError("refused", `task ${task.id} has no ${task.baseCommit === null ? "base commit" : "commit"} in the record; give base and candidate`);
-  return { base: task.baseCommit, candidate };
+  const fold = task.state === IN_PROGRESS || task.commitSha === null
+    ? undefined
+    : store.history(task.id).findLast(({ data }) => data.state === DONE && data.commit_sha === task.commitSha);
+  const base = typeof fold?.data.from === "string" ? fold.data.from : task.baseCommit;
+  if (base === null || candidate === null) throw new HandlerError("refused", `task ${task.id} has no ${base === null ? "base commit" : "commit"} in the record; give base and candidate`);
+  return { base, candidate };
 }
 
 /**
