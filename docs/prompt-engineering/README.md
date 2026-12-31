@@ -9,15 +9,15 @@ A rule goes deterministic whenever a check can decide it: a sequence, a default,
 
 ## Index
 
-Writing a prompt takes two steps: place it, then write it.
+The shipped [prompt engineering skill](../../prompts/skills/tmb-prompt-engineering/SKILL.md) is the agent's authoring workflow. The first two pages below are the human guide to placing and reviewing prompts.
 
 - [PROMPT_FILES.md](PROMPT_FILES.md) — Step 1, where a prompt goes and for whom: a flowchart that settles `prompts/roles/`, `prompts/skills/` or `prompts/rules/`, and when to split a file out.
-- [PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) — Step 2, the one guide for writing and reviewing tmb's prompts: roles, skills, rules, tool text, cases and grading. It is itself a skill: copied to a host's skill folder as `tmb-prompt-engineering/SKILL.md`, it works unchanged.
+- [PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) — Step 2, the human guide for writing and reviewing TMB prompts, with repository checks, examples and troubleshooting.
 
 The pages below are reference for the user: why and how tmb made its prompt decisions. Writing a prompt does not require them.
 
 - [PROMPT_RESEARCH.md](PROMPT_RESEARCH.md) — The research: each rule with its evidence tier and sources, popular advice without support, and the survey of prompt file types.
 - [DETERMINISTIC_LAYER.md](DETERMINISTIC_LAYER.md) — The deterministic layer: the six layers and what each guarantees, the boundary test, the coverage matrix, how to add a check, and the prompt cache zones.
 - [JUDGMENT_LAYER.md](JUDGMENT_LAYER.md) — Why prompts hold judgment and the recipe over tools, with golden excerpts from tmb's prompts and constructed bad ones.
-- [SKILLS_EVAL.md](SKILLS_EVAL.md) — How a skill made in a tmb project is evaluated: the sources tmb-skill-creator follows, what the `skill_eval` tool does for it, the cases, and the hosts covered.
+- [SKILLS_EVAL.md](SKILLS_EVAL.md) — How a skill made in a tmb project is evaluated: the `skill_eval` tool, case types and host support.
 - [MCP.md](MCP.md) — Why tools and skills are built as a pair: what each gives, where a need goes, what a tool owes a skill, and how to test the pair.

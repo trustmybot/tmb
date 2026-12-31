@@ -1,11 +1,6 @@
----
-name: tmb-prompt-engineering
-description: Writes and reviews TMB's shipped roles, rules, skills, tool descriptions and evaluation fixtures. Covers where an instruction belongs, what TMB validates and how to check prompt behavior.
----
-
 # Writing tmb's prompts
 
-Work in the tmb repo. Every path below is from the repo's top. Why each rule holds, and how strong its evidence is, is in `docs/prompt-engineering/PROMPT_RESEARCH.md`; you do not need it to follow these steps.
+Paths on this page are relative to the TMB repository. The [shipped prompt engineering skill](../../prompts/skills/tmb-prompt-engineering/SKILL.md) is the agent workflow. [Prompt research](PROMPT_RESEARCH.md) records the evidence and its limits.
 
 ## Steps
 
@@ -15,7 +10,7 @@ A tool does what code can decide. A prompt holds the rest: the judgment, and the
 
 1. **Strike the verb.** What is left is a fact about the world (a file exists, a role may call a tool, a value is X), or a judgment (is this good, what should I write). A fact goes to code.
 2. **Imagine the model dropping the line.** When nothing breaks in a way a check sees (a test fails, a tool refuses, a gate blocks), only prose guards the mistake: build the check.
-3. **Count the steps.** A model that follows each step with probability 0.9 finishes 5 steps 59% of the time. Fixed steps with no judgment between them become one tool, and the skill keeps one step that calls it by name.
+3. **Trace the sequence.** Put fixed steps with no judgment between them behind a tool. Keep the decision about when to call it in the prompt.
 
 | What the line does | Do |
 |---|---|
@@ -64,7 +59,7 @@ A role is measured with the rules that apply to it. The planner stays within 8,0
 
 **Portable format.** The [Agent Skills specification](https://agentskills.io/specification) defines `SKILL.md`: YAML frontmatter and a Markdown body. The required name is the folder name, 1–64 lowercase ASCII letters, digits or single hyphens, with no leading or trailing hyphen. The required description is 1–1,024 characters and explains what the skill does and when it applies. Optional fields are `license`, `compatibility` (1–500 characters), `metadata` (string keys and values) and experimental `allowed-tools` (a space-separated string).
 
-**TMB constraints.** Keep the main file at or below 500 lines. The repository checker validates YAML and field types, checks explicitly marked `Call MCP tool:` names and local file links, and applies the TMB frontmatter restriction on angle brackets. Its character-based token estimate is a warning. Shipped prompts use host-neutral instructions. For skills under this repository’s `prompts/skills/`, the checker also runs the built-in loader and requires its header values to match the YAML values. Use unquoted single-line values and indented plain-string metadata entries there. Portable project drafts can use YAML quoting and literal multiline descriptions. Register a new skill or reference in `src/engine/team/prompt-files.ts`. A role preloads a skill by naming it in the role header's `skills`. Project skill installation and evaluation have their own product checks. See the [authoring checks](../../prompts/skills/tmb-skill-creator/references/checklist.md#authoring-checks).
+**TMB constraints.** Keep the main file at or below 500 lines. The repository checker validates YAML and field types, checks explicitly marked `Call MCP tool:` names and local file links, and applies the TMB frontmatter restriction on angle brackets. Its character-based token estimate is a warning. Shipped prompts use host-neutral instructions. For skills under this repository’s `prompts/skills/`, the checker also runs the built-in loader and requires its header values to match the YAML values. Use unquoted single-line values and indented plain-string metadata entries there. Portable project drafts can use YAML quoting and literal multiline descriptions. Register a new skill or reference in `src/engine/team/prompt-files.ts`. A role preloads a skill by naming it in the role header's `skills`. Project skill installation and evaluation have their own product checks. See the [authoring checks](../../prompts/skills/tmb-prompt-engineering/references/skills.md#authoring-checks).
 
 **Writing advice.** Use language users recognize in the description. Add a distinction from a neighboring skill when the situations actually overlap. Start the body with the shortest reliable path. Link details from the point where they apply. Examples, output templates, ordered steps and troubleshooting help where they resolve a specific ambiguity. See [Agent Skills best practices](https://agentskills.io/skill-creation/best-practices) and the [Claude authoring guide](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices).
 
@@ -90,7 +85,7 @@ names the roles it reaches, among `planner`, `worker` and `reviewer`, and each o
 
 ### 7. Word every line
 
-Use the relevant checks for the change. For an audit, record findings and evidence with the [prompt audit procedure](../../prompts/skills/tmb-skill-creator/references/checklist.md#prompt-audit).
+Use the relevant checks for the change. For an audit, record findings and evidence with the [prompt audit procedure](../../prompts/skills/tmb-prompt-engineering/references/audit.md).
 
 | Id | Applies to | Check |
 |---|---|---|
@@ -136,7 +131,7 @@ Shipped skill tests live under `evals/`, outside the shipped prompt. Some skills
 | Should not load | `<skill>/skip-<n>` | It did not; the case names the neighbour skill the message belongs to |
 | Function | `<skill>/function` | It loaded and the check of the result held |
 
-Use realistic requests and observable outcomes. Retain agreed wording. Change fixtures when the scenario or expected behavior changes and record the reason. When a run is authorized and useful, `bun run test:prompts <skill>` runs the standalone cases. Its `--baseline` option can run the function case with the skill removed. These cases run before `dev` becomes an rc.
+Use realistic requests and observable outcomes. For changed judgment, compare the old and new prompts under matched conditions and keep selection separate from what the agent did after loading. Include a near miss and a check for unwanted actions. Retain agreed wording. Change fixtures when the scenario or expected behavior changes and record the reason. When a run is authorized and useful, `bun run test:prompts <skill>` runs the standalone cases. Its `--baseline` option can run the function case with the skill removed. These cases run before `dev` becomes an rc.
 
 Run skill-local cases with the planner's `skill_eval` tool. It compares runs with and without the skill in fresh copies of the project. See [skill evaluation](SKILLS_EVAL.md) for the supported hosts and what the scores mean.
 

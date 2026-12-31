@@ -66,7 +66,7 @@ Load for:
 - Settings unset or to change: tmb-onboarding.
 - tmb's own fault, or its feedback program at session start: tmb-feedback.
 - Areas or concepts to write or change: tmb-code-graph-knowledge.
-- A skill to write, install, test or improve: tmb-skill-creator.
+- Author or audit agent prompts, or install or evaluate a skill: tmb-prompt-engineering.
 - Several issues or streams at once: tmb-parallel-sessions.
 - A codebase to slim or tidy: tmb-code-cleanup.
 - A paper's claims to check: tmb-paper-review.

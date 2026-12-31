@@ -70,7 +70,7 @@ How large each file may be follows from how it loads:
 
 ## Auditing prompt changes
 
-For a full audit, reconcile the source files and references above with the loader's registered paths. For a pull request, inspect its changed prompts and any affected references or callers. Record file coverage and distinguish static checks from observed behavior. Use the [prompt audit procedure](../../prompts/skills/tmb-skill-creator/references/checklist.md#prompt-audit).
+For a full audit, reconcile the source files and references above with the loader's registered paths. For a pull request, inspect its changed prompts and any affected references or callers. Record file coverage and distinguish static checks from observed behavior. Use the [prompt audit procedure](../../prompts/skills/tmb-prompt-engineering/references/audit.md).
 
 ## Sources
 

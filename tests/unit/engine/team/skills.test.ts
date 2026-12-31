@@ -2,9 +2,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseSkillFolder, SKILLS, SUBAGENT_ROLES } from "../../../../src/engine/index.ts";
+import { parseSkillFolder, SKILLS, SUBAGENT_ROLES, subagentRolesOf } from "../../../../src/engine/index.ts";
 import { FORMER_SKILLS } from "../../../../src/engine/team/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -25,6 +26,7 @@ const SHIPPED = [
   "tmb-code-review",
   "tmb-parallel-sessions",
   "tmb-skill-creator",
+  "tmb-prompt-engineering",
   "tmb-doc-review",
   "tmb-system-review",
   "tmb-paper-review",
@@ -37,7 +39,7 @@ const SHIPPED = [
 
 describe("tmb's own skills", () => {
   test("the list holds each skill once, in the order tmb writes them", () => {
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-prompt-engineering", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
   });
 
   test("tmb-software-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
@@ -66,6 +68,30 @@ describe("tmb's own skills", () => {
     const text = (file: string) => readFileSync(path.join(SKILLS_DIR, skill.name, file), "utf8");
     expect(skill.references).toEqual(["references/code-review.md", "references/tests.md"].map((file) => ({ path: file, text: text(file) })));
     expect(SUBAGENT_ROLES.filter((role) => role.skills?.includes(skill.name))).toEqual([]);
+  });
+
+  test("prompt engineering ships the six references it links to and is available on demand", () => {
+    const skill = SKILLS.find(({ name }) => name === "tmb-prompt-engineering")!;
+    const routes = ["audit", "evaluation", "installation", "roles", "rules", "skills"].map((name) => `references/${name}.md`);
+    expect(skill.references).toEqual(routes.map((file) => ({
+      path: file,
+      text: readFileSync(path.join(SKILLS_DIR, skill.name, file), "utf8"),
+    })));
+    for (const route of routes) expect(skill.prompt).toContain(`](${route})`);
+    expect(SUBAGENT_ROLES.filter((role) => role.skills?.includes(skill.name))).toEqual([]);
+  });
+
+  test("a stored role naming the former skill loads the current name without changing the record", () => {
+    const project = openRecord();
+    try {
+      const prompt = "Read tmb-skill-creator/SKILL.md. Keep custom-tmb-skill-creator intact.";
+      project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
+      const role = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!;
+      expect(role.prompt).toContain("Read tmb-prompt-engineering/SKILL.md. Keep custom-tmb-skill-creator intact.");
+      expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
+    } finally {
+      project.close();
+    }
   });
 
   test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {

@@ -1,6 +1,6 @@
 # Evaluating a skill
 
-TMB can evaluate an Agent Skill with realistic requests and observable outcomes. The [shipped creator](../../prompts/skills/tmb-skill-creator/SKILL.md) gives the authoring routes, including static checks for edits that do not need an evaluation.
+TMB can evaluate an Agent Skill with realistic requests and observable outcomes. The [shipped prompt engineering skill](../../prompts/skills/tmb-prompt-engineering/SKILL.md) gives the authoring routes, including static checks for edits that do not need an evaluation.
 
 ## Sources
 
@@ -8,6 +8,7 @@ TMB can evaluate an Agent Skill with realistic requests and observable outcomes.
 |---|---|
 | [Agent Skills specification](https://agentskills.io/specification) | The portable skill folder and frontmatter fields. |
 | [Agent Skills best practices](https://agentskills.io/skill-creation/best-practices) and [Claude authoring guide](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) | Optional techniques for writing, testing and refining skills. |
+| [OpenAI's skill-evaluation walkthrough](https://developers.openai.com/blog/eval-skills) and [evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices) | Vendor guidance on writing observable criteria, testing selection and behavior, and comparing runs. |
 | TMB's evaluator and host adapter | The supported hosts, role permissions, fixture layout and execution behavior described below. |
 
 ## What the evaluator does
@@ -20,7 +21,7 @@ TMB can evaluate an Agent Skill with realistic requests and observable outcomes.
 | Running the cases | `skill_eval`: one `claude plugin eval` per case and arm, the two arms beside each other, each one case at a time, so each case's result is there as soon as it ends |
 | Both arms with tmb present: the skill, and the same plugin without it | `skill_eval`. `claude plugin eval`'s default baseline drops the whole plugin, tmb's server included, which would measure tmb rather than the skill |
 | Keeping the report local | `skill_eval` passes `--no-publish`; results go under `.tmb/skill-evals/<run>/`, never into the skill folder |
-| Writing the cases, reading the report, changing the skill | The agent, with tmb-skill-creator |
+| Writing the cases, reading the report, changing the skill | The agent, with tmb-prompt-engineering |
 
 The planner holds both tools (`skill.eval` in the [permission table](../architecture/PERMISSIONS.md)). A run takes minutes, so `skill_eval` starts it and returns a run id, and `skill_eval_report` reads it:
 
@@ -50,7 +51,7 @@ A skill's evaluation fixtures live in its `evals/` folder. The shipped prompt lo
 | Near-miss | It does not load on a request that shares its words but belongs to a neighbour skill |
 | Function | The graders observe the expected result. Compare the two arms to see what the skill adds. |
 
-Interpret results against the task's goals and inspect failures in both arms. Report scores only from completed cases and name the host, settings and coverage. Static checks support format and correctness claims. Use run evidence for claims about runtime behavior. The templates are in the skill's [`references/evaluation.md`](../../prompts/skills/tmb-skill-creator/references/evaluation.md).
+Interpret results against the task's goals and inspect failures in both arms. Report scores only from completed cases and name the host, settings and coverage. Static checks establish format and deterministic wiring. Compare old and new revisions under matched conditions, with skill selection and execution graded separately. Include a near miss and a check for unwanted edits or actions. For performance claims, report observed variation and limits of the sample. The templates are in the skill's [`references/evaluation.md`](../../prompts/skills/tmb-prompt-engineering/references/evaluation.md).
 
 Every [shipped skill](../../prompts/skills/) has an `evals/` folder with requests that should load the skill and similar requests that should leave it out. A case describes the expected result. Check the evaluation report to see whether it passed.
 
