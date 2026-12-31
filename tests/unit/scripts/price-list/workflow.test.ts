@@ -59,6 +59,14 @@ describe("the price-list workflow", () => {
     expect(last.run).toContain("exit 1");
   });
 
+  test("commits held.json with prices.json, in a red run too, before it looks for a change", () => {
+    const commit = steps.find((s) => s.name === "Commit and push when something changed")!;
+    expect(commit.if).toBeUndefined();
+    expect(commit.run).toContain("if [ -f held.json ]; then git add held.json; fi");
+    expect(commit.run!.indexOf("git add held.json")).toBeLessThan(commit.run!.indexOf("git diff --cached --quiet"));
+    expect(steps.indexOf(commit)).toBeLessThan(steps.length - 1);
+  });
+
   test("reads the archived pages before the sources, only when asked, and goes on when that fails", () => {
     expect(workflow.on.workflow_dispatch.inputs.history_since).toMatchObject({ type: "string", default: "" });
     const history = steps.find((s) => s.id === "history")!;

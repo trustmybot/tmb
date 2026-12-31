@@ -117,8 +117,9 @@ describe("anthropic's HTML table", () => {
     expect(parsed.skipped).toEqual([{ model: "Claude Haiku 5.5", reason: "a price for some prompt sizes only" }]);
   });
 
-  test("a comment joins the text around it, and an unclosed tag is no text", () => {
-    const parsed = parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace("<div>$4<", "<div>$<!-- a > b -->4<").replace("$20<!-- -->", "$20<!-- --><b $99"), ids);
+  test("a comment joins the text around it, and an unclosed tag throws", () => {
+    const parsed = parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace("<div>$4<", "<div>$<!-- a > b -->4<"), ids);
+    expect(() => parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace("$20<!-- -->", "$20<!-- --><b $99"), ids)).toThrow(/cannot tell where a tag ends/);
     expect(amount(parsed, { model: "claude-opus-5-6", kind: "input", tier: "standard" })).toBe(4);
     expect(amount(parsed, { model: "claude-opus-5-6", kind: "output", tier: "standard" })).toBe(20);
   });

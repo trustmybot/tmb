@@ -5,17 +5,19 @@
 // Each source is read on its own: one that cannot be read, or changes implausibly, changes nothing, prints
 // "<source>: <reason>" on stderr and makes the exit code 1, while the others are still written. --accept lets a named
 // source through the plausibility rules only. When only a few OpenRouter prices jump, the models they belong to are held
-// back instead: they get no row, each jump is named on stderr and the exit code is 1, while its other prices are
-// written. Nothing from a page is run or put in a command.
+// back instead: they get no row and each jump is named on stderr, while its other prices are written. A held
+// price makes the exit code 1 only when the run before did not hold it: held.json, beside the file, keeps the known ones.
+// Nothing from a page is run or put in a command.
 import { existsSync, readFileSync } from "node:fs";
 import { fetchArchived } from "./archive.ts";
 import { dayOf } from "./ecb.ts";
 import { emptyFile, parseFile, problems, readFile, serialize, writeAtomic } from "./file.ts";
+import { heldAfter, heldPath, readHeld, serializeHeld, type Held } from "./held.ts";
 import { HISTORY_VENDORS, historyRows } from "./history.ts";
 import { rowsToAdd } from "./merge.ts";
 import { ecbImplausible, vendorImplausible, type Jump } from "./plausibility.ts";
 import { SOURCE_NAMES, fetchText, readEcb, readVendor, sourceUrl, type Fetch, type SourceName } from "./sources.ts";
-import type { PriceFile } from "./types.ts";
+import { keyId, type PriceFile } from "./types.ts";
 
 export type Io = { fetchText: Fetch; fetchArchived: Fetch; now: () => Date; out: (line: string) => void; err: (line: string) => void };
 export const realIo: Io = { fetchText, fetchArchived: (url) => fetchArchived(url), now: () => new Date(), out: (l) => console.log(l), err: (l) => console.error(l) };
@@ -70,12 +72,13 @@ async function readAll(io: Io): Promise<Outcome[]> {
   );
 }
 
-/** A held price as stderr names it, with the cache lifetime and prompt sizes that tell it from the model's others. */
-function describeJump({ key, was, is, from }: Jump): string {
+/** The line stderr names a held price in, with the cache lifetime and prompt sizes that tell it from the model's others. */
+function describeJump({ key, was, is, from }: Jump, when: string): string {
   const ttl = key.cache_ttl ? ` ${key.cache_ttl}` : "";
   const over = key.prompt_over === null ? "" : `, prompt over ${key.prompt_over}`;
   const upTo = key.prompt_up_to === null ? "" : `, prompt up to ${key.prompt_up_to}`;
-  return `${key.model} ${key.kind}${ttl} (${key.tier}${over}${upTo}) ${was} -> ${is}${from ? ` from ${from}` : ""}`;
+  const price = `${key.model} ${key.kind}${ttl} (${key.tier}${over}${upTo}) ${was} -> ${is}${from ? ` from ${from}` : ""}`;
+  return `openrouter: held back ${price}, ${when}; nothing is written for this model: check the page, then run with --accept openrouter`;
 }
 
 /** The file after one source's read and the jumps whose models it holds back, or the reason it changes nothing. */
@@ -173,6 +176,15 @@ export async function main(argv: string[], io: Io = realIo): Promise<number> {
   }
   let failed = false;
   let anyRead = false;
+  const heldFile = heldPath(args.file);
+  let known: Held[] = [];
+  try {
+    known = readHeld(heldFile);
+  } catch (e) {
+    io.err(`${(e as Error).message}; no held price counts as known, and it is written anew`);
+    failed = true;
+  }
+  let held = known;
   for (const outcome of await readAll(io)) {
     let result: ReturnType<typeof apply>;
     try {
@@ -183,17 +195,24 @@ export async function main(argv: string[], io: Io = realIo): Promise<number> {
     if (typeof result === "string") {
       io.err(`${outcome.name}: ${result}`);
       failed = true;
+      if (outcome.name === "openrouter") for (const h of known) io.err(describeJump({ key: h, was: h.was, is: h.is }, `known since ${h.since.slice(0, 10)}, not read today`));
     } else {
       file = result.file;
       anyRead = true;
+      if (outcome.name !== "openrouter") continue; // the only source whose prices are held back one by one
+      held = heldAfter(known, result.held, now);
+      const knownSince = new Map(known.map((h) => [keyId(h), h.since.slice(0, 10)]));
       for (const jump of result.held) {
-        io.err(`${outcome.name}: held back ${describeJump(jump)}; nothing is written for this model: check the page, then run with --accept ${outcome.name}`);
-        failed = true;
+        const since = knownSince.get(keyId(jump.key));
+        io.err(describeJump(jump, since ? `known since ${since}` : `new on ${now.slice(0, 10)}`));
+        if (!since) failed = true;
       }
     }
   }
   const after = serialize(file);
   if (anyRead && after !== before) writeAtomic(args.file, after);
+  // After the price file: a run cut short between the two is red again, never silently green.
+  if (held.length > 0 || existsSync(heldFile)) writeAtomic(heldFile, serializeHeld(held));
   return failed ? 1 : 0;
 }
 
