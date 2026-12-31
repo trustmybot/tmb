@@ -12,7 +12,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search } from "../../../../src/engine/tools/handlers/operations.ts";
 import { runList } from "../../../../src/engine/tools/handlers/trail.ts";
-import { atV52, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
+import { atV52, besidesUsage, dbPath, EVENTS_SQL, expectOnlyRepoRequiredEvents, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNREAD_ATTRIBUTION, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 import { usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -80,7 +80,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(atV52("comment", oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null, ...UNREAD_ATTRIBUTION }))));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: "transcript" })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), model: null, runner: null, extension_id: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: "transcript" })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       // Version 32 names a discussion's search rows a comment.

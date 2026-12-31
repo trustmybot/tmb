@@ -5,7 +5,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { PLANNER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL, besidesConversations } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -30,7 +30,7 @@ test("a held request has no route after the upgrade, and a route kept later outl
   const [rows, before] = [peek(rowsOf), events()];
 
   const s = (store = openedStore(openStore(dbPath, { create: false })));
-  expect(peek(rowsOf)).toEqual(rows);
+  expect(peek(rowsOf)).toEqual({ ...rows, sessions: rows.sessions!.map(besidesUsage) });
   expect(events()).toEqual(before);
   expect(peek((held) => held.query("SELECT (SELECT count(*) FROM message_routes) AS routes, (SELECT user_version FROM pragma_user_version) AS version").get())).toEqual({ routes: 0, version: SCHEMA_VERSION });
 

@@ -191,8 +191,8 @@ describe("a detected value", () => {
     expect(sessionOf(claudeCode).billing).toBe("api");
     const task = openTask();
     startWorker(claudeCode, task);
-    stopWorker(claudeCode, sessionFile(reply), sessionFile(route("login")), "one-agent");
-    withStore((store) => store.prices.addPrices({ prices: [PRICE, { ...PRICE, kind: "output" }], days: [] }));
+    stopWorker(claudeCode, sessionFile({ ...reply, message: { ...reply.message, id: "m2" } }), sessionFile(route("login")), "one-agent");
+    withStore((store) => store.prices.addPrices({ prices: [PRICE, { ...PRICE, kind: "output" }], days: [] }, store.modelRequests.modelsByProvider()));
     expect([runOf(task).amount?.missing, runOf(task).amountSource, sessionOf(claudeCode).amountSource]).toEqual([[], "estimate", "computed"]);
     stopWorker(claudeCode, sessionFile(reply), sessionFile(route("key")), "one-agent");
     expect(runOf(task).amountSource).toBe("computed");

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
+import { usageOf } from "../../../src/engine/record/index.ts";
 import { newId } from "../../../src/engine/platform/index.ts";
 import type { ComparedMeasure, Intent, InsightChecks, InsightCompare, InsightExplore, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTokens } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
@@ -728,7 +729,7 @@ describe("an empty record", () => {
 });
 
 describe("conversation attribution", () => {
-  test("legacy balances and observed increments reconcile with runs without changing run measures", async () => {
+  test("a session used on several days shows on each what it used there, and adds up with the runs without changing their measures", async () => {
     const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-insights-sessions-")));
     let server: RunningDashboard | undefined;
     try {
@@ -736,20 +737,22 @@ describe("conversation attribution", () => {
       const opened = openProjectStore(folder, { create: true });
       if (!opened.ok) throw opened.error;
       const store = opened.store;
-      let session: string;
       try {
         const open = () => store.openSession({ host: "test", hostSessionId: "planner", role: "planner" });
-        session = store.backdated(at(40, "10:00"), open);
-        const legacy = new Database(projectDbPath(folder));
+        const session = store.backdated(at(40, "10:00"), open);
+        const started = new Database(projectDbPath(folder));
         try {
-          legacy.query("UPDATE sessions SET cost = ?, started_at = ?, provider = 'firstParty' WHERE id = ?").run(JSON.stringify([opus(10, 2, 3, 4)]), at(40, "10:00"), session);
+          started.query("UPDATE sessions SET started_at = ?, provider = 'firstParty' WHERE id = ?").run(at(40, "10:00"), session);
         } finally {
-          legacy.close();
+          started.close();
         }
-        store.backdated(at(2, "10:00"), open);
-        store.backdated(at(2, "10:01"), () => store.endSession("test", "planner", [opus(20, 4, 6, 8)]));
-        store.backdated(at(1, "10:00"), open);
-        store.backdated(at(1, "10:01"), () => store.endSession("test", "planner", [opus(30, 6, 9, 12)]));
+        // A reading holds the whole transcript so far: one request a day, each of the same tokens.
+        const { model, ...tokens } = opus(10, 2, 3, 4);
+        const requests = [40, 2, 1].map((day) => ({ id: `m${day}`, model, last: at(day, "10:00"), request: { firstUsedAt: at(day, "10:00"), tier: null, region: null, promptOver: null, promptUpTo: null, ...tokens } }));
+        for (const read of [1, 2, 3]) {
+          store.backdated(at([40, 2, 1][read - 1]!, "10:00"), open);
+          store.endSession("test", "planner", usageOf(requests.slice(0, read)), false, { requests: requests.slice(0, read) });
+        }
         store.backdated(at(1, "11:00"), () => store.openSession({ host: "test", hostSessionId: "unknown", role: "worker" }));
         const run = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:00") });
         store.endRun(WORKER, run, { endedAt: at(1, "12:01"), outcome: "finished", model: "opus", cost: [opus(5, 0, 0, 0)] });

@@ -28,12 +28,6 @@ export type NewModelBuild = { modelId: string } & Partial<ModelBuildDetails>;
 
 const isModelId = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value !== SYNTHETIC_MODEL && value !== UNKNOWN_MODEL;
 
-/** The model IDs an event's data names: its model, and each entry of its cost, a list or the one flat object of the plugin migration. */
-function modelIdsIn({ model, cost }: Record<string, unknown>): string[] {
-  const usages = (Array.isArray(cost) ? cost : [cost]) as ({ model?: unknown } | null | undefined)[];
-  return [...new Set([model, ...usages.map((usage) => usage?.model)].filter(isModelId))];
-}
-
 /** Adds a row for each of `ids` that is a model ID and has none. */
 export function addModels(db: Database, ids: readonly string[]): void {
   const add = db.query("INSERT INTO models (id, family, model, version) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING");
@@ -43,9 +37,9 @@ export function addModels(db: Database, ids: readonly string[]): void {
   }
 }
 
-/** Adds a row for each model ID a run's or a session's event names first, in the event's own transaction. */
+/** Adds a row for the model ID a run's event names first, in the event's own transaction. */
 export function addModelsNamedBy(db: Database, event: StoredEvent): void {
-  if (event.recordKind === "run" || event.recordKind === "session") addModels(db, modelIdsIn(event.data));
+  if (event.recordKind === "run" && isModelId(event.data.model)) addModels(db, [event.data.model]);
 }
 
 const BUILD_COLUMNS: Record<string, keyof ModelBuildDetails> = {

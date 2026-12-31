@@ -1,7 +1,7 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
 import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
-import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
+import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -103,8 +103,7 @@ function stallViews(store: Store, runs: readonly Run[], context: OperationContex
 }
 
 function runView(store: Store, run: Run, tmbCommand?: readonly string[]): RunView {
-  // A run `tmb migrate` brought over from the old plugin holds a flat cost, not the array the type claims.
-  const cost = runCostOf(run.cost);
+  const { cost } = run;
   const question = store.questions.ofRun(run.id);
   return {
     id: run.id,

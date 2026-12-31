@@ -11,6 +11,7 @@ import { type Actor, openProjectStore, projectDbPath, writeSetting } from "../..
 import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightTokens, Row } from "../../../src/dashboard/web/api/index.ts";
 import { parseFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -50,7 +51,8 @@ beforeAll(async () => {
     const session = (hostSessionId: string, daysAgo: number, cost: ReturnType<typeof usage>[] | null, options: { role?: string; endedDaysAgo?: number } = {}) => {
       const id = store.backdated(noon(daysAgo), () => store.openSession({ host: "claude-code", hostSessionId, role: options.role ?? "planner" }));
       const { endedDaysAgo } = options;
-      if (endedDaysAgo !== undefined) store.backdated(noon(endedDaysAgo), () => store.endSession("claude-code", hostSessionId, cost));
+      // It used all its tokens on the day it ended.
+      if (endedDaysAgo !== undefined) store.backdated(noon(endedDaysAgo), () => store.endSession("claude-code", hostSessionId, cost && cost.map((used) => ({ ...used, firstUsedAt: noon(endedDaysAgo), lastUsedAt: noon(endedDaysAgo) }))));
       times.push([noon(daysAgo), options.endedDaysAgo === undefined ? null : noon(options.endedDaysAgo), id]);
       return id;
     };
@@ -66,7 +68,7 @@ beforeAll(async () => {
 
     const run = (actor: Actor, role: string, cost: ReturnType<typeof usage>[] | null) => {
       const id = store.appendRun({ ...actor, session: long } as Actor, { role, taskId, startedAt: noon(1), effort: "high" });
-      store.endRun(actor, id, { endedAt: new Date(Date.parse(noon(1)) + 60_000).toISOString(), outcome: "finished", model: "opus", cost, usage: { usageSource: "transcript", toolCalls: 2, tools: { Read: { calls: 2, resultChars: 1 } } } });
+      store.endRun(actor, id, { endedAt: new Date(Date.parse(noon(1)) + 60_000).toISOString(), outcome: "finished", model: "opus", cost, usage: { usageSource: cost === null ? "not_measured" : "transcript", toolCalls: 2, tools: { Read: { calls: 2, resultChars: 1 } } } });
     };
     run(WORKER, "worker", [usage("opus", 100, 50, 300, 10)]);
     run(REVIEWER, "reviewer", [usage("sonnet", 20, 4, 30, 1)]);
@@ -117,7 +119,7 @@ describe("with no repo filter", () => {
     expect(tokens).toMatchObject({ runs: 3, notMeasured: 1, conversations: 2, conversationsNotMeasured: 3, conversationsLeftOut: [] });
   });
 
-  test("a session's usage is in the bucket it was observed in, not the one it started in, and the synthetic entry is no model", async () => {
+  test("a session's usage is in the bucket it was used in, not the one it started in, and the synthetic entry is no model", async () => {
     const { buckets } = await read<InsightTokens>("tokens?days=7");
     const on = (daysAgo: number) => buckets.find((b) => b.from === dayBack(daysAgo))!;
     expect(on(2)).toMatchObject({ runs: 0, conversations: 1, models: [], mainModels: [{ role: "planner", model: "haiku", output: 7, conversations: 1 }, { role: "planner", model: "opus", output: 1000, conversations: 1 }] });
@@ -333,8 +335,8 @@ describe("a conversation of several sessions", () => {
       const hostSessionId = `session-${(made += 1)}`;
       const id = record.store.backdated(at, () => record.store.openSession({ host: "claude-code", hostSessionId, role }));
       record.store.backdated(at, () => record.store.endSession("claude-code", hostSessionId, output === undefined ? null : [usage(MODELS[model], 0, output, 0, 0)]));
-      const amount = price === undefined ? null : JSON.stringify({ lines: [{ model: MODELS[model], day, currency: "USD", low: price, high: price, prices: [1] }], missing: [] });
-      db.query("UPDATE sessions SET started_at = ?, ended_at = ?, amount = ?, billing = 'api' WHERE id = ?").run(at, at, amount, id);
+      db.query("UPDATE sessions SET started_at = ?, ended_at = ?, billing = 'api' WHERE id = ?").run(at, at, id);
+      if (price !== undefined) giveAmount(db, { of: "session", id }, { lines: [{ model: MODELS[model], day, currency: "USD", low: price, high: price, prices: [] }], missing: [] });
       return id;
     };
     const joined = Object.values(CONVERSATIONS).map((sessions) => sessions.map(session));

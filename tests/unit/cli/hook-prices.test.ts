@@ -192,5 +192,5 @@ test("a role start starts one copy once its host's report is stored, and its res
   expect(await roleStart("c")).toEqual({ ...result, spawned: [] });
   copiedMinutesAgo();
   expect(await roleStart("c")).toEqual({ ...result, spawned: [COPY] });
-  expect(record.store.prices.modelsByProvider()).toContainEqual({ provider: "anthropic", models: ["b", "c"] });
+  expect(record.store.modelRequests.modelsByProvider()).toContainEqual({ provider: "anthropic", models: ["b", "c"] });
 });

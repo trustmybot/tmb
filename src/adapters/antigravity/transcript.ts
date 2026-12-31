@@ -74,15 +74,6 @@ export function usageOfTranscript(transcript: string): ModelUsage[] | null {
   return usageOf(requestsOf(transcript, ""));
 }
 
-/** The model responses in the transcript at `file`; none when it cannot be read. */
-export function requestsOfTranscriptFile(file: string): ModelRequest[] {
-  try {
-    return requestsOf(readFileSync(file, "utf8"), conversationAt(file));
-  } catch {
-    return [];
-  }
-}
-
 /** The `type` of the step that holds one tool call's result. */
 const RESULT_STEP = "GENERIC";
 

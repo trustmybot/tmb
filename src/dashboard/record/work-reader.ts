@@ -3,15 +3,14 @@ import {
   type Actor,
   DONE,
   HUMAN,
+  NOT_MEASURED,
   PANEL_REPORT,
   type Settings,
   type ModelUsage,
   type PriceRow,
   PLANNER_ROLE,
   RENAMED_STATES,
-  runCostOf,
   tasksOfBranchReviews,
-  type UsageSource,
   ABANDONED,
   REVIEWER,
   SYNTHETIC_MODEL,
@@ -101,7 +100,7 @@ export const RUN_CONVERSATION_SESSION = `(SELECT CASE WHEN own.conversation_id I
 export const RUN_TASK_MAKER = "COALESCE(t.created_by, vt.created_by) AS task_created_by";
 export const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name, ${RUN_ISSUE_COLUMNS},
-  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.billing, r.provider, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.role, r.started_at, r.ended_at, r.outcome, r.billing, r.provider, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
   r.session_id, r.created_by, r.created_at, ${RUN_TASK_MAKER}${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 export const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
@@ -112,7 +111,7 @@ export const GATE_ACTOR_RUN = "(SELECT own.id FROM runs own WHERE own.id = g.run
 
 /** The runs each task's totals add up, once each: the agent runs on it, the runs that reviewed it, those of every panel report of its feature branch, and those of ?2, pairs of a task and the run of a branch review that covered it. */
 const TASK_RUNS_SQL = `
-SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount, r.billing FROM (
+SELECT u.task_id, r.id, r.usage_source, r.billing FROM (
   SELECT task_id, id AS run_id FROM runs
   UNION SELECT task_id, run_id FROM reviews
   UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id AND v.verdict = '${PANEL_REPORT}'
@@ -140,44 +139,26 @@ export function tokensOf(cost: ModelUsage[] | null): Tokens | null {
   return total;
 }
 
-const NOT_MEASURED: UsageSource = "not_measured";
-
-/** A run's or session's cost when its usage was measured, without the synthetic entry; null when no model's cost was recorded or its usage source says it was not measured. */
+/** The cost of a run or a session, as RecordReader.withUsage gives it, when its usage was measured, without the synthetic entry; null when no model's cost was recorded or its usage source says it was not measured. */
 export function measuredCost(run: Row): ModelUsage[] | null {
   if (run.usage_source === NOT_MEASURED) return null;
-  const cost = runCostOf(run.cost)?.filter((usage) => usage.model !== SYNTHETIC_MODEL) ?? [];
+  const cost = (run.cost as ModelUsage[] | null)?.filter((usage) => usage.model !== SYNTHETIC_MODEL) ?? [];
   return cost.length === 0 ? null : cost;
 }
 
-/** The kinds in the order the pages list them, each under the key a per-model cost and the plugin's flat cost give it. */
+/** The kinds in the order the pages list them. */
 const TOKEN_KINDS = [
-  { kind: "input", keys: ["inputTokens", "tokens_in"] },
-  { kind: "output", keys: ["outputTokens", "tokens_out"] },
-  { kind: "cache read", keys: ["cacheReadTokens", "cache_read_tokens"] },
-  { kind: "cache write", keys: ["cacheWriteTokens", "cache_creation_tokens"] },
-];
+  ["input", "inputTokens"],
+  ["output", "outputTokens"],
+  ["cache read", "cacheReadTokens"],
+  ["cache write", "cacheWriteTokens"],
+] as const;
 
-/** The kind a cost's key counts, null for a key that counts no kind, such as a sum of them all. */
-function tokenKindOf(key: string): string | null {
-  const known = TOKEN_KINDS.find(({ keys }) => keys.includes(key));
-  if (known !== undefined) return known.kind;
-  const other = /^(.+?)_?tokens$/i.exec(key)?.[1]?.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase();
-  return other === undefined || other === "total" ? null : other;
-}
-
-/** A run's tokens by the kinds its stored cost names, summed over its models; null when it was not measured. */
+/** A run's tokens by kind, summed over its models; null when it was not measured. */
 export function usageOf(run: Row): TokenUsage | null {
-  if (measuredCost(run) === null) return null;
-  const stored: unknown = typeof run.cost === "string" ? JSON.parse(run.cost) : run.cost;
-  const held = new Map<string, number>();
-  for (const entry of (Array.isArray(stored) ? stored : [stored]) as Row[]) {
-    for (const [key, count] of Object.entries(entry)) {
-      const kind = tokenKindOf(key);
-      if (kind !== null && typeof count === "number") held.set(kind, (held.get(kind) ?? 0) + count);
-    }
-  }
-  const known = TOKEN_KINDS.map(({ kind }) => kind).filter((kind) => held.has(kind));
-  const kinds = [...new Set([...known, ...held.keys()])].map((kind) => ({ kind, tokens: held.get(kind)! }));
+  const cost = measuredCost(run);
+  if (cost === null) return null;
+  const kinds = TOKEN_KINDS.map(([kind, key]) => ({ kind, tokens: cost.reduce((sum, usage) => sum + usage[key], 0) }));
   return { total: kinds.reduce((sum, { tokens }) => sum + tokens, 0), kinds };
 }
 
@@ -188,10 +169,7 @@ function tokenTotalOf(runs: Row[]): TaskTokenTotal {
 
 export const usageOfRuns = (runs: Row[]): TasksUsage => ({ tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map(runAmount)) });
 
-/**
- * Sums stored costs per model, in TypeScript over runCostOf so the v25 shape and the plugin's flat
- * one both count. Each model once, by name.
- */
+/** Sums costs per model: each model once, by name. */
 export class TokensPerModel {
   private readonly byModel = new Map<string, ModelTokens>();
 
@@ -208,18 +186,17 @@ export class TokensPerModel {
   }
 }
 
-export const storedAmount = (row: Row): BilledAmount | null => billedAmountOf(row as AmountRow);
+/** What a run or a session was priced at, as RecordReader.withUsage gives it. */
+export const billedAmount = (row: Row): BilledAmount | null => billedAmountOf(row as AmountRow);
 /** What a run was priced at, whichever models it used. */
-export const runAmount = (run: Row): HeldAmount => heldAmountOf(storedAmount(run));
+export const runAmount = (run: Row): HeldAmount => heldAmountOf(billedAmount(run));
 
-export const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row => {
+const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row => {
   const out = shape(names, r);
   out.planners = plannersOfRun(names, r.session_id, task_created_by);
   out.author_session = plannerSessionOfRun(names, r.role, r.session_id);
   Object.assign(out, runRanOn(r as RanOnRow));
-  const cost = runCostOf(r.cost);
-  out.cost = cost;
-  out.tokens = tokensOf(cost);
+  out.tokens = tokensOf(r.cost as ModelUsage[] | null);
   out.usage = usageOf(r);
   return out;
 };
@@ -298,13 +275,18 @@ export class WorkReader {
   /** The runs behind each task given, those of the branch reviews that covered it included: a run that served several has a row for each. */
   runsBehind(tasks: Row[], branchReviews: BranchReviewsOfTasks): Row[] {
     const reviewerRuns = tasks.flatMap((task) => (branchReviews.get(String(task.id)) ?? []).map((review) => [task.id, review.runId]));
-    return this.reader.all(TASK_RUNS_SQL, JSON.stringify(tasks.map((task) => task.id)), JSON.stringify(reviewerRuns));
+    return this.reader.withUsage(this.reader.all(TASK_RUNS_SQL, JSON.stringify(tasks.map((task) => task.id)), JSON.stringify(reviewerRuns)));
   }
 
   /** The tasks given, each with the tokens and the amount of its runs. */
   withTotals(tasks: Row[], branchReviews: BranchReviewsOfTasks): Row[] {
     const runsOf = Map.groupBy(this.runsBehind(tasks, branchReviews), (run) => run.task_id);
     return tasks.map((task) => ({ ...task, ...usageOfRuns(runsOf.get(task.id) ?? []) }));
+  }
+
+  /** The rows of RUN_SQL as the pages show them, with what each run used and its amount. */
+  shownRuns(rows: Row[], names = new NamedSessions(this.reader.store)): Row[] {
+    return this.withAmounts(this.reader.withUsage(rows).map(runRow(names)));
   }
 
   /** The runs given, each with its amount as the pages show it in place of the columns it is read from. */
@@ -316,7 +298,7 @@ export class WorkReader {
     });
   }
 
-  /** Reads stored amounts as the pages show them, the same prices read once. */
+  /** Reads amounts as the pages show them, the same prices read once. */
   private amountReader(): (run: Row) => ShownAmount | null {
     const held = new Map<string, PriceRow[]>();
     const once = (key: unknown, read: () => PriceRow[]): PriceRow[] => {
@@ -406,7 +388,7 @@ export class WorkReader {
 
   /** The newest `limit` of the runs that meet the conditions, every run without any. */
   newestRuns(limit: number, repo?: string, kept: { conditions: string[]; params: string[] } = { conditions: [], params: [] }): Row[] {
-    return this.withAmounts(this.reader.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit).map(runRow(new NamedSessions(this.reader.store))));
+    return this.shownRuns(this.reader.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit));
   }
 
   /** The done tasks, each with when it was last marked done, null when no event tells. */

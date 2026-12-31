@@ -18,7 +18,7 @@ import { NamedSessions } from "./named-sessions.ts";
 import { ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { deliveryOf } from "./deliveries.ts";
 import { CHOSEN_REPO, FEATURE_IN_REPO, ISSUE_IN_REPO, PROJECT_FOLDER, type RecordReader, TASK_IN_REPO } from "./record-reader.ts";
-import { plannerSessionOfRun, RUN_FROM, RUN_IN_REPO, RUN_ISSUE_COLUMNS, RUN_SQL, runRow, withPullRequests, type WorkReader } from "./work-reader.ts";
+import { plannerSessionOfRun, RUN_FROM, RUN_IN_REPO, RUN_ISSUE_COLUMNS, RUN_SQL, withPullRequests, type WorkReader } from "./work-reader.ts";
 
 const RECENT_RUNS = 10;
 /** The most runs the Overview's Live activity card lists: the running ones first, then the newest ended. */
@@ -148,8 +148,7 @@ export class AttentionQueries {
   liveActivity(repo?: string, limit: number = LIVE_ACTIVITY_ROWS): ActivityRun[] {
     const running = this.reader.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC LIMIT ?", limit);
     const ended = running.length < limit ? this.reader.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NOT NULL"], "ORDER BY r.ended_at DESC, r.id DESC LIMIT ?", limit - running.length) : [];
-    const shaped = runRow(new NamedSessions(this.reader.store));
-    return this.work.withDeliveries(this.work.withAmounts([...running.map((r) => ({ ...shaped(r), running: true })), ...ended.map((r) => ({ ...shaped(r), running: false }))]));
+    return this.work.withDeliveries(this.work.shownRuns([...running, ...ended]).map((run) => ({ ...run, running: run.ended_at === null })));
   }
 
   /**

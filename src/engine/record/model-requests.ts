@@ -1,10 +1,10 @@
 // The requests models answered, each held once under its host's id, and the usage and amounts they add up to. Like `prices` they are not
 // folded from events: writing one makes no event and a rebuild leaves them alone (upgrade-model-requests.ts says why).
-import { DAY_MS } from "../platform/index.ts";
+import { DAY_MS, MINUTE_MS } from "../platform/index.ts";
 import { type Amount, amountOfAll, type PriceRow } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import { addModels } from "./models.ts";
-import type { PriceRepository } from "./prices.ts";
+import type { PriceRepository, UsedModels } from "./prices.ts";
 import { packedRequestId, requestIdOf } from "./request-ids.ts";
 import { agentIdsOf, isInside } from "./run-agents.ts";
 import type { ModelUsage, UsagePart } from "./usage.ts";
@@ -19,8 +19,7 @@ export type RequestConditions = { host: string; provider: string | null; billing
 /**
  * A request to record. `transcript` is set where the host's id is unique only within that transcript. `isTotal` marks tokens of a reading
  * that its host counts beyond the requests it names: they are part of the reading like a request, and no total carried over.
- * `agentId` is the host's own id for the agent that made it, when that is one started inside the run and not the run's own: the run's
- * `cost` leaves its tokens out.
+ * `agentId` is the host's own id for the agent that made it, when that is one started inside the run and not the run's own.
  */
 export type NewModelRequest = ModelRequest & { transcript?: string | null; isTotal?: boolean; agentId?: string };
 /**
@@ -35,9 +34,15 @@ type TokenRow = { input: number; output: number; cache_read: number; cache_write
 type TimeRow = { first_at: number | null; last_at: number | null };
 type SharedRow = { host: string; model: string; provider: string | null; billing: Billing | null; tier: string | null; region: string | null; prompt_over: number | null; prompt_up_to: number | null; agent_id: string | null };
 type RequestRow = TokenRow & TimeRow & SharedRow;
-type SumRow = RequestRow & { owner: string; is_unsplit: number };
+type SumRow = RequestRow & { owner: string; is_unsplit: number; place: number | null };
 type HeldRow = RequestRow & { group_id: number; run_id: string | null; session_id: string | null };
 type TotalRow = TokenRow & { source_id: number; request_id: string; group_id: number; last_at: number | null; model: string };
+/** What an owner used, per model, and what that comes to at the prices held now; the amount is null when the prices cannot be read. */
+export type Measure = { cost: ModelUsage[]; amount: Amount | null };
+/** What an owner used in one local day or hour, which began at `at`; null for tokens whose time nobody knows. */
+export type PlacedMeasure = Measure & { at: string | null };
+/** The local days or hours, `tzOffset` minutes east of UTC, to place usage in, and the span of time asked for: tokens of no known time are in any. */
+export type Places = { unit: "day" | "hour"; tzOffset: number; from: string; to: string };
 /** A request of a reading with the row it would be. */
 type ReadRow = { request: NewModelRequest; row: RequestRow };
 
@@ -87,23 +92,52 @@ function requestsSql(column: string): string {
     WHERE g.${column} = ? ORDER BY coalesce(r.first_at, r.last_at), r.source_id, r.request_id`;
 }
 
+/** When a row's tokens were used; an unsplit total names only its first time, and none when it has none. */
+const USED_AT_SQL = "coalesce(r.first_at, CASE WHEN r.total IS NOT 'unsplit' THEN r.last_at END)";
+
 /**
  * One row per group and UTC day of these runs' (?1) and sessions' (?2) requests. The rule that sums requests gives the same usage for
  * these sums as for the requests: it adds the counts of a group's day and takes the earliest and the latest time. A request with no
- * token is summed apart, as the rule leaves its time out of the parts, and so is an unsplit total, whose time names no day.
+ * token is summed apart, as the rule leaves its time out of the parts, and so is an unsplit total, whose time names no day. With
+ * `isPlaced`, there is also one per place, the local day or hour of ?4 ms at the offset ?3, for those from ?5 up to, not at, ?6.
  */
-const SUMS_SQL = `WITH asked AS (
+const sumsSql = (isPlaced: boolean): string => `WITH asked AS (
     SELECT * FROM usage_groups WHERE run_id IN (SELECT value FROM json_each(?1))
     UNION ALL SELECT * FROM usage_groups WHERE session_id IN (SELECT value FROM json_each(?2))
   )
   SELECT coalesce(g.run_id, g.session_id) AS owner, ${SHARED_SQL}, min(r.first_at) AS first_at, max(r.last_at) AS last_at,
     sum(r.input_tokens) AS input, sum(r.output_tokens) AS output, sum(r.cache_read_tokens) AS cache_read, sum(r.cache_write_tokens) AS cache_write,
-    sum(r.cache_write_5m_tokens) AS cache_write_5m, sum(r.cache_write_1h_tokens) AS cache_write_1h, r.total IS 'unsplit' AS is_unsplit
+    sum(r.cache_write_5m_tokens) AS cache_write_5m, sum(r.cache_write_1h_tokens) AS cache_write_1h, r.total IS 'unsplit' AS is_unsplit,
+    ${isPlaced ? `(${USED_AT_SQL} + ?3) / ?4` : "NULL"} AS place
   FROM asked g JOIN model_requests r ON r.group_id = g.id
-  GROUP BY g.id, r.first_at / ${DAY_MS}, r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens = 0, is_unsplit`;
+  ${isPlaced ? `WHERE ${USED_AT_SQL} IS NULL OR (${USED_AT_SQL} >= ?5 AND ${USED_AT_SQL} < ?6)` : ""}
+  GROUP BY g.id, r.first_at / ${DAY_MS}, r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens = 0, is_unsplit${isPlaced ? ", place" : ""}`;
+const SUMS_SQL = sumsSql(false);
+const PLACED_SUMS_SQL = sumsSql(true);
+
+/** The models whose tokens have a day, so that a price may apply, by who served them. */
+const PRICED_MODELS_SQL = `SELECT DISTINCT g.provider, g.model FROM usage_groups g WHERE EXISTS (
+    SELECT 1 FROM model_requests r WHERE r.group_id = g.id AND r.first_at IS NOT NULL AND r.total IS NOT 'unsplit'
+      AND r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens > 0
+  ) ORDER BY g.model`;
 
 const OWNERS_SQL = `SELECT DISTINCT g.run_id, g.session_id FROM model_requests r JOIN usage_groups g ON g.id = r.group_id
   WHERE coalesce(r.first_at, r.last_at) < ? AND coalesce(r.last_at, r.first_at) >= ? ORDER BY g.run_id, g.session_id`;
+
+type PriceReader = (models: readonly string[], provider: string | null) => PriceRow[];
+
+/**
+ * What these sums come to at the prices held now, each day's at the price in force then; null for none. What names no day is priced
+ * apart from the rest, so that it takes no price from the days that are known.
+ */
+function amountOfSums(sums: readonly SumRow[], pricesOf: PriceReader): Amount | null {
+  const served = Map.groupBy(sums, ({ provider, is_unsplit }) => JSON.stringify([provider, is_unsplit]));
+  return amountOfAll([...served.values()].map((rows) => {
+    const { provider } = rows[0]!;
+    const cost = usageOf(rows.map(toSummed))!;
+    return { cost, provider, rows: pricesOf(cost.map(({ model }) => model), provider) };
+  }));
+}
 
 const isoOf = (at: number): string => new Date(at).toISOString();
 
@@ -299,7 +333,7 @@ export class ModelRequestRepository {
     if (conditions.billing !== null) assertOneOf("a request's billing", BILLINGS, conditions.billing);
     this.log.write(() => {
       this.dropTotals(this.totalsOf(owner));
-      const held = new Map((usageOf(this.requestsOf(owner).filter(({ agentId }) => agentId === undefined)) ?? []).map((usage) => [usage.model, usage]));
+      const held = new Map((this.ownUsageOf(owner) ?? []).map((usage) => [usage.model, usage]));
       addModels(this.log.db, [...new Set(cost.map(({ model }) => model))]);
       const source = this.sourceId(conditions.host, null);
       const add = this.log.db.query(ADD_SQL);
@@ -383,9 +417,14 @@ export class ModelRequestRepository {
     return row === null ? { sessions: 0, tokens: 0 } : (JSON.parse(row.value) as { sessions: number; tokens: number });
   }
 
-  /** The tokens per model of the owner's requests, in the shape a run's cost has; null when it has none. */
+  /** The tokens per model of the owner's requests, those of the agents started inside a run included; null when it has none. */
   usageOf(owner: UsageOwner): ModelUsage[] | null {
     return this.usagesOf([owner]).get(owner.id) ?? null;
+  }
+
+  /** The tokens per model of the requests the owner's own agent made; null when it has none. */
+  ownUsageOf(owner: UsageOwner): ModelUsage[] | null {
+    return usageOf((this.sumsOf([owner]).get(owner.id) ?? []).filter((row) => row.agent_id === null).map(toSummed));
   }
 
   /** The tokens per model of each owner's requests, by the owner's id; one with no request is left out. */
@@ -398,22 +437,64 @@ export class ModelRequestRepository {
     return this.amountsOf([owner]).get(owner.id) ?? null;
   }
 
-  /** What each owner's requests come to at the prices held now, by the owner's id; one with no request is left out. */
+  /** What each owner's requests come to at the prices held now, by the owner's id; one with no request is left out. Throws when the prices cannot be read. */
   amountsOf(owners: readonly UsageOwner[]): Map<string, Amount> {
+    const pricesOf = this.priceReader();
+    return new Map([...this.sumsOf(owners)].map(([id, sums]) => [id, amountOfSums(sums, pricesOf)!]));
+  }
+
+  /** The usage and the amount of each owner, by its id; one with no request is left out. */
+  measuresOf(owners: readonly UsageOwner[]): Map<string, Measure> {
+    const amountOf = this.amountReader();
+    return new Map([...this.sumsOf(owners)].map(([id, sums]) => [id, { cost: usageOf(sums.map(toSummed))!, amount: amountOf(sums) }]));
+  }
+
+  /** The usage and the amount of each owner in each local day or hour it used tokens in, the first first; one that used none in the span is left out. */
+  placedMeasuresOf(owners: readonly UsageOwner[], { unit, tzOffset, from, to }: Places): Map<string, PlacedMeasure[]> {
+    const [offset, length] = [tzOffset * MINUTE_MS, unit === "hour" ? 60 * MINUTE_MS : DAY_MS];
+    const sums = this.sumsOf(owners, [offset, length, msOf("the start of a time range", from)!, msOf("the end of a time range", to)!]);
+    const amountOf = this.amountReader();
+    return new Map([...sums].map(([id, rows]) => [
+      id,
+      [...Map.groupBy(rows, ({ place }) => place)]
+        .sort(([a], [b]) => (a ?? -Infinity) - (b ?? -Infinity))
+        .map(([place, here]) => ({ at: place === null ? null : isoOf(place * length - offset), cost: usageOf(here.map(toSummed))!, amount: amountOf(here) })),
+    ]));
+  }
+
+  /** When each of these sessions last made a request the record holds; one with none is left out. */
+  lastUsedAt(sessions: readonly string[]): Map<string, string> {
+    const rows = this.log.db.query("SELECT g.session_id AS id, max(r.last_at) AS at FROM usage_groups g JOIN model_requests r ON r.group_id = g.id WHERE g.session_id IN (SELECT value FROM json_each(?)) GROUP BY g.session_id").all(JSON.stringify(sessions)) as { id: string; at: number | null }[];
+    return new Map(rows.flatMap(({ id, at }) => (at === null ? [] : [[id, isoOf(at)] as const])));
+  }
+
+  /** The exact ids of the models each provider served, null for one not named, whose tokens have a day: only those can be priced. */
+  modelsByProvider(): UsedModels[] {
+    const rows = this.log.db.query(PRICED_MODELS_SQL).all() as { provider: string | null; model: string }[];
+    return [...Map.groupBy(rows, ({ provider }) => provider)].map(([provider, held]) => ({ provider, models: held.map(({ model }) => model) }));
+  }
+
+  /** Reads each list of models' prices once. */
+  private priceReader(): PriceReader {
     const read = new Map<string, PriceRow[]>();
-    const pricesOf = (models: readonly string[], provider: string | null): PriceRow[] => {
+    return (models, provider) => {
       const key = JSON.stringify([provider, models]);
       const rows = read.get(key) ?? this.prices.pricesOf(models, provider);
       read.set(key, rows);
       return rows;
     };
-    return new Map([...this.sumsOf(owners)].map(([id, sums]) => {
-      const costs = [...Map.groupBy(sums, ({ provider }) => provider)].map(([provider, served]) => {
-        const cost = usageOf(served.map(toSummed))!;
-        return { cost, provider, rows: pricesOf(cost.map(({ model }) => model), provider) };
-      });
-      return [id, amountOfAll(costs)!];
-    }));
+  }
+
+  /** Prices sums; null when the prices cannot be read, as a missing amount must never fail a stop, a prompt or a page. */
+  private amountReader(): (sums: readonly SumRow[]) => Amount | null {
+    const pricesOf = this.priceReader();
+    return (sums) => {
+      try {
+        return amountOfSums(sums, pricesOf);
+      } catch {
+        return null;
+      }
+    };
   }
 
   /** The owner's requests by the time they began, each with where it came from. */
@@ -433,9 +514,10 @@ export class ModelRequestRepository {
     return rows.map(ownerOf);
   }
 
-  private sumsOf(owners: readonly UsageOwner[]): Map<string, SumRow[]> {
+  private sumsOf(owners: readonly UsageOwner[], places?: [offset: number, length: number, from: number, to: number]): Map<string, SumRow[]> {
     const idsOf = (kind: UsageOwner["of"]) => JSON.stringify(owners.flatMap(({ of, id }) => (of === kind ? [id] : [])));
-    const rows = this.log.db.query(SUMS_SQL).all(idsOf("run"), idsOf("session")) as SumRow[];
+    const ids = [idsOf("run"), idsOf("session")] as const;
+    const rows = (places === undefined ? this.log.db.query(SUMS_SQL).all(...ids) : this.log.db.query(PLACED_SUMS_SQL).all(...ids, ...places)) as SumRow[];
     return Map.groupBy(rows, ({ owner }) => owner);
   }
 

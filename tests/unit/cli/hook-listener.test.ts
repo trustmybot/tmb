@@ -60,7 +60,7 @@ function putListenerRow(fields: Partial<SyncRow>): void {
 /** A listener of the running build, alive and with a minute of its lease left. */
 const putLiveRow = (): void => putListenerRow({ tag: `${new Runtime(process as unknown as ProcessPorts).version} ${listenerId(4000)}`, claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
 const openSession = (hostSessionId: string, host = HOST): string => withStore((store) => store.openSession({ host, hostSessionId, role: "planner" }));
-const endSession = (hostSessionId: string): boolean => withStore((store) => store.endSession(HOST, hostSessionId));
+const endSession = (hostSessionId: string): void => withStore((store) => store.endSession(HOST, hostSessionId));
 
 /** The process stand-ins: each spawn, kill and liveness question recorded, the clock fixed. */
 function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {

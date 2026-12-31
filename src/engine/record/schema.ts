@@ -258,7 +258,8 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // upgrade-conversations.ts.
 // Version 80: a `model_requests` table holds each request a model answered, a `usage_groups` table what many of them share, such as the
 // run or the session that made them, and a `request_sources` table where their ids are unique, not folded from events. An upgraded
-// record holds the cost of its runs, and of its sessions with tmb work, there as totals (trustmybot/tmb#1436); upgrade-model-requests.ts.
+// record holds the cost of its runs, and of its sessions with tmb work, there as totals (trustmybot/tmb#1436), and
+// `cost` and `amount` of runs and sessions are gone; upgrade-model-requests.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);

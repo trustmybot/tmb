@@ -42,7 +42,7 @@ export class UsageRecorder {
   ) {}
 
   /**
-   * Records the requests of a reading of `owner`, whose stored cost is `cost` now; a cost with none is held as totals. It never throws, as
+   * Records the requests of a reading of `owner`, which used `cost` up to now; a cost with none is held as totals. It never throws, as
    * its caller is a host's hook: a reading the record refuses is held as totals too, which a later reading may prove.
    */
   record(owner: UsageOwner, cost: ModelUsage[] | null, { requests = [] }: RequestReading): void {
@@ -53,12 +53,6 @@ export class UsageRecorder {
     const isRecorded = this.attempt(() => (own.length === 0 ? recordTotal() : this.requests.record(owner, this.conditionsOf(owner), own)));
     if (!isRecorded) this.attempt(recordTotal);
     if (owner.of === "run") this.attempt(() => this.recordStarted(owner, requests.filter(({ agentId }) => agentId !== undefined)));
-  }
-
-  /** Holds a cost whose split was found later as totals of its parts, when totals are all the owner holds. Never throws, as `record`. */
-  resplit(owner: UsageOwner, cost: ModelUsage[]): void {
-    const isTotal = () => this.requests.requestsOf(owner).every(({ total, agentId }) => total === "split" || total === "unsplit" || agentId !== undefined);
-    this.attempt(() => { if (isTotal()) this.requests.recordTotal(owner, this.conditionsOf(owner), cost, this.endOf(owner)); });
   }
 
   /** Runs `write` whole or not at all, in the caller's transaction; false when it failed. */

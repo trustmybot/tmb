@@ -3,11 +3,11 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import { type Actor, PLANNER_ROLE, sessionActor } from "./actor.ts";
-import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
-import type { PriceRepository } from "./prices.ts";
+import { type Amount, amountSourceOf, type ListPriceSource } from "./amounts.ts";
 import { areasOf, CURRENT_FIRST, createConversation, newestInChain, leaveUntold, notNamedSince, splitOff, takeUntold } from "./conversations.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
-import { type ModelUsage, runCostOf } from "./usage.ts";
+import type { Measure, ModelRequestRepository } from "./model-requests.ts";
+import type { ModelUsage } from "./usage.ts";
 import type { RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import type { Billing, SessionNameSource } from "./values.ts";
@@ -45,9 +45,9 @@ export type Session = {
   parentId: string | null;
   startedAt: string;
   endedAt: string | null;
-  /** The main agent's cumulative tokens per model, or null until usage is read. */
+  /** The tokens per model of the main agent's requests up to now, or null until usage is read. */
   cost: ModelUsage[] | null;
-  /** What `cost` comes to at the vendors' list prices, without the session's runs; null until usage is read, or when not priced yet. */
+  /** What `cost` comes to at the vendors' list prices, held now, without the session's runs; null until usage is read. */
   amount: Amount | null;
   /** `computed` when the session was billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
   amountSource: ListPriceSource | null;
@@ -80,9 +80,7 @@ type SessionRow = {
   parent_id: string | null;
   started_at: string;
   ended_at: string | null;
-  cost: string | null;
   areas: string | null;
-  amount: string | null;
   tmb_version: string;
   launch_folder: string | null;
   billing: Billing | null;
@@ -96,8 +94,8 @@ type SessionRow = {
   updated_at: string;
 };
 
-function toSession(row: SessionRow): Session {
-  const amount = storedAmountOf(row.amount);
+function toSession(row: SessionRow, measure: Measure | undefined): Session {
+  const amount = measure?.amount ?? null;
   return {
     id: row.id,
     host: row.host,
@@ -106,7 +104,7 @@ function toSession(row: SessionRow): Session {
     parentId: row.parent_id,
     startedAt: row.started_at,
     endedAt: row.ended_at,
-    cost: runCostOf(row.cost),
+    cost: measure?.cost ?? null,
     amount,
     amountSource: amountSourceOf(amount, row.billing),
     tmbVersion: row.tmb_version,
@@ -131,70 +129,26 @@ function nonBlank(what: string, value: unknown): string {
 
 const TOKEN_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 
-const sameTotals = (a: ModelUsage, b: ModelUsage): boolean => TOKEN_COUNTS.every((key) => a[key] === b[key]);
-
-/** Whether a reading counts other requests than the recorded one: a count of the same ones never rises in one counter and falls in another. */
-const isAnotherCount = (recorded: ModelUsage, reading: ModelUsage): boolean =>
-  TOKEN_COUNTS.some((key) => reading[key] > recorded[key]) && TOKEN_COUNTS.some((key) => reading[key] < recorded[key]);
-
 /**
- * Merge measured cumulative totals without letting stale readings reduce any counter. A merged model
- * keeps the parts of a reading with its very totals, the new one's first: parts of any other reading
- * would not add up to them. Recorded usage with parts stays whole until a reading of another count covers it.
+ * What a session used up to now, for a reading that gives no requests: per model the reading, unless one of its counts is lower than
+ * what is held, as a session's count never falls and such a reading is an older one, or counts other requests. The same counts with no
+ * parts say less than what is held.
  */
-function reconcileUsage(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): { cost: ModelUsage[]; delta: ModelUsage[] } {
-  const models = new Map((previous ?? []).map((usage) => [usage.model, { ...usage }]));
-  const increments = new Map<string, ModelUsage>();
-  for (const usage of measured ?? []) {
-    const held = models.get(usage.model);
-    if (held?.parts !== undefined && isAnotherCount(held, usage)) continue;
-    const { parts: heldParts, ...heldTotals } = held ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    const total: ModelUsage = heldTotals;
-    const hadUsage = TOKEN_COUNTS.some((key) => total[key] > 0);
-    const delta = increments.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    for (const key of TOKEN_COUNTS) {
-      const advance = Number.isFinite(usage[key]) ? Math.max(0, usage[key] - total[key]) : 0;
-      total[key] += advance;
-      delta[key] += advance;
-    }
-    if (TOKEN_COUNTS.some((key) => delta[key] > 0)) {
-      if (usage.firstUsedAt !== undefined && (total.firstUsedAt === undefined || usage.firstUsedAt < total.firstUsedAt)) total.firstUsedAt = usage.firstUsedAt;
-      if (usage.lastUsedAt !== undefined && (total.lastUsedAt === undefined || usage.lastUsedAt > total.lastUsedAt)) total.lastUsedAt = usage.lastUsedAt;
-      const first = hadUsage ? (usage.lastUsedAt ?? usage.firstUsedAt) : usage.firstUsedAt;
-      if (first !== undefined) delta.firstUsedAt = first;
-      if (usage.lastUsedAt !== undefined) delta.lastUsedAt = usage.lastUsedAt;
-      increments.set(usage.model, delta);
-    }
-    const parts = (sameTotals(usage, total) ? usage.parts : undefined) ?? (held !== undefined && sameTotals(held, total) ? heldParts : undefined);
-    if (parts !== undefined) total.parts = parts;
-    if (TOKEN_COUNTS.some((key) => total[key] > 0)) models.set(usage.model, total);
+function latestUsage(held: readonly ModelUsage[], reading: readonly ModelUsage[]): ModelUsage[] {
+  const models = new Map(held.map((usage) => [usage.model, usage]));
+  for (const usage of reading) {
+    const known = models.get(usage.model);
+    const isCovering = known === undefined || TOKEN_COUNTS.every((key) => usage[key] >= known[key]);
+    const isMore = known === undefined || usage.parts !== undefined || TOKEN_COUNTS.some((key) => usage[key] > known[key]);
+    if (isCovering && isMore) models.set(usage.model, usage);
   }
-  return { cost: [...models.values()].sort((a, b) => a.model.localeCompare(b.model)), delta: [...increments.values()] };
-}
-
-/** Redistribute an untimed Codex balance across models only when the full reading covers it. */
-function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): ModelUsage[] | null {
-  if (previous?.length !== 1 || !measured || measured.length < 2) return null;
-  const legacy = previous[0]!;
-  if (legacy.firstUsedAt !== undefined || legacy.lastUsedAt !== undefined || !measured.some((usage) => usage.model === legacy.model)) return null;
-  if (new Set(measured.map((usage) => usage.model)).size !== measured.length) return null;
-  if (TOKEN_COUNTS.some((key) => measured.some((usage) => !Number.isFinite(usage[key]) || usage[key] < 0) || measured.reduce((sum, usage) => sum + usage[key], 0) < legacy[key])) return null;
-  const ordered = [...measured].sort((a, b) => Number(b.model === legacy.model) - Number(a.model === legacy.model));
-  const remaining = { ...legacy };
-  return ordered.map((usage) => {
-    const baseline: ModelUsage = { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    for (const key of TOKEN_COUNTS) {
-      baseline[key] = Math.min(remaining[key], usage[key]);
-      remaining[key] -= baseline[key];
-    }
-    return baseline;
-  }).filter((usage) => TOKEN_COUNTS.some((key) => usage[key] > 0));
+  return [...models.values()];
 }
 
 export class SessionRepository {
   constructor(
     private readonly log: EventLog,
-    private readonly prices: PriceRepository,
+    private readonly requests: ModelRequestRepository,
     private readonly usage: UsageRecorder,
   ) {}
 
@@ -229,7 +183,7 @@ export class SessionRepository {
       this.log.create(
         sessionActor({ id, host, role }),
         "session",
-        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(isPlanners ? { conversation_id: createConversation(this.log, host) } : {}), ...(session.launchFolder == null ? {} : { launch_folder: session.launchFolder }), ...(session.billing == null ? {} : { billing: session.billing }), ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
+        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, tmb_version: version, ...(isPlanners ? { conversation_id: createConversation(this.log, host) } : {}), ...(session.launchFolder == null ? {} : { launch_folder: session.launchFolder }), ...(session.billing == null ? {} : { billing: session.billing }), ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
         id,
       );
       return id;
@@ -237,54 +191,41 @@ export class SessionRepository {
   }
 
   /**
-   * Record a cumulative reading with its amount, and optionally end the session under the same write lock;
-   * with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it.
+   * Records what a session's reading says it used up to now, which is no event, and optionally ends the session under the same write
+   * lock; with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it.
    * With "after", the reading of a session whose end was recorded first is added, and its end stays as it is. `reading` holds the
    * requests of the cost; a cost with none is held as totals. The caller asks first whether the session's usage is kept (hasTmbWork).
    */
-  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false, reading: RequestReading = {}): boolean {
-    return this.log.transaction(() => {
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false, reading: RequestReading = {}): void {
+    this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
-      if (held === null || (!end && held.endedAt !== null)) return false;
-      const legacyCandidate = host === "codex" && held.cost?.length === 1 && held.cost[0]?.firstUsedAt === undefined && held.cost[0]?.lastUsedAt === undefined
-        && (cost?.length ?? 0) > 1 && !this.log.history(held.id).some((event) => Array.isArray(event.data.usage_delta));
-      const baseline = legacyCandidate ? legacyCodexBaseline(held.cost, cost) : null;
-      const isRefused = legacyCandidate && baseline === null;
-      const merged = isRefused
-        ? { cost: held.cost!, delta: [] }
-        : reconcileUsage(baseline ?? held.cost, cost);
-      const ending = end === "again" || ((end === true || end === "clear") && held.endedAt === null);
-      if (cost != null && !isRefused) this.usage.record({ of: "session", id: held.id }, merged.cost, reading);
-      if (!ending && merged.delta.length === 0 && baseline === null) return false;
-      this.log.update(sessionActor(held), "session", held.id, {
-        ...(ending ? { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) } : {}),
-        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost, amount: this.prices.amountFor(merged.cost, held.provider) } : {}),
-        ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
-      });
-      return true;
+      if (held === null || (!end && held.endedAt !== null)) return;
+      if (cost != null) this.usage.record({ of: "session", id: held.id }, latestUsage(held.cost ?? [], cost), reading);
+      const isEnding = end === "again" || ((end === true || end === "clear") && held.endedAt === null);
+      if (isEnding) this.log.update(sessionActor(held), "session", held.id, { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) });
     });
   }
 
-  /** End a known session, by a clear when `cleared` says so, preserving the last measured cost if no reading is available. */
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared = false, reading?: RequestReading): boolean {
-    return this.recordUsage(host, hostSessionId, cost, cleared ? "clear" : true, reading);
+  /** End a known session, by a clear when `cleared` says so, its usage so far kept if no reading is available. */
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared = false, reading?: RequestReading): void {
+    this.recordUsage(host, hostSessionId, cost, cleared ? "clear" : true, reading);
   }
 
   /**
    * Ends a known session at the end of a turn, for a host that has no session end event: one a turn's end
    * had ended ends again now, so its end is its last turn's.
    */
-  endTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null, reading?: RequestReading): boolean {
-    return this.recordUsage(host, hostSessionId, cost, "again", reading);
+  endTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null, reading?: RequestReading): void {
+    this.recordUsage(host, hostSessionId, cost, "again", reading);
   }
 
-  /** Stores the provider a known session's host names for its model, in the host's own word (trustmybot/tmb#838), with the amount of all its cost at that provider's prices; writes nothing when it names none, or the one the session has. */
+  /** Stores the provider a known session's host names for its model, in the host's own word (trustmybot/tmb#838), which also decides whose prices its tokens take; writes nothing when it names none, or the one the session has. */
   setProvider(host: string, hostSessionId: string, provider: string | null | undefined): void {
     if (provider == null) return;
     this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || held.provider === provider) return;
-      this.log.update(sessionActor(held), "session", held.id, this.prices.providerData(provider, held.cost));
+      this.log.update(sessionActor(held), "session", held.id, { provider });
       this.usage.setConditions({ of: "session", id: held.id }, { provider });
     });
   }
@@ -387,7 +328,9 @@ export class SessionRepository {
   }
 
   private list(where: string, ...values: string[]): Session[] {
-    return (this.log.db.query(`${SESSIONS} ${where}`).all(...values) as SessionRow[]).map(toSession);
+    const rows = this.log.db.query(`${SESSIONS} ${where}`).all(...values) as SessionRow[];
+    const measures = this.requests.measuresOf(rows.map(({ id }) => ({ of: "session", id })));
+    return rows.map((row) => toSession(row, measures.get(row.id)));
   }
 
   /** The session with this record id; null when the record has none. */
@@ -423,10 +366,12 @@ export class SessionRepository {
     return this.log.db.query(`SELECT 1 FROM sessions WHERE id = ? AND ${IS_PLANNERS}`).get(id) !== null;
   }
 
-  /** When each of these sessions last wrote to the record; one that wrote nothing is left out. */
+  /** When each of these sessions last wrote to the record or made a request it holds; one that did neither is left out. */
   lastEventsAt(ids: readonly string[]): Map<string, string> {
-    const rows = this.log.db.query("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session").all(JSON.stringify(ids));
-    return new Map((rows as { id: string; at: string }[]).map(({ id, at }) => [id, at]));
+    const wrote = this.log.db.query("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session").all(JSON.stringify(ids)) as { id: string; at: string }[];
+    const last = new Map(wrote.map(({ id, at }) => [id, at]));
+    for (const [id, at] of this.requests.lastUsedAt(ids)) if (at > (last.get(id) ?? "")) last.set(id, at);
+    return last;
   }
 
   /** The session the host names by its own id; null when the record has none. */
@@ -439,12 +384,12 @@ export class SessionRepository {
     return this.list("WHERE ended_at IS NULL ORDER BY id");
   }
 
-  /** How many sessions ended with no cost, from `since` on and before it; one whose tokens are on the run it claimed is not counted. */
+  /** How many sessions ended with no usage, from `since` on and before it; one whose tokens are on the run it claimed is not counted. */
   endedWithoutCost(since: string): { recent: number; older: number } {
     return this.log.db
       .query(
         `SELECT coalesce(sum(ended_at >= ?1), 0) AS recent, coalesce(sum(ended_at < ?1), 0) AS older FROM sessions
-         WHERE ended_at IS NOT NULL AND cost IS NULL AND NOT EXISTS (${CLAIMED_RUN_IDS})`,
+         WHERE ended_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM usage_groups WHERE session_id = sessions.id) AND NOT EXISTS (${CLAIMED_RUN_IDS})`,
       )
       .get(since) as { recent: number; older: number };
   }

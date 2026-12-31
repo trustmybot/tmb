@@ -192,7 +192,7 @@ export class Store {
     this.log = new EventLog(db, (event) => addModelsNamedBy(db, event));
     this.models = new ModelRepository(this.log);
     this.localRuns = new LocalRunRepository(this.log);
-    this.prices = new PriceRepository(this.log, (of, id, cost) => usage.resplit({ of, id }, cost));
+    this.prices = new PriceRepository(this.log);
     this.modelRequests = new ModelRequestRepository(this.log, this.prices);
     const usage = new UsageRecorder(this.log, this.modelRequests);
     this.issues = new IssueRepository(this.log);
@@ -200,7 +200,7 @@ export class Store {
     this.labels = new LabelRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
-    this.runs = new RunRepository(this.log, this.prices, usage);
+    this.runs = new RunRepository(this.log, this.modelRequests, usage);
     this.questions = new QuestionRepository(this.log);
     this.reviews = new ReviewRepository(this.log);
     this.settingChanges = new SettingChangeRepository(this.log);
@@ -219,7 +219,7 @@ export class Store {
     this.pendingPosts = new PendingPostRepository(this.log);
     this.remoteEdits = new RemoteEditRepository(this.log);
     this.remoteGuards = new RemoteGuardRepository(this.log);
-    this.sessions = new SessionRepository(this.log, this.prices, usage);
+    this.sessions = new SessionRepository(this.log, this.modelRequests, usage);
     this.conversations = new ConversationRepository(this.log);
     this.sessionWork = new SessionWorkRepository(this.log);
     this.messages = new MessageRepository(this.log);
@@ -413,8 +413,8 @@ export class Store {
   // --- host sessions --------------------------------------------------------------------
 
   openSession(session: NewSession): string { return this.sessions.openSession(session); }
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared?: boolean, reading?: RequestReading): boolean { return this.sessions.endSession(host, hostSessionId, cost, cleared, reading); }
-  endSessionTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null, reading?: RequestReading): boolean { return this.sessions.endTurn(host, hostSessionId, cost, reading); }
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared?: boolean, reading?: RequestReading): void { this.sessions.endSession(host, hostSessionId, cost, cleared, reading); }
+  endSessionTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null, reading?: RequestReading): void { this.sessions.endTurn(host, hostSessionId, cost, reading); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
   setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }

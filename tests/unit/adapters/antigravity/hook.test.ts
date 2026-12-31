@@ -274,7 +274,8 @@ describe("a subagent's start", () => {
     const unmeasured = events();
     expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
     expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE, provider: null });
-    expect(events()).toBe(unmeasured + 1);
+    // A reading alone is no event.
+    expect(events()).toBe(unmeasured);
 
     for (const transcriptPath of [TRANSCRIPT, path.join(import.meta.dir, "absent.jsonl")]) {
       expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: true, transcriptPath }), RUN)).toBe("{}");

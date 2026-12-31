@@ -10,7 +10,7 @@ import { featureStart, issueCreate, OPERATIONS, taskClose, taskDrop, taskStart }
 import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/tools/handlers/dry-run.ts";
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
-import type { Actor, Run, Store } from "../../../../../src/engine/record/index.ts";
+import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -129,22 +129,6 @@ describe("run_list", () => {
     expect(store.unendedRuns()).toHaveLength(2);
   });
 
-  test("lists a run that tmb migrate brought over with the old plugin's flat cost", () => {
-    // The plugin migration wrote one flat object, not the v25 array of per-model usage.
-    const migrated = store.appendRun(WORKER, { role: "worker" });
-    const flatCost = { tokens_in: 10, tokens_out: 20, cache_read_tokens: 30, cache_creation_tokens: 40, model: "model-old", effort: "high", tool_uses: 5, duration_ms: 600 };
-    store.endRun(WORKER, migrated, { outcome: "finished", cost: flatCost as unknown as Run["cost"] });
-    const noCounts = store.appendRun(WORKER, { role: "worker" });
-    store.endRun(WORKER, noCounts, { outcome: "finished", cost: { model: "model-old", effort: "high" } as unknown as Run["cost"] });
-
-    const runs = runList(store, PLANNER, {}).runs;
-    expect(runs.find((run) => run.id === migrated)).toMatchObject({
-      models: ["model-old"],
-      cost: [{ model: "model-old", inputTokens: 10, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 40 }],
-    });
-    expect(runs.find((run) => run.id === noCounts)).toMatchObject({ models: [], cost: null });
-  });
-
   test("gives each run's effort with where it came from, so a backfilled one is told apart", () => {
     const unknown = store.appendRun(WORKER, { role: "worker" });
     const asked = store.appendRun(WORKER, { role: "worker", effort: "low" });
@@ -192,7 +176,7 @@ describe("run_list", () => {
     store.prices.addPrices({
       prices: [{ vendor: "v", model: "model-x", kind: "input", cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 3, currency: "USD", validFrom: "2026-12-01T00:00:00Z", validFromBasis: "published", fetchedAt: DAY, source: "https://example.test/prices" }],
       days: [],
-    });
+    }, store.modelRequests.modelsByProvider());
     const report = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: { amount: 0.5, currency: "USD" }, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} };
     for (const id of [runs[1]!, runs[3]!]) store.setHostReport(HUMAN, id, { report, answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 });
 

@@ -769,7 +769,7 @@ describe("a role on a local model server through RoleStarter", () => {
           },
         ],
         days: [],
-      });
+      }, store.modelRequests.modelsByProvider());
       return appendOpenTask(store, project, PLANNER);
     });
 

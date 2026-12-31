@@ -1,6 +1,6 @@
 // The connection every read of the dashboard goes through: its read helpers, the condition that narrows a read to one repo, and the clock and the cache a read of git goes by.
 import type { Database } from "bun:sqlite";
-import { type FeatureTipOf, featureTipReader, readSettings, SettingError, type Settings, Store } from "../../engine/index.ts";
+import { costOfRun, type FeatureTipOf, featureTipReader, readSettings, SettingError, type Settings, Store, type UsageSource } from "../../engine/index.ts";
 import type { Row } from "../answers/index.ts";
 import { type DimensionValues, ModelList, NO_MODEL_LEVELS, placeAt, RUN_DIMENSIONS, type RunDimension } from "./insights.ts";
 import { billedName, billedOf, type BillingSource, servedBy, type SubscriptionVendors, type VendorSource } from "./ran-on.ts";
@@ -113,6 +113,27 @@ export class RecordReader {
   allIn(repo: string | undefined, select: string, inRepo: RepoCondition, conditions: string[], tail: string, ...params: (string | number)[]): Row[] {
     const read = narrowed(repo, select, inRepo, conditions, tail);
     return this.all(read.sql, ...read.params, ...params);
+  }
+
+  /** The runs given, by their `id` and `usage_source`, each with the `cost` and the `amount` of its requests, all in one read. */
+  withUsage<T extends Row>(runs: readonly T[]): T[] {
+    const measures = this.store.modelRequests.measuresOf(runs.map(({ id }) => ({ of: "run", id: String(id) })));
+    return runs.map((run) => {
+      const measure = measures.get(String(run.id));
+      return { ...run, cost: costOfRun(measure?.cost, run.usage_source as UsageSource | null), amount: measure?.amount ?? null };
+    });
+  }
+
+  /** As withUsage, without the amounts, which take longer. */
+  withCost<T extends Row>(runs: readonly T[]): T[] {
+    const costs = this.store.modelRequests.usagesOf(runs.map(({ id }) => ({ of: "run", id: String(id) })));
+    return runs.map((run) => ({ ...run, cost: costOfRun(costs.get(String(run.id)), run.usage_source as UsageSource | null) }));
+  }
+
+  /** As withUsage, for one of the runs given at a time: what they used is read once, when the first is asked for. */
+  usageReader(runs: readonly Row[]): (run: Row) => Row {
+    let held: Map<unknown, Row> | undefined;
+    return (run) => (held ??= new Map(this.withUsage(runs).map((each) => [each.id, each]))).get(run.id)!;
   }
 
   /** How many rows `from` holds where `conditions` hold, in `repo` when it names one. */

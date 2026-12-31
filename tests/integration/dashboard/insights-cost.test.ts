@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -73,7 +74,7 @@ beforeAll(async () => {
   const db = new Database(projectDbPath(scratch));
   for (const [id, low] of amounts) {
     const model = (db.query("SELECT model FROM runs WHERE id = ?").get(id) as { model: string }).model;
-    db.run("UPDATE runs SET amount = ? WHERE id = ?", [JSON.stringify({ lines: [{ model, day: hoursAgo(90).slice(0, 10), currency: "USD", low, high: low, prices: [1] }], missing: [] }), id]);
+    giveAmount(db, { of: "run", id }, { lines: [{ model, day: hoursAgo(90).slice(0, 10), currency: "USD", low, high: low, prices: [] }], missing: [] });
   }
   db.close();
   dashboard = await spawnDashboard(scratch);

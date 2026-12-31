@@ -10,7 +10,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertValues } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, eventCount } from "../../../lib/store-fixtures.ts";
+import { besidesUsage, dbPath, eventCount, EVENTS_SQL, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 import { usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -49,7 +49,7 @@ describe("an upgrade from v28 (trustmybot/tmb#468)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT * FROM extensions").all()).toEqual([]);
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null, requested_model: null, amount: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), extension_id: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
       expect(db.query(EVENTS_SQL).all()).toEqual(oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });

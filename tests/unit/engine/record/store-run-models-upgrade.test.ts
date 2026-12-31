@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, WORKER, dbPath, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesUsage, dbPath, peek, PLANNER, snapshot, useStoreFixture, WORKER, storeUsageOfEvents } from "../../../lib/store-fixtures.ts";
 import { openedStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -29,13 +29,15 @@ function recordAt(version: number, runs: OldRun[]): string[] {
     for (const step of SCHEMA_STEPS.slice(0, version)) runStep(db, step);
     db.run(`PRAGMA user_version = ${version}`);
     const log = new EventLog(db);
-    return runs.map(({ model, requested, cost, open, effort }) => {
+    const ids = runs.map(({ model, requested, cost, open, effort }) => {
       const id = log.create(PLANNER, "run", { role: "worker", started_at: START, model, ...effort, ...(requested === undefined ? {} : { requested_model: requested }) });
       const measured = cost === undefined ? {} : { cost, amount: { lines: [], missing: [] }, usage_source: "transcript", tool_calls: 3 };
       if (open !== true) log.update(WORKER, "run", id, { ended_at: END, outcome: "finished", ...measured });
       else if (cost !== undefined) log.update(WORKER, "run", id, measured);
       return id;
     });
+    storeUsageOfEvents(db);
+    return ids;
   } finally {
     db.close();
   }
@@ -97,7 +99,7 @@ test("only the ended runs with a short name change, only in their two model colu
   const before = { runs: readRuns(), events: readEvents() };
   const s = open();
 
-  expect(readRuns()).toEqual(before.runs.map((run) => (changed.includes(run.id as string) ? { ...run, model: "claude-opus-5-5", requested_model: run.model, host_report: null, missing_requests: null, billing: null, provider: null } : { ...run, host_report: null, missing_requests: null, billing: null, provider: null })));
+  expect(readRuns()).toEqual(before.runs.map((run) => (changed.includes(run.id as string) ? { ...besidesUsage(run), model: "claude-opus-5-5", requested_model: run.model, host_report: null, missing_requests: null, billing: null, provider: null } : { ...besidesUsage(run), host_report: null, missing_requests: null, billing: null, provider: null })));
   const events = readEvents();
   expect(events.slice(0, before.events.length)).toEqual(before.events);
   expect(events.slice(before.events.length).map((event) => [event.record_id, event.type, event.actor_kind, event.actor_source, event.at, JSON.parse(event.data)])).toEqual(

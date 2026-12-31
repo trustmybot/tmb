@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Amount, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { pricedAt, unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
@@ -26,7 +27,7 @@ let scratch: string;
 let dashboard: RunningDashboard;
 
 const line = (model: string, low: number, currency = "USD") => ({ model, day: hoursAgo(30).slice(0, 10), currency, low, high: low, prices: [1] });
-const missing = (model: string) => ({ model, day: hoursAgo(30).slice(0, 10), why: "before_first_price" as const });
+const missing = (model: string) => ({ model, day: hoursAgo(54).slice(0, 10), why: "before_first_price" as const });
 
 beforeAll(async () => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insight-amounts-")));
@@ -56,7 +57,7 @@ beforeAll(async () => {
     store.close();
   }
   const db = new Database(projectDbPath(scratch));
-  for (const [id, amount] of amounts) db.run("UPDATE runs SET amount = ? WHERE id = ?", [amount && JSON.stringify(amount), id]);
+  for (const [id, amount] of amounts) if (amount !== null) giveAmount(db, { of: "run", id }, amount);
   db.close();
   dashboard = await spawnDashboard(scratch);
 }, 60_000);

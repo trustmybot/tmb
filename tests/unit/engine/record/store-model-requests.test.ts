@@ -8,7 +8,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { randomFrom } from "../../../lib/random.ts";
 import { expectEveryRequestAsCost, expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { besidesConversations, dbPath, EVENTS_SQL, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -188,7 +188,7 @@ function addPrices(s: Store): void {
   const part = usageOf([request("m")])!;
   s.openSession({ host: "claude-code", hostSessionId: "priced", role: "planner" });
   s.endSession("claude-code", "priced", ["a", "b"].map((model) => ({ ...part[0]!, model })));
-  s.prices.addPrices({ prices: PRICES, days: [] });
+  s.prices.addPrices({ prices: PRICES, days: [] }, s.modelRequests.modelsByProvider());
 }
 
 describe("the usage and the amount of an owner", () => {
@@ -324,7 +324,8 @@ test("a version 79 record keeps every row and event, gets the empty tables, and 
   const before = held();
 
   const s = (store = openedStore(openStore(dbPath, { create: false })));
-  expect(held()).toEqual(before);
+  const [rows, events] = before as [Record<string, unknown[]>, unknown[]];
+  expect(held()).toEqual([{ ...rows, sessions: rows.sessions!.map(besidesUsage) }, events]);
   expect(rowsOf()).toEqual([[], [], []]);
   expect(peek((each) => each.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
   s.modelRequests.record({ of: "session", id }, CLAUDE, [request("m")]);
@@ -393,7 +394,7 @@ describe("a reading's requests go to the run whose agent made them", () => {
     agentRun(s, "has-a-run");
     const run = agentRun(s, "outer");
     const missing = (...agents: (string | null)[]) => agents.map((agentId) => ({ agentId, cause: "starter_unknown" as const }));
-    end(s, run, [own], { missingRequests: [...missing("has-a-run", "x", null), { agentId: "y", cause: "unreadable" }] });
+    end(s, run, [own], { missingRequests: [...missing("has-a-run", "x", null), { agentId: "y", cause: "unreadable" }], usage: { usageSource: "transcript" } });
     expect(s.getRun(run)!.missingRequests).toEqual({ starter_unknown: 2, unreadable: 1 });
     const events = () => s.history(run).length;
     const before = events();
@@ -453,18 +454,7 @@ describe("a usage that came with no requests is held as totals", () => {
     const owner = { of: "run", id } as const;
     expect(totalsOf(s, owner)).toEqual([...held]);
     expect(s.modelRequests.usageOf(owner)![0]!.outputTokens).toBe(outputTokens);
-    expect(s.getRun(id)!.cost).toEqual(usageOf(transcript));
-  });
-
-  test("a split found later takes the place of a total of the model", () => {
-    const s = (store = openTestStore());
-    const whole = usageOf([request("m")])!;
-    const { parts: _, ...unsplit } = whole[0]!;
-    const id = s.appendRun(WORKER, { role: "worker", startedAt: `${DAY}T09:00:00.000Z`, endedAt: LAST, cost: [unsplit] });
-    expect(totalsOf(s, { of: "run", id })).toEqual(["unsplit"]);
-    expect(s.prices.settleSplits(s.prices.unsplitUsages(), new Map([[id, whole]]))).toBe(1);
-    expect(totalsOf(s, { of: "run", id })).toEqual(["split"]);
-    expectEveryRequestAsCost(s);
+    expect(s.getRun(id)!.cost).toEqual(s.modelRequests.usageOf(owner));
   });
 });
 

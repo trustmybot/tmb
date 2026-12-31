@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { usageOf, withStartedAgents } from "../../../../src/adapters/common/index.ts";
 import { startedAgentsOf } from "../../../../src/adapters/claude-code/subagents.ts";
-import { effortOfTranscript, firstPromptOfTranscript, requestsOfTranscriptFile, routeOfTranscript, routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { effortOfTranscript, firstPromptOfTranscript, requestsSince, routeOfTranscript, routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 
 setDefaultTimeout(30_000);
 
@@ -182,7 +182,7 @@ describe("the provider in a main session's transcript (trustmybot/tmb#838)", () 
       const file = path.join(dir, "main.jsonl");
       const text = [route("anthropic"), JSON.stringify({ type: "assistant", message: { id: "m1", model: "m", usage: { input_tokens: 1, output_tokens: 2 } } })].join("\n");
       writeFileSync(file, text);
-      expect(sessionTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), requests: requestsOfTranscriptFile(file), provider: "anthropic", billing: "subscription" });
+      expect(sessionTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), requests: requestsSince(file)!, provider: "anthropic", billing: "subscription" });
       expect(routeOfTranscriptFile(file)).toEqual({ provider: "anthropic", billing: "subscription" });
       for (const missing of [undefined, path.join(dir, "missing.jsonl")]) {
         expect(sessionTranscriptFile(missing)).toEqual({ usage: null, requests: [], provider: null, billing: null });
@@ -261,7 +261,7 @@ describe("subagentTranscriptFile", () => {
       const text = [user("task_id=A"), toolCall, toolResult, "not json", ""].join("\n");
       const file = path.join(dir, "agent.jsonl");
       writeFileSync(file, text);
-      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), requests: requestsOfTranscriptFile(file), effort: effortOfTranscript(text), provider: null, billing: null, tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
+      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), requests: requestsSince(file)!, effort: effortOfTranscript(text), provider: null, billing: null, tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
       expect(subagentTranscriptFile(file)).toEqual({
         usage: [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 }],
         requests: [{ id: "m1", model: "claude-opus-5-5", last: null, request: { firstUsedAt: null, tier: null, region: null, promptOver: null, promptUpTo: 100_000, inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 } }],
@@ -387,7 +387,7 @@ describe("the lines another session's transcript was copied from", () => {
   test("all count in a subagent's transcript, which names its parent's session, and in the search for older splits", () => {
     withTranscript([copiedBySession, copiedByRequest, own], (file) => {
       expect(subagentTranscriptFile(file).usage).toEqual(totals(111, 3));
-      expect(requestsOfTranscriptFile(file).map(({ id }) => id)).toEqual(["a", "b", "c"]);
+      expect(requestsSince(file)!.map(({ id }) => id)).toEqual(["a", "b", "c"]);
     });
   });
 });

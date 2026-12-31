@@ -84,7 +84,7 @@ describe("a resumed reviewer's run reopens", () => {
     expect(ended.outcome).toBe("finished");
     expect(ended.endedAt).not.toBeNull();
     // Counted once: the whole reading, not it added to the first stop's.
-    expect(ended.cost).toEqual(whole);
+    expect(ended.cost).toMatchObject(whole);
     expect(ended).toMatchObject({ usageSource: "transcript", toolCalls: 5, tools: { Read: { calls: 4, resultChars: 35 }, Bash: { calls: 1, resultChars: 9 } } });
   });
 

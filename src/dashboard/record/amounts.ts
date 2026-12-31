@@ -1,17 +1,17 @@
-// What a stored amount shows on the pages: its total per currency, whether that leaves tokens out, and
-// the prices and the gaps behind it, with days and reasons in words. It adds stored amounts of one
+// What an amount shows on the pages: its total per currency, whether that leaves tokens out, and
+// the prices and the gaps behind it, with days and reasons in words. It adds amounts of one
 // currency and computes no price; amounts in two currencies are never added. The engine names each
 // amount's source, and a cost the vendor reported stands beside an amount and is in no total.
-import { type Amount, type AmountLine, amountSourceOf, type Billing, type MissingAmount, type PriceRow, storedAmountOf, vendorReportedCostOf } from "../../engine/index.ts";
+import { type Amount, type AmountLine, amountSourceOf, type Billing, type MissingAmount, type PriceRow, vendorReportedCostOf } from "../../engine/index.ts";
 import type { AmountPrice, AmountTotal, ShownAmount, TaskAmountTotal } from "../answers/index.ts";
 import { amountBillingOf } from "./ran-on.ts";
 
 /** What a sum or a statistic takes of one run's or session's amount; `source` is null when nothing was priced. */
 export type HeldAmount = Pick<ShownAmount, "totals" | "partial" | "source">;
-/** An amount as the record stores it, with how its run or session was billed. */
+/** An amount as the engine works it out, with how its run or session was billed. */
 export type BilledAmount = Amount & { billing: Billing | null };
-/** The columns of a run or a session its amount is read from. */
-export type AmountRow = { amount: string | null; billing: Billing | null };
+/** What of a run or a session its shown amount is read from. */
+export type AmountRow = { amount: Amount | null; billing: Billing | null };
 
 /** Reads price rows, by id: those with the given ids, and those that may price a model as its provider served it. */
 export type PriceReader = { withIds: (ids: readonly number[]) => readonly PriceRow[]; ofModel: (model: string, provider: string | null) => readonly PriceRow[] };
@@ -50,8 +50,7 @@ export function taskAmountOf(amounts: ReadonlyArray<HeldAmount | null>): TaskAmo
 export const isEstimate = ({ source }: HeldAmount): boolean => source === "estimate";
 
 export function billedAmountOf({ amount, billing }: AmountRow): BilledAmount | null {
-  const stored = storedAmountOf(amount);
-  return stored && { ...stored, billing };
+  return amount && { ...amount, billing };
 }
 
 /** What the lines and gaps of an amount that `keeps` holds add up to, such as those of one model. */

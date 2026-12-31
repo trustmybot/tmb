@@ -162,7 +162,7 @@ export function recordHostRun(
     const run = runStarted(store, host, startId, reading.report.hostSessionId, resumes);
     if (run === null) return null;
     const session = run.sessionId === null ? null : store.getSession(run.sessionId);
-    const unread = run.cost === null && readSession !== undefined;
+    const unread = !store.runs.isMeasured(run.id) && readSession !== undefined;
     if (session !== null && (run.endedAt === null || session.endedAt === null || unread)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, (since) => readSession?.(session.hostSessionId, since) ?? { cost: null });
     store.runs.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id), localModel);
     if (session !== null) {

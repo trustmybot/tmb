@@ -119,9 +119,6 @@ export function requestsSince(file: string, since?: string): ModelRequest[] | nu
   }
 }
 
-/** The requests in the transcript at `file`; none when it cannot be read. */
-export const requestsOfTranscriptFile = (file: string): ModelRequest[] => requestsSince(file) ?? [];
-
 /** The effort a transcript's text says its agent ran at: that of the last assistant line that names one; null when none does. */
 export function effortOfTranscript(text: string): string | null {
   const last = entriesOf(text).findLast((entry) => entry.type === "assistant" && entry.message.model !== SYNTHETIC_MODEL && named(entry.effort) !== null);

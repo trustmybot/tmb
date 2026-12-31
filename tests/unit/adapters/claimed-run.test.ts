@@ -10,7 +10,7 @@ import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { usageOf } from "../../../src/adapters/common/index.ts";
 import type { HookRun, HostAdapter } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
-import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
+import type { ModelUsage, PublishedPrice, Store } from "../../../src/engine/record/index.ts";
 import { agyTranscript, withHome, writeConversation } from "../../lib/agy-conversation.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { hostRunLines } from "../../lib/host-runs/index.ts";
@@ -142,7 +142,7 @@ function addPrices(store: Store, model: string): void {
     vendor: "v", model, kind, cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 3, currency: "USD",
     validFrom: "2026-01-01T00:00:00.000Z", validFromBasis: "first_seen", fetchedAt: "2026-01-01T00:00:00.000Z", source: "https://example.test/prices",
   });
-  store.prices.addPrices({ prices: [row("input"), row("output")], days: [] });
+  store.prices.addPrices({ prices: [row("input"), row("output")], days: [] }, store.modelRequests.modelsByProvider());
 }
 
 const raise = (host: Host, hooks: readonly Hook[], run: HookRun = ATTENDED) => hooks.map(([name, input]) => host.adapter.answerHook(name, JSON.stringify(input), run));
@@ -158,13 +158,14 @@ function recordedReading({ adapter }: Host): HostRunReading {
   return reader.end();
 }
 
-/** The only run of the task, as its row holds it. */
+/** The only run of the task, as its row holds it, with the cost and the amount of its requests. */
 function rowOf(task: string): Record<string, unknown> {
   const db = new Database(path.join(project, ".tmb", "trajectory.db"), { readonly: true });
   try {
     const rows = db.query("SELECT * FROM runs WHERE task_id = ?").all(task) as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
-    return rows[0]!;
+    const { cost, amount } = withStore((store) => store.getRun(String(rows[0]!.id))!);
+    return { ...rows[0]!, cost, amount };
   } finally {
     db.close();
   }
@@ -220,7 +221,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const session = withStore((store) => store.sessionOf(host.adapter.id, SESSION))!;
       expect(JSON.parse(String(row.created_by))).toMatchObject({ kind: "agent", role: "worker", host: host.adapter.id, session: session.id });
       expect(session).toMatchObject({ role: "worker", createdBy: { kind: "agent", role: "worker", host: host.adapter.id }, endedAt: expect.any(String) });
-      const used = (JSON.parse(String(row.cost)) as { lastUsedAt?: string }[]).map((usage) => Date.parse(usage.lastUsedAt ?? AT));
+      const used = (row.cost as ModelUsage[]).map((usage) => Date.parse(usage.lastUsedAt ?? AT));
       expect(Date.parse(String(row.ended_at))).toBeGreaterThanOrEqual(Math.max(...used));
     });
 
@@ -484,7 +485,7 @@ describe("a run tmb's own start ends", () => {
     withRollout(CODEX.transcript, () => {
       const task = closedCodexTask();
       recordHostRun({ ...codexStart, projectDir: project }, recordedReading(CODEX), ENDED);
-      expect(rowOf(task)).toMatchObject({ outcome: "finished", stop_cause: null, model: "gpt-6-luna", effort: "high", usage_source: "transcript", cost: expect.any(String) });
+      expect(rowOf(task)).toMatchObject({ outcome: "finished", stop_cause: null, model: "gpt-6-luna", effort: "high", usage_source: "transcript", cost: expect.any(Array) });
       expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ cost: null, endedAt: expect.any(String) });
     });
   });
@@ -525,7 +526,7 @@ describe("a run tmb's own start ends", () => {
     return rowOf(task);
   }
   const AGY_USAGE = agyTranscript([{ at: AT, model: ANTIGRAVITY.model, input: 100, output: 20 }]);
-  const parts = (row: Record<string, unknown>) => (JSON.parse(String(row.cost)) as { parts?: { inputTokens: number }[] }[]).map((each) => each.parts?.map(({ inputTokens }) => inputTokens));
+  const parts = (row: Record<string, unknown>) => (row.cost as ModelUsage[]).map((each) => each.parts?.map(({ inputTokens }) => inputTokens));
 
   test("on Antigravity takes the split of its session's kept transcript when its stop read none", async () => {
     writeConversation(path.join(project, "home"), SESSION, AGY_USAGE);
@@ -539,7 +540,7 @@ describe("a run tmb's own start ends", () => {
     const row = await endedAgyRun("/none");
     expect(row).toMatchObject({ provider: null, usage_source: "host_report" });
     expect(parts(row)).toEqual([undefined]);
-    expect(JSON.parse(String(row.amount))).toEqual({ lines: [], missing: [{ model: "gemini-4-hydrogen-low", why: "not_split" }] });
+    expect(row.amount).toEqual({ lines: [], missing: [{ model: "gemini-4-hydrogen-low", why: "not_split" }] });
   });
 
   test("on Antigravity never puts its output's totals over the split its stop recorded", async () => {

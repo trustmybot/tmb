@@ -2,7 +2,8 @@
 // none counted twice, and a later reading takes a total's place only when it adds up to it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { type Actor, type ModelUsage, type NewModelRequest, openStore, type PublishedPrice, type RequestConditions, type Store, type UsageOwner, type UsagePart, usageOf } from "../../../../src/engine/record/index.ts";
+import { type Actor, amountOf, type ModelUsage, type NewModelRequest, openStore, type PublishedPrice, type RequestConditions, type Store, type UsageOwner, type UsagePart, usageOf } from "../../../../src/engine/record/index.ts";
+import { newId } from "../../../../src/engine/platform/index.ts";
 import { randomFrom } from "../../../lib/random.ts";
 import { openedStore } from "../../../lib/record.ts";
 import { dbPath, downgradeModelRequestsToV79, HUMAN, openTestStore, peek, PLANNER, raw, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
@@ -10,9 +11,13 @@ import { dbPath, downgradeModelRequestsToV79, HUMAN, openTestStore, peek, PLANNE
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;
+/** The cost, whatever its shape, that each run and session has in the version 79 record. */
+const stored = new Map<string, { of: UsageOwner["of"]; cost: unknown }>();
+const storeCost = ({ of, id }: UsageOwner, cost: unknown): void => void stored.set(id, { of, cost });
 useStoreFixture(() => {
   store?.close();
   store = undefined;
+  stored.clear();
 });
 
 const CLAUDE: RequestConditions = { host: "claude-code", provider: "anthropic", billing: "subscription" };
@@ -30,8 +35,12 @@ const PRICES = [price("input", 3), price("output", 15), price("cache_read", 0.3)
 const idOf = (hostSessionId: string): string => peek((db) => (db.query("SELECT id FROM sessions WHERE host_session_id = ?").get(hostSessionId) as { id: string }).id);
 const session = (s: Store, name: string, cost: ModelUsage[] | null = null): UsageOwner => {
   s.openSession({ host: "claude-code", hostSessionId: name, role: "planner" });
-  if (cost !== null) s.endSession("claude-code", name, cost);
-  return { of: "session", id: idOf(name) };
+  const owner: UsageOwner = { of: "session", id: idOf(name) };
+  if (cost !== null) {
+    s.endSession("claude-code", name);
+    storeCost(owner, cost);
+  }
+  return owner;
 };
 const actorIn = ({ id }: UsageOwner): Actor => ({ kind: "agent", role: "planner", host: "claude-code", session: id });
 
@@ -40,19 +49,17 @@ let made = 0;
 function run(s: Store, cost: ModelUsage[] | null, inSession?: UsageOwner): UsageOwner {
   const taskId = s.appendTask(PLANNER, { issueId: s.createIssue(HUMAN, { title: `Goal ${(made += 1)}` }), title: "Work" });
   const id = s.appendRun(inSession === undefined ? WORKER : actorIn(inSession), { taskId, role: "worker" });
-  // As text: the store keeps no use from before the run's start, which is now.
   if (cost !== null) storeCost({ of: "run", id }, cost);
   raw(`UPDATE runs SET ended_at = '${END}', provider = 'anthropic', billing = 'subscription', host = 'claude-code' WHERE id = '${id}'`);
   return { of: "run", id };
 }
-/** Stores a run's cost as text, whatever its shape. */
-const storeCost = ({ id }: UsageOwner, cost: unknown) => raw(`UPDATE runs SET cost = '${JSON.stringify(cost)}' WHERE id = '${id}'`);
 
-/** Turns the record back to version 79 and opens it, which upgrades it. */
+/** Turns the record back to version 79, with the stored costs, and opens it, which upgrades it. */
 function upgraded(): Store {
   store?.close();
   const db = new Database(dbPath);
   downgradeModelRequestsToV79(db);
+  for (const [id, { of, cost }] of stored) db.query(`UPDATE ${of}s SET cost = ? WHERE id = ?`).run(JSON.stringify(cost), id);
   db.run("PRAGMA user_version = 79");
   db.close();
   return (store = openedStore(openStore(dbPath, { create: false })));
@@ -72,20 +79,20 @@ describe("the totals the upgrade carries over", () => {
     const s = (store = openTestStore());
     const planner = session(s, "s", split);
     const costs = { split: run(s, split, planner), unsplit: run(s, [whole("a")]), flat: run(s, null), flatSplit: run(s, null), nameless: run(s, null), bad: run(s, null), empty: run(s, []), none: run(s, null) };
-    s.prices.addPrices({ prices: PRICES, days: [] });
     const flat = { tokens_in: 10, tokens_out: 5, cache_read_tokens: 100 };
     storeCost(costs.flat, { ...flat, model: "a" });
     storeCost(costs.flatSplit, { ...flat, model: "a", parts: [part()] });
     storeCost(costs.nameless, flat);
     storeCost(costs.bad, [whole("a", { parts: [part({ inputTokens: 9 })] })]);
     const after = upgraded();
+    after.prices.addPrices({ prices: PRICES, days: [] }, after.modelRequests.modelsByProvider());
 
     const read = (owner: UsageOwner) => [after.modelRequests.usageOf(owner), after.modelRequests.amountOf(owner)];
     for (const owner of [costs.split, planner]) {
       expect(after.modelRequests.usageOf(owner)).toEqual(split);
       expect(totalsOf(after, owner)).toEqual(expect.arrayContaining(["split", "split", "split", "unsplit"]));
     }
-    expect(after.modelRequests.amountOf(costs.split)).toEqual(after.prices.amountFor(split, "anthropic"));
+    expect(after.modelRequests.amountOf(costs.split)).toEqual(amountOf(split, after.prices.pricesOf(["a", "b"], "anthropic"), "anthropic"));
     expect(after.modelRequests.amountOf(costs.split)!.lines).toHaveLength(2);
     // A cost with no last use takes the run's end, which gives the usage a time and no day.
     const ended = { lastUsedAt: END };
@@ -93,11 +100,10 @@ describe("the totals the upgrade carries over", () => {
     expect(read(costs.unsplit)).toEqual([[whole("a", ended)], notSplit]);
     expect(read(costs.flat)).toEqual([[whole("a", ended)], notSplit]);
     expect(read(costs.bad)).toEqual([[whole("a", ended)], notSplit]);
-    expect(read(costs.flatSplit)).toEqual([[whole("a", { ...ended, firstUsedAt: part().firstUsedAt, parts: [part()] })], after.prices.amountFor([whole("a", { parts: [part()] })], "anthropic")]);
+    expect(read(costs.flatSplit)).toEqual([[whole("a", { ...ended, firstUsedAt: part().firstUsedAt, parts: [part()] })], amountOf([whole("a", { parts: [part()] })], after.prices.pricesOf(["a"], "anthropic"), "anthropic")]);
     expect(read(costs.nameless)).toEqual([[whole("unknown", ended)], { lines: [], missing: [{ model: "unknown", why: "not_split" }] }]);
     for (const owner of [costs.empty, costs.none]) expect(read(owner)).toEqual([null, null]);
     expect([costs.unsplit, costs.flatSplit].map((owner) => totalsOf(after, owner))).toEqual([["unsplit"], ["split"]]);
-    expect(after.models.list().map(({ id }) => id)).toEqual(["a", "b"]);
   });
 
   test("an unsplit total with a first time still names no day", () => {
@@ -109,7 +115,7 @@ describe("the totals the upgrade carries over", () => {
     expect(after.modelRequests.amountOf(owner)).toEqual({ lines: [], missing: [{ model: "a", why: "not_split" }] });
   });
 
-  test("have the same ids and rows when the step runs again, and leave each cost and event as it was", () => {
+  test("have the same ids and rows when the step runs again, and leave each run, session and event as it was, with no cost or amount", () => {
     const s = (store = openTestStore());
     const planner = session(s, "s", split);
     run(s, split, planner);
@@ -122,6 +128,23 @@ describe("the totals the upgrade carries over", () => {
     upgraded();
     expect(rows()).toEqual(first);
     expect(held()).toEqual(before);
+    for (const table of ["runs", "sessions"]) expect(peek((db) => db.query(`SELECT name FROM pragma_table_info('${table}') WHERE name IN ('cost', 'amount')`).all())).toEqual([]);
+  });
+
+  test("are left alone by a rebuild from older events, whose cost, amount and usage_delta it leaves out", () => {
+    const s = (store = openTestStore());
+    const planner = session(s, "s", split);
+    const worker = run(s, split, planner);
+    upgraded();
+    const old = JSON.stringify({ cost: split, amount: { lines: [], missing: [] }, usage_delta: split });
+    for (const { of, id } of [planner, worker]) {
+      raw(`INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_source, at) VALUES ('${newId()}', '${of}', '${id}', 'updated', '${old}', 'tmb', 'lifecycle', '${END}')`);
+    }
+    const usage = () => [planner, worker].map((owner) => store!.modelRequests.usageOf(owner));
+    const before = usage();
+    store!.rebuildProjections();
+    expect(usage()).toEqual(before);
+    expect(before.map((cost) => cost!.length)).toEqual([2, 2]);
   });
 
   test("of a run still open end at its last known activity, an amount tmb priced again being none", () => {
@@ -170,7 +193,7 @@ describe("a session's total", () => {
     const s = (store = openTestStore());
     s.openSession({ host: "claude-code", hostSessionId: "w", role: "worker" });
     const worker: UsageOwner = { of: "session", id: idOf("w") };
-    s.endSession("claude-code", "w", cost);
+    storeCost(worker, cost);
     const claimed = run(s, cost, worker);
     raw(`INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_source, at) VALUES ('7ZZZZZZZZZZZZZZZZZZZZZZZZZ', 'run', '${claimed.id}', 'updated', '{"host_agent_id":"w","bound_at_start":true}', 'tmb', 'lifecycle', '${END}')`);
     const after = upgraded();

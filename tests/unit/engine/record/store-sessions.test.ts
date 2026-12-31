@@ -9,12 +9,11 @@ import { decide, handleEvent, projectDbPath, writeSetting } from "../../../../sr
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { type Actor, ActorError, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
-import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, besidesUsage, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
@@ -75,8 +74,8 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
-        "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
-        "amount", "launch_folder", "billing", "provider", "conversation_id", "apart",
+        "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "tmb_version", "created_by", "created_at", "updated_at",
+        "launch_folder", "billing", "provider", "conversation_id", "apart",
       ]);
       expect(sessionRows(db)).toEqual([]);
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
@@ -85,7 +84,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       // Version 39 gives the task that named no repo the project folder's.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), repo_id: folder, session_id: null, doc_id: null })));
-      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
+      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
       const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];
@@ -125,19 +124,19 @@ describe("openSession, endSession and sessionOf (trustmybot/tmb#63)", () => {
   test("endSession sets ended_at once, and an open after it clears ended_at on the same row", () => {
     const s = (store = openTestStore());
     const id = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
-    expect(s.endSession("host-a", "abc")).toBe(true);
+    s.endSession("host-a", "abc");
     const ended = s.sessionOf("host-a", "abc")!.endedAt;
     expect(ended).not.toBeNull();
-    expect(s.endSession("host-a", "abc")).toBe(false);
+    s.endSession("host-a", "abc");
     expect(s.sessionOf("host-a", "abc")!.endedAt).toBe(ended);
-    expect(s.endSession("host-a", "never seen")).toBe(false);
+    s.endSession("host-a", "never seen");
     expect(s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" })).toBe(id);
     expect(s.sessionOf("host-a", "abc")!.endedAt).toBeNull();
     peek((db) => {
       expect(sessionRows(db)).toHaveLength(1);
       const events = db.query("SELECT type, data, actor_session FROM events WHERE record_id = ? ORDER BY id").all(id) as { type: string; data: string; actor_session: string }[];
       expect(events.map((row) => [row.type, Object.keys(JSON.parse(row.data)), row.actor_session])).toEqual([
-        ["created", ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "conversation_id"], id],
+        ["created", ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "tmb_version", "conversation_id"], id],
         ["updated", ["ended_at"], id],
         ["updated", ["ended_at"], id],
       ]);
@@ -391,48 +390,22 @@ describe("a tool call under a host's session id (trustmybot/tmb#63)", () => {
 });
 
 describe("incremental session usage", () => {
-  test("merges per counter under the write lock and replays the cumulative cost", () => {
+  test("replaces a model's count by a later one, never by a lower one, and writes no event but the ends", () => {
     const s = (store = openTestStore());
     const id = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
     const usage = (inputTokens: number, cacheReadTokens = 0, model = "a") => ({ model, inputTokens, outputTokens: 0, cacheReadTokens, cacheWriteTokens: 0 });
     for (const n of [100, 100, 145, 120]) s.sessions.recordUsage("host-a", "abc", [usage(n, n)]);
     s.sessions.recordUsage("host-a", "abc", [usage(5, 2, "b")]);
     s.endSession("host-a", "abc", [usage(150, 150)]);
-    expect(s.endSession("host-a", "abc", [usage(150, 150)])).toBe(false);
-    const deltas = s.history(id).flatMap((event) => (event.data.usage_delta ?? []) as ReturnType<typeof usage>[]);
-    expect(deltas.map((delta) => [delta.model, delta.inputTokens, delta.cacheReadTokens])).toEqual([["a", 100, 100], ["a", 45, 45], ["b", 5, 2], ["a", 5, 5]]);
-    const before = s.sessionOf("host-a", "abc");
-    expect(before!.cost).toEqual([usage(150, 150), usage(5, 2, "b")]);
+    s.endSession("host-a", "abc", [usage(150, 150)]);
+    const counts = () => s.sessionOf("host-a", "abc")!.cost!.map(({ model, inputTokens, cacheReadTokens }) => [model, inputTokens, cacheReadTokens]);
+    expect(counts()).toEqual([["a", 150, 150], ["b", 5, 2]]);
     s.rebuildProjections();
-    expect(s.sessionOf("host-a", "abc")).toEqual(before);
     s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
-    expect(s.sessions.recordUsage("host-a", "abc", [usage(140, 140)])).toBe(false);
-    expect(s.sessions.recordUsage("host-a", "missing", [usage(999)])).toBe(false);
-    expect(s.endSession("host-a", "abc", null)).toBe(true);
+    s.sessions.recordUsage("host-a", "abc", [usage(140, 140)]);
+    s.sessions.recordUsage("host-a", "missing", [usage(999)]);
+    s.endSession("host-a", "abc", null);
+    expect(counts()).toEqual([["a", 150, 150], ["b", 5, 2]]);
+    expect(s.history(id).map((event) => Object.keys(event.data)).slice(1)).toEqual([["ended_at"], ["ended_at"], ["ended_at"]]);
   });
-});
-
-test("resumed legacy Codex usage redistributes the baseline without counting it twice", () => {
-  const s = (store = openTestStore());
-  const id = s.openSession({ host: "codex", hostSessionId: "legacy", role: "planner" });
-  const usage = (model: string, n: number) => ({ model, inputTokens: n, outputTokens: n, cacheReadTokens: n, cacheWriteTokens: n });
-  const db = new Database(dbPath);
-  try {
-    new EventLog(db).update({ kind: "agent", role: "planner", host: "codex", session: id }, "session", id, { cost: [usage("B", 100)] });
-  } finally {
-    db.close();
-  }
-  s.endSession("codex", "legacy");
-  s.openSession({ host: "codex", hostSessionId: "legacy", role: "planner" });
-  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 30), usage("B", 60)])).toBe(false);
-  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("B", 100)]);
-  s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 60)]);
-  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 60)])).toBe(false);
-  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 30), usage("B", 50)])).toBe(false);
-  s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 65)]);
-  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("A", 40), usage("B", 65)]);
-  s.rebuildProjections();
-  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("A", 40), usage("B", 65)]);
-  const deltas = s.history(id).flatMap((event) => (event.data.usage_delta ?? []) as ReturnType<typeof usage>[]);
-  expect(deltas.map(({ model, inputTokens, cacheReadTokens }) => [model, inputTokens, cacheReadTokens])).toEqual([["B", 5, 5]]);
 });

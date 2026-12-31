@@ -5,7 +5,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { PLANNER, WORKER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL, besidesConversations } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, peek, PLANNER, snapshot, useStoreFixture, WORKER, storeUsageOfEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -25,6 +25,7 @@ function recordAtV75(write: (log: EventLog) => void): void {
     for (const step of SCHEMA_STEPS.slice(0, 75)) runStep(db, step);
     db.run("PRAGMA user_version = 75");
     write(new EventLog(db));
+    storeUsageOfEvents(db);
   } finally {
     db.close();
   }
@@ -47,7 +48,7 @@ test("each ID the runs and sessions hold gets one row, filled by the open, with 
     log.create(PLANNER, "session", { host: "host-a", host_session_id: "S1", role: "planner", started_at: AT, tmb_version: "2.0.0", cost: [usage("gpt-6-luna"), usage("claude-opus-5-6")] });
   });
   const { local_runs: absent, ...old } = peek(rowsOf);
-  const rows = { ...old, runs: (old.runs as object[]).map((row) => ({ ...row, missing_requests: null })) };
+  const rows = { ...old, runs: old.runs!.map((row) => ({ ...besidesUsage(row), missing_requests: null })), sessions: old.sessions!.map(besidesUsage) };
   expect(absent).toBeUndefined();
   const before = events();
 

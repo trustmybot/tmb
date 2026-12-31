@@ -412,13 +412,13 @@ describe("hook subagent-stop", () => {
     const stop = (agent_id: string, agent_transcript_path: string) =>
       adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, session_id: "cc-1", agent_type: "reviewer", agent_id, agent_transcript_path }), ATTENDED);
     const held = () => withStore((store) => store.agentRuns("reviewer", "claude-code", "outer").concat(store.agentRuns("reviewer", "claude-code", "child")).map((run) => [
-      run.cost![0]!.inputTokens, expectRequestsAsCost(store, { of: "run", id: run.id }).map(({ id }) => id), store.modelRequests.usageOf({ of: "run", id: run.id })![0]!.inputTokens, run.missingRequests,
+      run.cost![0]!.inputTokens, expectRequestsAsCost(store, { of: "run", id: run.id }).map(({ id }) => id), store.modelRequests.ownUsageOf({ of: "run", id: run.id })![0]!.inputTokens, run.missingRequests,
     ]));
     stop("outer", outer);
-    expect(held()).toEqual([[1, ["m-child", "m-grandchild"], 321, { starter_unknown: 1 }]]);
+    expect(held()).toEqual([[321, ["m-child", "m-grandchild"], 1, { starter_unknown: 1 }]]);
     preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" }, { session_id: "cc-1" });
     stop("child", child);
-    expect(held()).toEqual([[1, [], 1, { starter_unknown: 1 }], [20, ["m-grandchild"], 320, { starter_unknown: 1 }]]);
+    expect(held()).toEqual([[1, [], 1, { starter_unknown: 1 }], [320, ["m-grandchild"], 20, { starter_unknown: 1 }]]);
   });
 
   test("a stop whose transcript file is missing gives no usage and no tool calls", () => {
@@ -587,7 +587,7 @@ test.each(["user-prompt-submit", "session-end"])("a session recorded with copied
   const price = { vendor: "anthropic", model, cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, currency: "USD", validFrom: "2026-12-01T00:00:00Z", validFromBasis: "published" as const, fetchedAt: timestamp, source: "https://example.test/prices" };
   const before = sessionAfter((store) => {
     store.sessions.recordUsage("claude-code", session_id, [{ model, ...tokens, parts: [{ firstUsedAt: timestamp, tier: "standard", region: null, promptOver: null, promptUpTo: null, ...tokens }] }]);
-    store.prices.addPrices({ prices: [{ ...price, kind: "input", amount: 4 }, { ...price, kind: "cache_read", amount: 0.2 }], days: [] });
+    store.prices.addPrices({ prices: [{ ...price, kind: "input", amount: 4 }, { ...price, kind: "cache_read", amount: 0.2 }], days: [] }, store.modelRequests.modelsByProvider());
   });
   expect(before.amount!.lines).toHaveLength(1);
   expect(before.amount!.missing).toEqual([]);

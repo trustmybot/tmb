@@ -51,11 +51,10 @@ afterEach(() => {
 
 const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });
 const task = (featureId?: string) => appendProgressTask(store, PLANNER, issueId, featureId);
-/** Stores a run's cost as given, so a test can hold a shape an older or a newer writer left. */
-const setCost = (runId: string, cost: unknown, source: string | null = null) => db.query("UPDATE runs SET cost = ?, usage_source = ? WHERE id = ?").run(cost === null ? null : JSON.stringify(cost), source, runId);
-const work = (taskId: string, cost: unknown, source: string | null = null) => {
-  const id = store.appendRun(WORKER, { taskId, role: "worker", startedAt: STARTED });
-  setCost(id, cost, source);
+type Cost = ReturnType<typeof used>[] | null;
+const work = (taskId: string, cost: Cost, source: string | null = null) => {
+  const id = store.appendRun(WORKER, { taskId, role: "worker", startedAt: STARTED, cost });
+  if (source !== null) db.query("UPDATE runs SET usage_source = ? WHERE id = ?").run(source, id);
   return id;
 };
 const reviewed = (target: { taskId?: string; featureId?: string }, runId: string | null) => appendPassReview(store, REVIEWER, target.featureId === undefined ? COMMIT : tip, target, runId);
@@ -66,11 +65,7 @@ const folded = (featureId: string) => {
   tip = `fold${++folds}`;
   return foldTask(store, PLANNER, task(featureId), tip);
 };
-const reviewRun = (cost: unknown) => {
-  const id = store.appendRun(REVIEWER, { role: "reviewer", startedAt: STARTED });
-  setCost(id, cost);
-  return id;
-};
+const reviewRun = (cost: Cost) => store.appendRun(REVIEWER, { role: "reviewer", startedAt: STARTED, cost });
 const listed = (id: string) => queries.tasks().find((row) => row.id === id)!.tokens;
 const detailOf = (id: string) => queries.taskDetail(id)! as { task: Row; runs: Row[]; reviews: Array<Row & { run: Row | null }> };
 
@@ -192,7 +187,7 @@ describe("a task's total", () => {
 });
 
 describe("a run's kinds", () => {
-  const usage = (cost: unknown) => {
+  const usage = (cost: Cost) => {
     const id = task();
     work(id, cost);
     return detailOf(id).runs[0]!.usage;
@@ -203,11 +198,6 @@ describe("a run's kinds", () => {
       total: 66,
       kinds: [{ kind: "input", tokens: 11 }, { kind: "output", tokens: 22 }, { kind: "cache read", tokens: 33 }, { kind: "cache write", tokens: 0 }],
     });
-  });
-
-  test("leave out one the record does not hold, and keep one tmb has no name for, but no sum", () => {
-    expect(usage({ tokens_in: 5, tokens_out: 6 })).toEqual({ total: 11, kinds: [{ kind: "input", tokens: 5 }, { kind: "output", tokens: 6 }] });
-    expect(usage([{ ...used(1), reasoningTokens: 9, totalTokens: 10, price: 3 }])).toMatchObject({ total: 10, kinds: [{ kind: "input" }, { kind: "output" }, { kind: "cache read" }, { kind: "cache write" }, { kind: "reasoning", tokens: 9 }] });
   });
 
   test("are null for a run that was not measured, and a review holds its reviewer's", () => {

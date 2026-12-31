@@ -622,7 +622,7 @@ describe("the end of a turn on a host with no session end event", () => {
     expect(store.history(session().id)).toHaveLength(events);
     turnEnd(usage(30), true);
     turnEnd(usage(40), true);
-    expect(session().cost).toEqual(usage(40));
+    expect(session().cost).toMatchObject(usage(40));
     expect(Date.parse(session().endedAt!)).toBeGreaterThanOrEqual(Date.parse(first));
   });
 
@@ -739,4 +739,43 @@ describe("a session with no tmb work", () => {
     expect(session().cost).toEqual(usageOf([first, second, third]));
     expect(expectRequestsAsCost(store, { of: "session", id: session().id })).toEqual([]);
   });
+});
+
+test("a prompt, a turn's end, a session's end and a run's end record their tokens and write none of them, nor an amount, into an event", async () => {
+  const task = startTask();
+  start(task.worktree);
+  prompt(`task_id=${task.id}`, task.worktree);
+  stop(usage(100));
+  const [run] = runsOf(task.id);
+  expect(run).toMatchObject({ outcome: "stopped", usageSource: "transcript", cost: usage(100) });
+
+  const planner = () => store.sessionOf(HOST, "planner")!;
+  const base = { projectDir: project, host: HOST, hostSessionId: "planner", folder: project };
+  start(project, "planner");
+  workIn(store, HOST, "planner");
+  handleEvent({ type: "planner-turn", ...base, prompt: "go on", cost: usage(10) });
+  expect(planner().cost).toMatchObject(usage(10));
+  handleEvent({ type: "session-usage", ...base, cost: usage(20), idle: false });
+  expect(planner().cost).toMatchObject(usage(20));
+  handleEvent({ type: "session-end", ...base, cost: usage(30) });
+  expect(planner()).toMatchObject({ endedAt: expect.any(String), cost: usage(30) });
+
+  const events = [...store.history(run!.id), ...store.history(planner().id)];
+  expect(events.length).toBeGreaterThan(3);
+  expect(events.filter(({ data }) => /tokens|amount|usage_delta|"cost"/i.test(JSON.stringify(data)))).toEqual([]);
+});
+
+test("a run's cost counts the requests of an agent started inside it, and its model stays the one its own requests used most", () => {
+  const task = startTask();
+  start(task.worktree);
+  prompt(`task_id=${task.id}`, task.worktree);
+  const request = (id: string, model: string, outputTokens: number, agentId?: string) => ({
+    id, model, last: null, ...(agentId !== undefined && { agentId }),
+    request: { firstUsedAt: new Date().toISOString(), tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  });
+  const own = request("own", "model-x", 5);
+  handleEvent({ type: "main-agent-stop", projectDir: project, host: HOST, hostSessionId: SESSION, read: () => ({ cost: usageOf([own]), requests: [own, request("inner", "model-y", 900, "helper")], effort: "high", toolCalls: 0, tools: {} }) });
+  const [run] = runsOf(task.id);
+  expect(run!.cost!.map(({ model, outputTokens }) => [model, outputTokens]).sort()).toEqual([["model-x", 5], ["model-y", 900]]);
+  expect(run!.model).toBe("model-x");
 });

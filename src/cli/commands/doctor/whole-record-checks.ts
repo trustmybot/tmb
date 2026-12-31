@@ -44,7 +44,7 @@ export function pricesCheck(env: DoctorEnv, store: Store): Finding[] {
   if (!env.copiesPrices) return [];
   const { readAt, failure } = store.prices.copyState();
   const old = readAt === null ? failure !== null : env.now().getTime() - Date.parse(readAt) > OLD_PRICES_MS;
-  if (!old || store.prices.usedModels().length === 0) return [];
+  if (!old || store.modelRequests.modelsByProvider().length === 0) return [];
   const since = readAt === null ? "the vendors' prices were never copied" : `the vendors' prices are old: last copied ${readAt}`;
   return [finding("prices", { status: "warn", summary: failure === null ? since : `${since}; the last try failed: ${failure}`, fix: { say: `\`${env.program.name} sync prices\` copies them now` } })];
 }

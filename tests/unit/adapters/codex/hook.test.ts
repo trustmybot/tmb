@@ -1719,7 +1719,7 @@ describe("the planner's session start", () => {
   });
 });
 
-test("prompt records rollout increments before end without counting subagents", () => {
+test("a prompt records the rollout's usage before the end, without counting subagents, and writes no event for it", () => {
   adapter.answerHook("session-start", sessionStart(), RUN);
   withStore((store) => workIn(store, "codex", SESSION));
   const file = path.join(project, "usage.jsonl");
@@ -1739,7 +1739,7 @@ test("prompt records rollout increments before end without counting subagents", 
   const session = withStore((s) => s.sessionOf("codex", SESSION))!;
   expect(session.endedAt).toBeNull();
   expect(session.cost).toEqual([{ model: "m", inputTokens: 135, cacheReadTokens: 10, outputTokens: 3, cacheWriteTokens: 0 }]);
-  expect(withStore((s) => s.history(session.id).filter((e) => e.data.usage_delta).length)).toBe(2);
+  expect(withStore((s) => s.history(session.id)).map(({ data }) => Object.keys(data)).filter((keys) => ["cost", "amount", "usage_delta"].some((key) => keys.includes(key)))).toEqual([]);
 });
 
 describe("the session start's attribution lines", () => {

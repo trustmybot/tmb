@@ -129,6 +129,9 @@ const CONVERSATION_COLUMNS = ["host", "host_conversation_id", "name", "name_sour
 /** The columns of `local_runs` beside its run, as the keys of a run event's `local_run` name them. */
 const LOCAL_RUN_COLUMNS = ["build_id", "server", "server_version", "server_engine", "server_address", "context_window", "sampling", "gpu_share", "chip", "memory_bytes", "os", "read_tokens_per_second", "write_tokens_per_second", "load_ms", "server_answer"] as const;
 
+/** What an event of a run or a session said of its tokens before version 80, which holds the requests they are sums of; the fold never reads it. */
+const RETIRED_USAGE = ["cost", "amount", "usage_delta"] as const;
+
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
     table: "issues",
@@ -182,14 +185,15 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     table: "runs",
     // The configured agent that ran it (trustmybot/tmb#411), and the model its start asked for; an older run's start event set `model` too (trustmybot/tmb#834);
     // the installed agent extension that agent is, when it is one (trustmybot/tmb#468).
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "amount", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "effort_source", "model", "requested_model", "runner", "extension_id", "billing"],
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "effort_source", "model", "requested_model", "runner", "extension_id", "billing"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
     // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is its effort, which replaces the one the start asked for.
     // The model asked for and the runner are set at the start; later only by the upgrade to version 48, on runs that held the model in
     // `model`, and by the claim of a run its reviewer host had opened at the session's start.
     // The billing at the start is the user's answer or tmb's own start's; what the host then says of it replaces it, and the provider is set once the host names one (trustmybot/tmb#838).
     // The host's own report is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
-    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report", "provider", "billing", "missing_requests"],
+    updatable: ["ended_at", "outcome", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report", "provider", "billing", "missing_requests"],
+    retired: RETIRED_USAGE,
     // What is known of a run a local server served, in `local_runs`.
     ownTable: ["local_run"],
     hasUpdatedAt: false,
@@ -365,10 +369,10 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   // run, and it leaves its conversation then.
   session: {
     table: "sessions",
-    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version", "launch_folder", "billing", "conversation_id"],
-    updatable: ["ended_at", "cost", "amount", "role", "provider", "billing", "conversation_id", "apart"],
+    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "tmb_version", "launch_folder", "billing", "conversation_id"],
+    updatable: ["ended_at", "role", "provider", "billing", "conversation_id", "apart"],
     // Before version 79 a session held them itself; the upgrade's events make its conversation.
-    retired: ["areas", "name", "name_source", "host_name", "continues_id"],
+    retired: ["areas", "name", "name_source", "host_name", "continues_id", ...RETIRED_USAGE],
     hasUpdatedAt: true,
     searchable: false,
     lists: { billing: BILLINGS },

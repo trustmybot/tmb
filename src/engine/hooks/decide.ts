@@ -798,10 +798,12 @@ class EventRules {
       if (run.endedAt === null) return this.endStoppedRun(role, run);
       const { cost, effort } = this.event;
       if (known.stopCause !== "not_started") saveServedBy(this.store, this.actor, known.id, this.event, this.session);
-      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (known.cost === null || this.readsMore(cost, known.cost))) {
+      // A reading's cost is the agent's own, so it is held against the run's own requests.
+      const held = this.store.runs.isMeasured(known.id) ? (this.store.modelRequests.ownUsageOf({ of: "run", id: known.id }) ?? []) : null;
+      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (held === null || this.readsMore(cost, held))) {
         this.store.setRunCost(this.actor, known.id, cost, usageOfStop(this.event), transcriptModel(this.event), event.hostAgentId, effort, requestsIn(this.event));
         this.run = known.id;
-      } else if (cost != null && known.stopCause !== "not_started" && known.cost !== null && sameTokens(cost, known.cost)) {
+      } else if (cost != null && known.stopCause !== "not_started" && held !== null && sameTokens(cost, held)) {
         this.store.runs.setRunRequests(this.actor, known.id, requestsIn(this.event));
       }
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
@@ -970,7 +972,7 @@ class EventRules {
       .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId)
       .filter((run) => this.store.boundAgentId(run.id) === null)
-      .filter((run) => run.cost === null && run.stopCause !== "not_started" && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
+      .filter((run) => !this.store.runs.isMeasured(run.id) && run.stopCause !== "not_started" && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
     if (candidates.length === 0) return { decision: "allow", reason: none };
     if (candidates.length > 1) {
       const ids = candidates.map((run) => run.id).join(", ");
@@ -991,7 +993,7 @@ class EventRules {
    */
   private stopCostOn(run: Run): { cost: ModelUsage[] | null; usage: RunUsage } {
     const usage = usageOfStop(this.event);
-    const keepsEarlier = usage.usageSource === "not_measured" && run.cost !== null && run.usageSource !== null;
+    const keepsEarlier = usage.usageSource === "not_measured" && run.usageSource !== null && this.store.runs.isMeasured(run.id);
     return { cost: this.event.cost ?? null, usage: keepsEarlier ? { ...usage, usageSource: run.usageSource! } : usage };
   }
 
@@ -1178,7 +1180,7 @@ export function measureEndedRuns(store: Store, host: string, session: string, re
     store.transaction(() => {
       const held = store.getRun(run.id);
       // Another hook may have measured or reopened it since the list was read.
-      if (held === null || held.endedAt === null || held.cost !== null || held.usageSource !== null) return;
+      if (held === null || held.endedAt === null || held.usageSource !== null || store.runs.isMeasured(run.id)) return;
       saveServedBy(store, actor, run.id, reading, session);
       store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort, requestsIn(reading));
     });

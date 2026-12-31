@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type HostProcess, type HostRunReading, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
-import { PLANNER, dbPath, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesUsage, dbPath, downgradeRunHostReportToV60, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { hostReportOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
@@ -89,7 +89,7 @@ describe("what a host reported of a run", () => {
   test("a run on a local model holds one entry, whichever models its host's report or transcript named", () => {
     const s = (store = openTestStore());
     const named = [{ model: "model-a", ...TOKENS }, { model: "model-b", ...TOKENS }];
-    const summed = [{ model: "local-m", inputTokens: 20, outputTokens: 10, cacheReadTokens: 6, cacheWriteTokens: 4 }];
+    const summed = [{ model: "local-m", inputTokens: 20, outputTokens: 10, cacheReadTokens: 6, cacheWriteTokens: 4, lastUsedAt: expect.any(String) }];
     const reported = endedRun(s);
     s.runs.setHostReport(TMB, reported, reading({ usage: named }), ENDED, false, "local-m");
     expect(s.getRun(reported)!.cost).toEqual(summed);
@@ -163,7 +163,7 @@ test("a v60 record keeps its runs and events, with no host report, and takes one
   store = result.store;
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-    expect(now.query("SELECT * FROM runs").get()).toEqual({ ...before.run, host_report: null, missing_requests: null, billing: null, provider: null });
+    expect(now.query("SELECT * FROM runs").get()).toEqual({ ...besidesUsage(before.run), host_report: null, missing_requests: null, billing: null, provider: null });
     expect(events(now)).toEqual(before.events);
   });
   store.setHostReport(TMB, id, reading(), ENDED);

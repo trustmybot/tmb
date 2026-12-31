@@ -1,4 +1,4 @@
-// What the record's requests say of a run's or a session's usage, beside the `cost` the same reading wrote.
+// What the record's requests say of a run's or a session's usage, one by one, beside the `cost` the record sums them to.
 import { expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
@@ -27,17 +27,14 @@ function tokensOf(usage: readonly ModelUsage[] | null): unknown {
 }
 
 /**
- * Expects the owner's own requests to add up to its stored cost, by model and by part. Returns those of the agents started inside it, which
- * the cost leaves out, so a test says which it expects.
+ * Expects the owner's requests, read one by one, to add up to its cost, by model and by part. Returns those of the agents started inside it,
+ * so a test says which it expects.
  */
 export function expectRequestsAsCost(store: Store, owner: UsageOwner): HeldRequest[] {
   const cost = owner.of === "run" ? store.getRun(owner.id)!.cost : store.sessions.getSession(owner.id)!.cost;
   const held = store.modelRequests.requestsOf(owner);
-  const [own, started] = [held.filter(({ agentId }) => agentId === undefined), held.filter(({ agentId }) => agentId !== undefined)];
-  // The record's own sum leaves the parts of an unsplit total out, as the cost does; it holds the started agents' requests too.
-  const usage = started.length === 0 ? store.modelRequests.usageOf(owner) : usageOf(own);
-  expect(tokensOf(usage)).toEqual(tokensOf(cost));
-  return started;
+  expect(tokensOf(usageOf(held.map((each) => ({ ...each, isUnsplit: each.total === "unsplit" }))))).toEqual(tokensOf(cost));
+  return held.filter(({ agentId }) => agentId !== undefined);
 }
 
 /** expectRequestsAsCost for every run and session of the record. */

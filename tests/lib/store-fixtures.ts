@@ -115,6 +115,20 @@ export function besidesConversation(row: unknown): Record<string, unknown> {
   return rest;
 }
 
+/** Fills the `cost` and `amount` of the runs and sessions of a record from before version 80 from their events, as the fold of its time did. */
+export function storeUsageOfEvents(db: Database): void {
+  const held = db.query("SELECT record_kind, record_id, data FROM events WHERE record_kind IN ('run', 'session') ORDER BY id").all() as { record_kind: string; record_id: string; data: string }[];
+  for (const { record_kind: kind, record_id: id, data } of held) {
+    for (const [key, value] of Object.entries(JSON.parse(data) as object)) if (key === "cost" || key === "amount") db.query(`UPDATE ${kind}s SET ${key} = ? WHERE id = ?`).run(value === null ? null : JSON.stringify(value), id);
+  }
+}
+
+/** A run's or a session's row from before version 80 without the `cost` and `amount` that step drops. */
+export function besidesUsage(row: unknown): Record<string, unknown> {
+  const { cost: _cost, amount: _amount, ...rest } = row as Record<string, unknown>;
+  return rest;
+}
+
 /** A snapshot without the conversations and what the upgrade to version 79 changes of a session, which an upgraded record and an older or a fresh one do not share; store-conversations-upgrade.test.ts compares them. */
 export function besidesConversations({ conversations: _, ...tables }: Record<string, unknown[]>): Record<string, unknown[]> {
   return { ...tables, sessions: tables.sessions!.map(besidesConversation) };
@@ -147,10 +161,11 @@ export function downgradeRemoteEditsToV73(db: Database): void {
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'remote_edit'"));
 }
 
-/** Turns a current database back into what version 79 stored: no request a model answered and no total carried over. The caller sets the user_version. */
+/** Turns a current database back into what version 79 stored: no request a model answered and no total carried over, and runs and sessions have a `cost` and an `amount`, each NULL. The caller sets the user_version. */
 export function downgradeModelRequestsToV79(db: Database): void {
   for (const table of ["model_requests", "usage_groups", "request_sources"]) db.run(`DROP TABLE ${table}`);
   db.run("ALTER TABLE runs DROP COLUMN missing_requests");
+  for (const table of ["runs", "sessions"]) for (const column of ["cost", "amount"]) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT CHECK (${column} IS NULL OR json_valid(${column}))`);
   db.run("DELETE FROM meta WHERE key = 'usage_left_out'");
 }
 
