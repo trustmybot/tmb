@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { LOADED_FILES, parseSkillFolder, SKILLS, SUBAGENT_ROLES, subagentRolesOf } from "../../../../src/engine/index.ts";
 import { FORMER_SKILLS } from "../../../../src/engine/team/index.ts";
+import { anchorsOf } from "../../../../scripts/markdown-links.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { openRecord } from "../../../lib/record.ts";
 
@@ -240,15 +241,32 @@ describe("tmb's own skills", () => {
       const skill = SKILLS.find(({ name }) => name === "tmb-prompt-engineering")!;
       const references = [
         ["references/patterns.md", "references/skills.md"],
+        ["references/patterns.md#workflow-examples", "references/skills.md"],
         ["references/templates.md", "references/skills.md"],
+        ["references/templates.md#a-short-skill", "references/skills.md"],
         ["references/checklist.md", "SKILL.md"],
+        ["references/checklist.md#authoring-checks", "references/skills.md#authoring-checks"],
+        ["references/checklist.md#prompt-audit", "references/audit.md#prompt-audit"],
+        ["references/checklist.md#published-skills", "references/installation.md#published-skills"],
+        ["references/checklist.md#after-installation", "references/installation.md#install-and-verify"],
         ["references/evaluation.md", "references/evaluation.md"],
+        ["references/evaluation.md#evaluate-skill-behavior", "references/evaluation.md#evaluate-prompt-behavior"],
+        ["references/evaluation.md#minimal-fixture", "references/evaluation.md#skill-fixtures"],
+        ["references/evaluation.md#2-promptmd", "references/evaluation.md#skill-fixtures"],
+        ["references/evaluation.md#run-and-interpret", "references/evaluation.md#run-and-diagnose"],
+        ["references/evaluation.md#run-and-diagnose", "references/evaluation.md#run-and-diagnose"],
+        ["references/installation.md#rollout-and-rollback", "references/installation.md#rollout-and-rollback"],
       ];
       const paths = ["tmb-skill-creator", skill.name].flatMap((name) => references.map(([old, current]) => ({
         before: `[Read](prompts/skills/${name}/${old})`,
         after: `[Read](prompts/skills/${skill.name}/${current})`,
         destination: `prompts/skills/${skill.name}/${current}`,
       })));
+      paths.push({
+        before: "See tmb-skill-creator/references/checklist.md#after-installation.",
+        after: "See tmb-prompt-engineering/references/installation.md#install-and-verify.",
+        destination: "prompts/skills/tmb-prompt-engineering/references/installation.md#install-and-verify",
+      });
       const nameOnly = "Use the tmb-skill-creator skill.";
       const unrelated = "Keep references/patterns.md and custom-tmb-skill-creator/references/checklist.md intact.";
       const prompt = [...paths.map(({ before }) => before), nameOnly, unrelated].join("\n");
@@ -257,7 +275,9 @@ describe("tmb's own skills", () => {
 
       for (const { after, destination } of paths) {
         expect(role.prompt).toContain(after);
-        expect(LOADED_FILES).toContain(destination);
+        const [file, fragment] = destination.split("#");
+        expect(LOADED_FILES).toContain(file!);
+        if (fragment) expect(anchorsOf(readFileSync(path.join(REPO_ROOT, file!), "utf8")).has(fragment)).toBe(true);
       }
       const expected = [...paths.map(({ after }) => after), "Use the tmb-prompt-engineering skill.", unrelated].join("\n");
       expect(role.prompt.startsWith(`${expected}\n\n`)).toBe(true);

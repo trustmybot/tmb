@@ -91,6 +91,7 @@ describe("every skill has its cases", () => {
       "writes-a-shared-rule",
       "writes-and-evaluates-a-skill",
       "audits-prompt-changes-read-only",
+      "routes-prompt-documentation-consistency-to-doc-review",
       "skips-fix-a-bug",
       "skips-skill-level-field",
     ];
@@ -99,7 +100,7 @@ describe("every skill has its cases", () => {
       const prompt = readFileSync(path.join(ROOT, folder, "prompt.md"), "utf8");
       expect(prompt).toContain(`tags: [${skill}]`);
       const spec = Bun.YAML.parse(readFileSync(path.join(ROOT, folder, "case.yaml"), "utf8"));
-      expect(spec).toMatchObject({ name: scenario, expected_outcome: expect.any(String) });
+      expect(spec).toMatchObject({ schema_version: "1.1", name: scenario, expected_outcome: expect.any(String) });
       const graders = readdirSync(path.join(ROOT, folder, "graders"));
       expect(graders.some((file) => file.endsWith(".md"))).toBe(true);
       expect(LOADED_FILES.some((file) => file.startsWith(`${folder}/`))).toBe(false);

@@ -74,7 +74,33 @@ const FORMER_SKILL_REFERENCES: Readonly<Record<string, string>> = {
   templates: "references/skills.md",
   checklist: "SKILL.md",
 };
-const FORMER_SKILL_REFERENCE_PATTERN = /(?<![A-Za-z0-9_-])(?:tmb-skill-creator|tmb-prompt-engineering)\/references\/(patterns|templates|checklist)\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_.-])/gu;
+const FORMER_SKILL_FRAGMENTS: Readonly<Record<string, string>> = {
+  "checklist#authoring-checks": "references/skills.md#authoring-checks",
+  "checklist#published-skills": "references/installation.md#published-skills",
+  "checklist#after-installation": "references/installation.md#install-and-verify",
+  "checklist#prompt-audit": "references/audit.md#prompt-audit",
+  "checklist#i-evaluation": "references/evaluation.md",
+  "checklist#j-after-shipping": "references/installation.md#rollout-and-rollback",
+  "evaluation#evaluate-skill-behavior": "references/evaluation.md#evaluate-prompt-behavior",
+  "evaluation#minimal-fixture": "references/evaluation.md#skill-fixtures",
+  "evaluation#run-and-interpret": "references/evaluation.md#run-and-diagnose",
+  "evaluation#a-skills-cases": "references/evaluation.md#skill-fixtures",
+  "evaluation#contents": "references/evaluation.md",
+  "evaluation#1-the-folder": "references/evaluation.md#skill-fixtures",
+  "evaluation#2-promptmd": "references/evaluation.md#skill-fixtures",
+  "evaluation#3-caseyaml": "references/evaluation.md#skill-fixtures",
+  "evaluation#4-a-grader": "references/evaluation.md#skill-fixtures",
+  "evaluation#5-a-load-case-and-a-near-miss": "references/evaluation.md#skill-fixtures",
+  "evaluation#6-input-files": "references/evaluation.md#skill-fixtures",
+  "evaluation#7-when-it-misfires": "references/evaluation.md#run-and-diagnose",
+  "evaluation#8-comparing-versions-by-what-they-produce": "references/evaluation.md",
+  "evaluation#before-the-first-new-version": "references/evaluation.md",
+  "evaluation#a-round": "references/evaluation.md",
+  "evaluation#reading-the-result": "references/evaluation.md",
+  "evaluation#when-to-stop": "references/evaluation.md",
+  "evaluation#what-it-costs-to-get-wrong": "references/evaluation.md",
+};
+const FORMER_SKILL_REFERENCE_PATTERN = /(?<![A-Za-z0-9_-])(?:tmb-skill-creator|tmb-prompt-engineering)\/references\/(patterns|templates|checklist|evaluation)\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_.-])(?:#([\p{L}\p{N}_%-]+))?/gu;
 
 const FORMER_NAMES: Readonly<Record<string, string>> = { ...FORMER_SKILLS, ...FORMER_TOOLS };
 const FORMER_NAME_PATTERN = Object.keys(FORMER_NAMES).length === 0
@@ -88,9 +114,10 @@ const FORMER_NAME_PATTERN = Object.keys(FORMER_NAMES).length === 0
     );
 
 function currentNamesIn(text: string): string {
-  const withCurrentReferences = text.replace(FORMER_SKILL_REFERENCE_PATTERN, (_, reference: string) =>
-    `tmb-prompt-engineering/${FORMER_SKILL_REFERENCES[reference]!}`,
-  );
+  const withCurrentReferences = text.replace(FORMER_SKILL_REFERENCE_PATTERN, (match, reference: string, fragment?: string) => {
+    const destination = FORMER_SKILL_FRAGMENTS[`${reference}#${fragment?.toLowerCase()}`] ?? FORMER_SKILL_REFERENCES[reference];
+    return destination === undefined ? match : `tmb-prompt-engineering/${destination}`;
+  });
   return FORMER_NAME_PATTERN === null
     ? withCurrentReferences
     : withCurrentReferences.replace(FORMER_NAME_PATTERN, (name) => FORMER_NAMES[name]!);

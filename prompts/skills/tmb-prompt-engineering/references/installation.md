@@ -10,7 +10,9 @@ Drafts in `.tmb/skills/<name>/` are outside host discovery. For a revision, use 
 
 ## Install and verify
 
-A project draft needs a complete evaluation case for installation. For an authorized install, give the user `tmb skill install <name> --role <role>`, repeating `--role` for each intended role. The user reviews the preview and types the approval on a terminal. Resolve any reported problems in the draft, respecting the scope of the request.
+The installer requires an evaluation case with both `prompt.md` and `case.yaml` only on first install. Running the case is a separate [evaluation](evaluation.md).
+
+For an authorized install, give the user `tmb skill install <name> --role <role>`, repeating `--role` for each intended role. The user reviews the preview and types the approval on a terminal. Resolve any reported problems in the draft, respecting the scope of the request.
 
 Confirm the installed revision using `tmb skill list` for origin and role attachment and compare the host files in the preview with the approved content. For a project skill, use those installed paths to scope the task with the tmb-software-planning skill. Use the tmb-docs skill when all files qualify for a docs task, and a code task for scripts or other files outside its support. Keep published copies local through the installer exclusions. Record checks and any observed evaluation results in the handoff.
 

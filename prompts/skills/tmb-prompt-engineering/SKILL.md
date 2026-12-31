@@ -1,6 +1,6 @@
 ---
 name: tmb-prompt-engineering
-description: Authors and audits agent role prompts, shared rules, and skills. Use to decide where agent instructions belong, write or revise them, investigate skill loading, or vet, install, and evaluate a skill. Ordinary code and documentation requests use their own workflows.
+description: Authors and reviews agent role prompts, shared rules, and Agent Skills. Use when deciding where agent instructions belong, changing how agents select or follow them, checking skill loading or tool permissions, or vetting, installing, or evaluating a skill.
 metadata:
   mcp-server: tmb
 ---
@@ -17,7 +17,9 @@ Find the desired behavior and the current instructions, project evidence and per
 | A situational workflow, including a new or revised skill | [Skills](references/skills.md) |
 | Vet, draft from an approved copy, install, restore or roll back a skill | [Installation](references/installation.md) |
 | Diagnose loading or assess changed judgment | [Evaluation](references/evaluation.md) |
-| Review agent prompts or prompt changes | [Audit](references/audit.md) |
+| Audit prompt behavior, skill selection or tool permissions | [Audit](references/audit.md) |
+
+Use tmb-doc-review for documentation consistency, including drift between prompts and product documentation.
 
 Read the reference for the requested route. Keep the prompt focused on the decision, required inputs, observable result and recovery that the agent needs. Verify tool names, inputs and the acting role's access before prescribing calls. Use the supported TMB workflow for changes, and keep inspection read-only when the user asks for a report.
 
