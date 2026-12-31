@@ -364,6 +364,18 @@ describe("the Insights page", () => {
     expect(chosen(saved!)).toEqual({ from, to });
   });
 
+  test("one day clicked lands in the address on Save, and Summary sets it against the day before", () => {
+    const [picked, before] = [dayBack(2), dayBack(3)];
+    const [saved, summary] = render([
+      { hash: "#/insights/cost", texts: ["Most expensive tasks"], press: [PERIOD_BUTTON, '[aria-label="Remove Period 1"]', day(picked), SAVE] },
+      { hash: `#/insights/summary?from=${picked}&to=${picked}`, texts: ["on you, as of now", "Picked day"], selectors: ["[data-period-line]"] },
+    ]);
+    expect(chosen(saved!)).toEqual({ from: picked, to: picked });
+    expect(summary!.found["[data-period-line]"]).toEqual([`Summary compares ${dayWords(picked)} with ${dayWords(before)}, days in your time zone.`]);
+    expect(summary!.text).toContain("Day before");
+    expect(summary!.text).not.toMatch(/Picked days|Days before|in the days before/);
+  });
+
   test("role, model and effort in the address filter the reads, show as named chips with a count, and the cards that cannot apply them say so", () => {
     const query = "role=worker&model_id=opus&effort=high";
     const rendered = render([

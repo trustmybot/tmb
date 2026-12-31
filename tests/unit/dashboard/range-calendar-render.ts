@@ -257,7 +257,6 @@ async function main(): Promise<void> {
   await run("press outside the wheel picker", click('[aria-label="Next month"]'));
   await run("previous month", click('[aria-label="Previous month"]'));
   await run("start a range across two months", click(day("2026-03-30")));
-  await run("save half picked", click("[data-calendar-save]"));
   await run("finish it", click(day("2026-02-05")));
   await run("save", click("[data-calendar-save]"), 60);
   await run("opens for the keyboard", click(menu));
@@ -333,6 +332,15 @@ async function main(): Promise<void> {
   await act(async () => root.render(createElement(Page, { key: "action", max: 2, action: "Back to default" })));
   await run("opens with an action", click(menu));
   await run("press the action", click("[data-calendar-action]"), 60);
+  await act(async () => root.render(createElement(Page, { key: "one-day", max: 2, periods: [] })));
+  await run("opens on no period", click(menu));
+  await run("pick 14 Dec alone", click(day("2026-12-14")));
+  await run("save 14 Dec alone", click("[data-calendar-save]"), 60);
+  await act(async () => root.render(createElement(Page, { key: "one-more-day", max: 2, periods: [{ from: "2026-12-01", to: "2026-12-07" }] })));
+  await run("opens on a week", click(menu));
+  await run("pick 14 Dec beside the week", click(day("2026-12-14")));
+  await run("focus 14 Dec", () => get(day("2026-12-14")).focus());
+  await run("save 14 Dec beside the week", click("[data-calendar-save]"), 60);
   await printReport(steps);
 }
 

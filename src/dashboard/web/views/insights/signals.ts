@@ -1,5 +1,6 @@
 // Summary's signals in words: one sentence that says whether delivery is better, steady or worse than usual, and a
 // row per key figure with where to look. It names what changed and never a cause. The read decides every state.
+import type { TimeRange } from '../../../../local-times.ts';
 import type { InsightSignals, IntervalValue, Signal, SignalKey, SignalState } from '../../api/index.ts';
 import { ANY_VALUE, NAMED_ROWS_PARAM, namedRowsValue, pageHref, queryHref } from '../../shared/index.ts';
 import type { ChartLink, SparklineProps } from '../../ui/index.ts';
@@ -56,12 +57,14 @@ function changeWords(keys: readonly SignalKey[], state: Change, suffix = ''): st
 export type SignalTone = SignalState | 'trade_off';
 export type Headline = { tone: SignalTone; words: string };
 
+export const isOneDay = ({ from, to }: TimeRange) => from === to;
+
 /**
  * What the signals say together, worst first and a clear change before a likely one: an amount that is up counts against the
  * results, and with better results it is a trade-off and no alert. Only clear changes are read together so.
  */
 export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 'split'>): Headline {
-  const than = split === null ? 'than usual' : 'than in the days before';
+  const than = split === null ? 'than usual' : isOneDay(split.before) ? 'than on the day before' : 'than in the days before';
   const keysIn = (state: SignalState) => signals.filter((signal) => signal.state === state).map(({ key }) => key);
   const [worse, mayBeWorse, better, mayBeBetter] = [keysIn('worse'), keysIn('may_be_worse'), keysIn('better'), keysIn('may_be_better')];
   const told = signals.length - keysIn('too_little').length;
@@ -141,7 +144,7 @@ export const splitSpanWords = ({ after, before }: NonNullable<InsightSignals['sp
 export function signalsModel(read: InsightSignals): SignalsModel {
   const { signals, split, waiting } = read;
   const headline = headlineOf(read);
-  const labels = split === null ? { latest: 'Latest', usual: 'Usual' } : { latest: 'Picked days', usual: 'Days before' };
+  const labels = split === null ? { latest: 'Latest', usual: 'Usual' } : { latest: isOneDay(split.after) ? 'Picked day' : 'Picked days', usual: isOneDay(split.before) ? 'Day before' : 'Days before' };
   const rows = signals.map((signal): SignalRow => {
     const figure = (at: 'latest' | 'usual'): SignalFigure => ({ label: labels[at], value: figureWords(signal[at], signal.unit), basis: `${plural(signal[at].basis, signal.basis.one, signal.basis.many)}` });
     const tone = headline.tone === 'trade_off' && signal.key === AMOUNT ? 'trade_off' : signal.state;

@@ -1,5 +1,5 @@
 // What a range calendar holds between its opening and its Save: numbered periods, at most one of them
-// not whole yet, and how each click, preset range and removal changes them; and how a day is painted.
+// begun by a single click, and how each click, preset range and removal changes them; and how a day is painted.
 import { type DaySpan, QUARTER_NAMES, quarterNumber, quarterSpan, yearOf } from './days.ts';
 
 /** A whole period: two dates, marked `quarter` when the Quarter wheel picker gave them, or a preset range's key, whose days the calendar's `presets` list gives. */
@@ -15,7 +15,7 @@ export type PresetGroup = (typeof PRESET_GROUPS)[number];
 /** A range of no group is in no wheel picker: the calendar gives it a button of its own beside Save. */
 export type PresetRange = { group: ListedPresetGroup | null; key: string; label: string; span: DaySpan };
 
-/** `slots[i]` is Period i + 1, null while its days are not picked; `active` is the one being edited, and `pivot` the first day clicked of it. */
+/** `slots[i]` is Period i + 1, null while no day of it is picked; `active` is the one being edited, and `pivot` its one day while a single click has begun it, from which the next click extends it. */
 export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
 
 /** Each period's colour by its slot, the one list the calendar, the charts and the tables take it from; a seventh period would repeat the first one's, its number still telling it apart. */
@@ -39,17 +39,19 @@ const setSlot = (slots: Picking['slots'], at: number, period: PickedPeriod | nul
 /** Drops one period and closes the gap in the numbers; with none left, Period 1 stands empty. */
 export const removePeriod = ({ slots }: Picking, at: number): Picking => startPicking(slots.filter((slot, i): slot is PickedPeriod => i !== at && slot !== null));
 
+const beginPeriod = (slots: Picking['slots'], at: number, day: string): Picking => ({ slots: setSlot(slots, at, { from: day, to: day }), active: at, pivot: day });
+
 /**
- * A click on `day`: the first of two starts a range and the second completes it, whichever is earlier; the same
- * day again, or either end of a whole range, clears it; a day inside the active period becomes its last; any
- * other day keeps every range and starts the next period, unless there are `max` already.
+ * A click on `day`: the first makes a period of that one day, and a second on another day makes it run between
+ * the two, whichever is earlier; the same day again, or either end of a period, clears it; a day inside the
+ * active period becomes its last; any other day keeps every period and starts the next, unless there are `max` already.
  */
 export function pickDay(picking: Picking, day: string, presets: readonly PresetRange[], max: number): Picking {
   const { slots, active, pivot } = picking;
   if (pivot === day) return removePeriod(picking, active);
   if (pivot !== null) return { slots: setSlot(slots, active, { from: pivot < day ? pivot : day, to: pivot < day ? day : pivot }), active, pivot: null };
   const edited = slots[active];
-  if (!edited) return { ...picking, pivot: day };
+  if (!edited) return beginPeriod(slots, active, day);
   const endsOn = (slot: PickedPeriod | null) => {
     if (!slot) return false;
     const { from, to } = spanOf(slot, presets);
@@ -60,10 +62,10 @@ export function pickDay(picking: Picking, day: string, presets: readonly PresetR
   if (from !== null && from < day && day < to) return { ...picking, slots: setSlot(slots, active, { from, to: day }) };
   const ended = slots.findIndex(endsOn);
   if (ended >= 0) return removePeriod(picking, ended);
-  return slots.length >= max ? picking : { slots: [...slots, null], active: slots.length, pivot: day };
+  return slots.length >= max ? picking : beginPeriod([...slots, null], slots.length, day);
 }
 
-/** Chooses a preset: it replaces the period being edited, whole or not, and never starts another. */
+/** Chooses a preset: it replaces the period being edited, and never starts another. */
 export const pickPreset = ({ slots, active }: Picking, preset: PickedPeriod): Picking => ({ slots: setSlot(slots, active, preset), active, pivot: null });
 
 /** Which group's button names `period`, and by what words; null for days that are no group's pick. */
