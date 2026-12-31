@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { PLANNER_ROLE, type Session, type Store } from "../record/index.ts";
-import { botobOn, hostRole, projectDbPath, readSettings } from "../workspace/index.ts";
+import { botobOnIn, hostRole, projectDbPath } from "../workspace/index.ts";
 import type { ListedSession } from "./addresses.ts";
 
 export const isOpenMainPlanner = (store: Store, session: Session): boolean =>
@@ -11,7 +11,7 @@ export type BotobStanding = { state: "verified"; verified_at: string };
 
 export function withBotob(store: Store, projectDir: string, listed: readonly ListedSession[]): (ListedSession & { botob?: BotobStanding })[] {
   try {
-    if (!botobOn(readSettings(store))) return [...listed];
+    if (!botobOnIn(store)) return [...listed];
     const scope = realpathSync(projectDir);
     if (realpathSync(store.folder) !== realpathSync(path.dirname(projectDbPath(scope)))) return [...listed];
     const sessions = new Map(store.sessions.currentPlannerSessions().map(session => [session.name, session]));

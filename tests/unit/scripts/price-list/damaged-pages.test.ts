@@ -6,7 +6,7 @@ import { parseGroqHtml } from "../../../../scripts/price-list/groq.ts";
 import { MAX_SPAN, elementsOf, htmlToMarkdown } from "../../../../scripts/price-list/html.ts";
 import { plainCell, stripLinks } from "../../../../scripts/price-list/markdown.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
-import { ALIBABA_CACHE, ALIBABA_PRICING, ANTHROPIC_PRICING_HTML, OPENAI_PRICING, groqHtml } from "./fixtures.ts";
+import { ALIBABA_PRICING, ANTHROPIC_PRICING_HTML, OPENAI_PRICING, groqHtml } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -16,7 +16,7 @@ function changed(page: string, from: string, to: string): string {
   return page.replace(from, () => to);
 }
 const contentsOf = (html: string, ...names: string[]): string[] => elementsOf(html, names).map(({ content }) => content);
-const alibaba = (from: string, to: string) => () => parseAlibaba(changed(ALIBABA_PRICING, from, to), ALIBABA_CACHE);
+const alibaba = (from: string, to: string) => () => parseAlibaba(changed(ALIBABA_PRICING, from, to));
 const ALIBABA_CELL = "<td>\\$1.2</td>";
 const IDS = ["claude-opus-5-6", "claude-opus-4-5"];
 
@@ -138,7 +138,7 @@ describe("where a cell ends", () => {
     const upper = (page: string): string => page.replace(/<\/?(?:table|thead|tbody|tr|t[hd])\b/g, (tag) => tag.toUpperCase());
     expect(parseGroqHtml(upper(groqHtml("0.15", "0.60")))).toEqual(parseGroqHtml(groqHtml("0.15", "0.60")));
     expect(parseAnthropicHtml(upper(ANTHROPIC_PRICING_HTML), IDS)).toEqual(parseAnthropicHtml(ANTHROPIC_PRICING_HTML, IDS));
-    expect(parseAlibaba(upper(ALIBABA_PRICING), ALIBABA_CACHE)).toEqual(parseAlibaba(ALIBABA_PRICING, ALIBABA_CACHE));
+    expect(parseAlibaba(upper(ALIBABA_PRICING))).toEqual(parseAlibaba(ALIBABA_PRICING));
   });
 
   test("a price beside a comment with an end tag is not read alone", () => {

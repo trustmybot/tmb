@@ -65,6 +65,26 @@ describe("a page a person accepted", () => {
     });
   }
 
+  test("a price that returns at a jump is refused until accepted, then read again without a row", async () => {
+    const t = setup();
+    const missing = OPENAI_PRICING.split("\n").filter((l) => !l.startsWith("| gpt-4.1 ")).join("\n");
+    const back = OPENAI_PRICING.replace("| gpt-4.1 | $2.00 |", "| gpt-4.1 | $25.00 |");
+    await main([t.file], t.io({}, DAY_1));
+    expect(await main([t.file], t.io({ [OPENAI]: missing }, DAY_2))).toBe(0);
+    const ended = pricesOf(t.file);
+    expect(await main([t.file], t.io({ [OPENAI]: back }, DAY_3))).toBe(1);
+    expect(t.err.join("\n")).toMatch(/openai: refused: 1 prices change by more than 10x .*gpt-4\.1 input 2 -> 25/);
+    expect(pricesOf(t.file)).toEqual(ended);
+    t.err.length = 0;
+    expect(await main([t.file, "--accept", "openai"], t.io({ [OPENAI]: back }, DAY_3))).toBe(0);
+    const accepted = pricesOf(t.file);
+    expect(accepted.length).toBeGreaterThan(ended.length);
+    expect(await main([t.file], t.io({ [OPENAI]: back }, "2026-12-24T17:17:00.000Z"))).toBe(0);
+    expect(t.err).toEqual([]);
+    expect(pricesOf(t.file)).toEqual(accepted);
+    t.done();
+  });
+
   test("a first read that holds a dated price over 10x is followed by a clean second read", async () => {
     const t = setup();
     const wild = GOOGLE_PRICING.replace("$1.50 starting January 1, 2027.", "$15.00 starting January 1, 2027.");

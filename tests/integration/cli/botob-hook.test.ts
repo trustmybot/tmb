@@ -83,9 +83,9 @@ const filesOf = (folder = project) => (existsSync(path.join(folder, ".tmb", "bot
 const list = async (folder = project) => JSON.parse(await tmb(["session", "list", "--json"], folder)) as { address: string; botob?: { state: string; verified_at?: string } }[];
 const standings = async (folder = project) => (await list(folder)).map(({ botob }) => botob?.state).sort();
 
-describe("with the setting off", () => {
+describe("a source run with the setting unset or off", () => {
   test.each([["absent", undefined], ["false", false]])("%s: no client call, no file, no text, and the list is as it was", async (name, enabled) => {
-    const off = newProject(`off-${name}`, enabled);
+    const off = newProject(`setting-${name}`, enabled);
     expect(await claudePrompt("chat", { folder: off })).toBe("");
     expect(btb.calls()).toEqual([]);
     expect(filesOf(off)).toEqual([]);
@@ -289,6 +289,26 @@ describe("managed Codex enrollment", () => {
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project, name: `codex-${sessionId}`, bindingRef: reference });
     expect(existsSync(f.resultFile)).toBe(false);
     expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome: path.join(f.home, ".btb") }))).toBe(false);
+  });
+
+  test("a missing config file probes nothing, and one deleted during the probe keeps the pending result", () => {
+    const f = fixture();
+    f.writeResult();
+    const file = path.join(project, ".tmb", "config.toml");
+    const kept = readFileSync(file, "utf8");
+    unlinkSync(file);
+    expect(f.outcome()).toBeNull();
+    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    writeFileSync(file, kept);
+    expect(f.prepare({
+      inspect: () => {
+        unlinkSync(file);
+        return { status: "ready", integrationNoMigrate: true, managedDir: f.managedDir, executable: f.executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+      },
+    })).toBeNull();
+    expect(f.calls.completions).toBe(0);
+    expect(f.binding()).toBeNull();
+    expect(existsSync(f.resultFile)).toBe(true);
   });
 
   test("the default Codex folder is under the canonical home", () => {
@@ -579,6 +599,14 @@ describe("managed Codex enrollment", () => {
     f.writeResult();
     expect(f.outcome()).not.toBeNull();
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project });
+  });
+
+  test("a project that leaves the setting unset enrolls its eligible session", () => {
+    const f = fixture({ dir: newProject("unset") });
+    f.writeResult();
+    expect(f.outcome()).not.toBeNull();
+    expect(f.calls).toMatchObject({ probes: 1, completions: 1 });
+    expect(f.binding()).toMatchObject({ hostSessionId: sessionId });
   });
 
   test("disabled, blocked and stale evidence cannot establish a binding", () => {

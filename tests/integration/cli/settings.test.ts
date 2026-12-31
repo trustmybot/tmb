@@ -3,7 +3,7 @@
 // re-run of init changes no file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { initLog } from "../../lib/init-log.ts";
@@ -70,7 +70,7 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     expect(initLog(project)).toContain("Found Claude Code, the one supported host installed; setting tmb up for it.");
     writeSettings(project, { base_branch: "trunk", checks: ["bun run lint", "bun run test"] });
     expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: "type-based", sync: null, role_models: { "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "claude-opus-5-6", effort: "medium" } } }, labels: null, account: null, wake_from: [], issue_remote: null, attribution: true, pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, botob: null, tmb_files: "private", role_hosts: {}, types: null, fields: null, required: null });
-    expect(tmb(["config"], project)).toBe("host roles: claude-code planner\nrole hosts: each role a subagent of the planner's own host\nbase branch: trunk\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: type-based\nsync: issues open, pull requests all, labels on, milestones on, releases off (not set)\nrole models: claude-code: reviewer claude-opus-5-6:medium, worker claude-opus-5-6:medium\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nwake from: nobody\nattribution: true\nissue remote: origin (not set)\npull request merger: human\npull request tests: (not set; a review's opening, a pass or a waiver runs no tests)\ntmb files: private\ndashboard: color_mode auto, background static, font jetbrains-mono, docks shown, identity shown\nhost billing: unknown for each host (not set)\nbotob: off (not set)\n");
+    expect(tmb(["config"], project)).toBe("host roles: claude-code planner\nrole hosts: each role a subagent of the planner's own host\nbase branch: trunk\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: type-based\nsync: issues open, pull requests all, labels on, milestones on, releases off (not set)\nrole models: claude-code: reviewer claude-opus-5-6:medium, worker claude-opus-5-6:medium\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nwake from: nobody\nattribution: true\nissue remote: origin (not set)\npull request merger: human\npull request tests: (not set; a review's opening, a pass or a waiver runs no tests)\ntmb files: private\ndashboard: color_mode auto, background static, font jetbrains-mono, docks shown, identity shown\nhost billing: unknown for each host (not set)\nbotob: on (not set)\n");
   });
 
   test("a re-run of init keeps the settings and changes no file", () => {
@@ -96,6 +96,41 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const refused = run(["config"], project);
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("pr_tests' report is a path relative to the checkout and inside it");
+  }, 30_000);
+
+  test("botob is on by default, and a hand-written false or delivery survives another init", () => {
+    const project = newBunProject();
+    tmb(["init", "--host", "claude-code"], project);
+    const file = path.join(project, ".tmb", "config.toml");
+    const unset = "# [botob] # not set\n# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false\n";
+    const kept = readFileSync(file, "utf8");
+    expect(kept).toContain(unset);
+    for (const [table, value, line] of [
+      ["[botob]\nenabled = false\ndeliver_requests = true\n", { enabled: false, deliver_requests: true }, "botob: off\n"],
+      ["[botob]\ndeliver_requests = true\n", { deliver_requests: true }, "botob: on, delivers requests\n"],
+    ] as const) {
+      writeFileSync(file, kept.replace(unset, table));
+      tmb(["init"], project);
+      expect(config(project).botob).toEqual(value);
+      expect(tmb(["config"], project)).toEndWith(line);
+    }
+  }, 30_000);
+
+  test("botob is off while config.toml is missing after an opt-out, and init recreates the file with the default", () => {
+    const project = newBunProject();
+    tmb(["init", "--host", "claude-code"], project);
+    const file = path.join(project, ".tmb", "config.toml");
+    const unset = "# [botob] # not set\n# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false\n";
+    writeFileSync(file, readFileSync(file, "utf8").replace(unset, "[botob]\nenabled = false\n"));
+    expect(tmb(["config"], project)).toEndWith("botob: off\n");
+    rmSync(file);
+    expect(tmb(["config"], project)).toEndWith("botob: off (config.toml is missing)\n");
+    expect(config(project).botob).toBeNull();
+    expect(existsSync(file)).toBe(false);
+    tmb(["init", "--host", "claude-code"], project);
+    expect(readFileSync(file, "utf8")).toContain(unset);
+    expect(config(project).botob).toBeNull();
+    expect(tmb(["config"], project)).toEndWith("botob: on (not set)\n");
   }, 30_000);
 
   test("a host_billing line that holds a key pasted by mistake is refused by its line, and tmb config does not show it", () => {

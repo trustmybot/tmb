@@ -22,7 +22,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enabled: true, deliver_requests: true }) {
+function fixture(botob: { enabled?: boolean; deliver_requests?: boolean } | null = { enabled: true, deliver_requests: true }) {
   const root = mkdtempSync(path.join(realpathSync(tmpdir()), "tmb-botob-setup-"));
   roots.push(root);
   const scope = path.join(root, "launch");
@@ -31,7 +31,7 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
   const managedDir = path.join(root, "botob-releases");
   for (const dir of [scope, unrelated, managedDir]) mkdirSync(dir, { mode: 0o700 });
   symlinkSync(scope, link);
-  const record = openRecord({ botob }, scope);
+  const record = openRecord(botob === null ? { base_branch: "main" } : { botob }, scope);
   const recordFile = record.path;
   record.close();
   const version = "0.1.0-dev.23.gh23";
@@ -211,6 +211,25 @@ test.each<[string, (f: Fixture, candidate: Fixture["ready"]) => () => void]>([
   expect(readBotobPin(f.botobHome)?.version).toBe(selected);
   expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
   expect(existsSync(path.join(f.managedDir, "selection.lock"))).toBe(false);
+});
+
+test.each([["unset", null], ["empty", {}]])("a project whose setting is %s activates the build and is asked for the enrollment grant alone", (_name, botob) => {
+  const f = fixture(botob);
+  rmSync(f.pinFile);
+  expect(f.activate()).toEqual({ status: "activated", version: f.pin.version });
+  f.calls.length = 0;
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
+  expect(existsSync(f.identity.credentialFile)).toBe(false);
+  expect(f.errors).toEqual([]);
+});
+
+test("activation leaves a project with no config file alone", () => {
+  const f = fixture(null);
+  rmSync(f.pinFile);
+  rmSync(path.join(path.dirname(f.recordFile), "config.toml"));
+  expect(f.activate()).toEqual({ status: "skipped" });
+  expect(f.calls).toEqual([]);
 });
 
 test("activation leaves a disabled project, an opt-out and an unsafe pin alone", () => {

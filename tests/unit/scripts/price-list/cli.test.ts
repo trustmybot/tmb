@@ -212,6 +212,28 @@ describe("a source that fails", () => {
     t.done();
   });
 
+  test("Alibaba's cached prices that its page no longer states end without --accept, at the share of its prices they had", async () => {
+    const ALIBABA_URL = "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md";
+    const row = "<tr><td>glm-5.3</td>";
+    expect(ALIBABA_PRICING).toContain(row);
+    /** The saved page with 112 more models, of which the first ones state a price of cached input. */
+    const page = (stating: number): string => {
+      const models = Array.from({ length: 112 }, (_, i) => `<tr><td>filler-${i}</td><td>International</td><td>\\$1${i < stating ? " Cache hit input: \\$0.1" : ""}</td><td>\\$2</td></tr>`);
+      return ALIBABA_PRICING.replace(row, () => models.join("") + row);
+    };
+    const t = setup();
+    expect(await main([t.file], t.io({ [ALIBABA_URL]: page(35) }))).toBe(0);
+    const before = rowsOf(t.file).prices;
+    const priced = before.filter((r) => r.vendor === "alibaba");
+    expect([priced.filter((r) => r.kind === "cache_read").length, priced.length]).toEqual([37, 287]);
+    expect(await main([t.file], t.io({ [ALIBABA_URL]: page(0) }, "2026-12-22T17:17:00.000Z"))).toBe(0);
+    expect(t.err).toEqual([]);
+    const ended = rowsOf(t.file).prices.slice(before.length);
+    expect(ended).toHaveLength(35);
+    expect(ended.every((r) => r.vendor === "alibaba" && r.kind === "cache_read" && r.amount === null)).toBe(true);
+    t.done();
+  });
+
   test("a price dated later that is more than 10 times the one before it is refused", async () => {
     const t = setup();
     await main([t.file], t.io());
